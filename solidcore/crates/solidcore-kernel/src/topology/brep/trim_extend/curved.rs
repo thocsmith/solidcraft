@@ -569,9 +569,12 @@ fn geodesic(
     reach: f64,
     tol: f64,
 ) -> Result<Curve> {
-    let g = geodesic_from(k, s, dom, from, d, reach, 0.1 * tol)?;
+    let stop: f64 = std::env::var("LANE7_STOP").ok().and_then(|v| v.parse().ok()).unwrap_or(0.1);
+    let g = geodesic_from(k, s, dom, from, d, reach, stop * tol)
+        .inspect_err(|e| eprintln!("LANE7 corner geodesic from {from:?} along {d:?} reach {reach} failed: {e:?}"))?;
+    eprintln!("LANE7 corner geodesic from {from:?} reach {reach} worst {:e} stations {} limit {:e}", g.worst, g.stations, stop * tol);
     #[allow(clippy::neg_cmp_op_on_partial_ord)] // refuses NaN too
-    if !(g.worst <= 0.1 * tol) {
+    if !(g.worst <= stop * tol) {
         // the geodesic is not within a tenth of the tolerance
         return Err(SolidError::NotConverged {
             operation: OP,
@@ -725,12 +728,18 @@ fn offset_by_pieces(
         let mut part = curve.copy(k)?;
         let mut span = Extent1d::from_raw(*a, *z);
         part.trim(k, &mut span, TrimMode::Silent)?;
-        let off = geodesic_offset(k, s, dom, &part, &span, distance, side, 0.1 * tol)?;
+        // LANE7 DIAG: the stop's fraction of the tolerance (0.1 as shipped)
+        let stop: f64 = std::env::var("LANE7_STOP").ok().and_then(|v| v.parse().ok()).unwrap_or(0.1);
+        eprintln!("LANE7 piece [{a}, {z}] of [{}, {}] breaks {breaks:?} distance {distance} tol {tol} stop {stop}", ivl.min(), ivl.max());
+        let off = geodesic_offset(k, s, dom, &part, &span, distance, side, stop * tol)
+            .inspect_err(|e| eprintln!("LANE7 piece [{a}, {z}] geodesic_offset failed: {e:?}"))?;
         // read at the spans' quarter points too, not only their middles
         let between =
-            geodesic_offset_between(k, s, dom, &part, &span, &off, distance, side, 0.1 * tol)?;
+            geodesic_offset_between(k, s, dom, &part, &span, &off, distance, side, stop * tol)
+                .inspect_err(|e| eprintln!("LANE7 piece [{a}, {z}] between failed: {e:?}"))?;
+        eprintln!("LANE7 piece [{a}, {z}] worst {:e} between {:e} stations {} limit {:e}", off.worst, between, off.stations, stop * tol);
         #[allow(clippy::neg_cmp_op_on_partial_ord)] // refuses NaN too
-        if !(off.worst.max(between) <= 0.1 * tol) {
+        if !(off.worst.max(between) <= stop * tol) {
             // the offset is not within a tenth of the tolerance
             return Err(SolidError::NotConverged {
                 operation: OP,

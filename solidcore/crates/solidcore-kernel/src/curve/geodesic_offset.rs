@@ -230,6 +230,8 @@ fn fitted(
     tolerance: f64,
 ) -> Result<GeodesicOffset> {
     let mut count = FIRST_STATIONS;
+    // LANE7 DIAG: the station cap (1025 as shipped)
+    let cap: usize = std::env::var("LANE7_MAX_STATIONS").ok().and_then(|v| v.parse().ok()).unwrap_or(MAX_STATIONS);
     loop {
         let (params, points) = stations(count)?;
         let fit = Curve::from(BSplineCurve::create_interpolating_curve_with_params(
@@ -247,14 +249,15 @@ fn fitted(
             let mid = 0.5 * (a + b);
             worst = worst.max(fit.evaluate_point(k, mid)?.distance(truth(mid)?));
         }
-        if worst <= tolerance || count >= MAX_STATIONS {
+        eprintln!("LANE7 fitted stations {count} worst {worst:e} target {tolerance:e}");
+        if worst <= tolerance || count >= cap {
             return Ok(GeodesicOffset {
                 curve: fit,
                 worst,
                 stations: count,
             });
         }
-        count = (2 * count - 1).min(MAX_STATIONS);
+        count = (2 * count - 1).min(cap);
     }
 }
 
