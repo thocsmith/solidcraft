@@ -55,6 +55,26 @@ use crate::surface::surface::Surface;
 
 const OP: &str = "curve::geodesic_offset";
 
+/// LANE7 DIAG: whether LANE7_SNAP is set (read once).
+fn lane7_snap() -> bool {
+    static SNAP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SNAP.get_or_init(|| std::env::var("LANE7_SNAP").is_ok())
+}
+/// LANE7 DIAG: how many parameters were snapped onto a knot.
+static LANE7_SNAPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// LANE7 DIAG: the knot of `knots` nearest `x`, and `x - kn` (absolute and in ulps of kn).
+fn lane7_nearest(x: f64, knots: &[f64]) -> String {
+    let Some(&kn) = knots
+        .iter()
+        .min_by(|a, b| (*a - x).abs().total_cmp(&(*b - x).abs()))
+    else {
+        return "no knots".into();
+    };
+    let ulp = (kn.abs() * f64::EPSILON).max(f64::MIN_POSITIVE);
+    format!("kn {kn:.17} x-kn {:e} ({:.1} ulp)", x - kn, (x - kn) / ulp)
+}
+
 /// The most Runge-Kutta steps along one geodesic.
 pub const MAX_STEPS: usize = 4096;
 /// The most stations along the curve.
@@ -231,7 +251,10 @@ fn fitted(
 ) -> Result<GeodesicOffset> {
     let mut count = FIRST_STATIONS;
     // LANE7 DIAG: the station cap (1025 as shipped)
-    let cap: usize = std::env::var("LANE7_MAX_STATIONS").ok().and_then(|v| v.parse().ok()).unwrap_or(MAX_STATIONS);
+    let cap: usize = std::env::var("LANE7_MAX_STATIONS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(MAX_STATIONS);
     loop {
         let (params, points) = stations(count)?;
         let fit = Curve::from(BSplineCurve::create_interpolating_curve_with_params(
@@ -838,6 +861,26 @@ impl Shoot<'_> {
                 break;
             }
             self.poll()?;
+            // LANE7 DIAG: put a parameter a sliver (within the cut margin) short of a knot it
+            // moves across on the knot (H1's fix), when LANE7_SNAP is set
+            if lane7_snap() {
+                let hh = h.min(left);
+                for axis in 0..2 {
+                    let (x, r) = (s[axis], s[axis + 2]);
+                    let knots = if axis == 0 {
+                        &self.knots.0
+                    } else {
+                        &self.knots.1
+                    };
+                    for &kn in knots {
+                        let f = (kn - x) / (hh * r);
+                        if f > 0.0 && f <= CUT_MARGIN {
+                            s[axis] = kn;
+                            LANE7_SNAPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        }
+                    }
+                }
+            }
             // on a side of the box, moving out: a geodesic from a point leaves the surface here
             // (moving out slower, its step holds it on the side: [`Shoot::held`])
             if self.stops_at_sides() && self.leaving(s, left)? {
@@ -1005,6 +1048,8 @@ impl Shoot<'_> {
         };
         let (a, b) = Self::parameter_direction(&d, w)?;
         let start = [uv.x, uv.y, a, b];
+        let snaps0 = LANE7_SNAPS.load(std::sync::atomic::Ordering::Relaxed);
+        let mut moves: Vec<f64> = Vec::new();
         let mut steps = FIRST_STEPS;
         let mut last = self.derivs(self.integrate(start, steps)?.0, (0.0, 0.0))?.p;
         while steps < MAX_STEPS {
@@ -1013,6 +1058,7 @@ impl Shoot<'_> {
             // read on the spans the geodesic arrives from
             let d = self.derivs(end, (-a, -b))?;
             let next = d.p;
+            moves.push(next.distance(last));
             if next.distance(last) <= self.settle {
                 let n =
                     d.su.cross(d.sv)
@@ -1029,6 +1075,14 @@ impl Shoot<'_> {
             }
             last = next;
         }
+        eprintln!(
+            "LANE7 station t {t:.17} foot u {:.17} v {:.17} rate ({a:e}, {b:e}) | u: {} | v: {} | snaps {} | moves {moves:e?}",
+            uv.x,
+            uv.y,
+            lane7_nearest(uv.x, &self.knots.0),
+            lane7_nearest(uv.y, &self.knots.1),
+            LANE7_SNAPS.load(std::sync::atomic::Ordering::Relaxed) - snaps0,
+        );
         Err(SolidError::NotConverged {
             operation: OP,
             iterations: u32::try_from(MAX_STEPS).unwrap_or(u32::MAX),
