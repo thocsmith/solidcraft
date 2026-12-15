@@ -706,7 +706,9 @@ fn offset_by_pieces(
     for (kn, m) in knots.into_iter().zip(mults) {
         // where the curve is at most once differentiable: an interpolating cubic converges to
         // it only on either side
-        if !(kn > ivl.min() && kn < ivl.max() && m + 1 >= degree) {
+        // LANE7 DIAG: break at every knot of the edge (the surface's knot lines it crosses)
+        let all = std::env::var("LANE7_BREAK_ALL").is_ok();
+        if !(kn > ivl.min() && kn < ivl.max() && (all || m + 1 >= degree)) {
             continue;
         }
         // farther than the tolerance from either end along the curve (its speed there times
