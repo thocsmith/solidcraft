@@ -5280,7 +5280,9 @@ mod tests {
         let loft: Vec<_> = (0..4).map(|k| json!({"sketch": format!("S{k}"), "curves": ["s1"]})).collect();
         run(&mut s, "surface.loft", json!({"sections": loft, "name": "Loft", "body_name": "Sheet"}));
         let old = bbox(&s, "Sheet");
-        for mode in ["natural", "tangent"] {
+        // LANE7 DIAG: the modes from LANE7_MODES (comma-separated), else natural and tangent
+        let modes: Vec<String> = std::env::var("LANE7_MODES").map(|m| m.split(',').map(str::to_string).collect()).unwrap_or_else(|_| vec!["natural".into(), "tangent".into()]);
+        for mode in modes.iter().map(String::as_str) {
             let reply = run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[30, 120, 10]], "distance": 20, "mode": mode}));
             assert!(reply["warning"].is_null(), "{mode}: {reply}");
             let id = s.doc.features.last().unwrap().id;
