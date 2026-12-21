@@ -3036,6 +3036,58 @@ mod tests {
         }
     }
 
+    /// `offset-of-an-offset-lofted-face-0.69.0.sc` was saved by the SolidCraft 0.69.0 release
+    /// CLI from this script: Skin lofted (SurfaceLoft1) through the fit-point splines (0,0)
+    /// (15,3) (30,0) on XY and (0,1) (15,5) (30,0) on the plane z = 30, one spline face; Off its
+    /// offset by 1 (OffsetSurface1, picked at (15, 4, 15)); Off2 Off's offset by 1
+    /// (OffsetSurface2, picked at the same point). 0.69.0 fitted each offset with a net of its
+    /// own: Off's of 31 × 5 points, and Off2's of 56 × 6, fitted to the offset of Off's fitted net.
+    /// This build keeps each offset as its face's definition and composes an offset of an offset
+    /// from the first base (the offset family's pending result version,
+    /// `offset-keeps-its-definition.txt`), so the saved offsets are not this build's results:
+    /// opened, the design is shown as 0.69.0 saved it, the rebuild beside the window evaluates
+    /// both offsets again, and once it is taken Off is the loft's own net moved by 1 and Off2 the
+    /// same net moved by 1 + 1 = 2, landing on Off2's face
+    /// ([`offset_definition_lands_on_its_face`]).
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn an_offset_of_an_offset_saved_by_0_69_0_is_rebuilt_as_the_offset_of_its_first_base() {
+        let info = |s: &mut Session, body: &str| run(s, "inspect.face_kernel_info", json!({"body": body, "face": 0}));
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/offset-of-an-offset-lofted-face-0.69.0.sc");
+        let mut opened = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
+        run(&mut opened, "doc.open", json!({"path": path}));
+        // Shown as 0.69.0 saved it: two fitted nets, neither with an offset of its own.
+        for (body, points) in [("Off", [31, 5]), ("Off2", [56, 6])] {
+            let saved = info(&mut opened, body);
+            assert!(saved.get("offset").is_none() && saved.get("blend").is_none(), "{body} as saved: {saved}");
+            assert_eq!(saved["net"]["points"], json!(points), "{body} as 0.69.0 fitted it: {saved}");
+        }
+        let said = opened.settle_recheck(true).join(" ");
+        println!("the rebuild of the 0.69.0 design said: {said:?}");
+        if said.contains("came out differently") {
+            assert!(said.contains("Off2 (OffsetSurface2) came out differently"), "{said}");
+            run(&mut opened, "edit.undo", json!({}));
+        } else {
+            assert!(said.is_empty(), "{said}");
+        }
+        let skin = info(&mut opened, "Skin");
+        assert_eq!(skin["forward"], json!(false), "the loft's face runs against its surface: {skin}");
+        let swapped = |k: &str| -> Vec<Value> { skin["net"][k].as_array().unwrap().iter().rev().cloned().collect() };
+        for (body, distance) in [("Off", 1.0), ("Off2", 2.0)] {
+            let off = info(&mut opened, body);
+            assert_eq!((off["kind"].as_str(), off["blend"].as_str()), (Some("blend"), Some("offset")), "{body} rebuilt: {off}");
+            assert_eq!(off["offset"]["distance"].as_f64().map(f64::abs), Some(distance), "{body}: {off}");
+            for k in ["degree", "points", "knots"] {
+                assert_eq!(
+                    off["offset"]["base"][k].as_array().unwrap(),
+                    &swapped(k),
+                    "{body}'s base is the loft's net, u and v swapped ({k}): {off} {skin}"
+                );
+            }
+            offset_definition_lands_on_its_face(&opened, body, "Skin");
+        }
+    }
+
     /// A STEP file of one face over the cubic profile (0,0) (10,8) (20,12) (30,`ridge`) (40,12)
     /// (50,8) (60,0) in x and y, its middle knot 0.5 of multiplicity 3, straight up z from 0 to
     /// 30: with `ridge` other than 12 the face creases along x = 30.
