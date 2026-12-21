@@ -111,7 +111,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("surface_offset")
         .contract(&OFFSET_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params(concat!("faces: [[x,y,z]] (points on the faces); body?; distance: expr (signed, along the faces' normals; 0 copies the faces); chain?: bool (each pick's whole smooth chain of faces); tolerance?: expr (how far apart the offsets of two neighbouring faces may lie along their shared edge and still be joined into one edge, default 0.01 mm; it does not change any face's shape; faces across a sharp edge are joined exactly, without it); corners?: extended|apart (default extended: picked faces that turn sharply across an edge they share move as one sheet, each extended until the offsets meet or trimmed where they cross; faces it cannot join (facing different ways, three on one edge, a face left with nothing) move apart, with a warning naming them; apart: each face moves on its own and they come apart there, as features saved before it build). Every face moves to its offset: a sphere stays a sphere, and a spline face keeps its offset as its definition, its net within the body's tolerance of the exact offset (proved; with Certify geometry off, sampled until proved). A spline face whose offset has no certified net it can keep (a crease inside it, or a knot where it is only C0, as a revolved spline has) is fitted to its offset instead, as before, and inspect.face_kernel_info says so. An offset that would fold a face over is refused. A new surface body; stays_surface?: bool (default true: a result whose shells close stays a surface body, which Stitch makes a solid; false: it becomes a solid, as features saved before it keep)", feature_common_doc!())),
+        .params(concat!("faces: [[x,y,z]] (points on the faces); body?; distance: expr (signed, along the faces' normals; 0 copies the faces); chain?: bool (each pick's whole smooth chain of faces); tolerance?: expr (how far apart the offsets of two neighbouring faces may lie along their shared edge and still be joined into one edge, default 0.01 mm; it does not change any face's shape; faces across a sharp edge are joined exactly, without it); corners?: extended|apart (default extended: picked faces that turn sharply across an edge they share move as one sheet, each extended until the offsets meet or trimmed where they cross; faces it cannot join (facing different ways, three on one edge, a face left with nothing) move apart, with a warning naming them; apart: each face moves on its own and they come apart there, as features saved before it build). Every face moves to its offset: a sphere stays a sphere, and a spline face keeps its offset as its definition, its net within the body's tolerance of the exact offset (proved; with Certify geometry off, sampled until proved). A spline face whose offset has no certified net it can keep (a crease inside it, or a knot where it is only C0, as a revolved spline has) is fitted to its offset instead, as before, joined across a sharp edge or apart, and inspect.face_kernel_info says so. An offset that would fold a face over is refused. A new surface body; stays_surface?: bool (default true: a result whose shells close stays a surface body, which Stitch makes a solid; false: it becomes a solid, as features saved before it keep)", feature_common_doc!())),
     CommandSpec::new("surface.midsurface", "Midsurface", crate::checked!("surface.midsurface", midsurface)).begins_edit()
         .at("SURFACE", "CREATE")
         .icon("surface_midsurface")
@@ -2884,7 +2884,8 @@ mod tests {
     /// #32056: `tolerance` only says how far apart neighbouring offsets' edges may be and still be
     /// joined. So a lofted spline face offset by 2 is the same face at any tolerance, a sphere of
     /// radius 10 offset by 2 is the sphere of radius 12, and the help says what tolerance does. It
-    /// no longer says no face is fitted: a creased spline face still is (#32919).
+    /// no longer says no face is fitted: a creased spline face still is (#32919), joined across a
+    /// sharp edge (#32959's corners) or apart.
     #[test]
     fn an_offset_is_exact_at_any_tolerance_and_the_help_says_what_tolerance_does() {
         let mut s = Session::default();
@@ -2919,6 +2920,7 @@ mod tests {
         let help = crate::cmd::find_command("surface.offset").unwrap().params;
         assert!(help.contains("joined into one edge") && help.contains("keeps its offset as its definition"), "{help}");
         assert!(!help.contains("none is fitted"), "a creased spline face is fitted: {help}");
+        assert!(help.contains("joined across a sharp edge or apart"), "joined or apart alike: {help}");
         assert!(!help.contains("fitted face may stray") && !help.contains("other faces are fitted"), "{help}");
     }
 

@@ -1616,8 +1616,8 @@ pub fn offset_faces_joined(body: &Body, picked: &[usize], distance: f64, toleran
         let joined = if faces.len() > 1 { imp::offset_sheet_joined(r, faces, distance) } else { Ok(imp::Joined::Smooth) };
         // the joined sheet as a body with its history over `body`
         let joined = joined.and_then(|joined| match joined {
-            imp::Joined::Made(record, provenance) => {
-                let joined = Body::from_smlib_record(record)?;
+            imp::Joined::Made(record, provenance, fast, fitted) => {
+                let joined = Body::from_smlib_record_unchecked(record, fast)?.with_fitted_faces(fitted);
                 let h = provenance.map(|faces| record_history(joined.record(), 1, faces, |_, between, faces| record::meeting(between, faces)));
                 Ok(Ok(joined.with_checked_history(h, &record::counts(&[body]))))
             }
@@ -1656,7 +1656,8 @@ pub fn offset_faces_joined(body: &Body, picked: &[usize], distance: f64, toleran
     // components share no edge in `body`, so their offsets share none either. Where they cannot
     // be, every face moved apart, said.
     let pieces = made.iter().map(|m| (m.record().clone(), m.history().map(|h| h.faces.clone()).unwrap_or_default())).collect();
-    match sheet_of(pieces, false, &[body]) {
+    let marks: Vec<Marks> = made.iter().map(|m| (m.unchecked_faces(), m.fitted_faces())).collect();
+    match sheet_of_marked(pieces, &marks, &[body]) {
         Ok(sheet) => Ok((sheet, kept_apart)),
         Err(e) => apart_after(e, body, picked, distance, tolerance),
     }
@@ -1846,18 +1847,46 @@ fn faced_by_curves(r: Brep, start: &Plane, pieces: &[Numbered]) -> Result<Brep> 
 /// A sheet of SMLib's pieces (each a record with its faces' history), joined into one record and,
 /// with `stitch`, sewn where pieces share edges (at ten times the pieces' tolerance).
 pub(crate) fn sheet_of(pieces: Vec<(Brep, Vec<FaceProv>)>, stitch: bool, operands: &[&Body]) -> Result<Body> {
+    if !stitch {
+        return sheet_of_marked(pieces, &[], operands);
+    }
     let counts = record::counts(operands);
     let records: Vec<&Brep> = pieces.iter().map(|(r, _)| r).collect();
     let (parts, offsets) = Parts::joined(&records)?;
     let c = parts.canonical()?;
     let prov = |part: usize| owner(&offsets, part, 0).and_then(|(k, i)| pieces.get(k)?.1.get(i).cloned());
     let faces: Option<Vec<FaceProv>> = c.faces.iter().map(|p| prov(*p)).collect();
-    if !stitch {
-        let (body, same) = record_body(&c.brep)?;
-        return Ok(record::attach(body, &counts, faces.filter(|_| same), &[]));
-    }
     let (body, sewn) = stitch_joined(&c.brep, faces)?;
     Ok(record::attach(body, &counts, sewn, &[]))
+}
+
+/// A piece's faces held unchecked and fitted ([`Body::unchecked_faces`], [`Body::fitted_faces`]).
+type Marks = (Vec<usize>, Vec<(usize, f64)>);
+
+/// [`sheet_of`] unsewn, each piece's faces held unchecked or fitted (`marks`, one per piece; a
+/// piece without is unmarked) so in the joined body too: putting pieces side by side proves
+/// nothing and fits nothing (#32919).
+fn sheet_of_marked(pieces: Vec<(Brep, Vec<FaceProv>)>, marks: &[Marks], operands: &[&Body]) -> Result<Body> {
+    let counts = record::counts(operands);
+    let records: Vec<&Brep> = pieces.iter().map(|(r, _)| r).collect();
+    let (parts, offsets) = Parts::joined(&records)?;
+    let c = parts.canonical()?;
+    let prov = |part: usize| owner(&offsets, part, 0).and_then(|(k, i)| pieces.get(k)?.1.get(i).cloned());
+    let faces: Option<Vec<FaceProv>> = c.faces.iter().map(|p| prov(*p)).collect();
+    let (mut unchecked, mut fitted) = (Vec::new(), Vec::new());
+    for (j, part) in c.faces.iter().enumerate() {
+        let Some(((fast, fit), i)) = owner(&offsets, *part, 0).and_then(|(k, i)| Some((marks.get(k)?, i))) else {
+            continue;
+        };
+        if fast.contains(&i) {
+            unchecked.push(j);
+        }
+        if let Some(&(_, tol)) = fit.iter().find(|(f, _)| *f == i) {
+            fitted.push((j, tol));
+        }
+    }
+    let (body, same) = record_body(&c.brep)?;
+    Ok(record::attach(body, &counts, faces.filter(|_| same), &[]).with_unchecked_faces(unchecked).with_fitted_faces(fitted))
 }
 
 /// The joined record `r` sewn where its faces share edges, each sewn face with the history of
@@ -3674,8 +3703,10 @@ mod imp {
     /// What [`offset_sheet_joined`] made of a component of the picked faces.
     pub(super) enum Joined {
         /// The joined sheet's record, with each face's history (`None` where SMLib's history
-        /// cannot be read).
-        Made(Brep, Option<Vec<FaceProv>>),
+        /// cannot be read), its faces built with "Certify geometry" off and not proved, and the
+        /// faces it holds as a net fitted to their offset, each with its fit's tolerance
+        /// (#32919, as [`offset_face`]'s).
+        Made(Brep, Option<Vec<FaceProv>>, Vec<usize>, Vec<(usize, f64)>),
         /// Faces that meet only smoothly, which the caller offsets face by face.
         Smooth,
         /// Faces the joined offset cannot be made of (the construction could not close it,
@@ -3735,6 +3766,8 @@ mod imp {
             }
         }
         let (record, kept) = moved.to_native_ordered().map_err(|e| failed(format!("SMLib offset: {e}")))?;
+        let fast = if crate::rigor::results_may_be_unchecked() { moved.unchecked_faces(&kept).map_err(sm("offset"))? } else { Vec::new() };
+        let fitted = moved.fitted_faces(&kept).map_err(sm("offset"))?;
         let faces = order.and_then(|order| moved.history().ok().and_then(|raw| raw.history(&[order], &kept).ok())).and_then(|h| {
             h.faces
                 .iter()
@@ -3746,7 +3779,7 @@ mod imp {
                 })
                 .collect::<Option<Vec<_>>>()
         });
-        Ok(Joined::Made(record, faces))
+        Ok(Joined::Made(record, faces, fast, fitted))
     }
 
     /// An index into SMLib's numbering `list` as the canonical record's: the same where SMLib

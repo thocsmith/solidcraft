@@ -225,6 +225,44 @@ fn a_creased_spline_face_builds_as_before_reported_as_fitted() {
     assert_eq!(bare.with_fitted_faces(fitted.clone()).fitted_faces(), fitted, "a saved model's list is taken back");
 }
 
+/// #32919 with #32959's joined corners: the creased face of
+/// [`a_creased_spline_face_builds_as_before_reported_as_fitted`] beside a flat face (x = 0, y from
+/// -20 to 0, as high) it meets at a sharp edge, the profile's start: the flat face runs along y and
+/// the profile leaves along (1, 0.8), a turn of 90° - atan(0.8) = 51.3°. Offset by 2 with the
+/// corner extended, the two stay one sheet (nothing moved apart). The creased face has no certified
+/// sheet there either: it is fitted and held fitted, its bound positive and within the result's
+/// tolerance, and named by its history as the creased face's offset; the flat face is not fitted.
+#[test]
+fn a_creased_face_joined_across_a_sharp_edge_is_fitted_and_held_fitted() {
+    use solidcore_record::{Plane, Seg2, Vec2};
+    use solidcraft_kernel_api::points::{ClassifiedPoint, PointNormalFace};
+    let creased = ridge(12.00002);
+    // the flat face runs into the corner the way the creased face's normal turns, so the two
+    // face one way across the edge they share (normal = run × z for both)
+    let at = Vec3::new(0.0, 0.0, 15.0);
+    let [ClassifiedPoint::On { normal, .. }] = creased.classify_points_with_normals(&[at], Some(PointNormalFace::Index(0))).unwrap()[..] else {
+        panic!("the profile's start is on the creased face")
+    };
+    let (from, to) = if normal.value[1] < 0.0 { (Vec2::new(0.0, -20.0), Vec2::new(0.0, 0.0)) } else { (Vec2::new(0.0, 0.0), Vec2::new(0.0, -20.0)) };
+    let plane = Plane { origin: Vec3::ZERO, x: Vec3::X, y: Vec3::Y };
+    let flat = crate::surfaces::extrude_sheet(&plane, &[vec![Seg2::Line { a: from, b: to }]], 0.0, 30.0).unwrap();
+    let sheet = crate::surfaces::stitch(&[&creased, &flat], 1e-6).unwrap();
+    assert_eq!(sheet.face_count(), 2);
+    let spline = |b: &Body, f: usize| !matches!(b.record().faces[f].surface, solidcore_record::brep::Surface::Plane { .. });
+    let ridge_face = (0..2).find(|&f| spline(&sheet, f)).unwrap();
+    let (out, kept_apart) = offset_surface_with(&sheet, &[0, 1], 2.0, 0.01, OffsetCorners::Extended).unwrap();
+    assert!(kept_apart.is_empty(), "joined: {kept_apart:?}");
+    assert_eq!(out.face_count(), 2);
+    let fitted = out.fitted_faces();
+    let [(f, tol)] = fitted.as_slice() else { panic!("one fitted face: {fitted:?}") };
+    assert!(*tol > 0.0 && *tol <= out.tolerance(), "{tol}");
+    let h = out.history().expect("a history");
+    let origins = &h.faces[*f].origins;
+    assert!(matches!(origins.as_slice(), [crate::history::FaceOrigin::Offset { operand: 0, face }] if *face == ridge_face), "{origins:?}");
+    let info = face_debug(&out, *f).unwrap();
+    assert_eq!((info.blend, info.offset, info.bound, info.proved), (None, None, Some(*tol), Some(false)), "{info:?}");
+}
+
 /// A smooth face whose middle knot has multiplicity 3 (its profile tangent continuous there, the
 /// control points either side in line) is offset, and the offset thickened by 1, as before: a
 /// certified net keeping that knot C0 is not kept, since a thicken of it could not prove the knot

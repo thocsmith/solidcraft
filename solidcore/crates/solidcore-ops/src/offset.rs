@@ -1496,8 +1496,10 @@ pub fn offset_sheet_with(body: &Body, distance: f64, contract: Contract) -> Resu
 /// offsets meet, or trimmed where they cross, each face on its source's exact (or certified)
 /// offset ([`construct_offset_sheet`], the `d` side of the one-sided thicken from `0` to
 /// `distance`). Faces that close (a block's six) give the offset solid. Each face of the result
-/// carries its source face's attributes (an application's provenance). Under `contract`, as
-/// [`offset_sheet_with`].
+/// carries its source face's attributes (an application's provenance). A face the construction
+/// leaves on an implicit offset surface is given its certified sheet, as [`offset_sheet`]'s are;
+/// one with no certified sheet it can keep (a crease inside its base) stays the implicit offset,
+/// which the body's writer fits (solidcraft#32919). Under `contract`, as [`offset_sheet_with`].
 ///
 /// The body's faces must face one way across their shared edges (the caller turns them, as for
 /// a thicken).
@@ -1516,7 +1518,12 @@ pub fn offset_sheet_joined(body: &Body, distance: f64, contract: Contract) -> Re
     }
     with_body_proof("offset::offset_sheet_joined", body, |k, b, proof, kept| {
         let expect = Expect::under(k, b, proof, contract)?;
-        match construct_offset_sheet(k, b, distance, &ConstructionOptions::default()) {
+        let tolerance = b.tolerance();
+        // each spline face's offset its certified sheet, keeping its definition; a face with
+        // none it can keep is left for the writer to fit, as offset_sheet's are (#32919)
+        match construct_offset_sheet(k, b, distance, &ConstructionOptions::default())
+            .and_then(|made| certified_sheets(k, made, tolerance))
+        {
             Ok(made) => match contract {
                 Contract::Proved => replace_keeping(k, b, made, expect, kept),
                 Contract::Closed => replace_closed(k, b, made, expect),
