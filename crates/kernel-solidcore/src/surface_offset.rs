@@ -31,7 +31,8 @@ pub fn offset_surface(body: &Body, faces: &[usize], distance: f64, tolerance: f6
 /// extended corners could not join and moved apart instead, each said by an
 /// [`OffsetKeptApart`] (none for [`OffsetCorners::Apart`]). Joined or apart, each spline face
 /// keeps its offset as its definition, and one with no certified sheet it can keep is fitted and
-/// held fitted ([`Body::fitted_faces`]), never refused (#32919).
+/// held fitted ([`Body::fitted_faces`]), never refused (#32919). Joined, the corner's construction
+/// certifies each face's offset itself, a slight crease's included, and that face keeps it.
 pub fn offset_surface_with(
     body: &Body,
     faces: &[usize],

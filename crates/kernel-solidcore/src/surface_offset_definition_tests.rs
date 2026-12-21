@@ -229,11 +229,13 @@ fn a_creased_spline_face_builds_as_before_reported_as_fitted() {
 /// [`a_creased_spline_face_builds_as_before_reported_as_fitted`] beside a flat face (x = 0, y from
 /// -20 to 0, as high) it meets at a sharp edge, the profile's start: the flat face runs along y and
 /// the profile leaves along (1, 0.8), a turn of 90° - atan(0.8) = 51.3°. Offset by 2 with the
-/// corner extended, the two stay one sheet (nothing moved apart). The creased face has no certified
-/// sheet there either: it is fitted and held fitted, its bound positive and within the result's
-/// tolerance, and named by its history as the creased face's offset; the flat face is not fitted.
+/// corner extended, the two stay one sheet (nothing moved apart). There the corner's construction
+/// certifies each moved face's offset itself (`certify_general_offset`, always proved), and this
+/// crease is slight enough for it: the creased face keeps its offset by 2 as its definition, its
+/// bound within the result's tolerance, and nothing is fitted: the face says what it is (before,
+/// the joined sheet dropped every face's mark).
 #[test]
-fn a_creased_face_joined_across_a_sharp_edge_is_fitted_and_held_fitted() {
+fn a_creased_face_joined_across_a_sharp_edge_keeps_the_corners_certified_offset() {
     use solidcore_record::{Plane, Seg2, Vec2};
     use solidcraft_kernel_api::points::{ClassifiedPoint, PointNormalFace};
     let creased = ridge(12.00002);
@@ -253,14 +255,18 @@ fn a_creased_face_joined_across_a_sharp_edge_is_fitted_and_held_fitted() {
     let (out, kept_apart) = offset_surface_with(&sheet, &[0, 1], 2.0, 0.01, OffsetCorners::Extended).unwrap();
     assert!(kept_apart.is_empty(), "joined: {kept_apart:?}");
     assert_eq!(out.face_count(), 2);
-    let fitted = out.fitted_faces();
-    let [(f, tol)] = fitted.as_slice() else { panic!("one fitted face: {fitted:?}") };
-    assert!(*tol > 0.0 && *tol <= out.tolerance(), "{tol}");
     let h = out.history().expect("a history");
-    let origins = &h.faces[*f].origins;
-    assert!(matches!(origins.as_slice(), [crate::history::FaceOrigin::Offset { operand: 0, face }] if *face == ridge_face), "{origins:?}");
-    let info = face_debug(&out, *f).unwrap();
-    assert_eq!((info.blend, info.offset, info.bound, info.proved), (None, None, Some(*tol), Some(false)), "{info:?}");
+    let from_ridge =
+        |f: &usize| matches!(h.faces[*f].origins.as_slice(), [crate::history::FaceOrigin::Offset { operand: 0, face }] if *face == ridge_face);
+    let found: Vec<usize> = (0..2).filter(from_ridge).collect();
+    let [f] = found[..] else { panic!("one face is the creased face's offset: {:?}", h.faces.iter().map(|x| &x.origins).collect::<Vec<_>>()) };
+    let info = face_debug(&out, f).unwrap();
+    assert_eq!(info.blend, Some(BlendKind::Offset), "kept as an offset: {info:?} (fitted: {:?})", out.fitted_faces());
+    let of = info.offset.as_ref().unwrap();
+    assert_eq!(of.distance.abs(), 2.0, "{info:?}");
+    let bound = info.bound.unwrap();
+    assert!(bound > 0.0 && bound <= out.tolerance(), "{info:?}");
+    assert!(out.fitted_faces().is_empty(), "nothing fitted: {:?}", out.fitted_faces());
 }
 
 /// A smooth face whose middle knot has multiplicity 3 (its profile tangent continuous there, the
