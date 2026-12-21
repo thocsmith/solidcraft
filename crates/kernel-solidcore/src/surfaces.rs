@@ -3457,7 +3457,11 @@ mod imp {
     /// The faces `unchecked` (of `r`) were built with "Certify geometry" off: they go into the
     /// stitch with their bounds as stated and come out unchecked (#32919).
     pub(super) fn stitched_offsets(r: &Brep, tol: f64, unchecked: &[usize]) -> Result<(Body, Option<History>)> {
-        if crate::validation::skipped() { stitched_with(r, tol, true, false, unchecked, |_, _, _| Ok(())) } else { stitched_keeping(r, tol, false, unchecked) }
+        if crate::validation::skipped() {
+            stitched_with(r, tol, true, false, unchecked, |_, _, _| Ok(()))
+        } else {
+            stitched_keeping(r, tol, false, unchecked)
+        }
     }
 
     /// [`stitched`], taking a result whose check fails no more tests outside `exempt` than the
