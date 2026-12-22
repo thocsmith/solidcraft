@@ -8632,6 +8632,39 @@ mod tests {
         }
     }
 
+    /// A list with a sheet of two faces, an L on y = 0 and x = 0 stitched beforehand:
+    ///
+    /// - With one sheet on x = 40 and a base, all 3 short of each other: each is extended once,
+    ///   the L at both its lower edges and its end. 1600 + 3 · 40 × 20 = 4000, 4 faces, 11 edges
+    ///   with 5 shared, 6 free.
+    /// - With two sheets on x = 40 and y = 40, all through a base that runs 10 past them: the L
+    ///   ends inside the base until the other two have cut it, so it is cut by them first,
+    ///   whatever the order of the list. 1600 + 4 · 40 × 20 = 4800, 5 faces, 12 edges, the 4 of
+    ///   the rim free.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_takes_a_sheet_of_two_faces_in_every_order() {
+        let bent = |s: &mut Session, end: f64, z: [f64; 2]| {
+            upright(s, "Bent", [0.0, 0.0], [end, 0.0], z);
+            upright(s, "Other", [0.0, 40.0], [0.0, 0.0], z);
+            run(s, "surface.stitch", json!({"bodies": ["Bent", "Other"], "allow_open": true}));
+        };
+        let short = |s: &mut Session| {
+            sheet(s, "XY", "Base", [3.0, 3.0], [37.0, 40.0]);
+            bent(s, 37.0, [3.0, 20.0]);
+            upright(s, "Right", [40.0, 3.0], [40.0, 40.0], [3.0, 20.0]);
+        };
+        let at = [("Base", [20.0, 20.0, 0.0]), ("Bent", [20.0, 0.0, 10.0]), ("Right", [40.0, 20.0, 10.0]), ("Back", [20.0, 40.0, 10.0])];
+        closes("short", short, &at[..3], 4000.0, 1e-6, [4, 11, 6]);
+        let through = |s: &mut Session| {
+            sheet(s, "XY", "Base", [-10.0, -10.0], [50.0, 50.0]);
+            bent(s, 40.0, [-5.0, 20.0]);
+            upright(s, "Right", [40.0, 0.0], [40.0, 40.0], [-5.0, 20.0]);
+            upright(s, "Back", [40.0, 40.0], [0.0, 40.0], [-5.0, 20.0]);
+        };
+        closes("through", through, &at, 4800.0, 1e-6, [5, 12, 4]);
+    }
+
     /// A sheet of the list that meets none of the others is refused by name, with the nearest
     /// and how far it is, and nothing is changed: 460 along from the base's edge at x = 40, far
     /// past any it could be extended to.

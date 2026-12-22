@@ -1099,7 +1099,7 @@ fn both_stop_short(why: Option<&str>) -> KernelError {
 /// Whether every face of surface `x` lies on the surface of its first face (one face, or
 /// coplanar stitched patches), by the exact surfaces: the same analytic surface within a
 /// millionth of its size inside its box, or the same exact surface definition.
-fn on_one_surface(x: &Body) -> bool {
+pub(crate) fn on_one_surface(x: &Body) -> bool {
     let tol = touch_of(x);
     let region = x.outline_bounds();
     let first = (crate::face_surface_kind(x, 0), x.face_exact(0));

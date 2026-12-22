@@ -308,14 +308,15 @@ fn by_distance(body: &Body, at: &[Vec3], picked: &[(usize, usize)], distance: f6
 }
 
 /// `body` continued naturally by `distance` past the edges picked at `at`, their neighbours
-/// lengthened with them, as [`extend_surface`] continues it; or as far as the kernel names it can
-/// be, where that is less. For an extension to be cut back, whose length only has to be enough:
+/// lengthened with them, as [`extend_surface`] continues it; or, where that is less, as far as the
+/// kernel names it can be, or a flat sheet's sides stay apart. For an extension to be cut back, whose length only has to be enough:
 /// the caller checks that it is.
 pub(crate) fn extend_by_at_most(body: &Body, at: &[Vec3], distance: f64) -> Result<Body> {
     body.require_brep("extend")?;
     let record = crate::native::brep_record(body)?;
     if plain_planar(&record) {
-        return crate::surfaces::extend(body, at, distance);
+        // Two sides that run together would cross past where they meet.
+        return crate::surfaces::extend(body, at, distance.min(0.99 * crate::surfaces::sides_cross_at(body, at)?));
     }
     let picked = picked_edges(&record, body.size(), at)?;
     let made = |distance: f64| by_distance(body, at, &picked, distance, ExtendMode::Natural, &mut Vec::new());

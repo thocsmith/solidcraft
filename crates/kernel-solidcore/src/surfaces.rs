@@ -1759,22 +1759,26 @@ fn unless_stopped(e: KernelError) -> Result<OffsetKeptApart> {
     }
 }
 
-/// A planar surface extended: the chosen straight edges (picked by points on them) move outward in
-/// the face's plane by `distance`, their neighbours lengthened to meet them. The result's history
-/// is over `[body]`: the face is the body's face rebuilt, each edge the one it was moved from.
-pub fn extend(body: &Body, at: &[Vec3], distance: f64) -> Result<Body> {
-    body.require_brep("extend")?;
-    crate::checks::extend(distance)?;
-    let r = body.record();
-    let [face] = r.faces.as_slice() else { return Err(invalid("not supported yet: extending a surface of more than one face")) };
-    let (origin, du, dv) = match face.surface {
-        b::Surface::Plane { origin, u_axis, v_axis } => (v3(origin), v3(u_axis), v3(v_axis)),
-        b::Surface::PlaneThrough { origin, u_point, v_point } => (v3(origin), v3(u_point) - v3(origin), v3(v_point) - v3(origin)),
+/// The one flat face without holes that [`extend`] takes: its plane (origin and the two axes) and
+/// its rim. Any other body is refused.
+fn flat_face(body: &Body) -> Result<([Vec3; 3], &[b::OrientedEdge])> {
+    let [face] = body.record().faces.as_slice() else { return Err(invalid("not supported yet: extending a surface of more than one face")) };
+    let plane = match face.surface {
+        b::Surface::Plane { origin, u_axis, v_axis } => [v3(origin), v3(u_axis), v3(v_axis)],
+        b::Surface::PlaneThrough { origin, u_point, v_point } => [v3(origin), v3(u_point) - v3(origin), v3(v_point) - v3(origin)],
         _ => return Err(invalid("not supported yet: extending a surface that is not planar")),
     };
+    let [b::Loop::Edges { edges: rim }] = face.loops.as_slice() else { return Err(invalid("not supported yet: extending a surface with holes")) };
+    Ok((plane, rim))
+}
+
+/// The corners of [`extend`]'s result in the order of the rim, each with the direction along the
+/// loop of the edge that starts there.
+fn moved_corners(body: &Body, at: &[Vec3], distance: f64) -> Result<Vec<(Vec3, Vec3)>> {
+    let r = body.record();
+    let ([_, du, dv], rim) = flat_face(body)?;
     // The outer loop runs counter-clockwise about the surface's natural normal.
     let n = du.cross(dv).normalized().ok_or_else(|| invalid("a planar face with no normal"))?;
-    let [b::Loop::Edges { edges: rim }] = face.loops.as_slice() else { return Err(invalid("not supported yet: extending a surface with holes")) };
     let chosen: Vec<usize> = at.iter().map(|p| edge_near(body, *p).ok_or_else(|| invalid(format!("no edge at {p}")))).collect::<Result<_>>()?;
     let m = rim.len();
     // Each edge as a line (point, direction along the loop), moved outward when chosen.
@@ -1795,10 +1799,40 @@ pub fn extend(body: &Body, at: &[Vec3], distance: f64) -> Result<Body> {
         let cc = c.dot(c);
         (cc >= 1e-24).then(|| p + d * ((q - p).cross(e).dot(c) / cc))
     };
+    Ok((0..m)
+        .filter_map(|i| {
+            let (prev, cur) = (lines.get((i + m - 1) % m)?, lines.get(i)?);
+            Some((meet(*prev, *cur).unwrap_or(cur.0), cur.1))
+        })
+        .collect())
+}
+
+/// How far [`extend`] can move the edges at `at` before one of the face's edges has shrunk to
+/// nothing and turns back on itself (two sides that run together meet there); infinite where
+/// none does. An edge's length, along its own direction, changes evenly with the distance.
+pub(crate) fn sides_cross_at(body: &Body, at: &[Vec3]) -> Result<f64> {
+    let lengths = |distance: f64| -> Result<Vec<f64>> {
+        let corners = moved_corners(body, at, distance)?;
+        let next = corners.iter().cycle().skip(1);
+        Ok(corners.iter().zip(next).map(|((a, d), (z, _))| (*z - *a).dot(*d)).collect())
+    };
+    let (now, then) = (lengths(0.0)?, lengths(1.0)?);
+    Ok(now.iter().zip(&then).filter(|(l, k)| *k < *l).map(|(l, k)| l / (l - k)).fold(f64::INFINITY, f64::min))
+}
+
+/// A planar surface extended: the chosen straight edges (picked by points on them) move outward in
+/// the face's plane by `distance`, their neighbours lengthened to meet them. The result's history
+/// is over `[body]`: the face is the body's face rebuilt, each edge the one it was moved from.
+pub fn extend(body: &Body, at: &[Vec3], distance: f64) -> Result<Body> {
+    body.require_brep("extend")?;
+    crate::checks::extend(distance)?;
+    let r = body.record();
+    let ([origin, du, dv], rim) = flat_face(body)?;
+    let corners = moved_corners(body, at, distance)?;
+    let m = corners.len();
     let mut parts = Parts { tolerance: r.tolerance, ..Parts::default() };
-    for i in 0..m {
-        let (Some(prev), Some(cur)) = (lines.get((i + m - 1) % m), lines.get(i)) else { continue };
-        parts.vertices.push(b::Vertex { point: a3(meet(*prev, *cur).unwrap_or(cur.0)), tolerance: r.tolerance });
+    for (corner, _) in &corners {
+        parts.vertices.push(b::Vertex { point: a3(*corner), tolerance: r.tolerance });
     }
     for i in 0..m {
         let (Some(a), Some(z)) = (parts.vertices.get(i), parts.vertices.get((i + 1) % m)) else { continue };

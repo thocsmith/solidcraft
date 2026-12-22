@@ -270,8 +270,10 @@ fn landing(sheets: &[Sheet], (from, k): (usize, usize), p: &Station, to: usize, 
     let (Some(x), Some(y)) = (sheets.get(from), sheets.get(to)) else { return Ok(None) };
     let (Some(side), Some(other)) = (x.sides.get(k), y.faces.get(face)) else { return Ok(None) };
     let Some(own) = x.faces.get(side.face) else { return Ok(None) };
+    // Short by its own measure, as its cut asks it: a small sheet can be short of a large one by
+    // less than what counts as touching for the large one.
+    let Some((gap, q, sign)) = way_to(own, p, other, x.touch, x.behind(side.face, p) + x.touch) else { return Ok(None) };
     let touch = x.touch.max(y.touch);
-    let Some((gap, q, sign)) = way_to(own, p, other, touch, x.behind(side.face, p) + touch) else { return Ok(None) };
     let Some(past) = y.past(face, q, 2.0 * touch)? else { return Ok(None) };
     // A side it lands past is continued no farther than its own face is long either.
     for (l, by) in &past {
@@ -348,18 +350,19 @@ fn is_kept(sheets: &[Sheet], pairs: &BTreeSet<[usize; 2]>, x: usize, p: Vec3) ->
     sheet.keep.iter().any(|k| cuts.iter().all(|(surface, touch)| same(surface.at(p), surface.at(*k), *touch)))
 }
 
-/// The pairs of sheets that touch or cross as they are, by the exact distance between them.
-fn touching(sheets: &[Sheet]) -> Result<BTreeSet<[usize; 2]>> {
-    let mut pairs = BTreeSet::new();
+/// The pairs of sheets that touch or cross as they are, by the exact distance between them, each
+/// with whether they do by the finer measure of the two as well: a large sheet's takes in a gap
+/// that a small one is short by.
+fn touching(sheets: &[Sheet]) -> Result<BTreeMap<[usize; 2], bool>> {
+    let mut pairs = BTreeMap::new();
     for (i, a) in sheets.iter().enumerate() {
         for (j, b) in sheets.iter().enumerate().skip(i + 1) {
-            let touch = a.touch.max(b.touch);
-            let met = match a.body.touches_within(b.body, touch)? {
-                Some(met) => met,
-                None => apart(a, b)? <= touch,
+            let within = |touch: f64| match a.body.touches_within(b.body, touch)? {
+                Some(met) => Ok::<bool, KernelError>(met),
+                None => Ok(apart(a, b)? <= touch),
             };
-            if met {
-                pairs.insert([i, j]);
+            if within(a.touch.max(b.touch))? {
+                pairs.insert([i, j], within(a.touch.min(b.touch))?);
             }
         }
     }
@@ -390,7 +393,8 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
     let landings = landings(&sheets)?;
     // What a sheet cuts away of another depends on which meet, and which meet on what is left:
     // from all that face each other, until the two agree.
-    let of = |held: &[&Landing]| -> BTreeSet<[usize; 2]> { touching.iter().copied().chain(held.iter().map(|l| pair(l.from.0, l.to))).collect() };
+    let of_pairs = |held: &[&Landing]| -> BTreeSet<[usize; 2]> { held.iter().map(|l| pair(l.from.0, l.to)).collect() };
+    let of = |held: &[&Landing]| -> BTreeSet<[usize; 2]> { touching.keys().copied().chain(of_pairs(held)).collect() };
     let mut held = settled(&landings, |_| true);
     let mut pairs = of(&held);
     for _ in 0..=sheets.len() {
@@ -403,6 +407,10 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
     }
     let mut notes = Vec::new();
     if !extend {
+        // Sheets that touch by the larger one's measure alone, while a side of one is short of the
+        // other, stop short.
+        let short = of_pairs(&held);
+        let touching: BTreeSet<[usize; 2]> = touching.iter().filter(|(p, finely)| **finely || !short.contains(*p)).map(|(p, _)| *p).collect();
         for [a, b] in pairs.difference(&touching) {
             let (Some(a), Some(b)) = (sheets.get(*a), sheets.get(*b)) else { continue };
             notes.push(format!(
@@ -421,7 +429,8 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
     for (k, sheet) in sheets.iter().enumerate() {
         grown.push(if extend { continued_past(&sheets, k, sheet, &held)? } else { None });
     }
-    Ok(SheetsMeeting { grown, pairs: pairs.into_iter().collect(), notes })
+    let one_surface = sheets.iter().map(|s| crate::surface_trim::on_one_surface(s.body)).collect();
+    Ok(SheetsMeeting { grown, pairs: pairs.into_iter().collect(), one_surface, notes })
 }
 
 /// The refusal of sheet `k` of the list, which meets none of the others: `short` where Extend
@@ -478,7 +487,7 @@ fn continued_past(sheets: &[Sheet], k: usize, sheet: &Sheet, held: &[&Landing]) 
             && let Some(y) = sheets.get(l.to)
             && let Some(surface) = y.faces.get(l.face)
         {
-            faced.push((surface, l.sign, y.touch.max(sheet.touch)));
+            faced.push((surface, l.sign, sheet.touch));
         }
     }
     let mut refused = None;
@@ -489,6 +498,10 @@ fn continued_past(sheets: &[Sheet], k: usize, sheet: &Sheet, held: &[&Landing]) 
             Ok(_) => {}
             Err(e) if halted(&e) => return Err(e),
             Err(e) => refused = refused.or(Some(e)),
+        }
+        // A stopped query can read as "no".
+        if crate::surface_extend::stopped() {
+            return Err(KernelError::Stopped("trim: stopped".into()));
         }
     }
     let to: BTreeSet<&str> = held.iter().filter(|l| l.from.0 == k).filter_map(|l| sheets.get(l.to)).map(|s| s.name).collect();
@@ -654,5 +667,41 @@ mod tests {
         // By two and a half times 0.5, 1.25 along the arc: 0.75 past the base.
         let [low, high] = span(&met, 1);
         assert!((low.z + 0.75).abs() < 0.01 && (high.z - 10.0).abs() < 1e-6 && low.x.abs() < 1e-6, "{low} {high}");
+    }
+
+    /// A flat sheet whose sides run together: 40 wide at the base and 10 at z = 30, so that they
+    /// meet 10 past its top. A lid 5 above it calls for two and a half times that, 12.5, where
+    /// the sides would have crossed; it is continued as far as they stay apart, a hundredth short
+    /// of 10. Trimmed by the lid it is 40 wide to 5, over 35: 787.5.
+    #[test]
+    fn a_sheet_whose_sides_run_together_is_not_continued_past_where_they_meet() {
+        let outer = Loop2::polygon(&[Vec2::ZERO, Vec2::new(40.0, 0.0), Vec2::new(25.0, 30.0), Vec2::new(15.0, 30.0)]);
+        let tapered = patch_region(&Plane::new(Vec3::ZERO, Vec3::X, Vec3::Z).unwrap(), &Region2 { outer, holes: vec![] }).unwrap();
+        let lid = flat(Vec3::new(0.0, -20.0, 35.0), Vec3::X, Vec3::Y, [40.0, 40.0]);
+        let keep = [20.0, 0.0, 10.0];
+        let met = meeting(&[("Tapered", &tapered, keep), ("Lid", &lid, [20.0, 10.0, 35.0])], true).unwrap();
+        assert_eq!(met.pairs, [[0, 1]]);
+        let [low, high] = span(&met, 0);
+        assert!(close(low, [0.0, 0.0, 0.0]) && close(high, [40.0, 0.0, 39.9]), "{low} {high}");
+        let cut = crate::trim_by_met_sheet(met.grown[0].as_ref().unwrap(), &lid, TrimKeep::Side(Vec3::from(keep))).unwrap();
+        assert!((measure(&cut).unwrap().area - 787.5).abs() < 1e-6, "{}", measure(&cut).unwrap().area);
+    }
+
+    /// A small sheet 0.002 above a large base, less than a millionth of the base's size and far
+    /// more than one of its own: it is short of the base, as its own cut would find it. It is
+    /// continued through it with `extend`, and cut to 40 × 20.002; without, it meets nothing.
+    #[test]
+    fn a_small_sheet_is_short_by_its_own_measure() {
+        let floor = base([0.0, 3000.0], [0.0, 3000.0]);
+        let a = upright([1000.0, 1480.0], [1000.0, 1520.0], [0.002, 20.002]);
+        let keep = [1000.0, 1500.0, 10.0];
+        let sheets = [("Base", &floor, [1500.0, 1500.0, 0.0]), ("A", &a, keep)];
+        let met = meeting(&sheets, true).unwrap();
+        assert_eq!(met.pairs, [[0, 1]]);
+        assert!(met.grown[0].is_none());
+        let cut = crate::trim_by_met_sheet(met.grown[1].as_ref().unwrap(), &floor, TrimKeep::Side(Vec3::from(keep))).unwrap();
+        assert!((measure(&cut).unwrap().area - 800.08).abs() < 1e-6, "{}", measure(&cut).unwrap().area);
+        let e = meeting(&sheets, false).unwrap_err().to_string();
+        assert!(e.contains("does not reach any of the other surfaces") && e.contains("extend it to meet"), "{e}");
     }
 }

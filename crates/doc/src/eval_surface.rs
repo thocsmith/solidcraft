@@ -2488,7 +2488,10 @@ fn several_trim(
     let mut trimmed = Vec::with_capacity(members.len());
     for (k, ((_, b, _, _, picks), sheet)) in members.iter().zip(&sheets).enumerate() {
         let by = met.pairs.iter().filter_map(|[p, q]| if *p == k { Some(*q) } else { (*q == k).then_some(*p) });
-        let tools: Vec<(&str, &Traced)> = by.filter_map(|l| Some((members.get(l)?.1.name.as_str(), sheets.get(l)?))).collect();
+        // The ones on one surface first ([`kept_cells`]).
+        let (flat, bent): (Vec<usize>, Vec<usize>) = by.partition(|l| met.one_surface.get(*l).copied().unwrap_or(false));
+        let tools: Vec<(&str, &Traced)> =
+            flat.into_iter().chain(bent).filter_map(|l| Some((members.get(l)?.1.name.as_str(), sheets.get(l)?))).collect();
         trimmed.push(kept_cells(&b.name, sheet, picks, &tools)?);
     }
     if stitch {
@@ -2528,16 +2531,32 @@ fn several_trim(
 /// join again, at the next cut, the pieces an earlier cut parted. Instead each point is carried
 /// through all the cuts alone, keeping only its own region each time, and the pieces the points
 /// end on are sewn into one body. A point on a piece another point already ended on adds nothing.
+///
+/// The order of `tools` is not chosen by the list: those on one surface come first, whose cuts can
+/// be made in any order. One of several surfaces cuts by itself as it is, and is refused where it
+/// ends inside what it is given; another cut may take that part away, so it is asked again after
+/// the others, until none of those left cuts.
 fn kept_cells(name: &str, shown: &Traced, picks: &[Vec3], tools: &[(&str, &Traced)]) -> Result<Traced> {
     let cut_through = |mut cut: Traced, keep: kernel::TrimKeep<'_>| -> Result<Traced> {
-        for (by, tool) in tools {
-            let kept = match kernel::trim_by_met_sheet(&cut.body, &tool.body, keep) {
-                Err(kernel::KernelError::Invalid(why)) => return Err(DocError::Invalid(format!("`{name}` can't be trimmed by `{by}`: {why}"))),
-                kept => kept?,
-            };
-            cut = Traced::step(kept, &[&cut]);
+        let mut left: Vec<&(&str, &Traced)> = tools.iter().collect();
+        loop {
+            let (mut refused, mut again) = (None, Vec::new());
+            let asked = left.len();
+            for tool in left {
+                match kernel::trim_by_met_sheet(&cut.body, &tool.1.body, keep) {
+                    Err(kernel::KernelError::Invalid(why)) => {
+                        refused.get_or_insert_with(|| DocError::Invalid(format!("`{name}` can't be trimmed by `{}`: {why}", tool.0)));
+                        again.push(tool);
+                    }
+                    kept => cut = Traced::step(kept?, &[&cut]),
+                }
+            }
+            match refused {
+                None => return Ok(cut),
+                Some(why) if again.len() == asked => return Err(why),
+                Some(_) => left = again,
+            }
         }
-        Ok(cut)
     };
     if picks.len() <= 1 {
         return cut_through(shown.clone(), keep_of(picks));

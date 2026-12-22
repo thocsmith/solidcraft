@@ -201,6 +201,9 @@ pub struct SheetsMeeting<B> {
     /// The sheets that meet, by their places in the list, the lower first: each is trimmed by
     /// the other.
     pub pairs: Vec<[usize; 2]>,
+    /// Whether each sheet lies on one surface, and so cuts the others by all of it. One that
+    /// doesn't cuts by itself as it is, and must cut through what it is given.
+    pub one_surface: Vec<bool>,
     /// What is left short, for the feature's warning.
     pub notes: Vec<String>,
 }
