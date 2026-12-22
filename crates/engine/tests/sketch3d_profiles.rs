@@ -255,3 +255,193 @@ fn a_3d_arc_loop_patched_by_0_64_0_says_it_came_out_differently() {
     let (rebuilt, edges) = patched(&mut opened);
     assert!((rebuilt - disc).abs() < 1e-9 && edges == 2, "{rebuilt}, {edges} edges");
 }
+
+/// The saddle of the issue (#34059) as a closed ring of points.
+const SADDLE: [[f64; 3]; 5] = [[0.0, 0.0, 0.0], [20.0, 0.0, 4.0], [20.0, 20.0, 0.0], [0.0, 20.0, 4.0], [0.0, 0.0, 0.0]];
+
+/// A flat right triangle of 3D lines apart from the saddle, 10 mm along x and 10 up: 50 mm².
+const TRIANGLE: [[f64; 3]; 4] = [[40.0, 0.0, 0.0], [50.0, 0.0, 0.0], [40.0, 0.0, 10.0], [40.0, 0.0, 0.0]];
+
+/// Runs `edits` in sketch A, then rebuilds the design to its end.
+fn edit_a(s: &mut Session, edits: &[(&str, Value)]) {
+    run(s, "sketch.edit", json!({ "sketch": "A" }));
+    for (cmd, params) in edits {
+        run(s, cmd, params.clone());
+    }
+    run(s, "sketch.finish", json!({}));
+    run(s, "timeline.rollback", json!({}));
+}
+
+/// The curves of loop `i` of sketch A's `profiles_3d`, and whether it is a planar loop.
+fn loop_of_a(s: &mut Session, i: usize) -> (Vec<String>, bool) {
+    let si = run(s, "sketch.inspect", json!({ "sketch": "A" }));
+    let l = &si["profiles_3d"][i];
+    let curves = l["curves"].as_array().unwrap_or_else(|| panic!("no loop {i}: {si}"));
+    (curves.iter().map(|c| c.as_str().unwrap().to_string()).collect(), l["planar"] != json!(false))
+}
+
+/// Why the design's last feature does not build, if it does not.
+fn last_error(s: &Session) -> Option<String> {
+    let id = s.doc.features.last().unwrap().id;
+    s.model.result(id).and_then(|r| r.error.clone())
+}
+
+/// The saved 3D loops of the design's last feature, a Patch: by index, and by their curves.
+fn saved_loops(s: &Session) -> (Vec<usize>, Vec<Vec<String>>) {
+    match &s.doc.features.last().unwrap().kind {
+        solidcraft_doc::FeatureKind::Patch { profiles_3d, loops_3d, .. } => (profiles_3d.clone(), loops_3d.clone()),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A patched loop that lies in no plane is that loop however the sketch's list is numbered: a flat
+/// triangle drawn after the patch takes its index 0, one drawn before the saddle and deleted after
+/// the patch gives it index 0 back, and the patch keeps its four edges and its area both times,
+/// saved and reopened too. Before, the patch turned into the triangle, or failed.
+#[test]
+fn a_patched_saddle_stays_the_saddle_when_a_flat_triangle_is_drawn_or_deleted() {
+    let mut s = sketch_3d(&SADDLE);
+    run(&mut s, "surface.patch", json!({ "sketch": "A", "profiles_3d": [0] }));
+    let (area, edges) = patched(&mut s);
+    // The fill lies over the 20 mm square, and slopes.
+    assert!(area > 400.0 && edges == 4, "{area}, {edges} edges");
+    let (saddle, _) = loop_of_a(&mut s, 0);
+    assert_eq!(saved_loops(&s), (Vec::new(), vec![saddle.clone()]), "kept by its curves");
+    edit_a(&mut s, &[("sketch.line3d", json!({ "points": TRIANGLE }))]);
+    assert!(loop_of_a(&mut s, 0).1, "the triangle is loop 0 now");
+    assert_eq!(loop_of_a(&mut s, 1), (saddle, false));
+    assert_eq!(last_error(&s), None);
+    let (now, edges) = patched(&mut s);
+    assert!((now - area).abs() < 1e-9 && edges == 4, "the saddle still: {now} vs {area}, {edges} edges");
+    let mut again = crate::session_new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+    assert_eq!(saved_loops(&again), saved_loops(&s));
+    let (now, edges) = patched(&mut again);
+    assert!((now - area).abs() < 1e-9 && edges == 4, "reopened: {now} vs {area}, {edges} edges");
+
+    // The triangle first: the saddle is loop 1 when it is patched, and loop 0 after.
+    let mut s = sketch_3d(&TRIANGLE);
+    edit_a(&mut s, &[("sketch.line3d", json!({ "points": SADDLE }))]);
+    let (triangle, flat) = loop_of_a(&mut s, 0);
+    assert!(flat);
+    run(&mut s, "surface.patch", json!({ "sketch": "A", "profiles_3d": [1] }));
+    let (was, edges) = patched(&mut s);
+    assert!((was - area).abs() < 1e-9 && edges == 4, "{was} vs {area}, {edges} edges");
+    edit_a(&mut s, &[("sketch.delete", json!({ "entities": triangle }))]);
+    assert!(!loop_of_a(&mut s, 0).1, "the saddle is loop 0 now");
+    assert_eq!(last_error(&s), None);
+    let (now, edges) = patched(&mut s);
+    assert!((now - area).abs() < 1e-9 && edges == 4, "{now} vs {area}, {edges} edges");
+}
+
+/// Both kinds in one patch: the planar loop is saved by its index, as before, and the other by its
+/// curves, whichever is picked first; the patches come planar loop first.
+#[test]
+fn a_patch_of_both_kinds_saves_the_planar_loop_by_index_and_the_other_by_its_curves() {
+    let mut s = sketch_3d(&SADDLE);
+    edit_a(&mut s, &[("sketch.line3d", json!({ "points": TRIANGLE }))]);
+    let (saddle, _) = loop_of_a(&mut s, 1);
+    run(&mut s, "surface.patch", json!({ "sketch": "A", "profiles_3d": [1, 0] }));
+    assert_eq!(saved_loops(&s), (vec![0], vec![saddle]));
+    let m = run(&mut s, "inspect.measure", json!({}));
+    let area = |i: usize| m["bodies"][i]["area_mm2"].as_f64().unwrap();
+    assert!((area(0) - 50.0).abs() < 1e-9 && area(1) > 400.0, "{m}");
+}
+
+/// A curve of the patched loop taken away, or drawn again as a new curve, is refused by name with
+/// what to do about it, and never read as another loop; picking the loop again builds it.
+#[test]
+fn a_patched_saddle_with_a_curve_gone_is_refused_by_name() {
+    let mut s = sketch_3d(&SADDLE);
+    run(&mut s, "surface.patch", json!({ "sketch": "A", "profiles_3d": [0] }));
+    let (area, _) = patched(&mut s);
+    let (saddle, _) = loop_of_a(&mut s, 0);
+    // A flat triangle stands by to be taken for it.
+    edit_a(&mut s, &[("sketch.line3d", json!({ "points": TRIANGLE })), ("sketch.delete", json!({ "entities": [saddle[1]] }))]);
+    let refused = |s: &Session| {
+        let e = last_error(s).expect("the patch is refused");
+        assert!(e.contains(&saddle.join(", ")) && e.contains("pick the patch's loop again"), "{e}");
+    };
+    refused(&s);
+    // The same line drawn again is another curve: the loop closes, but it is not the one picked.
+    edit_a(&mut s, &[("sketch.line3d", json!({ "points": [SADDLE[1], SADDLE[2]] }))]);
+    let (redrawn, flat) = loop_of_a(&mut s, 1);
+    assert!(!flat && redrawn.len() == 4 && !redrawn.contains(&saddle[1]), "{redrawn:?}");
+    refused(&s);
+    run(&mut s, "surface.patch", json!({ "sketch": "A", "profiles_3d": [1], "body_name": "Again" }));
+    assert_eq!(last_error(&s), None);
+    let m = run(&mut s, "inspect.measure", json!({ "bodies": ["Again"] }));
+    assert!((m["bodies"][0]["area_mm2"].as_f64().unwrap() - area).abs() < 1e-9, "{m}");
+}
+
+/// A curve of the patched loop split in two is followed as both pieces, as a sheet drawn along
+/// curves follows them: the patch has five edges, still within the saddle's own height. A third
+/// curve joining the loop's corner leaves no loop that is the patch's own, and is refused.
+#[test]
+fn a_patched_saddle_follows_a_split_curve() {
+    let mut s = sketch_3d(&SADDLE);
+    run(&mut s, "surface.patch", json!({ "sketch": "A", "profiles_3d": [0] }));
+    let (area, _) = patched(&mut s);
+    let (saddle, _) = loop_of_a(&mut s, 0);
+    // The first line runs over (10, 0) on the sketch's plane.
+    edit_a(&mut s, &[("sketch.break", json!({ "curve": saddle[0], "points": [[10.0, 0.0]] }))]);
+    assert_eq!(last_error(&s), None);
+    assert_eq!(saved_loops(&s).1[0].len(), 5, "{:?}", saved_loops(&s));
+    let (now, edges) = patched(&mut s);
+    // The loop is the same curve in space, so the fill is the same up to how it samples its sides.
+    assert!((now - area).abs() < 0.01 && edges == 5, "{now} vs {area}, {edges} edges");
+    edit_a(&mut s, &[("sketch.line3d", json!({ "points": [SADDLE[0], SADDLE[2]] }))]);
+    let e = last_error(&s).expect("no loop is the patch's own");
+    assert!(e.contains("another curve joins them"), "{e}");
+}
+
+/// The saddle's two high corners moved down into the plane of the others: the same four curves
+/// now close a planar loop, and the patch is the flat 20 mm square, 400 mm².
+#[test]
+fn a_patched_saddle_moved_into_a_plane_is_that_plane() {
+    let mut s = sketch_3d(&SADDLE);
+    run(&mut s, "surface.patch", json!({ "sketch": "A", "profiles_3d": [0] }));
+    let (saddle, _) = loop_of_a(&mut s, 0);
+    let down = |wire: &str, to: [f64; 3]| ("sketch.move3d", json!({ "wire": wire, "index": 1, "to": to }));
+    edit_a(&mut s, &[down(&saddle[0], [20.0, 0.0, 0.0]), down(&saddle[2], [0.0, 20.0, 0.0])]);
+    assert!(loop_of_a(&mut s, 0).1, "a planar loop now");
+    assert_eq!(last_error(&s), None);
+    let (area, edges) = patched(&mut s);
+    assert!((area - 400.0).abs() < 1e-6 && edges == 4, "{area}, {edges} edges");
+}
+
+/// A planar loop is still saved by its index, and an index is only ever a planar loop's: the
+/// tilted square bent out of its plane after it was patched is refused, as before, and says why.
+#[test]
+fn a_planar_loop_bent_after_it_was_patched_is_refused() {
+    let square = [[-6.0, -6.0, 0.0], [6.0, -6.0, 4.0], [6.0, 6.0, 4.0], [-6.0, 6.0, 0.0], [-6.0, -6.0, 0.0]];
+    let mut s = sketch_3d(&square);
+    run(&mut s, "surface.patch", json!({ "sketch": "A", "profiles_3d": [0] }));
+    assert_eq!(saved_loops(&s), (vec![0], Vec::new()));
+    let (curves, _) = loop_of_a(&mut s, 0);
+    edit_a(&mut s, &[("sketch.move3d", json!({ "wire": curves[0], "index": 1, "by": [0.0, 0.0, 3.0] }))]);
+    assert!(!loop_of_a(&mut s, 0).1, "in no plane now");
+    let e = last_error(&s).expect("refused");
+    assert!(e.contains("has no 3D profile 0 that lies in a plane any more"), "{e}");
+}
+
+/// `patch-planar-3d-loop-0.69.0.sc` was saved by the 0.69.0 release CLI: a 3D sketch with a saddle
+/// (which that release does not list) and a tilted square, 12 by √(12² + 4²), patched as planar
+/// loop 0. It opens and builds as it did, its loop still saved by index, and nothing is said to
+/// have come out differently.
+#[test]
+fn a_planar_3d_loop_patched_by_0_69_0_opens_and_builds_as_before() {
+    let square = 12.0 * 160.0f64.sqrt();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/patch-planar-3d-loop-0.69.0.sc");
+    let mut opened = crate::session();
+    opened.open_stale = Some(Box::new(|_| panic!("nothing view-only is shown")));
+    run(&mut opened, "doc.open", json!({ "path": path }));
+    let said = opened.settle_recheck(true).join(" ");
+    assert!(!said.contains("came out differently"), "{said}");
+    assert_eq!(last_error(&opened), None);
+    assert_eq!(saved_loops(&opened), (vec![0], Vec::new()));
+    let (area, edges) = patched(&mut opened);
+    assert!((area - square).abs() < 1e-9 && edges == 4, "{area} vs {square}, {edges} edges");
+    let mut rebuilt = crate::session_new(solidcraft_doc::Document::from_json(&opened.doc.to_json()).unwrap());
+    let (area, edges) = patched(&mut rebuilt);
+    assert!((area - square).abs() < 1e-9 && edges == 4, "rebuilt: {area} vs {square}, {edges} edges");
+}

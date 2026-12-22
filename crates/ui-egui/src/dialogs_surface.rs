@@ -2195,27 +2195,21 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             }
             return Some((Kind::Surface(k), ins, extra));
         }
-        FeatureKind::Patch { sketch, profiles_3d, edges, crown, continuity, points, .. } => {
+        FeatureKind::Patch { sketch, profiles_3d, loops_3d, edges, crown, continuity, points, .. } => {
             let mut sels: Vec<Sel> = edges.iter().filter_map(edge).collect();
             if let Some(sk) = sketch {
                 let st = crate::open_meshing::session_world(s);
                 if let Some(ss) = st.sketch(sk.0) {
-                    if profiles_3d.is_empty() {
+                    if profiles_3d.is_empty() && loops_3d.is_empty() {
                         sels.extend((0..ss.profiles.len()).map(|index| Sel::Profile { sketch: sk.0, index }));
                     } else {
                         // A patch on 3D loops shows the curves of those loops (#16186): the loops
                         // are what it took, and the sketch's own profiles took no part in it.
-                        // Past the planar loops, the loops that lie in no plane (#34059).
-                        let spatial = solidcraft_engine::sketch::find_spatial_3d_loops(&ss.sketch, ss.plane, &ss.profiles_3d);
-                        for &i in profiles_3d {
-                            let curves = match ss.profiles_3d.get(i) {
-                                Some(p) => Some(&p.outer_curves),
-                                None => i.checked_sub(ss.profiles_3d.len()).and_then(|k| spatial.get(k)).map(|l| &l.curves),
-                            };
-                            for id in curves.into_iter().flatten() {
-                                sels.push(crate::selection::curve_pick(id, sk.0, s.active_sketch));
-                            }
-                        }
+                        // Then the loops that lie in no plane, kept by their curves (#34059).
+                        let planar = profiles_3d.iter().filter_map(|&i| ss.profiles_3d.get(i)).flat_map(|p| &p.outer_curves);
+                        let spatial =
+                            loops_3d.iter().flatten().filter(|id| ss.sketch.wire_index(id).is_some() || ss.sketch.curve_index(id).is_some());
+                        sels.extend(planar.chain(spatial).map(|id| crate::selection::curve_pick(id, sk.0, s.active_sketch)));
                     }
                 }
             }

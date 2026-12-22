@@ -4,7 +4,7 @@
 
 use cad_values::{Plane, Vec2, Vec3};
 
-use crate::loops3d::find_spatial_3d_loops;
+use crate::loops3d::{closed_3d_loop_of, find_spatial_3d_loops};
 use crate::model::{CurveKind, Sketch};
 use crate::profiles3d::find_planar_3d_profiles;
 use crate::wire::{Wire, WireSpace};
@@ -148,4 +148,25 @@ fn without_3d_sketch_on_there_are_no_loops() {
     let mut sk = saddle();
     sk.view.three_d = false;
     assert!(loops(&sk).is_empty());
+}
+
+#[test]
+fn a_loop_is_found_by_its_curves_and_by_no_other_set() {
+    // The saddle, a flat triangle apart from it, and the saddle's own outline ids.
+    let mut sk = saddle();
+    let tri = [v(40.0, 0.0, 0.0), v(50.0, 0.0, 0.0), v(40.0, 0.0, 10.0)];
+    for k in 0..3 {
+        sk.wires.push(wire(&format!("t{}", k + 1), &[tri[k], tri[(k + 1) % 3]]));
+    }
+    let planar = find_planar_3d_profiles(&sk, Plane::XY);
+    let spatial = find_spatial_3d_loops(&sk, Plane::XY, &planar);
+    assert_eq!((planar.len(), spatial.len()), (1, 1));
+    let ids = |list: &[&str]| list.iter().map(|s| (*s).to_string()).collect::<Vec<String>>();
+    let found = |list: &[&str]| closed_3d_loop_of(&planar, &spatial, &ids(list)).map(|c| c.len());
+    assert_eq!(spatial[0].outline_ids(), ids(&["w1", "w2", "w3", "w4"]));
+    assert_eq!(found(&["w1", "w2", "w3", "w4"]), Some(4), "the saddle");
+    assert_eq!(found(&["t1", "t2", "t3"]), Some(3), "a planar loop, by its outline");
+    for gone in [&["w1", "w2", "w3"][..], &["w1", "w2", "w3", "w4", "w5"], &["w1", "w2", "w3", "t1"], &[]] {
+        assert_eq!(found(gone), None, "{gone:?}");
+    }
 }

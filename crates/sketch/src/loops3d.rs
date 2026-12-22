@@ -28,6 +28,32 @@ pub struct Loop3D {
     pub curves: Vec<String>,
 }
 
+impl Loop3D {
+    /// The ids of its curves, sorted: what finds the loop again among a sketch's closed 3D loops
+    /// however they come to be numbered ([`closed_3d_loop_of`]).
+    #[must_use]
+    pub fn outline_ids(&self) -> Vec<String> {
+        sorted_ids(&self.curves)
+    }
+}
+
+/// `curves`, each once, sorted.
+fn sorted_ids(curves: &[String]) -> Vec<String> {
+    let mut ids = curves.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+/// The curves of the closed 3D loop made of exactly the curves `outline` (as
+/// [`Loop3D::outline_ids`] gives them): of a loop that lies in no plane (`spatial`), or of the
+/// outline of a planar one (`planar`), where a loop moved into a plane is listed.
+#[must_use]
+pub fn closed_3d_loop_of<'a>(planar: &'a [Profile3D], spatial: &'a [Loop3D], outline: &[String]) -> Option<&'a [String]> {
+    let flat = planar.iter().map(|p| p.outer_curves.as_slice());
+    spatial.iter().map(|l| l.curves.as_slice()).chain(flat).find(|curves| sorted_ids(curves) == outline)
+}
+
 /// One curve as an edge of the graph: its end nodes and its id.
 struct Link {
     a: usize,

@@ -90,6 +90,14 @@ impl FeatureKind {
                 ids(path_sketch.0, path);
                 rails(r);
             }
+            // A patch's 3D loop is found by its ids, sorted. A curve deleted (no pieces) stays named:
+            // its loop is gone, and the refusal says which curves it was made of (#34059).
+            FeatureKind::Patch { sketch: Some(s), loops_3d, .. } if !pieces.is_empty() => {
+                for curves in loops_3d {
+                    ids(s.0, curves);
+                    curves.sort_unstable();
+                }
+            }
             FeatureKind::Pipe { path_sketch, path, .. } | FeatureKind::Pattern { pattern: PatternKind::Path { path_sketch, path, .. }, .. } => {
                 ids(path_sketch.0, path)
             }

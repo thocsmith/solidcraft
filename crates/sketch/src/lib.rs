@@ -167,6 +167,7 @@ pub use link::SurfaceDirection;
 pub use link::TextExprs;
 pub use link::sketch_axis_geom;
 pub use loops3d::Loop3D;
+pub use loops3d::closed_3d_loop_of;
 pub use loops3d::find_spatial_3d_loops;
 pub use model::AddedMark;
 pub use model::CEILING_CONSTRAINTS;

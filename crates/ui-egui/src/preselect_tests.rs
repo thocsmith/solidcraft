@@ -4748,6 +4748,23 @@ fn the_patch_tool_takes_a_3d_loop_that_lies_in_no_plane() {
     app.session.execute(&cmds[0].0, &cmds[0].1).unwrap();
     let st = app.session.model.state();
     assert!(st.bodies.len() == 1 && st.bodies[0].body.face_count() == 1);
+    // Edited after a flat triangle took index 0, the Patch shows the saddle's four curves, and
+    // keeps the saddle on OK.
+    let patch = app.session.doc.features.last().unwrap().clone();
+    for (cmd, params) in [
+        ("sketch.edit", json!({"sketch": sk})),
+        ("sketch.line3d", json!({"points": [[40, 0, 0], [50, 0, 0], [40, 0, 10], [40, 0, 0]]})),
+        ("sketch.finish", json!({})),
+        ("timeline.rollback", json!({})),
+    ] {
+        app.session.execute(cmd, &params).unwrap();
+    }
+    let d = crate::dialogs::for_feature(&app, patch.id, None).unwrap();
+    assert_eq!(d.inputs[0].items.len(), 4, "{:?}", d.inputs[0].items);
+    let (edit, p) = apply_commands(&app, &d).unwrap().remove(0);
+    assert_eq!(p["params"]["profiles_3d"], json!([1]), "{p}");
+    app.session.execute(&edit, &p).unwrap();
+    assert_eq!(app.session.doc.feature(patch.id).unwrap().kind, patch.kind);
 }
 
 #[test]
