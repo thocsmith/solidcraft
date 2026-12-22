@@ -1029,22 +1029,23 @@ pub(crate) fn neighbours(r: &brep::Brep, f: usize) -> BTreeSet<usize> {
 /// the edges they share ([`meets_off_shared`]); at the corners its sides run past it is read
 /// too ([`runs_free`]).
 fn crosses_nothing(body: &Body, r: &brep::Brep, f: usize, piece: &Body, skip: &[usize]) -> Result<()> {
-    match crossed_face(body, r, f, piece, skip)? {
+    match crossed_face(body, r, f, piece, skip, 0.0)? {
         Some(h) => Err(KernelError::Invalid(format!("the extended face would cross face {h} of the surface"))),
         None => Ok(()),
     }
 }
 
 /// The first face of `body` (record `r`), but those in `skip`, that `piece` (made from its face
-/// `f`) crosses or ends on, as [`crosses_nothing`] tells it.
-pub(crate) fn crossed_face(body: &Body, r: &brep::Brep, f: usize, piece: &Body, skip: &[usize]) -> Result<Option<usize>> {
+/// `f`) crosses or ends on, as [`crosses_nothing`] tells it. `reach` is how near the edges `f` shares
+/// the piece's own may run and still be those edges ([`meets_off_shared`]).
+pub(crate) fn crossed_face(body: &Body, r: &brep::Brep, f: usize, piece: &Body, skip: &[usize], reach: f64) -> Result<Option<usize>> {
     let near = neighbours(r, f);
     for h in 0..r.faces.len() {
         if h == f || skip.contains(&h) {
             continue;
         }
         let crosses =
-            if near.contains(&h) { meets_off_shared(piece, body, h, &shared_edges(r, f, h))? } else { meet(piece, None, body, Some(&[h]))? };
+            if near.contains(&h) { meets_off_shared(piece, body, h, &shared_edges(r, f, h), reach)? } else { meet(piece, None, body, Some(&[h]))? };
         if crosses {
             return Ok(Some(h));
         }
@@ -1060,10 +1061,11 @@ pub(crate) fn shared_edges(r: &brep::Brep, f: usize, g: usize) -> Vec<usize> {
 
 /// Whether `piece` meets face `g` of `body`, a face it is sewn to along `body`'s edges `shared`,
 /// anywhere but along those edges: SMLib's imprint each way, less every meeting curve proved to
-/// lie on one of `shared` over its whole interval (within [`on_tolerance`]). The imprint splits
+/// lie on one of `shared` over its whole interval (within [`on_tolerance`], or `reach` where the
+/// piece was built to be sewn along them from farther off than that). The imprint splits
 /// curves at the operands' edge boundaries. A side run on past a corner and back into another
 /// part of the face it stands on (the far arm of a U) meets it off the edges they share.
-fn meets_off_shared(piece: &Body, body: &Body, g: usize, shared: &[usize]) -> Result<bool> {
+fn meets_off_shared(piece: &Body, body: &Body, g: usize, shared: &[usize], reach: f64) -> Result<bool> {
     let met =
         [crate::intersection::imprinted_edges(piece, None, body, Some(&[g]))?, crate::intersection::imprinted_edges(body, Some(&[g]), piece, None)?];
     if met.iter().all(Option::is_none) {
@@ -1071,7 +1073,7 @@ fn meets_off_shared(piece: &Body, body: &Body, g: usize, shared: &[usize]) -> Re
     }
     let form = body.ops_body().ok_or_else(|| failed("crossing", "the surface has no solidcore form"))?;
     let (ops, order) = &*form;
-    let tol = on_tolerance(piece, body);
+    let tol = on_tolerance(piece, body).max(reach);
     for (cut, indices) in met.into_iter().flatten() {
         for i in indices {
             let e = cut.record().edges.get(i).ok_or_else(|| failed("crossing", "the imprint edge is missing"))?;
@@ -1113,7 +1115,7 @@ fn crosses_nothing_now(out: &Body, free: &BTreeSet<usize>) -> Result<()> {
         let near = neighbours(o, i);
         for g in (0..o.faces.len()).filter(|g| *g != i) {
             let crosses =
-                if near.contains(&g) { meets_off_shared(&piece, out, g, &shared_edges(o, i, g))? } else { meet(&piece, None, out, Some(&[g]))? };
+                if near.contains(&g) { meets_off_shared(&piece, out, g, &shared_edges(o, i, g), 0.0)? } else { meet(&piece, None, out, Some(&[g]))? };
             if crosses {
                 return Err(KernelError::Invalid(format!("the extended face would cross face {g} of the surface")));
             }

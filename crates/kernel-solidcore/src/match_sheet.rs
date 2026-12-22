@@ -80,7 +80,7 @@ pub(crate) fn put_back(body: &Body, target: &Body, face: usize, sheet: &Body, tu
             Err(e) => notes.push(format!("whether the faces next to the rebuilt face are still joined to it could not be checked ({})", reason(&e))),
         }
     }
-    match crosses(body, face, sheet, &near, &out, &origins) {
+    match crosses(body, face, sheet, &near, &out, &origins, reach) {
         Ok(false) => {}
         Ok(true) => notes.push("the rebuilt face crosses or ends on another face of the body".into()),
         Err(e) if stops(&e) => return Err(e),
@@ -120,10 +120,13 @@ pub(crate) fn kept_side_shared(r: &b::Brep, face: usize, far: &[usize]) -> Optio
 /// `near`) crosses another face of the body or ends on one, as Surface Extend tells it
 /// ([`crossed_face`]): the faces as they were in `body`, where a neighbour may meet it along the
 /// edges they shared; and a face it is newly sewn to in the result `out` (faces `origins`: a face
-/// its longer side now runs along) as sewn, where it may meet it along those. A face whose box
-/// lies clear of the rebuilt face's cannot meet it and is not asked.
-fn crosses(body: &Body, face: usize, sheet: &Body, near: &BTreeSet<usize>, out: &Body, origins: &[usize]) -> Result<bool> {
+/// its longer side now runs along) as sewn, where it may meet it along those. Along an edge means
+/// within the distance the sheet is sewn at (`reach`, [`sewing_tolerance`]): the rebuilt side is
+/// built that near a curved edge ([`kept_side_shared`]), not on it. A face whose box lies clear of
+/// the rebuilt face's cannot meet it and is not asked.
+fn crosses(body: &Body, face: usize, sheet: &Body, near: &BTreeSet<usize>, out: &Body, origins: &[usize], reach: f64) -> Result<bool> {
     let r = body.record();
+    let reach = sewing_tolerance(r, reach);
     let o = out.record();
     let now = origins.iter().position(|f| *f == face).ok_or_else(|| KernelError::Failed("the rebuilt face is missing".into()))?;
     let newly: BTreeSet<usize> = neighbours(o, now).into_iter().filter(|g| origins.get(*g).is_some_and(|g| !near.contains(g))).collect();
@@ -133,7 +136,7 @@ fn crosses(body: &Body, face: usize, sheet: &Body, near: &BTreeSet<usize>, out: 
         // Boxes at least `tol` apart: a negative depth allowed, which solidcore's test takes.
         skip.extend(faces.iter().enumerate().filter(|(_, b)| own.iter().all(|a| !a.may_penetrate(b, -tol))).map(|(f, _)| f));
     }
-    if crossed_face(body, r, face, sheet, &skip)?.is_some() {
+    if crossed_face(body, r, face, sheet, &skip, reach)?.is_some() {
         return Ok(true);
     }
     if newly.is_empty() {
@@ -141,7 +144,7 @@ fn crosses(body: &Body, face: usize, sheet: &Body, near: &BTreeSet<usize>, out: 
     }
     let others: Vec<usize> = (0..o.faces.len()).filter(|g| !newly.contains(g)).collect();
     let piece = crate::surfaces::taken(out, o, &[(now, false)])?;
-    Ok(crossed_face(out, o, now, &piece, &others)?.is_some())
+    Ok(crossed_face(out, o, now, &piece, &others, reach)?.is_some())
 }
 
 /// `pieces` sewn into one within `reach`, the pieces `beside` them unsewn; refused where the
