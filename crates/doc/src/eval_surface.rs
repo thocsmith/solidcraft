@@ -134,9 +134,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     let p = ss.profiles_3d.get(i).ok_or_else(|| no_planar_loop(ss, i))?;
                     made.push(kernel::patch_region(&p.plane, &p.region)?);
                 }
-                for curves in loops_3d {
-                    made.push(loop_3d_patch(doc, ss, f.component, curves, *crown)?);
-                }
+                made.extend(loop_3d_patches(doc, ss, f.component, loops_3d, *crown)?);
             }
             if !edges.is_empty() {
                 // A design may carry an order the fill does not build yet: refused, not built lower.
@@ -1790,24 +1788,32 @@ fn no_planar_loop(ss: &SolvedSketch, i: usize) -> DocError {
     DocError::Invalid(format!("sketch {} has no 3D profile {i}{why}", ss.feature))
 }
 
-/// The patch of the closed 3D loop of `ss` whose curves are `ids` (`loops_3d` of a Patch, #34059):
-/// one fitted face whose edges are the loop's curves, read in the frame of component `component`,
-/// each exact as a path through 3D sketch curves reads it, its middle filled by `crown` as a fitted
-/// patch on edges is (a loop moved into a plane since it was picked gives that plane). Refused by
-/// name when those curves no longer close a loop of their own.
-fn loop_3d_patch(doc: &Document, ss: &SolvedSketch, component: u64, ids: &[String], crown: f64) -> Result<kernel::Body> {
+/// The patches of the closed 3D loops of `ss` made of the curves `loops` lists (`loops_3d` of a
+/// Patch, #34059): each one fitted face whose edges are the loop's curves, read in the frame of
+/// component `component`, each exact as a path through 3D sketch curves reads it, its middle filled
+/// by `crown` as a fitted patch on edges is (a loop moved into a plane since it was picked gives
+/// that plane). Refused by name when a loop's curves no longer close a loop of their own.
+fn loop_3d_patches(doc: &Document, ss: &SolvedSketch, component: u64, loops: &[Vec<String>], crown: f64) -> Result<Vec<kernel::Body>> {
+    if loops.is_empty() {
+        return Ok(Vec::new());
+    }
     let spatial = solidcraft_sketch::find_spatial_3d_loops(&ss.sketch, ss.plane, &ss.profiles_3d);
-    let curves = solidcraft_sketch::closed_3d_loop_of(&ss.profiles_3d, &spatial, ids).ok_or_else(|| {
-        DocError::Invalid(format!(
-            "{} has no closed 3D loop of the curves {} any more (one is gone, or another curve joins them): pick the patch's loop again with `profiles_3d`",
-            ss.name,
-            ids.join(", ")
-        ))
-    })?;
     let mapped = path_in_frame(doc, ss, component)?;
-    let path = path_points(&curves_in(&mapped, curves), Vec3::new(f64::NAN, f64::NAN, f64::NAN))?
-        .ok_or_else(|| DocError::Invalid("a 3D loop needs a 3D sketch curve".into()))?;
-    Ok(kernel::patch_path(&path, crown)?)
+    loops
+        .iter()
+        .map(|ids| {
+            let curves = solidcraft_sketch::closed_3d_loop_of(&ss.profiles_3d, &spatial, ids).ok_or_else(|| {
+                DocError::Invalid(format!(
+                    "{} has no closed 3D loop of the curves {} any more (one is gone, or another curve joins them): pick the patch's loop again with `profiles_3d`",
+                    ss.name,
+                    ids.join(", ")
+                ))
+            })?;
+            let path = path_points(&curves_in(&mapped, curves), Vec3::new(f64::NAN, f64::NAN, f64::NAN))?
+                .ok_or_else(|| DocError::Invalid("a 3D loop needs a 3D sketch curve".into()))?;
+            Ok(kernel::patch_path(&path, crown)?)
+        })
+        .collect()
 }
 
 /// `b` carries on from the end of `a` along the same line or the same circle.

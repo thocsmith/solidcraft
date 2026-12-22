@@ -374,8 +374,11 @@ fn a_patched_saddle_with_a_curve_gone_is_refused_by_name() {
 }
 
 /// A curve of the patched loop split in two is followed as both pieces, as a sheet drawn along
-/// curves follows them: the patch has five edges, still within the saddle's own height. A third
-/// curve joining the loop's corner leaves no loop that is the patch's own, and is refused.
+/// curves follows them: the patch has five edges, still between the saddle's lowest and highest
+/// corners (z 0 and 4, to the fill's tolerance of 2.9·10⁻⁵ mm). The loop is the same in space, so
+/// the area is the same but for how the fill samples its sides: closer than to another surface on
+/// the loop, Boundary's Coons patch, whose area is 0.008 mm² less. A third curve joining the
+/// loop's corner leaves no loop that is the patch's own, and is refused.
 #[test]
 fn a_patched_saddle_follows_a_split_curve() {
     let mut s = sketch_3d(&SADDLE);
@@ -387,8 +390,10 @@ fn a_patched_saddle_follows_a_split_curve() {
     assert_eq!(last_error(&s), None);
     assert_eq!(saved_loops(&s).1[0].len(), 5, "{:?}", saved_loops(&s));
     let (now, edges) = patched(&mut s);
-    // The loop is the same curve in space, so the fill is the same up to how it samples its sides.
-    assert!((now - area).abs() < 0.01 && edges == 5, "{now} vs {area}, {edges} edges");
+    assert!((now - area).abs() < 0.008 && edges == 5, "{now} vs {area}, {edges} edges");
+    let m = run(&mut s, "inspect.measure", json!({}));
+    let z = |end: &str| m["bodies"][0]["bbox"][end][2].as_f64().unwrap();
+    assert!(z("min") >= -3e-5 && z("max") <= 4.0 + 3e-5, "{m}");
     edit_a(&mut s, &[("sketch.line3d", json!({ "points": [SADDLE[0], SADDLE[2]] }))]);
     let e = last_error(&s).expect("no loop is the patch's own");
     assert!(e.contains("another curve joins them"), "{e}");
@@ -407,6 +412,32 @@ fn a_patched_saddle_moved_into_a_plane_is_that_plane() {
     assert_eq!(last_error(&s), None);
     let (area, edges) = patched(&mut s);
     assert!((area - 400.0).abs() < 1e-6 && edges == 4, "{area}, {edges} edges");
+}
+
+/// The saddle drawn in a component that is then placed by (x, y, z) → (20 − y, 30 + x, 40 + z), and
+/// patched from the design's root: the patch lies on the loop where it is shown, x 0…20, y 30…50
+/// and z 40…44, to the fill's tolerance.
+#[test]
+fn a_saddle_in_a_moved_component_is_patched_where_it_is_shown() {
+    let mut s = crate::session();
+    let c = run(&mut s, "component.create", json!({ "name": "Part", "grounded": false }));
+    let (component, occurrence) = (c["component"].clone(), c["occurrence"].clone());
+    run(&mut s, "component.activate", json!({ "component": component }));
+    run(&mut s, "sketch.create3d", json!({ "name": "A" }));
+    run(&mut s, "sketch.line3d", json!({ "points": SADDLE }));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "component.activate", json!({ "component": "root" }));
+    run(&mut s, "occurrence.move", json!({ "occurrence": occurrence, "axis": [0, 0, 1], "angle": "90 deg", "translate": [20, 30, 40] }));
+    run(&mut s, "surface.patch", json!({ "sketch": "A", "profiles_3d": [0] }));
+    assert_eq!(last_error(&s), None);
+    let m = run(&mut s, "inspect.measure", json!({}));
+    let bbox = &m["bodies"][0]["bbox"];
+    for (end, corner) in [("min", [0.0, 30.0, 40.0]), ("max", [20.0, 50.0, 44.0])] {
+        for (k, want) in corner.iter().enumerate() {
+            let got = bbox[end][k].as_f64().unwrap();
+            assert!((got - want).abs() < 4e-5, "{end} {k}: {got} vs {want}: {m}");
+        }
+    }
 }
 
 /// A planar loop is still saved by its index, and an index is only ever a planar loop's: the

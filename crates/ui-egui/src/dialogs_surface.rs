@@ -2206,10 +2206,15 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                         // A patch on 3D loops shows the curves of those loops (#16186): the loops
                         // are what it took, and the sketch's own profiles took no part in it.
                         // Then the loops that lie in no plane, kept by their curves (#34059).
-                        let planar = profiles_3d.iter().filter_map(|&i| ss.profiles_3d.get(i)).flat_map(|p| &p.outer_curves);
-                        let spatial =
-                            loops_3d.iter().flatten().filter(|id| ss.sketch.wire_index(id).is_some() || ss.sketch.curve_index(id).is_some());
-                        sels.extend(planar.chain(spatial).map(|id| crate::selection::curve_pick(id, sk.0, s.active_sketch)));
+                        // Where one of those is gone, nothing is shown: its curves left would pick
+                        // other loops, or none, on OK, so the boundary is picked again.
+                        let listed = solidcraft_engine::sketch::find_spatial_3d_loops(&ss.sketch, ss.plane, &ss.profiles_3d);
+                        let kept = |ids: &Vec<String>| solidcraft_engine::sketch::closed_3d_loop_of(&ss.profiles_3d, &listed, ids).is_some();
+                        if loops_3d.iter().all(kept) {
+                            let planar = profiles_3d.iter().filter_map(|&i| ss.profiles_3d.get(i)).flat_map(|p| &p.outer_curves);
+                            let picked = planar.chain(loops_3d.iter().flatten());
+                            sels.extend(picked.map(|id| crate::selection::curve_pick(id, sk.0, s.active_sketch)));
+                        }
                     }
                 }
             }

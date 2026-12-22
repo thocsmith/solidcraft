@@ -4765,6 +4765,19 @@ fn the_patch_tool_takes_a_3d_loop_that_lies_in_no_plane() {
     assert_eq!(p["params"]["profiles_3d"], json!([1]), "{p}");
     app.session.execute(&edit, &p).unwrap();
     assert_eq!(app.session.doc.feature(patch.id).unwrap().kind, patch.kind);
+    // A 3D line across the saddle makes two flat triangles of its curves and leaves no loop that is
+    // the patch's own: the dialog shows no boundary to turn into those triangles on OK.
+    for (cmd, params) in [
+        ("sketch.edit", json!({"sketch": sk})),
+        ("sketch.line3d", json!({"points": [[0, 0, 0], [20, 20, 0]]})),
+        ("sketch.finish", json!({})),
+        ("timeline.rollback", json!({})),
+    ] {
+        app.session.execute(cmd, &params).unwrap();
+    }
+    let d = crate::dialogs::for_feature(&app, patch.id, None).unwrap();
+    assert!(d.inputs[0].items.is_empty(), "{:?}", d.inputs[0].items);
+    assert!(apply_commands(&app, &d).is_err(), "the boundary is to be picked again");
 }
 
 #[test]
