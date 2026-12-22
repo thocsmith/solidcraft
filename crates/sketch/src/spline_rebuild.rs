@@ -7,12 +7,14 @@
 //! Its end points stay (a clamped control spline ends on its first and last control points),
 //! and a closed spline keeps its closing point where it passes through one. A closed spline
 //! curvature-continuous at its seam is refused by the kernel's rebuild. Its other points
-//! and its tangent handles go with the constraints that hold them, unless another curve uses
-//! them.
+//! and its tangent handles go with the constraints that hold them; a spline another curve is
+//! joined to at one of them is refused, since the rebuilt spline passes beside that point and
+//! the two would come apart.
 
 use cad_values::Vec2;
 
-use crate::model::{CurveKind, Result, Sketch, SketchError};
+use crate::model::{ConstraintKind, CurveKind, Result, Sketch, SketchError};
+use crate::union_find::{find, union};
 
 /// A spline's own form for the kernel to rebuild ([`Sketch::spline_rebuild_source`]).
 #[derive(Clone, Debug, PartialEq)]
@@ -51,7 +53,8 @@ impl Sketch {
     /// Spline `ci`'s own form, for a rebuild: a fit spline's and a closed control spline's exact
     /// Bézier pieces, a control spline's knots (its own, or none for the uniform ones: then its
     /// pieces). Refused for another curve, and for a spline that must not change on its own: a
-    /// projected or fixed one, one in an offset or a pattern, one showing its control polygon, and
+    /// projected or fixed one, one in an offset or a pattern, one showing its control polygon, one
+    /// another curve is joined to at a point the rebuild takes away ([`Self::joined_inside`]), and
     /// a weighted (rational) one, whose rebuild has no certified bound yet. (A closed spline
     /// curvature-continuous at its seam is refused by the kernel's rebuild, which judges the seam.)
     pub fn spline_rebuild_source(&self, ci: usize) -> Result<SplineToRebuild> {
@@ -81,6 +84,11 @@ impl Sketch {
         }
         if self.curves.iter().any(|c| c.spline_control_polygon_of.as_deref() == Some(id)) {
             return invalid("remove the control polygon before rebuilding the spline");
+        }
+        if let Some((point, other)) = self.joined_inside(ci) {
+            return Err(SketchError::Invalid(format!(
+                "`{other}` is joined to the spline at `{point}`, a point the rebuild takes away: the rebuilt spline would pass beside it and the two would come apart; detach `{other}` from that point first"
+            )));
         }
         let pt = |i: &usize| self.point(*i).ok_or_else(|| SketchError::Unknown(format!("point {i}")));
         let p: Vec<Vec2> = pts.iter().map(pt).collect::<Result<_>>()?;
@@ -113,6 +121,39 @@ impl Sketch {
                 pieces(crate::curves::bspline_beziers(&p, k))
             }
         }
+    }
+
+    /// The first curve joined to spline `ci` at a point its rebuild takes away, as (that point,
+    /// the curve): one that uses the spline's fit or control point or tangent handle itself, or a
+    /// point coincident with it. The points the spline keeps ([`Self::replace_with_control_spline`]:
+    /// its ends, a closed spline's closing point) join nothing here, nor does what is coincident
+    /// with them, which stays tied to them. The spline's own tangent handle lines are part of it.
+    fn joined_inside(&self, ci: usize) -> Option<(String, String)> {
+        let curve = self.curves.get(ci)?;
+        let CurveKind::Spline { pts, control, periodic, handles, .. } = &curve.kind else { return None };
+        let closed = *periodic || (pts.len() > 2 && pts.first() == pts.last());
+        // a closed control spline passes through none of its points and keeps none
+        let keeps = !(*control && *periodic);
+        let first = pts.first().filter(|_| keeps);
+        let last = pts.last().filter(|_| keeps && !closed);
+        let mut groups: Vec<usize> = (0..self.points.len()).collect();
+        for c in &self.constraints {
+            if let ConstraintKind::Coincident { p, q } = c.kind {
+                union(&mut groups, p, q);
+            }
+        }
+        let kept: Vec<usize> = first.into_iter().chain(last).map(|p| find(&mut groups, *p)).collect();
+        let mut taken = std::collections::BTreeMap::new();
+        for p in pts.iter().chain(handles) {
+            let group = find(&mut groups, *p);
+            if !kept.contains(&group) {
+                taken.entry(group).or_insert(*p);
+            }
+        }
+        self.curves.iter().enumerate().filter(|(i, c)| *i != ci && c.spline_handle_of.as_deref() != Some(curve.id.as_str())).find_map(|(_, c)| {
+            let p = c.kind.point_ids().into_iter().find_map(|p| taken.get(&find(&mut groups, p)))?;
+            Some((self.points.get(*p)?.id.clone(), c.id.clone()))
+        })
     }
 
     /// Replace spline `ci` by the clamped control spline of `degree` on `knots` over `ctrl`, in
