@@ -792,6 +792,7 @@ fn offset(s: &mut Session, p: &Value) -> Result<Value> {
         body: str_(p, "body").map(BodyName::from),
         distance,
         face_distances,
+        distances_saved_with: None,
         chain: bool_(p, "chain").unwrap_or(false),
         tolerance,
         stays_surface: stays_surface(p, cmd)?,
