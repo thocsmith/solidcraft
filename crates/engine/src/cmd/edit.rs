@@ -6228,11 +6228,16 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
 /// is the edit's own choice and says nothing. `given` are the edit's picks and `kept` which saved
 /// ones they are, both in the world; `trial` holds the model before the feature.
 fn dropped_face_distances(trial: &Session, old: &FeatureKind, given: &[cad_values::Vec3], kept: &crate::frames::KeptPicks) -> Option<String> {
-    let FeatureKind::SurfaceOffset { distance, face_distances, body, .. } = old else { return None };
+    let FeatureKind::SurfaceOffset { distance, face_distances, faces, body, .. } = old else { return None };
     let new: Vec<cad_values::Vec3> = given.iter().zip(&kept.from).filter(|(_, from)| from.is_none()).map(|(p, _)| *p).collect();
     let still: std::collections::BTreeSet<usize> = kept.from.iter().flatten().copied().collect();
-    let gone: Vec<_> =
-        face_distances.iter().zip(&kept.shown).enumerate().filter(|(i, (own, _))| !still.contains(i) && *own != distance).map(|(_, x)| x).collect();
+    let gone: Vec<(&solidcraft_doc::Expr, cad_values::Vec3)> = face_distances
+        .iter()
+        .zip(faces)
+        .enumerate()
+        .filter(|(i, (own, _))| !still.contains(i) && *own != distance)
+        .map(|(_, (own, at))| (own, solidcraft_doc::apply_point(&kept.frame, at.0)))
+        .collect();
     if new.is_empty() || gone.is_empty() {
         return None;
     }
@@ -6245,11 +6250,11 @@ fn dropped_face_distances(trial: &Session, old: &FeatureKind, given: &[cad_value
     let length = |e: &solidcraft_doc::Expr| if solidcraft_doc::expr::is_bare_number(e) { format!("{} mm", e.trim()) } else { e.to_string() };
     let dropped: Vec<String> = gone
         .into_iter()
-        .filter(|(_, at)| new.iter().any(|p| crate::frames::on_one_face(trial, &world, body.as_ref().map(|b| &**b), **at, *p)))
+        .filter(|(_, at)| new.iter().any(|p| crate::frames::on_one_face(trial, &world, body.as_ref().map(|b| &**b), *at, *p)))
         .map(|(own, at)| {
             format!(
                 "the face picked at {} is picked at another point now: its own distance, {}, is dropped for {}",
-                point(*at),
+                point(at),
                 length(own),
                 length(distance)
             )
