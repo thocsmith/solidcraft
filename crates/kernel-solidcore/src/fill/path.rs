@@ -144,7 +144,7 @@ pub fn patch_path(path: &PointPath, crown: f64) -> Result<Body> {
         )));
     }
     let chain: Vec<(usize, bool)> = (0..edges.len()).map(|e| (e, true)).collect();
-    Ok(super::fill_chain(&carrier, &record, &chain, crown)?.without_history())
+    Ok(super::fill_chain(&carrier, &record, &chain, crown, None)?.without_history())
 }
 
 /// The edge of one piece's segments: a line, one segment's exact NURBS, or the segments' rational
