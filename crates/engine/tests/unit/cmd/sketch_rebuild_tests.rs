@@ -294,3 +294,115 @@ fn a_tangent_join_stays_tangent() {
     assert!(cross * cross <= 1e-18 * (leg.x * leg.x + leg.y * leg.y) * 25.0, "first leg {leg:?}");
     assert!(leg.x > 0.0 && leg.y > 0.0, "{leg:?}");
 }
+
+/// The ten control points of the #34994 review's 5-Degree Control Point Spline.
+const REVIEW_TEN: [[f64; 2]; 10] =
+    [[0.0, 0.0], [2.0, 2.3], [4.0, 4.3], [6.0, 5.6], [8.0, 6.0], [10.0, 5.5], [12.0, 4.1], [14.0, 2.0], [16.0, -0.4], [18.0, -2.7]];
+
+/// The id of the one spline in `s`'s sketch.
+fn the_spline(s: &Session) -> String {
+    sketch(s).curves.iter().find(|c| matches!(c.kind, CurveKind::Spline { .. })).unwrap().id.clone()
+}
+
+/// #34994 review: a spline of degree 5 to 9 is rebuilt (the kernel evaluates no derivative past
+/// its fourth; the ends' directions no longer ask for the spline's own degree). The review's
+/// script: the 5-Degree Control Point Spline tool over the ten points, rebuilt within 0.05 mm at
+/// its own degree, takes fewer than its ten control points and keeps its ends. The same ten
+/// points at every degree from 5 to 9 are rebuilt as a cubic within 0.05 mm, and to a count of
+/// degree + 1 at their own degree (one span: for degree 9, the spline's own single piece).
+#[test]
+fn splines_of_degree_five_to_nine_are_rebuilt() {
+    let mut s = new_sketch();
+    run(&mut s, "sketch.spline.control_point_5", json!({"points": REVIEW_TEN}));
+    let id = the_spline(&s);
+    let r = run(&mut s, CMD, json!({"curve": id, "tolerance": 0.05}));
+    assert_eq!(r["degree"], 5, "{r}");
+    assert!(r["points"].as_u64().unwrap() < 10, "{r}");
+    assert!(r["bound"].as_f64().unwrap() <= 0.05, "{r}");
+    let sk = sketch(&s);
+    let (pts, _, _) = spline(&sk, &id);
+    assert_eq!(sk.point(pts[0]).unwrap(), cad_values::Vec2::new(0.0, 0.0));
+    assert_eq!(sk.point(*pts.last().unwrap()).unwrap(), cad_values::Vec2::new(18.0, -2.7));
+    for degree in 5..=9 {
+        for ask in [json!({"degree": 3, "tolerance": 0.05}), json!({"points": degree + 1})] {
+            let mut s = new_sketch();
+            run(&mut s, "sketch.spline.control_point", json!({"points": REVIEW_TEN, "degree": degree}));
+            let id = the_spline(&s);
+            let mut p = ask.clone();
+            p["curve"] = json!(id);
+            let r = run(&mut s, CMD, p);
+            match ask.get("points") {
+                Some(n) => assert_eq!((&r["points"], &r["degree"]), (n, &json!(degree)), "{degree} {r}"),
+                None => assert!(r["bound"].as_f64().unwrap() <= 0.05 && r["degree"] == 3, "{degree} {r}"),
+            }
+        }
+    }
+}
+
+/// #34994 review: a spline that already has few control points is not made denser. The
+/// review's cubic over six control points: the search's halved knots never land on the
+/// spline's own thirds, so within 0.01 mm it needs 15 control points and within 0.001 mm 19
+/// (the review's counts); given only the tolerance, the spline is left as it is and the
+/// refusal says so. With `points` the caller allows a count, so it is built: 15 alone, and at
+/// most 20 within 0.01 mm (the same search's 15); at most 5 is past the tolerance. Another
+/// degree is built, and so is a tolerance its search meets with fewer than six points (10 mm, the most allowed: the spline lies in its
+/// control points' hull, -4 <= y <= 8 over 0 <= x <= 50, and a cubic of four or five points
+/// through its ends along its end tangents comes well within that).
+#[test]
+fn a_spline_that_already_has_few_points_is_left_as_it_is() {
+    let six = json!([[0, 0], [10, 8], [20, -4], [32, 6], [41, -3], [50, 2]]);
+    let mut s = new_sketch();
+    run(&mut s, "sketch.spline.control_point", json!({"points": six}));
+    let id = the_spline(&s);
+    let before = sketch(&s);
+    for (tolerance, needs) in [(0.01, 15), (0.001, 19)] {
+        let why = refusal(&mut s, json!({"curve": id, "tolerance": tolerance}));
+        assert!(why.contains(&format!("the spline already has 6 control points; the rebuild needs {needs} within {tolerance} mm")), "{why}");
+        assert_eq!(sketch(&s).curves, before.curves, "left as it is");
+    }
+    let why = refusal(&mut s, json!({"curve": id, "tolerance": 0.01, "points": 5}));
+    assert!(why.contains("past the tolerance"), "{why}");
+    let looser = run(&mut s, CMD, json!({"curve": id, "tolerance": 10}));
+    assert!(looser["points"].as_u64().unwrap() < 6, "{looser}");
+    for (ask, points) in
+        [(json!({"points": 15}), Some(15)), (json!({"points": 20, "tolerance": 0.01}), Some(15)), (json!({"degree": 5, "tolerance": 0.01}), None)]
+    {
+        let mut s = new_sketch();
+        run(&mut s, "sketch.spline.control_point", json!({"points": six}));
+        let mut ask = ask;
+        ask["curve"] = json!(the_spline(&s));
+        let r = run(&mut s, CMD, ask);
+        if let Some(n) = points {
+            assert_eq!(r["points"], n, "{r}");
+        }
+        assert!(r["bound"].as_f64().unwrap() <= 0.01, "{r}");
+    }
+}
+
+/// #34994 kernel review: its degree 5 spline over six control points is one span, and so is the
+/// search's first fit of degree 5 (6 control points), which is the spline itself: given only
+/// 0.01 mm it is left as it is, with both counts, not the kernel's status 1001. As a cubic
+/// within 0.01 mm and to six points it is rebuilt, on its own ends.
+#[test]
+fn a_degree_five_spline_of_one_span_is_left_or_rebuilt_as_asked() {
+    let six = json!([[0, 0], [10, 5], [20, -5], [30, 0], [40, 8], [50, 2]]);
+    for (ask, degree) in [(json!({"tolerance": 0.01}), None), (json!({"tolerance": 0.01, "degree": 3}), Some(3)), (json!({"points": 6}), Some(5))] {
+        let mut s = new_sketch();
+        run(&mut s, "sketch.spline.control_point", json!({"points": six, "degree": 5}));
+        let id = the_spline(&s);
+        let mut p = ask;
+        p["curve"] = json!(id);
+        let Some(degree) = degree else {
+            let why = refusal(&mut s, p);
+            assert!(why.contains("the spline already has 6 control points; the rebuild needs 6 within 0.01 mm"), "{why}");
+            continue;
+        };
+        let r = run(&mut s, CMD, p);
+        assert_eq!(r["degree"], degree, "{r}");
+        assert!(r["bound"].as_f64().unwrap() <= 0.01, "{r}");
+        let sk = sketch(&s);
+        let (pts, _, _) = spline(&sk, &id);
+        assert_eq!(sk.point(pts[0]).unwrap(), cad_values::Vec2::new(0.0, 0.0));
+        assert_eq!(sk.point(*pts.last().unwrap()).unwrap(), cad_values::Vec2::new(50.0, 2.0));
+    }
+}
