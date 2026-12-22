@@ -6158,6 +6158,31 @@ mod tests {
         let solidcraft_doc::FeatureKind::SurfaceOffset { distance, .. } = &after.kind else { panic!("an offset") };
         assert_eq!(distance.as_str(), "4 mm");
         assert!((volume(&c, "Follows") - 4.0 * 5.0 * 5.0).abs() < 1e-9, "{}", volume(&c, "Follows"));
+        // face 1's pick taken away: face 2 alone, 20 × 10 at its 4, keeps its distance's name too,
+        // though one distance is left
+        let params = json!({"body": "L", "faces": [[20, 10, 5]], "distance": "4 mm", "body_name": "O"});
+        run(&mut c, "timeline.redefine", json!({"feature": "Off", "command": "surface.offset", "params": params}));
+        assert!((area(&c, "O") - 200.0).abs() < 1e-9 && (bbox(&c).max.x - 24.0).abs() < 1e-9, "{:?}", bbox(&c));
+        assert_eq!(c.doc.features.iter().find(|f| f.name == "Off").unwrap().param_names, [names[0].clone(), names[2].clone()]);
+        assert!((volume(&c, "Follows") - 4.0 * 5.0 * 5.0).abs() < 1e-9, "{}", volume(&c, "Follows"));
+
+        // `timeline.edit` sets fields: other `faces` alone leave the distances and their names in
+        // their places (face 2 at 2, face 1 at 4: 460), and a list given with them takes each name
+        // to its pick (face 1 first again: [4, 2], 460)
+        let mut e = Session::default();
+        run(&mut e, "sketch.create", json!({"plane": "XY", "name": "S"}));
+        run(&mut e, "sketch.line", json!({"points": [[0, 0], [20, 0], [20, 20]]}));
+        run(&mut e, "sketch.finish", json!({}));
+        run(&mut e, "surface.extrude", json!({"sketch": "S", "curves": ["l1", "l2"], "distance": 10, "body_name": "L"}));
+        run(&mut e, "surface.offset", json!({"body": "L", "faces": faces, "distance": [2, 4], "body_name": "O", "name": "Off"}));
+        let names = |s: &Session| s.doc.features.iter().find(|f| f.name == "Off").unwrap().param_names.clone();
+        let made = names(&e);
+        run(&mut e, "timeline.edit", json!({"feature": "Off", "set": {"faces": swapped}}));
+        at(&e, 4.0, 2.0);
+        assert_eq!(names(&e), made);
+        run(&mut e, "timeline.edit", json!({"feature": "Off", "set": {"faces": faces, "face_distances": [4, 2]}}));
+        at(&e, 4.0, 2.0);
+        assert_eq!(names(&e), [made[0].clone(), made[2].clone(), made[1].clone()]);
     }
 
     /// Three faces in a row: the lines (0,0)-(20,0)-(20,20)-(0,20) extruded 10, body "U". Face 1
@@ -6234,7 +6259,9 @@ mod tests {
     /// before the part was moved, where it is modelled. Each distance stays with its pick either
     /// way: 760, as `offset_surface_distances_stay_with_their_picks_through_an_edit` derives.
     /// Moved 20 along y, the part shows face 1's pick (5, 0, 5) where face 3's is saved, at
-    /// (5, 20, 5). That one pick is face 1's, at its 2: a 20 × 10 face on y = 20 - 2 = 18.
+    /// (5, 20, 5). That one pick is face 1's, at its 2: a 20 × 10 face on y = 20 - 2 = 18. The
+    /// sheet's place is read from the model before the offset, so removing the sheet afterwards
+    /// changes nothing.
     #[cfg(feature = "solidcore")]
     #[test]
     fn offset_surface_distances_stay_with_picks_on_a_sheet_in_a_moved_part() {
@@ -6258,8 +6285,16 @@ mod tests {
                 let params = json!({"body": "U", "faces": faces, "distance": "2", "body_name": "O"});
                 run(s, "timeline.redefine", json!({"feature": "Off", "command": "surface.offset", "params": params}));
             };
-            edit(&mut s, picks(20));
-            assert!((area(&s, "O") - 760.0).abs() < 1e-6, "before {made_before_the_move}: {}", area(&s, "O"));
+            // edited with the sheet still there, and with it removed after the offset
+            run(&mut s, "solid.remove", json!({"bodies": ["U"]}));
+            for sheet_removed in [true, false] {
+                edit(&mut s, picks(20));
+                assert!((area(&s, "O") - 760.0).abs() < 1e-6, "before {made_before_the_move}, removed {sheet_removed}: {}", area(&s, "O"));
+                if sheet_removed {
+                    run(&mut s, "edit.undo", json!({}));
+                    run(&mut s, "edit.undo", json!({}));
+                }
+            }
             // back to the picks as they were saved first
             run(&mut s, "edit.undo", json!({}));
             edit(&mut s, json!([[5, 20, 5]]));
@@ -6306,7 +6341,7 @@ mod tests {
         is(&s, 460.0);
         let reply = edit(&mut s, json!([one, two])).unwrap();
         let warning = reply["warning"].as_str().unwrap_or_default();
-        assert!(warning.contains("its own distance, 4, is dropped"), "{reply}");
+        assert!(warning.contains("its own distance, 4 mm, is dropped for 2 mm"), "{reply}");
         is(&s, 440.0);
     }
 
