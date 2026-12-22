@@ -4080,6 +4080,10 @@ pub enum FeatureKind {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[walk(length = |_i: usize, _n: usize| "Face distance")]
         face_distances: Vec<Expr>,
+        /// What those distances go with, in the file only ([`crate::SavedWith`]): `None` in an open
+        /// design.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        distances_saved_with: Option<crate::SavedWith>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         chain: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -7569,7 +7573,7 @@ pub struct Document {
         deserialize_with = "crate::params::deserialize_user_parameter_groups"
     )]
     pub user_parameter_groups: crate::params::UserParameterGroups,
-    #[serde(deserialize_with = "crate::format::deserialize_features")]
+    #[serde(deserialize_with = "crate::format::deserialize_features", serialize_with = "crate::pick_distances::serialize_features")]
     pub features: Vec<Feature>,
     /// Timeline marker: features at or after this index are rolled back (not evaluated).
     #[serde(default, skip_serializing_if = "Option::is_none")]

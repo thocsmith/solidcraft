@@ -1278,7 +1278,18 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             stays_a_surface(st, *stays_surface);
             Ok(())
         }
-        FeatureKind::SurfaceOffset { faces, body, distance, face_distances, chain, tolerance, stays_surface, shown_pick, corners } => {
+        FeatureKind::SurfaceOffset {
+            faces,
+            body,
+            distance,
+            face_distances,
+            distances_saved_with: _,
+            chain,
+            tolerance,
+            stays_surface,
+            shown_pick,
+            corners,
+        } => {
             let d = val(vals, distance, Kind::Length)?;
             // each pick's own distance (#34044), one per point of `faces`, in its order
             let each: Option<Vec<f64>> = if face_distances.is_empty() {

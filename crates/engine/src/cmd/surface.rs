@@ -6044,6 +6044,34 @@ mod tests {
         assert!((area(&c, "O") - 420.0).abs() < 1e-9 && (b.min.y + 1.0).abs() < 1e-9 && (b.max.x - 21.0).abs() < 1e-9, "{b:?}");
     }
 
+    /// `surface-offset-each-changed-0.69.2.sc`: two open L's (lines of 20 and 20, extruded 10), each
+    /// with its two faces offset by 2 and 4 in one feature, opened by the 0.69.2 release CLI, which
+    /// reads only the first distance, and saved after it changed the distance of `Changed` to 5.
+    /// That edit moved both faces by 5: `Changed` opens as 10 · (25 + 25) = 500 with a warning and
+    /// its list gone, not as 10 · (24 + 22) = 460. `Kept` it left alone: 460 when built, its list
+    /// kept and nothing said of it.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn a_surface_offset_whose_distance_0_69_2_changed_drops_its_list() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/surface-offset-each-changed-0.69.2.sc");
+        let mut s = Session::default();
+        let opened = run(&mut s, "doc.open", json!({"path": path.to_string_lossy()}));
+        let said = opened["warnings"].to_string();
+        assert!(said.contains("Changed: changed in an older SolidCraft") && said.contains("(2 mm, 4 mm)"), "{opened}");
+        assert!(!said.contains("Kept: changed"), "{opened}");
+        // Built from its features: the file's own bodies are what 0.69.2 built.
+        let cold = Session::new((*s.doc).clone());
+        assert!((area(&cold, "Changed") - 500.0).abs() < 1e-9, "{}", area(&cold, "Changed"));
+        assert!((area(&cold, "Kept") - 460.0).abs() < 1e-9, "{}", area(&cold, "Kept"));
+        let saved: Value = serde_json::from_str(&cold.doc.to_json()).unwrap();
+        let feature = |name: &str| saved["features"].as_array().unwrap().iter().find(|f| f["name"] == name).unwrap();
+        let changed = feature("Changed");
+        assert_eq!(changed["distance"], "5");
+        assert!(changed.get("face_distances").is_none() && changed.get("distances_saved_with").is_none(), "{changed}");
+        let kept = feature("Kept");
+        assert_eq!((&kept["face_distances"], &kept["distances_saved_with"]["distance"]), (&json!(["2", "4"]), &json!("2")), "{kept}");
+    }
+
     /// A Surface Offset's distances per face as parameters (#34044, #35565 review), on the L of
     /// `offset_surface_takes_a_distance_per_face`: face 1 at d1 lies on y = -d1 and runs to
     /// x = 20 + d2, face 2 at d2 on x = 20 + d2 from y = -d1, so the joined sheet has area
