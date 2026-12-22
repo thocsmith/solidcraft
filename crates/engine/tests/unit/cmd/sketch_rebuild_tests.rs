@@ -5,7 +5,7 @@ use cad_geom::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::MeshGeom;
-use solidcraft_sketch::{CurveKind, Sketch};
+use solidcraft_sketch::{ConstraintKind, CurveKind, Sketch};
 
 use crate::Session;
 
@@ -410,9 +410,9 @@ fn a_degree_five_spline_of_one_span_is_left_or_rebuilt_as_asked() {
 /// #34994 review: a closed outline (a fit spline over the top, three lines) divided by a line
 /// from an inner fit point down to the base is two regions. The rebuilt spline passes beside
 /// that point, so the regions would become one: the rebuild is refused, naming the divider and
-/// the point, and the sketch is left. The same with the divider's own end held on the fit point
-/// by a coincident constraint. A divider at the spline's end, a point the rebuild keeps, stays
-/// joined to the rebuilt spline.
+/// the point, and the sketch is left. The same with the divider's own end, a fixed point (which
+/// is not merged into another), held on the fit point by a coincident constraint. Lines at the
+/// spline's ends, points the rebuild keeps, stay joined to the rebuilt spline.
 #[test]
 fn a_spline_with_a_curve_joined_inside_it_is_refused_naming_the_curve() {
     let outline = |s: &mut Session| {
@@ -428,13 +428,15 @@ fn a_spline_with_a_curve_joined_inside_it_is_refused_naming_the_curve() {
         let (id, first, inner, last) = outline(&mut s);
         run(&mut s, "sketch.line", json!({"points": [first, [0, 0], [60, 0], last], "ids": ["left", "base", "right"]}));
         if coincident {
-            // drawn clear of the outline, then its end tied to the fit point
-            run(&mut s, "sketch.line", json!({"points": [[21, 10], [20, 0]], "ids": ["divider"], "connect": false}));
+            run(&mut s, "sketch.line", json!({"points": [[20, 17], [20, 0]], "ids": ["divider"], "connect": false}));
+            run(&mut s, "sketch.constraint.fix", json!({"entity": "divider.start", "fixed": true}));
             run(&mut s, "sketch.constraint.coincident", json!({"a": "divider.start", "b": inner}));
         } else {
             run(&mut s, "sketch.line", json!({"points": [inner, [20, 0]], "ids": ["divider"]}));
         }
         let before = sketch(&s);
+        let tied = before.constraints.iter().any(|c| matches!(c.kind, ConstraintKind::Coincident { .. }));
+        assert_eq!(tied, coincident, "one shared point, or two held together");
         for ask in [json!({"curve": id, "tolerance": 0.05}), json!({"curve": id, "points": 12})] {
             let why = refusal(&mut s, ask);
             assert!(why.contains(&format!("`divider` is joined to the spline at `{inner}`")), "{coincident} {why}");
@@ -450,4 +452,31 @@ fn a_spline_with_a_curve_joined_inside_it_is_refused_naming_the_curve() {
     let (pts, _, _) = spline(&sk, &id);
     let uses = |curve: &str, p: usize| sk.curves[sk.curve_index(curve).unwrap()].kind.uses(p);
     assert!(uses("left", pts[0]) && uses("right", *pts.last().unwrap()), "the outline stays closed");
+}
+
+/// What only uses a control point beside the spline is not joined to it: a line from a cubic
+/// control spline's second control point does not meet the spline, so the rebuild goes ahead
+/// and the line keeps its own point. A control spline of degree 1 passes through its control
+/// points, so there the line is joined and the rebuild is refused.
+#[test]
+fn a_line_on_a_control_point_beside_the_spline_does_not_stop_the_rebuild() {
+    for (degree, joined) in [(3, false), (1, true)] {
+        let mut s = new_sketch();
+        run(&mut s, "sketch.spline.control_point", json!({"points": REVIEW_TEN, "degree": degree}));
+        let id = the_spline(&s);
+        let sk = sketch(&s);
+        let second = sk.points[spline(&sk, &id).0[1]].id.clone();
+        run(&mut s, "sketch.line", json!({"points": [second, [2, -10]], "ids": ["side"]}));
+        let ask = json!({"curve": id, "points": 6});
+        if joined {
+            let why = refusal(&mut s, ask);
+            assert!(why.contains("`side` is joined to the spline"), "{why}");
+        } else {
+            let r = run(&mut s, CMD, ask);
+            assert_eq!(r["points"], 6, "{r}");
+            let sk = sketch(&s);
+            let CurveKind::Line { a, .. } = sk.curves[sk.curve_index("side").unwrap()].kind else { panic!("a line") };
+            assert_eq!(sk.point(a).unwrap(), cad_values::Vec2::new(2.0, 2.3));
+        }
+    }
 }

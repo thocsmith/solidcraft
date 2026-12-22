@@ -66,7 +66,7 @@ use crate::nurbs::crv_deviation::{
 };
 use crate::nurbs::crv_fit::end_directions::approx_end_directions;
 use crate::nurbs::knots::{KnotVector, Side, MAX_DEGREE};
-use crate::nurbs::math::{CPoint, MAX_DERIVATIVE};
+use crate::nurbs::math::CPoint;
 
 const OP: &str = "nurbs::crv_fit::within::refit_within";
 
@@ -186,53 +186,31 @@ pub fn closed_curvature_continuous(lo: &[Vec3], hi: &[Vec3]) -> bool {
 }
 
 /// The directions in which `source`, a clamped spline, leaves its start and reaches its end,
-/// for a rebuild that holds them ([`refit_within`]'s `start` and `end`). At each end it is the
-/// first of the derivatives 1 to `min(p, MAX_DERIVATIVE)` there that does not vanish, the
-/// limiting direction: near the start the curve runs as d_k s^k / k!, so it leaves along d_k;
-/// near the end it runs as d_k (-s)^k / k!, so it arrives along (-1)^(k-1) d_k. Where all of
-/// those vanish (the end's control point repeated past [`MAX_DERIVATIVE`] times, which only a
-/// degree past it allows, or a first span of one point), it is the direction from the end's
-/// control point to the first one that differs from it, start to end at the start and end to
-/// start at the end: with `P_0 = ... = P_(k-1)` the k-th derivative at a clamped start is a
+/// for a rebuild that holds them ([`refit_within`]'s `start` and `end`): from the end's control
+/// point to the first one that differs from it at the start, and from the last one that differs
+/// from it to the end's at the end. That is the limiting direction: with
+/// `P_0 = ... = P_(k-1)`, derivatives 1 to `k - 1` vanish at a clamped start and the k-th is a
 /// positive multiple of `P_k - P_0` (each derivative's control points are positive multiples
-/// of the previous ones' differences), so this is the direction the first non-vanishing
-/// derivative takes. None at an end where every control point is the end's (a curve of one
-/// point).
-///
-/// # Errors
-///
-/// `InvalidInput` for a source without knots; the evaluation's errors.
-pub fn own_end_directions(source: &Curve) -> Result<(Option<Vec3>, Option<Vec3>)> {
-    // the first of `rest` that differs from `from`, as the direction away from it
+/// of the previous ones' differences), so the curve leaves along it, and the end is the same
+/// curve run backwards. It is read from the control points, not from the derivatives: one that
+/// vanishes comes out of an evaluation as rounding, which has a direction of its own, and the
+/// kernel evaluates none past its fourth. None at an end where every control point is the
+/// end's (a curve of one point).
+#[must_use]
+pub fn own_end_directions(source: &Curve) -> (Option<Vec3>, Option<Vec3>) {
+    // from `from` to the first of `rest` that differs from it
     fn away(from: Vec3, mut rest: impl Iterator<Item = Vec3>) -> Option<Vec3> {
         rest.find_map(|q| Some(q - from).filter(|d| d.length_and_unit().is_some()))
     }
-    let (Some(&lo), Some(&hi)) = (source.knots().first(), source.knots().last()) else {
-        return Err(SolidError::invalid_input(OP, "a source without knots"));
-    };
-    let order = source.degree().min(MAX_DERIVATIVE);
-    let first_nonzero = |d: &[Vec3], end: bool| {
-        d.iter()
-            .enumerate()
-            .skip(1)
-            .find(|(_, t)| t.length_and_unit().is_some())
-            .map(|(k, t)| if end && k.is_multiple_of(2) { -*t } else { *t })
-    };
     let points: Vec<Vec3> = source.cpts().iter().map(|c| c.to_euclid()).collect();
-    let start = match first_nonzero(&source.derivs(lo, Side::Right, order)?, false) {
-        Some(d) => Some(d),
-        None => points
-            .split_first()
-            .and_then(|(&p0, rest)| away(p0, rest.iter().copied())),
-    };
-    let end = match first_nonzero(&source.derivs(hi, Side::Left, order)?, true) {
-        Some(d) => Some(d),
-        None => points
-            .split_last()
-            .and_then(|(&pn, rest)| away(pn, rest.iter().rev().copied()))
-            .map(|d| -d),
-    };
-    Ok((start, end))
+    let start = points
+        .split_first()
+        .and_then(|(&first, rest)| away(first, rest.iter().copied()));
+    let end = points
+        .split_last()
+        .and_then(|(&last, rest)| away(last, rest.iter().rev().copied()))
+        .map(|d| -d);
+    (start, end)
 }
 
 /// `source` refitted as [`refit_within`] refits it, with no tolerance: the same halving search
@@ -808,12 +786,13 @@ mod tests {
     }
 
     /// The end directions of a degree-7 Bézier, past the kernel's fourth derivative: with
-    /// P_0 = ... = P_(k-1) the k-th derivative at a clamped start is 7!/(7-k)! (P_k - P_0), so
-    /// over (0,0) five times, (3,4), (5,0), (5,0) the start's derivatives 1 to 4 vanish and the
-    /// curve leaves along P_5 - P_0 = (3, 4); the end's first derivative 7 (P_7 - P_6) vanishes,
-    /// its second 42 (P_7 - 2 P_6 + P_5) = 42 (-2, 4) does not, and near its end the curve runs
-    /// as P_7 + 21 s^2 (-2, 4), so it arrives along (2, -4), towards P_7 from P_5. The line
-    /// (0,0) (3,4) leaves and arrives along (3, 4); a curve of one point has no direction.
+    /// `P_0 = ... = P_(k-1)` the k-th derivative at a clamped start is `7!/(7-k)! (P_k - P_0)`,
+    /// so over (0,0) five times, (3,4), (5,0), (5,0) the start's derivatives 1 to 4 vanish and
+    /// the curve leaves along `P_5 - P_0` = (3, 4); the end's first derivative `7 (P_7 - P_6)`
+    /// vanishes, its second `42 (P_7 - 2 P_6 + P_5)` = 42 (-2, 4) does not, and near its end the
+    /// curve runs as `P_7 + 21 s^2 (-2, 4)`, so it arrives along (2, -4), towards `P_7` from
+    /// `P_5`. The line (0,0) (3,4) leaves and arrives along (3, 4); a curve of one point has no
+    /// direction.
     #[test]
     fn own_end_directions_reach_past_the_fourth_derivative() {
         let o = v(0.0, 0.0, 0.0);
@@ -834,7 +813,7 @@ mod tests {
             v(5.0, 0.0, 0.0),
             v(5.0, 0.0, 0.0),
         ]);
-        let (start, end) = own_end_directions(&seventh).unwrap();
+        let (start, end) = own_end_directions(&seventh);
         let along = |d: Option<Vec3>, want: Vec3| {
             let (_, got) = d.and_then(Vec3::length_and_unit).unwrap();
             let (_, want) = want.length_and_unit().unwrap();
@@ -843,11 +822,11 @@ mod tests {
         along(start, v(3.0, 4.0, 0.0));
         along(end, v(2.0, -4.0, 0.0));
         let line = bezier(&[o, v(3.0, 4.0, 0.0)]);
-        let (start, end) = own_end_directions(&line).unwrap();
+        let (start, end) = own_end_directions(&line);
         along(start, v(3.0, 4.0, 0.0));
         along(end, v(3.0, 4.0, 0.0));
         let point = bezier(&[o, o, o, o, o, o]);
-        assert_eq!(own_end_directions(&point).unwrap(), (None, None));
+        assert_eq!(own_end_directions(&point), (None, None));
     }
 
     /// A count is reached exactly: each round adds one break, so a fit of degree `p` stops on

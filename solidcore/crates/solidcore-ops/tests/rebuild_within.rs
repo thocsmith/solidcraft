@@ -605,8 +605,8 @@ fn unit(d: [f64; 2]) -> [f64; 2] {
 /// #34994 review: every source degree from 5 to 9 is rebuilt (the kernel evaluates no
 /// derivative past its fourth, so the ends' directions must not ask for the curve's own
 /// degree). The review's ten control points on clamped uniform knots of degree 5 to 9: a
-/// clamped spline's first derivative at its start is p / (u_(p+1) - u_1) (P_1 - P_0), so it
-/// leaves along P_1 - P_0 = (2, 2.3) and arrives along P_9 - P_8 = (2, -2.3). Rebuilt to a
+/// clamped spline's first derivative at its start is `p / (u_(p+1) - u_1) (P_1 - P_0)`, so it
+/// leaves along `P_1 - P_0` = (2, 2.3) and arrives along `P_9 - P_8` = (2, -2.3). Rebuilt to a
 /// tolerance at its own degree and as a cubic, and to a count, each is clamped on [0, 1], ends
 /// on the source's end points, holds both end tangents (within the kernel's angle zero, 1.75e-6
 /// rad) and is within its bound; a count gives that many control points.
@@ -645,11 +645,13 @@ fn sources_of_degree_five_to_nine_are_rebuilt() {
 
 /// An end stationary past the fourth derivative takes the direction to its first control point
 /// that differs from it. Degree 6 over (0,0) five times, (10,10), (30,10), (40,0) five times:
-/// with P_0 = ... = P_(k-1), the k-th derivative at a clamped start is a positive multiple of
-/// P_k - P_0 (each derivative's control points are positive multiples of the previous ones'
+/// with `P_0 = ... = P_(k-1)`, the k-th derivative at a clamped start is a positive multiple of
+/// `P_k - P_0` (each derivative's control points are positive multiples of the previous ones'
 /// differences), so derivatives 1 to 4 vanish at each end and the curve leaves along
-/// d_5 ∝ P_5 - P_0 = (10, 10) and arrives along P_11 - P_6 = (10, -10). Rebuilt as a cubic
-/// within 0.01 mm, its first leg runs along (1, 1) and its last along (1, -1).
+/// `P_5 - P_0` = (10, 10) and arrives along `P_11 - P_6` = (10, -10). At (40,0) the vanishing
+/// derivatives evaluate to rounding along x, which must not be taken for the direction.
+/// Rebuilt as a cubic within 0.01 mm, its first leg runs along (1, 1) and its last along
+/// (1, -1).
 #[test]
 fn an_end_stationary_past_the_fourth_derivative_leaves_toward_its_first_other_point() {
     let mut points = vec![[0.0, 0.0, 0.0]; 5];
