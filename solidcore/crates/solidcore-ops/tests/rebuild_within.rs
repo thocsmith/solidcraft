@@ -568,3 +568,101 @@ fn a_count_the_search_cannot_reach_is_refused() {
     };
     assert!(rebuild_spline(&line, 1, None, 3).is_err());
 }
+
+/// The ten control points of the 5-Degree Control Point Spline in the #34994 review.
+const REVIEW_TEN: [[f64; 3]; 10] = [
+    [0.0, 0.0, 0.0],
+    [2.0, 2.3, 0.0],
+    [4.0, 4.3, 0.0],
+    [6.0, 5.6, 0.0],
+    [8.0, 6.0, 0.0],
+    [10.0, 5.5, 0.0],
+    [12.0, 4.1, 0.0],
+    [14.0, 2.0, 0.0],
+    [16.0, -0.4, 0.0],
+    [18.0, -2.7, 0.0],
+];
+
+/// The clamped spline of `degree` on uniform knots over `points`.
+fn clamped_uniform_spline(points: &[[f64; 3]], degree: usize) -> Curve {
+    let spans = u32::try_from(points.len() - degree).unwrap();
+    let knots = std::iter::repeat_n(0.0, degree)
+        .chain((0..=spans).map(|i| f64::from(i) / f64::from(spans)))
+        .chain(std::iter::repeat_n(1.0, degree))
+        .collect();
+    Curve::Spline {
+        knots,
+        points: points.to_vec(),
+    }
+}
+
+/// The unit vector along `d`.
+fn unit(d: [f64; 2]) -> [f64; 2] {
+    let l = (d[0] * d[0] + d[1] * d[1]).sqrt();
+    [d[0] / l, d[1] / l]
+}
+
+/// #34994 review: every source degree from 5 to 9 is rebuilt (the kernel evaluates no
+/// derivative past its fourth, so the ends' directions must not ask for the curve's own
+/// degree). The review's ten control points on clamped uniform knots of degree 5 to 9: a
+/// clamped spline's first derivative at its start is p / (u_(p+1) - u_1) (P_1 - P_0), so it
+/// leaves along P_1 - P_0 = (2, 2.3) and arrives along P_9 - P_8 = (2, -2.3). Rebuilt to a
+/// tolerance at its own degree and as a cubic, and to a count, each is clamped on [0, 1], ends
+/// on the source's end points, holds both end tangents (within the kernel's angle zero, 1.75e-6
+/// rad) and is within its bound; a count gives that many control points.
+#[test]
+fn sources_of_degree_five_to_nine_are_rebuilt() {
+    let (lead, tail) = (unit([2.0, 2.3]), unit([2.0, -2.3]));
+    for source_degree in 5..=9 {
+        let source = clamped_uniform_spline(&REVIEW_TEN, source_degree);
+        for (degree, tolerance, most) in [
+            (source_degree, Some(0.05), 500),
+            (3, Some(0.05), 500),
+            (3, None, 6),
+            (source_degree, None, source_degree + 1),
+        ] {
+            let at = format!("source {source_degree} to {degree} {tolerance:?} {most}");
+            let (rebuilt, bound) = rebuild_spline(&source, degree, tolerance, most)
+                .unwrap_or_else(|e| panic!("{at}: {e:?}"));
+            clamped_on_unit(&rebuilt, degree);
+            let (_, p) = spline(&rebuilt);
+            assert!(bound <= tolerance.unwrap_or(f64::INFINITY), "{at}: {bound}");
+            if tolerance.is_none() {
+                assert_eq!(p.len(), most, "{at}");
+            }
+            assert_eq!(p[0], REVIEW_TEN[0], "{at}");
+            assert_eq!(p[p.len() - 1], REVIEW_TEN[9], "{at}");
+            for (end, want) in [(false, lead), (true, tail)] {
+                let got = end_leg(&rebuilt, end);
+                assert!(
+                    (got[0] - want[0]).abs() < 2e-6 && (got[1] - want[1]).abs() < 2e-6,
+                    "{at}: {got:?} {want:?}"
+                );
+            }
+        }
+    }
+}
+
+/// An end stationary past the fourth derivative takes the direction to its first control point
+/// that differs from it. Degree 6 over (0,0) five times, (10,10), (30,10), (40,0) five times:
+/// with P_0 = ... = P_(k-1), the k-th derivative at a clamped start is a positive multiple of
+/// P_k - P_0 (each derivative's control points are positive multiples of the previous ones'
+/// differences), so derivatives 1 to 4 vanish at each end and the curve leaves along
+/// d_5 ∝ P_5 - P_0 = (10, 10) and arrives along P_11 - P_6 = (10, -10). Rebuilt as a cubic
+/// within 0.01 mm, its first leg runs along (1, 1) and its last along (1, -1).
+#[test]
+fn an_end_stationary_past_the_fourth_derivative_leaves_toward_its_first_other_point() {
+    let mut points = vec![[0.0, 0.0, 0.0]; 5];
+    points.extend([[10.0, 10.0, 0.0], [30.0, 10.0, 0.0]]);
+    points.extend([[40.0, 0.0, 0.0]; 5]);
+    let source = clamped_uniform_spline(&points, 6);
+    let (rebuilt, bound) = rebuild_spline(&source, 3, Some(0.01), 500).unwrap();
+    assert!(bound <= 0.01, "{bound}");
+    for (end, want) in [(false, unit([1.0, 1.0])), (true, unit([1.0, -1.0]))] {
+        let got = end_leg(&rebuilt, end);
+        assert!(
+            (got[0] - want[0]).abs() < 2e-6 && (got[1] - want[1]).abs() < 2e-6,
+            "{got:?} {want:?}"
+        );
+    }
+}
