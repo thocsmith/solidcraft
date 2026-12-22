@@ -812,8 +812,8 @@ mod tests {
     /// over (0,0) five times, (3,4), (5,0), (5,0) the start's derivatives 1 to 4 vanish and the
     /// curve leaves along P_5 - P_0 = (3, 4); the end's first derivative 7 (P_7 - P_6) vanishes,
     /// its second 42 (P_7 - 2 P_6 + P_5) = 42 (-2, 4) does not, and near its end the curve runs
-    /// as P_7 + 21 s^2 (-2, 4), so it arrives along (2, -4), towards P_7 from P_5. Its first-degree twin (0,0) (3,4) leaves and
-    /// arrives along (3, 4); a curve of one point has no direction.
+    /// as P_7 + 21 s^2 (-2, 4), so it arrives along (2, -4), towards P_7 from P_5. The line
+    /// (0,0) (3,4) leaves and arrives along (3, 4); a curve of one point has no direction.
     #[test]
     fn own_end_directions_reach_past_the_fourth_derivative() {
         let o = v(0.0, 0.0, 0.0);
