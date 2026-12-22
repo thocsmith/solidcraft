@@ -5,11 +5,12 @@ use serde_json::{Value, json};
 use crate::format::{FORMAT, format_string};
 use crate::{Document, FeatureKind};
 
-/// A Surface Offset of two faces: y = 0 by 5 and x = 20 by 10.
+/// A Surface Offset of two faces, y = 0 by 5 and x = 20 by 10, with a new one's corners.
 fn each() -> Document {
     let mut d = Document::new("Shells");
     let kind: FeatureKind = serde_json::from_value(json!({
-        "type": "surface_offset", "body": "L", "faces": [[10, 0, 5], [20, 10, 5]], "distance": "5", "face_distances": ["5", "10"]
+        "type": "surface_offset", "body": "L", "faces": [[10, 0, 5], [20, 10, 5]], "distance": "5", "face_distances": ["5", "10"],
+        "corners": "extended"
     }))
     .unwrap();
     d.add_feature(kind, Some("Each")).unwrap();
@@ -49,16 +50,21 @@ fn distances_of_picks_are_saved_with_what_they_go_with() {
     assert!(saved(&one)["features"][0].get("distances_saved_with").is_none());
 }
 
-/// What an older build changes of the one distance or the picks makes the distances it wrote back
-/// a gone feature's: they are dropped, with a warning that names them, and every face moves by the
+/// What an older build changes of the one distance, the picks or a setting they are built by makes
+/// the distances it wrote back a gone feature's: they are dropped, with a warning that names them, and every face moves by the
 /// one distance, as that build showed. The design then saves as one that never had them.
 #[test]
 fn distances_an_older_build_edited_around_are_dropped_with_a_warning() {
-    let edits: [(&str, fn(&mut Value)); 4] = [
+    let edits: [(&str, fn(&mut Value)); 7] = [
         ("the distance", |f| f["distance"] = json!("7")),
         ("the order of the picks", |f| f["faces"] = json!([[20, 10, 5], [10, 0, 5]])),
         ("a pick taken away", |f| f["faces"] = json!([[10, 0, 5]])),
         ("a pick at another point", |f| f["faces"] = json!([[10, 0, 5], [0, 10, 5]])),
+        ("each pick's whole chain", |f| f["chain"] = json!(true)),
+        ("corners apart", |f| f["corners"] = json!("apart")),
+        ("no corners, which is apart", |f| {
+            f.as_object_mut().unwrap().remove("corners");
+        }),
     ];
     for (what, edit) in edits {
         let opened = through_an_older_build(edit);
@@ -80,7 +86,7 @@ fn distances_an_older_build_left_alone_are_kept() {
     let edits: [(&str, fn(&mut Value)); 4] = [
         ("5 mm", |f| f["distance"] = json!("5 mm")),
         ("rounding", |f| f["faces"][0] = json!([10.000000001, 0, 5])),
-        ("another field", |f| f["chain"] = json!(true)),
+        ("another field", |f| f["stays_surface"] = json!(true)),
         ("no note", |f| {
             f.as_object_mut().unwrap().remove("distances_saved_with");
             f["distance"] = json!("7");
@@ -92,6 +98,62 @@ fn distances_an_older_build_left_alone_are_kept() {
         assert_eq!(face_distances.len(), 2, "{what}");
         assert!(opened.load_warnings.is_empty(), "{what}: {:?}", opened.load_warnings);
     }
+}
+
+/// Distances of a feature whose settings aren't a new one's say which they go with: with whole
+/// chains moved apart they stay through a change of the tolerance, which goes with any distances,
+/// and where `corners` is no longer saved, which means apart too. They are dropped where the faces
+/// are joined instead (faces that meet smoothly can't be at two distances) or only the picked faces
+/// moved. A feature saved without `corners` says apart as well.
+#[test]
+fn distances_go_with_the_settings_they_were_saved_in() {
+    fn without(f: &mut Value, field: &str) {
+        f.as_object_mut().unwrap().remove(field);
+    }
+    let saved_as = |apart: Option<solidcraft_kernel::OffsetCorners>| {
+        let mut d = each();
+        if let FeatureKind::SurfaceOffset { chain, corners, .. } = &mut d.features[0].kind {
+            *chain = true;
+            *corners = apart;
+        }
+        saved(&d)
+    };
+    let file = saved_as(Some(solidcraft_kernel::OffsetCorners::Apart));
+    for file in [&file, &saved_as(None)] {
+        let settings = &file["features"][0]["distances_saved_with"]["settings"];
+        assert_eq!(settings, &json!({"chain": true, "corners": "apart"}));
+    }
+    let through = |edit: fn(&mut Value)| {
+        let mut file = file.clone();
+        edit(&mut file["features"][0]);
+        let opened = Document::from_json(&file.to_string()).unwrap();
+        let FeatureKind::SurfaceOffset { face_distances, .. } = &opened.features[0].kind else { panic!("an offset") };
+        (face_distances.len(), opened.load_warnings.len())
+    };
+    assert_eq!(through(|_| {}), (2, 0));
+    assert_eq!(through(|f| f["tolerance"] = json!("0.02")), (2, 0));
+    assert_eq!(through(|f| without(f, "corners")), (2, 0));
+    assert_eq!(through(|f| f["corners"] = json!("extended")), (0, 1));
+    assert_eq!(through(|f| without(f, "chain")), (0, 1));
+}
+
+/// Of a long list the warning names the first eight and says how many more there are: 20,000
+/// faces, face i by i + 1.
+#[test]
+fn a_long_list_of_dropped_distances_is_named_by_its_first_few() {
+    const FACES: usize = 20_000;
+    let mut d = each();
+    if let FeatureKind::SurfaceOffset { faces, distance, face_distances, .. } = &mut d.features[0].kind {
+        *faces = vec![faces[0]; FACES];
+        *distance = "1".into();
+        *face_distances = (1..=FACES).map(|by| by.to_string().into()).collect();
+    }
+    let mut file = saved(&d);
+    file["features"][0]["distance"] = json!("7");
+    let opened = Document::from_json(&file.to_string()).unwrap();
+    let [said] = opened.load_warnings.as_slice() else { panic!("{:?}", opened.load_warnings) };
+    let named: Vec<String> = (1..=8).map(|by| format!("{by} mm")).collect();
+    assert!(said.contains(&format!("({} and 19992 more)", named.join(", "))), "{said}");
 }
 
 /// In a file of a format newer than this build's too: dropped, they are not kept as something this

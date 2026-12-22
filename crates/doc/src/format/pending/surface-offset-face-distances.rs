@@ -5,6 +5,8 @@
 //! number; it can't read `face_distances`, so it keeps what it can't read and moves every face by
 //! `distance`, the first face's.
 //! With them, the feature also saves `distances_saved_with`: the `distance` and the `faces` they go
-//! with. An older build writes both back as they came, whatever it did to the feature; where its
-//! distance or faces are not those any more, this build drops the list with a warning, and every
-//! face moves by `distance`, as that build showed.
+//! with, and in `settings` its `chain` and `corners` where they aren't a new feature's (each pick's
+//! face alone, `extended`; one saved without `corners` says `apart`, as it builds). An older build
+//! writes both back as they came, whatever it did to the feature; where its distance, faces or those
+//! settings are not the same any more, this build drops the list with a warning, and every face
+//! moves by `distance`, as that build showed.

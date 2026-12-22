@@ -6072,6 +6072,49 @@ mod tests {
         assert_eq!((&kept["face_distances"], &kept["distances_saved_with"]["distance"]), (&json!(["2", "4"]), &json!("2")), "{kept}");
     }
 
+    /// `surface-offset-settings-changed-0.69.2.sc`: three sheets of a line of 20 and the quarter arc
+    /// r 10 that goes on from it smoothly, extruded 10, each with its two faces offset by 2 and 4,
+    /// apart, in one feature: opened by the 0.69.2 release CLI, which reads only the first
+    /// distance, and saved after a redefine of two. `Chain` it made take each pick's whole smooth
+    /// chain, which is both faces at both distances, and `Corners` it made join its faces, which
+    /// smooth ones at two distances can't be: with their own distances put back both are refused.
+    /// That build showed them at 2, so here they are 10 · (20 + 12 · π/2) = 200 + 60π, with a
+    /// warning and their lists gone. `Kept` it left alone: 10 · (20 + 14 · π/2) = 200 + 70π.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn a_surface_offset_whose_settings_0_69_2_changed_still_builds() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/surface-offset-settings-changed-0.69.2.sc");
+        let mut s = Session::default();
+        let opened = run(&mut s, "doc.open", json!({"path": path.to_string_lossy()}));
+        let said = opened["warnings"].to_string();
+        for name in ["Chain", "Corners"] {
+            assert!(said.contains(&format!("{name}: changed in an older SolidCraft")), "{name}: {opened}");
+        }
+        assert!(said.contains("(2 mm, 4 mm)") && !said.contains("Kept: changed"), "{opened}");
+        // Built from its features: the file's own bodies are what 0.69.2 built.
+        let cold = Session::new((*s.doc).clone());
+        assert!(cold.model.results.iter().all(|r| r.error.is_none()), "{:?}", cold.model.results);
+        let pi = std::f64::consts::PI;
+        for (body, want) in [("Chain", 200.0 + 60.0 * pi), ("Corners", 200.0 + 60.0 * pi), ("Kept", 200.0 + 70.0 * pi)] {
+            assert!((area(&cold, body) - want).abs() < 1e-6, "{body}: {}", area(&cold, body));
+        }
+        let mut saved: Value = serde_json::from_str(&cold.doc.to_json()).unwrap();
+        for f in saved["features"].as_array_mut().unwrap() {
+            if f["name"] == "Kept" {
+                assert_eq!(f["distances_saved_with"]["settings"], json!({"corners": "apart"}), "{f}");
+            } else if f["type"] == "surface_offset" {
+                assert!(f.get("face_distances").is_none() && f.get("distances_saved_with").is_none(), "{f}");
+                f["face_distances"] = json!(["2", "4"]);
+            }
+        }
+        let put_back = Session::new(solidcraft_doc::Document::from_json(&saved.to_string()).unwrap());
+        for (name, why) in [("Chain", "is given two distances, 2 mm and 4 mm"), ("Corners", "meet smoothly")] {
+            let id = put_back.doc.find_feature(name).unwrap().id;
+            let error = put_back.model.results.iter().find(|r| r.id == id).and_then(|r| r.error.clone());
+            assert!(error.as_ref().is_some_and(|e| e.contains(why)), "{name}: {error:?}");
+        }
+    }
+
     /// A Surface Offset's distances per face as parameters (#34044, #35565 review), on the L of
     /// `offset_surface_takes_a_distance_per_face`: face 1 at d1 lies on y = -d1 and runs to
     /// x = 20 + d2, face 2 at d2 on x = 20 + d2 from y = -d1, so the joined sheet has area
