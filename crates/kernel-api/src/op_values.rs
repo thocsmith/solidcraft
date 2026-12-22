@@ -182,6 +182,29 @@ pub struct LoftArrowsGiven<'a> {
     pub lengths: &'a [f64],
 }
 
+/// One sheet of a list trimmed by one another (`sheets_meeting`), over a build's body `B`: what a
+/// refusal calls it, the sheet, and the points to keep of it.
+#[derive(Debug)]
+pub struct ListedSheet<'a, B> {
+    pub name: &'a str,
+    pub body: &'a B,
+    pub keep: &'a [Vec3],
+}
+
+/// How the sheets of a list trimmed by one another meet (`sheets_meeting`), over a build's body
+/// `B`.
+#[derive(Debug)]
+pub struct SheetsMeeting<B> {
+    /// Each sheet, in order, continued past the others it stops short of; `None` where it is
+    /// not.
+    pub grown: Vec<Option<B>>,
+    /// The sheets that meet, by their places in the list, the lower first: each is trimmed by
+    /// the other.
+    pub pairs: Vec<[usize; 2]>,
+    /// What is left short, for the feature's warning.
+    pub notes: Vec<String>,
+}
+
 /// How far an extension goes, over a build's body `B`.
 #[derive(Debug)]
 pub enum ExtendLimit<'a, B> {

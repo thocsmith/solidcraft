@@ -246,14 +246,7 @@ fn extend_meeting(body: &Body, at: &[Vec3], opts: &ExtendOptions, notes: &mut Ve
             back_to_bounds(body, &faces.into_iter().collect::<Vec<_>>()).map(alone)
         }
         // Not returned early: a tangent refusal is taken below.
-        ExtendLimit::Distance(d) => continued(body, at, &picked, d, opts.mode, true).map_err(KernelError::from).and_then(|(out, _, free, said)| {
-            crosses_nothing_now(&out, &free)?;
-            if body.face_count() == 1 {
-                notes.extend(runs_back_through_nothing(body, &out, &picked, opts.mode)?);
-            }
-            notes.extend(said);
-            Ok(alone(out))
-        }),
+        ExtendLimit::Distance(d) => by_distance(body, at, &picked, d, opts.mode, notes).map_err(KernelError::from).map(alone),
         ExtendLimit::UpTo(tool) => up_to(body, at, &picked, tool, opts.mode).map(alone),
         ExtendLimit::UpToBody(target) => up_to_body(body, at, &picked, target, opts.mode),
         // Taken above.
@@ -300,6 +293,37 @@ fn extend_meeting(body: &Body, at: &[Vec3], opts: &ExtendOptions, notes: &mut Ve
         }
         out => out,
     }
+}
+
+/// `body` continued by `distance` past the edges `picked` (of the points `at`), as `mode` says, and
+/// checked for crossing itself; what there is to say about it goes into `notes`.
+fn by_distance(body: &Body, at: &[Vec3], picked: &[(usize, usize)], distance: f64, mode: ExtendMode, notes: &mut Vec<ExtendNote>) -> Attempted<Body> {
+    let (out, _, free, said) = continued(body, at, picked, distance, mode, true)?;
+    crosses_nothing_now(&out, &free)?;
+    if body.face_count() == 1 {
+        notes.extend(runs_back_through_nothing(body, &out, picked, mode)?);
+    }
+    notes.extend(said);
+    Ok(out)
+}
+
+/// `body` continued naturally by `distance` past the edges picked at `at`, their neighbours
+/// lengthened with them, as [`extend_surface`] continues it; or as far as the kernel names it can
+/// be, where that is less. For an extension to be cut back, whose length only has to be enough:
+/// the caller checks that it is.
+pub(crate) fn extend_by_at_most(body: &Body, at: &[Vec3], distance: f64) -> Result<Body> {
+    body.require_brep("extend")?;
+    let record = crate::native::brep_record(body)?;
+    if plain_planar(&record) {
+        return crate::surfaces::extend(body, at, distance);
+    }
+    let picked = picked_edges(&record, body.size(), at)?;
+    let made = |distance: f64| by_distance(body, at, &picked, distance, ExtendMode::Natural, &mut Vec::new());
+    let out = match made(distance) {
+        Err(Refusal::TooFar { largest: Some(most), .. }) if most > 0.0 && most < distance && !stopped() => made(most),
+        out => out,
+    };
+    Ok(out?)
 }
 
 /// Stations along each picked edge where [`straight_across`] reads the surface's bending.

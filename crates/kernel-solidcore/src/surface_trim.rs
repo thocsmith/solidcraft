@@ -18,7 +18,7 @@ const MAX_PICKS: usize = 10_000;
 pub use solidcraft_kernel_api::TrimKeep;
 
 /// `keep` picks something, with finite points, and not too many.
-fn check_keep(keep: &TrimKeep<'_>) -> Result<()> {
+pub(crate) fn check_keep(keep: &TrimKeep<'_>) -> Result<()> {
     let at = keep.points();
     if at.is_empty() {
         return Err(KernelError::Invalid("pick what to keep".into()));
@@ -704,6 +704,29 @@ pub fn mutual_trim_noted(a: &Body, b: &Body, keep_a: TrimKeep, keep_b: TrimKeep,
     }
     let note = joined_notes(note_a, notes);
     Ok((ta, tb, note))
+}
+
+/// `x`, one of a list of sheets trimmed by one another, cut by one of those it meets
+/// ([`crate::sheets_meeting`]), keeping what `keep` says: as [`mutual_trim`] without `extend` cuts
+/// one of two that meet, the other left alone. Kept whole where the other ends on it, or no longer
+/// reaches what is left of it: the cuts of a list are made one after another, and one that would
+/// only have cut what an earlier one took away has nothing left to cut. The history is over `[x]`.
+pub fn trim_by_met_sheet(x: &Body, other: &Body, keep: TrimKeep) -> Result<Body> {
+    for x in [x, other] {
+        x.require_brep("trim")?;
+    }
+    check_keep(&keep)?;
+    if x.face_count() == 1 && other.face_count() == 1 {
+        let tool = SplitTool::Face { body: other, face: 0 };
+        return match relation(x, &tool)? {
+            Relation::Short => Ok(whole(x)),
+            met => acted(x, &tool, met, keep, false, "first"),
+        };
+    }
+    Ok(match meet(x, other, on_one_surface(other), keep, "first")? {
+        Meet::Cut(cut) => *cut,
+        Meet::Ends | Meet::Reaches | Meet::Short => whole(x),
+    })
 }
 
 /// `x`, which lies on one surface or not (`one`), as the other of a mutual trim is extended up to
@@ -1431,7 +1454,7 @@ fn one_side_only(name: &str, side: Option<Vec3>, why: &str) -> String {
 }
 
 /// A failure as a note says it: a refusal's reason alone, anything else as the kernel says it.
-fn said(e: &KernelError) -> String {
+pub(crate) fn said(e: &KernelError) -> String {
     match e {
         KernelError::Invalid(why) => why.clone(),
         e => e.to_string(),
@@ -1500,7 +1523,7 @@ fn still_short(
 /// Whether failure `e` is the work's own, to be passed on rather than read as an answer: the
 /// work was cancelled or its allowance spent ([`crate::surface_extend::stopped`]), or the kernel
 /// failed inside ([`KernelError::Internal`]: a defect, never a result to fall back from).
-fn halted(e: &KernelError) -> bool {
+pub(crate) fn halted(e: &KernelError) -> bool {
     matches!(e, KernelError::Stopped(_) | KernelError::Internal(_)) || crate::surface_extend::stopped()
 }
 
@@ -1510,7 +1533,7 @@ fn point_words(p: Vec3) -> String {
 }
 
 /// The exact distance from `p` to the members `to` of `body`.
-fn distance_to(p: Vec3, body: &Body, to: crate::distance::Members) -> Result<f64> {
+pub(crate) fn distance_to(p: Vec3, body: &Body, to: crate::distance::Members) -> Result<f64> {
     Ok(crate::distance::point_closest(p, body, to)?.ok_or_else(unmeasured)?.distance)
 }
 
@@ -1637,7 +1660,7 @@ fn whole(x: &Body) -> Body {
 }
 
 /// How near a surface ends on the other: a millionth of its size.
-fn touch_of(x: &Body) -> f64 {
+pub(crate) fn touch_of(x: &Body) -> f64 {
     x.size() * 1e-6 + 1e-9
 }
 
@@ -1647,7 +1670,7 @@ fn short_of(name: &str) -> KernelError {
 }
 
 /// The refusal when the exact closest points of the two surfaces can't be measured.
-fn unmeasured() -> KernelError {
+pub(crate) fn unmeasured() -> KernelError {
     KernelError::Failed("mutual trim: the closest points of the two surfaces can't be measured".into())
 }
 
@@ -1871,6 +1894,31 @@ mod tests {
                 assert!(!trimmed.regularization_protected, "{what} {how}");
             }
         }
+    }
+
+    /// One of a list cut by those it meets, one after another ([`trim_by_met_sheet`]): the
+    /// 10 × 10 square cut at x = 5, keeping the right half, is out of reach of a sheet at x = 2,
+    /// flat or bent past the square's end, which then cuts nothing; first cut by that sheet, it
+    /// ends as the same half. One that ends on the other is kept whole. The other is as it was.
+    #[test]
+    fn a_sheet_met_only_where_another_cut_leaves_the_rest_alone() {
+        let square = rect(&Plane::XY, 0.0, 0.0, 10.0, 10.0);
+        let line = |points: &[[f64; 2]]| -> Body {
+            let segs = points.windows(2).map(|w| Seg2::Line { a: Vec2::new(w[0][0], w[0][1]), b: Vec2::new(w[1][0], w[1][1]) }).collect();
+            extrude_sheet(&Plane::XY, &[segs], -5.0, 5.0).unwrap()
+        };
+        let at_5 = line(&[[5.0, -5.0], [5.0, 15.0]]);
+        let keep = TrimKeep::Side(Vec3::new(8.0, 5.0, 0.0));
+        for at_2 in [line(&[[2.0, -5.0], [2.0, 15.0]]), line(&[[2.0, -5.0], [2.0, 12.0], [3.0, 15.0]])] {
+            for cuts in [[&at_5, &at_2], [&at_2, &at_5]] {
+                let once = trim_by_met_sheet(&square, cuts[0], keep).unwrap();
+                let twice = trim_by_met_sheet(&once, cuts[1], keep).unwrap();
+                assert_eq!((twice.face_count(), twice.edge_count()), (1, 4), "{} faces", at_2.face_count());
+                assert!(rel(area(&twice), 50.0) < 1e-9, "{}", area(&twice));
+            }
+        }
+        let ends = trim_by_met_sheet(&square, &line(&[[10.0, -5.0], [10.0, 15.0]]), keep).unwrap();
+        assert!(rel(area(&ends), 100.0) < 1e-9, "{}", area(&ends));
     }
 
     /// A pick far from the sheet still finds the face nearest it. The sheet: the slanted strip

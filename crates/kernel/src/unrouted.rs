@@ -202,6 +202,19 @@ pub fn trim_sheet_keep(body: &Body, sheet: &Body, keep: TrimKeep) -> Result<Body
     solidcraft_kernel_solidcore::trim_sheet_keep(body, sheet, keep)
 }
 
+/// [`solidcraft_kernel_solidcore::sheets_meeting`], marking the Split operation's family used: the
+/// sheets it continues are continued for the trim, as a mutual trim's are.
+pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<SheetsMeeting> {
+    let _ = which(OpKind::Split);
+    solidcraft_kernel_solidcore::sheets_meeting(listed, extend)
+}
+
+/// [`solidcraft_kernel_solidcore::trim_by_met_sheet`], marking the Split operation's family used.
+pub fn trim_by_met_sheet(x: &Body, other: &Body, keep: TrimKeep) -> Result<Body> {
+    let _ = which(OpKind::Split);
+    solidcraft_kernel_solidcore::trim_by_met_sheet(x, other, keep)
+}
+
 /// [`solidcraft_kernel_solidcore::extrude_to_next`], marking the Split operation's family used.
 #[allow(clippy::too_many_arguments)]
 pub fn extrude_to_next(prism: &Body, bodies: &[&Body], along: Vec3) -> Result<ToNextEnd> {

@@ -691,9 +691,15 @@ impl Measured {
         Ok(Measured { eval, starts: Starts::default(), domain: p.domain, sign: if p.flip { -1.0 } else { 1.0 } })
     }
 
+    /// How far `p` is from the nearest point of the patch ([`Measured::foot`]), and its offset
+    /// along the patch's side there.
+    fn near(&self, p: Vec3) -> Option<(f64, f64)> {
+        self.foot(p).map(|f| ((p - f.at).len(), f.offset))
+    }
+
     /// The nearest point of the patch to `p` (its parameters kept in the patch's box, a
     /// periodic one taken round to it), and `p`'s offset along the patch's side there.
-    fn near(&self, p: Vec3) -> Option<(f64, f64)> {
+    fn foot(&self, p: Vec3) -> Option<Foot> {
         let uv = self.eval.project_with(&self.starts, p, None, f64::INFINITY)?;
         let period = self.eval.domain().period;
         let mut q = [0.0; 2];
@@ -711,8 +717,20 @@ impl Measured {
         }
         let (at, su, sv) = self.eval.derivs(q[0], q[1])?;
         let n = su.cross(sv).normalized()?;
-        Some(((p - at).len(), (p - at).dot(n) * self.sign))
+        Some(Foot { at, normal: n * self.sign, offset: (p - at).dot(n) * self.sign })
     }
+}
+
+/// Where a point stands over a tool's surface ([`ToolSide::foot`]).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Foot {
+    /// The nearest point of the surface.
+    pub(crate) at: Vec3,
+    /// The unit normal there, on the tool's positive side.
+    pub(crate) normal: Vec3,
+    /// The point's offset along it: from the surface's tangent plane there, so past the end of a
+    /// surface that ends, from the surface going on straight.
+    pub(crate) offset: f64,
 }
 
 /// Which side of a tool a point is on, the tool's surfaces prepared once for many points.
@@ -743,6 +761,13 @@ impl ToolSide {
     /// offset from the nearest patch along its side.
     pub(crate) fn at(&self, p: Vec3) -> f64 {
         self.0.iter().filter_map(|m| m.near(p)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(f64::NAN, |(_, side)| side)
+    }
+
+    /// The foot of `p` on the nearest patch, whose offset is [`ToolSide::at`]'s; `None` where
+    /// there is none to tell.
+    pub(crate) fn foot(&self, p: Vec3) -> Option<Foot> {
+        let feet = self.0.iter().filter_map(|m| m.foot(p));
+        feet.min_by(|a, b| (p - a.at).len().total_cmp(&(p - b.at).len()))
     }
 }
 

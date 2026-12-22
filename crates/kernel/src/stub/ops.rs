@@ -1339,6 +1339,28 @@ pub fn mutual_trim_noted(_a: &Body, _b: &Body, _keep_a: TrimKeep, _keep_b: TrimK
     refused("mutual trim")
 }
 
+/// One sheet of a list trimmed by one another, over the stub body.
+pub type ListedSheet<'a> = solidcraft_kernel_api::op_values::ListedSheet<'a, Body>;
+/// How the sheets of a list meet ([`sheets_meeting`]), over the stub body.
+pub type SheetsMeeting = solidcraft_kernel_api::op_values::SheetsMeeting<Body>;
+
+/// How the sheets of a list trimmed by one another meet: the pairs that do, and each sheet
+/// continued, with `extend`, where it stops short of another it would meet close by.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn sheets_meeting(_listed: &[ListedSheet<'_>], _extend: bool) -> Result<SheetsMeeting> {
+    refused("mutual trim")
+}
+
+/// A sheet of a list cut by one of those it meets ([`sheets_meeting`]), keeping what `keep` says.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn trim_by_met_sheet(_x: &Body, _other: &Body, _keep: TrimKeep) -> Result<Body> {
+    refused("mutual trim")
+}
+
 /// Why Split Body by a face leaves the body whole where the face's surface can't be continued:
 /// never asked in the stub build.
 ///

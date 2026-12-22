@@ -683,7 +683,7 @@ fn trim_with<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error>
 
 fn trim_with_schema(_: &mut SchemaGenerator) -> Schema {
     json_schema!({
-        "description": "Mutual trim: another surface body; either or both may have several faces. Each is cut where the other meets it: by the other's surface (extended) when the other is one face or all its faces lie on one surface (coplanar stitched patches), else by the other's whole bounded sheet as it is, which must cut it through (a sheet that meets it only inside is refused). A surface whose edge or corner lies on the other ends on it and is kept whole; one that touches it only at a corner has no edge to sew, so `stitch` refuses it. `keep_with` says what to keep of it. Leave out `plane`, `tool` and `curves`. A list of surface bodies trims every surface, `body` included, by each of the others as two are (three sheets closing a corner, say), with `keep_with` one entry per surface.",
+        "description": "Mutual trim: another surface body; either or both may have several faces. Each is cut where the other meets it: by the other's surface (extended) when the other is one face or all its faces lie on one surface (coplanar stitched patches), else by the other's whole bounded sheet as it is, which must cut it through (a sheet that meets it only inside is refused). A surface whose edge or corner lies on the other ends on it and is kept whole; one that touches it only at a corner has no edge to sew, so `stitch` refuses it. `keep_with` says what to keep of it. Leave out `plane`, `tool` and `curves`. A list of surface bodies trims every surface, `body` included, by each of the others it meets, as two are (three sheets closing a corner, four walls on a floor), with `keep_with` one entry per surface; two that don't meet leave each other alone, the order of the list doesn't matter, and a surface that meets none of the others is refused.",
         "anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 64}]
     })
 }
@@ -748,7 +748,9 @@ pub struct SurfaceTrimParams {
     /// its sheet as it is where its faces lie on several surfaces (refused where part of the
     /// extension would pass beside that sheet). Where both stop short and neither reaches the
     /// other as it is, both are continued until they meet. Without it, a surface short of the
-    /// other is refused.
+    /// other is refused. With a list in `with`, each surface is continued once, at every side that
+    /// heads for another of them no farther off than the surface itself is long, and all are then
+    /// cut; without `extend`, only surfaces that touch or cross are trimmed by each other.
     #[serde(default)]
     pub extend: Option<bool>,
     /// Mutual trim only (with `with`), default false: the kept pieces are sewn into `body`, and
