@@ -2931,7 +2931,7 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
     }
     if set.get("param_names").is_none() {
         // Allocate before replacing the feature so even a name removed in this edit is still taken.
-        if input_names_read_model(&f) || input_names_read_model(&nf) {
+        if input_names_read_model(&f) || input_names_read_model(&nf) || offset_picks_change(&f.kind, &nf.kind) {
             s.flush_deferred_edits();
         }
         nf.param_names = matching_input_names(s, &f, &nf);
@@ -4543,6 +4543,51 @@ fn input_names_read_model(f: &Feature) -> bool {
     }
 }
 
+/// Starts the key of a Surface Offset's distance for one pick ([`key_offset_distances`]).
+const PICK_DISTANCE: &str = "surface.offset.pick";
+
+/// Whether an edit gives a Surface Offset that has a distance per face other picks.
+fn offset_picks_change(old: &FeatureKind, new: &FeatureKind) -> bool {
+    matches!((old, new), (FeatureKind::SurfaceOffset { faces: was, face_distances, .. }, FeatureKind::SurfaceOffset { faces, .. })
+        if !face_distances.is_empty() && was != faces)
+}
+
+/// Which of the saved picks of a Surface Offset each of `given`, points in the world, is.
+fn kept_offset_picks(s: &Session, old: &Feature, given: &[cad_values::Vec3]) -> crate::frames::KeptPicks {
+    let (faces, body, shown_pick) = match &old.kind {
+        FeatureKind::SurfaceOffset { faces, body, shown_pick, .. } => (faces.as_slice(), body.as_ref().map(|b| &**b), *shown_pick),
+        _ => (&[][..], None, false),
+    };
+    let saved: Vec<cad_values::Vec3> = faces.iter().map(|p| p.0).collect();
+    // without `shown_pick` the picks are where the sheet is modelled
+    let frames = crate::frames::saved_pick_frames(s, old.component, body, !shown_pick);
+    crate::frames::match_saved_picks(given, &saved, &frames)
+}
+
+/// Key each "Face distance" of a Surface Offset by the pick it is set on, so that its name, and
+/// the expressions that read it, go with the pick when an edit reorders the picks, and a name
+/// whose pick is taken away lands on no other. Both features' picks are in their component's
+/// frame; they are matched where they are shown, as the edit's are.
+fn key_offset_distances(
+    s: &Session,
+    old: &Feature,
+    new: &Feature,
+    old_keys: &mut [(String, solidcraft_doc::expr::Kind)],
+    keys: &mut [(String, solidcraft_doc::expr::Kind)],
+) {
+    let FeatureKind::SurfaceOffset { faces, .. } = &new.kind else { return };
+    let here = crate::frames::component_frame(s, old.component);
+    let given: Vec<cad_values::Vec3> = faces.iter().map(|p| solidcraft_doc::apply_point(&here, p.0)).collect();
+    let kept = kept_offset_picks(s, old, &given);
+    let of_picks = |(key, _): &&mut (String, solidcraft_doc::expr::Kind)| key == "Face distance";
+    for (i, (key, _)) in old_keys.iter_mut().filter(of_picks).enumerate() {
+        *key = format!("{PICK_DISTANCE}{i}");
+    }
+    for ((key, _), from) in keys.iter_mut().filter(of_picks).zip(kept.from) {
+        *key = from.map_or_else(|| format!("{PICK_DISTANCE}.new"), |i| format!("{PICK_DISTANCE}{i}"));
+    }
+}
+
 /// Carry names to the same inputs through a timeline edit or redefine. Empty slots need fresh names.
 pub(super) fn matching_input_names(s: &Session, old: &Feature, new: &Feature) -> Vec<String> {
     // Older designs can have reference picks without stored edge names. Resolve the missing
@@ -4571,8 +4616,11 @@ pub(super) fn matching_input_names(s: &Session, old: &Feature, new: &Feature) ->
         }
         resolved
     };
-    let old_keys = input_keys(&old.kind, &edge_names(old));
-    let keys = input_keys(&new.kind, &edge_names(new));
+    let mut old_keys = input_keys(&old.kind, &edge_names(old));
+    let mut keys = input_keys(&new.kind, &edge_names(new));
+    if offset_picks_change(&old.kind, &new.kind) {
+        key_offset_distances(s, old, new, &mut old_keys, &mut keys);
+    }
     if old_keys == keys {
         let mut names = old.param_names.clone();
         names.resize(keys.len(), String::new());
@@ -4605,6 +4653,7 @@ pub(super) fn matching_input_names(s: &Session, old: &Feature, new: &Feature) ->
             || key.starts_with("reference.edge")
             || key.starts_with("frame.member.corner.")
             || key.starts_with("joint_plate.")
+            || key.starts_with(PICK_DISTANCE)
     };
     // A name follows the material it was given to, not the order of the list. When a segment input's
     // key misses (a stretch deleted or merged, so the survivor's fractions are new), it is matched to
@@ -5235,11 +5284,14 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         let kept = corners.unwrap_or(solidcraft_kernel::OffsetCorners::Apart);
         parameters.entry("corners").or_insert_with(|| json!(kept));
     }
-    // The Surface Offset window has one distance box, which shows the first pick's (#34044): an
-    // edit that leaves it at that (as stored, or as a stored length) and keeps the same picks
-    // keeps each pick's own distance, each as a stored length so that a bare number stays
-    // millimetres in a design of other units; one that changes it moves every face by the new one.
-    if let FeatureKind::SurfaceOffset { distance, face_distances, faces, .. } = &old.kind
+    // The Surface Offset window has one distance box, which shows the first pick's (#34044), and
+    // gives the picks back where they are shown. An edit that leaves the box at that (as stored,
+    // or as a stored length) keeps each pick's own distance, whatever picks are added, taken away
+    // or reordered, and a new pick takes the box's; each goes as a stored length so that a bare
+    // number stays millimetres in a design of other units. An edit that changes the box moves
+    // every face by the new distance.
+    let mut offset_picks = None;
+    if let FeatureKind::SurfaceOffset { distance, face_distances, .. } = &old.kind
         && !face_distances.is_empty()
         && cid == "surface.offset"
         && let Some(parameters) = params.as_object_mut()
@@ -5247,14 +5299,17 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
             .get("distance")
             .and_then(|given| crate::params::expr(&json!({ "d": given }), "d"))
             .is_some_and(|given| given == *distance || stored_length(distance).as_str() == Some(given.as_str()))
-        && parameters.get("faces").and_then(Value::as_array).is_none_or(|picks| {
-            // the same picks in the same order: each distance stays on its own face (picks moved,
-            // reordered or changed in number take the window's one distance)
-            picks.len() == faces.len()
-                && picks.iter().zip(faces).all(|(given, kept)| crate::params::vec3(given).is_some_and(|given| given.dist(kept.0) < 1e-9))
-        })
+        && let Some(picks) = parameters.get("faces").and_then(Value::as_array)
     {
-        parameters.insert("distance".into(), Value::Array(face_distances.iter().map(stored_length).collect()));
+        // the points as `surface.offset` reads them
+        let given: Vec<cad_values::Vec3> = picks.iter().filter_map(crate::params::vec3).collect();
+        let kept = kept_offset_picks(s, &old, &given);
+        let own = |from: &Option<usize>| stored_length(from.and_then(|i| face_distances.get(i)).unwrap_or(distance));
+        // (an edit with no picks is `surface.offset`'s to refuse)
+        if !given.is_empty() {
+            parameters.insert("distance".into(), Value::Array(kept.from.iter().map(own).collect()));
+        }
+        offset_picks = Some((given, kept));
     }
     // The Surface Offset window has no box for the tolerance: an edit that names none keeps it.
     if let FeatureKind::SurfaceOffset { tolerance: Some(tolerance), .. } = &old.kind
@@ -5604,6 +5659,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
     }
+    let offset_dropped = offset_picks.and_then(|(given, kept)| dropped_face_distances(&trial, &old.kind, &given, &kept));
     // The edited feature keeps its name. Its temporary replacement needs a fresh one while
     // the original remains in the trial as a placeholder (including construction planes).
     if let Some(parameters) = params.as_object_mut() {
@@ -6134,6 +6190,11 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     } else {
         s.model.result(id).and_then(|r| r.warning.clone())
     };
+    // What the edit itself dropped, before what the feature says of its build.
+    let warning = match (offset_dropped, warning) {
+        (Some(dropped), Some(built)) => Some(format!("{dropped}. {built}")),
+        (dropped, built) => dropped.or(built),
+    };
     // Report the trial's rebuild, plus anything the session still had to compute itself (a kept
     // result its budget dropped); `s.model`'s own counters would only report the reuse (#5694).
     let note = rolled_back.then(|| {
@@ -6157,6 +6218,35 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         super::features::append_extrude_advice(s, &params, &mut result);
     }
     Ok(result)
+}
+
+/// What an edit of a Surface Offset with a distance per face (`old`) drops though its face stays
+/// picked: a distance goes with the pick it was set on, so a face picked at a new point instead
+/// of its saved one takes the window's distance. A pick taken away, its face picked nowhere else,
+/// is the edit's own choice and says nothing. `given` are the edit's picks and `kept` which saved
+/// ones they are, both in the world; `trial` holds the model before the feature.
+fn dropped_face_distances(trial: &Session, old: &FeatureKind, given: &[cad_values::Vec3], kept: &crate::frames::KeptPicks) -> Option<String> {
+    let FeatureKind::SurfaceOffset { distance, face_distances, body, .. } = old else { return None };
+    let new: Vec<cad_values::Vec3> = given.iter().zip(&kept.from).filter(|(_, from)| from.is_none()).map(|(p, _)| *p).collect();
+    let still: std::collections::BTreeSet<usize> = kept.from.iter().flatten().copied().collect();
+    let gone: Vec<_> =
+        face_distances.iter().zip(&kept.shown).enumerate().filter(|(i, (own, _))| !still.contains(i) && *own != distance).map(|(_, x)| x).collect();
+    if new.is_empty() || gone.is_empty() {
+        return None;
+    }
+    let world = trial.world_state().ok()?;
+    let point = |p: cad_values::Vec3| {
+        let [x, y, z] = [p.x, p.y, p.z].map(|v| (v * 1e4).round() / 1e4 + 0.0);
+        format!("({x}, {y}, {z})")
+    };
+    let dropped: Vec<String> = gone
+        .into_iter()
+        .filter(|(_, at)| new.iter().any(|p| crate::frames::on_one_face(trial, &world, body.as_ref().map(|b| &**b), **at, *p)))
+        .map(|(own, at)| {
+            format!("the face picked at {} is picked at another point now: its own distance, {own}, is dropped for {distance}", point(*at))
+        })
+        .collect();
+    (!dropped.is_empty()).then(|| dropped.join("; "))
 }
 
 /// An Endplate Connector keeps its type through a redefine: its variant, its mark unless one is

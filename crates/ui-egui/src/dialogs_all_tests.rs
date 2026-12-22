@@ -2741,6 +2741,39 @@ fn surface_extend_editor_from_the_root_keeps_its_picks_on_a_moved_sheet() {
     }
 }
 
+/// Edit Feature of a Surface Offset with a distance per face (#34044) in a component moved 50 mm
+/// along x and turned a quarter turn about z. The window has one distance box, the first pick's,
+/// and gives the picks back where they are shown, so OK without a change keeps 2 on the block's
+/// top (40 x 30) and 4 on its x = 40 side (30 x 20). Joined, the top runs 4 past that side and the
+/// side 2 past the top: 44 x 30 + 30 x 22 = 1980 mm².
+#[test]
+fn surface_offset_editor_keeps_each_faces_distance_in_a_placed_component() {
+    let mut h = Harness::new();
+    h.app.run("component.create", json!({"name": "Part", "grounded": false})).unwrap();
+    h.app.run("solid.box", json!({"length": 40, "width": 30, "height": 20, "corner": [0, 0, 0], "body_name": "Block"})).unwrap();
+    let faces = json!([[20, 15, 20], [40, 15, 10]]);
+    let offset = json!({"faces": faces, "body": "Block", "distance": [2, 4], "body_name": "Sheet"});
+    let id = h.app.run("surface.offset", offset).unwrap()["feature"].as_u64().unwrap();
+    let occurrence = h.app.session.doc.occurrences.last().map(|o| o.id).unwrap_or_default();
+    h.app.run("component.activate", json!({"component": "root"})).unwrap();
+    h.app.run("occurrence.move", json!({"occurrence": occurrence, "translate": [50, 0, 0]})).unwrap();
+    h.app.run("occurrence.move", json!({"occurrence": occurrence, "axis": [0, 0, 1], "angle": "90 deg"})).unwrap();
+    let area = |h: &mut Harness| {
+        let measured = h.app.run("inspect.measure", json!({})).unwrap();
+        measured["bodies"].as_array().unwrap().iter().find(|b| b["name"] == "Sheet").unwrap()["area_mm2"].as_f64().unwrap()
+    };
+    let before = area(&mut h);
+    assert!((before - 1980.0).abs() < 1e-6, "{before}");
+    h.app.edit_feature(id);
+    let commands = apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap_or_else(|e| panic!("edit offset: {e}"));
+    crate::dialogs::roll_marker(&mut h.app, None).unwrap();
+    for (name, sent) in commands {
+        h.app.run(&name, sent.clone()).unwrap_or_else(|e| panic!("{name} {sent}: {e:?}"));
+    }
+    let after = area(&mut h);
+    assert!((after - 1980.0).abs() < 1e-6, "OK without a change moved the offset: {after}");
+}
+
 /// Edit Feature of a Draft in a turned component sends its pull direction in the same world
 /// frame as its fixed neutral plane, so OK without a change keeps the faces and areas.
 #[test]
