@@ -173,3 +173,27 @@ fn dropped_distances_do_not_come_back_with_a_newer_builds_file() {
     assert_eq!(back["glow"], json!(3));
     assert!(["face_distances", "distances_saved_with"].iter().all(|k| !back.contains_key(*k)), "{back:?}");
 }
+
+/// A Surface Offset given on its own (`timeline.add`), as its file has it, keeps its distances in
+/// any design; one an older build made 7, gave other picks or made take whole chains loses them
+/// and says which.
+#[test]
+fn distances_given_on_their_own_are_kept_or_said_to_be_dropped() {
+    let edits: [(&str, fn(&mut Value), bool); 4] = [
+        ("as saved", |_| {}, true),
+        ("the distance", |f| f["distance"] = json!("7"), false),
+        ("a pick taken away", |f| f["faces"] = json!([[10, 0, 5]]), false),
+        ("each pick's whole chain", |f| f["chain"] = json!(true), false),
+    ];
+    for (what, edit, kept) in edits {
+        let mut f = saved(&each())["features"][0].clone();
+        edit(&mut f);
+        let saved_with = serde_json::from_value(f.as_object_mut().unwrap().remove("distances_saved_with").unwrap()).unwrap();
+        let mut feature: crate::Feature = serde_json::from_value(f).unwrap();
+        let said = crate::settle_recorded(&mut feature, saved_with, &Document::new("Another"));
+        assert_eq!(said.is_none(), kept, "{what}: {said:?}");
+        assert!(said.is_none_or(|said| said.contains("(5 mm, 10 mm) are dropped")), "{what}");
+        let FeatureKind::SurfaceOffset { face_distances, distances_saved_with, .. } = &feature.kind else { panic!("{what}") };
+        assert_eq!((face_distances.is_empty(), distances_saved_with.is_none()), (!kept, true), "{what}");
+    }
+}

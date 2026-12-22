@@ -1,7 +1,7 @@
 //! Distances of each pick's own, and the older build that edits around them.
 //!
 //! A feature that gives each of its picks a distance of its own saves them beside its one
-//! `distance`, which is all an older build reads. That build keeps what it can't read and writes it
+//! distance, which is all an older build reads. That build keeps what it can't read and writes it
 //! back as it came ([`crate::newer_file`]), whatever it did to the feature. Once the distance or the
 //! picks were changed there, the distances it put back are of a feature that is gone: read again,
 //! they would win over the edit on every pick but the first, or go to the wrong ones. Once a
@@ -10,30 +10,30 @@
 //!
 //! So a design's file says what they go with, the one distance, the picks and those settings
 //! ([`SavedWith`]), and they are read only with the same. Otherwise they are dropped with a
-//! warning, and the feature builds as the build that changed it showed it. In an open design the note is never there
-//! (`None`): it is written as the design is saved ([`serialize_features`]) and taken out as it is
-//! read ([`settle`]), so no edit here has to keep it up.
+//! warning, and the feature builds as the build that changed it showed it. In an open design the
+//! note is never there (`None`): it is written as the design is saved ([`serialize_features`]) and
+//! taken out as it is read ([`settle`]), so no edit here has to keep it up.
 
 use std::collections::BTreeMap;
 
+use cad_geom::constraint::values::distinct_points;
 use cad_values::Vec3;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value, json};
-use solidcraft_geom::Vec3Geom as _;
 use solidcraft_kernel::OffsetCorners;
 
 use crate::expr::is_bare_number;
-use crate::{Expr, Feature, FeatureKind, Position};
+use crate::{Document, Expr, Feature, FeatureKind, Position};
 
-/// The one distance, the picks and the settings that a feature's distances of its picks' own were
-/// saved with.
+/// The one distance, the picks and the settings that a feature's other distances were saved with.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SavedWith {
     pub distance: Expr,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub picks: Vec<Position>,
-    /// The settings that decide whether, and how, distances of the picks' own are built, by the
-    /// names and values the feature saves them with; one at its default is not named. A setting
-    /// that goes with any distances (a tolerance) is not here.
+    /// The settings that decide whether, and how, the other distances are built, by the names and
+    /// values the feature saves them with; one at its default is not named. A setting that goes
+    /// with any distances (a tolerance) is not here.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub settings: BTreeMap<String, Value>,
 }
@@ -49,7 +49,7 @@ const FIELDS: [&str; 1] = ["face_distances"];
 /// which rounds.
 const SAME_PICK: f64 = 1e-6;
 
-/// A feature that gives its picks distances of their own, as it stands.
+/// A feature with more distances than one, as it stands.
 struct Own<'a> {
     distance: &'a Expr,
     picks: Vec<Vec3>,
@@ -60,9 +60,9 @@ struct Own<'a> {
     saved_with: Option<&'a SavedWith>,
 }
 
-/// `None` for a feature without distances of its picks' own.
-fn own(kind: &FeatureKind) -> Option<Own<'_>> {
-    match kind {
+/// `None` for a feature with one distance.
+fn own(feature: &Feature) -> Option<Own<'_>> {
+    match &feature.kind {
         FeatureKind::SurfaceOffset { faces, distance, face_distances, distances_saved_with, chain, corners, .. } if !face_distances.is_empty() => {
             // `corners` is named where it isn't what a new offset has; not saved at all, the faces move apart
             let apart = corners.unwrap_or(OffsetCorners::Apart) == OffsetCorners::Apart;
@@ -117,25 +117,46 @@ impl Own<'_> {
                 && was.settings == self.settings
                 && shown(&was.distance) == shown(self.distance)
                 && was.picks.len() == self.picks.len()
-                && was.picks.iter().zip(&self.picks).all(|(a, b)| a.0.dist(*b) <= SAME_PICK)
+                && was.picks.iter().zip(&self.picks).all(|(a, b)| !distinct_points(a.0, *b, SAME_PICK))
         })
     }
 }
 
-/// Settle a feature just read: its note taken out, and its distances of its picks' own with it when
-/// they are not the feature's any more. What to say of them, if so.
-pub(crate) fn settle(kind: &mut FeatureKind) -> Option<String> {
-    let stale = own(kind).filter(|own| !own.as_saved()).map(|_| {
-        let (each, count) = each(kind);
+/// Settle the features of a design just read: the note of each taken out, and its distances but the
+/// one with it when they are not the feature's any more. What to say of those dropped.
+pub(crate) fn settle(features: &mut [Feature]) -> Vec<String> {
+    let mut said = Vec::new();
+    for feature in features {
+        said.extend(settle_one(feature).map(|dropped| format!("{}: {dropped}", feature.name)));
+    }
+    said
+}
+
+/// [`settle`] one feature.
+fn settle_one(feature: &mut Feature) -> Option<String> {
+    let stale = own(feature).is_some_and(|own| !own.as_saved());
+    let said = stale.then(|| {
+        let (each, count) = each(&feature.kind);
         let more = count.saturating_sub(each.len());
         let more = if more > 0 { format!(" and {more} more") } else { String::new() };
         format!(
-            "changed in an older SolidCraft, which can't read a distance for each pick: the ones it had ({}{more}) are dropped, and it builds as that version built it",
+            "changed in an older SolidCraft, which reads one size for the whole feature: the sizes it had ({}{more}) are dropped, and it builds as that version built it",
             each.join(", ")
         )
     });
-    take(kind, stale.is_some());
-    stale
+    take(&mut feature.kind, stale);
+    said
+}
+
+/// Settle a feature given on its own, as a design's file has it (`timeline.add`), to go into
+/// `_design` (not read: a Surface Offset's distances go with nothing of another feature's).
+/// `saved_with` is what the file says its distances go with. What to say of those dropped, which
+/// a feature read as a design of its own would lose with that design's warnings.
+pub fn settle_recorded(feature: &mut Feature, saved_with: SavedWith, _design: &Document) -> Option<String> {
+    if let FeatureKind::SurfaceOffset { distances_saved_with, .. } = &mut feature.kind {
+        *distances_saved_with = Some(saved_with);
+    }
+    settle_one(feature)
 }
 
 /// Leave out of `raw`, a feature of a newer build's file, the distances [`settle`] dropped from
@@ -160,7 +181,7 @@ struct Saved<'a>(&'a Feature);
 
 impl Serialize for Saved<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let Some(note) = own(&self.0.kind).map(|own| own.note()) else { return self.0.serialize(serializer) };
+        let Some(note) = own(self.0).map(|own| own.note()) else { return self.0.serialize(serializer) };
         let mut noted = self.0.clone();
         if let FeatureKind::SurfaceOffset { distances_saved_with, .. } = &mut noted.kind {
             *distances_saved_with = Some(note);

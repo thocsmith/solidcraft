@@ -6244,6 +6244,13 @@ mod tests {
             json!({"body": "Tan", "faces": [[-10, 0, 5], on_arc], "distance": [2, 4], "corners": "apart", "body_name": "Apart"}),
         );
         assert_eq!(shells(&t, "Apart"), 2);
+        // with `chain` each of those picks is both faces, which can't take two distances, joined
+        // or apart: refused by name, never moved by one after the other
+        for corners in ["extended", "apart"] {
+            let params = json!({"body": "Tan", "faces": [[-10, 0, 5], on_arc], "distance": [2, 4], "chain": true, "corners": corners});
+            let err = t.execute("surface.offset", &params).unwrap_err().to_string();
+            assert!(err.contains("is given two distances, 2 mm and 4 mm"), "{corners}: {err}");
+        }
 
         // a redefine with the window's one distance, the first, keeps the list; a new one is for all
         let params = |d: Value| json!({"body": "L", "faces": faces, "distance": d, "body_name": "O"});
@@ -6421,7 +6428,7 @@ mod tests {
         }
 
         // a design in centimetres: the stored bare distances are millimetres, and a redefine
-        // that keeps the window's one distance (as stored, or as a length) keeps them so ([2, 4],
+        // that keeps the window's one distance (2 mm, which is 0.2 there) keeps them so ([2, 4],
         // 460), never 2 cm and 4 cm
         let mut c = Session::default();
         run(&mut c, "sketch.create", json!({"plane": "XY", "name": "S"}));
@@ -6431,7 +6438,7 @@ mod tests {
         run(&mut c, "surface.offset", json!({"body": "L", "faces": faces, "distance": [2, 4], "body_name": "O", "name": "Off"}));
         run(&mut c, "document.units", json!({"units": "cm"}));
         at(&c, 2.0, 4.0);
-        for kept in [json!("2"), json!("2 mm")] {
+        for kept in [json!("2 mm"), json!("0.2"), json!("0.2 cm")] {
             let params = json!({"body": "L", "faces": faces, "distance": kept, "body_name": "O"});
             run(&mut c, "timeline.redefine", json!({"feature": "Off", "command": "surface.offset", "params": params}));
             at(&c, 2.0, 4.0);
@@ -6592,6 +6599,127 @@ mod tests {
             edit(&mut s, json!([[5, 20, 5]]));
             let b = solidcraft_kernel::measure(&s.world_state().unwrap().body("O").unwrap().body).unwrap().bbox;
             assert!((area(&s, "O") - 200.0).abs() < 1e-6 && (b.min.y - 18.0).abs() < 1e-6, "before {made_before_the_move}: {b:?}");
+        }
+    }
+
+    /// The distance an edit gives is read in the design's units before it is compared with the
+    /// stored one (#34044), as the command reads it. The L of `offset_surface_takes_a_distance_per_face`,
+    /// 10 · (40 + d1 + d2), at 2 and 4 mm (460), the design then in inches: `2` is 2 in = 50.8 mm, a
+    /// new distance for every face (10 · (40 + 101.6) = 1416), not the stored 2 mm; `2 mm` leaves the
+    /// box as it was, and each face its own. So does `2 in` or `2` for a feature made at 2 in, and 4 mm
+    /// on face 2 (10 · (40 + 54.8) = 948).
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn offset_redefine_reads_the_distance_in_the_designs_units() {
+        let faces = json!([[10, 0, 5], [20, 10, 5]]);
+        let l = |s: &mut Session| {
+            run(s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+            run(s, "sketch.line", json!({"points": [[0, 0], [20, 0], [20, 20]]}));
+            run(s, "sketch.finish", json!({}));
+            run(s, "surface.extrude", json!({"sketch": "S", "curves": ["l1", "l2"], "distance": 10, "body_name": "L"}));
+        };
+        let edit = |s: &mut Session, distance: &Value| {
+            let params = json!({"body": "L", "faces": faces, "distance": distance, "body_name": "O"});
+            run(s, "timeline.redefine", json!({"feature": "Off", "command": "surface.offset", "params": params}));
+            area(s, "O")
+        };
+        // how many distances per face the feature has
+        let each = |s: &Session| match &s.doc.find_feature("Off").unwrap().kind {
+            FeatureKind::SurfaceOffset { face_distances, .. } => face_distances.len(),
+            other => panic!("{other:?}"),
+        };
+        let mut s = Session::default();
+        l(&mut s);
+        run(&mut s, "surface.offset", json!({"body": "L", "faces": faces, "distance": [2, 4], "body_name": "O", "name": "Off"}));
+        run(&mut s, "document.units", json!({"units": "in"}));
+        assert!((edit(&mut s, &json!("2 mm")) - 460.0).abs() < 1e-9, "{}", area(&s, "O"));
+        assert_eq!(each(&s), 2);
+        for two in [json!("2"), json!(2)] {
+            assert!((edit(&mut s, &two) - 1416.0).abs() < 1e-6, "{two}: {}", area(&s, "O"));
+            assert_eq!(each(&s), 0, "{two}");
+            run(&mut s, "edit.undo", json!({}));
+        }
+        let mut s = Session::default();
+        l(&mut s);
+        run(&mut s, "document.units", json!({"units": "in"}));
+        run(&mut s, "surface.offset", json!({"body": "L", "faces": faces, "distance": [2, "4 mm"], "body_name": "O", "name": "Off"}));
+        for left in [json!("2 in"), json!(2), json!("50.8 mm")] {
+            assert!((edit(&mut s, &left) - 948.0).abs() < 1e-6, "{left}: {}", area(&s, "O"));
+            assert_eq!(each(&s), 2, "{left}");
+        }
+    }
+
+    /// `timeline.add` of a Surface Offset with a distance per face (#34044), 2 and 4 on the L of
+    /// `offset_surface_takes_a_distance_per_face` (460), onto the same L: as `timeline.inspect` has it,
+    /// and as the design's file has it, with what the distances were saved with, it builds the same
+    /// with nothing said. One whose distance an older build made 7 builds as that build showed, both
+    /// faces by 7 (10 · (40 + 14) = 540), and the reply says which distances are dropped.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn offset_distances_are_kept_or_said_to_be_dropped_by_timeline_add() {
+        let l = |s: &mut Session| {
+            run(s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+            run(s, "sketch.line", json!({"points": [[0, 0], [20, 0], [20, 20]]}));
+            run(s, "sketch.finish", json!({}));
+            run(s, "surface.extrude", json!({"sketch": "S", "curves": ["l1", "l2"], "distance": 10, "body_name": "L"}));
+        };
+        // the offset as the design's file has it
+        let in_file = |s: &Session| {
+            let saved: Value = serde_json::from_str(&s.doc.to_json()).unwrap();
+            saved["features"].as_array().unwrap().iter().find(|f| f["type"] == "surface_offset").cloned().unwrap()
+        };
+        let mut s = Session::default();
+        l(&mut s);
+        let faces = json!([[10, 0, 5], [20, 10, 5]]);
+        run(&mut s, "surface.offset", json!({"body": "L", "faces": faces, "distance": [2, 4], "body_name": "O", "name": "Off"}));
+        let inspected = run(&mut s, "timeline.inspect", json!({"feature": "Off"}));
+        let as_saved = in_file(&s);
+        assert!(as_saved.get("distances_saved_with").is_some(), "{as_saved}");
+        let mut changed = as_saved.clone();
+        changed["distance"] = json!("7");
+        for (feature, want, dropped) in [(inspected, 460.0, false), (as_saved, 460.0, false), (changed, 540.0, true)] {
+            let mut t = Session::default();
+            l(&mut t);
+            let reply = run(&mut t, "timeline.add", json!({ "feature": feature }));
+            assert!(reply["error"].is_null(), "{reply}");
+            let id = reply["feature"].as_u64().unwrap();
+            let built: f64 =
+                t.model.state().bodies.iter().filter(|b| b.feature == id).map(|b| solidcraft_kernel::measure(&b.body).unwrap().area).sum();
+            assert!((built - want).abs() < 1e-9, "{built} for {want}");
+            let said = reply["warning"].as_str().unwrap_or_default();
+            assert_eq!(said.contains("the sizes it had (2 mm, 4 mm) are dropped"), dropped, "{reply}");
+            assert_eq!(said.is_empty(), !dropped, "{reply}");
+            assert_eq!(in_file(&t).get("face_distances").is_none(), dropped);
+        }
+    }
+
+    /// An edit's picks are matched to the saved ones through the placement it names (#34044).
+    /// `three_faces` in a part placed twice, the second 5 mm along x, faces 1 and 3 by 2 and 6 from
+    /// (10, 0) and (10, 20). Picked on the first placement (`U`) at (15, 0) and (15, 20), where the
+    /// second one shows the saved picks, both are new picks: they take the box's 2, and the edit
+    /// says that face 3's 6 is dropped. Picked where they were, each keeps its own.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn offset_edit_matches_its_picks_on_the_placement_it_names() {
+        for active in ["root", "Part"] {
+            let mut s = Session::default();
+            run(&mut s, "component.create", json!({"name": "Part", "grounded": false}));
+            three_faces(&mut s);
+            let faces = json!([[10, 0, 5], [10, 20, 5]]);
+            run(&mut s, "surface.offset", json!({"body": "U", "faces": faces, "distance": [2, 6], "body_name": "O", "name": "Off"}));
+            run(&mut s, "component.activate", json!({"component": "root"}));
+            run(&mut s, "occurrence.copy", json!({"component": "Part", "translate": [5, 0, 0]}));
+            run(&mut s, "component.activate", json!({"component": active}));
+            for (x, high, own) in [(10, 26.0, 2), (15, 22.0, 0)] {
+                let params = json!({"body": "U", "faces": [[x, 0, 5], [x, 20, 5]], "distance": "2", "body_name": "O"});
+                let reply = run(&mut s, "timeline.redefine", json!({"feature": "Off", "command": "surface.offset", "params": params}));
+                let (got, b) = own_area_and_box(&s, "O");
+                assert!((got - 400.0).abs() < 1e-6 && (b.min.y + 2.0).abs() < 1e-6 && (b.max.y - high).abs() < 1e-6, "{active}, {x}: {got}, {b:?}");
+                let FeatureKind::SurfaceOffset { face_distances, .. } = &s.doc.find_feature("Off").unwrap().kind else { panic!("an offset") };
+                assert_eq!(face_distances.len(), own, "{active}, {x}");
+                let warning = reply["warning"].as_str().unwrap_or_default();
+                assert_eq!(warning.contains("its own distance, 6 mm, is dropped for 2 mm"), own == 0, "{active}, {x}: {reply}");
+            }
         }
     }
 

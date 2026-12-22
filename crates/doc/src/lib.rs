@@ -372,6 +372,7 @@ pub use params::UserParameterGroups;
 pub use params::cycles;
 pub use params::name_words_match;
 pub use pick_distances::SavedWith;
+pub use pick_distances::settle_recorded;
 pub use points::Dir;
 pub use points::FacePick;
 pub use points::Position;

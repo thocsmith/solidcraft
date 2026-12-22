@@ -5362,11 +5362,11 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         parameters.entry("corners").or_insert_with(|| json!(kept));
     }
     // The Surface Offset window has one distance box, which shows the first pick's (#34044), and
-    // gives the picks back where they are shown. An edit that leaves the box at that (as stored,
-    // or as a stored length) keeps each pick's own distance, whatever picks are added, taken away
-    // or reordered, and a new pick takes the box's; each goes as a stored length so that a bare
-    // number stays millimetres in a design of other units. An edit that changes the box moves
-    // every face by the new distance.
+    // gives the picks back where they are shown. An edit that leaves the box at that (read in the
+    // design's units, `is_stored_length`) keeps each pick's own distance, whatever picks are added,
+    // taken away or reordered, and a new pick takes the box's; each goes as a stored length so that
+    // a bare number stays millimetres in a design of other units. An edit that changes the box
+    // moves every face by the new distance.
     let mut offset_box_kept = false;
     let mut offset_picks = None;
     if let FeatureKind::SurfaceOffset { distance, face_distances, faces, body, shown_pick, .. } = &old.kind
@@ -5379,12 +5379,10 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         let given: Vec<cad_values::Vec3> = picks.iter().filter_map(crate::params::vec3).collect();
         let saved: Vec<cad_values::Vec3> = faces.iter().map(|p| p.0).collect();
         // without `shown_pick` the picks are where the sheet is modelled
-        let frames = crate::frames::saved_pick_frames(s, &old, body.as_ref().map(|b| &**b), !shown_pick);
+        let named = parameters.get("body").and_then(Value::as_str);
+        let frames = crate::frames::saved_pick_frames(s, &old, body.as_ref().map(|b| &**b), named, !shown_pick);
         let kept = crate::frames::match_saved_picks(&given, &saved, &frames);
-        offset_box_kept = parameters
-            .get("distance")
-            .and_then(|given| crate::params::expr(&json!({ "d": given }), "d"))
-            .is_some_and(|given| given == *distance || stored_length(distance).as_str() == Some(given.as_str()));
+        offset_box_kept = super::varying_size::is_stored_length(s, parameters.get("distance"), distance);
         // (an edit with no picks is `surface.offset`'s to refuse)
         if offset_box_kept && !given.is_empty() {
             let own = |from: &Option<usize>| stored_length(from.and_then(|i| face_distances.get(i)).unwrap_or(distance));
