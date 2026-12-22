@@ -6693,24 +6693,30 @@ mod tests {
         }
     }
 
-    /// An edit's picks are matched to the saved ones through the placement it names (#34044).
+    /// An edit's picks are matched to the saved ones through the placement it picks on (#34044).
     /// `three_faces` in a part placed twice, the second 5 mm along x, faces 1 and 3 by 2 and 6 from
-    /// (10, 0) and (10, 20). Picked on the first placement (`U`) at (15, 0) and (15, 20), where the
-    /// second one shows the saved picks, both are new picks: they take the box's 2, and the edit
-    /// says that face 3's 6 is dropped. Picked where they were, each keeps its own.
+    /// (10, 0) and (10, 20). Edited with the root or the first placement active, that one's sheet is
+    /// picked: at (15, 0) and (15, 20), where the second one shows the saved picks, both are new
+    /// picks. They take the box's 2, and the edit says that face 3's 6 is dropped. Picked where
+    /// they were, each keeps its own. With the second placement active it is the other way round.
     #[cfg(feature = "solidcore")]
     #[test]
-    fn offset_edit_matches_its_picks_on_the_placement_it_names() {
-        for active in ["root", "Part"] {
+    fn offset_edit_matches_its_picks_on_the_placement_it_picks_on() {
+        for (active, kept, new) in [("root", 10, 15), ("first", 10, 15), ("second", 15, 10)] {
             let mut s = Session::default();
             run(&mut s, "component.create", json!({"name": "Part", "grounded": false}));
             three_faces(&mut s);
             let faces = json!([[10, 0, 5], [10, 20, 5]]);
             run(&mut s, "surface.offset", json!({"body": "U", "faces": faces, "distance": [2, 6], "body_name": "O", "name": "Off"}));
             run(&mut s, "component.activate", json!({"component": "root"}));
-            run(&mut s, "occurrence.copy", json!({"component": "Part", "translate": [5, 0, 0]}));
-            run(&mut s, "component.activate", json!({"component": active}));
-            for (x, high, own) in [(10, 26.0, 2), (15, 22.0, 0)] {
+            let second = run(&mut s, "occurrence.copy", json!({"component": "Part", "translate": [5, 0, 0]}))["occurrence"].clone();
+            let activate = match active {
+                "root" => json!({"component": "root"}),
+                "first" => json!({"component": "Part"}),
+                _ => json!({"component": "Part", "occurrence": second, "path": [second]}),
+            };
+            run(&mut s, "component.activate", activate);
+            for (x, high, own) in [(kept, 26.0, 2), (new, 22.0, 0)] {
                 let params = json!({"body": "U", "faces": [[x, 0, 5], [x, 20, 5]], "distance": "2", "body_name": "O"});
                 let reply = run(&mut s, "timeline.redefine", json!({"feature": "Off", "command": "surface.offset", "params": params}));
                 let (got, b) = own_area_and_box(&s, "O");
@@ -6721,6 +6727,36 @@ mod tests {
                 assert_eq!(warning.contains("its own distance, 6 mm, is dropped for 2 mm"), own == 0, "{active}, {x}: {reply}");
             }
         }
+    }
+
+    /// A new pick in an edit is read where the sheet is shown, not where the feature's saved picks
+    /// are (#34044). `three_faces` in a part, faces 2 and 3 offset by 4 and 6 from the root, the part
+    /// then moved 20 along y: face 1 is shown at (10, 20), the point where face 3's pick is saved.
+    /// Both picks given just as saved are the saved ones, each at its own distance. (10, 20) alone,
+    /// with the box left at 4, is a new pick and takes 4: a 20 × 10 face on y = 20 - 4 = 16, not
+    /// face 3's 6 (y = 14).
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn offset_edit_reads_a_new_pick_where_the_sheet_is_shown() {
+        let mut s = Session::default();
+        run(&mut s, "component.create", json!({"name": "Part", "grounded": false}));
+        three_faces(&mut s);
+        run(&mut s, "component.activate", json!({"component": "root"}));
+        let faces = json!([[20, 10, 5], [10, 20, 5]]);
+        run(&mut s, "surface.offset", json!({"body": "U", "faces": faces, "distance": [4, 6], "body_name": "O", "name": "Off"}));
+        run(&mut s, "occurrence.move", json!({"occurrence": "Part:1", "space": "world", "translate": [0, 20, 0]}));
+        let edit = |s: &mut Session, faces: Value| {
+            let params = json!({"body": "U", "faces": faces, "distance": "4", "body_name": "O"});
+            run(s, "timeline.redefine", json!({"feature": "Off", "command": "surface.offset", "params": params}));
+        };
+        let saved = s.doc.find_feature("Off").unwrap().kind.clone();
+        edit(&mut s, faces);
+        assert_eq!(s.doc.find_feature("Off").unwrap().kind, saved, "the picks as saved");
+        edit(&mut s, json!([[10, 20, 5]]));
+        let b = solidcraft_kernel::measure(&s.world_state().unwrap().body("O").unwrap().body).unwrap().bbox;
+        assert!((area(&s, "O") - 200.0).abs() < 1e-6 && (b.min.y - 16.0).abs() < 1e-6, "{}, {b:?}", area(&s, "O"));
+        let FeatureKind::SurfaceOffset { distance, .. } = &s.doc.find_feature("Off").unwrap().kind else { panic!("an offset") };
+        assert_eq!(distance.as_str(), "4");
     }
 
     /// Picks on one face in an edit of a Surface Offset at 2 on face 1 and 4 on face 2 of

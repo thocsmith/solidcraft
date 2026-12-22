@@ -4588,6 +4588,17 @@ fn edited_offset_picks(old: &FeatureKind, new: &FeatureKind) -> Option<Vec<Optio
     Some(crate::frames::match_saved_picks(&points(now), &points(was), &[solidcraft_doc::IDENTITY]).from)
 }
 
+/// The world's name for the placement of `sheet` (by its own name, as `surface.offset` takes it)
+/// that an edit of `feature` picks on: the one the feature's part is edited in where the sheet is
+/// in that part, else the sheet's first.
+fn edited_placement(s: &Session, feature: &Feature, sheet: &str) -> Option<String> {
+    let before = s.model.state_before(feature.id);
+    let owner = s.doc.model_body_component(before.body(sheet)?);
+    let here = owner == feature.component && owner == s.active_component;
+    let path = if here { s.active_path() } else { s.doc.first_placed_path(owner) };
+    Some(s.placed_document().world_body_name(&before, sheet, owner, &path))
+}
+
 /// Key each "Face distance" of a Surface Offset by the pick it is set on, so that its name, and
 /// the expressions that read it, go with the pick when an edit reorders the picks, and a name
 /// whose pick is taken away lands on no other. `kept` names the saved pick each new pick is.
@@ -5379,8 +5390,14 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         let given: Vec<cad_values::Vec3> = picks.iter().filter_map(crate::params::vec3).collect();
         let saved: Vec<cad_values::Vec3> = faces.iter().map(|p| p.0).collect();
         // without `shown_pick` the picks are where the sheet is modelled
-        let named = parameters.get("body").and_then(Value::as_str);
-        let frames = crate::frames::saved_pick_frames(s, &old, body.as_ref().map(|b| &**b), named, !shown_pick);
+        let named = parameters.get("body").and_then(Value::as_str).and_then(|sheet| edited_placement(s, &old, sheet));
+        // the picks just as saved (`timeline.inspect` has them so) stay as saved
+        // (`surface::pick_frame`), unless the part's own frame moves them
+        let frames = if given == saved && solidcraft_doc::is_identity(&crate::frames::component_frame(s, old.component)) {
+            vec![solidcraft_doc::IDENTITY]
+        } else {
+            crate::frames::saved_pick_frames(s, &old, body.as_ref().map(|b| &**b), named.as_deref(), !shown_pick)
+        };
         let kept = crate::frames::match_saved_picks(&given, &saved, &frames);
         offset_box_kept = super::varying_size::is_stored_length(s, parameters.get("distance"), distance);
         // (an edit with no picks is `surface.offset`'s to refuse)
