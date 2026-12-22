@@ -501,13 +501,12 @@ pub fn rebuild_spline(
                 "a closed curve curvature-continuous at its seam; the rebuild would keep it only tangent-continuous there",
             )));
         }
-        // The curve's own direction at each end, from degree 2: its first derivative there,
-        // or where that vanishes (control points repeated at the end) the limiting direction
-        // (`own_end_directions`).
+        // The curve's own direction at each end, from degree 2: the limiting direction where
+        // control points repeat at the end (`own_end_directions`).
         let (start, end) = if degree < 2 {
             (None, None)
         } else {
-            own_end_directions(&nurb)?
+            own_end_directions(&nurb)
         };
         let searched = match tolerance {
             Some(t) => refit_within(&nurb, degree, t, start, end, most),

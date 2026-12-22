@@ -7,9 +7,9 @@
 //! Its end points stay (a clamped control spline ends on its first and last control points),
 //! and a closed spline keeps its closing point where it passes through one. A closed spline
 //! curvature-continuous at its seam is refused by the kernel's rebuild. Its other points
-//! and its tangent handles go with the constraints that hold them; a spline another curve is
-//! joined to at one of them is refused, since the rebuilt spline passes beside that point and
-//! the two would come apart.
+//! and its tangent handles go with the constraints that hold them, unless another curve uses
+//! them. A spline another curve is joined to at one of those points on it is refused: the
+//! rebuilt spline passes beside that point, and the two would come apart.
 
 use cad_values::Vec2;
 
@@ -123,19 +123,25 @@ impl Sketch {
         }
     }
 
-    /// The first curve joined to spline `ci` at a point its rebuild takes away, as (that point,
-    /// the curve): one that uses the spline's fit or control point or tangent handle itself, or a
-    /// point coincident with it. The points the spline keeps ([`Self::replace_with_control_spline`]:
-    /// its ends, a closed spline's closing point) join nothing here, nor does what is coincident
-    /// with them, which stays tied to them. The spline's own tangent handle lines are part of it.
+    /// The first curve joined to spline `ci` at a point the spline passes through and its rebuild
+    /// takes away, as (that point, the curve): one that uses the point itself, or a point
+    /// coincident with it. The spline passes through its fit points, and through a control point
+    /// where `degree` knots meet (every one at degree 1); its other control points and tangent
+    /// handles lie beside it, so nothing meets it there. The points it keeps
+    /// ([`Self::replace_with_control_spline`]: its ends, a closed spline's closing point) join
+    /// nothing here, nor does what is coincident with them, which stays tied to them. The
+    /// spline's own tangent handle lines are part of it.
     fn joined_inside(&self, ci: usize) -> Option<(String, String)> {
         let curve = self.curves.get(ci)?;
-        let CurveKind::Spline { pts, control, periodic, handles, .. } = &curve.kind else { return None };
+        let CurveKind::Spline { pts, control, degree, periodic, nurbs, .. } = &curve.kind else { return None };
         let closed = *periodic || (pts.len() > 2 && pts.first() == pts.last());
-        // a closed control spline passes through none of its points and keeps none
+        // a closed control spline keeps none of its points
         let keeps = !(*control && *periodic);
         let first = pts.first().filter(|_| keeps);
         let last = pts.last().filter(|_| keeps && !closed);
+        // control point i is on the curve where the knots i + 1 to i + degree are one
+        let k = usize::from(*degree);
+        let through = |i: usize| !*control || k <= 1 || nurbs.as_ref().is_some_and(|n| n.knots.get(i + 1) == n.knots.get(i + k));
         let mut groups: Vec<usize> = (0..self.points.len()).collect();
         for c in &self.constraints {
             if let ConstraintKind::Coincident { p, q } = c.kind {
@@ -144,7 +150,7 @@ impl Sketch {
         }
         let kept: Vec<usize> = first.into_iter().chain(last).map(|p| find(&mut groups, *p)).collect();
         let mut taken = std::collections::BTreeMap::new();
-        for p in pts.iter().chain(handles) {
+        for (_, p) in pts.iter().enumerate().filter(|(i, _)| through(*i)) {
             let group = find(&mut groups, *p);
             if !kept.contains(&group) {
                 taken.entry(group).or_insert(*p);
