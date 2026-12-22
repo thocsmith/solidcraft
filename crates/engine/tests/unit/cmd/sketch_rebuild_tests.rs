@@ -406,3 +406,48 @@ fn a_degree_five_spline_of_one_span_is_left_or_rebuilt_as_asked() {
         assert_eq!(sk.point(*pts.last().unwrap()).unwrap(), cad_values::Vec2::new(50.0, 2.0));
     }
 }
+
+/// #34994 review: a closed outline (a fit spline over the top, three lines) divided by a line
+/// from an inner fit point down to the base is two regions. The rebuilt spline passes beside
+/// that point, so the regions would become one: the rebuild is refused, naming the divider and
+/// the point, and the sketch is left. The same with the divider's own end held on the fit point
+/// by a coincident constraint. A divider at the spline's end, a point the rebuild keeps, stays
+/// joined to the rebuilt spline.
+#[test]
+fn a_spline_with_a_curve_joined_inside_it_is_refused_naming_the_curve() {
+    let outline = |s: &mut Session| {
+        let top: Vec<[f64; 2]> = (0..=60).map(|i| [i as f64, 20.0 + 3.0 * (std::f64::consts::PI * i as f64 / 15.0).det_sin()]).collect();
+        let id = run(s, "sketch.spline.fit_point", json!({"points": top}))["curves"][0].as_str().unwrap().to_string();
+        let sk = sketch(s);
+        let (pts, _, _) = spline(&sk, &id);
+        let at = |i: usize| sk.points[pts[i]].id.clone();
+        (id, at(0), at(20), at(60))
+    };
+    for coincident in [false, true] {
+        let mut s = new_sketch();
+        let (id, first, inner, last) = outline(&mut s);
+        run(&mut s, "sketch.line", json!({"points": [first, [0, 0], [60, 0], last], "ids": ["left", "base", "right"]}));
+        if coincident {
+            // drawn clear of the outline, then its end tied to the fit point
+            run(&mut s, "sketch.line", json!({"points": [[21, 10], [20, 0]], "ids": ["divider"], "connect": false}));
+            run(&mut s, "sketch.constraint.coincident", json!({"a": "divider.start", "b": inner}));
+        } else {
+            run(&mut s, "sketch.line", json!({"points": [inner, [20, 0]], "ids": ["divider"]}));
+        }
+        let before = sketch(&s);
+        for ask in [json!({"curve": id, "tolerance": 0.05}), json!({"curve": id, "points": 12})] {
+            let why = refusal(&mut s, ask);
+            assert!(why.contains(&format!("`divider` is joined to the spline at `{inner}`")), "{coincident} {why}");
+            let after = sketch(&s);
+            assert_eq!((after.curves, after.points, after.constraints), (before.curves.clone(), before.points.clone(), before.constraints.clone()));
+        }
+    }
+    let mut s = new_sketch();
+    let (id, first, _, last) = outline(&mut s);
+    run(&mut s, "sketch.line", json!({"points": [first.as_str(), [0, 0], [60, 0], last.as_str()], "ids": ["left", "base", "right"]}));
+    run(&mut s, CMD, json!({"curve": id, "tolerance": 0.05}));
+    let sk = sketch(&s);
+    let (pts, _, _) = spline(&sk, &id);
+    let uses = |curve: &str, p: usize| sk.curves[sk.curve_index(curve).unwrap()].kind.uses(p);
+    assert!(uses("left", pts[0]) && uses("right", *pts.last().unwrap()), "the outline stays closed");
+}
