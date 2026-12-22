@@ -427,8 +427,14 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
 /// The refusal of sheet `k` of the list, which meets none of the others: `short` where Extend
 /// would bring it to one. A distance that can't be measured is left out of it.
 fn meets_nothing(sheets: &[Sheet], k: usize, sheet: &Sheet, short: bool) -> KernelError {
-    let others = sheets.iter().enumerate().filter(|(l, _)| *l != k);
-    let nearest = others.filter_map(|(_, s)| apart(sheet, s).ok().map(|d| (d, s.name))).min_by(|a, b| a.0.total_cmp(&b.0));
+    let mut nearest: Option<(f64, &str)> = None;
+    for (_, other) in sheets.iter().enumerate().filter(|(l, _)| *l != k) {
+        match apart(sheet, other) {
+            Ok(d) if nearest.is_none_or(|(least, _)| d < least) => nearest = Some((d, other.name)),
+            Err(e) if halted(&e) => return e,
+            _ => {}
+        }
+    }
     let away = nearest.map(|(d, name)| format!(" (`{name}`, the nearest, is {d:.3} mm away)")).unwrap_or_default();
     let name = sheet.name;
     KernelError::Invalid(if short {
