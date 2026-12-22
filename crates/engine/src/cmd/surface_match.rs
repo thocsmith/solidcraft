@@ -443,8 +443,9 @@ mod tests {
 
     #[cfg(feature = "solidcore")]
     /// #36287: the upright on the matched edge x = 10. The rebuilt floor leaves it, so the upright
-    /// stays in `A` on its own (150 + 100 mm², 4 + 4 edges), and the reply says so. 0.69.0 gave
-    /// 150 mm² and no warning.
+    /// stays in `A` on its own (150 + 100 mm²), and the reply says so and nothing else. Its corners
+    /// (10, 0) and (10, 10) lie on the floor's two long sides, which the sewing splits there: 4 + 2
+    /// edges and the upright's 4. 0.69.0 gave 150 mm² and no warning.
     #[test]
     fn surface_match_says_a_face_on_the_matched_edge_came_apart() {
         let mut s = Session::default();
@@ -452,9 +453,10 @@ mod tests {
         let r = run(&mut s, "surface.match", json!({"body": "A", "faces": [[5, 5, 0]], "target": "Tg", "edges": [[15, 5, 0]], "order": "g1"}));
         let said = r["warning"].as_str().unwrap_or_default();
         assert!(said.contains("no longer joined to a face next to it all along the edge they shared: that face stays in the body"), "{r}");
+        assert!(!said.contains("crosses"), "{r}");
         let (area, edges) = area_and_edges(&mut s);
         assert!((area - 250.0).abs() < 1e-6, "area {area}");
-        assert_eq!(edges, 8);
+        assert_eq!(edges, 10);
     }
 
     #[cfg(feature = "solidcore")]
@@ -498,22 +500,78 @@ mod tests {
     }
 
     #[cfg(feature = "solidcore")]
-    /// With no pick, a match rebuilds the body's first face: here the sheet of [`sheet_and_slope`]
-    /// with its Ø6 hole filled by a disc stitched in, whose middle (10, 10) is also the plate's
-    /// centroid. The plate is the face rebuilt, to x = 25 of a coplanar sheet, and the disc stays in
-    /// its hole: 25 × 20 = 500 mm² in two faces, 4 + 1 kernel edges.
+    /// The sheet of [`sheet_and_slope`] with its Ø6 hole filled by a disc, the two stitched in the
+    /// order `bodies`, and the coplanar sheet `Next` whose edge x = 25 a match picks. The body has
+    /// the first one's name and, as the stitch numbers them, the last one's face first: its area
+    /// is `first`.
+    fn filled_hole(s: &mut Session, bodies: [&str; 2], first: f64) {
+        sheet_and_slope(s, true);
+        run(s, "surface.patch", json!({"sketch": "H", "body_name": "Disc"}));
+        run(s, "surface.stitch", json!({"bodies": bodies, "allow_open": true}));
+        flat(s, "XY", "Next", [25.0, 0.0], [35.0, 20.0]);
+        assert_eq!(area_and_edges_of(s, bodies[0]).1, 5, "the disc is sewn into the hole");
+        let st = s.world_state().unwrap();
+        let sheet = &st.body(bodies[0]).unwrap().body;
+        let area = sheet.faces(sheet.size() * 1e-2).unwrap()[0].area;
+        assert!((area - first).abs() < 1.0, "the first face: {area} mm²");
+    }
+
+    #[cfg(feature = "solidcore")]
+    /// With no pick, a match rebuilds the body's first face: here the plate (400 − 9π mm²), whose
+    /// centroid (10, 10) lies in its hole, on the disc that fills it. The plate is rebuilt to x =
+    /// 25 and the disc stays in its hole: 25 × 20 = 500 mm² in two faces, 4 + 1 kernel edges, and
+    /// nothing to warn of.
     #[test]
     fn surface_match_without_a_pick_rebuilds_the_first_face_round_a_filled_hole() {
         let mut s = Session::default();
-        sheet_and_slope(&mut s, true);
-        run(&mut s, "surface.patch", json!({"sketch": "H", "body_name": "Disc"}));
-        run(&mut s, "surface.stitch", json!({"bodies": ["A", "Disc"], "allow_open": true}));
-        flat(&mut s, "XY", "Next", [25.0, 0.0], [35.0, 20.0]);
-        assert_eq!(area_and_edges(&mut s).1, 5, "the disc is sewn into the hole");
-        let r = run(&mut s, "surface.match", json!({"body": "A", "target": "Next", "edges": [[25, 10, 0]], "order": "g1"}));
+        filled_hole(&mut s, ["Disc", "A"], 400.0 - 9.0 * std::f64::consts::PI);
+        let r = run(&mut s, "surface.match", json!({"body": "Disc", "target": "Next", "edges": [[25, 10, 0]], "order": "g1"}));
         assert!(r["warning"].is_null(), "{r}");
-        let (area, edges) = area_and_edges(&mut s);
+        let (area, edges) = area_and_edges_of(&mut s, "Disc");
         assert!((area - 500.0).abs() < 1e-3, "area {area}");
         assert_eq!(edges, 5);
+    }
+
+    #[cfg(feature = "solidcore")]
+    /// The same sheet stitched the other way round: the disc (9π mm²) is the first face, so it is
+    /// the one a match with no pick rebuilds, as 0.69.0 did, from its far side x = 7 to x = 25: over
+    /// the plate, which stays. The reply says the two cross.
+    #[test]
+    fn surface_match_says_a_rebuilt_disc_lies_over_the_plate_round_it() {
+        let mut s = Session::default();
+        filled_hole(&mut s, ["A", "Disc"], 9.0 * std::f64::consts::PI);
+        let r = run(&mut s, "surface.match", json!({"body": "A", "target": "Next", "edges": [[25, 10, 0]], "order": "g1"}));
+        assert!(r["warning"].as_str().is_some_and(|w| w.contains("the rebuilt face crosses or ends on another face of the body")), "{r}");
+    }
+
+    #[cfg(feature = "solidcore")]
+    /// A match that closes the sheet leaves a surface body, no solid (Stitch makes one). A 10 mm box
+    /// of sheets whose lid stops at x = 8: its edge matched onto the plane sheet that starts at the
+    /// box's rim x = 10 makes the lid whole, sewn to the rim all round. Six faces of 100 mm², and a
+    /// cube's 12 edges, two of them in two pieces where the short lid's corners split the rim.
+    #[test]
+    fn surface_match_that_closes_the_sheet_leaves_a_surface_body() {
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Rim"}));
+        run(&mut s, "sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [10, 10]}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.extrude", json!({"sketch": "Rim", "distance": 10, "body_name": "A"}));
+        flat(&mut s, "XY", "Floor", [0.0, 0.0], [10.0, 10.0]);
+        run(&mut s, "construct.plane.offset", json!({"base": "XY", "offset": 10, "name": "Top"}));
+        flat(&mut s, "Top", "Lid", [0.0, 0.0], [8.0, 10.0]);
+        run(&mut s, "surface.stitch", json!({"bodies": ["A", "Floor", "Lid"], "allow_open": true}));
+        flat(&mut s, "Top", "Tg", [10.0, 0.0], [20.0, 10.0]);
+        let (area, edges) = area_and_edges(&mut s);
+        assert!((area - 580.0).abs() < 1e-6, "area {area}");
+        assert_eq!(edges, 15, "a cube's 12, two split at x = 8, and the lid's free one");
+        let r = run(&mut s, "surface.match", json!({"body": "A", "faces": [[4, 5, 10]], "target": "Tg", "edges": [[10, 5, 10]], "order": "g1"}));
+        assert!(r["warning"].is_null(), "{r}");
+        let (area, edges) = area_and_edges(&mut s);
+        assert!((area - 600.0).abs() < 1e-6, "area {area}");
+        assert_eq!(edges, 14);
+        let st = s.world_state().unwrap();
+        let a = st.body("A").unwrap();
+        assert!(!a.body.is_surface(), "its shell closes");
+        assert!(a.is_closed_sheet() && !a.is_closed(), "yet it is a surface body");
     }
 }

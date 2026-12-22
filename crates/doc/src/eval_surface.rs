@@ -756,9 +756,10 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                 append_warning(warning, lost);
             }
             // A match rebuilds the face in place: the body keeps its name, and whatever meets it
-            // downstream still finds it.
+            // downstream still finds it. Sewn to the sheet's other faces it may close them (matched
+            // onto the sheet's own rim): still a surface body, no solid until Stitch makes it one.
             if let Some(slot) = st.bodies.get_mut(i) {
-                *slot = ModelBody { sheet: mb.sheet, ..ModelBody::new(mb.name, made, mb.feature) };
+                *slot = ModelBody { sheet: mb.sheet || !made.is_surface(), ..ModelBody::new(mb.name, made, mb.feature) };
             }
             Ok(())
         }
