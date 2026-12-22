@@ -17,7 +17,7 @@ use solidcore::nurbs::crv_fit::end_directions::{interp_end_directions, square_to
 use solidcore::nurbs::crv_fit::p1::{approx_knots, param_values, DerivEnd, ParamMethod};
 use solidcore::nurbs::crv_fit::p2::interp;
 use solidcore::nurbs::crv_fit::within::{
-    closed_curvature_continuous, refit_to_count, refit_within, WithinFit,
+    closed_curvature_continuous, own_end_directions, refit_to_count, refit_within, WithinFit,
 };
 use solidcore::nurbs::geom::Interval;
 use solidcore::nurbs::knots::{clamped_uniform, periodic_uniform, KnotVector, Side, MAX_DEGREE};
@@ -489,33 +489,26 @@ pub fn rebuild_spline(
         let (Some(&lo), Some(&hi)) = (nurb.knots().first(), nurb.knots().last()) else {
             return Ok(Err(Error::Argument));
         };
-        // Each end's derivatives, the position first, up to the curve's own degree.
-        let source_degree = nurb.degree();
+        // Each end's position and first two derivatives, for the seam test (the kernel
+        // evaluates no derivative past its MAX_DERIVATIVE, 4, so not up to a degree past it).
+        let order = nurb.degree().min(2);
         let (at_lo, at_hi) = (
-            nurb.derivs(lo, Side::Right, source_degree)?,
-            nurb.derivs(hi, Side::Left, source_degree)?,
+            nurb.derivs(lo, Side::Right, order)?,
+            nurb.derivs(hi, Side::Left, order)?,
         );
         if closed_curvature_continuous(&at_lo, &at_hi) {
             return Ok(Err(Error::Unsupported(
                 "a closed curve curvature-continuous at its seam; the rebuild would keep it only tangent-continuous there",
             )));
         }
-        // The curve's own direction at an end, from degree 2: its first derivative there, or
-        // where that vanishes (control points repeated at the end) the first derivative k that
-        // does not, the limiting direction: near the start the curve runs as d_k s^k / k!, so
-        // it leaves along d_k; near the end it runs as d_k (-s)^k / k!, so it arrives along
-        // (-1)^(k-1) d_k. None where every derivative vanishes (a curve of one point).
-        let direction = |d: &[Vec3], end: bool| -> Option<Vec3> {
-            if degree < 2 {
-                return None;
-            }
-            d.iter()
-                .enumerate()
-                .skip(1)
-                .find(|(_, t)| t.length_and_unit().is_some())
-                .map(|(k, t)| if end && k.is_multiple_of(2) { -*t } else { *t })
+        // The curve's own direction at each end, from degree 2: its first derivative there,
+        // or where that vanishes (control points repeated at the end) the limiting direction
+        // (`own_end_directions`).
+        let (start, end) = if degree < 2 {
+            (None, None)
+        } else {
+            own_end_directions(&nurb)?
         };
-        let (start, end) = (direction(&at_lo, false), direction(&at_hi, true));
         let searched = match tolerance {
             Some(t) => refit_within(&nurb, degree, t, start, end, most),
             None => refit_to_count(&nurb, degree, most, start, end),

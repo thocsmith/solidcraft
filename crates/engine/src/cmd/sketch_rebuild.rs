@@ -34,7 +34,7 @@ pub static COMMANDS: &[CommandSpec] = &[CommandSpec::new("sketch.spline.rebuild"
     .contract(&CONTRACT)
     .output(output_schema_for::<RebuildResult>)
     .params(concat!(
-        "curve: spline id (fit point, control point or closed spline); tolerance?: mm (0.0001 to 10), how far the rebuilt spline may be from the old one anywhere; points?: whole number from 2 to 500, the most control points (with tolerance) or how many (without); at least one of the two; degree?: 1 to 9 (default: the spline's own, 3 for a fit point spline). Replaces the spline in place by a control point spline on its own knots with as few control points as its search needs to keep it within the tolerance (the bound is certified, not sampled): same id, same end points (a closed spline only tangent-continuous at its closing point keeps that point and closes tangent), from degree 2 leaving and reaching its ends along the old spline's own tangents, so tangent joins stay tangent. Its other points and tangent handles go, with the constraints on them. Refused with the bound the search reaches when it cannot meet the tolerance within the points; refused for a projected, fixed, offset or patterned spline, one showing its control polygon, an equation curve, one held Smooth (G2), a weighted (rational) one, a closed spline curvature-continuous at its seam (a closed control spline, a closed fit spline whose seam handle was not turned: not supported yet, the rebuild would leave it only tangent there), and when constraints on it would move the rebuilt control points. 3D sketch splines are not rebuilt yet. Returns curve, points, degree, bound (mm), closed, removed_points, removed_constraints",
+        "curve: spline id (fit point, control point or closed spline); tolerance?: mm (0.0001 to 10), how far the rebuilt spline may be from the old one anywhere; points?: whole number from 2 to 500, the most control points (with tolerance) or how many (without); at least one of the two; degree?: 1 to 9 (default: the spline's own, 3 for a fit point spline). Replaces the spline in place by a control point spline on its own knots with as few control points as its search needs to keep it within the tolerance (the bound is certified, not sampled): same id, same end points (a closed spline only tangent-continuous at its closing point keeps that point and closes tangent), from degree 2 leaving and reaching its ends along the old spline's own tangents, so tangent joins stay tangent. Its other points and tangent handles go, with the constraints on them. Refused with the bound the search reaches when it cannot meet the tolerance within the points; a control point spline kept at its own degree whose rebuild to a tolerance needs as many control points as it has or more is left as it is, refused with both counts; refused for a projected, fixed, offset or patterned spline, one showing its control polygon, an equation curve, one held Smooth (G2), a weighted (rational) one, a closed spline curvature-continuous at its seam (a closed control spline, a closed fit spline whose seam handle was not turned: not supported yet, the rebuild would leave it only tangent there), and when constraints on it would move the rebuilt control points. 3D sketch splines are not rebuilt yet. Returns curve, points, degree, bound (mm), closed, removed_points, removed_constraints",
         sketch_target_doc!(),
         created_doc!()
     ))];
@@ -94,9 +94,34 @@ fn rebuild(s: &mut Session, p: &Value) -> Result<Value> {
             }
         };
         let rebuilt = rebuild_spline(source, degree, tolerance, limit).map_err(|e| bad(cmd, format!("the spline can't be rebuilt: {e}")))?;
+        // A control spline kept at its own degree is itself a spline within any tolerance, on
+        // its own control points: a rebuild to a tolerance that needs as many or more (the
+        // search's halved knots need not fall where the spline's own do) would give a denser,
+        // less exact spline, so the spline is left as it is. A count asked alone is built.
+        let own = spline.control_points.filter(|_| tolerance.is_some() && degree == usize::from(spline.degree));
+        let already = |own: usize, needs: String| {
+            bad(
+                cmd,
+                format!(
+                    "the spline already has {own} control points; the rebuild needs {needs} within {} mm, so it is left as it is",
+                    tolerance.unwrap_or_default()
+                ),
+            )
+        };
         let (curve, bound) = match rebuilt {
-            RebuiltSpline::Built { curve, bound } => (curve, bound),
+            RebuiltSpline::Built { curve, bound } => {
+                if let (Curve::Spline { points, .. }, Some(own)) = (&curve, own)
+                    && points.len() >= own
+                {
+                    return Err(already(own, points.len().to_string()));
+                }
+                (curve, bound)
+            }
             RebuiltSpline::PastTolerance { bound } => {
+                // the spline's own points are within the tolerance, and no more than allowed
+                if let Some(own) = own.filter(|&own| own <= limit) {
+                    return Err(already(own, format!("more than {limit}")));
+                }
                 return Err(bad(
                     cmd,
                     format!(

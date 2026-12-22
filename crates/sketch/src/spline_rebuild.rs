@@ -23,12 +23,15 @@ pub enum RebuildSource {
     Knots { degree: u8, knots: Vec<f64>, points: Vec<Vec2> },
 }
 
-/// A spline about to be rebuilt: its source, its degree and whether it closes.
+/// A spline about to be rebuilt: its source, its degree, whether it closes, and for a control
+/// spline how many control points it has (none for a fit spline, whose points are not control
+/// points).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SplineToRebuild {
     pub source: RebuildSource,
     pub degree: u8,
     pub closed: bool,
+    pub control_points: Option<usize>,
 }
 
 /// What [`Sketch::replace_with_control_spline`] took away.
@@ -82,12 +85,13 @@ impl Sketch {
         let pt = |i: &usize| self.point(*i).ok_or_else(|| SketchError::Unknown(format!("point {i}")));
         let p: Vec<Vec2> = pts.iter().map(pt).collect::<Result<_>>()?;
         let closed = *periodic || (pts.len() > 2 && pts.first() == pts.last());
-        let pieces = |pieces: Vec<Vec<Vec2>>| Ok(SplineToRebuild { source: RebuildSource::Pieces(pieces), degree: *degree, closed });
+        let control_points = control.then_some(p.len());
+        let pieces = |pieces: Vec<Vec<Vec2>>| Ok(SplineToRebuild { source: RebuildSource::Pieces(pieces), degree: *degree, closed, control_points });
         match (control, nurbs) {
             (false, _) => {
                 let h: Vec<Vec2> = handles.iter().map(pt).collect::<Result<_>>()?;
                 let fit = crate::curves::fit_beziers_with_handles(&p, &h, *periodic)?;
-                Ok(SplineToRebuild { source: RebuildSource::Pieces(fit.iter().map(|b| b.to_vec()).collect()), degree: 3, closed })
+                Ok(SplineToRebuild { source: RebuildSource::Pieces(fit.iter().map(|b| b.to_vec()).collect()), degree: 3, closed, control_points })
             }
             (true, _) if *periodic => pieces(
                 crate::nurbs::closed_control_beziers(&p, *degree)
@@ -97,7 +101,12 @@ impl Sketch {
                 if own.weights.windows(2).any(|w| w.first() != w.get(1)) {
                     return invalid("not supported yet: rebuilding a weighted (rational) spline; its rebuild has no certified bound yet");
                 }
-                Ok(SplineToRebuild { source: RebuildSource::Knots { degree: *degree, knots: own.knots.clone(), points: p }, degree: *degree, closed })
+                Ok(SplineToRebuild {
+                    source: RebuildSource::Knots { degree: *degree, knots: own.knots.clone(), points: p },
+                    degree: *degree,
+                    closed,
+                    control_points,
+                })
             }
             (true, None) => {
                 let k = usize::from(*degree).min(p.len().saturating_sub(1)).max(1);
