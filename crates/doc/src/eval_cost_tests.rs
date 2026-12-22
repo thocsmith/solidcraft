@@ -974,6 +974,8 @@ fn body_pattern_rect(doc: &mut Document, body: &str, count1: usize, spacing1: f6
             spacing_list1: Vec::new(),
             spacing_list2: Vec::new(),
         },
+        faces: Vec::new(),
+        faces_body: None,
         bodies: vec![body.into()],
         placements: Vec::new(),
         components: Vec::new(),
@@ -4588,6 +4590,8 @@ fn a_pattern_replays_every_grouped_thread_pick_on_its_named_body() {
     let pattern = doc
         .add_feature(
             FeatureKind::Pattern {
+                faces: Vec::new(),
+                faces_body: None,
                 body_name_template: None,
                 body_name_start: None,
                 features: vec![FeatureId(id)],
@@ -4655,6 +4659,8 @@ fn a_patterned_modelled_thread_reuses_its_final_check() {
     let pattern = doc
         .add_feature(
             FeatureKind::Pattern {
+                faces: Vec::new(),
+                faces_body: None,
                 body_name_template: None,
                 body_name_start: None,
                 features: vec![FeatureId(id)],
@@ -4758,6 +4764,8 @@ fn m8_hole(at: Vec3, modelled: bool) -> FeatureKind {
 /// Rectangular pattern of `feature` only: +X, four instances, 20 mm apart.
 fn pattern_along_x(feature: u64) -> FeatureKind {
     FeatureKind::Pattern {
+        faces: Vec::new(),
+        faces_body: None,
         body_name_template: None,
         body_name_start: None,
         features: vec![FeatureId(feature)],
@@ -6742,6 +6750,7 @@ fn form_face_names_use_the_author_frame_and_only_the_named_support_body() {
                 symmetry: None,
                 hierarchy: None,
                 frozen: Default::default(),
+                result: None,
             }),
             tolerance: "0.01 mm".into(),
             operation: Operation::NewBody,
@@ -8541,6 +8550,8 @@ fn unrelated_earlier_edits_keep_downstream_cosmetic_threads_and_pattern_cached()
     let pattern_b = doc
         .add_feature(
             FeatureKind::Pattern {
+                faces: Vec::new(),
+                faces_body: None,
                 body_name_template: None,
                 body_name_start: None,
                 features: vec![FeatureId(thread_b)],
@@ -8790,6 +8801,8 @@ fn unrelated_earlier_edits_keep_downstream_shell_scale_mirror_and_extrude_patter
     let pat_c = doc
         .add_feature(
             FeatureKind::Pattern {
+                faces: Vec::new(),
+                faces_body: None,
                 body_name_template: None,
                 body_name_start: None,
                 features: vec![FeatureId(cut_c)],
@@ -8923,6 +8936,8 @@ fn editing_external_sketch_line_axis_invalidates_revolve_and_pattern_cache() {
         (sk, id)
     };
     let rect_pattern = |src: u64| FeatureKind::Pattern {
+        faces: Vec::new(),
+        faces_body: None,
         body_name_template: None,
         body_name_start: None,
         features: vec![FeatureId(src)],
@@ -9814,6 +9829,68 @@ fn rebuild_reports_are_counted_in_the_cache_budget() {
     assert!(reported.retained_bytes() >= plain.retained_bytes() + at_least);
     assert!(reported.added_bytes(&plain) >= at_least);
     assert!(reported.added_bytes(&reported.clone()) >= at_least, "each state's copy of the map is its own");
+}
+
+/// A Surface from Net report keeps the face's knots (up to 16 384 + degree + 1 each way): the
+/// cache budget counts them, in every state that holds a copy, as it counts the rebuild reports.
+#[test]
+fn net_sheet_reports_are_counted_in_the_cache_budget() {
+    let plain = super::ModelState::default();
+    let mut reported = super::ModelState::default();
+    let knots = vec![0.0; 10_000];
+    let sheet = kernel::nets::NetSheet {
+        rational: false,
+        degree: [3, 3],
+        count: [9_996, 9_996],
+        knots: [knots.clone(), knots],
+        clamped_input: [false, false],
+        closed: [false, false],
+        poles: Vec::new(),
+        creases: Vec::new(),
+        kink_findings: 0,
+        edges: 4,
+        vertices: 4,
+    };
+    reported.net_sheets.insert(7, sheet);
+    let at_least = 2 * 10_000 * std::mem::size_of::<f64>();
+    assert!(reported.retained_bytes() >= plain.retained_bytes() + at_least);
+    assert!(reported.added_bytes(&plain) >= at_least);
+    assert!(reported.added_bytes(&reported.clone()) >= at_least, "each state's copy of the map is its own");
+}
+
+/// An undo step's kept evaluation is charged state by state ([`StepEvaluationLedger::try_charge`]
+/// charges each state it does not share with the live model its `container_bytes`, then only the
+/// body and sketch payloads beside). The rebuild and from-net reports are copied into every state
+/// after their feature, so each such state's own containers count them: a large net's knots and a
+/// rebuild's edges are charged to the undo budget as they are to the cache's.
+#[test]
+fn net_reports_are_charged_to_each_kept_undo_state() {
+    let plain = super::ModelState::default();
+    let mut rebuilt = super::ModelState::default();
+    let edge = kernel::nets::EdgeEdited { edge: 0, kind: kernel::nets::EdgeEdit::Free, moved_at_most: 0.0, angle_after_deg: None };
+    rebuilt.net_edits.insert(7, kernel::nets::NetEdited { faces: Vec::new(), edges: vec![edge; 1000] });
+    let edges_at_least = 1000 * std::mem::size_of::<kernel::nets::EdgeEdited>();
+    assert!(rebuilt.container_bytes() >= plain.container_bytes() + edges_at_least);
+
+    let mut sheeted = super::ModelState::default();
+    let knots = vec![0.0; 10_000];
+    let sheet = kernel::nets::NetSheet {
+        rational: false,
+        degree: [3, 3],
+        count: [9_996, 9_996],
+        knots: [knots.clone(), knots],
+        clamped_input: [false, false],
+        closed: [false, false],
+        poles: Vec::new(),
+        creases: Vec::new(),
+        kink_findings: 0,
+        edges: 4,
+        vertices: 4,
+    };
+    sheeted.net_sheets.insert(7, sheet);
+    let knots_at_least = 2 * 10_000 * std::mem::size_of::<f64>();
+    assert!(sheeted.container_bytes() >= plain.container_bytes() + knots_at_least);
+    assert!(sheeted.clone().container_bytes() >= plain.container_bytes() + knots_at_least, "each state's copy of the map is its own");
 }
 
 /// Fast-path model renames (`rename_body`, `rename_feature`, `rename_param`) update results
@@ -11760,6 +11837,8 @@ fn shared_evaluation_reuses_component_local_parametric_features_across_joint_dri
     let base_pat = doc
         .add_feature(
             FeatureKind::Pattern {
+                faces: Vec::new(),
+                faces_body: None,
                 body_name_template: None,
                 body_name_start: None,
                 features: vec![FeatureId(base_cut)],
@@ -11815,6 +11894,7 @@ fn shared_evaluation_reuses_component_local_parametric_features_across_joint_dri
                 body: Some("BasePlate".into()),
                 tangent_chain: false,
                 measure: crate::ChamferMeasure::NEW,
+                corner: crate::ChamferCorner::Mitre,
             },
             Some("BaseChamfer"),
         )
@@ -11942,6 +12022,7 @@ fn shared_evaluation_reuses_component_local_parametric_features_across_joint_dri
                 body: Some("ArmBar".into()),
                 tangent_chain: false,
                 measure: crate::ChamferMeasure::NEW,
+                corner: crate::ChamferCorner::Mitre,
             },
             Some("ArmChamfer"),
         )
@@ -12317,6 +12398,8 @@ fn shared_evaluation_falls_back_on_cross_component_parametric_dependencies() {
         let pat_id = doc
             .add_feature(
                 FeatureKind::Pattern {
+                    faces: Vec::new(),
+                    faces_body: None,
                     body_name_template: None,
                     body_name_start: None,
                     features: vec![FeatureId(cut_id)],
@@ -12406,6 +12489,8 @@ fn shared_evaluation_falls_back_on_cross_component_parametric_dependencies() {
         let pattern = doc
             .add_feature(
                 FeatureKind::Pattern {
+                    faces: Vec::new(),
+                    faces_body: None,
                     body_name_template: None,
                     body_name_start: None,
                     features: vec![FeatureId(thread)],
@@ -12561,6 +12646,7 @@ fn bench_placement_reuse_parametric() {
                     body: Some(body_name.into()),
                     tangent_chain: false,
                     measure: crate::ChamferMeasure::NEW,
+                    corner: crate::ChamferCorner::Mitre,
                 },
                 Some(&format!("Chamfer{i}")),
             )
@@ -12828,6 +12914,7 @@ fn planar_loft_rail_in_moved_component_recomputes_and_matches_fresh() {
                 connectors: Vec::new(),
                 leave: [None, None],
                 continuity: [kernel::Continuity::G0; 2],
+                rails_leaning: false,
             },
             None,
         )
@@ -12922,6 +13009,7 @@ fn planar_surface_loft_rail_in_moved_component_recomputes_and_matches_fresh() {
                 leave: [None, None],
                 sampled_ends: false,
                 sampled_sections: false,
+                rails_leaning: false,
             },
             None,
         )
@@ -13602,6 +13690,11 @@ fn fingerprint_before_hole_thread_note(
     {
         "loft-many-rails-joined-25084".hash(&mut h);
     }
+    if let FeatureKind::Loft { rails, rails_leaning: false, .. } | FeatureKind::SurfaceLoft { rails, rails_leaning: false, .. } = &f.kind
+        && rails.len() >= 3
+    {
+        "loft-rails-upright".hash(&mut h);
+    }
     if let FeatureKind::Loft { sections, .. } = &f.kind
         && sections.iter().any(|s| doc.feature(s.sketch.0).is_some_and(|g| g.component != f.component))
     {
@@ -13699,6 +13792,8 @@ fn saved_named_body_pattern_without_marker_rebuilds() {
     let pattern_id = doc
         .add_feature(
             FeatureKind::Pattern {
+                faces: Vec::new(),
+                faces_body: None,
                 features: vec![crate::FeatureId(box_id), crate::FeatureId(offset_id)],
                 pattern: crate::PatternKind::Rectangular {
                     dir1: crate::Dir(Vec3::X),
@@ -14058,6 +14153,7 @@ fn circle_loft(connectors: Vec<LoftConnector>, leave: [Option<LoftEndLeave>; 2])
                 connectors,
                 leave,
                 continuity: [kernel::Continuity::G0; 2],
+                rails_leaning: false,
             },
             None,
         )
@@ -14107,6 +14203,122 @@ fn an_untouched_loft_saves_as_before_and_shape_control_reads_back() {
         FeatureKind::Loft { connectors: read, leave: read_leave, .. } => assert_eq!((read, read_leave), (&connectors, &leave)),
         other => panic!("not a loft: {other:?}"),
     }
+}
+
+/// #33250: a Body Transfer reads only the bodies it moves and the two components it moves them
+/// between. After an edit of another body before it, it is taken from the cache, not built again
+/// (on a design of 743 transfers, Remove History built every one of them three times); after an
+/// edit of the body it moves, it is built again. Both end as a fresh evaluation does.
+#[test]
+fn a_body_transfer_is_built_again_only_when_a_body_it_moves_changes() {
+    let mut doc = Document::new("transfers after an edit");
+    let part = doc.add_component(Some("Part"), 0).unwrap();
+    let make_box = |doc: &mut Document, x: f64, name: &str| {
+        let id = doc
+            .add_feature(
+                FeatureKind::Box {
+                    corner: point_expr(Vec3::new(x, 0.0, 0.0)),
+                    length: "10".into(),
+                    width: "10".into(),
+                    height: "10".into(),
+                    operation: Operation::NewBody,
+                    centred: false,
+                    turn: None,
+                },
+                Some(name),
+            )
+            .unwrap();
+        doc.feature_mut(id).unwrap().body_names = vec![name.into()];
+        id
+    };
+    let edited = make_box(&mut doc, 0.0, "Edited");
+    let _kept = make_box(&mut doc, 30.0, "Kept");
+    let transfer = |doc: &mut Document, name: &str| {
+        let id = doc
+            .add_feature(
+                FeatureKind::BodyTransfer { bodies: vec![crate::BodyName(name.into())], from: 0, to: part, transform: crate::IDENTITY },
+                None,
+            )
+            .unwrap();
+        doc.feature_mut(id).unwrap().component = part;
+    };
+    transfer(&mut doc, "Kept");
+    let mut model = Model::new();
+    model.evaluate(&doc);
+    assert_as_fresh(&model, &doc, "first evaluation");
+    let longer = |to: &'static str| {
+        move |doc: &mut Document| {
+            let FeatureKind::Box { length, .. } = &mut doc.feature_mut(edited).unwrap().kind else { panic!("box") };
+            *length = to.into();
+        }
+    };
+    // The box edited is built again; the transfer of the other body is replayed.
+    edit_and_undo(&mut model, &doc, "a transfer of another body", 1, longer("14"));
+
+    // A transfer of the edited body reads the edit, so it is built again with it.
+    transfer(&mut doc, "Edited");
+    model.evaluate(&doc);
+    // A length not evaluated before, so the box is built again, not taken from the cache.
+    edit_and_undo(&mut model, &doc, "a transfer of the edited body", 2, longer("18"));
+}
+
+/// #33250 review: a Body Transfer's metadata step moves the moved bodies' own threads and sheets,
+/// and counts every thread and sheet of the design against a budget. So a transfer whose body has
+/// a thread, or one past that budget, says it reads everything (`None`) and is built again as
+/// before; a thread on another body leaves it replayable.
+#[test]
+fn a_body_transfer_of_a_threaded_body_is_built_again() {
+    let mut doc = Document::new("transfer of a threaded body");
+    let part = doc.add_component(Some("Part"), 0).unwrap();
+    for (x, name) in [(0.0, "Moved"), (30.0, "Other")] {
+        let id = doc
+            .add_feature(
+                FeatureKind::Box {
+                    corner: point_expr(Vec3::new(x, 0.0, 0.0)),
+                    length: "10".into(),
+                    width: "10".into(),
+                    height: "10".into(),
+                    operation: Operation::NewBody,
+                    centred: false,
+                    turn: None,
+                },
+                Some(name),
+            )
+            .unwrap();
+        doc.feature_mut(id).unwrap().body_names = vec![name.into()];
+    }
+    let transfer = doc
+        .add_feature(FeatureKind::BodyTransfer { bodies: vec![crate::BodyName("Moved".into())], from: 0, to: part, transform: crate::IDENTITY }, None)
+        .unwrap();
+    let mut model = Model::new();
+    model.evaluate(&doc);
+    let before = model.state_before(transfer);
+    let f = doc.feature(transfer).unwrap();
+    let vals = BTreeMap::new();
+    let thread = |body: &str| ThreadInfo {
+        feature: 99,
+        body: body.into(),
+        designation: "M8".into(),
+        major_diameter: 8.0,
+        radius: 4.0,
+        pitch: 1.25,
+        internal: true,
+        axis_point: Vec3::ZERO,
+        axis: solidcraft_geom::UnitVec3::Z,
+        start: 0.0,
+        end: 10.0,
+        series: crate::thread_forms::default_series(),
+        class: None,
+        hand: crate::thread_forms::ThreadHand::Right,
+        starts: 1,
+    };
+    assert!(f.reads(&doc, &vals, &before).is_some(), "a plain transfer reads its body and components");
+    let mut other = (*before).clone();
+    other.threads.push(thread("Other"));
+    assert!(f.reads(&doc, &vals, &other).is_some(), "a thread on another body is not moved");
+    let mut threaded = (*before).clone();
+    threaded.threads.push(thread("Moved"));
+    assert!(f.reads(&doc, &vals, &threaded).is_none(), "a thread on the moved body is moved with it");
 }
 
 /// #25459: bodies built in the root and moved into components with `BodyTransfer`
@@ -14357,6 +14569,8 @@ fn shared_evaluation_reuses_body_transfers_and_falls_back_when_crossed() {
         let pat = doc
             .add_feature(
                 FeatureKind::Pattern {
+                    faces: Vec::new(),
+                    faces_body: None,
                     body_name_template: None,
                     body_name_start: None,
                     features: vec![FeatureId(hole)],
@@ -14641,6 +14855,8 @@ fn through_all_extrude_with_explicit_targets_reuses_cache_when_unrelated_body_ch
         if with_pattern {
             doc.add_feature(
                 FeatureKind::Pattern {
+                    faces: Vec::new(),
+                    faces_body: None,
                     body_name_template: None,
                     body_name_start: None,
                     features: vec![FeatureId(cut)],
@@ -19353,6 +19569,7 @@ fn a_chamfer_of_many_lost_edge_names_looks_each_name_up_a_fixed_number_of_times(
                 body: None,
                 tangent_chain: false,
                 measure: crate::ChamferMeasure::NEW,
+                corner: crate::ChamferCorner::Mitre,
             },
             Some("Chamfer1"),
         )
@@ -20741,6 +20958,7 @@ fn twin_chamfer(doc: &mut Document, comp: u64, p: Vec3, name: String) -> u64 {
             body: Some("Screw".into()),
             tangent_chain: false,
             measure: crate::ChamferMeasure::NEW,
+            corner: crate::ChamferCorner::Mitre,
         },
         "Cham",
         None,
