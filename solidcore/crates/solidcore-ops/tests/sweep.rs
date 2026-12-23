@@ -7736,7 +7736,7 @@ fn a_closed_loft_has_one_shape_wherever_it_lies() {
     let ring = |by: [f64; 3], homogeneous: bool| -> f64 {
         let sections: Vec<Vec<Curve>> = (0..4)
             .map(|k| {
-                let a = TAU * k as f64 / 4.0;
+                let a = TAU * f64::from(k) / 4.0;
                 let (c, s) = (det::cos(a), det::sin(a));
                 let centre = [by[0] + 50.0 * c, by[1] + 50.0 * s, by[2]];
                 if k % 2 == 0 {
@@ -7792,10 +7792,10 @@ fn a_closed_loft_through_half_a_ring_closes_whichever_way_it_is_turned() {
     let volume = TAU * big_r * r * r * (79.0 + 52.0 * 2f64.sqrt()) / 70.0;
     for by in [[0.0; 3], [312.7, -204.1, 1000.3]] {
         for step in 0..36 {
-            let turned = TAU * step as f64 / 36.0;
+            let turned = TAU * f64::from(step) / 36.0;
             let sections: Vec<Vec<Curve>> = (0..3)
                 .map(|k| {
-                    let a = turned + FRAC_PI_2 * k as f64;
+                    let a = turned + FRAC_PI_2 * f64::from(k);
                     let (c, s) = (det::cos(a), det::sin(a));
                     vec![circle(
                         [by[0] + big_r * c, by[1] + big_r * s, by[2]],
