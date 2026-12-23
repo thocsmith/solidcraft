@@ -279,13 +279,17 @@ pub fn extend_surface_each(body: &Body, at: &[Vec3], reaches: &[EdgeReach], opts
         one_distance_together(body, &groups)?;
     }
     // Group after group, each the extension by its distance of the body the one before made, its
-    // history carried back onto `body`. An edge is picked there at its middle: the point given may
-    // lie off it, nearer an edge that a step before made.
+    // history carried back onto `body`. An edge is found there by its middle in `body` and picked at
+    // the middle it has there: the point given may lie off it, nearer an edge that a step before
+    // made.
     let counts = record::counts(&[body]);
     let mut out = crate::boolean_record::operand(body, 0, &counts);
     let mut notes = Vec::new();
     for (d, given, edges) in &groups {
-        let points = edges.iter().map(|(e, _)| edge_middle(&record, *e)).collect::<Result<Vec<_>>>()?;
+        let was = edges.iter().map(|(e, _)| edge_middle(&record, *e)).collect::<Result<Vec<_>>>()?;
+        let now = edges_through(&out, &was)?;
+        let step = crate::native::brep_record(&out)?;
+        let points = now.iter().map(|e| edge_middle(&step, *e)).collect::<Result<Vec<_>>>()?;
         let (next, said) = extend_surface_noted(&out, &points, &ExtendOptions { limit: ExtendLimit::Distance(*d), ..*opts })?;
         notes.extend(said.into_iter().map(|mut n| {
             // an edge named by the point it was picked at here is named by the one given
@@ -296,27 +300,46 @@ pub fn extend_surface_each(body: &Body, at: &[Vec3], reaches: &[EdgeReach], opts
             }
             (n, *d)
         }));
-        out = record::after(next, &with_edges_from(out, &points, edges, &counts)?, &counts);
+        out = record::after(next, &with_edges_from(out, &now, edges, &counts), &counts);
     }
     Ok((out, notes))
 }
 
-/// `out`, a step of [`extend_surface_each`], with its history saying of each edge at `points` that
-/// it is the edge of `edges` it was in the body extended (its operand), where it doesn't yet: a
+/// The edge of `out`, a step of [`extend_surface_each`], through each of `points`, the middles its
+/// edges had in the body extended. Measured to the whole of each edge, not to samples along it
+/// ([`nearest_edge`]): a step before may have lengthened the edge many times over, and its old middle
+/// then lies nearest the sample at a corner, which is on the next edge too.
+fn edges_through(out: &Body, points: &[Vec3]) -> Result<Vec<usize>> {
+    let edges = out.edge_polylines(out.size() * 1e-6 + 1e-9)?;
+    let reach = out.size() * 1e-3 + 1e-6;
+    let away =
+        |p: Vec3, line: &[Vec3]| line.windows(2).filter_map(|w| Some(p.dist_to_segment(*w.first()?, *w.get(1)?))).fold(f64::INFINITY, f64::min);
+    points
+        .iter()
+        .map(|p| {
+            let nearest = edges.iter().map(|line| away(*p, line)).enumerate().min_by(|(_, a), (_, b)| a.total_cmp(b));
+            nearest
+                .and_then(|(e, d)| (d <= reach).then_some(e))
+                .ok_or_else(|| KernelError::Failed(format!("extend: the edge at {p} is gone after the distance before it")))
+        })
+        .collect()
+}
+
+/// `out`, a step of [`extend_surface_each`], with its history saying of each of its edges `now`
+/// that it is the edge of `was` it was in the body extended (its operand), where it doesn't yet: a
 /// strip sewn to a sheet leaves the sheet's other edges without an origin
 /// ([`crate::surfaces::sheet_of`]). The next step may make a strip of such an edge, and what a face
 /// was made from can't be carried back through an edge that came from nothing.
-fn with_edges_from(out: Body, points: &[Vec3], edges: &[(usize, usize)], counts: &[(usize, usize)]) -> Result<Body> {
-    let Some(mut history) = out.history().cloned() else { return Ok(out) };
-    let now = picked_edges(&crate::native::brep_record(&out)?, out.size(), points)?;
-    for ((now, _), (was, _)) in now.iter().zip(edges) {
+fn with_edges_from(out: Body, now: &[usize], was: &[(usize, usize)], counts: &[(usize, usize)]) -> Body {
+    let Some(mut history) = out.history().cloned() else { return out };
+    for (now, (was, _)) in now.iter().zip(was) {
         if let Some(edge) = history.edges.get_mut(*now)
             && edge.origins.is_empty()
         {
             edge.origins.push(EdgeOrigin::Edge { operand: 0, edge: *was });
         }
     }
-    Ok(out.with_checked_history(Some(history), counts))
+    out.with_checked_history(Some(history), counts)
 }
 
 /// The picks of [`extend_surface_each`] with one distance: it, their points, and their edges, each
@@ -5893,6 +5916,33 @@ mod tests {
         let covered = |x: f64| out.face_at(Vec3::new(x, 14.0, 0.0), 1e-6).is_some();
         assert!(covered(12.75) && !covered(13.25) && covered(13.75));
         assert_eq!(strips_from(&out), made_from(&u, &[at[0], Vec3::new(14.0, 14.0, 0.0)]));
+    }
+
+    /// #34041, an edge an earlier distance made 41 times as long. The line (0, 0) to (20, 0) and the
+    /// quarter circle of radius 10 on from it to (30, 10), 1 tall: two faces, 20 + 5π = 35.708
+    /// along. Its top goes up by 40, both faces, so the end edge at (30, 10), 1 long, is 41 long, its
+    /// old middle z = 0.5 nearer its corner than any other of the 33 samples along it (41 / 32 =
+    /// 1.28 apart), where the bottom edge has a sample too. The end by 3 runs on round the circle:
+    /// 41 · (20 + 5π + 3) = 1587.03, still from z = 0 to z = 41. The bottom edges by 3 would make
+    /// 44 · 35.708 = 1571.15, down to z = -3. The same with the two distances the other way round.
+    #[test]
+    fn extend_each_finds_an_edge_an_earlier_distance_lengthened_many_times_over() {
+        let v = Vec2::new;
+        let path = vec![
+            Seg2::Line { a: v(0.0, 0.0), b: v(20.0, 0.0) },
+            Seg2::Arc { center: v(20.0, 10.0), radius: 10.0, start: -FRAC_PI_2, sweep: FRAC_PI_2 },
+        ];
+        let sheet = crate::extrude_sheet(&Plane::XY, &[path], 0.0, 1.0).unwrap();
+        assert_eq!(sheet.face_count(), 2);
+        let (top, end) = ((Vec3::new(10.0, 0.0, 1.0), 40.0), (Vec3::new(30.0, 10.0, 0.5), 3.0));
+        for picks in [[top, end], [end, top]] {
+            let reaches = picks.map(|(_, d)| EdgeReach::constant(d));
+            let (out, _) = extend_surface_each(&sheet, &picks.map(|(p, _)| p), &reaches, &natural(1.0)).unwrap();
+            let right = 41.0 * (23.0 + 5.0 * PI);
+            assert!(rel(area(&out), right) < 1e-5, "{} vs {right}", area(&out)); // (measured on meshes)
+            let bb = measure(&out).unwrap().bbox;
+            assert!(bb.min.z.abs() < 1e-6 && (bb.max.z - 41.0).abs() < 1e-6, "{bb:?}");
+        }
     }
 
     /// #34041, a tangent extension that runs off flat (strips at 0° off edges trimmed within a
