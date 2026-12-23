@@ -433,6 +433,38 @@ fn three_sheets_that_stop_short_of_one_circle() {
     );
 }
 
+/// An arch of radius 80 and two walls over it, y = 5 and x = -15, each 3 short of the other and above
+/// it. The corner closes where the three meet: each wall has the arch's curve in a layout of its own,
+/// and what lies between the two readings of it is no opening.
+#[test]
+fn a_corner_on_an_arch_leaves_nothing_open() {
+    let list = meet(vec![
+        arch(80.0, [70.0, 110.0], 40.0, [0.0, 20.0, 80.0]),
+        flat(
+            &[
+                [-12.0, 5.0, 84.0],
+                [25.0, 5.0, 84.0],
+                [25.0, 5.0, 95.0],
+                [-12.0, 5.0, 95.0],
+            ],
+            [10.0, 5.0, 90.0],
+        ),
+        flat(
+            &[
+                [-15.0, 8.0, 84.0],
+                [-15.0, 38.0, 84.0],
+                [-15.0, 38.0, 95.0],
+                [-15.0, 8.0, 95.0],
+            ],
+            [-15.0, 25.0, 90.0],
+        ),
+    ]);
+    let both = [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)];
+    assert_eq!(list.contacts.cuts, BTreeSet::from(both));
+    let left = list.taken.left(&list.contacts, &list.curves);
+    assert!(left.is_empty(), "{left:?}");
+}
+
 /// A corner of three square sheets, each short of the others by its own length, with one more
 /// that would have to go 1000 sideways to come to the walls, and of size 10 sqrt 2 goes at most
 /// 50 sizes, 707.1: the corner is decided as it is without it, and it meets nothing. Every

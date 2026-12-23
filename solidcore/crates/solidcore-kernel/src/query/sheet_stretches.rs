@@ -808,7 +808,9 @@ pub fn stretches(
     let lines: Vec<Lines> = shared.iter().map(|s| [s.on(0), s.on(1)]).collect();
     for (of, s) in shared.iter().enumerate() {
         poll()?;
-        let mut splits = vec![0.0, s.line.len().saturating_sub(1) as f64];
+        // Each with how far off it may be: a curve is known no better than its polyline, and the two
+        // sheets have a third one's curves by polylines of their own.
+        let mut splits = vec![(0.0, 0.0), (s.line.len().saturating_sub(1) as f64, 0.0)];
         let mut near = 0.0_f64;
         for (which, (sheet, chart)) in s.sheets.iter().zip(&s.charts).enumerate() {
             let Some(read) = reads.get(*sheet) else {
@@ -816,7 +818,9 @@ pub fn stretches(
             };
             near = near.max(read.laid.near);
             let line = s.on(which);
-            crossings_of_sides(read, *chart, &line, &mut splits);
+            let mut sides = Vec::new();
+            crossings_of_sides(read, *chart, &line, &mut sides);
+            splits.extend(sides.into_iter().map(|t| (t, 0.0)));
             for (k, z) in shared.iter().enumerate() {
                 let Some(mine) = z.which(*sheet) else {
                     continue;
@@ -829,11 +833,11 @@ pub fn stretches(
                 };
                 for (i, part) in parts(&line).enumerate() {
                     let on = parts(theirs).filter_map(|t| crossing(part, t, [false, false]));
-                    splits.extend(on.map(|t| i as f64 + t));
+                    splits.extend(on.map(|t| (i as f64 + t, s.within + z.within)));
                 }
             }
         }
-        splits.sort_by(f64::total_cmp);
+        splits.sort_by(|a, b| a.0.total_cmp(&b.0));
         let first = s.on(0);
         let long = |u: f64, v: f64| {
             let corners = (0..first.len()).map(|i| i as f64);
@@ -846,14 +850,14 @@ pub fn stretches(
             length(&way)
         };
         let from = taken.stretches.len();
-        let mut start = 0.0;
-        for end in splits {
+        let (mut start, mut off) = (0.0, 0.0);
+        for (end, by) in splits {
             // Shorter than this is one place: the next split decides.
-            if long(start, end) <= 10.0 * near {
+            if long(start, end) <= (10.0 * near).max(off + by) {
                 continue;
             }
             let span = [start, end];
-            start = end;
+            (start, off) = (end, by);
             let Some(gone) = away.get(of) else { continue };
             let (Some(a), Some(b)) = (
                 stands(&reads, shared, of, 0, span, gone),
