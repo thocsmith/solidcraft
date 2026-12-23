@@ -83,6 +83,8 @@ pub struct Shared {
     pub chain: usize,
     /// Its polyline, in the charts of both.
     pub line: Vec<[Place; 2]>,
+    /// How far the polyline may lie from the curve it stands for: 0 where it is that curve.
+    pub within: f64,
     /// Whether the two may go farther to each other than they are long: their surfaces are 45
     /// degrees or more apart here, and the two do not touch as they are.
     pub wide: bool,
@@ -138,6 +140,16 @@ fn between(a: Place, b: Place, t: f64) -> Place {
 /// The parts of a polyline.
 fn parts(line: &[Place]) -> impl Iterator<Item = (Place, Place)> + '_ {
     line.iter().copied().zip(line.iter().copied().skip(1))
+}
+
+/// How far a place is from a polyline.
+fn off(line: &[Place], p: Place) -> f64 {
+    let near = parts(line).map(|(a, b)| {
+        let d = sub2(b, a);
+        let t = dot2(sub2(p, a), d) / dot2(d, d).max(f64::MIN_POSITIVE);
+        dist(p, between(a, b, t.clamp(0.0, 1.0)))
+    });
+    near.fold(f64::INFINITY, f64::min)
 }
 
 /// The length of a polyline.
@@ -253,12 +265,7 @@ impl Side {
 
     /// How far a point is from the side itself, not carried on.
     fn apart(&self, p: Place) -> f64 {
-        let near = parts(&self.line).map(|(a, b)| {
-            let d = sub2(b, a);
-            let t = dot2(sub2(p, a), d) / dot2(d, d).max(f64::MIN_POSITIVE);
-            dist(p, between(a, b, t.clamp(0.0, 1.0)))
-        });
-        near.fold(f64::INFINITY, f64::min)
+        off(&self.line, p)
     }
 
     /// The place half way along it.
@@ -652,16 +659,15 @@ fn stands(
                 continue;
             }
             let theirs = z.on(mine);
+            // Two curves through one line are told apart no nearer than both are known.
+            let near = read.laid.near.max(s.within + z.within);
             for (c, a, b) in ways.iter().filter(|w| z.charts.get(mine) == Some(&w.0)) {
-                // A point to keep on the curve itself is on both sides of it.
-                let on_it = *a == keep.1 && *c == keep.0 && {
-                    let near = parts(&theirs).map(|(u, v)| {
-                        let d = sub2(v, u);
-                        let t = dot2(sub2(*a, u), d) / dot2(d, d).max(f64::MIN_POSITIVE);
-                        dist(*a, between(u, v, t.clamp(0.0, 1.0)))
-                    });
-                    near.fold(f64::INFINITY, f64::min) <= read.laid.near
+                // A curve through the point to keep, or along the stretch itself, as where three
+                // sheets meet in one line, has neither of them on its other side.
+                let through = |of: usize, q: Place, end: (usize, Place)| {
+                    (of, q) == end && off(&theirs, q) <= near
                 };
+                let on_it = through(*c, *a, *keep) || through(*c, *b, (chart, p));
                 if !on_it && crosses(&theirs, *a, *b) && !odd.remove(&(other, z.chain)) {
                     odd.insert((other, z.chain));
                 }

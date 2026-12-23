@@ -34,6 +34,8 @@ use crate::topology::{Brep, EdgeId, FaceId};
 const OP: &str = "query::sheet_layout";
 /// The parts a parameter line is measured in.
 const PARTS: u32 = 128;
+/// The most steps to the place of a length: each at least halves where it is.
+const STEPS: usize = 60;
 /// The most an edge's polyline turns at a corner, in degrees.
 const TURN: f64 = 5.0;
 /// How far from its surfaces a shared curve may be, in the size of the smaller sheet.
@@ -43,34 +45,97 @@ const TIP: f64 = 1e-3;
 /// The most sizes a B-spline surface is asked to run on: past two or three it has turned away.
 const SPLINE: f64 = 3.0;
 
-/// Lengths along a parameter line: strictly increasing pairs of parameter and length, carried on
-/// evenly past both ends.
+/// A part of a parameter line, over which its speed is a quadratic: the one through the speeds at
+/// the three Gauss places, so that its whole length is exact up to degree 5.
+#[derive(Debug, Clone, Copy)]
+struct Part {
+    from: f64,
+    long: f64,
+    /// The length along the line at its middle, and the speed there, in parts of -1 to 1: constant,
+    /// linear and square terms.
+    middle: f64,
+    speed: [f64; 3],
+}
+
+impl Part {
+    /// The square of the outer Gauss places, in -1 to 1.
+    const GAUSS: f64 = 0.6;
+
+    /// Part `from` to `to` of a line with this speed, `before` of it already behind.
+    fn new([from, to]: [f64; 2], before: f64, speed: &dyn Fn(f64) -> Result<f64>) -> Result<Part> {
+        let (long, g) = (to - from, Self::GAUSS.sqrt());
+        let at = |x: f64| speed(from + 0.5 * (x + 1.0) * long).map(|w| 0.5 * long * w);
+        let (a, b, c) = (at(-g)?, at(0.0)?, at(g)?);
+        let mut part = Part {
+            from,
+            long,
+            middle: 0.0,
+            speed: [
+                b,
+                (c - a) / (2.0 * g),
+                (a + c - 2.0 * b) / (2.0 * Self::GAUSS),
+            ],
+        };
+        part.middle = before - part.length(-1.0);
+        Ok(part)
+    }
+
+    fn speed(&self, x: f64) -> f64 {
+        let [a, b, c] = self.speed;
+        a + x * (b + x * c)
+    }
+
+    /// The length at `x`, in -1 to 1; past them as fast as at the end.
+    fn length(&self, x: f64) -> f64 {
+        let ([a, b, c], on) = (self.speed, x.clamp(-1.0, 1.0));
+        let within = on * (a + on * (0.5 * b + on * c / 3.0));
+        self.middle + within + (x - on) * self.speed(on)
+    }
+
+    /// Where the length is `l`: by Newton's steps, each kept between the places that hold it.
+    fn place(&self, l: f64) -> f64 {
+        for end in [-1.0, 1.0] {
+            let past = (l - self.length(end)) / self.speed(end).max(f64::MIN_POSITIVE);
+            if past * end >= 0.0 {
+                return end + past;
+            }
+        }
+        let (mut low, mut high, mut x) = (-1.0, 1.0, 0.0);
+        for _ in 0..STEPS {
+            let by = self.length(x) - l;
+            if by == 0.0 {
+                break;
+            }
+            (low, high) = if by > 0.0 { (low, x) } else { (x, high) };
+            let next = x - by / self.speed(x).max(f64::MIN_POSITIVE);
+            x = if next > low && next < high {
+                next
+            } else {
+                0.5 * (low + high)
+            };
+        }
+        x
+    }
+}
+
+/// Lengths along a parameter line, in parts one after the other; carried on evenly past both ends.
 #[derive(Debug, Clone, Default)]
-struct Scale(Vec<(f64, f64)>);
+struct Scale(Vec<Part>);
 
 impl Scale {
-    fn read(
-        &self,
-        x: f64,
-        from: impl Fn(&(f64, f64)) -> f64,
-        to: impl Fn(&(f64, f64)) -> f64,
-    ) -> f64 {
-        let part = self.0.iter().zip(self.0.iter().skip(1));
-        let last = self.0.len().saturating_sub(2);
-        let within = part
-            .enumerate()
-            .find(|(i, (_, b))| *i == last || x <= from(b));
-        within.map_or(x, |(_, (a, b))| {
-            to(a) + (x - from(a)) * (to(b) - to(a)) / (from(b) - from(a))
-        })
+    /// The first part of which `holds` is true, or the last.
+    fn part(&self, holds: impl Fn(&Part) -> bool) -> Option<&Part> {
+        self.0.iter().find(|p| holds(p)).or(self.0.last())
     }
 
     fn length(&self, t: f64) -> f64 {
-        self.read(t, |p| p.0, |p| p.1)
+        let part = self.part(|p| t <= p.from + p.long);
+        part.map_or(t, |p| p.length(2.0 * (t - p.from) / p.long - 1.0))
     }
 
     fn param(&self, l: f64) -> f64 {
-        self.read(l, |p| p.1, |p| p.0)
+        let part = self.part(|p| l <= p.length(1.0));
+        part.map_or(l, |p| p.from + 0.5 * (p.place(l) + 1.0) * p.long)
     }
 }
 
@@ -606,6 +671,15 @@ impl Own {
         self.measure(k)
     }
 
+    /// The knots along its `i`th parameter, where it is worked out on a net.
+    fn knots(&self, k: &Kernel, i: usize) -> Result<Vec<f64>> {
+        let net = self.surface.certified_net(k)?;
+        let net = net.as_ref().and_then(|n| n.gw_nurb());
+        Ok(net.map_or_else(Vec::new, |n| {
+            if i == 0 { n.u_knots() } else { n.v_knots() }.to_vec()
+        }))
+    }
+
     /// Measures the surface along its two parameter lines through the middle of the sheet.
     fn measure(&mut self, k: &Kernel) -> Result<()> {
         let middle = self.middle();
@@ -617,23 +691,29 @@ impl Own {
         ];
         for (i, (scale, (a, b, zero))) in scales.iter_mut().zip(ends).enumerate() {
             let parts = if is_plain(&self.surface) { 1 } else { PARTS };
+            let even = (0..=parts).map(|j| a + (b - a) * f64::from(j) / f64::from(parts));
+            let mut ends: Vec<f64> = even.collect();
+            // Its speed is smooth between two knots.
+            ends.extend(self.knots(k, i)?.into_iter().filter(|t| *t > a && *t < b));
+            ends.sort_by(f64::total_cmp);
+            ends.dedup_by(|t, s| *t - *s <= 1e-9 * (b - a));
+            let speed = |t: f64| {
+                let at = if i == 0 {
+                    Point2::new(t, middle.y)
+                } else {
+                    Point2::new(middle.x, t)
+                };
+                let way = ways(k, &self.surface, at)?;
+                Ok(way.get(i).map_or(0.0, |w| w.length()))
+            };
             let mut long = 0.0;
-            for j in 0..=parts {
-                let t = a + (b - a) * f64::from(j) / f64::from(parts);
-                if let Some((s, _)) = scale.0.last().copied() {
-                    let m = 0.5 * (s + t);
-                    let at = if i == 0 {
-                        Point2::new(m, middle.y)
-                    } else {
-                        Point2::new(middle.x, m)
-                    };
-                    let way = ways(k, &self.surface, at)?;
-                    long += (t - s) * way.get(i).map_or(0.0, |w| w.length());
-                }
-                scale.0.push((t, long));
+            for (s, t) in ends.iter().zip(ends.iter().skip(1)) {
+                let part = Part::new([*s, *t], long, &speed)?;
+                long = part.length(1.0);
+                scale.0.push(part);
             }
             let from = scale.length(zero);
-            scale.0.iter_mut().for_each(|p| p.1 -= from);
+            scale.0.iter_mut().for_each(|p| p.middle -= from);
         }
         self.scale = scales;
         Ok(())
@@ -820,13 +900,9 @@ pub fn shared(k: &Kernel, sheets: &[Drawn]) -> Result<Vec<Shared>> {
             for (c, x) in a.owns.iter().enumerate() {
                 for (d, y) in b.owns.iter().enumerate() {
                     let near = 3e-6 * size;
-                    for s in sections(
-                        k,
-                        [&x.surface, &y.surface],
-                        [&x.over, &y.over],
-                        near,
-                        30.0 * near,
-                    )? {
+                    let chord = 30.0 * near;
+                    for s in sections(k, [&x.surface, &y.surface], [&x.over, &y.over], near, chord)?
+                    {
                         if s.off > OFF * size {
                             return Err(missing(
                                 "a shared curve not found close enough to its surfaces",
@@ -838,6 +914,12 @@ pub fn shared(k: &Kernel, sheets: &[Drawn]) -> Result<Vec<Shared>> {
                             .ok_or_else(|| missing("a shared curve"))?;
                         let turn = normal(k, &x.surface, at[0])?.dot(normal(k, &y.surface, at[1])?);
                         let wide = turn.abs() <= std::f64::consts::FRAC_1_SQRT_2 + 1e-6;
+                        // A straight one is found as it is.
+                        let within = if s.params.len() > 2 {
+                            near + chord
+                        } else {
+                            0.0
+                        };
                         let parted = unrolled(x, 0, s.params)
                             .into_iter()
                             .flat_map(|l| unrolled(y, 1, l));
@@ -856,6 +938,7 @@ pub fn shared(k: &Kernel, sheets: &[Drawn]) -> Result<Vec<Shared>> {
                                 charts: [c, d],
                                 chain: out.len(),
                                 line,
+                                within,
                                 wide,
                             });
                         }

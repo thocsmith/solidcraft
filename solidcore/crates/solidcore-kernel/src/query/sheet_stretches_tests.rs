@@ -115,6 +115,7 @@ fn shared(i: usize, a: &Flat, j: usize, b: &Flat) -> Option<Shared> {
         charts: [0, 0],
         chain: 0,
         line: line.to_vec(),
+        within: 0.0,
         wide: true,
     })
 }
@@ -224,6 +225,7 @@ fn ruling(sheets: [usize; 2], chain: usize, u: f64, x: impl Fn(f64) -> Place) ->
         charts: [0, 0],
         chain,
         line: [-1e4, 1e4].map(|y| [[u, y], x(y)]).to_vec(),
+        within: 0.0,
         wide: true,
     }
 }
@@ -259,6 +261,7 @@ fn a_round_sheet_takes_a_length_for_each_side() {
             charts: [0, 0],
             chain: 0,
             line: round,
+            within: 0.0,
             wide: true,
         };
         let all = [
@@ -393,6 +396,7 @@ fn a_sheet_comes_to_the_one_it_cuts_where_it_is_not_cut_itself() {
             [[45.0, 15.0], [35.0, 0.0]],
             [[45.0, 60.0], [80.0, 0.0]],
         ],
+        within: 0.0,
         wide: true,
     };
     let (taken, met) = decided(&[base, sheet], &[curve], false);

@@ -113,7 +113,7 @@ impl Met {
                 .find(|(s, p, _)| s == i && point(*p).distance(at) < 1e-6);
             let want = want.unwrap_or_else(|| panic!("sheet {i} continued at {at:?} by {by}"));
             assert!(
-                (by - want.2).abs() < 1e-4 * want.2,
+                (by - want.2).abs() < 1e-6 * (1.0 + want.2),
                 "sheet {i} at {at:?}: {by}, not {}",
                 want.2
             );
@@ -122,23 +122,71 @@ impl Met {
     }
 }
 
-/// A plane has no curve past the box it was made over: over the same wide boxes, the planes of two
-/// sheets 5 apart share nothing as they come from the sheets, and one line made anew.
+/// A plane has no curve past the box it was made over. The kernel makes one round a face of radius
+/// R as a square of half side 1.1 R, so over boxes 1000 wider all round:
+/// - a wall 30 long and 20 high (R = 5 sqrt 13), 12 over a floor, has its middle 22 over it and its
+///   plane ends 19.83 below that: the two share nothing;
+/// - 5 over it they do, but a line of at most twice both radii of the planes' own boxes each way,
+///   2 * 2 * 1.1 (R + R'), R' = 25 the floor's, times sqrt 2 more where a plane is turned in its
+///   box: 267.8;
+/// - made anew over the boxes asked for they share the line right across: y -1000 to 1030.
 #[test]
 fn a_plane_is_made_anew_over_the_box_asked_for() {
     let k = Kernel::default();
-    let a = level(0.0, [0.0, 40.0], [0.0, 30.0], [5.0, 15.0, 0.0]);
-    let b = strip([20.0, 5.0], [20.0, 25.0], 30.0, [20.0, 15.0, 20.0]);
-    let (a, b) = (&a.owns[0], &b.owns[0]);
-    let (on_a, on_b) = (a.wider(100.0), b.wider(100.0));
-    let as_drawn = sections(&k, [&a.surface, &b.surface], [&on_a, &on_b], 1e-4, 1e-3).unwrap();
-    assert_eq!(as_drawn.len(), 0);
-    let wide = [widened(&a.surface, &on_a), widened(&b.surface, &on_b)];
-    let anew = sections(&k, [&wide[0], &wide[1]], [&on_a, &on_b], 1e-4, 1e-3).unwrap();
-    assert_eq!(anew.len(), 1);
-    // y from -100 to 130 on both.
-    let (p, q) = (anew[0].points[0], *anew[0].points.last().unwrap());
-    assert!((p.distance(q) - 230.0).abs() < 1e-3, "{p:?} {q:?}");
+    let floor = level(0.0, [0.0, 40.0], [0.0, 30.0], [5.0, 15.0, 0.0]);
+    for (gap, drawn) in [(5.0, 1), (12.0, 0)] {
+        let keep = [20.0, 15.0, gap + 10.0];
+        let wall = strip([20.0, gap], [20.0, gap + 20.0], 30.0, keep);
+        let (a, b) = (&floor.owns[0], &wall.owns[0]);
+        let (on_a, on_b) = (a.wider(1000.0), b.wider(1000.0));
+        let long = |x: &Surface, y: &Surface| -> Vec<f64> {
+            let found = sections(&k, [x, y], [&on_a, &on_b], 1e-4, 1e-3).unwrap();
+            let ends = found
+                .iter()
+                .map(|s| (s.points[0], *s.points.last().unwrap()));
+            ends.map(|(p, q)| p.distance(q)).collect()
+        };
+        let as_drawn = long(&a.surface, &b.surface);
+        assert_eq!(as_drawn.len(), drawn, "{gap}");
+        let most = 4.0 * 1.1 * (25.0 + 5.0 * 13.0_f64.sqrt()) * 2.0_f64.sqrt();
+        assert!(as_drawn.iter().all(|l| *l < most + 1e-3), "{as_drawn:?}");
+        let anew = long(&widened(&a.surface, &on_a), &widened(&b.surface, &on_b));
+        assert_eq!(anew.len(), 1);
+        assert!((anew[0] - 2030.0).abs() < 1e-3, "{anew:?}");
+    }
+}
+
+/// Lengths along a cylinder are those of its arc, R times the angle, at any place and not only at
+/// the ends of the parts it is measured in; and back again to the same place.
+#[test]
+fn a_length_round_a_cylinder_is_that_of_the_arc() {
+    let k = Kernel::default();
+    let mut sheets = [
+        arch(10.0, [3.0, 90.0], 120.0, on_arch(45.0, 60.0)),
+        level(0.0, [-20.0, 30.0], [-5.0, 125.0], [0.0, 60.0, 0.0]),
+    ];
+    lay_out(&k, &mut sheets, true).unwrap();
+    let own = &sheets[0].owns[0];
+    let at = |angle: f64| {
+        let p = point(on_arch(angle, 60.0));
+        let (uv, _) = foot(&k, &own.surface, &own.over, p).unwrap().unwrap();
+        (uv, own.place(own.nearest_copy(uv)))
+    };
+    let from = at(46.5).1;
+    for i in -57..=57 {
+        let turn = 1.7 * f64::from(i);
+        let (uv, to) = at(46.5 + turn);
+        let long = (to[0] - from[0]).abs();
+        assert!(
+            (long - 10.0 * turn.abs().to_radians()).abs() < 1e-6,
+            "{turn}: {long}"
+        );
+        assert!((to[1] - from[1]).abs() < 1e-9);
+        assert!(
+            own.params(to).distance(own.nearest_copy(uv)) < 1e-12,
+            "{turn}"
+        );
+    }
 }
 
 /// A wall over the middle of a floor, 5 short of it. They share x = 20, z = 0, as far as either
@@ -306,8 +354,36 @@ fn three_walls_that_stop_short_of_one_line() {
     list.check(&[(0, 1), (0, 2), (1, 2)], &[side(0), side(1), side(2)]);
 }
 
-/// A corner of three square sheets, each short of the others by its own length, with one more far
-/// beyond the ends of all: the corner is decided as it is without it, and it meets nothing. Every
+/// A pipe of radius 10 from z = 3 up and a funnel of radius 10 + z from z = 2 to 10 (45 degrees)
+/// would come to a floor z = 0 in one circle: the pipe 3 and the funnel 2 sqrt 2 on, and each of the
+/// three is cut by both others there.
+#[test]
+fn three_sheets_that_stop_short_of_one_circle() {
+    let round = |[low, high]: [f64; 2], z: f64, long: f64| {
+        let mut k = Kernel::default();
+        let at = Axis2Placement::new(Vec3::new(0.0, 0.0, z), Vec3::X, Vec3::Y);
+        let c = Cone::create_canonical(&k, &at, low, high, long, false, false).unwrap();
+        let (b, _) = sheet_on(&mut k, Surface::from(c), 1e-6).unwrap();
+        let keep = Point3::new(0.0, 0.5 * (low + high), z + 0.5 * long);
+        Drawn::read(&k, &b, &[keep], 1e-6).unwrap()
+    };
+    let list = meet(vec![
+        level(0.0, [-30.0, 30.0], [-20.0, 20.0], [25.0, 0.0, 0.0]),
+        round([10.0, 10.0], 3.0, 17.0),
+        round([12.0, 20.0], 2.0, 8.0),
+    ]);
+    list.check(
+        &[(0, 1), (0, 2), (1, 2)],
+        &[
+            (1, [-10.0, 0.0, 3.0], 3.0),
+            (2, [-12.0, 0.0, 2.0], 8.0_f64.sqrt()),
+        ],
+    );
+}
+
+/// A corner of three square sheets, each short of the others by its own length, with one more
+/// that would have to go 1000 sideways to come to the walls, and of size 10 sqrt 2 goes at most
+/// 50 sizes, 707.1: the corner is decided as it is without it, and it meets nothing. Every
 /// side goes to the plane it heads to: the floor 3 to x = 0 and 2 to y = 0, the walls 5 and 4 down
 /// and 2 and 3 along.
 #[test]
@@ -348,9 +424,9 @@ fn a_corner_and_a_sheet_that_meets_nothing() {
     let mut more = corner();
     more.push(level(
         300.0,
-        [100.0, 110.0],
-        [100.0, 110.0],
-        [105.0, 105.0, 300.0],
+        [1000.0, 1010.0],
+        [1000.0, 1010.0],
+        [1005.0, 1005.0, 300.0],
     ));
     meet(more).check(&pairs, &want);
 }
