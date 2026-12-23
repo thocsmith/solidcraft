@@ -106,8 +106,9 @@ impl Net {
             return found;
         }
         let new = self.nodes.len();
-        let beside: Vec<_> = self.parts.keys().copied().collect();
-        for of in beside.into_iter().filter(|of| self.passes(*of, p)) {
+        let beside = self.parts.keys().copied();
+        let beside: Vec<_> = beside.filter(|of| self.passes(*of, p)).collect();
+        for of in beside {
             if let Some(marks) = self.parts.remove(&of) {
                 self.todo.push((of, marks));
             }
