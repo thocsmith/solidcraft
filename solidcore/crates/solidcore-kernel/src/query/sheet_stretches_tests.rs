@@ -608,7 +608,9 @@ fn a_side_comes_only_to_what_lies_before_it() {
 /// above the one and before the other. The leaning sheet runs below its bottom from a = -33 degrees
 /// on, at 33 degrees to it: there it goes down to it, 20 tan 50 - 20 = 3.835 at most, up to the
 /// wall, and all of that is closed. In the opening nothing closes what it would gain, so that it
-/// doesn't grow there.
+/// doesn't grow there. What stays of the wall is below the leaning sheet. On
+/// the line where the wall crosses the cylinder that is below z = 20 - sqrt 391 tan 50 = -3.565, and
+/// the cylinder stays only above it: it doesn't cut the wall.
 #[test]
 fn only_a_wedge_that_the_cuts_close_is_filled() {
     let turn = 50.0_f64.to_radians();
@@ -652,8 +654,8 @@ fn only_a_wedge_that_the_cuts_close_is_filled() {
         shared(1, &leaning, 2, &wall).unwrap(),
     ];
     let (taken, met) = decided(&[round, leaning.laid(), wall.laid()], &all, false);
-    let both = [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)];
-    assert_eq!(met.cuts, BTreeSet::from(both));
+    let cuts = [(0, 1), (0, 2), (1, 0), (1, 2), (2, 1)];
+    assert_eq!(met.cuts, BTreeSet::from(cuts));
     let deep = 20.0 * s / c - 20.0;
     assert_lengths(&taken, &met, &[((0, 0), deep)]);
 }
