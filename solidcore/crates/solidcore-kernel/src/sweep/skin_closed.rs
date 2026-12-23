@@ -4,12 +4,17 @@
 //! the sections at chord-length parameters. A closed skin through sections `s_0 .. s_{n-1}`
 //! interpolates the same columns *periodically*: with `t_0 = 0 < t_1 < ... < t_{n-1} < t_n = 1`
 //! the chord-length parameters of the closed chain `s_0, .., s_{n-1}, s_0` (the open skin's rule,
-//! [`interp_params`], with the closing step counted), each column is the cubic spline on the
+//! [`measured_params`], with the closing step counted), each column is the cubic spline on the
 //! breaks `t_0 .. t_n` that passes through its points at `t_0 .. t_{n-1}` and whose value, first
 //! and second derivative at 1 are those at 0 (Schoenberg's periodic interpolation at the knots,
 //! which odd degrees always solve: de Boor, A Practical Guide to Splines, ch. IV;
 //! [`Interpolant::periodic`]). The skin is then C2 across every section and across the seam at
 //! `s_0`: curvature-continuous all round, with no start and no end.
+//!
+//! The steps between sections are always measured by points on them
+//! ([`crate::sweep::skin_ends::SkinStarts::homogeneous_spacing`] has no effect here): there was no
+//! closed skin before #33625, so there is no shape made with the older spacing to keep, and where
+//! the sections lie does not change the skin.
 //!
 //! The columns are interpolated in homogeneous coordinates, as the open skin interpolates them
 //! (Piegl and Tiller, The NURBS Book, 10.3): sections with the same weights (circles) keep them
@@ -26,12 +31,10 @@ use crate::nurbs::b_spline_curve::BSplineCurve;
 use crate::nurbs::b_spline_surface::BSplineSurface;
 use crate::nurbs::b_spline_surface_n_lib::p1::create_nlib_curve;
 use crate::nurbs::crv_basic::Curve;
-use crate::nurbs::crv_fit::p1::{DataDir, ParamMethod};
 use crate::nurbs::crv_tool::p2::KnotMap;
 use crate::nurbs::math::{CPoint, NOW};
 use crate::nurbs::srf_basic::Surface;
-use crate::nurbs::srf_fit::interp_params;
-use crate::sweep::skin_ends::prepared;
+use crate::sweep::skin_ends::{measured_params, prepared};
 
 const OP: &str = "sweep::skin_closed::skinned_surface_closed";
 
@@ -82,6 +85,7 @@ pub(crate) fn skinned_surface_closed(
         maps.as_deref_mut(),
         &mut Vec::new(),
         true,
+        false,
     )?;
     let skin = closed_skin(&curves)?;
     Ok((BSplineSurface::from_gw_nurb(&skin), maps))
@@ -101,9 +105,9 @@ fn closed_skin(curves: &[Curve]) -> Result<Surface> {
     let rational = first.is_rational();
     // The closed chain's chord-length parameters: the open rule over the sections and the first
     // again, so the closing step counts as the others do.
-    let mut chain: Vec<Vec<CPoint>> = curves.iter().map(|c| c.cpts().to_vec()).collect();
-    chain.push(first.cpts().to_vec());
-    let breaks = interp_params(&chain, ParamMethod::ChordLength, DataDir::U)?;
+    let mut chain = curves.to_vec();
+    chain.push(first.clone());
+    let breaks = measured_params(&chain)?;
     if breaks.len() != curves.len() + 1 || breaks.windows(2).any(|w| !matches!(w, [a, b] if b > a))
     {
         return Err(bad(
