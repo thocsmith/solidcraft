@@ -4654,7 +4654,9 @@ mod tests {
     /// top at y = -4 is past it, refused as an extension by 10 is. The same with the hook cut by
     /// the plane y + z = 16 (its edge at (4, 6) then z 0…10, trimmed within the surface, the hook
     /// at (4, 0.34) up to z = 15.66): the run-off is a strip sewn on, 3 · 10 more or refused, as
-    /// it is tested against the hook as a face of its own.
+    /// it is tested against the hook as a face of its own. Stopped at y = 3 the hook's low part is
+    /// nearer (2.6) than the edge the run-off left (3), and lies past the box: that is no run on
+    /// past the box, nor for the strip at 0°, the same flat one, sewn on.
     #[test]
     fn a_hooked_sheet_run_through_itself_to_a_whole_body_is_refused() {
         let v = Vec2::new;
@@ -4663,15 +4665,19 @@ mod tests {
         let slant = SplitTool::Plane(Plane::from_normal(Vec3::new(0.0, 6.0, 10.0), Vec3::new(0.0, 1.0, 1.0)).unwrap());
         let cut = crate::trim(&sheet, &slant, Vec3::new(4.0, 6.0, 1.0)).unwrap();
         for (body, high, faces) in [(&sheet, 20.0, 1), (&cut, 10.0, 2)] {
-            let to = |top: f64| {
+            let going = |mode: ExtendMode, top: f64| {
                 let b = crate::box_solid(Vec3::new(3.0, top - 1.0, -5.0), Vec3::new(5.0, top, 25.0)).unwrap();
-                extend_surface_noted(body, &[Vec3::new(4.0, 6.0, 5.0)], &with(ExtendMode::Tangent, ExtendLimit::UpToBody(&b), true))
+                extend_surface_noted(body, &[Vec3::new(4.0, 6.0, 5.0)], &with(mode, ExtendLimit::UpToBody(&b), true))
             };
+            let to = |top: f64| going(ExtendMode::Tangent, top);
             let (short, notes) = to(3.0).unwrap();
             assert!(notes.is_empty(), "{faces}: {notes:?}");
             assert_eq!(short.face_count(), faces);
             let want = area(body) + 3.0 * high;
             assert!(rel(area(&short), want) < 1e-4, "{faces}: {} vs {want}", area(&short)); // (measured on meshes)
+            let (strip, _) = going(ExtendMode::Law, 3.0).unwrap();
+            assert_eq!(strip.face_count(), 2);
+            assert!(rel(area(&strip), want) < 1e-4, "{faces}: {} vs {want}", area(&strip)); // (measured on meshes)
             let e = to(-4.0).unwrap_err().to_string();
             assert!(e.contains("run back through the face it extends"), "{faces}: {e}");
         }

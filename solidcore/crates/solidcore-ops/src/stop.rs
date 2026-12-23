@@ -11,7 +11,8 @@
 //! return; it computes nothing itself.
 //!
 //! An extension of a surface up to a whole body ([`stop_extension`]) stops the same way: its start
-//! is the surface it extends, and on past a cut edge is away from that surface.
+//! is the surface it extends, and on past a cut edge is away from that surface, and from the edges
+//! it was extended across (a surface can bend round until another part of it is nearer).
 //!
 //! Upstream: none (a SolidCraft workflow over `SmApiBooleanWithOptions(SM_BO_IMPRINT)`,
 //! `SmEdgeuse::EvaluateBinormal` and `SmBrep::RemoveFaces`).
@@ -181,8 +182,11 @@ pub fn stop_at_bodies(
 /// nothing.
 ///
 /// Each kept piece must lie on the surface's side of every cut edge bounding it: the kernel's
-/// binormal of the edge use, into the piece, never leads away from the original surface's point
-/// nearest the edge there (sampled along the edge). A piece that runs on past a side of the body
+/// binormal of the edge use, into the piece, never leads away both from the original surface's
+/// point nearest the edge there and from the nearest point of the edges it was extended across
+/// (sampled along the edge). The second is where the extension comes from: a surface that hooks
+/// round can have another part of it beyond the body, nearer the cut than the edge the extension
+/// left. A piece that runs on past a side of the body
 /// is refused, as [`stop_at_bodies`] refuses it, and so is a body that cuts the original surface
 /// itself. The bodies are unchanged.
 ///
@@ -215,14 +219,19 @@ pub fn stop_extension(
     );
     provenance::take::<Piece>()?;
     let (cur, mapped) = long.copy_with_order(order)?;
-    let far = far_edges(&cur, original, &before, &border, accept)?;
+    let Ends { far, left } = far_edges(&cur, original, &before, &border, accept)?;
     tag(&cur, &mapped, &far)?;
     let Some(cur) = imprinted(cur, &[body])? else {
         return Ok(None);
     };
     let (record, rorder) = cur.to_record()?;
     let Edges { cut, far } = Edges::of(&cur, &rorder);
-    let feet = cut_feet(&cur, &record, &rorder, &cut, original, &border, accept)?;
+    let surface = Extended {
+        original,
+        border: &border,
+        left: &left,
+    };
+    let feet = cut_feet(&cur, &record, &rorder, &cut, &surface, accept)?;
     let kept = regions_at(&cur, &record, &rorder, &cut, inside, accept)?;
     let reached = record.edges.iter().zip(&far).any(|(edge, far)| {
         *far && edge
@@ -300,14 +309,20 @@ pub fn faces_met_first(
     );
     provenance::take::<Piece>()?;
     let (cur, mapped) = long.copy_with_order(order)?;
-    let far = far_edges(&cur, original, &before, &border, accept)?;
+    let Ends { far, .. } = far_edges(&cur, original, &before, &border, accept)?;
     tag(&cur, &mapped, &far)?;
     let Some(cur) = imprinted_by(cur, &[body], imprint_edges)? else {
         return Ok(Vec::new());
     };
     let (record, rorder) = cur.to_record()?;
     let Edges { cut, .. } = Edges::of(&cur, &rorder);
-    let feet = cut_feet(&cur, &record, &rorder, &cut, original, &border, accept)?;
+    // The way back is told by the nearest point of the surface alone here.
+    let surface = Extended {
+        original,
+        border: &border,
+        left: &[],
+    };
+    let feet = cut_feet(&cur, &record, &rorder, &cut, &surface, accept)?;
     let kept = regions_at(&cur, &record, &rorder, &cut, inside, accept)?;
     let front = facing_back(&cur, &rorder, &listed(&kept, true), &feet)?;
     // An imprinted edge lies on the body's face within its own tolerance.
@@ -377,7 +392,10 @@ fn facing_back(cur: &Body, order: &Order, kept: &[usize], feet: &[Feet]) -> Resu
                         continue;
                     }
                     for (s, foot) in SIDE_SAMPLES.into_iter().zip(at) {
-                        let Some([x, y, z]) = *foot else {
+                        let Some(Foot {
+                            nearest: [x, y, z], ..
+                        }) = *foot
+                        else {
                             continue;
                         };
                         let Some(part) =
@@ -416,6 +434,14 @@ fn listed(flags: &[bool], want: bool) -> Vec<usize> {
         .collect()
 }
 
+/// The two ends of an extension ([`far_edges`]).
+struct Ends {
+    /// The edges of the extension at its far end.
+    far: Vec<EdgeId>,
+    /// The record edges of the original surface it was extended across.
+    left: Vec<usize>,
+}
+
 /// The far end of an extension `long` of `original` (record `before`, order `border`): the
 /// boundary edges of `long` that the middle of no boundary edge of `original` lies on (within
 /// `accept`), less the sides. An edge `original` keeps, lengthened or not, holds that middle.
@@ -426,18 +452,22 @@ fn listed(flags: &[bool], want: bool) -> Vec<usize> {
 /// far, through no middle and no corner. Elsewhere it stays far: the far meridian of a sphere's
 /// lune runs from pole to pole, and a cone patch's far ruling leaves its apex for the continued
 /// rim, which holds a middle.
+///
+/// With them, the edges the extension left: the boundary edges of `original` whose middle lies on
+/// no boundary edge of `long`.
 fn far_edges(
     long: &Body,
     original: &Body,
     before: &Record,
     border: &Order,
     accept: f64,
-) -> Result<Vec<EdgeId>> {
-    let mut middles = Vec::new();
+) -> Result<Ends> {
+    // Each boundary edge of `original`: its middle, and whether an edge of `long` holds it.
+    let mut middles: Vec<(usize, [f64; 3], bool)> = Vec::new();
     let mut corners: Vec<[f64; 3]> = Vec::new();
     for (i, e) in before.edges.iter().enumerate() {
         if e.uses.len() == 1 {
-            middles.push(original.edge_middle(border, i)?);
+            middles.push((i, original.edge_middle(border, i)?, false));
             for v in e.vertices {
                 if let Some(p) = before.vertices.get(v as usize).map(|x| x.point) {
                     if !corners.contains(&p) {
@@ -448,21 +478,34 @@ fn far_edges(
         }
     }
     let (record, order) = long.to_record()?;
-    let on = |i: usize, points: &[[f64; 3]]| -> Result<bool> {
-        for &m in points {
-            let nearest = long.edge_closest_point(&order, i, m)?;
-            if nearest.is_some_and(|n| n.distance <= accept) {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+    let on = |i: usize, p: [f64; 3]| -> Result<bool> {
+        let nearest = long.edge_closest_point(&order, i, p)?;
+        Ok(nearest.is_some_and(|n| n.distance <= accept))
     };
     // The boundary edges holding no middle, each with whether it passes through a corner.
     let mut open = Vec::new();
     for (i, e) in record.edges.iter().enumerate() {
-        if e.uses.len() == 1 && !on(i, &middles)? {
-            open.push((i, e.vertices, on(i, &corners)?));
+        if e.uses.len() != 1 {
+            continue;
         }
+        let mut holds = false;
+        for (_, middle, held) in &mut middles {
+            if on(i, *middle)? {
+                *held = true;
+                holds = true;
+            }
+        }
+        if holds {
+            continue;
+        }
+        let mut corner = false;
+        for &c in &corners {
+            if on(i, c)? {
+                corner = true;
+                break;
+            }
+        }
+        open.push((i, e.vertices, corner));
     }
     let plainly: Vec<u32> = open
         .iter()
@@ -476,7 +519,12 @@ fn far_edges(
             far.push(order::edge(&order, i)?);
         }
     }
-    Ok(far)
+    let left = middles
+        .into_iter()
+        .filter(|(_, _, held)| !held)
+        .map(|(i, ..)| i)
+        .collect();
+    Ok(Ends { far, left })
 }
 
 /// Tags the faces and edges of `cur` (in the record order `mapped`) before the imprints, the
@@ -694,11 +742,29 @@ fn regions_at(
         .collect())
 }
 
-/// A cut edge and the original surface's points nearest it ([`cut_feet`]).
-type Feet = (EdgeId, Vec<Option<[f64; 3]>>);
+/// A surface before it was extended, in its record order `border`, and those of its record edges
+/// the extension left (none: they are not asked for).
+struct Extended<'a> {
+    original: &'a Body,
+    border: &'a Order,
+    left: &'a [usize],
+}
 
-/// For each kernel edge the body cut (`cut`, of the imprinted extension `cur`), the point of the
-/// original surface nearest it at each of [`SIDE_SAMPLES`]; `None` at a sample on the original
+/// The way back from a sample on a cut edge ([`cut_feet`]).
+#[derive(Clone, Copy)]
+struct Foot {
+    /// The original surface's point nearest the sample.
+    nearest: [f64; 3],
+    /// The nearest point of the edges the extension left; `None` where they were not asked for or
+    /// could not be measured.
+    left: Option<[f64; 3]>,
+}
+
+/// A cut edge and the way back from each of its samples ([`cut_feet`]).
+type Feet = (EdgeId, Vec<Option<Foot>>);
+
+/// For each kernel edge the body cut (`cut`, of the imprinted extension `cur`), the way back to
+/// the original `surface` at each of [`SIDE_SAMPLES`]; `None` at a sample on the original
 /// surface's own boundary, where the body only touches its start. A cut that runs through the
 /// original surface is refused: the surface already meets the body there.
 fn cut_feet(
@@ -706,10 +772,14 @@ fn cut_feet(
     record: &Record,
     rorder: &Order,
     cut: &[bool],
-    original: &Body,
-    border: &Order,
+    surface: &Extended,
     accept: f64,
 ) -> Result<Vec<Feet>> {
+    let Extended {
+        original,
+        border,
+        left,
+    } = *surface;
     let faces: Vec<usize> = (0..border.faces.len()).collect();
     let mut out = Vec::new();
     for (i, edge) in record.edges.iter().enumerate() {
@@ -730,7 +800,25 @@ fn cut_feet(
                     "the surface already meets the body it would extend up to",
                 ));
             }
-            feet.push((!on).then_some(nearest.to));
+            if on {
+                feet.push(None);
+                continue;
+            }
+            // It only lets a piece stand that the nearest point alone would refuse, so a failure
+            // to measure it leaves that answer; a stop still ends the work.
+            let from = if left.is_empty() {
+                None
+            } else {
+                match original.closest_to_point(border, &[], left, p) {
+                    Ok(c) => c.map(|c| c.to),
+                    Err(Error::Cancelled) => return Err(Error::Cancelled),
+                    Err(_) => None,
+                }
+            };
+            feet.push(Some(Foot {
+                nearest: nearest.to,
+                left: from,
+            }));
         }
         out.push((order::edge(rorder, i)?, feet));
     }
@@ -738,9 +826,10 @@ fn cut_feet(
 }
 
 /// Refuses a kept face (record faces `kept` of `cur`, order `order`) that runs on away from the
-/// original surface across one of the edges the body cut (`feet`, each edge's nearest points of
-/// that surface): there the kernel's binormal of the face's edge use, pointing into the face,
-/// leads away from it. A sample at the nearest point itself decides nothing.
+/// original surface across one of the edges the body cut (`feet`, the way back from each edge):
+/// there the kernel's binormal of the face's edge use, pointing into the face, leads away from
+/// that surface's nearest point, and from the nearest point of the edges the extension left where
+/// that is known. A sample at the nearest point itself decides nothing.
 ///
 /// # Errors
 /// The kernel's, for a sample it cannot evaluate: the side there is not known.
@@ -759,14 +848,21 @@ fn runs_away(cur: &Body, order: &Order, kept: &[usize], feet: &[Feet]) -> Result
                     continue;
                 };
                 for (s, foot) in SIDE_SAMPLES.into_iter().zip(at) {
-                    let Some([x, y, z]) = *foot else {
+                    let Some(Foot { nearest, left }) = *foot else {
                         continue;
                     };
-                    let foot = Point3::new(x, y, z);
-                    let Some(part) = edgeuse_binormal_away_from(k, b, eu, s, foot)? else {
-                        continue;
+                    let mut leads_away = |[x, y, z]: [f64; 3]| {
+                        edgeuse_binormal_away_from(k, b, eu, s, Point3::new(x, y, z))
+                            .map(|part| part.is_some_and(|part| part > ON_PAST))
                     };
-                    if part > ON_PAST {
+                    if !leads_away(nearest)? {
+                        continue;
+                    }
+                    let back = match left {
+                        Some(left) => !leads_away(left)?,
+                        None => false,
+                    };
+                    if !back {
                         return Ok(Err(Error::Unsupported(
                             "part of the extension runs on past the side of the body it would stop at",
                         )));
@@ -1506,6 +1602,36 @@ mod tests {
                 Error::Argument
             );
         }
+    }
+
+    /// A sheet that hooks round over itself: a floor 10 long at z = 0, a wall up to z = 10, a roof
+    /// back to x = 4 and a lip down to z = 6, 20 wide, its lip extended down to z = 0.5. A box with
+    /// its top at z = 2 stops the lip there, 8 long: 20 * (10 + 10 + 6 + 8) = 680. The floor,
+    /// beyond the box, is nearer the cut (2) than the lip's edge is (4), and the lip leads away
+    /// from it; but it comes from its own edge, above, so it does not run on past the box.
+    #[test]
+    fn an_extension_that_hooks_back_toward_its_surface_stops_at_the_body() {
+        all_fixes();
+        let hook = |end: f64| {
+            let points = [
+                [0.0, 0.0],
+                [10.0, 0.0],
+                [10.0, 10.0],
+                [4.0, 10.0],
+                [4.0, end],
+            ];
+            folded(&points, 10.0)
+        };
+        let (short, long) = (hook(6.0), hook(0.5));
+        let (_, order) = long.to_record().unwrap();
+        let slab = make_box([3.0, -12.0, 1.0], [2.0, 24.0, 1.0]).unwrap();
+        let s = stop_extension(&long, &order, &short, &[[7.0, 0.0, 0.0]], &slab)
+            .unwrap()
+            .unwrap();
+        let (area, top) = area_and_top(&s);
+        assert!((area - 680.0).abs() < 1e-6, "{area}");
+        assert!((top - 10.0).abs() < 1e-6, "{top}");
+        assert_eq!(s.from.len(), 4);
     }
 
     /// The sheet 0..20 x 0..20 at z = 0 extended to x = 100 meets the box x 30..34, y 5..11,
