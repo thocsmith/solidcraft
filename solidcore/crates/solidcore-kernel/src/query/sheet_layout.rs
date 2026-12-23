@@ -245,7 +245,6 @@ impl Drawn {
             }
             loops.push(runs);
         }
-        let over = drawn.clone();
         Ok(Own {
             surface,
             drawn,

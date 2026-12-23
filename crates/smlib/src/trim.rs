@@ -202,3 +202,20 @@ fn ops_curve(c: &Curve) -> solidcore_ops::sweep::Curve {
         Curve::Nurbs { degree, points, knots } => Ops::Nurbs { degree: *degree, points: points.clone(), knots: knots.clone() },
     }
 }
+
+/// A sheet of a list trimmed by one another ([`sheets_meeting`]), the points to keep, and the length
+/// under which two of its places are one.
+#[derive(Clone, Copy)]
+pub struct Listed<'a> {
+    pub body: &'a Brep,
+    pub keep: &'a [[f64; 3]],
+    pub near: f64,
+}
+
+pub use solidcore_ops::sheets_meeting::{Kind, Meeting, Meets, Note};
+
+/// How the sheets of a list trimmed by one another meet, and how far each is continued first
+/// (`extend`): solidcore's `sheets_meeting`.
+pub fn sheets_meeting(listed: &[Listed<'_>], extend: bool) -> Result<Meeting> {
+    core::trim::sheets_meeting(listed, extend)
+}

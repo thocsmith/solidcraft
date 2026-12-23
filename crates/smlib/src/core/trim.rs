@@ -249,3 +249,10 @@ fn points_inside(body: &Body, order: &solidcore_ops::Order) -> Result<Vec<[f64; 
     // A query on a body itself is not stopped by a cancelled token (as before with `with_body`).
     crate::stop::unstoppable(|| ops_on("smlib_brep_face_points", &[("brep", body)], || body.face_internal_points(order)))
 }
+
+/// How the sheets `listed` meet: solidcore-ops' [`solidcore_ops::sheets_meeting::sheets_meeting`].
+pub(crate) fn sheets_meeting(listed: &[crate::trim::Listed<'_>], extend: bool) -> Result<solidcore_ops::sheets_meeting::Meeting> {
+    let given: Vec<_> = listed.iter().map(|s| solidcore_ops::sheets_meeting::Listed { body: s.body.core(), keep: s.keep, near: s.near }).collect();
+    let inputs: Vec<(&'static str, &Body)> = given.iter().map(|s| ("sheet", s.body)).collect();
+    ops_as("sheets_meeting", &inputs, refused, || solidcore_ops::sheets_meeting::sheets_meeting(&given, extend))
+}
