@@ -9,4 +9,6 @@
 //! face alone, `extended`; one saved without `corners` says `apart`, as it builds). An older build
 //! writes both back as they came, whatever it did to the feature; where its distance, faces or those
 //! settings are not the same any more, this build drops the list with a warning, and every face
-//! moves by `distance`, as that build showed.
+//! moves by `distance`, as that build showed. Where they are the same, the model that build saved
+//! with the design (every face moved by `distance`) is not taken for the feature's, nor kept as the
+//! saved body: the design is evaluated.

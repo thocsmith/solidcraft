@@ -14,7 +14,7 @@
 //! note is never there (`None`): it is written as the design is saved ([`serialize_features`]) and
 //! taken out as it is read ([`settle`]), so no edit here has to keep it up.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cad_geom::constraint::values::distinct_points;
 use cad_values::Vec3;
@@ -77,6 +77,12 @@ fn own(feature: &Feature) -> Option<Own<'_>> {
         }
         _ => None,
     }
+}
+
+/// The kinds of `features` that have distances an older build keeps but doesn't read, each once: a
+/// model saved with the design says it was computed with them ([`crate::SavedModel::reads_own_distances`]).
+pub(crate) fn kinds(features: &[Feature]) -> BTreeSet<&'static str> {
+    features.iter().filter(|f| own(f).is_some()).map(|f| f.kind.kind_key()).collect()
 }
 
 /// The most distances a message names.

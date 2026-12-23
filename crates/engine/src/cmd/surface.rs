@@ -1810,6 +1810,24 @@ mod tests {
         solidcraft_kernel::measure(&s.world_state().unwrap().body(name).unwrap().body).unwrap().area
     }
 
+    /// The design `name` that a release saved, opened: in a window, which shows the file's own model
+    /// while the design is built, or without one. Each feature builds, and no body of the file's
+    /// model is kept in the design in place of what its features build, nor said to differ.
+    fn opened_as_designed(name: &str, windowed: bool) -> (Session, Value) {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures").join(name);
+        let mut s = Session::default();
+        if windowed {
+            s.open_stale = Some(Box::new(|_| {}));
+        }
+        let opened = run(&mut s, "doc.open", json!({"path": path.to_string_lossy()}));
+        let rebuilt = s.settle_recheck(true).join(" ");
+        let said = opened["warnings"].to_string();
+        assert!(!said.contains("came out differently") && rebuilt.is_empty(), "windowed: {windowed}: {opened} {rebuilt}");
+        assert!(s.model.results.iter().all(|r| r.error.is_none()), "windowed: {windowed}: {:?}", s.model.results);
+        assert!(!s.doc.features.iter().any(|f| f.name.contains("Saved Model")), "windowed: {windowed}: {:?}", s.doc.features);
+        (s, opened)
+    }
+
     #[test]
     fn extend_takes_the_rim_when_the_point_is_where_a_cylinders_seam_meets_it() {
         for mode in ["natural", "tangent", "curvature"] {
@@ -7117,28 +7135,30 @@ mod tests {
     /// with its two faces offset by 2 and 4 in one feature, opened by the 0.69.2 release CLI, which
     /// reads only the first distance, and saved after it changed the distance of `Changed` to 5.
     /// That edit moved both faces by 5: `Changed` opens as 10 · (25 + 25) = 500 with a warning and
-    /// its list gone, not as 10 · (24 + 22) = 460. `Kept` it left alone: 460 when built, its list
-    /// kept and nothing said of it.
-    #[cfg(feature = "solidcore")]
+    /// its list gone, not as 10 · (24 + 22) = 460. `Kept` it left alone: 460, its list kept and
+    /// nothing said of it; the model in the file is 0.69.2's, which has it 10 · (22 + 22) = 440, and
+    /// isn't kept as saved.
     #[test]
     fn a_surface_offset_whose_distance_0_69_2_changed_drops_its_list() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/surface-offset-each-changed-0.69.2.sc");
-        let mut s = Session::default();
-        let opened = run(&mut s, "doc.open", json!({"path": path.to_string_lossy()}));
-        let said = opened["warnings"].to_string();
-        assert!(said.contains("Changed: changed in an older SolidCraft") && said.contains("(2 mm, 4 mm)"), "{opened}");
-        assert!(!said.contains("Kept: changed"), "{opened}");
-        // Built from its features: the file's own bodies are what 0.69.2 built.
-        let cold = Session::new((*s.doc).clone());
-        assert!((area(&cold, "Changed") - 500.0).abs() < 1e-9, "{}", area(&cold, "Changed"));
-        assert!((area(&cold, "Kept") - 460.0).abs() < 1e-9, "{}", area(&cold, "Kept"));
-        let saved: Value = serde_json::from_str(&cold.doc.to_json()).unwrap();
-        let feature = |name: &str| saved["features"].as_array().unwrap().iter().find(|f| f["name"] == name).unwrap();
-        let changed = feature("Changed");
-        assert_eq!(changed["distance"], "5");
-        assert!(changed.get("face_distances").is_none() && changed.get("distances_saved_with").is_none(), "{changed}");
-        let kept = feature("Kept");
-        assert_eq!((&kept["face_distances"], &kept["distances_saved_with"]["distance"]), (&json!(["2", "4"]), &json!("2")), "{kept}");
+        for windowed in [false, true] {
+            let (s, opened) = opened_as_designed("surface-offset-each-changed-0.69.2.sc", windowed);
+            let said = opened["warnings"].to_string();
+            assert!(said.contains("Changed: changed in an older SolidCraft") && said.contains("(2 mm, 4 mm)"), "{opened}");
+            assert!(!said.contains("Kept: changed"), "{opened}");
+            let cold = Session::new((*s.doc).clone());
+            for shown in [&s, &cold] {
+                for (body, want) in [("Changed", 500.0), ("Kept", 460.0)] {
+                    assert!((area(shown, body) - want).abs() < 1e-9, "{body}, windowed: {windowed}: {}", area(shown, body));
+                }
+            }
+            let saved: Value = serde_json::from_str(&cold.doc.to_json()).unwrap();
+            let feature = |name: &str| saved["features"].as_array().unwrap().iter().find(|f| f["name"] == name).unwrap();
+            let changed = feature("Changed");
+            assert_eq!(changed["distance"], "5");
+            assert!(changed.get("face_distances").is_none() && changed.get("distances_saved_with").is_none(), "{changed}");
+            let kept = feature("Kept");
+            assert_eq!((&kept["face_distances"], &kept["distances_saved_with"]["distance"]), (&json!(["2", "4"]), &json!("2")), "{kept}");
+        }
     }
 
     /// `surface-offset-settings-changed-0.69.2.sc`: three sheets of a line of 20 and the quarter arc
@@ -7148,25 +7168,26 @@ mod tests {
     /// chain, which is both faces at both distances, and `Corners` it made join its faces, which
     /// smooth ones at two distances can't be: with their own distances put back both are refused.
     /// That build showed them at 2, so here they are 10 · (20 + 12 · π/2) = 200 + 60π, with a
-    /// warning and their lists gone. `Kept` it left alone: 10 · (20 + 14 · π/2) = 200 + 70π.
-    #[cfg(feature = "solidcore")]
+    /// warning and their lists gone. `Kept` it left alone: 10 · (20 + 14 · π/2) = 200 + 70π, where
+    /// the model it saved has 200 + 60π.
     #[test]
     fn a_surface_offset_whose_settings_0_69_2_changed_still_builds() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/surface-offset-settings-changed-0.69.2.sc");
-        let mut s = Session::default();
-        let opened = run(&mut s, "doc.open", json!({"path": path.to_string_lossy()}));
-        let said = opened["warnings"].to_string();
-        for name in ["Chain", "Corners"] {
-            assert!(said.contains(&format!("{name}: changed in an older SolidCraft")), "{name}: {opened}");
-        }
-        assert!(said.contains("(2 mm, 4 mm)") && !said.contains("Kept: changed"), "{opened}");
-        // Built from its features: the file's own bodies are what 0.69.2 built.
-        let cold = Session::new((*s.doc).clone());
-        assert!(cold.model.results.iter().all(|r| r.error.is_none()), "{:?}", cold.model.results);
         let pi = std::f64::consts::PI;
-        for (body, want) in [("Chain", 200.0 + 60.0 * pi), ("Corners", 200.0 + 60.0 * pi), ("Kept", 200.0 + 70.0 * pi)] {
-            assert!((area(&cold, body) - want).abs() < 1e-6, "{body}: {}", area(&cold, body));
-        }
+        let [cold, _] = [false, true].map(|windowed| {
+            let (s, opened) = opened_as_designed("surface-offset-settings-changed-0.69.2.sc", windowed);
+            let said = opened["warnings"].to_string();
+            for name in ["Chain", "Corners"] {
+                assert!(said.contains(&format!("{name}: changed in an older SolidCraft")), "{name}: {opened}");
+            }
+            assert!(said.contains("(2 mm, 4 mm)") && !said.contains("Kept: changed"), "{opened}");
+            let cold = Session::new((*s.doc).clone());
+            for shown in [&s, &cold] {
+                for (body, want) in [("Chain", 200.0 + 60.0 * pi), ("Corners", 200.0 + 60.0 * pi), ("Kept", 200.0 + 70.0 * pi)] {
+                    assert!((area(shown, body) - want).abs() < 1e-6, "{body}, windowed: {windowed}: {}", area(shown, body));
+                }
+            }
+            cold
+        });
         let mut saved: Value = serde_json::from_str(&cold.doc.to_json()).unwrap();
         for f in saved["features"].as_array_mut().unwrap() {
             if f["name"] == "Kept" {
@@ -7181,6 +7202,33 @@ mod tests {
             let id = put_back.doc.find_feature(name).unwrap().id;
             let error = put_back.model.results.iter().find(|r| r.id == id).and_then(|r| r.error.clone());
             assert!(error.as_ref().is_some_and(|e| e.contains(why)), "{name}: {error:?}");
+        }
+    }
+
+    /// The model saved with a distance per face says so, also in its format, which an older build
+    /// (one that moves every face by the first) then doesn't read: it would keep these sheets as
+    /// bodies of its own. Without the mark it is such a build's, and is not adopted. One distance
+    /// is saved as before.
+    #[test]
+    fn a_saved_model_says_that_its_faces_have_distances_of_their_own() {
+        let whole = "solidcraft-model-cache/10";
+        let own = format!("{whole}+own-distances");
+        for (distance, format) in [(json!([2, 4]), own.as_str()), (json!(2), whole)] {
+            let mut s = Session::default();
+            run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+            run(&mut s, "sketch.line", json!({"points": [[0, 0], [20, 0], [20, 20]]}));
+            run(&mut s, "sketch.finish", json!({}));
+            run(&mut s, "surface.extrude", json!({"sketch": "S", "curves": ["l1", "l2"], "distance": 10, "body_name": "L"}));
+            run(&mut s, "surface.offset", json!({"body": "L", "faces": [[10, 0, 5], [20, 10, 5]], "distance": distance}));
+            let mut saved = s.model.saved(&s.doc).unwrap();
+            assert!(solidcraft_doc::Model::adopt(&s.doc, &saved).is_ok(), "{distance}");
+            let bytes = solidcraft_io::write_design_container_with_cache(&s.doc, solidcraft_io::DesignCompression::Fast, None, Some(&saved)).unwrap();
+            let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+            let manifest: Value = serde_json::from_reader(archive.by_name("cache/model.json").unwrap()).unwrap();
+            assert_eq!(manifest["format"], format, "{distance}");
+            saved.records.as_object_mut().unwrap().remove("own_distances");
+            assert_eq!(saved.reads_own_distances(&s.doc), format == whole, "{distance}");
+            assert_eq!(solidcraft_doc::Model::adopt_from_another_build(&s.doc, &saved).is_ok(), format == whole, "{distance}");
         }
     }
 
