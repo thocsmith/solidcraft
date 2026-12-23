@@ -590,14 +590,14 @@ pub fn mutual_trim(a: &Body, b: &Body, keep_a: TrimKeep, keep_b: TrimKeep, exten
 /// can't be grown there, [`every_short_side`]), what it says about that side; `None` where every
 /// cut has an edge on it. A feature shows the note as its warning.
 pub fn mutual_trim_noted(a: &Body, b: &Body, keep_a: TrimKeep, keep_b: TrimKeep, extend: bool) -> Result<(Body, Body, Option<String>)> {
-    mutual_trim_for(a, b, keep_a, keep_b, extend, Further { sides: ShortSides::Every, blend: None })
+    mutual_trim_for(a, b, keep_a, keep_b, extend, Further { sides: ShortSides::Every, blend: None, first_goes: false })
 }
 
 /// [`mutual_trim`] with a surface that stops short of the other extended at its nearest side alone
 /// ([`ShortSides::Nearest`]), whatever else it leaves short: as a list was trimmed before
 /// [`crate::sheets_meeting`], which leaves the lists it has no rule for to this.
 pub fn mutual_trim_nearest(a: &Body, b: &Body, keep_a: TrimKeep, keep_b: TrimKeep, extend: bool) -> Result<(Body, Body)> {
-    mutual_trim_for(a, b, keep_a, keep_b, extend, Further { sides: ShortSides::Nearest, blend: None }).map(|(ta, tb, _)| (ta, tb))
+    mutual_trim_for(a, b, keep_a, keep_b, extend, Further { sides: ShortSides::Nearest, blend: None, first_goes: true }).map(|(ta, tb, _)| (ta, tb))
 }
 
 /// [`mutual_trim_noted`] of two surfaces whose seams are to take `blend` (Surface Fillet and
@@ -617,7 +617,14 @@ pub fn mutual_trim_to_blend(
     blend: SeamsToBlend,
 ) -> Result<(Body, Body, Option<String>)> {
     let picks: Vec<Vec3> = keep_a.points().iter().chain(keep_b.points()).copied().collect();
-    mutual_trim_for(a, b, keep_a, keep_b, extend, Further { sides: blend.sides, blend: Some(PickedBlend { by: blend, picks: &picks }) })
+    mutual_trim_for(
+        a,
+        b,
+        keep_a,
+        keep_b,
+        extend,
+        Further { sides: blend.sides, blend: Some(PickedBlend { by: blend, picks: &picks }), first_goes: false },
+    )
 }
 
 /// Where a surface grown at the side nearest the other is grown on ([`every_short_side`]): at which
@@ -626,6 +633,9 @@ pub fn mutual_trim_to_blend(
 struct Further<'a> {
     sides: ShortSides,
     blend: Option<PickedBlend<'a>>,
+    /// Of two that stop short of each other the first is extended, however far, and it is not asked
+    /// which of the two is nearer ([`First`]): as in SolidCraft 0.70.0.
+    first_goes: bool,
 }
 
 /// [`mutual_trim_noted`], a surface that stops short grown on as `further` says.
@@ -671,7 +681,7 @@ fn mutual_trim_for(
     // tool is one surface goes first (`a` when both are sheets), and of two that both stop short,
     // the one [`First`] says.
     let runs = [one_a && tool_runs_on(a, 0), one_b && tool_runs_on(b, 0)];
-    let both = matches!((&ma, &mb), (Meet::Short, Meet::Short));
+    let both = !further.first_goes && matches!((&ma, &mb), (Meet::Short, Meet::Short));
     let (a_first, alone) = if both {
         let (for_a, for_b) = (Builds::default(), Builds::default());
         let (mut turn_a, mut turn_b) = (Turn::new(&for_a), Turn::new(&for_b));
@@ -957,6 +967,7 @@ fn mutual_trim_faces(
         // runs on is reached either way. One that can't be told how it meets the first is not
         // short of it.
         let both = extend
+            && !further.first_goes
             && !runs[1]
             && match relation(b, &on_b) {
                 Ok(r) => matches!(r, Relation::Short),
@@ -3481,8 +3492,17 @@ mod tests {
         assert_eq!(unmet_cuts(&grown.body, &floor, &cut).unwrap().len(), 1, "the floor's cut under the −x end is unmet");
         let below = SplitTool::Plane(Plane::new(Vec3::new(0.0, 0.0, -4.5), Vec3::X, Vec3::Y).unwrap());
         let target = Target { one: true, tool: &below, sheet: &floor };
-        let (ta, tf, note) =
-            every_short_side(&a, &grown, &target, &floor, cut.clone(), None, Further { sides: ShortSides::Every, blend: None }, "second").unwrap();
+        let (ta, tf, note) = every_short_side(
+            &a,
+            &grown,
+            &target,
+            &floor,
+            cut.clone(),
+            None,
+            Further { sides: ShortSides::Every, blend: None, first_goes: false },
+            "second",
+        )
+        .unwrap();
         assert_eq!((area(&ta), area(&tf)), (area(&grown.body), area(&cut)), "main's result");
         let note = note.unwrap();
         assert!(

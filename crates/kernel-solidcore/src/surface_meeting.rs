@@ -6,7 +6,7 @@
 //! doesn't depend on the order they are listed in:
 //!
 //! 1. **Pairs that meet as they are** touch or cross ([`touching`]); so do two that cross only
-//!    where one of them is continued ([`crossing`]).
+//!    where one of them is continued ([`crossings`]).
 //! 2. **A side faces a sheet** where, at some station along it, all of these hold ([`landing`]):
 //!    - it is short of that sheet's surface there;
 //!    - going on across the side, in its own surface, heads nearer straight at the line where the
@@ -20,7 +20,9 @@
 //!      opposite sides of a base that lean toward each other a few degrees would meet too,
 //!      hundreds of millimetres off: they are not meant to, and a note says they are left apart
 //!      ([`left_apart`]);
-//!    - it lands on that sheet, or past a side of it that is continued as well ([`settled`]).
+//!    - it lands on that sheet, or past a side of it that is continued as well ([`settled`]), and
+//!      that side would not go through this sheet first: two curved surfaces can meet twice, and
+//!      all past the first place is cut away ([`landed`]).
 //!
 //!    A side is asked along all the length it will have, the stretch it gains past an end when the
 //!    next side is continued included ([`lengthened`]).
@@ -73,6 +75,8 @@ const FARTHEST: f64 = 50.0;
 const STEPS: usize = 64;
 /// Most halvings of a step that would pass through the surface it heads for.
 const HALVINGS: usize = 40;
+/// At how many places on its way a strip is asked what it goes through ([`crossings`]).
+const LEVELS: usize = 4;
 /// How far a sheet is continued, in the longest way any of its sides has to go, each tried in
 /// turn until its far edges lie past what it faces ([`continued_past`]). The first is twice the
 /// room an extension up to a target starts with (1.25: a path on a curved surface is longer than
@@ -118,8 +122,9 @@ struct Side {
     middle: Vec3,
     stations: Vec<Station>,
     traced: Vec<Station>,
-    /// Where it starts and stops, each with the direction along it on past there.
-    limits: [(Vec3, Vec3); 2],
+    /// Where it starts and stops, each with the direction along it on past there; none where the
+    /// curve has no direction.
+    limits: [Option<(Vec3, Vec3)>; 2],
     ends: Vec<End>,
 }
 
@@ -212,9 +217,9 @@ impl<'a> Sheet<'a> {
 /// The ends of side `k` at which the next side of its face can be continued as well.
 fn ends_of(sides: &[Side], k: usize, touch: f64) -> Vec<End> {
     let Some(side) = sides.get(k).filter(|s| s.free) else { return Vec::new() };
-    let meets = |other: &Side, at: Vec3| other.limits.iter().any(|(p, _)| p.dist(at) <= 2.0 * touch);
+    let meets = |other: &Side, at: Vec3| other.limits.iter().flatten().any(|(p, _)| p.dist(at) <= 2.0 * touch);
     let next = |at: Vec3| sides.iter().enumerate().position(|(l, s)| l != k && s.free && s.face == side.face && meets(s, at));
-    side.limits.iter().filter_map(|(at, on)| Some(End { at: *at, on: *on, next: next(*at)? })).collect()
+    side.limits.iter().flatten().filter_map(|(at, on)| Some(End { at: *at, on: *on, next: next(*at)? })).collect()
 }
 
 /// Edge `edge` of face `face` of `body` (`e` in its record), whose surface is `surface`. `None`
@@ -240,7 +245,6 @@ fn side(body: &Body, surface: &ToolSide, e: &brep::Edge, [edge, face]: [usize; 2
         let ((p, along), (q, _)) = (curve.at(e.interval, end)?, curve.at(e.interval, inner)?);
         Some((p, along.normalized()? * if along.dot(p - q) < 0.0 { -1.0 } else { 1.0 }))
     };
-    let (Some(start), Some(stop)) = (limit(0.0, FROM_END), limit(1.0, 1.0 - FROM_END)) else { return Ok(None) };
     Ok(Some(Side {
         edge,
         face,
@@ -248,7 +252,7 @@ fn side(body: &Body, surface: &ToolSide, e: &brep::Edge, [edge, face]: [usize; 2
         middle: middle.at,
         stations: stations().filter_map(at).collect(),
         traced: (0..=TRACED).filter_map(|i| at(i as f64 / TRACED as f64)).collect(),
-        limits: [start, stop],
+        limits: [limit(0.0, FROM_END), limit(1.0, 1.0 - FROM_END)],
         ends: Vec::new(),
     }))
 }
@@ -286,10 +290,22 @@ struct Stretch {
     stations: Vec<Station>,
 }
 
+/// What a sheet gains where a side of it is continued to the sheet it faces, all of it and not
+/// its outline alone: a low sheet standing on a floor can lie wholly within what a higher one
+/// gains on its way down.
+struct Strip {
+    from: (usize, usize),
+    /// The side, and what it is continued to.
+    with: Next,
+    /// Lines over it: along the side, at [`LEVELS`] places on the way, the last where it lands;
+    /// and the way at each end.
+    lines: Vec<Vec<Vec3>>,
+}
+
 /// How a station comes to the sheet it faces.
 #[derive(Clone, Copy)]
 struct How {
-    /// Its side goes through that sheet there, and need not be continued to it ([`crossing`]).
+    /// Its side goes through that sheet there, and need not be continued to it ([`crossings`]).
     crosses: bool,
     /// It, or a side it lands past, has farther to go than its own face is long that way.
     far: bool,
@@ -431,10 +447,7 @@ fn first_through(cuts: &ToolSide, surface: &ToolSide, a: Vec3, b: Vec3, touch: f
     if start.abs() <= touch {
         return None;
     }
-    let on = |t: f64| {
-        let p = a + (b - a) * t;
-        surface.foot(p).map_or(p, |foot| p - foot.normal * foot.offset)
-    };
+    let on = |t: f64| on_surface(surface, a + (b - a) * t);
     let past = |t: f64| cuts.at(on(t)) * start.signum() < -touch;
     let first = (1..TRACED).map(|i| i as f64 / TRACED as f64).find(|t| past(*t))?;
     let (mut low, mut high) = (first - 1.0 / TRACED as f64, first);
@@ -445,25 +458,61 @@ fn first_through(cuts: &ToolSide, surface: &ToolSide, a: Vec3, b: Vec3, touch: f
     Some(on(low))
 }
 
-/// Where the stretch from `a` to `b` that side `k` of sheet `from` gains with the next (`with`)
-/// goes through face `face` of sheet `to`, continued or not: the two meet there, and neither side
-/// `k` nor any other need go on for it. `None` where it doesn't.
-fn crossing(sheets: &[Sheet], (from, k): (usize, usize), with: Next, [a, b]: [&Station; 2], to: usize, face: usize) -> Result<Option<Landing>> {
-    let (Some(x), Some(y)) = (sheets.get(from), sheets.get(to)) else { return Ok(None) };
-    let (Some(side), Some(other)) = (x.sides.get(k), y.faces.get(face)) else { return Ok(None) };
-    let (at_a, at_b) = (other.at(a.at), other.at(b.at));
-    if at_a.abs() <= x.touch || at_b.abs() <= x.touch || (at_a > 0.0) == (at_b > 0.0) {
-        return Ok(None);
+/// The strips sheets gain where a side is continued to what it lands on (`landings`), one for each
+/// side, or stretch it gains, and face.
+fn strips<'l>(sheets: &[Sheet], landings: impl Iterator<Item = &'l Landing>) -> Vec<Strip> {
+    type Toward = ((usize, usize), Option<Next>, usize, usize);
+    let mut ways: BTreeMap<Toward, Vec<[Vec3; 2]>> = BTreeMap::new();
+    for l in landings.filter(|l| !l.how.crosses) {
+        ways.entry((l.from, l.with, l.to, l.face)).or_default().push([l.at, l.lands]);
     }
-    let (mut low, mut high) = (0.0, 1.0);
-    for _ in 0..HALVINGS {
-        let middle = 0.5 * (low + high);
-        if (other.at(a.at + (b.at - a.at) * middle) > 0.0) == (at_a > 0.0) { low = middle } else { high = middle }
+    let strip = |((from, _, to, face), ways): (Toward, Vec<[Vec3; 2]>)| {
+        let own = sheets.get(from.0).and_then(|x| x.faces.get(x.sides.get(from.1)?.face))?;
+        let place = |[a, b]: &[Vec3; 2], level: usize| on_surface(own, *a + (*b - *a) * (level as f64 / LEVELS as f64));
+        let mut lines: Vec<Vec<Vec3>> = (1..=LEVELS).map(|level| ways.iter().map(|way| place(way, level)).collect()).collect();
+        lines.extend([ways.first(), ways.last()].into_iter().flatten().map(|way| (0..=LEVELS).map(|level| place(way, level)).collect()));
+        Some(Strip { from, with: (from.1, to, face), lines })
+    };
+    ways.into_iter().filter_map(strip).collect()
+}
+
+/// `p` moved straight onto `surface`.
+fn on_surface(surface: &ToolSide, p: Vec3) -> Vec3 {
+    surface.foot(p).map_or(p, |foot| p - foot.normal * foot.offset)
+}
+
+/// Where `strip` goes through face `face` of sheet `to`, continued or not, added to `found`: the
+/// two meet there, and no side need go on for it. A line of the strip that only comes to the
+/// surface, and leaves it on the side it came from, does not go through.
+fn crossings(sheets: &[Sheet], strip: &Strip, to: usize, face: usize, found: &mut Vec<Landing>) -> Result<()> {
+    let (Some(x), Some(y)) = (sheets.get(strip.from.0), sheets.get(to)) else { return Ok(()) };
+    let (Some(side), Some(other)) = (x.sides.get(strip.from.1), y.faces.get(face)) else { return Ok(()) };
+    let Some(own) = x.faces.get(side.face) else { return Ok(()) };
+    for line in &strip.lines {
+        let mut last: Option<(Vec3, f64)> = None;
+        for &b in line {
+            let at_b = other.at(b);
+            if at_b.abs() <= x.touch {
+                continue;
+            }
+            let Some((a, at_a)) = last.replace((b, at_b)).filter(|(_, at_a)| (*at_a > 0.0) != (at_b > 0.0)) else { continue };
+            let (mut low, mut high) = (0.0, 1.0);
+            for _ in 0..HALVINGS {
+                let middle = 0.5 * (low + high);
+                if (other.at(on_surface(own, a + (b - a) * middle)) > 0.0) == (at_a > 0.0) { low = middle } else { high = middle }
+            }
+            let q = on_surface(own, a + (b - a) * low);
+            let (Some((past, far)), Some(on), Some(foot)) = (landed(x, side.face, y, face, q)?, own.foot(q), other.foot(q)) else { continue };
+            // Nothing else has to hold for it: the other lines would say no more.
+            let certain = past.is_empty() && !far;
+            let how = How { crosses: true, far, across: on.normal.dot(foot.normal).abs() <= ACROSS };
+            found.push(Landing { from: strip.from, with: Some(strip.with), at: q, to, face, sign: at_a.signum(), gap: 0.0, past, lands: q, how });
+            if certain {
+                return Ok(());
+            }
+        }
     }
-    let q = a.at + (b.at - a.at) * low;
-    let (Some((past, far)), Some(foot)) = (landed(x, side.face, y, face, q)?, other.foot(q)) else { return Ok(None) };
-    let how = How { crosses: true, far, across: a.normal.dot(foot.normal).abs() <= ACROSS };
-    Ok(Some(Landing { from: (from, k), with: Some(with), at: q, to, face, sign: at_a.signum(), gap: 0.0, past, lands: q, how }))
+    Ok(())
 }
 
 /// Whether the straight way from `a` to `b` goes through a sheet of several faces, `but` left out:
@@ -532,16 +581,18 @@ fn landings(sheets: &[Sheet], touching: &BTreeMap<[usize; 2], bool>) -> Result<V
     let (mut asked, mut seen) = (BTreeSet::new(), 0);
     while seen < found.len() {
         let gained = lengthened(sheets, &found, seen, &mut asked);
+        let before = seen;
         seen = found.len();
         for Stretch { from, with, stations } in &gained {
             for p in stations {
                 ask(*from, Some(*with), p, &mut found)?;
             }
-            for (a, b) in stations.iter().zip(stations.iter().skip(1)) {
-                for &to in others.get(from.0).into_iter().flatten().filter(|to| !touching.contains_key(&pair(from.0, **to))) {
-                    for face in 0..sheets.get(to).map_or(0, |y| y.faces.len()) {
-                        found.extend(crossing(sheets, *from, *with, [a, b], to, face)?);
-                    }
+        }
+        for strip in strips(sheets, found.iter().skip(before).take(seen - before)) {
+            let from = strip.from.0;
+            for &to in others.get(from).into_iter().flatten().filter(|to| !touching.contains_key(&pair(from, **to))) {
+                for face in 0..sheets.get(to).map_or(0, |y| y.faces.len()) {
+                    crossings(sheets, &strip, to, face, &mut found)?;
                 }
             }
         }
@@ -557,6 +608,10 @@ fn landings(sheets: &[Sheet], touching: &BTreeMap<[usize; 2], bool>) -> Result<V
 /// goes too far is cut away, and left out as any station is ([`is_kept`]).
 fn lengthened(sheets: &[Sheet], landings: &[Landing], new: usize, asked: &mut BTreeSet<(usize, usize, usize, usize, usize)>) -> Vec<Stretch> {
     let mut gained = Vec::new();
+    let mut alike: BTreeMap<((usize, usize), usize, usize), Vec<&Landing>> = BTreeMap::new();
+    for l in landings.iter().filter(|l| !l.how.crosses) {
+        alike.entry((l.from, l.to, l.face)).or_default().push(l);
+    }
     for l in landings.iter().skip(new).filter(|l| !l.how.crosses) {
         let (from, next) = l.from;
         let Some(x) = sheets.get(from) else { continue };
@@ -565,7 +620,7 @@ fn lengthened(sheets: &[Sheet], landings: &[Landing], new: usize, asked: &mut BT
                 if !asked.insert((from, k, e, l.to, l.face)) {
                     continue;
                 }
-                let same = landings.iter().filter(|m| !m.how.crosses && m.from == l.from && (m.to, m.face) == (l.to, l.face));
+                let same = alike.get(&(l.from, l.to, l.face)).into_iter().flatten();
                 let nearest = same.min_by(|a, b| a.at.dist(end.at).total_cmp(&b.at.dist(end.at)));
                 let across = x.sides.get(next).and_then(|s| s.out_near(end.at)).map_or(0.0, |out| out.dot(end.on));
                 let (Some(own), Some(out), Some(nearest)) = (x.faces.get(side.face), side.out_near(end.at), nearest) else { continue };
@@ -854,6 +909,8 @@ fn ends_past(body: &Body, long: &Body, faced: &[(&ToolSide, f64, f64)]) -> Resul
 
 #[cfg(test)]
 mod tests {
+    use cad_geom::det::DetMath;
+
     use super::*;
     use crate::{extrude_sheet, measure, patch_region};
     use solidcore_record::{Loop2, Plane, Region2, Seg2, Vec2};
@@ -1086,6 +1143,28 @@ mod tests {
         assert!((low.z + 0.75).abs() < 0.01 && (high.z - 10.0).abs() < 1e-6 && low.x.abs() < 1e-6, "{low} {high}");
     }
 
+    /// Two that cross only where one is continued: a high sheet, 10 above a base, goes down to it
+    /// through a low one, which stands on the base, floats 1 above it, or leans across at 45° (x + z = 7,
+    /// so that the high one's end at x = 2 meets it exactly halfway down). No side of either faces
+    /// the other.
+    #[test]
+    fn a_sheet_continued_through_a_lower_one_meets_it() {
+        let floor = base([0.0, 40.0], [0.0, 30.0]);
+        let high = upright([2.0, 15.0], [40.0, 15.0], [10.0, 20.0]);
+        let r = std::f64::consts::FRAC_1_SQRT_2;
+        let lows = [
+            (upright([20.0, 0.0], [20.0, 30.0], [0.0, 5.0]), [20.0, 5.0, 3.0]),
+            (upright([20.0, 0.0], [20.0, 30.0], [1.0, 5.0]), [20.0, 5.0, 3.0]),
+            (flat(Vec3::new(7.0, 0.0, 0.0), Vec3::Y, Vec3::new(-r, 0.0, r), [30.0, 7.0 / r]), [5.0, 5.0, 2.0]),
+        ];
+        for (k, (low, keep)) in lows.iter().enumerate() {
+            let sheets = [("Base", &floor, [30.0, 5.0, 0.0]), ("Low", low, *keep), ("High", &high, [30.0, 15.0, 15.0])];
+            assert_eq!(meeting(&sheets, true).unwrap().pairs, [[0, 1], [0, 2], [1, 2]], "{k}");
+            // Not continued, the high one is above the low one.
+            assert!(meeting(&sheets[1..], false).is_err(), "{k}");
+        }
+    }
+
     /// Two arcs of radius 39 from the origin to (30, 0) and to (0, 30), upright, each 3 short of
     /// the origin, where they cross square. Their circles cross again at (51, -21), 30.5 along the
     /// first past its far end, less than its own length: the second would come to it only through
@@ -1093,12 +1172,12 @@ mod tests {
     #[test]
     fn curved_sheets_that_would_cross_twice_are_continued_to_the_first_place_alone() {
         let arc = |center: Vec2, from: f64| {
-            let sweep = 2.0 * (15.0_f64 / 39.0).asin() - 3.0 / 39.0;
+            let sweep = 2.0 * (15.0_f64 / 39.0).det_asin() - 3.0 / 39.0;
             let arc = Seg2::Arc { center, radius: 39.0, start: from - 3.0 / 39.0, sweep: -sweep };
             extrude_sheet(&Plane::new(Vec3::ZERO, Vec3::X, Vec3::Y).unwrap(), &[vec![arc]], 0.0, 20.0).unwrap()
         };
-        let east = arc(Vec2::new(15.0, -36.0), 36.0_f64.atan2(-15.0));
-        let north = arc(Vec2::new(36.0, 15.0), (-15.0_f64).atan2(-36.0));
+        let east = arc(Vec2::new(15.0, -36.0), 36.0_f64.det_atan2(-15.0));
+        let north = arc(Vec2::new(36.0, 15.0), (-15.0_f64).det_atan2(-36.0));
         let met = meeting(&[("East", &east, [15.0, 3.0, 10.0]), ("North", &north, [-3.0, 15.0, 10.0])], true).unwrap();
         assert_eq!(met.pairs, [[0, 1]]);
         let ([low, high], [low_n, high_n]) = (span(&met, 0), span(&met, 1));

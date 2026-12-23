@@ -9039,6 +9039,33 @@ mod tests {
         closes("short below", draw, &at, 1_635.410_196_625, 1e-6, [3, 9, 6]);
     }
 
+    /// Sheets of unequal height on a base of 40 by 30: a low one on x = 20, standing on it 5 high
+    /// or drawn from 1 above it, and one on y = 15 from x = 2 to 40, drawn from z = 10 to 20, that
+    /// goes down through the low one. The base keeps a quarter, 20 · 15, the low one 15 · 5, the high
+    /// one 20 · 20: 775.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_cuts_sheets_that_cross_only_where_one_is_continued() {
+        for foot in [0.0, 1.0] {
+            let draw = |s: &mut Session| {
+                sheet(s, "XY", "Base", [0.0, 0.0], [40.0, 30.0]);
+                upright(s, "Low", [20.0, 0.0], [20.0, 30.0], [foot, 5.0]);
+                upright(s, "High", [2.0, 15.0], [40.0, 15.0], [10.0, 20.0]);
+            };
+            let at = [("Base", [30.0, 5.0, 0.0]), ("Low", [20.0, 5.0, 3.0]), ("High", [30.0, 15.0, 15.0])];
+            for order in [[0, 1, 2], [2, 0, 1], [1, 2, 0]] {
+                let mut s = Session::default();
+                draw(&mut s);
+                let mut trim = list_trim(&order.map(|k| at[k]), true);
+                trim["stitch"] = json!(false);
+                run(&mut s, "surface.trim", trim);
+                for (name, wanted) in [("Base", 300.0), ("Low", 75.0), ("High", 400.0)] {
+                    assert!((area(&s, name) - wanted).abs() < 1e-6, "{foot} {order:?}: {name} {} vs {wanted}", area(&s, name));
+                }
+            }
+        }
+    }
+
     /// Three curved sheets that meet at one line: the arc of radius 39 from (0, 0) to (30, 0),
     /// 20 high, and the same turned a quarter and half round, each drawn from 3 short of the line.
     /// The circles of two next to each other cross again within an arc's length past its far end,
@@ -9046,7 +9073,7 @@ mod tests {
     #[cfg(feature = "solidcore")]
     #[test]
     fn list_trim_continues_curved_sheets_to_the_line_where_they_first_meet() {
-        let one = 20.0 * 78.0 * (15.0_f64 / 39.0).asin();
+        let one = 20.0 * 78.0 * cad_geom::det::asin(15.0 / 39.0);
         let names = ["East", "North", "West"];
         let turned = |[x, y]: [f64; 2], k: usize| [[x, y], [-y, x], [-x, -y]][k];
         for order in [[0, 1, 2], [1, 2, 0], [2, 1, 0]] {
