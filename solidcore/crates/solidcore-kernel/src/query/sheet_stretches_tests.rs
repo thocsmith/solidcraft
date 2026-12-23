@@ -657,3 +657,31 @@ fn only_a_wedge_that_the_cuts_close_is_filled() {
     let deep = 20.0 * s / c - 20.0;
     assert_lengths(&taken, &met, &[((0, 0), deep)]);
 }
+
+/// Base z = 0, x and y 3..45; A on y = 0, x 3..40, z 2..20; B on x = 0, a square of 12 round
+/// (28, 9.5), turned by 40 degrees in its plane: every sheet is short of both others. B comes down to the
+/// base and along to A past three of its sides, and the corner closes. Where it comes to A it lies
+/// beyond its upper side too, which is continued for the base alone.
+#[test]
+fn a_turned_sheet_closes_a_corner() {
+    let turn = 40.0_f64.to_radians();
+    let (c, s) = (turn.det_cos(), turn.det_sin());
+    let list = [
+        level(0.0, [3.0, 45.0], [3.0, 45.0], [20.0, 20.0, 0.0]),
+        across_y(0.0, [3.0, 40.0], [2.0, 20.0], [20.0, 0.0, 10.0]),
+        Flat {
+            o: [0.0, 28.0, 9.5],
+            x: [0.0, c, s],
+            y: [0.0, -s, c],
+            from: [-6.0, -6.0],
+            to: [6.0, 6.0],
+            keep: [0.0, 28.0, 9.5],
+        },
+    ];
+    let (taken, met) = flat(&list);
+    let both = [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)];
+    assert_eq!(met.cuts, BTreeSet::from(both));
+    let all = [(0, 1), (0, 2), (1, 2)];
+    let all = all.map(|(i, j)| shared(i, &list[i], j, &list[j]).unwrap());
+    assert_eq!(taken.left(&met, &all), []);
+}
