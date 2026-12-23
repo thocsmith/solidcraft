@@ -19,7 +19,8 @@
 //! The sections are made compatible on the union of their knots, each the curve it was. Where two
 //! of them have full breaks within a thousandth of the range of each other (a vertex, or the end of
 //! an arc's quadratic, a hair round from the other sections'), those pair up at one parameter
-//! first ([`share_full_breaks`]), as they do in the open skin; apart, each would crease the skin.
+//! first ([`share_full_breaks`]), as they do in the open skin without end
+//! conditions; apart, each would crease the skin.
 //!
 //! The columns are interpolated in homogeneous coordinates, as the open skin interpolates them
 //! (Piegl and Tiller, The NURBS Book, 10.3): sections with the same weights (circles) keep them

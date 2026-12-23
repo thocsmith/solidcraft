@@ -1513,7 +1513,11 @@ fn full_breaks(c: &Curve) -> Vec<f64> {
 ///
 /// A thousandth of the range is the distance at which [`make_compatible_knot_tol`] takes knots
 /// for one by default, so breaks that close pair up as they do in a skin made with it. Breaks
-/// farther apart stay where they are. Curves whose parameter ranges differ are first
+/// farther apart stay where they are. They are taken from the least up, each time with the ones
+/// within that distance of the least, so of three in a row the first two may pair and the third
+/// stay; two breaks of one curve never become one. Simple knots that two curves had in common may
+/// part when their pieces are stretched differently, which gives the skin more knots and no crease.
+/// Curves whose parameter ranges differ are first
 /// reparameterised to `[0, 1]`; `maps` follow each knot, as in
 /// [`make_compatible_knot_tol_mapped`].
 ///
@@ -1849,7 +1853,7 @@ mod tests {
     fn point(c: &Curve, u: f64) -> [f64; 3] {
         let mut p = [crate::math::Vec3::ZERO];
         crate::nurbs::nurbs_crv::crv_derivs_into(c, u, Side::Left, &mut p).unwrap();
-        p[0].into()
+        p[0].to_array()
     }
 
     /// A cubic of two pieces that meet in a corner at `corner`, the first with a simple knot at
