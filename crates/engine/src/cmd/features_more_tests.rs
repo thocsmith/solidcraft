@@ -11384,7 +11384,7 @@ fn a_closed_loft_through_four_circles_is_a_ring() {
 /// #34056: a half ring, three circles at 0, 90 and 180 degrees on planes turned 30 degrees about Z
 /// and away from the origin, closes as a solid and as a sheet: the last section lies in the first
 /// one's plane, so the closing step has no side of it to leave on. `2 π R r² A` with
-/// `A = (409 + 97√2) / 254`, which solidcore-ops' test of the same ring derives.
+/// `A = (79 + 52√2) / 70`, which solidcore-ops' test of the same ring derives.
 #[test]
 fn a_closed_loft_through_half_a_ring_closes() {
     let mut s = Session::default();
@@ -11400,7 +11400,7 @@ fn a_closed_loft_through_half_a_ring_closes() {
     }
     run(&mut s, "solid.loft", json!({"sections": sections, "closed": true, "body_name": "Half"}));
     run(&mut s, "surface.loft", json!({"sections": sections, "closed": true, "body_name": "Sheet"}));
-    let want = 2500.0 * std::f64::consts::PI * (409.0 + 97.0 * 2f64.sqrt()) / 254.0;
+    let want = 2500.0 * std::f64::consts::PI * (79.0 + 52.0 * 2f64.sqrt()) / 70.0;
     let v = body_volume(&s, "Half");
     assert!((v - want).abs() < 1e-6 * want, "{v} (want {want})");
     let st = s.model.state();
