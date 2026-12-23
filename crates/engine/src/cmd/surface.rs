@@ -9747,6 +9747,60 @@ mod tests {
         keeps("past a side", past, &at, &[("Base", 1350.0), ("Near", 200.0), ("Far", 170.0)], true);
     }
 
+    /// Sheets round a base 40 × 30 and beside it, each up to z = 20:
+    ///
+    /// - A wall on y = 15, x 45…80, 3 above the base and past its side x = 40, between a sheet on
+    ///   x = 80 that stands level with the base and one on x = 0: base and wall go to both, and
+    ///   close. The base keeps the half before the wall, 80 × 15, the wall 80 × 20, the other
+    ///   two 15 × 20.
+    /// - The same wall over x 10…60 without the sheet on x = 80: it goes to x = 0 and down to the
+    ///   base's plane, 60 × 20. The base keeps 40 × 15; the wall is open past it, with a warning.
+    /// - A sheet on x = 10 through the base, z -20…20, that keeps what is above it, and a level one
+    ///   5 under its lower side: that part is cut away, so the two don't meet. 30 × 30 and 30 × 20;
+    ///   the level one stays 40 × 30, with a warning.
+    /// - The same with a sheet on y = 30, z -25…20, that stands on the level one: now that one is
+    ///   met, by it alone, and both keep what they have, 40 × 30 and 30 × 20.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_judges_a_sheet_beside_or_under_a_base_by_what_is_kept() {
+        let round = |from: f64, to: f64, far: bool| {
+            move |s: &mut Session| {
+                sheet(s, "XY", "Base", [0.0, 0.0], [40.0, 30.0]);
+                upright(s, "Wall", [from, 15.0], [to, 15.0], [3.0, 20.0]);
+                upright(s, "Side", [0.0, 0.0], [0.0, 30.0], [-1.0, 20.0]);
+                if far {
+                    upright(s, "Mate", [80.0, 0.0], [80.0, 30.0], [0.0, 20.0]);
+                }
+            }
+        };
+        let (base, side) = (("Base", [20.0, 5.0, 0.0]), ("Side", [0.0, 5.0, 10.0]));
+        let at = [base, ("Wall", [60.0, 15.0, 10.0]), side, ("Mate", [80.0, 5.0, 10.0])];
+        let areas = [("Base", 1200.0), ("Wall", 1600.0), ("Side", 300.0), ("Mate", 300.0)];
+        keeps("past the base", round(45.0, 80.0, true), &at, &areas, false);
+        let at = [base, ("Wall", [30.0, 15.0, 10.0]), side];
+        keeps("over its side", round(10.0, 60.0, false), &at, &[("Base", 600.0), ("Wall", 1200.0), ("Side", 300.0)], true);
+
+        let under = |mate: bool| {
+            move |s: &mut Session| {
+                sheet(s, "XY", "Base", [0.0, 0.0], [40.0, 30.0]);
+                upright(s, "Through", [10.0, 0.0], [10.0, 30.0], [-20.0, 20.0]);
+                sheet_on(s, "Under", [0.0, 0.0, -25.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [40.0, 30.0]);
+                if mate {
+                    upright(s, "Back", [0.0, 30.0], [40.0, 30.0], [-25.0, 20.0]);
+                }
+            }
+        };
+        let at = [
+            ("Base", [30.0, 15.0, 0.0]),
+            ("Through", [10.0, 15.0, 10.0]),
+            ("Under", [30.0, 15.0, -25.0]),
+            ("Back", [30.0, 30.0, 10.0]),
+        ];
+        let areas = [("Base", 900.0), ("Through", 600.0), ("Under", 1200.0), ("Back", 600.0)];
+        keeps("under", under(false), &at[..3], &areas[..3], true);
+        keeps("under, met", under(true), &at, &areas, false);
+    }
+
     /// A strip 4 wide, 3 under a wall 100 long, wherever it stands along the wall: the wall comes
     /// down to it, 100 × 28, and the strip, y -10…10, keeps the half in front of the wall, up to
     /// the sheet on y = 10: 4 × 10.
