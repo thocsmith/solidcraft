@@ -223,21 +223,55 @@ fn a_full_round_kept_side_stays_joined() {
     stands_on_its_curved_side(&sheet, v(-10.0, 0.0, 5.0), &wall(15.0, 25.0), v(-10.0, 0.0, 15.0), 10.0 * turn, turn);
 }
 
-/// A wavy kept side: a wall swept from the cubic (0, 0), (5, 25), (15, −25), (20, 0) (an S about the
-/// line y = 0) standing on a floor cut along it. The cubic is 36.8 mm long and turns through 4.81
-/// radians (its two bends, integrated).
+/// The cubic (0, 0), (5, h), (15, −h), (20, 0), an S about the line y = 0 through (10, 0), moved by
+/// `dy`.
+fn wave(h: f64, dy: f64) -> [Vec2; 4] {
+    [(0.0, 0.0), (5.0, h), (15.0, -h), (20.0, 0.0)].map(|(x, y)| Vec2::new(x, y + dy))
+}
+
+/// The wall standing on [`wave`] from `z0` to `z1`.
+fn wavy_wall(h: f64, dy: f64, z0: f64, z1: f64) -> Body {
+    let [p0, p1, p2, p3] = wave(h, dy);
+    crate::extrude_sheet(&Plane::XY, &[vec![Seg2::Cubic { p0, p1, p2, p3 }]], z0, z1).unwrap()
+}
+
+/// A floor from y = −20 up to [`wave`], and the wall standing on that side from z = 0 to 10.
+fn wall_on_a_wavy_floor(h: f64) -> Body {
+    let [p0, p1, p2, p3] = wave(h, 0.0);
+    let (left, right) = (Vec2::new(0.0, -20.0), Vec2::new(20.0, -20.0));
+    let back = Seg2::Cubic { p0: p3, p1: p2, p2: p1, p3: p0 };
+    let outer = Loop2 { segs: vec![Seg2::Line { a: left, b: right }, Seg2::Line { a: right, b: p3 }, back, Seg2::Line { a: p0, b: left }] };
+    let floor = crate::patch_region(&Plane::XY, &Region2 { outer, holes: vec![] }).unwrap();
+    crate::stitch(&[&floor, &wavy_wall(h, 0.0, 0.0, 10.0)], 1e-6).unwrap()
+}
+
+/// Wavy kept sides, each a wall on a floor cut along [`wave`]. Their length and the angle they turn
+/// through are ∫|c′| and ∫|c′ × c″|/|c′|² of the cubic, integrated (h = 25: 36.8 mm and 4.81
+/// radians). Each rebuilt side runs some hundred-thousandths of a millimetre beside its edge.
+/// Read apart like that, wall and floor could not be checked for crossing: 0.69.2's Intersection
+/// Curve of the two refuses for h = 10, 12, 16, 22, 25 and 30 ("empty parameter interval", ...),
+/// and finds nothing once they are sewn.
 #[test]
 fn a_wavy_kept_side_stays_joined() {
-    let p = |x: f64, y: f64| Vec2::new(x, y);
-    let wave = Seg2::Cubic { p0: p(0.0, 0.0), p1: p(5.0, 25.0), p2: p(15.0, -25.0), p3: p(20.0, 0.0) };
-    let back = Seg2::Cubic { p0: p(20.0, 0.0), p1: p(15.0, -25.0), p2: p(5.0, 25.0), p3: p(0.0, 0.0) };
-    let line = |a: Vec2, b: Vec2| Seg2::Line { a, b };
-    let outer = Loop2 { segs: vec![line(p(0.0, -20.0), p(20.0, -20.0)), line(p(20.0, -20.0), p(20.0, 0.0)), back, line(p(0.0, 0.0), p(0.0, -20.0))] };
-    let floor = crate::patch_region(&Plane::XY, &Region2 { outer, holes: vec![] }).unwrap();
-    let wall = |z0: f64, z1: f64| crate::extrude_sheet(&Plane::XY, &[vec![wave]], z0, z1).unwrap();
-    let sheet = crate::stitch(&[&floor, &wall(0.0, 10.0)], 1e-6).unwrap();
-    // the cubic at its middle parameter is (10, 0)
-    stands_on_its_curved_side(&sheet, v(10.0, 0.0, 5.0), &wall(15.0, 25.0), v(10.0, 0.0, 15.0), 36.8, 4.81);
+    for (h, rim, turn) in [(25.0, 36.81, 4.81), (10.0, 23.97, 3.4), (12.0, 25.4, 3.71), (16.0, 28.58, 4.18), (22.0, 33.95, 4.64), (30.0, 41.76, 5.03)]
+    {
+        println!("h = {h}");
+        // the cubic at its middle parameter is (10, 0)
+        stands_on_its_curved_side(&wall_on_a_wavy_floor(h), v(10.0, 0.0, 5.0), &wavy_wall(h, 0.0, 15.0, 25.0), v(10.0, 0.0, 15.0), rim, turn);
+    }
+}
+
+/// The same wall matched to one under the floor, 10 mm in from the wavy side, its top edge at
+/// z = −5: the rebuilt face leaves its kept side upward, as the wall did, and ends at that edge from
+/// above too, so it comes down through the floor. Still sewn along the wavy side, it is said to cross
+/// the very face it is sewn to.
+#[test]
+fn a_face_that_comes_back_through_the_one_it_is_sewn_to_says_so() {
+    let sheet = wall_on_a_wavy_floor(25.0);
+    let slack = 10.0 * sheet.tolerance() * 36.81;
+    let (out, _, warning) = matched_within(&sheet, v(10.0, 0.0, 5.0), &wavy_wall(25.0, -10.0, -15.0, -5.0), v(10.0, -10.0, -5.0), slack);
+    assert_eq!(warning.as_deref(), Some("the rebuilt face crosses or ends on another face of the body"));
+    assert_eq!((out.face_count(), shared_count(&out)), (2, 1));
 }
 
 /// A side the match makes longer runs along the free edge of a face it did not share an edge with:
@@ -377,43 +411,37 @@ fn a_strip_of_many_faces_keeps_them_all() {
     assert_eq!(shared_count(&out), 199);
 }
 
-/// A match on a sheet of several faces cancelled at any of its polls either ends in the cancellation
-/// or was past its last poll and is the whole answer: a stop is never read as "could not be
-/// checked", nor as a sewing refused. The polls tried are spread over the run, the last ones each.
+/// A match on a sheet of several faces stopped at any of its kernel's checks for a stop (what a
+/// closed design or a cancelled dialog sets, `stop::Stop`) either ends in an error that is no
+/// refusal of the match, or was past what needs the kernel and is the whole answer: a stop is never
+/// read as "could not be checked", nor as a sewing refused. The checks are counted by doubling a
+/// limit until it stops nothing, then halving down to the last one that does; each of those runs
+/// is a try, and fifteen more are spread over the whole.
 #[test]
 fn a_cancelled_match_is_an_error_not_a_warning() {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    struct CancelAt {
-        polls: AtomicUsize,
-        limit: usize,
-    }
-    impl crate::watch::Watch for CancelAt {
-        fn cancelled(&self) -> bool {
-            self.polls.fetch_add(1, Ordering::Relaxed) >= self.limit
-        }
-        fn progress(&self, _: &'static str, _: usize, _: usize) {}
-    }
-
     let sheet = sewn_up(&[&floor(), &face(Vec3::ZERO, Y, Z, 10.0, 10.0)], 1);
-    let run = |limit: usize| {
-        let watch = Arc::new(CancelAt { polls: AtomicUsize::new(0), limit });
-        let out = crate::watch::watching(watch.clone(), || {
-            match_surface_with_warning(&sheet, &[v(5.0, 5.0, 0.0)], &target_from(15.0), &[v(15.0, 5.0, 0.0)], Continuity::G1)
-        });
-        (out, watch.polls.load(Ordering::Relaxed))
-    };
-    let (whole, polls) = run(usize::MAX);
-    assert_eq!(whole.unwrap().1, None);
-    assert!(polls > 0, "the match polls its watch");
-    let tried = (0..16).map(|k| polls * k / 16).chain(polls.saturating_sub(8)..polls);
-    for limit in tried {
-        match run(limit).0 {
-            Err(e) => assert!(stops(&e) || e.to_string().contains("cancelled"), "poll {limit} of {polls}: {e}"),
-            Ok((out, warning)) => {
-                assert_eq!((out.face_count(), warning), (2, None), "poll {limit} of {polls}");
-            }
+    let target = target_from(15.0);
+    // Whether the `limit`-th check stopped the match, its answer looked at.
+    let stopped = |limit: u64| {
+        let (answer, stopped) =
+            crate::within_polls(limit, || match_surface_with_warning(&sheet, &[v(5.0, 5.0, 0.0)], &target, &[v(15.0, 5.0, 0.0)], Continuity::G1));
+        match answer {
+            Err(e) => assert!(stopped && !matches!(e, KernelError::Invalid(_)), "check {limit}: {e}"),
+            Ok((out, warning)) => assert_eq!((out.face_count(), warning), (2, None), "check {limit}"),
         }
+        stopped
+    };
+    let (mut stops, mut runs) = (0, 1);
+    while stopped(runs) {
+        (stops, runs) = (runs, 2 * runs);
+    }
+    while runs - stops > 1 {
+        let middle = stops + (runs - stops) / 2;
+        if stopped(middle) { stops = middle } else { runs = middle }
+    }
+    println!("stopped at each of {stops} checks");
+    assert!(stops > 16, "the match checks for a stop");
+    for k in 1..16 {
+        assert!(stopped(stops * k / 16), "check {k}/16 of {stops}");
     }
 }

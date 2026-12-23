@@ -80,7 +80,7 @@ pub(crate) fn put_back(body: &Body, target: &Body, face: usize, sheet: &Body, tu
             Err(e) => notes.push(format!("whether the faces next to the rebuilt face are still joined to it could not be checked ({})", reason(&e))),
         }
     }
-    match crosses(body, face, sheet, &near, &out, &origins, reach) {
+    match crosses(body, face, sheet, &out, &origins, reach) {
         Ok(false) => {}
         Ok(true) => notes.push("the rebuilt face crosses or ends on another face of the body".into()),
         Err(e) if stops(&e) => return Err(e),
@@ -116,21 +116,22 @@ pub(crate) fn kept_side_shared(r: &b::Brep, face: usize, far: &[usize]) -> Optio
     shared.then(|| sewing_tolerance(r, shared_reach(r, face)))
 }
 
-/// Whether the rebuilt face `sheet` (in the place of face `face` of `body`, whose neighbours were
-/// `near`) crosses another face of the body or ends on one, as Surface Extend tells it
-/// ([`crossed_face`]): the faces as they were in `body`, where a neighbour may meet it along the
-/// edges they shared; and a face it is newly sewn to in the result `out` (faces `origins`: a face
-/// its longer side now runs along) as sewn, where it may meet it along those. Along an edge means
-/// within the distance the sheet is sewn at (`reach`, [`sewing_tolerance`]): the rebuilt side is
-/// built that near a curved edge ([`kept_side_shared`]), not on it. A face whose box lies clear of
-/// the rebuilt face's cannot meet it and is not asked.
-fn crosses(body: &Body, face: usize, sheet: &Body, near: &BTreeSet<usize>, out: &Body, origins: &[usize], reach: f64) -> Result<bool> {
+/// Whether the rebuilt face `sheet` (in the place of face `face` of `body`) crosses another face of
+/// the body or ends on one, as Surface Extend tells it ([`crossed_face`]). A face it is sewn to in
+/// the result `out` (faces `origins`) is read there, as sewn, where the two may meet along the edges
+/// they share: the rebuilt side is built near a curved edge, not on it ([`kept_side_shared`]), and
+/// apart the two faces' edges run beside each other, neither one edge nor two, where the imprint
+/// can leave a face of no width between them that no record holds. Sewn they are one edge. Along an
+/// edge means within the distance the sheet is sewn at (`reach`, [`sewing_tolerance`]). Every other
+/// face is read as it was in `body`; one whose box lies clear of the rebuilt face's cannot meet it
+/// and is not asked.
+fn crosses(body: &Body, face: usize, sheet: &Body, out: &Body, origins: &[usize], reach: f64) -> Result<bool> {
     let r = body.record();
     let reach = sewing_tolerance(r, reach);
     let o = out.record();
     let now = origins.iter().position(|f| *f == face).ok_or_else(|| KernelError::Failed("the rebuilt face is missing".into()))?;
-    let newly: BTreeSet<usize> = neighbours(o, now).into_iter().filter(|g| origins.get(*g).is_some_and(|g| !near.contains(g))).collect();
-    let mut skip: Vec<usize> = newly.iter().filter_map(|g| origins.get(*g).copied()).collect();
+    let joined = neighbours(o, now);
+    let mut skip: Vec<usize> = joined.iter().filter_map(|g| origins.get(*g).copied()).collect();
     let tol = 10.0 * body.tolerance().max(sheet.tolerance());
     if let (Some(faces), Some(own)) = (body.face_boxes(), sheet.face_boxes()) {
         // Boxes at least `tol` apart: a negative depth allowed, which solidcore's test takes.
@@ -139,10 +140,10 @@ fn crosses(body: &Body, face: usize, sheet: &Body, near: &BTreeSet<usize>, out: 
     if crossed_face(body, r, face, sheet, &skip, reach)?.is_some() {
         return Ok(true);
     }
-    if newly.is_empty() {
+    if joined.is_empty() {
         return Ok(false);
     }
-    let others: Vec<usize> = (0..o.faces.len()).filter(|g| !newly.contains(g)).collect();
+    let others: Vec<usize> = (0..o.faces.len()).filter(|g| !joined.contains(g)).collect();
     let piece = crate::surfaces::taken(out, o, &[(now, false)])?;
     Ok(crossed_face(out, o, now, &piece, &others, reach)?.is_some())
 }
