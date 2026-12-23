@@ -1339,7 +1339,7 @@ const CROSSING_COS: f64 = 0.999_847_695_156_391;
 /// ([`crate::body::ops_failure`]). Touching the face, lying on it, or meeting it only along or
 /// next to its edges is no crossing.
 fn crosses_the_face(piece: &Body, body: &Body) -> Result<bool> {
-    let stopping = |e: &KernelError| halts(e) || matches!(e, KernelError::Stopped(_));
+    let stopping = halts;
     let mut points = Vec::new();
     // The piece cut along where it meets the face, with the edges the cut made: read along
     // those edges too (`edge_crosses_face_at_middle`).
@@ -2104,9 +2104,10 @@ fn first_length(body: &Body, r: &brep::Brep, edges: impl IntoIterator<Item = usi
 }
 
 /// Whether failure `e` is the work's own rather than the extension's answer: the kernel failed
-/// inside, or the work on this thread was stopped (cancelled, or its allowance spent).
+/// inside, or the work was stopped: all of it on this thread (cancelled, or its allowance spent),
+/// or the one call that failed, whose own allowance ran out ([`KernelError::Stopped`]).
 fn halts(e: &KernelError) -> bool {
-    matches!(e, KernelError::Internal(_)) || stopped()
+    matches!(e, KernelError::Stopped(_) | KernelError::Internal(_)) || stopped()
 }
 
 /// Whether the work on this thread was stopped (cancelled, or its allowance spent).
@@ -3065,9 +3066,19 @@ fn closes_corner(body: &Body, r: &brep::Brep, out: &Body, faces: [usize; 2], cor
 // ---- Extended to meet -----------------------------------------------------------------------
 //
 // Two surfaces that both stop short of each other: neither can be extended up to the other as it
-// is, which ends before the first gets there. Both are continued, by one length, until each cuts
-// the other all along, and each ends where they meet. Unlike [`each_other`], the two are bodies
-// of their own, any number of faces each, sharing no corner.
+// is, which ends before the first gets there. Both are continued until each cuts the other all
+// along, and each ends where they meet. Unlike [`each_other`], the two are bodies of their own, any
+// number of faces each, sharing no corner.
+
+/// How a surface continued ends at another ([`Facing::ended_at`]).
+enum Ended {
+    /// The other cuts it all along: the surface as it was, and its extension up to there.
+    At(Box<Body>),
+    /// The other doesn't cut it all along.
+    Short,
+    /// The other cuts it all along, and part of the surface as it was is cut away with the rest.
+    Bitten,
+}
 
 /// One of two surfaces extended until they meet ([`extend_to_meet`]): the surface, and points on
 /// the boundary edges it grows at (its side facing the other).
@@ -3083,13 +3094,19 @@ struct Longer {
     length: f64,
     grown: Vec<usize>,
     free: BTreeSet<usize>,
+    /// How many separate sides it grew at: runs of picked edges that share vertices.
+    sides: usize,
 }
 
 impl Facing<'_> {
     /// The surface continued naturally `length` past its edges `picked`, or as far as the kernel
     /// names it can be where that is less: the other may still come the rest of the way.
     fn continued(&self, builds: &Builds, picked: &[(usize, usize)], length: f64) -> Attempted<Longer> {
-        let made = |length: f64| builds.continued(self.body, self.at, picked, length).map(|(body, grown, free)| Longer { body, length, grown, free });
+        let r = self.body.record();
+        let edges = picked.iter().filter_map(|(e, _)| r.edges.get(*e).map(|edge| (*e, edge.vertices))).collect();
+        let sides = crate::surface_trim::joined_at_vertices(edges).len();
+        let made =
+            |length: f64| builds.continued(self.body, self.at, picked, length).map(|(body, grown, free)| Longer { body, length, grown, free, sides });
         match made(length) {
             Err(Refusal::TooFar { largest: Some(l), .. }) if l > 0.0 && l < length => made(l),
             made => made,
@@ -3099,10 +3116,10 @@ impl Facing<'_> {
     /// `long`, this surface continued, cut back where `other` (the other one, continued) meets it,
     /// as an extension up to it is: by one face's surface ([`cut_back`]), or by a sheet of
     /// several as it stands, or else by the faces of it met first ([`up_to_body`]'s two ways).
-    /// `None` unless `other` cuts it all along: no point of the far edge kept (where some is, one
-    /// of the two is still too short there), and all of the surface as it was. The history is
-    /// over `[self.body]`.
-    fn ended_at(&self, long: &Longer, other: &Body) -> Result<Option<Body>> {
+    /// It ends there where `other` cuts it all along: no point of the far edge kept (where some
+    /// is, one of the two is still too short there), and all of the surface as it was
+    /// ([`keeps_all_of`]). The history is over `[self.body]`.
+    fn ended_at(&self, long: &Longer, other: &Body) -> Result<Ended> {
         let counts = crate::record::counts(&[self.body]);
         let cut = if other.face_count() == 1 {
             cut_back(self.body, &long.body, &long.grown, &SplitTool::Face { body: other, face: 0 })
@@ -3118,18 +3135,123 @@ impl Facing<'_> {
         // A side run on free is checked as it is kept, after the cut.
         let cut = match cut.and_then(|cut| crosses_nothing_now(&cut, &long.free).map(|()| cut)) {
             Ok(cut) => cut,
-            Err(KernelError::Invalid(_)) if !stopped() => return Ok(None),
+            Err(KernelError::Invalid(_)) if !stopped() => return Ok(Ended::Short),
             Err(e) => return Err(e),
         };
         let tol = far_tolerance(self.body.size(), long.length);
-        let whole = !keeps_far_edge(self.body, &long.body, &grown_in(&long.body, &long.grown)?, &cut, tol)? && keeps_all_of(self.body, &cut, tol)?;
-        Ok(whole.then_some(cut))
+        if keeps_far_edge(self.body, &long.body, &grown_in(&long.body, &long.grown)?, &cut, tol)? {
+            return Ok(Ended::Short);
+        }
+        Ok(if keeps_all_of(self.body, &cut, tol)? { Ended::At(Box::new(cut)) } else { Ended::Bitten })
+    }
+
+    /// Whether `other` (the other surface continued), which cuts `long` (this one continued) to
+    /// `cut`, runs through it elsewhere too than where the two end on each other (at `end`, the
+    /// other one cut back). A continued surface that waves or bulges can come back that way, and cut
+    /// a hole or a bite out of this one. It does where, by more than the tolerance the ends of an
+    /// extension are held to ([`far_tolerance`], and never less than what counts as touching):
+    /// - it crosses the surface as it was (its faces in the shells that grew, by the kernel's
+    ///   imprint) off its outline: anywhere, not only at the points [`keeps_all_of`] asks about;
+    /// - a line of the cut ([`crate::surface_trim::cut_lines`]) doesn't reach `end` at all, or has a
+    ///   point ([`curve_points`]) on `other` but off `end`, cut by a part of `other` that is itself
+    ///   cut away, on a face that ends on `end` too. Where this surface is the wider one, the line
+    ///   runs on past both, and may;
+    /// - the cut has more such lines than the surface has sides that grew. One line parts all of a
+    ///   side's far edge from it, so each other one is a hole, or a bite out of the extension's own
+    ///   side, also where both ends have the same one. A line that nowhere leaves the outline of
+    ///   the continued surface cuts nothing out.
+    ///
+    /// Else the edges of `cut` with such points are told ([`Through::Behind`]), all on faces that
+    /// nowhere end on `end`. By itself that takes nothing: where this surface is folded, a face of
+    /// it can run on behind the end of `other`, and is free there wherever it stops
+    /// ([`bite_each_other`] tells the others).
+    ///
+    /// What can't be measured is an error, so no meeting is told that wasn't checked.
+    fn run_through(&self, long: &Longer, cut: &Body, other: &Body, end: &Body) -> Result<Through> {
+        use crate::distance::Members;
+        let to = |p: Vec3, body: &Body, members: Members| -> Result<f64> {
+            Ok(crate::distance::point_closest(p, body, members)?
+                .ok_or_else(|| failed("meet", "a cut can't be measured to the surface it ends on"))?
+                .distance)
+        };
+        let all = |x: &Body| (0..x.face_count()).collect::<Vec<usize>>();
+        let touch = crate::surface_trim::touch_of(&long.body).max(crate::surface_trim::touch_of(end));
+        let near = far_tolerance(self.body.size(), long.length).max(touch);
+        let outline = |r: &brep::Brep| r.edges.iter().enumerate().filter(|(_, e)| e.uses.len() == 1).map(|(i, _)| i).collect::<Vec<usize>>();
+        let r = self.body.record();
+        let grew = |shell: &Vec<usize>| shell.iter().any(|f| long.grown.contains(f));
+        let own: Vec<usize> = connected_faces(r).into_iter().filter(grew).flatten().collect();
+        if let Some((imprinted, made)) = crate::intersection::imprinted_edges(self.body, Some(&own), other, None)? {
+            let rim = outline(r);
+            let mut points = Vec::new();
+            curve_points(&imprinted, made, &mut points)?;
+            for p in points {
+                if rim.is_empty() || to(p, self.body, Members::Edges(&rim))? > near {
+                    return Ok(Through::Cut);
+                }
+            }
+        }
+        let (of_end, of_other, rim) = (all(end), all(other), outline(long.body.record()));
+        let (mut lines, mut behind, mut ending) = (0, Vec::new(), BTreeSet::new());
+        for line in crate::surface_trim::cut_lines(&long.body, cut, touch)? {
+            let reach = crate::distance::edges_closest(cut, &line, end, Members::Faces(&of_end))?;
+            if reach.ok_or_else(|| failed("meet", "a cut can't be measured to the surface it ends on"))?.distance > near {
+                return Ok(Through::Cut);
+            }
+            let mut inside = rim.is_empty();
+            for edge in line {
+                let face = record_edge(cut.record(), edge)?.uses.first().map(|u| u.face);
+                let mut points = Vec::new();
+                curve_points(cut, vec![edge], &mut points)?;
+                let mut away = false;
+                for p in points {
+                    if to(p, end, Members::Faces(&of_end))? <= near {
+                        ending.insert(face);
+                    } else {
+                        away = away || to(p, other, Members::Faces(&of_other))? <= near;
+                    }
+                    inside = inside || to(p, &long.body, Members::Edges(&rim))? > near;
+                }
+                if away {
+                    behind.push((edge, face));
+                }
+            }
+            lines += usize::from(inside);
+        }
+        if lines > long.sides || behind.iter().any(|(_, face)| ending.contains(face)) {
+            return Ok(Through::Cut);
+        }
+        Ok(Through::Behind(behind.into_iter().map(|(edge, _)| edge).collect()))
     }
 }
 
-/// Whether `cut`, an extension of `body` cut back, still holds all of `body`: every corner of it
-/// and the middle of every edge within `tol`. A surface that crosses `body` itself leaves some
-/// of it out, which is a trim, not an extension.
+/// What [`Facing::run_through`] finds of the other surface past where the two end on each other.
+enum Through {
+    /// It cuts a part out of this one.
+    Cut,
+    /// It cuts nothing out by itself; these edges of this one's cut, on faces that nowhere end on the
+    /// other, lie where the other is cut away.
+    Behind(Vec<usize>),
+}
+
+/// Whether two surfaces cut back at each other, `ea` and `eb`, have each lost a part to the part of
+/// the other that is cut away: edges of both cuts lie there (`behind_a`, `behind_b`,
+/// [`Through::Behind`]) and come within `near` of each other. Where a second crossing runs through
+/// the line two surfaces meet along, each ends at the one it comes to first, and from where these
+/// cross on there is a gap between them. Where only one of the two is cut so, or both are at
+/// different ends of the line, a face of it runs on behind the other's end.
+fn bite_each_other(ea: &Body, behind_a: &[usize], eb: &Body, behind_b: &[usize], near: f64) -> Result<bool> {
+    if behind_a.is_empty() || behind_b.is_empty() {
+        return Ok(false);
+    }
+    let apart = crate::distance::edges_closest(ea, behind_a, eb, crate::distance::Members::Edges(behind_b))?;
+    Ok(apart.ok_or_else(|| failed("meet", "two cuts can't be measured to each other"))?.distance <= near)
+}
+
+/// Whether `cut`, an extension of `body` cut back, still holds the outline of `body`: every corner
+/// of it and the middle of every edge within `tol`. A surface that crosses `body` from side to
+/// side leaves some of it out, which is a trim, not an extension. One that crosses it between
+/// those points, or inside it alone, is told by [`Facing::run_through`].
 fn keeps_all_of(body: &Body, cut: &Body, tol: f64) -> Result<bool> {
     let ends = |e: &crate::EdgeInfo| e.points.first().into_iter().chain(e.points.last()).chain([&e.mid]).all(|p| cut.face_at(*p, tol).is_some());
     Ok(body.edges(tol)?.iter().all(ends))
@@ -3143,18 +3265,67 @@ enum Crossed {
     Apart,
     /// Each is cut all along, but at two different crossings, so they end apart: too long.
     Twice,
+    /// Each is cut all along, but the first, the second or both (whichever is `true`) are so long
+    /// that they run through the other elsewhere as well, and would cut a part out of it.
+    Over([bool; 2]),
 }
 
 /// The surfaces of `a` and `b`, continued to `la` and `lb`, each ended at the other.
 fn crossed([a, b]: [&Facing; 2], la: &Longer, lb: &Longer) -> Result<Crossed> {
-    let (Some(ea), Some(eb)) = (a.ended_at(la, &lb.body)?, b.ended_at(lb, &la.body)?) else { return Ok(Crossed::Apart) };
+    let (ea, eb) = match (a.ended_at(la, &lb.body)?, b.ended_at(lb, &la.body)?) {
+        (Ended::Short, _) | (_, Ended::Short) => return Ok(Crossed::Apart),
+        (Ended::At(ea), Ended::At(eb)) => (*ea, *eb),
+        // The one bitten is cut by the other, which is the one too long.
+        (ea, eb) => return Ok(Crossed::Over([matches!(eb, Ended::Bitten), matches!(ea, Ended::Bitten)])),
+    };
     let all = |x: &Body| (0..x.face_count()).collect::<Vec<usize>>();
     let gap = crate::distance::faces_closest(&ea, &all(&ea), &eb, &all(&eb))?.map_or(f64::INFINITY, |c| c.distance);
-    Ok(if gap <= (ea.size() + eb.size()) * 1e-6 + 1e-9 { Crossed::Met(Box::new((ea, eb))) } else { Crossed::Twice })
+    if gap > (ea.size() + eb.size()) * 1e-6 + 1e-9 {
+        return Ok(Crossed::Twice);
+    }
+    // The one cut is cut by the other, which is the one too long.
+    let over = match (b.run_through(lb, &eb, &la.body, &ea)?, a.run_through(la, &ea, &lb.body, &eb)?) {
+        (Through::Behind(behind_b), Through::Behind(behind_a)) => {
+            let near = far_tolerance(a.body.size().max(b.body.size()), la.length.max(lb.length));
+            [bite_each_other(&ea, &behind_a, &eb, &behind_b, near)?; 2]
+        }
+        (of_b, of_a) => [matches!(of_b, Through::Cut), matches!(of_a, Through::Cut)],
+    };
+    Ok(if over.contains(&true) { Crossed::Over(over) } else { Crossed::Met(Box::new((ea, eb))) })
 }
 
-/// How many times a length at which two surfaces cross twice is halved toward the last at which
-/// they were apart ([`extend_to_meet`]): to a sixty-fourth of the way between.
+/// The length one of two surfaces is continued by while they are searched for one crossing
+/// ([`extend_to_meet`]): the length asked for, until that proves too long for this surface, then
+/// half-way between the longest tried short of a meeting and the shortest too long. Where both
+/// surfaces were shortened, a meeting missed is counted against both, though one alone may have been
+/// too short: a meeting that takes very different lengths of two surfaces that both come back
+/// through each other can go unfound, and is refused.
+struct OwnLength {
+    short: f64,
+    long: Option<f64>,
+}
+
+impl OwnLength {
+    /// The length to try, of `length` asked for.
+    fn at(&self, length: f64) -> f64 {
+        self.long.map_or(length, |long| 0.5 * (self.short + long))
+    }
+
+    /// The length tried was too long.
+    fn too_long(&mut self, length: f64) {
+        self.long = Some(self.at(length));
+    }
+
+    /// The length tried was short of a meeting. Of a surface at all of `length`, the other one was.
+    fn too_short(&mut self, length: f64) {
+        if self.long.is_some() {
+            self.short = self.at(length);
+        }
+    }
+}
+
+/// How many times a length at which two surfaces cross more than once is halved toward the last at
+/// which they were apart ([`extend_to_meet`]): to a sixty-fourth of the way between.
 const CROSSING_HALVINGS: usize = 6;
 
 /// The surfaces of `a` and `b`, both short of each other, each continued naturally past its edges
@@ -3164,7 +3335,9 @@ const CROSSING_HALVINGS: usize = 6;
 /// `within` and [`REACH`] sizes of the larger), so the answer is the same whichever is `a`. It is accepted
 /// only where each cuts the other all along ([`Facing::ended_at`]) and the two end on each
 /// other: continued far enough to cross twice, each could end at its own first crossing, and a
-/// length between that and the last at which they were apart has only the nearer one. The
+/// length between that and the last at which they were apart has only the nearer one. Nor may
+/// either run through the other elsewhere ([`Facing::run_through`]): the one that does is
+/// continued less, by itself, since the other may need all of the length to be reached. The
 /// histories are over `[a.body]` and `[b.body]`.
 pub(crate) fn extend_to_meet(a: &Facing, b: &Facing, within: f64) -> Result<Option<(Body, Body)>> {
     let (for_a, for_b) = (Builds::default(), Builds::default());
@@ -3208,19 +3381,37 @@ fn extended_to_meet(a: &Facing, b: &Facing, within: f64, turn: &mut MeetingTurn,
     let first = least(a, &pa, b).max(least(b, &pb, a));
     let MeetingTurn { lengths, apart, halved, builds: [builds_a, builds_b] } = turn;
     let attempt = |length: f64| -> Attempted<Option<(Body, Body)>> {
-        let (mut lo, mut hi, mut at) = (if *apart < length { *apart } else { 0.0 }, length, length);
+        let own = || OwnLength { short: 0.0, long: None };
+        let (mut for_a, mut for_b) = (own(), own());
         for _ in 0..=(if *halved { 0 } else { CROSSING_HALVINGS }) {
-            let (la, lb) = (a.continued(builds_a, &pa, at)?, b.continued(builds_b, &pb, at)?);
+            let (la, lb) = (a.continued(builds_a, &pa, for_a.at(length))?, b.continued(builds_b, &pb, for_b.at(length))?);
             match crossed([a, b], &la, &lb)? {
                 Crossed::Met(met) => return Ok(Some(*met)),
-                Crossed::Apart if at >= length => {
+                Crossed::Apart if for_a.long.is_none() && for_b.long.is_none() => {
                     *apart = apart.max(length);
                     return Ok(None);
                 }
-                Crossed::Apart => lo = at,
-                Crossed::Twice => hi = at,
+                Crossed::Apart => {
+                    for_a.too_short(length);
+                    for_b.too_short(length);
+                }
+                Crossed::Twice => {
+                    // Both of that length were apart, so where they cross once is longer.
+                    if for_a.long.is_none() && for_b.long.is_none() && *apart < length {
+                        (for_a.short, for_b.short) = (*apart, *apart);
+                    }
+                    for_a.too_long(length);
+                    for_b.too_long(length);
+                }
+                Crossed::Over([a_over, b_over]) => {
+                    if a_over {
+                        for_a.too_long(length);
+                    }
+                    if b_over {
+                        for_b.too_long(length);
+                    }
+                }
             }
-            at = 0.5 * (lo + hi);
         }
         *halved = true;
         Ok(None)
@@ -3242,7 +3433,9 @@ pub(crate) fn reaches_all_along(x: &Facing, other: &Body, within: f64) -> Result
     let longest = within.min(x.body.size().max(1e-6) * REACH);
     let first = first_length(x.body, x.body.record(), picked.iter().map(|(e, _)| *e), toward_body(other), longest);
     let builds = Builds::default();
-    let attempt = |length: f64| -> Attempted<Option<Body>> { Ok(x.ended_at(&x.continued(&builds, &picked, length)?, other)?) };
+    let attempt = |length: f64| -> Attempted<Option<()>> {
+        Ok(matches!(x.ended_at(&x.continued(&builds, &picked, length)?, other)?, Ended::At(_)).then_some(()))
+    };
     match searched(first, longest, "other surface", attempt) {
         Ok(Reach::Cut(_)) => Ok(true),
         Ok(Reach::Missed | Reach::Folded) | Err(Unmet::Short(_)) if !stopped() => Ok(false),
@@ -3861,6 +4054,26 @@ mod tests {
             })
         });
         assert_eq!((got, calls), (Err(stopped), 4));
+    }
+
+    /// A call whose own allowance ran out ([`KernelError::Stopped`]) while the rest of the work may
+    /// go on is no refusal of that length: the search ends on it, and doesn't pass over it to a
+    /// length that cuts. Too long at 20, missed at 10, so 15 is asked next, and would be 12.5 after.
+    #[test]
+    fn a_length_whose_own_allowance_ran_out_is_no_refusal() {
+        assert!(!super::stopped());
+        let spent = KernelError::Stopped("the closest points: out of fuel".into());
+        let mut asked = Vec::new();
+        let got = searched(20.0, 20.0, "target", |l| {
+            asked.push(l);
+            match asked.len() {
+                1 => Err(too_far_for(ExtendRefusal::Folds, l)),
+                2 => Ok(None),
+                3 => Err(spent.clone().into()),
+                _ => Ok(Some(l)),
+            }
+        });
+        assert_eq!((got, asked), (Err(spent), vec![20.0, 10.0, 15.0]));
     }
 
     fn rel(a: f64, b: f64) -> f64 {
@@ -6055,6 +6268,129 @@ mod tests {
         assert!(rel(area(&short), before + 25.0) < 1e-6, "{}", area(&short));
         let e = opts_err(&s, &[end_on_x(30.0, 5.0)], &natural(15.0));
         assert!(e.contains("cross"), "{e}");
+    }
+
+    /// A B-spline sheet of one face, its net `points` with the first parameter's running first.
+    fn bezier_sheet([du, dv]: [usize; 2], points: &[Vec3]) -> Body {
+        let ends = |d: usize| [vec![0.0; d + 1], vec![1.0; d + 1]].concat();
+        let net = solidcraft_geom::bspline::NurbsSurface::new([du, dv], [ends(du), ends(dv)], points, &vec![1.0; points.len()]).unwrap();
+        crate::nurbs_sheet(&net).unwrap()
+    }
+
+    /// The flat sheet z = 0 over x −100…0, y −5…5, as a B-spline surface, which ends where it does.
+    fn flat_spline_sheet() -> Body {
+        let v = Vec3::new;
+        bezier_sheet([1, 1], &[v(-100.0, -5.0, 0.0), v(0.0, -5.0, 0.0), v(-100.0, 5.0, 0.0), v(0.0, 5.0, 0.0)])
+    }
+
+    /// `x` and `y`, each at its side `at_x`, `at_y`, extended until they meet no farther than
+    /// `within`, asked in both orders, each answer as (`x`'s, `y`'s).
+    fn met_either_way(x: &Body, at_x: Vec3, y: &Body, at_y: Vec3, within: f64) -> [Option<(Body, Body)>; 2] {
+        let (at_x, at_y) = ([at_x], [at_y]);
+        let (fx, fy) = (Facing { body: x, at: &at_x }, Facing { body: y, at: &at_y });
+        [extend_to_meet(&fx, &fy, within).unwrap(), extend_to_meet(&fy, &fx, within).unwrap().map(|(y, x)| (x, y))]
+    }
+
+    /// The polar values of y² over −5…5, for [`looping_sheet`].
+    const Y_SQUARED: [f64; 3] = [25.0, -25.0, 25.0];
+
+    /// The sheet z = (p + l q)/40 over y −5…5, p a cubic and l a line along x, q a quadratic in y:
+    /// from the polar values (x, p, l) of its four rows of points, and q's.
+    fn looping_sheet(rows: [(f64, f64, f64); 4], q: [f64; 3]) -> Body {
+        let across = [-5.0, 0.0, 5.0].into_iter().zip(q);
+        let net: Vec<Vec3> = across.flat_map(|(y, q)| rows.map(|(x, p, l)| Vec3::new(x, y, (p + l * q) / 40.0))).collect();
+        bezier_sheet([3, 2], &net)
+    }
+
+    /// The other surface, continued past where the two meet, comes back through the first one in a
+    /// closed loop (#36989). Over t = −6…0 and y −5…5 it is x = e − t,
+    /// z = (1 − t)((t − 6)² + y² − 4)/40, above the flat sheet, which ends at x = 0. Continued it
+    /// meets z = 0 along the straight line t = 1, x = e − 1, and again round the circle of radius 2
+    /// about t = 6, x = e − 6. The flat sheet is 100 mm long and both are continued by a tenth of
+    /// that at least, though the other needs less than 2: the circle lay inside the flat
+    /// sheet (e = 2), across its end (e = 6) or inside its extension (e = 12), and was cut out of
+    /// it, 4π in the first and last. What is kept is all of it to the line, 10 (100 + e − 1), in
+    /// one outline of four edges.
+    ///
+    /// The net, from 40 z = 32 − 44t + 13t² − t³ + (1 − t)y² by its polar form in t (over −6, 0) and
+    /// y² (25, −25, 25 over −5, 5).
+    #[test]
+    fn a_surface_that_comes_back_through_the_other_past_where_they_meet_cuts_nothing_out_of_it() {
+        let a = flat_spline_sheet();
+        for e in [2.0, 6.0, 12.0] {
+            let b = looping_sheet([(e + 6.0, 980.0, 7.0), (e + 4.0, 364.0, 5.0), (e + 2.0, 120.0, 3.0), (e, 32.0, 1.0)], Y_SQUARED);
+            for (order, met) in met_either_way(&a, Vec3::ZERO, &b, Vec3::new(e, 0.0, 0.8), f64::INFINITY).into_iter().enumerate() {
+                let (ma, mb) = met.unwrap_or_else(|| panic!("e = {e}, order {order}: they meet at x = {}", e - 1.0));
+                assert!(rel(area(&ma), 10.0 * (99.0 + e)) < 1e-6, "e = {e}, order {order}: {}", area(&ma));
+                assert_eq!((edges(&ma), edges(&mb)), (4, 4), "e = {e}, order {order}");
+            }
+        }
+    }
+
+    /// Two for which no lengths tried give one clean line (#36989) are no meeting, rather than one
+    /// with a part missing. The flat sheet's extension from x = 0 on, and
+    /// - x = 12 − t, 40 z = (1 − t)((t − 5/2)² + y² − 4), over t −6…0: the circle of radius 2 about
+    ///   x = 9.5 crosses the line x = 11 they meet along, so the flat one is bitten beside it (only
+    ///   a flat sheet ending between x = 11 and 11.5 and the other one short of t = 4.5 would do);
+    /// - 40 z = (10 − x)((x − 5)² + y² − 1), over x −10…0, above the flat sheet and heading the same
+    ///   way: both come to the unit circle about x = 5 before the line x = 10, so both would have the
+    ///   same hole in them;
+    /// - the same with (y − 5)² for y²: half of that circle, so both would have the same bite, π/2,
+    ///   out of their side y = 5, which leaves each its one outline.
+    ///
+    /// The rows are the polar values of p = 9/4 − 29t/4 + 6t² − t³, l = 1 − t over −6, 0, and of
+    /// p = 240 − 124x + 20x² − x³, l = 10 − x over −10, 0; those of (y − 5)² are 100, 0, 0.
+    #[test]
+    fn surfaces_that_only_meet_with_a_loop_or_a_bite_beside_the_line_are_no_meeting() {
+        let a = flat_spline_sheet();
+        let across = [(18.0, 477.75, 7.0), (16.0, 103.25, 5.0), (14.0, 16.75, 3.0), (12.0, 2.25, 1.0)];
+        let before = [(-10.0, 4480.0, 20.0), (-20.0 / 3.0, 5200.0 / 3.0, 50.0 / 3.0), (-10.0 / 3.0, 1960.0 / 3.0, 40.0 / 3.0), (0.0, 240.0, 10.0)];
+        for (what, rows, q, at) in [
+            ("across the line", across, Y_SQUARED, Vec3::new(12.0, 0.0, 2.25 / 40.0)),
+            ("before it", before, Y_SQUARED, Vec3::new(0.0, 0.0, 6.0)),
+            ("before it, at the side", before, [100.0, 0.0, 0.0], Vec3::new(0.0, 0.0, 12.25)),
+        ] {
+            for met in met_either_way(&a, Vec3::ZERO, &looping_sheet(rows, q), at, 40.0) {
+                assert!(met.is_none(), "{what}: {:?}", met.map(|(a, b)| (area(&a), area(&b))));
+            }
+        }
+    }
+
+    /// A corner a hair past the line where two sheets meet is within the tolerance an extension's end
+    /// is held to, so they still meet (#36989): two leaning flat sheets, their line from the origin to
+    /// (2, 1, 10). One runs from 6 short of it at the top and 1e-4 past it at the bottom out to 15, the
+    /// other from 2 and 4 short of it out to 15. Each is a parallelogram on the line,
+    /// 15√101 and 15√104, but for a sliver under 1e-6.
+    #[test]
+    fn sheets_one_corner_of_which_is_a_hair_past_the_line_still_meet() {
+        let v = Vec3::new;
+        let a = bezier_sheet([1, 1], &[v(-1e-4, 0.0, 0.0), v(15.0, 0.0, 0.0), v(8.0, 1.0, 10.0), v(17.0, 1.0, 10.0)]);
+        let b = bezier_sheet([1, 1], &[v(0.0, 4.0, 0.0), v(0.0, 15.0, 0.0), v(2.0, 3.0, 10.0), v(2.0, 16.0, 10.0)]);
+        for met in met_either_way(&a, v(4.0, 0.5, 5.0), &b, v(1.0, 3.5, 5.0), f64::INFINITY) {
+            let (ma, mb) = met.expect("they meet");
+            assert!(rel(area(&ma), 15.0 * 101.0_f64.sqrt()) < 1e-6, "{}", area(&ma));
+            assert!(rel(area(&mb), 15.0 * 104.0_f64.sqrt()) < 1e-6, "{}", area(&mb));
+        }
+    }
+
+    /// The other surface, continued, meets the first one's extension at its corners and in the middle
+    /// of its end, but crosses the sheet itself between those points (#36989): the plane-like sheet
+    /// z = x − s(y) over x = 2…8, y −5…5, with s = 1/4 − y²/10 + y⁴/250, meets z = 0 along x = s(y),
+    /// 1/4 at y = 0 and ±5 but −3/8 at y² = 25/2, past the flat sheet's end x = 0. There is no
+    /// meeting that leaves the sheet whole, and none is told.
+    ///
+    /// With u = y/5, s = 1/4 − 5u²/2 + 5u⁴/2; the net has u²'s polar values 1, 0, −1/3, 0, 1 and
+    /// u⁴'s 1, −1, 1, −1, 1.
+    #[test]
+    fn a_surface_that_crosses_the_other_between_its_corners_is_no_meeting() {
+        let mut net = Vec::new();
+        for (y, s) in [(-5.0, 0.25), (-2.5, -2.25), (0.0, 0.25 + 10.0 / 3.0), (2.5, -2.25), (5.0, 0.25)] {
+            net.extend([8.0, 2.0].map(|x| Vec3::new(x, y, x - s)));
+        }
+        let (a, b) = (flat_spline_sheet(), bezier_sheet([1, 4], &net));
+        for met in met_either_way(&a, Vec3::ZERO, &b, Vec3::new(2.0, 0.0, 1.75), 20.0) {
+            assert!(met.is_none(), "{:?}", met.map(|(a, _)| area(&a)));
+        }
     }
 
     /// The ends of a diameter lie on the disk's rim, but the diameter goes through its centre.
