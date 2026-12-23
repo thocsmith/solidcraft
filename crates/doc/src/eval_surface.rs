@@ -3516,7 +3516,7 @@ mod tests {
     #[test]
     fn an_untrim_faces_wrapper_failure_names_the_face_and_keeps_its_cause() {
         let at = "Untrim: the face of `A` at [2, 2, 0]";
-        let error = kernel::api::CallError { words: "SM_ERR".into(), status: Some(3), offset: None };
+        let error = kernel::api::CallError { words: "SM_ERR".into(), status: Some(3), offset: None, face: None };
         let wrapped = DocError::Kernel(kernel::KernelError::Wrapper { call: "untrim".into(), error: error.clone(), note: String::new() });
         match untrim_pick_error(at, wrapped) {
             DocError::Kernel(kernel::KernelError::Wrapper { call, error: kept, note }) => {
