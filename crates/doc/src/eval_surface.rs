@@ -2574,10 +2574,10 @@ fn keep_of(picks: &[Vec3]) -> kernel::TrimKeep<'_> {
 /// shown from the first (none: in place), the body as shown, and its points to keep.
 type Member<'a> = (usize, ModelBody, Option<crate::Mat>, Traced, &'a [Vec3]);
 
-/// Whether `e` is the work's own end (cancelled, or a defect in the kernel), never an answer to
+/// Whether `e` is the work's own end ([`stopped`], or a defect in the kernel), never an answer to
 /// try another way after.
-fn stopped(e: &DocError) -> bool {
-    matches!(e, DocError::Kernel(kernel::KernelError::Stopped(_) | kernel::KernelError::Internal(_)))
+fn halted(e: &DocError) -> bool {
+    stopped(e) || matches!(e, DocError::Kernel(kernel::KernelError::Internal(_)))
 }
 
 /// `trimmed`, refused where they are to be stitched and don't all join.
@@ -2682,10 +2682,10 @@ fn several_trim(
     let mut said = None;
     let trimmed = match cut_where_they_meet(&members, extend, stitch, &mut said) {
         // A list SolidCraft 0.70.0 built is to build still.
-        Err(why) if !stopped(&why) => {
+        Err(why) if !halted(&why) => {
             said = None;
             match cut_by_every_other(&members, extend, stitch, &mut said) {
-                Err(other) if !stopped(&other) => return Err(why),
+                Err(other) if !halted(&other) => return Err(why),
                 trimmed => trimmed?,
             }
         }
