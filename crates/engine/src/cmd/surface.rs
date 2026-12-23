@@ -9690,6 +9690,127 @@ mod tests {
         }
     }
 
+    /// The sheets `at`, drawn by `draw`, trimmed by one another with Extend and left apart: the area
+    /// of each by name, and whether there is a warning; the same with the list turned round.
+    #[cfg(feature = "solidcore")]
+    fn keeps(what: &str, draw: impl Fn(&mut Session), at: &[(&str, [f64; 3])], areas: &[(&str, f64)], warned: bool) {
+        for order in [at.to_vec(), at.iter().rev().copied().collect()] {
+            let mut s = Session::default();
+            draw(&mut s);
+            let mut trim = list_trim(&order, true);
+            trim["stitch"] = json!(false);
+            let made = run(&mut s, "surface.trim", trim);
+            assert_eq!(!made["warning"].is_null(), warned, "{what}: {made}");
+            for (name, want) in areas {
+                assert!((area(&s, name) - want).abs() < 1e-3, "{what}, {}: {name} {} against {want}", order[0].0, area(&s, name));
+            }
+        }
+    }
+
+    /// A sheet is cut only by one that reaches what it keeps:
+    ///
+    /// - A shelf 5 over a floor, both 40 × 30, and a sheet on x = 20 that comes down 3 to the
+    ///   shelf: the floor is left whole. On y = 30 a sheet through both, z -1…25, keeps the 5 between
+    ///   them. 1200, 20 × 30, 15 × 30 and 40 × 5.
+    /// - Two rooms side by side: a floor that stops 3 short of the wall x = 23, and beyond that
+    ///   wall one on x = 30, z 3…30, under a ceiling. The floor goes to the wall, 23 × 30; the far
+    ///   sheet is not brought down to the floor's level. The ceiling, x 0…50, is kept between the
+    ///   two, 7 × 30; 30 × 30 and 27 × 30.
+    /// - Two sheets past the side x = 40 of a base, on x = 45, y 0…10 and on x = 60, y 20…30: the
+    ///   base ends at the first, 45 × 30, which comes down 3 to it, 10 × 20. The second doesn't: 10 × 17,
+    ///   with a warning.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_cuts_a_sheet_only_by_those_that_reach_what_it_keeps() {
+        let shelf = |s: &mut Session| {
+            sheet(s, "XY", "Floor", [0.0, 0.0], [40.0, 30.0]);
+            sheet_on(s, "Shelf", [0.0, 0.0, 5.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [40.0, 30.0]);
+            upright(s, "Upper", [20.0, 0.0], [20.0, 30.0], [8.0, 20.0]);
+            upright(s, "End", [0.0, 30.0], [40.0, 30.0], [-1.0, 25.0]);
+        };
+        let at = [("Floor", [5.0, 15.0, 0.0]), ("Shelf", [5.0, 15.0, 5.0]), ("Upper", [20.0, 15.0, 12.0]), ("End", [5.0, 30.0, 3.0])];
+        keeps("shelf", shelf, &at, &[("Floor", 1200.0), ("Shelf", 600.0), ("Upper", 450.0), ("End", 200.0)], false);
+        let rooms = |s: &mut Session| {
+            sheet(s, "XY", "Floor", [0.0, 0.0], [20.0, 30.0]);
+            upright(s, "Wall", [23.0, 0.0], [23.0, 30.0], [-10.0, 30.0]);
+            sheet_on(s, "Ceiling", [0.0, 0.0, 30.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [50.0, 30.0]);
+            upright(s, "Beyond", [30.0, 0.0], [30.0, 30.0], [3.0, 30.0]);
+        };
+        let at = [("Floor", [10.0, 15.0, 0.0]), ("Wall", [23.0, 15.0, 15.0]), ("Ceiling", [26.0, 15.0, 30.0]), ("Beyond", [30.0, 15.0, 15.0])];
+        keeps("rooms", rooms, &at, &[("Floor", 690.0), ("Wall", 900.0), ("Ceiling", 210.0), ("Beyond", 810.0)], false);
+        let past = |s: &mut Session| {
+            sheet(s, "XY", "Base", [0.0, 0.0], [40.0, 30.0]);
+            upright(s, "Near", [45.0, 0.0], [45.0, 10.0], [3.0, 20.0]);
+            upright(s, "Far", [60.0, 20.0], [60.0, 30.0], [3.0, 20.0]);
+        };
+        let at = [("Base", [10.0, 15.0, 0.0]), ("Near", [45.0, 5.0, 15.0]), ("Far", [60.0, 25.0, 15.0])];
+        keeps("past a side", past, &at, &[("Base", 1350.0), ("Near", 200.0), ("Far", 170.0)], true);
+    }
+
+    /// A strip 4 wide, 3 under a wall 100 long, wherever it stands along the wall: the wall comes
+    /// down to it, 100 × 28, and the strip, y -10…10, keeps the half in front of the wall, up to
+    /// the sheet on y = 10: 4 × 10.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_meets_a_narrow_sheet_wherever_it_stands() {
+        for x in [15.0, 18.0] {
+            let draw = |s: &mut Session| {
+                upright(s, "Wall", [0.0, 0.0], [100.0, 0.0], [5.0, 30.0]);
+                sheet_on(s, "Strip", [x, -10.0, 2.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [4.0, 20.0]);
+                upright(s, "Side", [0.0, 10.0], [100.0, 10.0], [-5.0, 30.0]);
+                sheet_on(s, "Lid", [0.0, -10.0, 30.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [100.0, 20.0]);
+            };
+            let at = [("Wall", [50.0, 0.0, 20.0]), ("Strip", [x + 2.0, 5.0, 2.0]), ("Side", [50.0, 10.0, 20.0]), ("Lid", [50.0, 5.0, 30.0])];
+            // The wall and the side are open beside the strip, along its plane.
+            keeps("strip", draw, &at, &[("Wall", 2800.0), ("Strip", 40.0), ("Side", 2800.0), ("Lid", 1000.0)], true);
+        }
+    }
+
+    /// Arches of radius 10 about the y axis, each side continued by its own way along the surface:
+    ///
+    /// - From 3 to 90 degrees over y 0…120, a floor on z = 0 and a sheet across, `gap` past the
+    ///   arch's end: the arch keeps its quarter, 10 (π / 2)(120 + gap), however far the sheet is.
+    /// - From 20 to 160 degrees over y 0…30, the floor on z = -9: both feet come round to it,
+    ///   300 (π + 2 asin 0.9) = 1614.3400; the floor keeps what is between them, 30 · 2 √19.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_continues_an_arch_by_its_own_way_at_each_side() {
+        use std::f64::consts::PI;
+        let arch = |s: &mut Session, from: f64, to: f64, long: f64| {
+            let on = |a: f64| [10.0 * a.to_radians().det_cos(), 10.0 * a.to_radians().det_sin()];
+            run(s, "sketch.create", json!({"plane": {"origin": [0, long, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": "Arch sketch"}));
+            let ends = json!({"start": on(from), "end": on(to), "through": on(0.5 * (from + to))});
+            let id = run(s, "sketch.arc.three_point", ends)["created"]["curves"][0].clone();
+            run(s, "sketch.finish", json!({}));
+            run(s, "surface.extrude", json!({"sketch": "Arch sketch", "distance": long, "body_name": "Arch", "curves": [id]}));
+        };
+        for gap in [3.0, 30.0, 50.0] {
+            let y = 120.0 + gap;
+            let draw = |s: &mut Session| {
+                arch(s, 3.0, 90.0, 120.0);
+                sheet_on(s, "Floor", [-20.0, -5.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [50.0, y + 10.0]);
+                upright(s, "Across", [-20.0, y], [30.0, y], [-5.0, 30.0]);
+            };
+            let half = 10.0 * 0.5_f64.sqrt();
+            let at = [("Floor", [0.0, 60.0, 0.0]), ("Arch", [half, 60.0, half]), ("Across", [2.0, y, 3.0])];
+            let mut s = Session::default();
+            draw(&mut s);
+            let mut trim = list_trim(&at, true);
+            trim["stitch"] = json!(false);
+            run(&mut s, "surface.trim", trim);
+            let want = 5.0 * PI * y;
+            assert!((area(&s, "Arch") - want).abs() < 1e-3, "{gap}: {} against {want}", area(&s, "Arch"));
+        }
+        let draw = |s: &mut Session| {
+            arch(s, 20.0, 160.0, 30.0);
+            sheet_on(s, "Floor", [-20.0, 0.0, -9.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [40.0, 30.0]);
+            upright(s, "End", [-20.0, 30.0], [20.0, 30.0], [-9.0, 15.0]);
+        };
+        let at = [("Floor", [0.0, 15.0, -9.0]), ("Arch", [0.0, 15.0, 10.0]), ("End", [0.0, 30.0, 12.0])];
+        let areas = [("Arch", 300.0 * (PI + 2.0 * cad_geom::det::asin(0.9))), ("Floor", 60.0 * 19.0_f64.sqrt())];
+        keeps("both feet", draw, &at, &areas, false);
+    }
+
     /// Without Extend only sheets that touch or cross are trimmed by each other. Two standing on
     /// the base, on opposite sides, close with it to 2100 as they are. One 3 above the base meets
     /// nothing: it stays 30 × 17, and the warning says what would help; the base keeps 35 × 30 beside
