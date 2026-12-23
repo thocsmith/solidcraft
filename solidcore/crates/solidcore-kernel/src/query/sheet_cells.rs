@@ -143,7 +143,9 @@ impl Net {
                 continue;
             }
             if a > b {
-                marks.iter_mut().for_each(|m| m.at.reverse());
+                for m in &mut marks {
+                    m.at.reverse();
+                }
                 self.todo.push(((b, a), marks));
                 continue;
             }
@@ -243,6 +245,12 @@ struct Curve<'a> {
 /// edge where another of its surfaces goes on.
 pub(super) type Away = [Vec<[f64; 2]>; 2];
 
+/// The length under which two places of a sheet are one, beside these curves it shares: a curve is
+/// known no better than its polyline.
+pub(super) fn near<'a>(laid: &Laid, curves: impl Iterator<Item = &'a Shared>) -> f64 {
+    curves.fold(laid.near, |near, s| near.max(2.0 * s.within))
+}
+
 /// Joins the lines of `chart` into a net. A curve that is one straight line parts all of the sheet:
 /// it is carried on to the frame, unless it ends within the sheet (`stops`). `poll` is asked before
 /// each curve.
@@ -253,9 +261,7 @@ fn net(
     stops: &dyn Fn(&Shared) -> bool,
     poll: &mut dyn FnMut() -> Result<()>,
 ) -> Result<Net> {
-    let near = curves
-        .iter()
-        .fold(laid.near, |near, c| near.max(2.0 * c.shared.within));
+    let near = near(laid, curves.iter().map(|c| c.shared));
     let mut frame = [[f64::INFINITY; 2], [f64::NEG_INFINITY; 2]];
     let sides = chart.outline.iter().flat_map(|s| &s.line);
     let curved = curves.iter().flat_map(|c| &c.line);
@@ -267,7 +273,9 @@ fn net(
         }
     }
     let [[a, b], [c, d]] = frame;
-    let by = laid.size.max(10.0 * near);
+    // Wide enough to tell what is closed from what goes on as far as the sheet may.
+    let most = chart.outline.iter().map(|s| s.most(laid.size));
+    let by = most.fold(0.0, f64::max) + laid.size.max(10.0 * near);
     let frame = [[a - by, b - by], [c + by, d + by]];
     let mut net = Net::new(near);
     let [[a, b], [c, d]] = frame;
@@ -376,7 +384,6 @@ fn filled(
         of.insert(start.fix().index(), first + cells.len());
         // The widest triangle, should none be wide enough to tell.
         let mut widest: (f64, Option<Vec<usize>>) = (f64::NEG_INFINITY, None);
-        let mut framed = false;
         let take = |cell: &mut Cell, sides: Option<Vec<usize>>, corners: &[Place]| {
             let Some(sides) = sides else { return };
             let sides: Vec<&Side> = sides.iter().filter_map(|i| chart.outline.get(*i)).collect();
@@ -405,7 +412,6 @@ fn filled(
             }
             for edge in face.adjacent_edges() {
                 let Some(beside) = edge.rev().face().as_inner() else {
-                    framed = true;
                     continue;
                 };
                 let index = beside.fix().index();
@@ -417,10 +423,6 @@ fn filled(
         }
         if widest.0 <= near {
             take(&mut cell, widest.1, &[]);
-        }
-        if framed {
-            let all: BTreeSet<usize> = cell.beyond.iter().flatten().copied().collect();
-            cell.endless.extend(all);
         }
         cells.push(cell);
     }

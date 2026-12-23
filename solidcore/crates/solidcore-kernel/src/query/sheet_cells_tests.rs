@@ -95,6 +95,19 @@ fn a_cut_parts_a_sheet_from_side_to_side() {
     assert_eq!(endless, BTreeSet::from([2]));
 }
 
+/// Continued below, where a cut 20 down closes it, and to the right, where nothing does: only the
+/// right goes on without end, also past the corner between the two.
+#[test]
+fn only_the_side_nothing_closes_is_endless() {
+    let laid = rectangle([0.0, 0.0], [40.0, 30.0], &[[5.0, 5.0]]);
+    let below = [curve(1, 0, &[[-100.0, -20.0], [100.0, -20.0]])];
+    let (found, _) = cells(0, &laid, &below, &[], &|_| false, &mut || Ok(())).unwrap();
+    let staying = found.staying(|k| k < 2, |_| true);
+    assert_eq!(staying.len(), 4);
+    let endless = staying.iter().flat_map(|c| &found.cells[*c].endless);
+    assert_eq!(endless.collect::<BTreeSet<_>>(), BTreeSet::from([&1]));
+}
+
 /// A curve that ends within the sheet, one that comes from the edge to a hole, and one that touches
 /// the edge without crossing it leave the sheet in one. From edge to edge over the hole it is parted.
 #[test]

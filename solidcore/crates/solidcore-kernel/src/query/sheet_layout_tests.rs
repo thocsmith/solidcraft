@@ -65,7 +65,7 @@ struct Met {
     sheets: Vec<Drawn>,
     curves: Vec<Shared>,
     taken: Taken,
-    met: Contacts,
+    contacts: Contacts,
 }
 
 fn meet(mut sheets: Vec<Drawn>) -> Met {
@@ -75,12 +75,12 @@ fn meet(mut sheets: Vec<Drawn>) -> Met {
     let laid: Vec<Laid> = sheets.iter().map(|d| d.laid.clone()).collect();
     let on = |sheet: usize, chart: usize, way| straight(&k, &sheets[sheet], chart, way);
     let taken = stretches(&laid, &curves, &on, &mut || Ok(())).unwrap();
-    let met = settle(&taken.cells, &taken.stretches, &mut || Ok(())).unwrap();
+    let contacts = settle(&taken.cells, &taken.stretches, &mut || Ok(())).unwrap();
     Met {
         sheets,
         curves,
         taken,
-        met,
+        contacts,
     }
 }
 
@@ -104,8 +104,8 @@ impl Met {
             .iter()
             .flat_map(|(a, b)| [(*a, *b), (*b, *a)])
             .collect();
-        assert_eq!(self.met.cuts, both);
-        let got = self.taken.lengths(&self.met);
+        assert_eq!(self.contacts.cuts, both);
+        let got = self.taken.lengths(&self.contacts);
         for ((i, edge), by) in &got {
             let at = self.sheets[*i].edges[*edge].1;
             let want = lengths
@@ -208,7 +208,7 @@ fn a_wall_that_stops_short_of_a_floor() {
     assert!(ys().fold(0.0, f64::min) < -50.0 * 36.05);
     assert!(ys().fold(0.0, f64::max) > 50.0 * 36.05);
     list.check(&[(0, 1)], &[(1, [20.0, 15.0, 5.0], 5.0)]);
-    assert!(list.taken.endless(&list.met).is_empty());
+    assert!(list.taken.endless(&list.contacts).is_empty());
 }
 
 /// The wall leans at 60 degrees through the line x = 20, z = 0, from 5 to 25 along itself: 5 again.
@@ -258,16 +258,16 @@ fn a_piece_nothing_closes_goes_no_farther_than_it_is_long() {
         &[(0, 1)],
         &[(1, [28.0, 15.0, 8.0], 19.2), (1, [12.0, 15.0, 8.0], 19.2)],
     );
-    let endless = list.taken.endless(&list.met);
+    let endless = list.taken.endless(&list.contacts);
     let sheets: Vec<usize> = endless.iter().map(|(sheet, _)| *sheet).collect();
     assert_eq!(sheets, [1, 1], "both low sides: {endless:?}");
-    for (sheet, of) in list.taken.needed(&list.met) {
+    for (sheet, of) in list.taken.needed(&list.contacts) {
         assert_eq!(sheet, 1);
         let p = point_at(&Kernel::default(), &list.sheets, &list.curves, of).unwrap();
         assert!(p.distance(Point3::new(20.0, 15.0, 0.0)) < 1e-6, "{p:?}");
     }
     // The floor is cut to both its ends, farther than the wall goes: it is the longer one there.
-    let left = list.taken.left(&list.met, &list.curves);
+    let left = list.taken.left(&list.contacts, &list.curves);
     assert_eq!(left, []);
 }
 

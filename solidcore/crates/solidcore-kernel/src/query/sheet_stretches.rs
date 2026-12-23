@@ -19,7 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::planar_disjoint::{cross2, dot2, point_in_polygon_2d, sub2, PolyClass};
-use super::sheet_cells::{cells, cells_at, Away, Beside};
+use super::sheet_cells::{cells, cells_at, near, Away, Beside};
 use super::sheet_contacts::{Cells, Contacts, Standing, Stretch};
 use crate::error::Result;
 
@@ -723,7 +723,11 @@ pub fn stretches(
         x.charts.iter().map(of).collect()
     };
     let mut taken = Taken {
-        near: laid.iter().map(|x| x.near).collect(),
+        near: laid
+            .iter()
+            .enumerate()
+            .map(|(i, x)| near(x, shared.iter().filter(|s| s.which(i).is_some())))
+            .collect(),
         ..Taken::default()
     };
     let away: Vec<Away> = shared.iter().map(|s| away(laid, s)).collect();
