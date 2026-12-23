@@ -482,8 +482,9 @@ fn apart(a: &Sheet, b: &Sheet) -> Result<f64> {
 /// each pair that stops short.
 ///
 /// # Errors
-/// [`KernelError::Invalid`], naming the sheet: a solid; one that meets no other sheet of the list,
-/// which nothing would trim; one that can't be continued far enough. Any failure of the kernel's.
+/// [`KernelError::Invalid`], naming the sheet: a solid; one that can't be continued; without
+/// `extend`, one that meets no other sheet of the list (with it, that is
+/// [`SheetsMeeting::undecided`]). Any failure of the kernel's.
 pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<SheetsMeeting> {
     let sheets: Vec<Sheet> = listed.iter().map(Sheet::read).collect::<Result<_>>()?;
     let touching = touching(&sheets)?;
@@ -512,15 +513,27 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
     }
     for (k, sheet) in sheets.iter().enumerate() {
         if !pairs.iter().any(|p| p.contains(&k)) {
-            return Err(meets_nothing(&sheets, k, sheet, !extend && held.iter().any(|l| l.from.0 == k || l.to == k)));
+            return match meets_nothing(&sheets, k, sheet, !extend && held.iter().any(|l| l.from.0 == k || l.to == k)) {
+                KernelError::Invalid(why) if extend => Ok(undecided(why)),
+                e => Err(e),
+            };
         }
     }
     let mut grown = Vec::with_capacity(sheets.len());
     for (k, sheet) in sheets.iter().enumerate() {
-        grown.push(if extend { continued_past(&sheets, k, sheet, &held)? } else { None });
+        grown.push(match extend.then(|| continued_past(&sheets, k, sheet, &held)).transpose()? {
+            Some(Err(why)) => return Ok(undecided(why)),
+            Some(Ok(long)) => long,
+            None => None,
+        });
     }
     let one_surface = sheets.iter().map(|s| crate::surface_trim::on_one_surface(s.body)).collect();
-    Ok(SheetsMeeting { grown, pairs: pairs.into_iter().collect(), one_surface, notes })
+    Ok(SheetsMeeting { grown, pairs: pairs.into_iter().collect(), one_surface, notes, undecided: None })
+}
+
+/// No answer for the list, and why.
+fn undecided(why: String) -> SheetsMeeting {
+    SheetsMeeting { grown: Vec::new(), pairs: Vec::new(), one_surface: Vec::new(), notes: Vec::new(), undecided: Some(why) }
 }
 
 /// The refusal of sheet `k` of the list, which meets none of the others: `short` where Extend
@@ -546,8 +559,9 @@ fn meets_nothing(sheets: &[Sheet], k: usize, sheet: &Sheet, short: bool) -> Kern
 /// Sheet `k` continued at every side of it that faces another (`held`), or lies short of where
 /// another lands, in one extension past all of them; `None` where no side does. The length is
 /// [`ROOMS`] times the longest way any side has to go: the first at which every far edge lies past
-/// a surface it faces, so that the cuts take all of them away.
-fn continued_past(sheets: &[Sheet], k: usize, sheet: &Sheet, held: &[&Landing]) -> Result<Option<Body>> {
+/// a surface it faces, so that the cuts take all of them away. The inner error says that none of
+/// the lengths does; a sheet that can't be continued at any of them is refused.
+fn continued_past(sheets: &[Sheet], k: usize, sheet: &Sheet, held: &[&Landing]) -> Result<std::result::Result<Option<Body>, String>> {
     let mut sides: BTreeMap<usize, f64> = BTreeMap::new();
     let mut need = |side: usize, by: f64| {
         let longest = sides.entry(side).or_insert(0.0);
@@ -562,7 +576,7 @@ fn continued_past(sheets: &[Sheet], k: usize, sheet: &Sheet, held: &[&Landing]) 
         }
     }
     if sides.is_empty() {
-        return Ok(None);
+        return Ok(Ok(None));
     }
     let at: Vec<Vec3> = sides.keys().filter_map(|s| sheet.sides.get(*s)).map(|s| s.middle).collect();
     let longest = sides.values().copied().fold(0.0, f64::max);
@@ -582,7 +596,7 @@ fn continued_past(sheets: &[Sheet], k: usize, sheet: &Sheet, held: &[&Landing]) 
     for room in ROOMS {
         let length = (room * longest).max(LEAST * sheet.body.size());
         match crate::surface_extend::extend_by_at_most(sheet.body, &at, length) {
-            Ok(long) if ends_past(sheet.body, &long, &faced)? => return Ok(Some(long)),
+            Ok(long) if ends_past(sheet.body, &long, &faced)? => return Ok(Ok(Some(long))),
             Ok(_) => {}
             Err(e) if halted(&e) => return Err(e),
             Err(e) => refused = refused.or(Some(e)),
@@ -594,8 +608,11 @@ fn continued_past(sheets: &[Sheet], k: usize, sheet: &Sheet, held: &[&Landing]) 
     }
     let to: BTreeSet<&str> = held.iter().filter(|l| l.from.0 == k).filter_map(|l| sheets.get(l.to)).map(|s| s.name).collect();
     let to: Vec<String> = to.into_iter().map(|name| format!("`{name}`")).collect();
-    let why = refused.map_or_else(|| "its extension does not end past what it faces at any length tried".into(), |e| said(&e));
-    Err(KernelError::Invalid(format!("`{}` can't be extended to meet {}: {why}", sheet.name, to.join(" and "))))
+    let can_t = |why: &str| format!("`{}` can't be extended to meet {}: {why}", sheet.name, to.join(" and "));
+    match refused {
+        Some(e) => Err(KernelError::Invalid(can_t(&said(&e)))),
+        None => Ok(Err(can_t("its extension does not end past what it faces at any length tried"))),
+    }
 }
 
 /// Whether every far edge of `long`, `body` continued, lies past one of the surfaces `faced`, all
@@ -641,7 +658,8 @@ mod tests {
     fn meeting(sheets: &[(&str, &Body, [f64; 3])], extend: bool) -> Result<SheetsMeeting> {
         let keeps: Vec<[Vec3; 1]> = sheets.iter().map(|s| [Vec3::from(s.2)]).collect();
         let listed: Vec<ListedSheet> = sheets.iter().zip(&keeps).map(|((name, body, _), keep)| ListedSheet { name, body, keep }).collect();
-        sheets_meeting(&listed, extend)
+        let met = sheets_meeting(&listed, extend)?;
+        met.undecided.clone().map_or(Ok(met), |why| Err(KernelError::Invalid(why)))
     }
 
     /// Low and high corner of the sheet at `k` as continued.

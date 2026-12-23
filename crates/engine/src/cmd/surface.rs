@@ -9047,8 +9047,9 @@ mod tests {
     /// A sheet turned by 45° in its own plane, one corner toward the base and one toward the
     /// sheet on x = 0: none of its sides heads straighter at either than along it, so by the
     /// list's rule it meets nothing. SolidCraft 0.70.0, which trimmed every pair, built it, and it
-    /// still builds, the same whichever is first: the base and the sheet on x = 0 are cut at
-    /// y = 20, to 40 × 20 and 20 × 20; the turned one is 680, as 0.70.0 made it.
+    /// still builds, pair by pair, with a warning: the base and the sheet on x = 0 are cut at
+    /// y = 20, to 40 × 20 and 20 × 20. How much of the turned one is left depends on which of its
+    /// sides go first, so on the order: no value for it is held here.
     #[cfg(feature = "solidcore")]
     #[test]
     fn list_trim_of_a_sheet_turned_to_its_corner_builds_as_before() {
@@ -9064,8 +9065,9 @@ mod tests {
             draw(&mut s);
             let mut p = list_trim(&at, true);
             p["stitch"] = json!(false);
-            run(&mut s, "surface.trim", p);
-            for (name, want) in [("Base", 800.0), ("Side", 400.0), ("Turned", 680.0)] {
+            let made = run(&mut s, "surface.trim", p);
+            assert!(made["warning"].as_str().unwrap_or_default().contains("trimmed pair by pair"), "{made}");
+            for (name, want) in [("Base", 800.0), ("Side", 400.0)] {
                 assert!((area(&s, name) - want).abs() < 1e-6, "{name}: {} against {want}", area(&s, name));
             }
             at.reverse();

@@ -2590,10 +2590,7 @@ fn joined(trimmed: Vec<Traced>, stitch: bool) -> Result<Vec<Traced>> {
 
 /// Each of `members` trimmed by those it meets, all continued first, together
 /// ([`kernel::sheets_meeting`]).
-fn cut_where_they_meet(members: &[Member<'_>], extend: bool, stitch: bool, warning: &mut Option<String>) -> Result<Vec<Traced>> {
-    let listed: Vec<kernel::ListedSheet> =
-        members.iter().map(|(_, b, _, shown, picks)| kernel::ListedSheet { name: &b.name, body: &shown.body, keep: picks }).collect();
-    let met = kernel::sheets_meeting(&listed, extend)?;
+fn cut_where_they_meet(members: &[Member<'_>], met: kernel::SheetsMeeting, stitch: bool, warning: &mut Option<String>) -> Result<Vec<Traced>> {
     for note in met.notes {
         note_once(warning, Some(note));
     }
@@ -2680,10 +2677,19 @@ fn several_trim(
         members.push((j, b, placed, shown, *picks));
     }
     let mut said = None;
-    let trimmed = match cut_where_they_meet(&members, extend, stitch, &mut said) {
+    let listed: Vec<kernel::ListedSheet> =
+        members.iter().map(|(_, b, _, shown, picks)| kernel::ListedSheet { name: &b.name, body: &shown.body, keep: picks }).collect();
+    let mut met = kernel::sheets_meeting(&listed, extend)?;
+    let asked = match met.undecided.take() {
+        Some(why) => Err(DocError::Invalid(why)),
+        None => cut_where_they_meet(&members, met, stitch, &mut said),
+    };
+    let trimmed = match asked {
         // A list SolidCraft 0.70.0 built is to build still.
         Err(why) if !halted(&why) => {
-            said = None;
+            said = Some(
+                "the surfaces were trimmed pair by pair: check that their corners close, which can depend on the order they are listed in".into(),
+            );
             match cut_by_every_other(&members, extend, stitch, &mut said) {
                 Err(other) if !halted(&other) => return Err(why),
                 trimmed => trimmed?,

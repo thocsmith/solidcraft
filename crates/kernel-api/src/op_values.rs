@@ -206,6 +206,10 @@ pub struct SheetsMeeting<B> {
     pub one_surface: Vec<bool>,
     /// What is left short, for the feature's warning.
     pub notes: Vec<String>,
+    /// Why no answer was found, with nothing else set: a sheet meets none of the others, or none
+    /// of the lengths tried brings it past what it faces. The sheets can still be trimmed pair by
+    /// pair.
+    pub undecided: Option<String>,
 }
 
 /// How far an extension goes, over a build's body `B`.
