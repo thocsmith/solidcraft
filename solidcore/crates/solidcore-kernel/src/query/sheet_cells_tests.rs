@@ -80,8 +80,8 @@ fn a_cut_parts_a_sheet_from_side_to_side() {
     assert_eq!(of(&[[5.0, 5.0], [35.0, 25.0]]), [true, false, true]);
     // The middle of a part is on the line between two of its triangles.
     let laid = rectangle([0.0, 0.0], [40.0, 30.0], &[[20.0, 15.0]]);
-    let (cells, _) = cells(0, &laid, &across, &[], &|_| false, &mut || Ok(())).unwrap();
-    assert_eq!(cells.keep.len(), 1);
+    let (found, _) = cells(0, &laid, &across, &[], &|_| false, &mut || Ok(())).unwrap();
+    assert_eq!(found.keep.len(), 1);
     let laid = rectangle([0.0, 0.0], [40.0, 30.0], &[[20.0, 5.0]]);
     let over = [(0, [20.0, 50.0]), (0, [5.0, 50.0])];
     assert_eq!(stays(&laid, &across, &[], &[], &over), [false, false]);
