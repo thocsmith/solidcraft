@@ -1,10 +1,10 @@
 //! A sheet body laid out flat for a mutual trim of a list ([`Drawn`]), and the curves two sheets
 //! share as polylines in both layouts ([`shared`]): what [`super::sheet_stretches`] works on.
 //!
-//! Faces on one analytic surface are one [`Chart`], whatever edges part them. A chart measures the
+//! Faces on one plane are one [`Chart`], whatever edges part them. A chart measures the
 //! surface along its two parameter lines through the middle of the face: a plane is itself, a
 //! cylinder is unrolled, a B-spline surface is as true as its lines are evenly spaced. A place of
-//! a periodic surface is the copy nearest the outline's middle.
+//! a surface closed all round is the copy nearest the outline's middle.
 //!
 //! A B-spline surface is carried on first, by what the sheets near it can ask of it, and only as
 //! far as it runs on ([`runs_on`]). A surface that can't be carried on keeps its drawn outline:
@@ -18,11 +18,13 @@ use crate::geom::extent2d::Extent2d;
 use crate::kernel::Kernel;
 use crate::math::{Point2, Point3, Vec3};
 use crate::nurbs::b_spline_surface_n_lib::p2::EvaluateFlags;
+use crate::surface::extend::Continuity;
 use crate::surface::side::BoxSide;
 use crate::surface::surface::p4::NoObject;
 use crate::surface::surface::p5::DropPointOptions;
 use crate::surface::surface::{Surface, SurfaceKind};
 use crate::topology::brep::p1::faces;
+use crate::topology::brep::trim_extend::curved::grown;
 use crate::topology::brep::trim_extend::loops_of;
 use crate::topology::face::p2::{surface as face_surface, uv_domain};
 use crate::topology::{Brep, EdgeId, FaceId};
@@ -139,15 +141,79 @@ fn normal(k: &Kernel, s: &Surface, uv: Point2) -> Result<Vec3> {
     Ok(n * (1.0 / n.length().max(f64::MIN_POSITIVE)))
 }
 
-fn period_of(s: &Surface) -> [f64; 2] {
-    match s.kind() {
-        SurfaceKind::Cylinder(_) => [std::f64::consts::TAU, 0.0],
-        _ => [0.0; 2],
+/// The parameters a surface closed all round takes to come back to the same place, 0 where it
+/// isn't closed.
+fn period_of(k: &Kernel, s: &Surface) -> Result<[f64; 2]> {
+    let whole = s.natural_uv_domain_with_nurb(k)?;
+    let (a, b) = (whole.min(), whole.max());
+    let middle = whole.mid();
+    let mut found = [b.x - a.x, b.y - a.y];
+    let ends = [
+        [Point2::new(a.x, middle.y), Point2::new(b.x, middle.y)],
+        [Point2::new(middle.x, a.y), Point2::new(middle.x, b.y)],
+    ];
+    for (period, [p, q]) in found.iter_mut().zip(ends) {
+        let (p, q) = (s.evaluate_point(k, p)?, s.evaluate_point(k, q)?);
+        let far = s.evaluate_point(k, middle)?.distance(p);
+        if p.distance(q) > 1e-9 * far {
+            *period = 0.0;
+        }
     }
+    Ok(found)
 }
 
+/// Whether every place of the surface's plane is one of it.
 fn is_plain(s: &Surface) -> bool {
-    matches!(s.kind(), SurfaceKind::Plane(_) | SurfaceKind::Cylinder(_))
+    matches!(s.kind(), SurfaceKind::Plane(_))
+}
+
+/// `s`, a cylinder, carried on along its axis by `far`, and round it both ways by at most half of
+/// what is left of the turn; how far that is past each side.
+fn round(
+    k: &Kernel,
+    s: &Surface,
+    drawn: &Extent2d,
+    radius: f64,
+    far: f64,
+) -> Result<(Surface, [f64; 4])> {
+    let (a, b) = (drawn.min(), drawn.max());
+    let middle = drawn.mid();
+    let bends = |p: Point2, i: usize| -> Result<bool> {
+        let way = |at: Point2| -> Result<Vec3> {
+            Ok(ways(k, s, at)?.get(i).copied().unwrap_or_default())
+        };
+        let (x, y) = (way(p)?, way(middle)?);
+        Ok(x.cross(y).length() > 1e-6 * x.length() * y.length())
+    };
+    let turns_u = bends(Point2::new(a.x, middle.y), 0)?;
+    let mut own = 0.0;
+    let mut last: Option<Point3> = None;
+    for i in 0..=PARTS {
+        let t = f64::from(i) / f64::from(PARTS);
+        let at = if turns_u {
+            Point2::new(a.x + t * (b.x - a.x), middle.y)
+        } else {
+            Point2::new(middle.x, a.y + t * (b.y - a.y))
+        };
+        let p = s.evaluate_point(k, at)?;
+        own += last.map_or(0.0, |l| l.distance(p));
+        last = Some(p);
+    }
+    // Short of the whole turn, where its two ends would be one.
+    let left = 0.49 * (std::f64::consts::TAU * radius - own);
+    let (mut on, mut by) = (s.clone(), [0.0; 4]);
+    for (side, by) in BoxSide::ALL.into_iter().zip(&mut by) {
+        let go = if side.is_u() == turns_u {
+            far.min(left)
+        } else {
+            far
+        };
+        if go > 1e-3 * radius {
+            on = grown(k, &on, &[side], Continuity::Natural, go)?;
+            *by = go;
+        }
+    }
+    Ok((on, by))
 }
 
 impl Drawn {
@@ -210,7 +276,7 @@ impl Drawn {
         let surface = face_surface(b, f)?
             .ok_or_else(|| missing("a face without its surface"))?
             .clone();
-        let (drawn, period) = (uv_domain(b, f)?, period_of(&surface));
+        let (drawn, period) = (uv_domain(b, f)?, period_of(k, &surface)?);
         let mut loops = Vec::new();
         for uses in loops_of(k, b, f)? {
             let (mut runs, mut last): (Vec<Run>, Option<Point2>) = (Vec::new(), None);
@@ -248,7 +314,7 @@ impl Drawn {
         Ok(Own {
             surface,
             drawn,
-            over,
+            over: drawn,
             loops,
             period,
             scale: Default::default(),
@@ -338,14 +404,10 @@ impl Own {
         self.wider(4.0 * far)
     }
 
-    /// The box round the faces, `by` wider all round; whole round a cylinder.
+    /// The box round the faces, `by` wider all round.
     fn wider(&self, by: f64) -> Extent2d {
         let (a, b) = (self.drawn.min(), self.drawn.max());
-        if self.period[0] > 0.0 {
-            Extent2d::from_bounds(0.0, a.y - by, self.period[0], b.y + by)
-        } else {
-            Extent2d::from_bounds(a.x - by, a.y - by, b.x + by, b.y + by)
-        }
+        Extent2d::from_bounds(a.x - by, a.y - by, b.x + by, b.y + by)
     }
 
     /// Takes in the faces of `other`, which lie on this surface: an edge both have is no side.
@@ -466,6 +528,12 @@ impl Own {
         if is_plain(&self.surface) {
             self.over = self.wider(reach);
             self.far = [f64::INFINITY; 4];
+        } else if let (SurfaceKind::Cone(c), true) = (self.surface.kind(), far > 0.0) {
+            if c.is_cylinder() {
+                let (on, by) = round(k, &self.surface, &self.drawn, c.radius(0.0), reach)?;
+                (self.over, self.far) = (on.natural_uv_domain_with_nurb(k)?, by);
+                self.surface = on;
+            }
         } else if far > 0.0 {
             match carried_on(k, &self.surface, far) {
                 Ok(on) => {
