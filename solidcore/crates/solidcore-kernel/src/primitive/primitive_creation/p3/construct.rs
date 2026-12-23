@@ -77,7 +77,7 @@ use crate::geom::axis2_placement::Axis2Placement;
 use crate::geom::extent2d::Extent2d;
 use crate::geom::tol::ZONE_TOL_3D;
 use crate::geom::vector2d::Point2;
-use crate::math::{Point3, Vec3, EFF_ZERO_SQRT};
+use crate::math::{Point3, Vec3, EFF_ZERO_DEG, EFF_ZERO_SQRT};
 use crate::nurbs::b_spline_curve::p1::BSplineCurve;
 use crate::nurbs::b_spline_surface::p1::{BSplineSurface, SurfParamType};
 use crate::nurbs::b_spline_surface_n_lib::p2::SkinnedSurfaceOptions;
@@ -255,6 +255,13 @@ fn integrated_centroid(a: &mut impl PrimitiveAccess, face: FaceRef) -> Result<Po
         crate::mass::integrator::properties::face_centroid(k, b, face.1, 1e-9)
     })?
     .1)
+}
+
+/// Whether a section faces back from the one before it (not upstream): the step between them
+/// leaves the one, `before` over its plane, and arrives at the other, `after` over its plane, on
+/// opposite sides. A plane the step lies in to `within` faces neither way.
+fn faces_back(before: f64, after: f64, within: f64) -> bool {
+    (before < -within && after > within) || (before > within && after < -within)
 }
 
 /// The centre of a loop that is one full circle (one segment, a circle of a whole turn); `None`
@@ -573,7 +580,6 @@ struct SectionPlanes {
 impl SectionPlanes {
     /// `None` for sections that are not all on parallel planes in order.
     fn of(a: &impl PrimitiveAccess, faces: &[FaceRef]) -> Result<Option<Self>> {
-        use crate::math::EFF_ZERO_DEG;
         use crate::surface::surface::SurfaceKind;
         if faces.len() < 3 {
             return Ok(None);
@@ -1119,11 +1125,10 @@ impl PrimitiveCreation {
                     before = previous_normal.dot(direction);
                     after = normal.dot(direction);
                 }
-                reverse = (before < 0.0 && after > 0.0) || (before > 0.0 && after < 0.0);
+                reverse = faces_back(before, after, 0.0);
                 // Preserve the caller's correspondence byte for byte on ordinary
                 // parallel sections. Turns need a new seam as well as winding.
-                align =
-                    reverse || !previous_normal.is_parallel_to(normal, crate::math::EFF_ZERO_DEG);
+                align = reverse || !previous_normal.is_parallel_to(normal, EFF_ZERO_DEG);
                 if reverse {
                     section = Some((centroid, -normal));
                 }
@@ -1222,7 +1227,13 @@ impl PrimitiveCreation {
                         (before, after) = (last_normal.dot(step), first_normal.dot(step));
                     }
                 }
-                if (before < 0.0 && after > 0.0) || (before > 0.0 && after < 0.0) {
+                // A half ring's last section lies in its first one's plane, facing the other way,
+                // so the closing step lies in both: which side rounding puts it on says nothing.
+                let within = a
+                    .brep(brep)?
+                    .tolerance()
+                    .max(step.length() * EFF_ZERO_DEG.to_radians());
+                if faces_back(before, after, within) {
                     return Err(SolidError::sweep(OP, SweepFailure::LoftClosedFacesBack));
                 }
             }

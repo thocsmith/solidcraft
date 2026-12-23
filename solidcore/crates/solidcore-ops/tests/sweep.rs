@@ -7439,12 +7439,12 @@ fn a_closed_loft_is_as_exact_when_it_is_large() {
 /// #34056: a section whose start, or whose vertices, lie a hair round from the other sections'.
 /// Four R5 circles round a ring of radius 50, the second drawn as four arcs, `d` mm of arc on
 /// either way: all four vertices moved (its seam is then a hair from the others' quarter points),
-/// or the second vertex alone (two sections' knots a hair apart). The section is the same circle
-/// each time, only its points pair `δ = d / 5` radians further round. The configuration mirrored
-/// in the ring's plane is the one with `−δ` and has the same volume, so the volume has no term in
-/// `δ`: it is the ring's of [`ring_area_volume`] but for a term in `δ²` (0.065 δ² of it,
-/// integrated by hand for the whole circle turned), at most 4e-6 radians squared here, so the
-/// ring is held to 1e-6 throughout.
+/// or the second vertex alone; and drawn as one rational quadratic on the four quarters whose
+/// second knot is `δ` past the others' quarter (two sections' knots a hair apart). The section is
+/// the same circle each time, only its points pair up to about `δ = d / 5` radians further round.
+/// The volume moves with `δ²`: by 0.065 δ² of the ring's of [`ring_area_volume`] with the whole
+/// circle turned, by less with a part of it (integrated numerically for each). `δ²` is at most
+/// 4e-6 here, so the ring is held to 1e-6 throughout.
 #[test]
 fn a_closed_loft_builds_with_a_vertex_a_hair_from_the_others() {
     let (big_r, r) = (50.0, 5.0);
@@ -7462,18 +7462,52 @@ fn a_closed_loft_builds_with_a_vertex_a_hair_from_the_others() {
             })
             .collect()
     };
+    // the same circle as one curve: its quarters' square corners between their ends, and the end
+    // of the first quarter at the parameter `first`
+    let quarters = |first: f64| -> Curve {
+        let around = [
+            (1.0, 0.0),
+            (1.0, -1.0),
+            (0.0, -1.0),
+            (-1.0, -1.0),
+            (-1.0, 0.0),
+            (-1.0, 1.0),
+            (0.0, 1.0),
+            (1.0, 1.0),
+            (1.0, 0.0),
+        ];
+        Curve::Nurbs {
+            degree: 2,
+            points: around
+                .iter()
+                .enumerate()
+                .map(|(i, (out, up))| {
+                    let w = if i % 2 == 0 {
+                        1.0
+                    } else {
+                        std::f64::consts::FRAC_1_SQRT_2
+                    };
+                    [0.0, big_r + r * out, r * up, w]
+                })
+                .collect(),
+            knots: vec![
+                0.0, 0.0, 0.0, first, first, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 4.0,
+            ],
+        }
+    };
     for d in [1e-9, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2] {
         for turn in [d / r, -d / r] {
             let q = FRAC_PI_2;
-            for (what, at) in [
+            for (what, second) in [
                 (
                     "every vertex",
-                    [0.0, q, 2.0 * q, 3.0 * q, TAU].map(|a| a + turn),
+                    arcs([0.0, q, 2.0 * q, 3.0 * q, TAU].map(|a| a + turn)),
                 ),
-                ("one vertex", [0.0, q + turn, 2.0 * q, 3.0 * q, TAU]),
+                ("one vertex", arcs([0.0, q + turn, 2.0 * q, 3.0 * q, TAU])),
+                ("one knot", vec![quarters(1.0 + turn)]),
             ] {
                 let mut sections = ring_sections(4, big_r, r);
-                sections[1] = arcs(at);
+                sections[1] = second;
                 let what = format!("{what}, {turn:e} round");
                 let v = checked_ring(&sections, &what).volume(1e-10).unwrap();
                 assert!(rel(v, volume) < 1e-6, "{what}: volume {v} ({volume})");
@@ -7526,5 +7560,42 @@ fn a_closed_loft_has_one_shape_wherever_it_lies() {
             rel(v, near) < 1e-8,
             "moved by {by:?}, homogeneous {homogeneous}: {v}, {near} at the origin"
         );
+    }
+}
+
+/// #34056: a half ring closes whichever way it is turned. Circles at 0, 90 and 180 degrees round
+/// an axis: the last lies in the first one's plane, facing the other way, so the closing step
+/// lies in both planes and rounding alone says which side of them it leaves on. It was refused as
+/// folding for about one direction in three.
+///
+/// The skin is [`ring_sections`]' with the curve `(a, b)` the periodic cubic spline through
+/// `(1, 0), (0, 1), (−1, 0)`, its steps in the chords' proportion `√2, √2, 2`. Its second
+/// derivatives at the three are `(−234 + 33√2, −45 + 21√2, 414 − 117√2) / 127` and
+/// `(−252 + 270√2, −195 − 36√2, 270 − 126√2) / 127` for steps of those lengths (the spline's
+/// three equations, solved in `ℚ(√2)`), and the area it encloses, `½ ∮ (a b' − a' b)` over its
+/// spans, is `A = (409 + 97√2) / 254 = 2.150310`; the volume is `2 π R r² A`.
+#[test]
+fn a_closed_loft_through_half_a_ring_closes_whichever_way_it_is_turned() {
+    let (big_r, r) = (50.0, 5.0);
+    let volume = TAU * big_r * r * r * (409.0 + 97.0 * 2f64.sqrt()) / 254.0;
+    for by in [[0.0; 3], [312.7, -204.1, 1000.3]] {
+        for step in 0..36 {
+            let turned = TAU * step as f64 / 36.0;
+            let sections: Vec<Vec<Curve>> = (0..3)
+                .map(|k| {
+                    let a = turned + FRAC_PI_2 * k as f64;
+                    let (c, s) = (det::cos(a), det::sin(a));
+                    vec![circle(
+                        [by[0] + big_r * c, by[1] + big_r * s, by[2]],
+                        [-s, c, 0.0],
+                        [c, s, 0.0],
+                        r,
+                    )]
+                })
+                .collect();
+            let what = format!("turned {step} x 10 degrees, moved by {by:?}");
+            let v = checked_ring(&sections, &what).volume(1e-10).unwrap();
+            assert!(rel(v, volume) < 1e-6, "{what}: volume {v} ({volume})");
+        }
     }
 }

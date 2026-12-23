@@ -10959,6 +10959,54 @@ fn a_closed_loft_through_four_circles_is_a_ring() {
     assert!(kind.get("closed").is_none(), "{kind}");
 }
 
+/// #34056: a half ring, three circles at 0, 90 and 180 degrees on planes turned 30 degrees about Z
+/// and away from the origin, closes as a solid and as a sheet: the last section lies in the first
+/// one's plane, so the closing step has no side of it to leave on. `2 π R r² A` with
+/// `A = (409 + 97√2) / 254`, which solidcore-ops' test of the same ring derives.
+#[test]
+fn a_closed_loft_through_half_a_ring_closes() {
+    let mut s = Session::default();
+    let mut sections = Vec::new();
+    for i in 0..3 {
+        let (d, c) = cad_geom::det::sin_cos(std::f64::consts::FRAC_PI_6 + f64::from(i) * std::f64::consts::FRAC_PI_2);
+        // The section's own x points out of the ring, its y up.
+        let plane = json!({"origin": [312.7 + 50.0 * c, -204.1 + 50.0 * d, 1000.3], "x_dir": [c, d, 0], "y_dir": [0, 0, 1]});
+        run(&mut s, "sketch.create", json!({"plane": plane, "name": format!("H{i}")}));
+        run(&mut s, "sketch.circle.center", json!({"center": [0, 0], "radius": 5}));
+        run(&mut s, "sketch.finish", json!({}));
+        sections.push(json!({"sketch": format!("H{i}")}));
+    }
+    run(&mut s, "solid.loft", json!({"sections": sections, "closed": true, "body_name": "Half"}));
+    run(&mut s, "surface.loft", json!({"sections": sections, "closed": true, "body_name": "Sheet"}));
+    let want = 2500.0 * std::f64::consts::PI * (409.0 + 97.0 * 2f64.sqrt()) / 254.0;
+    let v = body_volume(&s, "Half");
+    assert!((v - want).abs() < 1e-6 * want, "{v} (want {want})");
+    let st = s.model.state();
+    let area = |name: &str| solidcraft_kernel::measure(&st.body(name).unwrap().body).unwrap().area;
+    assert!((area("Half") - area("Sheet")).abs() < 1e-9 * area("Half"));
+}
+
+/// #34056: a closed ring is a body like another: cut, then saved and opened again. The issue's
+/// ring cut level at z = 2: at each height its section is the curve's area `61/20` times
+/// `ρ₂² − ρ₁² = 4 R √(r² − z²)`, so `610 √(25 − z²)` integrated from −5 to 2,
+/// `610 (√21 + 12.5 asin 0.4 + 12.5 π/2)` = 17910.509 mm³, is left.
+#[test]
+fn a_closed_loft_ring_is_cut_and_saved_as_another_body() {
+    let mut s = Session::default();
+    closed_loft_ring(&mut s);
+    let sections = json!([{"sketch": "C0"}, {"sketch": "C1"}, {"sketch": "C2"}, {"sketch": "C3"}]);
+    run(&mut s, "solid.loft", json!({"sections": sections, "closed": true, "body_name": "Ring"}));
+    run(&mut s, "solid.box", json!({"corner": [-100, -100, 2], "length": 200, "width": 200, "height": 20, "operation": "cut", "targets": ["Ring"]}));
+    let left = 21f64.sqrt() + 12.5 * (cad_geom::det::asin(0.4) + std::f64::consts::FRAC_PI_2);
+    let want = 610.0 * left;
+    let cut = body_volume(&s, "Ring");
+    assert!((cut - want).abs() < 1e-5 * want, "{cut} (want {want})");
+    assert!(s.model.state().body("Ring").unwrap().body.validity().is_empty());
+    let reopened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+    let again = body_volume(&reopened, "Ring");
+    assert!((again - cut).abs() < 1e-9 * cut, "{again} opened again, {cut} saved");
+}
+
 /// #34056: what a closed loft refuses, each by name, and nothing is added: two sections (solidcore:
 /// they close only onto themselves), a point section, guide rails and ends above g0 (a closed loft
 /// has no ends).
@@ -10993,7 +11041,8 @@ fn a_closed_loft_refuses_what_has_ends() {
     s.param_check = crate::schema::ParamCheck::Strict;
     let p = json!({"sections": four, "closed": true, "centerline": {"sketch": "R", "curves": ["c1"]}});
     let e = s.execute("surface.loft", &p).unwrap_err().to_string();
-    assert!(e.contains("centerline"), "{e}");
+    // (either of these, not any refusal that says "centerline": one from building along it would)
+    assert!(e.contains("unknown key `centerline`") || e.contains("a closed loft along a centerline"), "{e}");
     assert_eq!(s.doc.features.len(), features, "nothing added");
 }
 
