@@ -92,3 +92,56 @@ fn words<'a>(note: &Note, name: impl Fn(usize) -> &'a str, extend: bool) -> Stri
         Kind::Ends => format!("`{a}` can't be extended far enough at {at}: its surface turns away before that, and its edge there is left open"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use solidcore_record::{Loop2, Plane, Region2, Vec2};
+
+    use super::*;
+
+    /// Cancels from the poll `limit` on.
+    struct CancelAt {
+        polls: AtomicUsize,
+        limit: usize,
+    }
+    impl crate::watch::Watch for CancelAt {
+        fn cancelled(&self) -> bool {
+            self.polls.fetch_add(1, Ordering::Relaxed) >= self.limit
+        }
+        fn progress(&self, _: &'static str, _: usize, _: usize) {}
+    }
+
+    /// A rectangle on `plane` between two corners.
+    fn rect(plane: &Plane, [u0, v0]: [f64; 2], [u1, v1]: [f64; 2]) -> Body {
+        let outer = Loop2::polygon(&[Vec2::new(u0, v0), Vec2::new(u1, v0), Vec2::new(u1, v1), Vec2::new(u0, v1)]);
+        crate::patch_region(plane, &Region2 { outer, holes: vec![] }).unwrap()
+    }
+
+    /// Two walls 3 over a base: cancelled at its start, half way and at its last poll, the question
+    /// how they meet ends as a stop, never as a refusal of the surfaces or as an answer.
+    #[test]
+    fn a_cancelled_meeting_is_a_stop() {
+        let upright = |at: Vec3, along: Vec3| Plane::new(at, along, Vec3::new(0.0, 0.0, 1.0)).unwrap();
+        let base = rect(&Plane::XY, [0.0, 0.0], [40.0, 30.0]);
+        let first = rect(&upright(Vec3::new(20.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0)), [0.0, 3.0], [30.0, 20.0]);
+        let second = rect(&upright(Vec3::new(0.0, 15.0, 0.0), Vec3::new(1.0, 0.0, 0.0)), [0.0, 3.0], [40.0, 20.0]);
+        let keeps = [Vec3::new(5.0, 5.0, 0.0), Vec3::new(20.0, 5.0, 10.0), Vec3::new(5.0, 15.0, 10.0)].map(|p| [p]);
+        let bodies = [("Base", &base), ("First", &first), ("Second", &second)];
+        let listed: Vec<ListedSheet> = bodies.iter().zip(&keeps).map(|((name, body), keep)| ListedSheet { name, body, keep }).collect();
+        let met = |limit: usize| {
+            let watch = Arc::new(CancelAt { polls: AtomicUsize::new(0), limit });
+            let got = crate::watch::watching(watch.clone(), || sheets_meeting(&listed, true));
+            (got, watch.polls.load(Ordering::Relaxed))
+        };
+        let (whole, polls) = met(usize::MAX);
+        assert_eq!(whole.unwrap().cut_by, [vec![1, 2], vec![0, 2], vec![0, 1]]);
+        assert!(polls > 2, "{polls}");
+        for limit in [0, polls / 2, polls - 1] {
+            let e = met(limit).0.err().unwrap_or_else(|| panic!("{limit} of {polls}: an answer"));
+            assert!(matches!(e, KernelError::Stopped(_)), "{limit} of {polls}: {e}");
+        }
+    }
+}

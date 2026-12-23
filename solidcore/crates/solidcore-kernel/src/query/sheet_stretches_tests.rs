@@ -49,6 +49,7 @@ fn rectangle([a, b]: Place, [c, d]: Place, keep: Place) -> Laid {
     let side = |(edge, (p, q)): (usize, (Place, Place))| Side {
         edge,
         line: vec![p, q],
+        at: vec![0.0, 1.0],
         free: true,
         limit: f64::INFINITY,
     };
@@ -126,7 +127,7 @@ fn decided(laid: &[Laid], all: &[Shared], round: bool) -> (Taken, Contacts) {
     let straight =
         |sheet: usize, _: usize, way: [Place; 2]| Ok(!(round && sheet == 0 && turned(way)));
     let taken = stretches(laid, all, &straight, &mut || Ok(())).unwrap();
-    let met = settle(laid.len(), &taken.stretches, &mut || Ok(())).unwrap();
+    let met = settle(&taken.cells, &taken.stretches, &mut || Ok(())).unwrap();
     (taken, met)
 }
 
@@ -202,21 +203,57 @@ fn a_narrow_sheet_is_met_wherever_it_lies_along_a_side() {
     }
 }
 
-/// Base x 0..40, y 0..30; a wall on y = 15, x 10..60, z 3..20 runs past the base's edge. It is cut
-/// all along z = 0, and 40..60 of that is open.
+/// Base x 0..40 or 20..40, y 0..30; a wall on y = 15, x 10..60 or 0..60, z 3..20 runs past the base's
+/// edge at one end or at both. It is cut all along z = 0. That it is the longer of the two leaves
+/// nothing open between them, as with two sheets of unequal height at a corner.
 #[test]
-fn a_wall_past_the_edge_of_a_base_says_what_stays_open() {
-    let (taken, met) = flat(&[
-        level(0.0, [0.0, 40.0], [0.0, 30.0], [20.0, 5.0, 0.0]),
-        across_y(15.0, [10.0, 60.0], [3.0, 20.0], [30.0, 15.0, 10.0]),
-    ]);
-    assert_lengths(&taken, &met, &[((1, 0), 3.0)]);
-    let open: Vec<_> = taken
-        .left(&met)
-        .into_iter()
-        .filter(|l| matches!(l, Left::Open([1, 0], _)))
-        .collect();
-    assert_eq!(open.len(), 1);
+fn a_wall_may_run_past_the_edge_of_a_base() {
+    for (base, wall) in [([0.0, 40.0], [10.0, 60.0]), ([20.0, 40.0], [0.0, 60.0])] {
+        let list = [
+            level(0.0, base, [0.0, 30.0], [30.0, 5.0, 0.0]),
+            across_y(15.0, wall, [3.0, 20.0], [30.0, 15.0, 10.0]),
+        ];
+        let (taken, met) = flat(&list);
+        assert_lengths(&taken, &met, &[((1, 0), 3.0)]);
+        let all = [shared(0, &list[0], 1, &list[1]).unwrap()];
+        assert_eq!(taken.left(&met, &all), []);
+    }
+}
+
+/// A box without its last two sides: base z = 0, x -5..40, y -5..30, a lid z = 20 over it, A on
+/// y = 0, x -5..40, z -1..25, and B on x = 0, y -5..30, z -1..12, whose surface runs on only 3 more. A is
+/// cut along B from the base to the lid, and B comes to it up to 12: from there to the lid is a
+/// hole, named at (0, 0, 16). Without the lid A is the higher one, and nothing is said.
+#[test]
+fn a_hole_between_two_joints_is_named() {
+    let list = [
+        level(0.0, [-5.0, 40.0], [-5.0, 30.0], [20.0, 15.0, 0.0]),
+        across_y(0.0, [-5.0, 40.0], [-1.0, 25.0], [20.0, 0.0, 10.0]),
+        across_x(0.0, [-5.0, 30.0], [-1.0, 12.0], [0.0, 15.0, 6.0]),
+        level(20.0, [-5.0, 40.0], [-5.0, 30.0], [20.0, 15.0, 20.0]),
+    ];
+    for sheets in [3, 4] {
+        let list = &list[..sheets];
+        let mut laid: Vec<Laid> = list.iter().map(Flat::laid).collect();
+        laid[2].charts[0].outline[2].limit = 3.0;
+        let mut all = Vec::new();
+        for (j, b) in list.iter().enumerate() {
+            let before = list.iter().enumerate().take(j);
+            all.extend(before.filter_map(|(i, a)| shared(i, a, j, b)));
+        }
+        let (taken, met) = decided(&laid, &all, false);
+        assert!(met.cuts.contains(&(1, 2)) && met.cuts.contains(&(2, 1)));
+        let left = taken.left(&met, &all);
+        if sheets == 3 {
+            assert_eq!(left, []);
+            continue;
+        }
+        let [Left::Open([1, 2], (of, t))] = left[..] else {
+            panic!("{left:?}");
+        };
+        let p = all[of].place(0, t);
+        assert!((p[0].abs() < 1e-6) && (p[1] - 16.0).abs() < 1e-3, "{p:?}");
+    }
 }
 
 /// The ruling at `u` along a round sheet unrolled, met by a flat one at `x`.
@@ -328,6 +365,7 @@ fn the_sides_a_place_lies_beyond() {
     let side = |(edge, (p, q))| Side {
         edge,
         line: vec![p, q],
+        at: vec![0.0, 1.0],
         free: true,
         limit: f64::INFINITY,
     };
@@ -341,20 +379,6 @@ fn the_sides_a_place_lies_beyond() {
     assert_eq!(chart.beyond([25.0, -3.0], 1e-6), Some(vec![0, 1]));
     assert_eq!(chart.beyond([-1.0, -3.0], 1e-6), Some(vec![0, 5]));
     assert_eq!(chart.beyond([3.0, 3.0], 1e-6), None);
-}
-
-/// Base x 20..40; a wall on y = 15 runs 20 past it at both ends, x 0..60. Both ends are open, and
-/// each is named.
-#[test]
-fn every_open_part_of_a_border_is_named() {
-    let (taken, met) = flat(&[
-        level(0.0, [20.0, 40.0], [0.0, 30.0], [30.0, 5.0, 0.0]),
-        across_y(15.0, [0.0, 60.0], [3.0, 20.0], [30.0, 15.0, 10.0]),
-    ]);
-    assert_lengths(&taken, &met, &[((1, 0), 3.0)]);
-    let left = taken.left(&met);
-    let open = left.iter().filter(|l| matches!(l, Left::Open([1, 0], _)));
-    assert_eq!(open.count(), 2, "{left:?}");
 }
 
 /// Sheet 1 on x = 20 stands 2 over the base, and its surface ends at y = 15, half way over: it
@@ -421,6 +445,7 @@ fn a_sheet_that_narrows_is_not_continued_to_its_point() {
         let side = |(edge, (p, q)): (usize, (Place, Place))| Side {
             edge,
             line: vec![p, q],
+            at: vec![0.0, 1.0],
             free: true,
             limit: f64::INFINITY,
         };
@@ -449,7 +474,7 @@ fn a_sheet_that_narrows_is_not_continued_to_its_point() {
 }
 
 /// A disc of radius 10, one closed side; a wall on x = 13, y -6..6, through its plane. The disc
-/// goes on to the wall's ends, sqrt(13^2 + 6^2) - 10, and is open along the wall's plane past both.
+/// goes on to the wall's ends, sqrt(13^2 + 6^2) - 10; nothing closes it past them or behind it.
 /// At 21 from its side the disc would go farther than it is wide: it is not `near` there.
 #[test]
 fn a_disc_goes_on_past_its_one_side() {
@@ -463,6 +488,7 @@ fn a_disc_goes_on_past_its_one_side() {
             outline: vec![Side {
                 edge: 0,
                 line: (0..=720).map(round).collect(),
+                at: (0..=720).map(|i| f64::from(i) / 720.0).collect(),
                 free: true,
                 limit: f64::INFINITY,
             }],
@@ -481,9 +507,7 @@ fn a_disc_goes_on_past_its_one_side() {
     };
     let (taken, met) = of(13.0);
     assert_lengths(&taken, &met, &[((0, 0), 205.0_f64.sqrt() - 10.0)]);
-    let left = taken.left(&met);
-    let open = left.iter().filter(|l| matches!(l, Left::Open([0, 1], _)));
-    assert_eq!(open.count(), 2, "{left:?}");
+    assert_eq!(taken.endless(&met), BTreeSet::from([(0, 0)]));
     assert!(taken.stretches.iter().any(|s| s.near));
     assert!(of(31.0).0.stretches.iter().all(|s| !s.near));
 }
@@ -511,7 +535,7 @@ fn a_curve_over_a_hole_is_in_reach_beside_it() {
     let (taken, met) = decided(&laid, &all, false);
     let both = [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)];
     assert_eq!(met.cuts, BTreeSet::from(both));
-    let left = taken.left(&met);
+    let left = taken.left(&met, &all);
     let open = left.iter().filter(|l| matches!(l, Left::Open([1, 0], _)));
     assert_eq!((open.count(), left.len()), (1, 1), "{left:?}");
 }

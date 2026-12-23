@@ -1,6 +1,7 @@
 //! The curves the sheets of a list share, taken apart into the [`Stretch`]es
 //! [`super::sheet_contacts::settle`] decides on, and what its decision asks of each sheet: how far
-//! each side is continued ([`Taken::lengths`]), and what stays open ([`Taken::open`]).
+//! each side is continued ([`Taken::lengths`]), and what stays open ([`Taken::left`]). What the
+//! curves part each sheet into is [`super::sheet_cells`]'s.
 //!
 //! Each sheet is laid out flat: every surface of it is a [`Chart`], a map of the surface in
 //! lengths along it, so that a plane is itself and a cylinder is unrolled. A side is the polyline
@@ -18,7 +19,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::planar_disjoint::{cross2, dot2, point_in_polygon_2d, sub2, PolyClass};
-use super::sheet_contacts::{Contacts, Standing, Stretch};
+use super::sheet_cells::{cells, cells_at, Away, Beside};
+use super::sheet_contacts::{Cells, Contacts, Standing, Stretch};
 use crate::error::Result;
 
 /// A place in a chart, in lengths along the surface.
@@ -34,6 +36,8 @@ const HALVINGS: usize = 60;
 /// How much farther than it has to a sheet is continued where cuts take the rest away: of the
 /// length, and of its size.
 const ROOM: [f64; 2] = [0.05, 0.01];
+/// How much of a side's limit is all of it: a curve is split at the limit, near enough.
+const SPENT: f64 = 1.0 - 1e-6;
 /// The side no sheet is continued at: what lies beyond it is out of reach.
 const NEVER: usize = usize::MAX;
 
@@ -44,6 +48,9 @@ pub struct Side {
     pub edge: usize,
     /// Its polyline, the way the outline runs, with the face on its left.
     pub line: Vec<Place>,
+    /// How far along the edge each corner of the polyline is, in its length: from 0 to 1, or back.
+    /// The same place of the edge has the same measure in every chart.
+    pub at: Vec<f64>,
     /// Whether the sheet can be continued past it: no other face shares it.
     pub free: bool,
     /// How far its surface runs on past it.
@@ -92,6 +99,8 @@ pub struct Shared {
 
 /// How far beyond sides of a sheet something lies, by edge.
 type Past = BTreeMap<usize, f64>;
+/// How far sheets are continued, by sheet and edge.
+type Far = BTreeMap<(usize, usize), f64>;
 
 /// A stretch's own measures, beside what [`Stretch`] says of it.
 #[derive(Debug, Clone)]
@@ -103,20 +112,25 @@ struct Measured {
     nearest: (f64, f64),
     /// For each of the two sheets, how far beyond its sides the stretch goes.
     past: [Past; 2],
-    /// Whether it ends where a sheet may be continued no farther.
-    runs_out: bool,
+    /// What is at its two ends.
+    ends: [End; 2],
+}
+
+/// What is at an end of a stretch.
+#[derive(Debug, Clone, Default)]
+struct End {
+    /// The stretch its curve goes on with, and at which end of that.
+    next: Option<(usize, usize)>,
+    /// For each of the two sheets, the other sheets whose curves on it pass here.
+    through: [BTreeSet<usize>; 2],
+    /// For each of the two sheets, its sides past which its surface runs on no farther than here.
+    spent: [BTreeSet<usize>; 2],
 }
 
 impl Measured {
     /// Half way along it.
     fn middle(&self) -> OnCurve {
         (self.shared, 0.5 * (self.span[0] + self.span[1]))
-    }
-
-    /// Its end farther from where it is nearest to its sheets.
-    fn far_end(&self) -> OnCurve {
-        let ([a, b], near) = (self.span, self.nearest.0);
-        (self.shared, if near - a > b - near { a } else { b })
     }
 }
 
@@ -125,9 +139,11 @@ impl Measured {
 pub struct Taken {
     /// What [`super::sheet_contacts::settle`] takes.
     pub stretches: Vec<Stretch>,
+    /// What each sheet is parted into, which it takes too.
+    pub cells: Vec<Cells>,
     measured: Vec<Measured>,
     /// By sheet and edge, how far the sheet runs back from that side.
-    behind: BTreeMap<(usize, usize), f64>,
+    behind: Far,
     /// By sheet, how near two places are one.
     near: Vec<f64>,
 }
@@ -139,25 +155,27 @@ pub type OnCurve = (usize, f64);
 /// Something a decision leaves for the user to know.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Left {
-    /// The first sheet is cut along the second's surface here, and the second does not come to it.
+    /// The first sheet is cut along the second's surface here, and the second does not come to it:
+    /// between places where the border is closed, or nowhere along it.
     Open([usize; 2], OnCurve),
     /// The two would meet here, within the length of both, and are left as they are.
     Apart([usize; 2], OnCurve),
-    /// The sheet is cut here past its side (the edge), whose surface runs on no farther.
+    /// The sheet ends here past its side (the edge), whose surface runs on no farther, short of the
+    /// end of what it meets.
     Ends([usize; 2], OnCurve),
 }
 
-fn dist(a: Place, b: Place) -> f64 {
+pub(super) fn dist(a: Place, b: Place) -> f64 {
     let d = sub2(a, b);
     dot2(d, d).sqrt()
 }
 
-fn between(a: Place, b: Place, t: f64) -> Place {
+pub(super) fn between(a: Place, b: Place, t: f64) -> Place {
     [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]
 }
 
 /// The parts of a polyline.
-fn parts(line: &[Place]) -> impl Iterator<Item = (Place, Place)> + '_ {
+pub(super) fn parts(line: &[Place]) -> impl Iterator<Item = (Place, Place)> + '_ {
     line.iter().copied().zip(line.iter().copied().skip(1))
 }
 
@@ -172,7 +190,7 @@ fn off(line: &[Place], p: Place) -> f64 {
 }
 
 /// The length of a polyline.
-fn length(line: &[Place]) -> f64 {
+pub(super) fn length(line: &[Place]) -> f64 {
     parts(line).map(|(a, b)| dist(a, b)).sum()
 }
 
@@ -197,7 +215,7 @@ fn along(line: &[Place], t: f64) -> Place {
     }
 }
 
-fn unit(d: Place) -> Place {
+pub(super) fn unit(d: Place) -> Place {
     let l = dot2(d, d).sqrt();
     if l > 0.0 {
         [d[0] / l, d[1] / l]
@@ -208,7 +226,7 @@ fn unit(d: Place) -> Place {
 
 /// Where two segments, `b` carried on without end past the ends `ends` says, cross: the fraction
 /// of `a`. Parallel ones do not.
-fn crossing(a: (Place, Place), b: (Place, Place), ends: [bool; 2]) -> Option<f64> {
+pub(super) fn crossing(a: (Place, Place), b: (Place, Place), ends: [bool; 2]) -> Option<f64> {
     let (u, v) = (sub2(a.1, a.0), sub2(b.1, b.0));
     let turn = cross2(u, v);
     if turn.abs() <= 1e-12 * dot2(u, u).sqrt() * dot2(v, v).sqrt() {
@@ -221,9 +239,9 @@ fn crossing(a: (Place, Place), b: (Place, Place), ends: [bool; 2]) -> Option<f64
 }
 
 /// Of a side carried on straight past both its ends, the place nearest to a point.
-struct Foot {
+pub(super) struct Foot {
     /// How far the point lies outside the side; negative on the face's side of it.
-    out: f64,
+    pub(super) out: f64,
     /// The side's direction there.
     along: Place,
     /// The place itself.
@@ -232,8 +250,13 @@ struct Foot {
 
 impl Side {
     /// The farthest a sheet of size `size` is continued past it.
-    fn most(&self, size: f64) -> f64 {
+    pub(super) fn most(&self, size: f64) -> f64 {
         self.limit.min(FARTHEST * size)
+    }
+
+    /// Whether its polyline runs the way its edge is measured.
+    pub(super) fn forward(&self) -> bool {
+        self.at.first() <= self.at.last()
     }
 
     /// Whether it comes back to its start: it is the whole outline, and has no ends to carry on.
@@ -245,14 +268,14 @@ impl Side {
     }
 
     /// Its parts, each with the ends at which it is carried on.
-    fn carried(&self) -> impl Iterator<Item = ((Place, Place), [bool; 2])> + '_ {
+    pub(super) fn carried(&self) -> impl Iterator<Item = ((Place, Place), [bool; 2])> + '_ {
         let (ring, last) = (self.is_ring(), self.line.len().saturating_sub(2));
         parts(&self.line)
             .enumerate()
             .map(move |(i, p)| (p, [i == 0 && !ring, i == last && !ring]))
     }
 
-    fn foot(&self, p: Place) -> Foot {
+    pub(super) fn foot(&self, p: Place) -> Foot {
         let mut best = (f64::INFINITY, 0.0);
         let mut found = Foot {
             out: f64::INFINITY,
@@ -286,19 +309,6 @@ impl Side {
     fn apart(&self, p: Place) -> f64 {
         off(&self.line, p)
     }
-
-    /// The place half way along it.
-    fn middle(&self) -> Place {
-        let mut left = 0.5 * length(&self.line);
-        for (a, b) in parts(&self.line) {
-            let l = dist(a, b);
-            if left <= l && l > 0.0 {
-                return between(a, b, left / l);
-            }
-            left -= l;
-        }
-        self.line.last().copied().unwrap_or([0.0; 2])
-    }
 }
 
 impl Chart {
@@ -309,10 +319,12 @@ impl Chart {
             .collect()
     }
 
-    /// Whether a place lies within the outline, away from every side of it.
+    /// Whether a place lies within the outline, away from every side of it; in a hole too: a curve
+    /// that ends there does not go through the sheet either.
     fn holds(&self, p: Place, near: f64) -> bool {
         let clear = |s: &Side| s.apart(p) > near;
-        point_in_polygon_2d(&self.rings(), p, near) == PolyClass::Inside
+        let outline = self.outline.iter().flat_map(|s| s.line.iter().copied());
+        point_in_polygon_2d(&[outline.collect()], p, near) == PolyClass::Inside
             && self.outline.iter().all(clear)
     }
 
@@ -383,7 +395,7 @@ impl Chart {
     /// The sides the sheet must be continued at to reach `p`, by their places in the outline: none
     /// where it is on the sheet, `None` where no continuing reaches it (a hole, or past a side
     /// that another face shares).
-    fn beyond(&self, p: Place, near: f64) -> Option<Vec<usize>> {
+    pub(super) fn beyond(&self, p: Place, near: f64) -> Option<Vec<usize>> {
         if point_in_polygon_2d(&self.rings(), p, near) != PolyClass::Outside {
             return Some(Vec::new());
         }
@@ -423,6 +435,8 @@ struct Read<'a> {
     behind: Vec<Vec<f64>>,
     /// The curves that end within the sheet, each by the sheet it is shared with and its chain.
     stops: BTreeSet<(usize, usize)>,
+    /// The cells beside each curve.
+    beside: Beside,
 }
 
 /// The chains of `shared` that end within the sheet `sheet` as drawn: the surface they are shared
@@ -454,61 +468,6 @@ fn stops(sheet: usize, laid: &Laid, shared: &[Shared]) -> BTreeSet<(usize, usize
     stop.map(|(_, (of, ..))| *of).collect()
 }
 
-impl Read<'_> {
-    /// Straight ways inside the sheet from the place `keep` to `to`, over the edges its charts share.
-    fn way(&self, keep: (usize, Place), to: (usize, Place)) -> Vec<(usize, Place, Place)> {
-        let mut from: BTreeMap<usize, (usize, usize)> = BTreeMap::new();
-        let mut next = vec![keep.0];
-        while let (Some(c), false) = (next.pop(), from.contains_key(&to.0)) {
-            let shared = self.laid.charts.get(c).into_iter().flat_map(|x| &x.outline);
-            for side in shared.filter(|s| !s.free) {
-                let joins = |d: &(usize, &Chart)| {
-                    d.0 != c && d.1.outline.iter().any(|s| s.edge == side.edge)
-                };
-                for (d, _) in self.laid.charts.iter().enumerate().filter(joins) {
-                    if d != keep.0 && !from.contains_key(&d) {
-                        from.insert(d, (c, side.edge));
-                        next.push(d);
-                    }
-                }
-            }
-        }
-        let middle = |c: usize, edge: usize| {
-            let chart = self.laid.charts.get(c)?;
-            let side = chart.outline.iter().find(|s| s.edge == edge)?;
-            Some(side.middle())
-        };
-        let (mut way, mut end) = (Vec::new(), to);
-        while end.0 != keep.0 {
-            let Some((c, edge)) = from.get(&end.0).copied() else {
-                return way;
-            };
-            let (Some(here), Some(there)) = (middle(end.0, edge), middle(c, edge)) else {
-                return way;
-            };
-            way.push((end.0, here, end.1));
-            end = (c, there);
-        }
-        way.push((keep.0, keep.1, end.1));
-        way
-    }
-}
-
-/// Whether the straight way from `a` to `b` crosses a polyline an odd number of times. A line met
-/// at one of its corners counts once.
-fn crosses(line: &[Place], a: Place, b: Place) -> bool {
-    let d = sub2(b, a);
-    let over = |p: Place| cross2(d, sub2(p, a)) >= 0.0;
-    let mut odd = false;
-    for (p, q) in parts(line) {
-        if over(p) != over(q) {
-            let t = crossing((a, b), (p, q), [true, true]);
-            odd ^= t.is_some();
-        }
-    }
-    odd
-}
-
 impl Shared {
     /// The place `t` along it, in the chart of the first or the second of its sheets.
     #[must_use]
@@ -517,13 +476,13 @@ impl Shared {
     }
 
     /// Its polyline in the chart of the first or the second of its sheets.
-    fn on(&self, which: usize) -> Vec<Place> {
+    pub(super) fn on(&self, which: usize) -> Vec<Place> {
         let of = |p: &[Place; 2]| p.get(which).copied();
         self.line.iter().filter_map(of).collect()
     }
 
     /// Which of its sheets `sheet` is.
-    fn which(&self, sheet: usize) -> Option<usize> {
+    pub(super) fn which(&self, sheet: usize) -> Option<usize> {
         self.sheets.iter().position(|s| *s == sheet)
     }
 }
@@ -635,6 +594,7 @@ fn stands(
     let mut out = Stand {
         standing: Standing {
             sheet,
+            cells: cells_at(&read.beside, of, 0.5 * (span[0] + span[1])),
             ends_within: read.stops.contains(&(other, s.chain)),
             ..Standing::default()
         },
@@ -651,7 +611,10 @@ fn stands(
             // A curve may run deepest between its ends.
             let corners = (0..line.len()).map(|i| i as f64);
             let within = corners.filter(|t| *t > span[0] && *t < span[1]);
-            let on: Vec<Place> = within.chain(span).map(|t| at(&line, t)).collect();
+            let mut stops = vec![span[0]];
+            stops.extend(within);
+            stops.push(span[1]);
+            let on: Vec<Place> = stops.iter().map(|t| at(&line, *t)).collect();
             for i in sides {
                 let (Some(side), Some(behind)) = (c.outline.get(i), behind.get(i)) else {
                     continue;
@@ -659,9 +622,21 @@ fn stands(
                 let foot = side.foot(p);
                 let far = on.iter().map(|q| side.foot(*q).out);
                 out.standing.beyond.insert(side.edge);
-                // Asked where the curve comes nearest to the side: that is where it is reached.
-                let (t, at_side) = nearest_to(side, &line, span);
-                if dot2(at_side.along, along(&line, t)).abs() > ACROSS {
+                // Asked where the curve comes nearest to the side: that is where it is reached. One
+                // that is still away there may bend to run along the side farther on, as the bottom
+                // of a trough does under a sheet as wide.
+                let runs_along =
+                    |t: f64, foot: &Foot| dot2(foot.along, along(&line, t)).abs() > ACROSS;
+                let (t, nearest) = nearest_to(side, &line, span);
+                let mut middles = stops.iter().zip(stops.iter().skip(1));
+                let away = nearest.out > read.laid.near;
+                if runs_along(t, &nearest)
+                    || away
+                        && middles.any(|(a, b)| {
+                            let t = 0.5 * (a + b);
+                            runs_along(t, &side.foot(at(&line, t)))
+                        })
+                {
                     out.standing.heads.insert(side.edge);
                 }
                 out.near &= foot.out <= behind + read.laid.near;
@@ -673,36 +648,6 @@ fn stands(
                 out.standing.beyond.insert(NEVER);
             }
         }
-    }
-    for keep in &read.laid.keep {
-        let ways = read.way(*keep, (chart, p));
-        // Which curves of which sheet lie between, each counted over all the charts it runs through.
-        let mut odd: BTreeSet<(usize, usize)> = BTreeSet::new();
-        for z in shared {
-            let Some(mine) = z.which(sheet) else { continue };
-            let other = z.sheets.iter().copied().find(|x| *x != sheet)?;
-            let itself = z.sheets == s.sheets && z.chain == s.chain;
-            if itself || read.stops.contains(&(other, z.chain)) {
-                continue;
-            }
-            let theirs = z.on(mine);
-            // Two curves through one line are told apart no nearer than both are known.
-            let near = read.laid.near.max(s.within + z.within);
-            for (c, a, b) in ways.iter().filter(|w| z.charts.get(mine) == Some(&w.0)) {
-                // A curve through the point to keep, or along the stretch itself, as where three
-                // sheets meet in one line, has neither of them on its other side.
-                let through = |of: usize, q: Place, end: (usize, Place)| {
-                    (of, q) == end && off(&theirs, q) <= near
-                };
-                let on_it = through(*c, *a, *keep) || through(*c, *b, (chart, p));
-                if !on_it && crosses(&theirs, *a, *b) && !odd.remove(&(other, z.chain)) {
-                    odd.insert((other, z.chain));
-                }
-            }
-        }
-        out.standing
-            .parted_by
-            .push(odd.iter().map(|o| o.0).collect());
     }
     Some(out)
 }
@@ -777,19 +722,27 @@ pub fn stretches(
         let of = |c: &Chart| c.outline.iter().map(|s| c.behind(s)).collect();
         x.charts.iter().map(of).collect()
     };
-    let reads: Vec<Read> = laid
-        .iter()
-        .enumerate()
-        .map(|(i, x)| Read {
-            laid: x,
-            behind: behind(x),
-            stops: stops(i, x, shared),
-        })
-        .collect();
     let mut taken = Taken {
         near: laid.iter().map(|x| x.near).collect(),
         ..Taken::default()
     };
+    let away: Vec<Away> = shared.iter().map(|s| away(laid, s)).collect();
+    let mut reads: Vec<Read> = Vec::new();
+    for (i, x) in laid.iter().enumerate() {
+        let stops = stops(i, x, shared);
+        let ends = |s: &Shared| {
+            let other = s.sheets.iter().find(|z| **z != i);
+            other.is_some_and(|z| stops.contains(&(*z, s.chain)))
+        };
+        let (cells, beside) = cells(i, x, shared, &away, &ends, poll)?;
+        taken.cells.push(cells);
+        reads.push(Read {
+            laid: x,
+            behind: behind(x),
+            stops,
+            beside,
+        });
+    }
     for (i, read) in reads.iter().enumerate() {
         for (c, behind) in read.laid.charts.iter().zip(&read.behind) {
             let sides = c
@@ -800,6 +753,8 @@ pub fn stretches(
             taken.behind.extend(sides);
         }
     }
+    // By curve, its first stretch and the one after its last.
+    let mut on_curve: Vec<[usize; 2]> = Vec::new();
     for (of, s) in shared.iter().enumerate() {
         poll()?;
         let mut splits = vec![0.0, s.line.len().saturating_sub(1) as f64];
@@ -877,11 +832,12 @@ pub fn stretches(
                 span,
                 nearest,
                 past: [a.past, b.past],
-                runs_out: false,
+                ends: span.map(|t| end_at(laid, shared, of, t)),
             });
         }
-        taken.mark_run_out(from, goes_on(laid, shared, of));
+        on_curve.push([from, taken.stretches.len()]);
     }
+    taken.join(&on_curve, laid, shared);
     // Two that touch as they are drawn go no farther to each other than they are long.
     let of = |s: &Stretch| [s.on[0].sheet, s.on[1].sheet];
     let drawn = |s: &&Stretch| s.on.iter().all(|x| x.beyond.is_empty());
@@ -892,99 +848,199 @@ pub fn stretches(
     Ok(taken)
 }
 
-/// Whether the curve `shared[of]` goes on at its start and at its end: another piece of its chain,
-/// or its own other end, is there on one of the two sheets. On the other it may be parted, where
-/// that is closed all round or goes over to its next surface.
-fn goes_on(laid: &[Laid], shared: &[Shared], of: usize) -> [bool; 2] {
-    let Some(s) = shared.get(of) else {
-        return [false; 2];
-    };
-    let ends = |z: &Shared| [z.line.first().copied(), z.line.last().copied()];
-    let size = s.sheets.iter().filter_map(|i| laid.get(*i)).map(|x| x.size);
-    let near = 2e-4 * size.fold(f64::INFINITY, f64::min);
-    let mine = ends(s);
-    let mut found = [false; 2];
-    for (here, found) in found.iter_mut().enumerate() {
-        let Some(p) = mine.get(here).copied().flatten() else {
+/// Where along the curve `s` each of its sheets is away: its surface there goes on past an edge at
+/// which the sheet goes over to another. A sheet of one surface is taken to go on with it, as it
+/// cuts.
+fn away(laid: &[Laid], s: &Shared) -> Away {
+    let mut found = Away::default();
+    for (which, found) in found.iter_mut().enumerate() {
+        let (Some(sheet), Some(on)) = (s.sheets.get(which), s.charts.get(which)) else {
             continue;
         };
-        let same = |z: &&Shared| z.sheets == s.sheets && z.chain == s.chain;
-        let chain = shared.iter().enumerate();
-        *found = chain.filter(|(_, z)| same(z)).any(|(k, z)| {
-            let theirs = ends(z).into_iter().enumerate();
-            let theirs = theirs.filter(|(there, _)| k != of || *there != here);
-            theirs.filter_map(|(_, q)| q).any(|q| {
-                let mut on = p.iter().zip(&q).zip(s.charts.iter().zip(&z.charts));
-                on.any(|((a, b), (c, d))| c == d && dist(*a, *b) <= near)
-            })
-        });
+        let Some(x) = laid.get(*sheet) else { continue };
+        let others = x.charts.iter().enumerate().filter(|(i, _)| i != on);
+        let joined: BTreeSet<usize> = others
+            .flat_map(|(_, c)| c.outline.iter().map(|side| side.edge))
+            .collect();
+        let Some(chart) = x.charts.get(*on) else {
+            continue;
+        };
+        let folds = || chart.outline.iter().filter(|f| joined.contains(&f.edge));
+        if folds().next().is_none() {
+            continue;
+        }
+        let line = s.on(which);
+        let last = line.len().saturating_sub(1) as f64;
+        let mut stops = vec![0.0, last];
+        for (i, part) in parts(&line).enumerate() {
+            let sides = chart.outline.iter().flat_map(Side::carried);
+            let on = sides.filter_map(|(side, ends)| crossing(part, side, ends));
+            stops.extend(on.map(|t| i as f64 + t));
+        }
+        stops.sort_by(f64::total_cmp);
+        for (a, b) in stops.iter().zip(stops.iter().skip(1)) {
+            let p = at(&line, 0.5 * (a + b));
+            let past = folds().any(|f| f.foot(p).out > x.near);
+            if a < b && past && chart.beyond(p, x.near).is_none() {
+                // A curve carried on past its end is as it is there.
+                let a = if *a <= 0.0 { f64::NEG_INFINITY } else { *a };
+                let b = if *b >= last { f64::INFINITY } else { *b };
+                found.push([a, b]);
+            }
+        }
     }
     found
+}
+
+/// What passes the place `t` of the curve `shared[of]`; what the curve goes on with is not known yet.
+fn end_at(laid: &[Laid], shared: &[Shared], of: usize, t: f64) -> End {
+    let mut end = End::default();
+    let Some(s) = shared.get(of) else { return end };
+    for (which, (through, spent)) in end.through.iter_mut().zip(&mut end.spent).enumerate() {
+        let (Some(sheet), Some(chart)) = (s.sheets.get(which), s.charts.get(which)) else {
+            continue;
+        };
+        let Some(x) = laid.get(*sheet) else { continue };
+        let p = s.place(which, t);
+        let others = shared.iter().enumerate().filter(|(k, _)| *k != of);
+        for (_, z) in others {
+            let Some(mine) = z.which(*sheet).filter(|m| z.charts.get(*m) == Some(chart)) else {
+                continue;
+            };
+            if off(&z.on(mine), p) <= (10.0 * x.near).max(s.within + z.within) {
+                through.extend(z.sheets.iter().filter(|o| *o != sheet));
+            }
+        }
+        let sides = x.charts.get(*chart).into_iter().flat_map(|c| &c.outline);
+        let limited = sides.filter(|side| side.limit.is_finite() && side.limit > 0.0);
+        let at_limit = limited.filter(|side| side.foot(p).out >= SPENT * side.most(x.size));
+        spent.extend(at_limit.map(|side| side.edge));
+    }
+    end
+}
+
+/// Whether the end `t` of the curve `s` is the end `u` of `z`, another piece of its chain or itself,
+/// on one of the two sheets. On the other it may be parted, where that is closed all round or goes
+/// over to its next surface.
+fn goes_on(laid: &[Laid], (s, t): (&Shared, f64), (z, u): (&Shared, f64)) -> bool {
+    let size = s.sheets.iter().filter_map(|i| laid.get(*i)).map(|x| x.size);
+    let near = 2e-4 * size.fold(f64::INFINITY, f64::min);
+    let charts = s.charts.iter().zip(&z.charts).enumerate();
+    let mut same = charts.filter(|(_, (c, d))| c == d).map(|(which, _)| which);
+    same.any(|which| dist(s.place(which, t), z.place(which, u)) <= near)
 }
 
 /// Of a stretch a sheet is cut along: what it is to that sheet, what to the one that cuts it, its
 /// measures, and how far beyond the first one's sides it goes.
 type Cut<'a> = (&'a Standing, &'a Standing, &'a Measured, &'a Past);
 
-/// Whether a stretch is on what stays of a sheet: all sides it is beyond are continued, and no cut
-/// parts it from one of the points to keep.
-fn stays(x: &Standing, met: &Contacts) -> bool {
-    let reached = x
-        .beyond
-        .iter()
-        .all(|k| met.continued.contains(&(x.sheet, *k)));
-    let mut kept = x.parted_by.iter();
-    reached && kept.any(|by| by.iter().all(|z| !met.cuts.contains(&(x.sheet, *z))))
+/// What a decision leaves of each sheet.
+struct Kept<'a> {
+    met: &'a Contacts,
+    /// By sheet, the cells that stay.
+    cells: Vec<BTreeSet<usize>>,
+    /// The sides, by sheet, past which what stays goes on with no cut to close it.
+    endless: BTreeSet<(usize, usize)>,
 }
 
-/// Whether a stretch is on the sheet as drawn, or on what stays of it.
-fn comes(y: &Standing, met: &Contacts) -> bool {
-    y.beyond.is_empty() || stays(y, met)
-}
+impl Kept<'_> {
+    /// Whether a stretch is on what stays of its sheet.
+    fn stays(&self, x: &Standing) -> bool {
+        let on = |k: &usize| self.met.continued.contains(&(x.sheet, *k));
+        let cells = self.cells.get(x.sheet);
+        x.beyond.iter().all(on) && cells.is_some_and(|c| !c.is_disjoint(&x.cells))
+    }
 
-/// Whether the sheet `x` is cut by `y` along a stretch that is this to it.
-fn cut_along(x: &Standing, y: &Standing, met: &Contacts) -> bool {
-    met.cuts.contains(&(x.sheet, y.sheet)) && !x.ends_within && stays(x, met)
+    /// Whether a stretch is on the sheet as drawn, or on what stays of it.
+    fn comes(&self, y: &Standing) -> bool {
+        y.beyond.is_empty() || self.stays(y)
+    }
+
+    /// Whether the sheet `x` is cut by `y` along a stretch that is this to it.
+    fn cut_along(&self, x: &Standing, y: &Standing) -> bool {
+        self.met.cuts.contains(&(x.sheet, y.sheet)) && !x.ends_within && self.stays(x)
+    }
+
+    /// Whether a stretch lies past a side with nothing to close what stays there.
+    fn is_endless(&self, x: &Standing) -> bool {
+        let mut beyond = x.beyond.iter();
+        beyond.any(|k| self.endless.contains(&(x.sheet, *k)))
+    }
 }
 
 impl Taken {
-    /// Notes which of the stretches from `from` on, those of one curve, end where a sheet may be
-    /// continued no farther: at the curve's end, unless it goes on there (`ends`: at its start and
-    /// its end), or beside one out of reach.
-    fn mark_run_out(&mut self, from: usize, ends: [bool; 2]) {
-        let never = |s: &Stretch| s.on.iter().any(|x| x.beyond.contains(&NEVER));
-        let out: Vec<bool> = self.stretches.iter().skip(from).map(never).collect();
-        for (i, m) in self.measured.iter_mut().skip(from).enumerate() {
-            let before = i.checked_sub(1).and_then(|k| out.get(k)).copied();
-            let after = out.get(i + 1).copied();
-            m.runs_out = before.unwrap_or(!ends[0]) || after.unwrap_or(!ends[1]);
+    /// Links the stretches one after the other along each curve, and over the ends of its pieces.
+    fn join(&mut self, on_curve: &[[usize; 2]], laid: &[Laid], shared: &[Shared]) {
+        let mut links: Vec<[(usize, usize); 2]> = Vec::new();
+        for [from, to] in on_curve {
+            links.extend((*from..*to).skip(1).map(|i| [(i - 1, 1), (i, 0)]));
+        }
+        // The ends of the curves: the curve, the place on it, and the stretch that ends there.
+        let mut ends = Vec::new();
+        for (s, [from, to]) in shared.iter().zip(on_curve) {
+            if let (true, Some(last)) = (from < to, to.checked_sub(1)) {
+                ends.push((s, 0.0, (*from, 0)));
+                ends.push((s, s.line.len().saturating_sub(1) as f64, (last, 1)));
+            }
+        }
+        for (i, (s, t, one)) in ends.iter().enumerate() {
+            for (z, u, two) in ends.iter().skip(i + 1) {
+                let same = z.sheets == s.sheets && z.chain == s.chain;
+                if same && goes_on(laid, (s, *t), (z, *u)) {
+                    links.push([*one, *two]);
+                }
+            }
+        }
+        for [one, two] in links {
+            for ((i, end), to) in [(one, two), (two, one)] {
+                let end = self.measured.get_mut(i).and_then(|m| m.ends.get_mut(end));
+                if let Some(end) = end {
+                    end.next = Some(to);
+                }
+            }
+        }
+    }
+
+    /// What `met` leaves of each sheet.
+    fn kept<'a>(&self, met: &'a Contacts) -> Kept<'a> {
+        let (mut cells, mut endless) = (Vec::new(), BTreeSet::new());
+        for (i, sheet) in self.cells.iter().enumerate() {
+            let on = |k: usize| met.continued.contains(&(i, k));
+            let staying = sheet.staying(on, |z| met.cuts.contains(&(i, z)));
+            for cell in staying.iter().filter_map(|c| sheet.cells.get(*c)) {
+                let open = cell.endless.iter().filter(|k| on(**k));
+                endless.extend(open.map(|k| (i, *k)));
+            }
+            cells.push(staying);
+        }
+        Kept {
+            met,
+            cells,
+            endless,
         }
     }
 
     /// The stretches a sheet is cut along, with what each is to it and to the sheet that cuts it.
-    fn cut<'a>(&'a self, met: &'a Contacts) -> impl Iterator<Item = Cut<'a>> {
+    fn cut<'a>(&'a self, kept: &'a Kept<'a>) -> impl Iterator<Item = Cut<'a>> {
         let all = self.stretches.iter().zip(&self.measured);
         all.flat_map(|(s, m)| {
             let ([a, b], [p, q]) = (&s.on, &m.past);
             [(a, b, m, p), (b, a, m, q)]
         })
-        .filter(|(x, y, ..)| cut_along(x, y, met))
+        .filter(move |(x, y, ..)| kept.cut_along(x, y))
     }
 
-    /// The sheets with a piece that no cut closes all round.
+    /// The sides, by sheet and edge, past which a continued sheet has nothing to close it.
     #[must_use]
-    pub fn unclosed(&self, met: &Contacts) -> BTreeSet<usize> {
-        let runs_out = self
-            .cut(met)
-            .filter(|(x, _, m, _)| m.runs_out && !x.beyond.is_empty());
-        runs_out.map(|(x, ..)| x.sheet).collect()
+    pub fn endless(&self, met: &Contacts) -> BTreeSet<(usize, usize)> {
+        self.kept(met).endless
     }
 
-    /// Where each two sheets that `met` brings to each other come nearest, and how far beyond their
+    /// Where each two sheets that are brought to each other come nearest, and how far beyond their
     /// sides that is; by the sheet that is cut and the one that cuts it.
-    fn contacts(&self, met: &Contacts) -> BTreeMap<(usize, usize), (OnCurve, f64)> {
+    fn contacts(&self, kept: &Kept) -> BTreeMap<(usize, usize), (OnCurve, f64)> {
         let mut found: BTreeMap<(usize, usize), (OnCurve, f64)> = BTreeMap::new();
-        for (x, y, m, _) in self.cut(met).filter(|(_, y, ..)| comes(y, met)) {
+        for (x, y, m, _) in self.cut(kept).filter(|(_, y, ..)| kept.comes(y)) {
             let (place, by) = m.nearest;
             let here = ((m.shared, place), by);
             let first = found.entry((x.sheet, y.sheet)).or_insert(here);
@@ -995,19 +1051,20 @@ impl Taken {
         found
     }
 
-    /// The places that a continued sheet must reach, by sheet: one on each stretch, or, of a sheet
-    /// no cut closes, where it comes nearest to each it meets.
+    /// The places that a continued sheet must reach, by sheet: one on each stretch, or, past a side
+    /// with nothing to close it, where the sheet comes nearest to each it meets.
     #[must_use]
     pub fn needed(&self, met: &Contacts) -> Vec<(usize, OnCurve)> {
-        let (unclosed, contacts) = (self.unclosed(met), self.contacts(met));
+        let kept = self.kept(met);
+        let contacts = self.contacts(&kept);
         let mut out = Vec::new();
-        for (x, y, m, _) in self.cut(met).filter(|(_, y, ..)| comes(y, met)) {
+        for (x, y, m, _) in self.cut(&kept).filter(|(_, y, ..)| kept.comes(y)) {
             for z in [x, y] {
-                if z.beyond.is_empty() || !stays(z, met) {
+                if z.beyond.is_empty() || !kept.stays(z) {
                     continue;
                 }
                 let nearest = contacts.get(&(x.sheet, y.sheet)).map(|c| c.0);
-                let place = nearest.filter(|_| unclosed.contains(&z.sheet));
+                let place = nearest.filter(|_| kept.is_endless(z));
                 out.push((z.sheet, place.unwrap_or_else(|| m.middle())));
             }
         }
@@ -1015,15 +1072,19 @@ impl Taken {
     }
 
     /// How far each side `met` continues has to go, by sheet and edge: as far as the piece that
-    /// stays reaches. A piece no cut closes goes along what it meets no farther than it is long,
-    /// or than it has to come to it.
+    /// stays reaches. Past a side with nothing to close it a sheet goes along what it meets no
+    /// farther than it is long, or than it has to come to it.
     #[must_use]
-    pub fn lengths(&self, met: &Contacts) -> BTreeMap<(usize, usize), f64> {
-        let (unclosed, contacts) = (self.unclosed(met), self.contacts(met));
-        let mut far: BTreeMap<(usize, usize), f64> = BTreeMap::new();
-        let mut least: BTreeMap<(usize, usize), f64> = BTreeMap::new();
-        for (x, y, m, past) in self.cut(met) {
-            let meets = comes(y, met);
+    pub fn lengths(&self, met: &Contacts) -> Far {
+        self.far(&self.kept(met))
+    }
+
+    fn far(&self, kept: &Kept) -> Far {
+        let contacts = self.contacts(kept);
+        let mut far: Far = BTreeMap::new();
+        let mut least: Far = BTreeMap::new();
+        for (x, y, m, past) in self.cut(kept) {
+            let meets = kept.comes(y);
             let mut goes = |sheet: usize, past: &Past| {
                 let gap = contacts.get(&(x.sheet, y.sheet)).filter(|_| meets);
                 for (edge, by) in past {
@@ -1033,7 +1094,7 @@ impl Taken {
                     }
                 }
             };
-            if meets || !unclosed.contains(&x.sheet) {
+            if meets || !kept.is_endless(x) {
                 goes(x.sheet, past);
             }
             // What cuts it comes to it, also where it is not cut itself.
@@ -1041,8 +1102,8 @@ impl Taken {
                 goes(y.sheet, if std::ptr::eq(p, past) { q } else { p });
             }
         }
-        for (of, by) in far.iter_mut().filter(|(of, _)| unclosed.contains(&of.0)) {
-            let at = |by: &BTreeMap<(usize, usize), f64>| by.get(of).copied().unwrap_or(0.0);
+        for (of, by) in far.iter_mut().filter(|(of, _)| kept.endless.contains(*of)) {
+            let at = |by: &Far| by.get(of).copied().unwrap_or(0.0);
             *by = by.min(at(&self.behind).max(at(&least)));
         }
         far
@@ -1051,10 +1112,12 @@ impl Taken {
     /// [`Taken::lengths`], a little more where cuts close all the sheet `laid` gains, so that they
     /// run right across it; never as far as where the sides next to it come together.
     #[must_use]
-    pub fn roomy(&self, met: &Contacts, laid: &[Laid]) -> BTreeMap<(usize, usize), f64> {
-        let (mut far, unclosed) = (self.lengths(met), self.unclosed(met));
+    pub fn roomy(&self, met: &Contacts, laid: &[Laid]) -> Far {
+        let kept = self.kept(met);
+        let mut far = self.far(&kept);
         let needed = far.clone();
-        for ((i, edge), by) in far.iter_mut().filter(|((i, _), _)| !unclosed.contains(i)) {
+        let closed = far.iter_mut().filter(|(of, _)| !kept.endless.contains(*of));
+        for ((i, edge), by) in closed {
             let Some(sheet) = laid.get(*i) else { continue };
             let lengths = |e: usize| needed.get(&(*i, e)).copied().unwrap_or(0.0);
             let mut most = f64::INFINITY;
@@ -1072,60 +1135,148 @@ impl Taken {
         far
     }
 
-    /// What `met` leaves open or apart: every open part of a border, each named once by its
-    /// first stretch, and for two sheets left apart where they are nearest.
-    #[must_use]
-    pub fn left(&self, met: &Contacts) -> Vec<Left> {
-        let mut open: Vec<Left> = Vec::new();
-        // The stretch before, where it was open too: one part of the border runs on over both.
-        let mut before: BTreeMap<[usize; 2], (usize, usize)> = BTreeMap::new();
-        let (far, unclosed) = (self.lengths(met), self.unclosed(met));
-        // Whether a piece no cut closes ends before the stretch does.
-        let ends_before = |z: &Standing, past: &Past| {
+    /// Whether the sheet `cut.0`, cut by `cut.1` along the stretch `i`, has it there; `None` where it
+    /// is not cut along that.
+    fn closed(&self, kept: &Kept, far: &Far, cut: (usize, usize), i: usize) -> Option<bool> {
+        let (s, m) = (self.stretches.get(i)?, self.measured.get(i)?);
+        let which = s.on.iter().position(|x| x.sheet == cut.0)?;
+        let (x, y) = (s.on.get(which)?, s.on.get(1 - which)?);
+        if y.sheet != cut.1 || !kept.cut_along(x, y) {
+            return None;
+        }
+        // Whether what stays of a sheet ends before the stretch does.
+        let short = |z: &Standing, past: &Past| {
             // A stretch is split `near` past the length, which is as good as at it.
             let near = self.near.get(z.sheet).copied().unwrap_or(0.0);
-            let short = |(e, by): (&usize, &f64)| {
-                let most = far.get(&(z.sheet, *e));
+            let mut past = past.iter();
+            past.any(|(edge, by)| {
+                let most = far.get(&(z.sheet, *edge));
                 most.is_some_and(|f| *by > f * (1.0 + 1e-9) + 2.0 * near)
-            };
-            unclosed.contains(&z.sheet) && past.iter().any(short)
+            })
         };
-        for (i, (s, m)) in self.stretches.iter().zip(&self.measured).enumerate() {
-            let ([a, b], [p, q]) = (&s.on, &m.past);
-            for (x, y, mine, theirs) in [(a, b, p, q), (b, a, q, p)] {
-                // Along a third sheet's edge the border is closed by nobody but `y`.
-                if !cut_along(x, y, met) {
-                    continue;
+        let (mine, theirs) = (m.past.get(which)?, m.past.get(1 - which)?);
+        Some(kept.comes(y) && (!short(y, theirs) || short(x, mine)))
+    }
+
+    /// The stretches round `i` on which the border of `cut.0` along `cut.1` is open, and whether it
+    /// is closed again where they end, at both ends: by `cut.1`, or by another sheet that cuts it.
+    /// Else it runs out to the sheet's own edge, as where one of two sheets is the higher.
+    fn hole(
+        &self,
+        kept: &Kept,
+        far: &Far,
+        cut: (usize, usize),
+        i: usize,
+    ) -> (BTreeSet<usize>, bool) {
+        let (mut run, mut closed) = (BTreeSet::from([i]), true);
+        for way in [0, 1] {
+            let (mut here, mut out) = (i, way);
+            loop {
+                let end = self.measured.get(here).and_then(|m| m.ends.get(out));
+                let next = end.and_then(|e| e.next);
+                match next.map(|(k, _)| self.closed(kept, far, cut, k)) {
+                    Some(Some(false)) => {}
+                    Some(Some(true)) => break,
+                    _ => {
+                        let on = self.stretches.get(here).map(|s| &s.on);
+                        let which = on.and_then(|on| on.iter().position(|x| x.sheet == cut.0));
+                        let through = end.zip(which).and_then(|(e, w)| e.through.get(w));
+                        closed &= through
+                            .into_iter()
+                            .flatten()
+                            .any(|z| *z != cut.1 && kept.met.cuts.contains(&(cut.0, *z)));
+                        break;
+                    }
                 }
-                let place = if !comes(y, met) {
-                    m.middle()
-                } else if ends_before(y, theirs) && !ends_before(x, mine) {
-                    m.far_end()
-                } else {
-                    continue;
+                let Some((k, at)) = next.filter(|(k, _)| run.insert(*k)) else {
+                    break;
                 };
-                let of = [x.sheet, y.sheet];
-                if before.insert(of, (m.shared, i + 1)) != Some((m.shared, i)) {
-                    open.push(Left::Open(of, place));
+                (here, out) = (k, 1 - at);
+            }
+        }
+        (run, closed)
+    }
+
+    /// The middle of the longest part of these stretches that is on one curve.
+    fn middle(&self, run: &BTreeSet<usize>, shared: &[Shared]) -> Option<OnCurve> {
+        let mut spans: BTreeMap<usize, [f64; 2]> = BTreeMap::new();
+        for m in run.iter().filter_map(|i| self.measured.get(*i)) {
+            let [a, b] = spans.entry(m.shared).or_insert(m.span);
+            (*a, *b) = (a.min(m.span[0]), b.max(m.span[1]));
+        }
+        let long = |(of, [a, b]): &(&usize, &[f64; 2])| {
+            let ends = shared.get(**of).map(|s| (s.place(0, *a), s.place(0, *b)));
+            ends.map_or(0.0, |(p, q)| dist(p, q))
+        };
+        let longest = spans.iter().max_by(|a, b| long(a).total_cmp(&long(b)));
+        longest.map(|(of, [a, b])| (*of, 0.5 * (a + b)))
+    }
+
+    /// What `met` leaves for the user to know: where a joint was asked for and stays open. That one
+    /// sheet goes on past the end of another that it is cut along is not such a place.
+    #[must_use]
+    pub fn left(&self, met: &Contacts, shared: &[Shared]) -> Vec<Left> {
+        let kept = self.kept(met);
+        let (far, contacts) = (self.far(&kept), self.contacts(&kept));
+        let mut left: Vec<Left> = Vec::new();
+        for cut in &met.cuts {
+            let of = [cut.0, cut.1];
+            let mut open: Vec<BTreeSet<usize>> = Vec::new();
+            for i in 0..self.stretches.len() {
+                if open.iter().any(|run| run.contains(&i))
+                    || self.closed(&kept, &far, *cut, i) != Some(false)
+                {
+                    continue;
                 }
+                let (run, hole) = self.hole(&kept, &far, *cut, i);
+                if hole && contacts.contains_key(cut) {
+                    left.extend(self.middle(&run, shared).map(|p| Left::Open(of, p)));
+                }
+                open.push(run);
+            }
+            if !contacts.contains_key(cut) {
+                let all = open.into_iter().flatten().collect();
+                left.extend(self.middle(&all, shared).map(|p| Left::Open(of, p)));
             }
         }
         let mut ends: BTreeMap<[usize; 2], OnCurve> = BTreeMap::new();
-        for (x, _, m, past) in self.cut(met).filter(|(_, _, m, _)| m.runs_out) {
-            for edge in past.keys() {
-                ends.entry([x.sheet, *edge]).or_insert_with(|| m.middle());
+        for (s, m) in self.stretches.iter().zip(&self.measured) {
+            for (which, x) in s.on.iter().enumerate() {
+                let Some(y) = s.on.get(1 - which) else {
+                    continue;
+                };
+                if !kept.cut_along(x, y) || !kept.comes(y) {
+                    continue;
+                }
+                for (t, end) in m.span.iter().zip(&m.ends) {
+                    // The other sheet goes on where this one can't.
+                    let next = end.next.and_then(|(k, _)| self.stretches.get(k));
+                    let theirs = next.map(|n| n.on.iter().filter(|z| z.sheet == y.sheet));
+                    if theirs.is_some_and(|mut z| !z.any(|z| kept.comes(z))) {
+                        continue;
+                    }
+                    let spent = end.spent.get(which).into_iter().flatten();
+                    for edge in spent.filter(|e| x.beyond.contains(e)) {
+                        ends.entry([x.sheet, *edge]).or_insert((m.shared, *t));
+                    }
+                }
             }
         }
-        open.extend(ends.into_iter().map(|(of, p)| Left::Ends(of, p)));
+        left.extend(ends.into_iter().map(|(of, p)| Left::Ends(of, p)));
+        let anywhere: Vec<BTreeSet<usize>> = self
+            .cells
+            .iter()
+            .enumerate()
+            .map(|(i, c)| c.staying(|_| true, |z| met.cuts.contains(&(i, z))))
+            .collect();
         let mut apart: BTreeMap<[usize; 2], (f64, OnCurve)> = BTreeMap::new();
         for (s, m) in self.stretches.iter().zip(&self.measured) {
             let [a, b] = &s.on;
             let met_already =
                 met.cuts.contains(&(a.sheet, b.sheet)) || met.cuts.contains(&(b.sheet, a.sheet));
             let reached = |x: &Standing| {
-                let mut kept = x.parted_by.iter();
-                !x.beyond.contains(&NEVER)
-                    && kept.any(|by| by.iter().all(|z| !met.cuts.contains(&(x.sheet, *z))))
+                let cells = anywhere.get(x.sheet);
+                !x.beyond.contains(&NEVER) && cells.is_some_and(|c| !c.is_disjoint(&x.cells))
             };
             if met_already || !s.near || !reached(a) || !reached(b) {
                 continue;
@@ -1136,8 +1287,8 @@ impl Taken {
                 *first = here;
             }
         }
-        open.extend(apart.into_iter().map(|(of, (_, p))| Left::Apart(of, p)));
-        open
+        left.extend(apart.into_iter().map(|(of, (_, p))| Left::Apart(of, p)));
+        left
     }
 }
 

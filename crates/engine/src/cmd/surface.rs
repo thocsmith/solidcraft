@@ -9757,7 +9757,8 @@ mod tests {
     ///   close. The base keeps the half before the wall, 80 × 15, the wall 80 × 20, the other
     ///   two 15 × 20.
     /// - The same wall over x 10…60 without the sheet on x = 80: it goes to x = 0 and down to the
-    ///   base's plane, 60 × 20. The base keeps 40 × 15; the wall is open past it, with a warning.
+    ///   base's plane, 60 × 20. The base keeps 40 × 15; the wall is the longer of the two there, which
+    ///   is no more said than that a sheet is the higher.
     /// - A sheet on x = 10 through the base, z -20…20, that keeps what is above it, and a level one
     ///   5 under its lower side: that part is cut away, so the two don't meet. 30 × 30 and 30 × 20;
     ///   the level one stays 40 × 30, with a warning.
@@ -9781,7 +9782,7 @@ mod tests {
         let areas = [("Base", 1200.0), ("Wall", 1600.0), ("Side", 300.0), ("Mate", 300.0)];
         keeps("past the base", round(45.0, 80.0, true), &at, &areas, false);
         let at = [base, ("Wall", [30.0, 15.0, 10.0]), side];
-        keeps("over its side", round(10.0, 60.0, false), &at, &[("Base", 600.0), ("Wall", 1200.0), ("Side", 300.0)], true);
+        keeps("over its side", round(10.0, 60.0, false), &at, &[("Base", 600.0), ("Wall", 1200.0), ("Side", 300.0)], false);
 
         let under = |mate: bool| {
             move |s: &mut Session| {
@@ -9793,12 +9794,7 @@ mod tests {
                 }
             }
         };
-        let at = [
-            ("Base", [30.0, 15.0, 0.0]),
-            ("Through", [10.0, 15.0, 10.0]),
-            ("Under", [30.0, 15.0, -25.0]),
-            ("Back", [30.0, 30.0, 10.0]),
-        ];
+        let at = [("Base", [30.0, 15.0, 0.0]), ("Through", [10.0, 15.0, 10.0]), ("Under", [30.0, 15.0, -25.0]), ("Back", [30.0, 30.0, 10.0])];
         let areas = [("Base", 900.0), ("Through", 600.0), ("Under", 1200.0), ("Back", 600.0)];
         keeps("under", under(false), &at[..3], &areas[..3], true);
         keeps("under, met", under(true), &at, &areas, false);
@@ -9838,8 +9834,7 @@ mod tests {
                 sheet_on(s, "Lid", [0.0, -10.0, 30.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [100.0, 20.0]);
             };
             let at = [("Wall", [50.0, 0.0, 20.0]), ("Strip", [x + 2.0, 5.0, 2.0]), ("Side", [50.0, 10.0, 20.0]), ("Lid", [50.0, 5.0, 30.0])];
-            // The wall and the side are open beside the strip, along its plane.
-            keeps("strip", draw, &at, &[("Wall", 2800.0), ("Strip", 40.0), ("Side", 2800.0), ("Lid", 1000.0)], true);
+            keeps("strip", draw, &at, &[("Wall", 2800.0), ("Strip", 40.0), ("Side", 2800.0), ("Lid", 1000.0)], false);
         }
     }
 

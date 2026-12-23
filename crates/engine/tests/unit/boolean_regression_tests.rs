@@ -7424,6 +7424,61 @@ fn a_mutual_trim_of_three_takes_a_closed_revolved_surface() {
     }
 }
 
+/// A sheet that stops 2 short of the can is brought to its curved wall in a mutual trim of three
+/// (#37040), and the can, closed until then, is cut as an open one: `Shelf`, x 12…40 and y -6…6 at
+/// z = -8, keeps what is outside the can, 480 - (48 + 100 asin 0.6) = 367.6498891207, the can its top
+/// and 8 of its wall, 260π. `Post` on x = 30, z -8…10, stands on the shelf, 12 × 18, and halves it
+/// there: the shelf keeps the part to the can, 10 · 12 less. The same in both orders.
+///
+/// Where the two flat ones meet each other alone and the can stands apart, it stays closed, 600π,
+/// and is named: also beside the two stitched into one.
+#[test]
+fn a_mutual_trim_of_a_list_reaches_a_closed_surface_or_leaves_it_closed() {
+    let pi = std::f64::consts::PI;
+    let can = [("Can", [5.0, 0.0, 0.0], 260.0 * pi)];
+    let shelf = 367.649_889_120_7;
+    let build = |from: f64| {
+        let mut s = closed_can_and_knife();
+        let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd}: {e}"));
+        run("sketch.create", json!({"plane": "XY", "offset": -8, "name": "F"}));
+        run("sketch.rectangle.two_point", json!({"p0": [from, -6], "p1": [from + 28.0, 6]}));
+        run("sketch.finish", json!({}));
+        run("surface.patch", json!({"sketch": "F", "body_name": "Shelf"}));
+        run("sketch.create", json!({"plane": {"origin": [from + 18.0, 0, 0], "x_dir": [0, 1, 0], "y_dir": [0, 0, 1]}, "name": "P"}));
+        run("sketch.rectangle.two_point", json!({"p0": [-6, -8], "p1": [6, 10]}));
+        run("sketch.finish", json!({}));
+        run("surface.patch", json!({"sketch": "P", "body_name": "Post"}));
+        s
+    };
+    let flat = |from: f64, shelf: f64| [("Shelf", [from + 8.0, 1.0, -8.0], shelf - 120.0), ("Post", [from + 18.0, 1.0, 2.0], 216.0)];
+    for reverse in [false, true] {
+        let mut s = build(12.0);
+        let mut at: Vec<_> = can.iter().chain(&flat(12.0, shelf)).copied().collect();
+        if reverse {
+            at.reverse();
+        }
+        let (with, keep_with): (Vec<_>, Vec<_>) = at.iter().skip(1).map(|(name, keep, _)| (*name, *keep)).unzip();
+        s.execute("surface.trim", &json!({"body": at[0].0, "keep": at[0].1, "with": with, "keep_with": keep_with, "extend": true})).unwrap();
+        for (name, _, want) in at {
+            let (area, _, open) = sheet_of(&s, name);
+            assert!((area - want).abs() < want * 1e-6 && open, "{name}: {area} vs {want}");
+        }
+    }
+    // 2000 off, farther than either flat one is ever brought.
+    for stitch in [false, true] {
+        let mut s = build(2000.0);
+        let [(_, on_shelf, _), (_, on_post, _)] = flat(2000.0, 336.0);
+        let trim =
+            json!({"body": "Shelf", "keep": on_shelf, "with": ["Can", "Post"], "keep_with": [[5, 0, 0], on_post], "extend": true, "stitch": stitch});
+        let made = s.execute("surface.trim", &trim).unwrap();
+        assert!(made["warning"].as_str().unwrap_or_default().contains("`Can` meets none of the other surfaces"), "{made}");
+        assert!(s.model.state().body("Can").unwrap().is_closed_sheet(), "still closed");
+        assert!((sheet_of(&s, "Can").0 - 600.0 * pi).abs() < 1e-6);
+        let sewn = if stitch { 216.0 } else { 0.0 };
+        assert!((sheet_of(&s, "Shelf").0 - 216.0 - sewn).abs() < 1e-6, "{}", sheet_of(&s, "Shelf").0);
+    }
+}
+
 /// One surface body of several shells, some closed, is trimmed again and again (#35984). Two cans
 /// of radius 10 and height 20 on one axis are 600π each; the first cut at z = -8 keeps 260π and the
 /// other stays closed, written to STEP as the solid the kernel holds, as an uncut can is. Cut

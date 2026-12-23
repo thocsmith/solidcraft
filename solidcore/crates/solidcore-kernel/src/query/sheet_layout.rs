@@ -140,12 +140,25 @@ impl Scale {
 }
 
 /// An edge as one face runs it: its number in the sheet, and its corners in space and on the
-/// surface.
+/// surface; with how far along the edge each is, in its length.
 #[derive(Debug, Clone)]
 struct Run {
     edge: usize,
     line: Vec<Point3>,
     on: Vec<Point2>,
+    at: Vec<f64>,
+}
+
+/// How far along a line each of its corners is, in its length.
+fn fractions(line: &[Point3]) -> Vec<f64> {
+    let mut far = vec![0.0];
+    let mut long = 0.0;
+    for (p, q) in line.iter().zip(line.iter().skip(1)) {
+        long += p.distance(*q);
+        far.push(long);
+    }
+    let whole = long.max(f64::MIN_POSITIVE);
+    far.into_iter().map(|l| l / whole).collect()
 }
 
 /// One surface of a sheet, and the faces on it.
@@ -360,8 +373,10 @@ impl Drawn {
             for u in uses {
                 let t = u.curve.tessellate(k, &u.interval, 100.0 * near, TURN, 1)?;
                 let mut line = t.points;
+                let mut at = fractions(&line);
                 if !u.same {
                     line.reverse();
+                    at.reverse();
                 }
                 let mut on = Vec::new();
                 for p in &line {
@@ -384,7 +399,7 @@ impl Drawn {
                         .evaluate_point(k, 0.5 * (u.interval.min() + u.interval.max()))?;
                     edges.push((u.edge, middle));
                 }
-                runs.push(Run { edge, line, on });
+                runs.push(Run { edge, line, on, at });
             }
             loops.push(runs);
         }
@@ -431,17 +446,6 @@ impl Drawn {
             self.laid.keep.push((i, own.place(own.nearest_copy(uv))));
         }
         Ok(())
-    }
-
-    /// How far a side goes at most (a B-spline surface's), by edge; `None` where it goes as far as
-    /// any.
-    #[must_use]
-    pub fn limit(&self, edge: usize) -> Option<f64> {
-        let sides = self.laid.charts.iter().flat_map(|c| &c.outline);
-        sides
-            .filter(|s| s.edge == edge)
-            .map(|s| s.limit)
-            .find(|l| l.is_finite())
     }
 }
 
@@ -513,6 +517,7 @@ impl Own {
         let turned = |mut r: Run| {
             r.line.reverse();
             r.on.reverse();
+            r.at.reverse();
             r
         };
         let same = {
@@ -723,11 +728,16 @@ impl Own {
         let mut rings: Vec<Vec<Side>> = Vec::new();
         for runs in &self.loops {
             let side = |r: &Run| {
-                let mut line: Vec<Place> = r.on.iter().map(|uv| self.place(*uv)).collect();
-                line.dedup_by(|a, b| crate::math::det::hypot(a[0] - b[0], a[1] - b[1]) <= near);
+                let on = r.on.iter().map(|uv| self.place(*uv));
+                let mut line: Vec<(Place, f64)> = on.zip(r.at.iter().copied()).collect();
+                line.dedup_by(|(a, _), (b, _)| {
+                    crate::math::det::hypot(a[0] - b[0], a[1] - b[1]) <= near
+                });
+                let (line, at) = line.into_iter().unzip();
                 Side {
                     edge: r.edge,
                     line,
+                    at,
                     free: uses(r.edge) == 1 && self.far.iter().any(|f| *f > 0.0),
                     limit: f64::INFINITY,
                 }
@@ -752,7 +762,10 @@ impl Own {
         // The face is on the left of its outline.
         if area(&outline) < 0.0 {
             outline.reverse();
-            outline.iter_mut().for_each(|s| s.line.reverse());
+            for side in &mut outline {
+                side.line.reverse();
+                side.at.reverse();
+            }
         }
         for side in &mut outline {
             let (Some(a), Some(b)) = (side.line.first(), side.line.last()) else {

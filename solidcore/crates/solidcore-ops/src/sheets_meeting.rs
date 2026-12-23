@@ -32,11 +32,13 @@ pub struct Listed<'a> {
 /// What the caller is to tell the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// The first sheet is cut here, and the second does not come to the cut.
+    /// The first sheet is cut here, and the second does not come to the cut: between places where
+    /// it does, or nowhere.
     Open,
     /// The two would meet here if they were continued, and are not.
     Apart,
-    /// The first sheet's surface runs on no farther than this past its side.
+    /// The first sheet's surface runs on no farther than this past its side, short of what it
+    /// meets.
     Ends,
 }
 
@@ -105,7 +107,7 @@ pub fn sheets_meeting(listed: &[Listed<'_>], extend: bool) -> Result<Meeting> {
         let taken = stretches(&laid, &curves, &on, &mut poll)?;
         let mut asked = taken.stretches.clone();
         asked.retain(|s| extend || s.on.iter().all(|x| x.beyond.is_empty()));
-        let met = settle(laid.len(), &asked, &mut poll)?;
+        let met = settle(&taken.cells, &asked, &mut poll)?;
         let mut out = Meeting::default();
         for i in 0..drawn.len() {
             let cut_by = met
@@ -131,16 +133,11 @@ pub fn sheets_meeting(listed: &[Listed<'_>], extend: bool) -> Result<Meeting> {
                 sheet.places.push(point(of)?);
             }
         }
-        for left in taken.left(&met) {
+        for left in taken.left(&met, &curves) {
             let (kind, sheets, of) = match left {
                 Left::Open(sheets, of) => (Kind::Open, sheets, of),
                 Left::Apart(sheets, of) => (Kind::Apart, sheets, of),
-                Left::Ends([i, edge], of) => {
-                    if drawn.get(i).and_then(|d| d.limit(edge)).is_none() {
-                        continue;
-                    }
-                    (Kind::Ends, [i, i], of)
-                }
+                Left::Ends([i, _], of) => (Kind::Ends, [i, i], of),
             };
             out.notes.push(Note {
                 kind,

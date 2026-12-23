@@ -1,0 +1,283 @@
+//! Layouts by hand: which places hang together, asked at the middles of lines that cut nothing.
+
+use super::*;
+use crate::error::SolidError;
+
+/// The sheet over `from..to`; its sides are 0 at the bottom, 1 on the right, 2 at the top, 3 on the
+/// left.
+fn rectangle([a, b]: Place, [c, d]: Place, keep: &[Place]) -> Laid {
+    let ring = [[a, b], [c, b], [c, d], [a, d], [a, b]];
+    let side = |(edge, (p, q)): (usize, (Place, Place))| Side {
+        edge,
+        line: vec![p, q],
+        at: vec![0.0, 1.0],
+        free: true,
+        limit: f64::INFINITY,
+    };
+    Laid {
+        charts: vec![Chart {
+            outline: parts(&ring).enumerate().map(side).collect(),
+            holes: Vec::new(),
+        }],
+        keep: keep.iter().map(|p| (0, *p)).collect(),
+        size: dist([a, b], [c, d]),
+        near: 1e-6,
+    }
+}
+
+/// A curve on sheet 0, chart `chart`, that it shares with `by`.
+fn curve(by: usize, chart: usize, line: &[Place]) -> Shared {
+    Shared {
+        sheets: [0, by],
+        charts: [chart, 0],
+        chain: 0,
+        line: line.iter().map(|p| [*p, [0.0; 2]]).collect(),
+        within: 0.0,
+        wide: true,
+    }
+}
+
+/// Whether the place of each of `asked`, each a chart and a place, stays: sheet 0 continued at
+/// `sides` and cut by all the `curves`, of which those by a sheet of `stop` end within it.
+fn stays(
+    laid: &Laid,
+    curves: &[Shared],
+    stop: &[usize],
+    sides: &[usize],
+    asked: &[(usize, Place)],
+) -> Vec<bool> {
+    // A short line at each place, by sheet 99, which cuts nothing.
+    let mut all = curves.to_vec();
+    all.extend(asked.iter().map(|(chart, [x, y])| Shared {
+        within: 1e-9,
+        ..curve(99, *chart, &[[x - 0.01, *y], [x + 0.01, *y]])
+    }));
+    let stops = |s: &Shared| s.sheets[1] == 99 || stop.contains(&s.sheets[1]);
+    let (cells, beside) = cells(0, laid, &all, &[], &stops, &mut || Ok(())).unwrap();
+    let staying = cells.staying(|k| sides.contains(&k), |z| z != 99 && !stop.contains(&z));
+    (curves.len()..all.len())
+        .map(|of| !staying.is_disjoint(&cells_at(&beside, of, 0.5)))
+        .collect()
+}
+
+/// A sheet over 0..40 by 0..30, cut at x = 10 and x = 30, keeps the part with the point: also where
+/// that is a hair, a ten-thousandth, from the cut, and both parts with a point in each. Past its top
+/// it goes on between the cuts, where it is continued there, without end.
+#[test]
+fn a_cut_parts_a_sheet_from_side_to_side() {
+    let across = [
+        curve(1, 0, &[[10.0, -100.0], [10.0, 100.0]]),
+        curve(1, 0, &[[30.0, -100.0], [30.0, 100.0]]),
+    ];
+    let at = [5.0, 20.0, 35.0].map(|x| (0, [x, 15.0]));
+    let of = |keep: &[Place]| {
+        let laid = rectangle([0.0, 0.0], [40.0, 30.0], keep);
+        stays(&laid, &across, &[], &[], &at)
+    };
+    assert_eq!(of(&[[20.0, 5.0]]), [false, true, false]);
+    assert_eq!(of(&[[10.0 - 1e-4, 5.0]]), [true, false, false]);
+    assert_eq!(of(&[[10.0 + 1e-4, 5.0]]), [false, true, false]);
+    assert_eq!(of(&[[5.0, 5.0], [35.0, 25.0]]), [true, false, true]);
+    let laid = rectangle([0.0, 0.0], [40.0, 30.0], &[[20.0, 5.0]]);
+    let over = [(0, [20.0, 50.0]), (0, [5.0, 50.0])];
+    assert_eq!(stays(&laid, &across, &[], &[], &over), [false, false]);
+    assert_eq!(stays(&laid, &across, &[], &[2], &over), [true, false]);
+    let (cells, _) = cells(0, &laid, &across, &[], &|_| false, &mut || Ok(())).unwrap();
+    let staying = cells.staying(|k| k == 2, |_| true);
+    let endless: BTreeSet<usize> = staying
+        .iter()
+        .flat_map(|c| cells.cells[*c].endless.iter().copied())
+        .collect();
+    assert_eq!(endless, BTreeSet::from([2]));
+}
+
+/// A curve that ends within the sheet, one that comes from the edge to a hole, and one that touches
+/// the edge without crossing it leave the sheet in one. From edge to edge over the hole it is parted.
+#[test]
+fn a_curve_parts_a_sheet_only_right_across() {
+    let mut laid = rectangle([0.0, 0.0], [40.0, 30.0], &[[20.0, 5.0]]);
+    laid.charts[0].holes = vec![vec![[15.0, 10.0], [25.0, 10.0], [25.0, 20.0], [15.0, 20.0]]];
+    let over = [(0, [20.0, 25.0])];
+    let ends = curve(1, 0, &[[-50.0, 15.0], [12.0, 15.0]]);
+    assert_eq!(stays(&laid, &[ends], &[1], &[], &over), [true]);
+    let mut slit = curve(1, 0, &[[-50.0, 15.0], [15.0, 15.0]]);
+    slit.within = 1e-9;
+    assert_eq!(stays(&laid, &[slit], &[], &[], &over), [true]);
+    let touches = curve(1, 0, &[[-50.0, 30.0], [90.0, 30.0]]);
+    assert_eq!(stays(&laid, &[touches], &[], &[], &over), [true]);
+    let across = curve(1, 0, &[[-50.0, 15.0], [90.0, 15.0]]);
+    assert_eq!(stays(&laid, &[across], &[], &[], &over), [false]);
+}
+
+/// A sheet of two surfaces, folded at y = 15, cuts along x = 20 below the fold and along y = 15 to the
+/// right of it. Its surfaces go on past the fold without it: the sheet keeps all but the corner that
+/// the two cut off together.
+#[test]
+fn a_surface_that_goes_on_without_its_sheet_parts_nothing() {
+    let laid = rectangle([0.0, 0.0], [40.0, 30.0], &[[5.0, 5.0]]);
+    let bent = [
+        curve(1, 0, &[[20.0, -90.0], [20.0, 90.0]]),
+        curve(1, 0, &[[-90.0, 15.0], [90.0, 15.0]]),
+    ];
+    let away: [Away; 2] = [
+        [Vec::new(), vec![[105.0 / 180.0, f64::INFINITY]]],
+        [Vec::new(), vec![[f64::NEG_INFINITY, 110.0 / 180.0]]],
+    ];
+    let mut probes = bent.to_vec();
+    for [x, y] in [[10.0, 25.0], [30.0, 25.0], [30.0, 5.0]] {
+        probes.push(Shared {
+            within: 1e-9,
+            ..curve(2, 0, &[[x - 0.01, y], [x + 0.01, y]])
+        });
+    }
+    let stops = |s: &Shared| s.sheets[1] == 2;
+    let (cells, beside) = cells(0, &laid, &probes, &away, &stops, &mut || Ok(())).unwrap();
+    let staying = cells.staying(|_| false, |z| z == 1);
+    let stays = [2, 3, 4].map(|of| !staying.is_disjoint(&cells_at(&beside, of, 0.5)));
+    assert_eq!(stays, [true, true, false]);
+}
+
+/// A closed curve parts what is within it from the rest.
+#[test]
+fn a_closed_curve_parts_its_inside() {
+    let laid = rectangle([0.0, 0.0], [40.0, 30.0], &[[20.0, 15.0]]);
+    let mut ring = curve(
+        1,
+        0,
+        &[
+            [10.0, 5.0],
+            [30.0, 5.0],
+            [30.0, 25.0],
+            [10.0, 25.0],
+            [10.0, 5.0],
+        ],
+    );
+    ring.within = 1e-6;
+    let at = [(0, [25.0, 20.0]), (0, [35.0, 20.0])];
+    assert_eq!(stays(&laid, &[ring], &[], &[], &at), [true, false]);
+}
+
+/// Two sheets that cut in one line, known to a millionth, or one a ten-millionth beside the other:
+/// the line belongs to what stays, whichever of them is asked.
+#[test]
+fn lines_nearer_than_they_are_known_are_one() {
+    for beside in [0.0, 1e-7, -1e-7] {
+        let laid = rectangle([0.0, 0.0], [40.0, 30.0], &[[5.0, 15.0]]);
+        let one = curve(1, 0, &[[20.0, -90.0], [20.0, 90.0]]);
+        let x = 20.0 + beside;
+        let two = curve(2, 0, &[[x, -90.0], [x, 10.0], [x, 90.0]]);
+        let stops = |_: &Shared| false;
+        let (cells, on) = cells(0, &laid, &[one, two], &[], &stops, &mut || Ok(())).unwrap();
+        let staying = cells.staying(|_| false, |_| true);
+        assert_eq!(staying.len(), 1);
+        for (of, t) in [(0, 0.55), (1, 1.05)] {
+            assert!(
+                !staying.is_disjoint(&cells_at(&on, of, t)),
+                "{beside}, {of}"
+            );
+        }
+    }
+}
+
+/// A pipe unrolled, 60 round and 20 high, its seam at 0 and 60, cut along it at 10 and at 40: a
+/// point at 5 keeps 40 to 60 as well, over the seam, and so does one at 55. The same past its top,
+/// between the seams carried on. A curve round it at half its height parts it across the seam too.
+#[test]
+fn a_sheet_closed_all_round_hangs_together_over_its_seam() {
+    let pipe = |keep: Place| {
+        let mut laid = rectangle([0.0, 0.0], [60.0, 20.0], &[keep]);
+        let outline = &mut laid.charts[0].outline;
+        // The left side is the right one's edge, run down.
+        outline[3].edge = 1;
+        outline[3].at = vec![1.0, 0.0];
+        outline[1].free = false;
+        outline[3].free = false;
+        laid
+    };
+    let along = [
+        curve(1, 0, &[[10.0, -100.0], [10.0, 100.0]]),
+        curve(1, 0, &[[40.0, -100.0], [40.0, 100.0]]),
+    ];
+    let at = [5.0, 25.0, 55.0].map(|x| (0, [x, 12.0]));
+    for x in [5.0, 55.0] {
+        assert_eq!(
+            stays(&pipe([x, 3.0]), &along, &[], &[], &at),
+            [true, false, true]
+        );
+    }
+    // The top part of what is past 40 is cut off from below, not from beside.
+    let mut over = along.to_vec();
+    over.push(curve(2, 0, &[[40.0, 20.0], [60.0, 20.0]]));
+    over[2].within = 1e-9;
+    let past = [(0, [5.0, 25.0]), (0, [55.0, 25.0]), (0, [25.0, 25.0])];
+    let laid = pipe([5.0, 3.0]);
+    assert_eq!(stays(&laid, &over, &[], &[2], &past), [true, true, false]);
+    assert_eq!(stays(&laid, &over, &[], &[], &past), [false; 3]);
+    let round = curve(1, 0, &[[0.0, 10.0], [60.0, 10.0]]);
+    assert_eq!(stays(&laid, &[round], &[], &[], &at), [false; 3]);
+}
+
+/// Two charts folded along an edge, the second measured the other way round. A sheet that cuts both
+/// across the fold parts them together, and one along the fold parts one from the other.
+#[test]
+fn two_charts_hang_together_along_their_fold() {
+    let mut laid = rectangle([0.0, 0.0], [40.0, 30.0], &[[5.0, 5.0]]);
+    let mut two = rectangle([0.0, 0.0], [20.0, 30.0], &[]).charts.remove(0);
+    for (i, side) in two.outline.iter_mut().enumerate() {
+        side.edge = if i == 3 { 1 } else { 10 + i };
+    }
+    // Its left side runs down, the first chart's right side up.
+    two.outline[3].at = vec![1.0, 0.0];
+    two.outline[3].free = false;
+    laid.charts[0].outline[1].free = false;
+    laid.charts.push(two);
+    let across = [
+        curve(1, 0, &[[-90.0, 12.0], [90.0, 12.0]]),
+        curve(1, 1, &[[-90.0, 12.0], [90.0, 12.0]]),
+    ];
+    let at = [(0, [20.0, 20.0]), (1, [10.0, 6.0]), (1, [10.0, 20.0])];
+    assert_eq!(stays(&laid, &[], &[], &[], &at), [true; 3]);
+    assert_eq!(stays(&laid, &across, &[], &[], &at), [false, true, false]);
+    let fold = [curve(1, 0, &[[40.0, -90.0], [40.0, 90.0]])];
+    assert_eq!(stays(&laid, &fold, &[], &[], &at), [true, false, false]);
+}
+
+/// Many lines that nearly meet in one place, and polylines over each other: the net is made, and
+/// each part of the sheet is on the side of every line that its middle is on.
+#[test]
+fn lines_through_nearly_one_place_are_joined() {
+    let laid = rectangle([-20.0, -20.0], [20.0, 20.0], &[[19.0, 0.3]]);
+    let mut lines = Vec::new();
+    for i in 0..12_u32 {
+        let a = f64::from(i) * std::f64::consts::PI / 12.0;
+        let (c, s) = (crate::math::det::cos(a), crate::math::det::sin(a));
+        let off = 1e-7 * f64::from(i * i % 7);
+        let at = |t: f64| [t * c - off * s, t * s + off * c];
+        lines.push(curve(1 + i as usize, 0, &[at(-70.0), at(0.1), at(70.0)]));
+    }
+    let wedge = |a: f64| {
+        let r = a.to_radians();
+        (
+            0,
+            [
+                10.0 * crate::math::det::cos(r),
+                10.0 * crate::math::det::sin(r),
+            ],
+        )
+    };
+    let at = [wedge(7.5), wedge(-7.5), wedge(22.5), wedge(187.5)];
+    assert_eq!(
+        stays(&laid, &lines, &[], &[], &at),
+        [true, false, false, false]
+    );
+}
+
+/// A stop asked for is passed on.
+#[test]
+fn a_stop_ends_the_joining() {
+    let laid = rectangle([0.0, 0.0], [40.0, 30.0], &[[5.0, 5.0]]);
+    let across = [curve(1, 0, &[[10.0, -100.0], [10.0, 100.0]])];
+    let mut poll = || Err(SolidError::cancelled("test"));
+    let stopped = cells(0, &laid, &across, &[], &|_| false, &mut poll);
+    assert!(stopped.unwrap_err().is_cancelled());
+}

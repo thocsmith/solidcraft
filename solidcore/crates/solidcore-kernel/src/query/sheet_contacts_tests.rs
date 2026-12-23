@@ -4,13 +4,14 @@ use super::*;
 use crate::error::SolidError;
 
 /// A stretch between two sheets, near and not wide: for each its place in the list, the sides it is
-/// beyond (all heading to the other) and the sheets that would part it from the one point to keep.
+/// beyond (all heading to the other) and the sheets of which each would part it from the point to keep.
 fn stretch(a: (usize, &[usize], &[usize]), b: (usize, &[usize], &[usize]), gap: f64) -> Stretch {
     let on = [a, b].map(|(sheet, beyond, parted)| Standing {
         sheet,
         beyond: beyond.iter().copied().collect(),
         heads: beyond.iter().copied().collect(),
-        parted_by: vec![parted.iter().copied().collect()],
+        // The sheets that part it, until `laid` makes a cell of it.
+        cells: parted.iter().copied().collect(),
         ends_within: false,
     });
     Stretch {
@@ -21,8 +22,31 @@ fn stretch(a: (usize, &[usize], &[usize]), b: (usize, &[usize], &[usize]), gap: 
     }
 }
 
+/// The stretches with their sheets' cells: the point to keep of each is in cell 0, and every
+/// stretch in one of its own beside that, parted from it by the sheets named.
+fn laid(sheets: usize, all: &[Stretch]) -> (Vec<Cells>, Vec<Stretch>) {
+    let drawn = || Cell {
+        beyond: BTreeSet::from([BTreeSet::new()]),
+        ..Cell::default()
+    };
+    let one = Cells {
+        cells: vec![drawn()],
+        keep: BTreeSet::from([0]),
+    };
+    let (mut cells, mut all) = (vec![one; sheets], all.to_vec());
+    for x in all.iter_mut().flat_map(|s| &mut s.on) {
+        let of = &mut cells[x.sheet].cells;
+        let own = of.len();
+        of.push(drawn());
+        let parted = std::mem::replace(&mut x.cells, BTreeSet::from([own]));
+        of[0].beside.insert((own, parted));
+    }
+    (cells, all)
+}
+
 fn settled(sheets: usize, all: &[Stretch]) -> Contacts {
-    settle(sheets, all, &mut || Ok(())).unwrap()
+    let (cells, all) = laid(sheets, all);
+    settle(&cells, &all, &mut || Ok(())).unwrap()
 }
 
 fn set(of: &[Of]) -> BTreeSet<Of> {
@@ -121,7 +145,8 @@ fn a_sheet_looks_farther_only_where_it_meets_nothing() {
 #[test]
 fn a_stop_ends_the_settling() {
     let all = [stretch((0, &[0], &[]), (1, &[], &[]), 1.0)];
-    let stopped = settle(2, &all, &mut || Err(SolidError::cancelled("test")));
+    let (cells, all) = laid(2, &all);
+    let stopped = settle(&cells, &all, &mut || Err(SolidError::cancelled("test")));
     assert!(stopped.unwrap_err().is_cancelled());
 }
 
@@ -143,7 +168,47 @@ fn sides_that_wait_for_each_other_settle() {
         assert!(passes < 100, "it goes on for ever");
         Ok(())
     };
-    let met = settle(2, &[one, two], &mut poll).unwrap();
+    let (cells, all) = laid(2, &[one, two]);
+    let met = settle(&cells, &all, &mut poll).unwrap();
     assert_eq!(met.cuts, set(&[(0, 1)]));
     assert_eq!(met.continued, set(&[(0, 0), (1, 1)]));
+}
+
+/// A sheet closed all round, of four cells in a ring, 0 to 3, the point to keep in 0: sheet 1 parts
+/// 0 from 1 and 2 from 3, sheet 2 parts 3 from 0. One of them alone opens the ring, and all of it
+/// stays; both leave cell 0, or, with a second point in 2, that one and the 1 beside it too. A cell
+/// past side 7 is there where the sheet is continued at it.
+#[test]
+fn what_stays_is_what_hangs_together_with_a_point_to_keep() {
+    let mut ring = Cells {
+        cells: vec![Cell::default(); 5],
+        keep: BTreeSet::from([0]),
+    };
+    for (i, c) in ring.cells.iter_mut().enumerate() {
+        let past: &[usize] = if i == 4 { &[7] } else { &[] };
+        c.beyond.insert(past.iter().copied().collect());
+    }
+    let borders: [(usize, usize, &[usize]); 5] = [
+        (0, 1, &[1]),
+        (1, 2, &[]),
+        (2, 3, &[1]),
+        (3, 0, &[2]),
+        (2, 4, &[]),
+    ];
+    for (a, b, by) in borders {
+        let by: BTreeSet<usize> = by.iter().copied().collect();
+        ring.cells[a].beside.insert((b, by.clone()));
+        ring.cells[b].beside.insert((a, by));
+    }
+    let stays = |cells: &Cells, cuts: &[usize], sides: &[usize]| -> Vec<usize> {
+        let staying = cells.staying(|k| sides.contains(&k), |z| cuts.contains(&z));
+        staying.into_iter().collect()
+    };
+    assert_eq!(stays(&ring, &[], &[]), [0, 1, 2, 3]);
+    assert_eq!(stays(&ring, &[2], &[]), [0, 1, 2, 3]);
+    assert_eq!(stays(&ring, &[1], &[]), [0, 3]);
+    assert_eq!(stays(&ring, &[1, 2], &[]), [0]);
+    ring.keep.insert(2);
+    assert_eq!(stays(&ring, &[1, 2], &[]), [0, 1, 2]);
+    assert_eq!(stays(&ring, &[1, 2], &[7]), [0, 1, 2, 4]);
 }
