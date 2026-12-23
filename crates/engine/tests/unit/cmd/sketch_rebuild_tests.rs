@@ -306,19 +306,29 @@ fn the_spline(s: &Session) -> String {
 
 /// #34994 review: a spline of degree 5 to 9 is rebuilt (the kernel evaluates no derivative past
 /// its fourth; the ends' directions no longer ask for the spline's own degree). The review's
-/// script: the 5-Degree Control Point Spline tool over the ten points, rebuilt within 0.05 mm at
-/// its own degree, takes fewer than its ten control points and keeps its ends. The same ten
-/// points at every degree from 5 to 9 are rebuilt as a cubic within 0.05 mm, and to a count of
-/// degree + 1 at their own degree (one span: for degree 9, the spline's own single piece).
+/// script, the 5-Degree Control Point Spline tool over the ten points: the search adds one
+/// control point a round, and its nine are still past 0.05 mm, so within 0.05 mm the rebuild
+/// needs ten, as many as the spline has, and the spline is left as it is with both counts. Allowed
+/// the bound that nine reach, the same search stops at nine or before: it is rebuilt at its own
+/// degree with fewer points than it had, on its own ends. The same ten points at every degree
+/// from 5 to 9 are rebuilt as a cubic within 0.05 mm, and to a count of degree + 1 at their own
+/// degree (one span: for degree 9, the spline's own single piece).
 #[test]
 fn splines_of_degree_five_to_nine_are_rebuilt() {
     let mut s = new_sketch();
     run(&mut s, "sketch.spline.control_point_5", json!({"points": REVIEW_TEN}));
     let id = the_spline(&s);
-    let r = run(&mut s, CMD, json!({"curve": id, "tolerance": 0.05}));
+    let why = refusal(&mut s, json!({"curve": id, "tolerance": 0.05}));
+    assert!(why.contains("the spline already has 10 control points; the rebuild needs 10 within 0.05 mm"), "{why}");
+    let mut nine = new_sketch();
+    run(&mut nine, "sketch.spline.control_point_5", json!({"points": REVIEW_TEN}));
+    let ask = json!({"curve": the_spline(&nine), "points": 9});
+    let nine = run(&mut nine, CMD, ask)["bound"].as_f64().unwrap();
+    assert!(nine > 0.05, "ten are needed within 0.05 mm: nine reach {nine}");
+    let r = run(&mut s, CMD, json!({"curve": id, "tolerance": nine}));
     assert_eq!(r["degree"], 5, "{r}");
-    assert!(r["points"].as_u64().unwrap() < 10, "{r}");
-    assert!(r["bound"].as_f64().unwrap() <= 0.05, "{r}");
+    assert!(r["points"].as_u64().unwrap() <= 9, "{r}");
+    assert!(r["bound"].as_f64().unwrap() <= nine, "{r}");
     let sk = sketch(&s);
     let (pts, _, _) = spline(&sk, &id);
     assert_eq!(sk.point(pts[0]).unwrap(), cad_values::Vec2::new(0.0, 0.0));
@@ -412,7 +422,9 @@ fn a_degree_five_spline_of_one_span_is_left_or_rebuilt_as_asked() {
 /// that point, so the regions would become one: the rebuild is refused, naming the divider and
 /// the point, and the sketch is left. The same with the divider's own end, a fixed point (which
 /// is not merged into another), held on the fit point by a coincident constraint. Lines at the
-/// spline's ends, points the rebuild keeps, stay joined to the rebuilt spline.
+/// spline's ends, points the rebuild keeps, stay joined to the rebuilt spline. (The base's
+/// corner at (0, 0) is held on the sketch's origin by a coincident constraint of its own, since
+/// nothing merges into the origin, so only the constraints on the inner point are counted.)
 #[test]
 fn a_spline_with_a_curve_joined_inside_it_is_refused_naming_the_curve() {
     let outline = |s: &mut Session| {
@@ -435,8 +447,10 @@ fn a_spline_with_a_curve_joined_inside_it_is_refused_naming_the_curve() {
             run(&mut s, "sketch.line", json!({"points": [inner, [20, 0]], "ids": ["divider"]}));
         }
         let before = sketch(&s);
-        let tied = before.constraints.iter().any(|c| matches!(c.kind, ConstraintKind::Coincident { .. }));
-        assert_eq!(tied, coincident, "one shared point, or two held together");
+        let at = before.point_index(&inner).unwrap();
+        let shared = before.curves[before.curve_index("divider").unwrap()].kind.uses(at);
+        let tied = before.constraints.iter().any(|c| matches!(c.kind, ConstraintKind::Coincident { p, q } if p == at || q == at));
+        assert_eq!((shared, tied), (!coincident, coincident), "one shared point, or two held together");
         for ask in [json!({"curve": id, "tolerance": 0.05}), json!({"curve": id, "points": 12})] {
             let why = refusal(&mut s, ask);
             assert!(why.contains(&format!("`divider` is joined to the spline at `{inner}`")), "{coincident} {why}");

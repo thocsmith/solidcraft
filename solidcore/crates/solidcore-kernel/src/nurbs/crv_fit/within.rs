@@ -174,8 +174,10 @@ pub fn closed_curvature_continuous(lo: &[Vec3], hi: &[Vec3]) -> bool {
         let d1 = *d.get(1)?;
         let d2 = d.get(2).copied().unwrap_or_default();
         let (length, unit) = d1.length_and_unit()?;
-        let speed2 = length * length;
-        Some((unit, d1.cross(d2).cross(d1) * (1.0 / (speed2 * speed2))))
+        // As (u × (d2 / |d1|)) × u / |d1| with u the unit tangent, so that no power of the
+        // speed is formed: |d1|⁴ leaves the floating-point range at speeds whose curvature is
+        // an ordinary number (a domain scaled by 1e80 scales d1 by 1e-80 and d2 by 1e-160).
+        Some((unit, unit.cross(d2 / length).cross(unit) / length))
     };
     let (Some((ta, ka)), Some((tb, kb))) = (curvature(lo), curvature(hi)) else {
         return false;
@@ -783,6 +785,23 @@ mod tests {
         assert!(few.curve.cpts().len() <= 9);
         assert!(few.bound > tolerance, "{}", few.bound);
         holds(&source, &few, 3);
+    }
+
+    /// The seam test does not depend on the domain's length: knots scaled by `s` scale the first
+    /// derivative by `1/s` and the second by `1/s²`, and leave the curvature. The seam (3, 0, 0),
+    /// (0, 6, 0) has the curvature 6/9 on +y at both ends at every scale, and with (0, 12, 0) at
+    /// one end 12/9 there: the first is curvature-continuous and the second is not, also where
+    /// `|d1|⁴` is below the smallest `f64` (`s` = 1e80) or past the largest (1e-80).
+    #[test]
+    fn the_seam_s_curvature_is_judged_the_same_on_a_scaled_domain() {
+        for s in [1.0, 1e-3, 1e3, 1e-80, 1e80, 1e-150, 1e150] {
+            let jet = |second: f64| {
+                let (d1, d2) = (3.0 / s, second / s / s);
+                [v(0.0, 0.0, 0.0), v(d1, 0.0, 0.0), v(0.0, d2, 0.0)]
+            };
+            assert!(closed_curvature_continuous(&jet(6.0), &jet(6.0)), "{s}");
+            assert!(!closed_curvature_continuous(&jet(6.0), &jet(12.0)), "{s}");
+        }
     }
 
     /// The end directions of a degree-7 Bézier, past the kernel's fourth derivative: with
