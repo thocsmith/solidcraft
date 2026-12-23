@@ -56,10 +56,9 @@ pub struct Note {
 pub struct Meets {
     /// The sheets that cut it, by their places in the list: none where it meets nothing.
     pub cut_by: Vec<usize>,
-    /// A point on each side it is continued past, and by how much.
+    /// A point on each side it is continued past, and by how much: a little farther than it has
+    /// to where cuts take the rest away.
     pub lengths: Vec<([f64; 3], f64)>,
-    /// Whether cuts close all it gains: it may then be continued farther than it has to.
-    pub closed: bool,
     /// Places the continued sheet must reach.
     pub places: Vec<[f64; 3]>,
 }
@@ -107,7 +106,6 @@ pub fn sheets_meeting(listed: &[Listed<'_>], extend: bool) -> Result<Meeting> {
         let mut asked = taken.stretches.clone();
         asked.retain(|s| extend || s.on.iter().all(|x| x.beyond.is_empty()));
         let met = settle(laid.len(), &asked, &mut poll)?;
-        let unclosed = taken.unclosed(&met);
         let mut out = Meeting::default();
         for i in 0..drawn.len() {
             let cut_by = met
@@ -118,12 +116,11 @@ pub fn sheets_meeting(listed: &[Listed<'_>], extend: bool) -> Result<Meeting> {
                 .collect();
             out.sheets.push(Meets {
                 cut_by,
-                closed: !unclosed.contains(&i),
                 ..Meets::default()
             });
         }
         let point = |of| point_at(k, &drawn, &curves, of).map(|p| p.to_array());
-        for ((i, edge), by) in taken.lengths(&met) {
+        for ((i, edge), by) in taken.roomy(&met, &laid) {
             let side = drawn.get(i).and_then(|d| d.edges.get(edge));
             if let (Some((_, middle)), Some(sheet)) = (side, out.sheets.get_mut(i)) {
                 sheet.lengths.push((middle.to_array(), by));

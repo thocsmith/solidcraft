@@ -17,9 +17,6 @@ pub type ListedSheet<'a> = solidcraft_kernel_api::op_values::ListedSheet<'a, Bod
 /// How the sheets of a list meet ([`sheets_meeting`]), over solidcore's body.
 pub type SheetsMeeting = solidcraft_kernel_api::op_values::SheetsMeeting<Body>;
 
-/// How much farther than it has to a sheet is continued where cuts take the rest away: of the
-/// length, and of its size.
-const ROOM: [f64; 2] = [0.05, 0.01];
 /// How near a continued sheet must come to the places it was continued for, in its size.
 const REACHED: f64 = 2e-3;
 
@@ -62,9 +59,8 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
 /// `sheet` continued as `meets` says, and checked against it.
 fn continued(sheet: &ListedSheet<'_>, meets: &Meets) -> Result<Body> {
     let size = sheet.body.size();
-    let [part, whole] = if meets.closed { ROOM } else { [0.0; 2] };
     let least = touch_of(sheet.body);
-    let sides: Vec<(Vec3, f64)> = meets.lengths.iter().map(|(at, by)| (Vec3::from(*at), (by * (1.0 + part) + whole * size).max(least))).collect();
+    let sides: Vec<(Vec3, f64)> = meets.lengths.iter().map(|(at, by)| (Vec3::from(*at), by.max(least))).collect();
     let long = crate::surface_extend::extend_each(sheet.body, &sides).map_err(|e| match e {
         KernelError::Invalid(why) => KernelError::Invalid(format!("`{}` can't be extended to meet the others: {why}", sheet.name)),
         e => e,

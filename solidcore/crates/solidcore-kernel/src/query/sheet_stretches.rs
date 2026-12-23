@@ -31,6 +31,9 @@ pub const FARTHEST: f64 = 50.0;
 const ACROSS: f64 = std::f64::consts::FRAC_1_SQRT_2 + 1e-6;
 /// Halvings that place a side's limit on a curve.
 const HALVINGS: usize = 60;
+/// How much farther than it has to a sheet is continued where cuts take the rest away: of the
+/// length, and of its size.
+const ROOM: [f64; 2] = [0.05, 0.01];
 /// The side no sheet is continued at: what lies beyond it is out of reach.
 const NEVER: usize = usize::MAX;
 
@@ -296,6 +299,46 @@ impl Chart {
             return across.map(|d| d.fold(0.0, f64::max)).fold(0.0, f64::max);
         }
         all().map(|p| -side.foot(*p).out).fold(0.0, f64::max)
+    }
+
+    /// How far the side `i` can be continued before the sides next to it, each carried on straight
+    /// where the sheet is continued past it by its own of `lengths` (by edge), come together and
+    /// leave nothing of it; without end where they don't.
+    fn narrows(&self, i: usize, lengths: &dyn Fn(usize) -> f64) -> f64 {
+        let n = self.outline.len();
+        let next = |by: usize| self.outline.get((i + by).checked_rem(n)?);
+        let (Some(side), Some(before), Some(after)) = (next(0), next(n.saturating_sub(1)), next(1))
+        else {
+            return f64::INFINITY;
+        };
+        let (Some(a), Some(b)) = (side.line.first(), side.line.last()) else {
+            return f64::INFINITY;
+        };
+        if side.is_ring() || n < 3 {
+            return f64::INFINITY;
+        }
+        let d = unit(sub2(*b, *a));
+        let out = |d: Place| [d[1], -d[0]];
+        // Where along the side's line, `x` farther out, the side `of` meets it, from `corner`.
+        let meets = |of: &Side, at_end: bool, corner: Place, x: f64| {
+            let t = if at_end { of.line.len() as f64 } else { 0.0 };
+            let (e, w) = (along(&of.line, t), lengths(of.edge));
+            let turn = cross2(d, e);
+            let from = dot2(sub2(corner, *a), d);
+            if turn.abs() <= 1e-9 {
+                return from;
+            }
+            let (o, q) = (out(d), out(e));
+            let off = [w * q[0] - x * o[0], w * q[1] - x * o[1]];
+            from + cross2(off, e) / turn
+        };
+        let wide = |x: f64| meets(after, false, *b, x) - meets(before, true, *a, x);
+        let (here, less) = (wide(0.0), wide(0.0) - wide(1.0));
+        if less > 1e-12 * here.abs() {
+            here / less
+        } else {
+            f64::INFINITY
+        }
     }
 
     /// Whether the outline turns back into the face where the side `i` starts.
@@ -851,6 +894,30 @@ impl Taken {
             if let (true, [p, q]) = (meets, &m.past) {
                 goes(y.sheet, if std::ptr::eq(p, past) { q } else { p });
             }
+        }
+        far
+    }
+
+    /// [`Taken::lengths`], a little more where cuts close all the sheet `laid` gains, so that they
+    /// run right across it; never as far as where the sides next to it come together.
+    #[must_use]
+    pub fn roomy(&self, met: &Contacts, laid: &[Laid]) -> BTreeMap<(usize, usize), f64> {
+        let (mut far, unclosed) = (self.lengths(met), self.unclosed(met));
+        let needed = far.clone();
+        for ((i, edge), by) in far.iter_mut().filter(|((i, _), _)| !unclosed.contains(i)) {
+            let Some(sheet) = laid.get(*i) else { continue };
+            let lengths = |e: usize| needed.get(&(*i, e)).copied().unwrap_or(0.0);
+            let mut most = f64::INFINITY;
+            for c in &sheet.charts {
+                let of = c
+                    .outline
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| s.edge == *edge);
+                most = of.map(|(k, _)| c.narrows(k, &lengths)).fold(most, f64::min);
+            }
+            let room = ROOM[0] * *by + ROOM[1] * sheet.size;
+            *by += room.min(0.5 * (most - *by).max(0.0));
         }
         far
     }

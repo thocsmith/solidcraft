@@ -400,6 +400,49 @@ fn a_sheet_comes_to_the_one_it_cuts_where_it_is_not_cut_itself() {
     assert_lengths(&taken, &met, &[((0, 1), 5.0)]);
 }
 
+/// A sheet on x = 20 that narrows downward from y 0..10 at z = 21.05 to y 4.5..5.5 at z = 1.05: its
+/// sides come together 20 / 9 below that. The floor is 1.05 below, and 5 % of that and 1 % of the
+/// sheet's size fit. Over a floor 2.2 below they don't: it goes half way to where the sides meet.
+#[test]
+fn a_sheet_that_narrows_is_not_continued_to_its_point() {
+    let sheet = |gap: f64| {
+        let ring = [
+            [4.5, gap],
+            [5.5, gap],
+            [10.0, gap + 20.0],
+            [0.0, gap + 20.0],
+            [4.5, gap],
+        ];
+        let side = |(edge, (p, q)): (usize, (Place, Place))| Side {
+            edge,
+            line: vec![p, q],
+            free: true,
+            limit: f64::INFINITY,
+        };
+        Laid {
+            charts: vec![Chart {
+                outline: parts(&ring).enumerate().map(side).collect(),
+                holes: Vec::new(),
+            }],
+            keep: vec![(0, [5.0, gap + 15.0])],
+            size: 500.0_f64.sqrt(),
+            near: 1e-6,
+        }
+    };
+    let floor = level(0.0, [0.0, 40.0], [0.0, 30.0], [5.0, 15.0, 0.0]);
+    let wall = across_x(20.0, [0.0, 10.0], [1.0, 20.0], [20.0, 5.0, 10.0]);
+    let all = [shared(0, &floor, 1, &wall).unwrap()];
+    for gap in [1.05, 2.2] {
+        let laid = [floor.laid(), sheet(gap)];
+        let (taken, met) = decided(&laid, &all, false);
+        assert_lengths(&taken, &met, &[((1, 0), gap)]);
+        let room = (0.05 * gap + 0.01 * 500.0_f64.sqrt()).min(0.5 * (20.0 / 9.0 - gap));
+        let got = taken.roomy(&met, &laid)[&(1, 0)];
+        assert!((got - gap - room).abs() < 1e-9, "{got}");
+        assert!(got < 20.0 / 9.0);
+    }
+}
+
 /// A disc of radius 10, one closed side; a wall on x = 13, y -6..6, through its plane. The disc
 /// goes on to the wall's ends, sqrt(13^2 + 6^2) - 10, and is open along the wall's plane past both.
 /// At 21 from its side the disc would go farther than it is wide: it is not `near` there.
