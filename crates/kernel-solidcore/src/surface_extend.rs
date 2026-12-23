@@ -5231,7 +5231,7 @@ mod tests {
 
         assert_eq!(disk.face_count(), 1);
         assert_eq!(wall.face_count(), 1);
-        assert!(meets_off_shared(&wall, &disk, 0, &rim).unwrap());
+        assert!(meets_off_shared(&wall, &disk, 0, &rim, 0.0).unwrap());
     }
 
     /// Up to a target running along the face grown, not across it, the extension is refused, not
