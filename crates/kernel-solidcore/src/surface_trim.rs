@@ -590,7 +590,14 @@ pub fn mutual_trim(a: &Body, b: &Body, keep_a: TrimKeep, keep_b: TrimKeep, exten
 /// can't be grown there, [`every_short_side`]), what it says about that side; `None` where every
 /// cut has an edge on it. A feature shows the note as its warning.
 pub fn mutual_trim_noted(a: &Body, b: &Body, keep_a: TrimKeep, keep_b: TrimKeep, extend: bool) -> Result<(Body, Body, Option<String>)> {
-    mutual_trim_for(a, b, keep_a, keep_b, extend, None)
+    mutual_trim_for(a, b, keep_a, keep_b, extend, Further { sides: ShortSides::Every, blend: None })
+}
+
+/// [`mutual_trim`] with a surface that stops short of the other extended at its nearest side alone
+/// ([`ShortSides::Nearest`]), whatever else it leaves short: as a list was trimmed before
+/// [`crate::sheets_meeting`], which leaves the lists it has no rule for to this.
+pub fn mutual_trim_nearest(a: &Body, b: &Body, keep_a: TrimKeep, keep_b: TrimKeep, extend: bool) -> Result<(Body, Body)> {
+    mutual_trim_for(a, b, keep_a, keep_b, extend, Further { sides: ShortSides::Nearest, blend: None }).map(|(ta, tb, _)| (ta, tb))
 }
 
 /// [`mutual_trim_noted`] of two surfaces whose seams are to take `blend` (Surface Fillet and
@@ -609,17 +616,26 @@ pub fn mutual_trim_to_blend(
     extend: bool,
     blend: SeamsToBlend,
 ) -> Result<(Body, Body, Option<String>)> {
-    mutual_trim_for(a, b, keep_a, keep_b, extend, Some(blend))
+    let picks: Vec<Vec3> = keep_a.points().iter().chain(keep_b.points()).copied().collect();
+    mutual_trim_for(a, b, keep_a, keep_b, extend, Further { sides: blend.sides, blend: Some(PickedBlend { by: blend, picks: &picks }) })
 }
 
-/// [`mutual_trim_noted`], the seams to be blended by `blend` where there is one.
+/// Where a surface grown at the side nearest the other is grown on ([`every_short_side`]): at which
+/// of its other sides, and the blend that is to have room there, if any.
+#[derive(Clone, Copy)]
+struct Further<'a> {
+    sides: ShortSides,
+    blend: Option<PickedBlend<'a>>,
+}
+
+/// [`mutual_trim_noted`], a surface that stops short grown on as `further` says.
 fn mutual_trim_for(
     a: &Body,
     b: &Body,
     keep_a: TrimKeep,
     keep_b: TrimKeep,
     extend: bool,
-    blend: Option<SeamsToBlend>,
+    further: Further<'_>,
 ) -> Result<(Body, Body, Option<String>)> {
     for (x, name) in [(a, "first"), (b, "second")] {
         x.require_brep("trim")?;
@@ -632,10 +648,8 @@ fn mutual_trim_for(
     if std::ptr::eq(a, b) {
         return Err(KernelError::Invalid("a surface cannot trim itself".into()));
     }
-    let picks: Vec<Vec3> = keep_a.points().iter().chain(keep_b.points()).copied().collect();
-    let blend = blend.map(|by| PickedBlend { by, picks: &picks });
     if a.face_count() == 1 && b.face_count() == 1 {
-        return mutual_trim_faces(a, b, keep_a, keep_b, extend, blend);
+        return mutual_trim_faces(a, b, keep_a, keep_b, extend, further);
     }
     let one = [on_one_surface(a), on_one_surface(b)];
     let [one_a, one_b] = one;
@@ -730,15 +744,15 @@ fn mutual_trim_for(
     let again_a: Option<&dyn Fn(&Body) -> Result<Body>> = if asked_again && !a_first { Some(&recut_a) } else { None };
     let again_b: Option<&dyn Fn(&Body) -> Result<Body>> = if asked_again && a_first { Some(&recut_b) } else { None };
     let (ta, tb, note_a) = match &ea {
-        Some(g) => every_short_side(a, g, &Target { one: one_b, tool: &to_b, sheet: sheet_a }, b, tb, again_b, blend, "first")?,
+        Some(g) => every_short_side(a, g, &Target { one: one_b, tool: &to_b, sheet: sheet_a }, b, tb, again_b, further, "first")?,
         None => (ta, tb, None),
     };
     let (tb, ta, note_b) = match &eb {
-        Some(g) => every_short_side(b, g, &Target { one: one_a, tool: &to_a, sheet: sheet_b }, a, ta, again_a, blend, "second")?,
+        Some(g) => every_short_side(b, g, &Target { one: one_a, tool: &to_a, sheet: sheet_b }, a, ta, again_a, further, "second")?,
         None => (tb, ta, None),
     };
     let mut notes: Vec<String> = note_b.into_iter().collect();
-    if (ea.is_some() || eb.is_some()) && asks_left_short(runs, both, note_a.is_some() || !notes.is_empty(), blend) {
+    if (ea.is_some() || eb.is_some()) && asks_left_short(runs, both, note_a.is_some() || !notes.is_empty(), further) {
         notes.extend(left_short([a, b], one, [&ta, &tb])?);
     }
     let note = joined_notes(note_a, notes);
@@ -931,7 +945,7 @@ fn mutual_trim_faces(
     keep_a: TrimKeep,
     keep_b: TrimKeep,
     extend: bool,
-    blend: Option<PickedBlend<'_>>,
+    further: Further<'_>,
 ) -> Result<(Body, Body, Option<String>)> {
     let on_a = SplitTool::Face { body: b, face: 0 };
     let on_b = SplitTool::Face { body: a, face: 0 };
@@ -969,16 +983,16 @@ fn mutual_trim_faces(
     let (ta, tb, note) = match first {
         First::A(alone) => {
             let ga = alone.map_or_else(|| grown(a, &on_a, extend, "first"), Ok)?;
-            other_cut_by(a, &ga, b, keep_b, extend, blend, ["first", "second"])?
+            other_cut_by(a, &ga, b, keep_b, extend, further, ["first", "second"])?
         }
         First::B(alone) => {
             let gb = alone.map_or_else(|| grown(b, &on_b, extend, "second"), Ok)?;
-            let (gb, ta, note) = other_cut_by(b, &gb, a, keep_a, extend, blend, ["second", "first"])?;
+            let (gb, ta, note) = other_cut_by(b, &gb, a, keep_a, extend, further, ["second", "first"])?;
             (ta, gb, note)
         }
         First::Both(sides, met) => return both_grown([a, b], [true, true], sides, *met),
     };
-    let notes = if asks_left_short(runs, both_short, note.is_some(), blend) { left_short([a, b], [true, true], [&ta, &tb])? } else { Vec::new() };
+    let notes = if asks_left_short(runs, both_short, note.is_some(), further) { left_short([a, b], [true, true], [&ta, &tb])? } else { Vec::new() };
     Ok((ta, tb, joined_notes(note, notes)))
 }
 
@@ -991,13 +1005,13 @@ fn other_cut_by(
     other: &Body,
     keep: TrimKeep,
     extend: bool,
-    blend: Option<PickedBlend<'_>>,
+    further: Further<'_>,
     [name, other_name]: [&str; 2],
 ) -> Result<(Body, Body, Option<String>)> {
     let to_other = SplitTool::Face { body: other, face: 0 };
     let recut = |g: &Body| cut_by(other, &SplitTool::Face { body: g, face: 0 }, keep, extend, other_name);
     let cut = recut(&grown.body)?;
-    every_short_side(x, grown, &Target { one: true, tool: &to_other, sheet: other }, other, cut, Some(&recut), blend, name)
+    every_short_side(x, grown, &Target { one: true, tool: &to_other, sheet: other }, other, cut, Some(&recut), further, name)
 }
 
 /// Whether a trim that extended a surface is asked what other side it left short ([`left_short`]):
@@ -1005,9 +1019,11 @@ fn other_cut_by(
 /// trimmed by all of it, wherever its sheet ends, as it always was). Where only one of the two
 /// stopped short (`both` false) a note there already is (`noted`) names such a side, and seams
 /// to be blended aren't asked: the faces of a solid end beside a surface that meets others of it,
-/// which leaves nothing open.
-fn asks_left_short([a_runs, b_runs]: [bool; 2], both: bool, noted: bool, blend: Option<PickedBlend<'_>>) -> bool {
-    !a_runs && !b_runs && (both || !noted && blend.is_none())
+/// which leaves nothing open. Nor is one asked that is to be grown at its nearest side alone and
+/// takes no blend: whoever wants that says what is left ([`mutual_trim_nearest`]).
+fn asks_left_short([a_runs, b_runs]: [bool; 2], both: bool, noted: bool, further: Further<'_>) -> bool {
+    let nearest = further.blend.is_none() && further.sides == ShortSides::Nearest;
+    !nearest && !a_runs && !b_runs && (both || !noted && further.blend.is_none())
 }
 
 /// Whether `e` refuses what was asked: not a stop or a failure inside ([`halted`]).
@@ -1580,10 +1596,10 @@ fn every_short_side(
     other: &Body,
     cut: Body,
     recut: Option<&dyn Fn(&Body) -> Result<Body>>,
-    blend: Option<PickedBlend<'_>>,
+    further: Further<'_>,
     name: &str,
 ) -> Result<(Body, Body, Option<String>)> {
-    if blend.is_some_and(|b| b.by.sides == ShortSides::Nearest) {
+    if further.sides == ShortSides::Nearest {
         return Ok((grown.body.clone(), cut, None));
     }
     let main = |cut: Body, note: String| Ok((grown.body.clone(), cut, Some(note)));
@@ -1604,7 +1620,7 @@ fn every_short_side(
     };
     let checked = recut.and_then(|again| {
         let missed = still_short(x, &rim, &record, &gap, grown, &regrown, other, &again)?;
-        let no_room = match (missed, blend) {
+        let no_room = match (missed, further.blend) {
             (None, Some(blend)) => crate::seam_room::no_room(&grown.body, &regrown, &again, blend)?,
             _ => None,
         };

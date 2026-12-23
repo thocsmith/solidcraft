@@ -910,6 +910,22 @@ pub fn mutual_trim_noted(a: &Body, b: &Body, keep_a: TrimKeep, keep_b: TrimKeep,
     }
 }
 
+/// [`mutual_trim`] with a surface that stops short extended at its nearest side alone
+/// (`solidcraft_kernel_solidcore::mutual_trim_nearest`).
+///
+/// # Errors
+/// As [`mutual_trim`].
+pub fn mutual_trim_nearest(a: &Body, b: &Body, keep_a: TrimKeep, keep_b: TrimKeep, extend: bool) -> Result<(Body, Body)> {
+    if let Some(made) = held_mutual_trim(a, b, keep_a, keep_b, extend) {
+        return made;
+    }
+    match which(OpKind::Split) {
+        Which::Solidcore => {
+            crate::held_kernel::reran(OpKind::Split.name(), || solidcraft_kernel_solidcore::mutual_trim_nearest(a, b, keep_a, keep_b, extend))
+        }
+    }
+}
+
 /// [`mutual_trim_noted`] of two surfaces whose seams are to take `blend`
 /// (`solidcraft_kernel_solidcore::mutual_trim_to_blend`): a side it has no room at, or no end for,
 /// is left short, and the note says so.

@@ -206,10 +206,10 @@ pub struct SheetsMeeting<B> {
     pub one_surface: Vec<bool>,
     /// What is left short, for the feature's warning.
     pub notes: Vec<String>,
-    /// Why no answer was found, with nothing else set: a sheet meets none of the others, or none
-    /// of the lengths tried brings it past what it faces. The sheets can still be trimmed pair by
-    /// pair.
-    pub undecided: Option<String>,
+    /// The sheet that meets none of the others, by name and with the nearest of them, and then
+    /// nothing else is set: which meet says nothing about such a list. It is trimmed pair by pair,
+    /// every sheet by every other.
+    pub apart: Option<String>,
 }
 
 /// How far an extension goes, over a build's body `B`.

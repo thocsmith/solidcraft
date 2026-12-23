@@ -2574,12 +2574,6 @@ fn keep_of(picks: &[Vec3]) -> kernel::TrimKeep<'_> {
 /// shown from the first (none: in place), the body as shown, and its points to keep.
 type Member<'a> = (usize, ModelBody, Option<crate::Mat>, Traced, &'a [Vec3]);
 
-/// Whether `e` is the work's own end ([`stopped`], or a defect in the kernel), never an answer to
-/// try another way after.
-fn halted(e: &DocError) -> bool {
-    stopped(e) || matches!(e, DocError::Kernel(kernel::KernelError::Internal(_)))
-}
-
 /// `trimmed`, refused where they are to be stitched and don't all join.
 fn joined(trimmed: Vec<Traced>, stitch: bool) -> Result<Vec<Traced>> {
     if stitch && !all_joined(&trimmed)? {
@@ -2615,15 +2609,15 @@ fn cut_where_they_meet(members: &[Member<'_>], met: kernel::SheetsMeeting, stitc
 }
 
 /// Each of `members` trimmed by every other, two at a time, each pair with an extension of its own
-/// ([`kernel::mutual_trim_noted`]): pair by pair, as SolidCraft 0.70.0 trimmed a list, so that one
-/// it built and [`cut_where_they_meet`] refuses keeps building. Depends on the order of the list.
-fn cut_by_every_other(members: &[Member<'_>], extend: bool, stitch: bool, warning: &mut Option<String>) -> Result<Vec<Traced>> {
+/// at its nearest side ([`kernel::mutual_trim_nearest`]): what a list is given that has a member
+/// that meets none of the others, exactly as SolidCraft 0.70.0 trimmed every list, so that all it
+/// built builds still. Can depend on the order of the list.
+fn cut_by_every_other(members: &[Member<'_>], extend: bool, stitch: bool) -> Result<Vec<Traced>> {
     let mut trimmed = Vec::with_capacity(members.len());
     for (k, (_, _, _, shown, picks)) in members.iter().enumerate() {
         let cut_by_others = |mut cut: Traced, keep: kernel::TrimKeep<'_>| -> Result<Traced> {
             for (_, (_, _, _, tool, tool_picks)) in members.iter().enumerate().filter(|(l, _)| *l != k) {
-                let (kept, _, note) = kernel::mutual_trim_noted(&cut.body, &tool.body, keep, keep_of(tool_picks), extend)?;
-                note_once(warning, note);
+                let (kept, _) = kernel::mutual_trim_nearest(&cut.body, &tool.body, keep, keep_of(tool_picks), extend)?;
                 cut = Traced::step(kept, &[&cut]);
             }
             Ok(cut)
@@ -2637,11 +2631,10 @@ fn cut_by_every_other(members: &[Member<'_>], extend: bool, stitch: bool, warnin
 /// `others` (keeping its points) trimmed by those of the others it meets. Which meet, and how far
 /// each is continued first (with `extend`) where it stops short of another close by, is decided
 /// for all of them together, before any is cut ([`kernel::sheets_meeting`]); two that don't meet,
-/// like two walls on opposite sides of a floor, leave each other alone (#37040), and one that
-/// meets none is refused by name, unless trimming every pair
-/// apart, as SolidCraft 0.70.0 did, builds it ([`cut_by_every_other`]). Each is then cut in turn by each it meets as continued, never by
-/// one already cut, so no order between them is chosen: three sheets meeting at a corner each keep
-/// their quarter. One point keeps its side of every cut. Several keep the regions they are in
+/// like two walls on opposite sides of a floor, leave each other alone (#37040). Each is then cut
+/// in turn by each it meets as continued, never by one already cut, so no order between them is
+/// chosen: three sheets meeting at a corner each keep their quarter. A list with one that meets
+/// none is trimmed pair by pair instead, saying which ([`cut_by_every_other`]). One point keeps its side of every cut. Several keep the regions they are in
 /// after all the cuts ([`kept_cells`]), not after each one alone. With `stitch`, the kept pieces
 /// are sewn into the first, and the others are then gone; refused unless every surface joins the
 /// rest along an edge ([`all_joined`]). Each other surface is cut where it is shown from the
@@ -2676,28 +2669,27 @@ fn several_trim(
         };
         members.push((j, b, placed, shown, *picks));
     }
-    let mut said = None;
     let listed: Vec<kernel::ListedSheet> =
         members.iter().map(|(_, b, _, shown, picks)| kernel::ListedSheet { name: &b.name, body: &shown.body, keep: picks }).collect();
     let mut met = kernel::sheets_meeting(&listed, extend)?;
-    let asked = match met.undecided.take() {
-        Some(why) => Err(DocError::Invalid(why)),
-        None => cut_where_they_meet(&members, met, stitch, &mut said),
-    };
-    let trimmed = match asked {
-        // A list SolidCraft 0.70.0 built is to build still.
-        Err(why) if !halted(&why) => {
-            said = Some(
-                "the surfaces were trimmed pair by pair: check that their corners close, which can depend on the order they are listed in".into(),
+    let trimmed = match met.apart.take() {
+        None => cut_where_they_meet(&members, met, stitch, warning)?,
+        Some(apart) => {
+            let trimmed = cut_by_every_other(&members, extend, stitch).map_err(|e| match e {
+                DocError::Kernel(kernel::KernelError::Invalid(why)) | DocError::Invalid(why) => {
+                    DocError::Invalid(format!("{apart} (trimmed pair by pair all the same: {why})"))
+                }
+                e => e,
+            })?;
+            note_once(
+                warning,
+                Some(format!(
+                    "{apart}. The surfaces were trimmed pair by pair: check that their corners close, which can depend on the order they are listed in"
+                )),
             );
-            match cut_by_every_other(&members, extend, stitch, &mut said) {
-                Err(other) if !halted(&other) => return Err(why),
-                trimmed => trimmed?,
-            }
+            trimmed
         }
-        trimmed => trimmed?,
     };
-    note_once(warning, said);
     if stitch {
         let bodies: Vec<&kernel::Body> = trimmed.iter().map(|t| &t.body).collect();
         let sewn = kernel::stitch(&bodies, 0.0)?;
