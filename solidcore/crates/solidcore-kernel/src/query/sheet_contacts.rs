@@ -37,9 +37,9 @@ pub struct Standing {
     pub sheet: usize,
     /// The sides beyond which the stretch lies; none where it is on the sheet as drawn.
     pub beyond: BTreeSet<usize>,
-    /// Of those, the sides that head to the other sheet: which it is continued at to reach it, where
-    /// one of these cells stays, the ones between that side and the stretch. What lies beyond the
-    /// stretch from there doesn't come to it over that side.
+    /// Of those, the sides that head to the other sheet, which it is continued at to reach it; each
+    /// with the cells beside the stretch toward that side. Between two sheets that touch there is a
+    /// wedge at the side only where one of them stays: beyond the stretch the cut leads away.
     pub heads: BTreeMap<usize, BTreeSet<usize>>,
     /// The sheet's [`Cells`] on the stretch's two sides.
     pub cells: BTreeSet<usize>,
@@ -187,7 +187,7 @@ impl<'a> Stays<'a> {
 
     /// Whether a stretch is on what stays of its sheet, continued as well at the sides of it that
     /// head to the other and `may` be: then those sides.
-    fn holds(&mut self, x: &Standing, may: impl Fn(Of) -> bool) -> Option<Vec<usize>> {
+    fn holds(&mut self, x: &Standing, touch: bool, may: impl Fn(Of) -> bool) -> Option<Vec<usize>> {
         let continued = self.continued;
         let on = |k: usize| continued.contains(&(x.sheet, k));
         let heads = |k: &usize| x.heads.contains_key(k) && may((x.sheet, *k));
@@ -205,7 +205,7 @@ impl<'a> Stays<'a> {
         });
         let asks = |k: &usize| {
             let from = x.heads.get(k).filter(|_| heads(k));
-            from.is_some_and(|from| !staying.is_disjoint(from))
+            from.is_some_and(|from| !touch || !staying.is_disjoint(from))
         };
         let there = x.beyond.iter().all(|k| on(*k) || asks(k)) && !staying.is_disjoint(&x.cells);
         there.then(|| x.beyond.iter().copied().filter(asks).collect())
@@ -257,13 +257,13 @@ impl<'a> List<'a> {
                 continue;
             }
             let may = |of: Of| self.may(s, of);
-            let Some(mine) = stays.holds(x, may) else {
+            let Some(mine) = stays.holds(x, s.touch, may) else {
                 continue;
             };
             let theirs = if y.beyond.is_empty() {
                 Some(Vec::new())
             } else {
-                stays.holds(y, may)
+                stays.holds(y, s.touch, may)
             };
             let Some(theirs) = theirs else { continue };
             let (gap, sides) = found.get_or_insert_with(|| (s.gap, BTreeSet::new()));
