@@ -9,7 +9,8 @@ use solidcore_record::curve_query::{
 };
 use solidcore_record::projection::PlanarSpline;
 use solidcore_record::{Plane, Seg2, Vec2};
-use solidcraft_kernel_api::curves::{BezierChain, EllipseArc, RationalCurveRef, RebuiltSpline, RimError, RimPiece, SplineSource};
+use solidcraft_kernel_api::curves::{BezierChain, EllipseArc, RationalCurveRef, RimError, RimPiece};
+use solidcraft_kernel_api::curves::{RebuiltSpline, SplineSource};
 use solidcraft_kernel_api::{CurveAt, CurveOrder, CurveRefused, CurveSample, Curves};
 
 use super::Solidcore;
