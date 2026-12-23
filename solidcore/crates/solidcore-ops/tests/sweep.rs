@@ -7570,14 +7570,15 @@ fn a_closed_loft_has_one_shape_wherever_it_lies() {
 ///
 /// The skin is [`ring_sections`]' with the curve `(a, b)` the periodic cubic spline through
 /// `(1, 0), (0, 1), (−1, 0)`, its steps in the chords' proportion `√2, √2, 2`. Its second
-/// derivatives at the three are `(−234 + 33√2, −45 + 21√2, 414 − 117√2) / 127` and
-/// `(−252 + 270√2, −195 − 36√2, 270 − 126√2) / 127` for steps of those lengths (the spline's
-/// three equations, solved in `ℚ(√2)`), and the area it encloses, `½ ∮ (a b' − a' b)` over its
-/// spans, is `A = (409 + 97√2) / 254 = 2.150310`; the volume is `2 π R r² A`.
+/// derivatives at the three, for steps of those lengths, are `(−3√2/2, 0, 3√2/2)` and
+/// `(6√2 − 3, −9 − 3√2, 6√2 − 3) / 7`: `a` is odd about the middle section and `b` even, which
+/// leaves one equation for the first and two for the second. The area it encloses,
+/// `½ ∮ (a b' − a' b)` over its spans, is `A = (79 + 52√2) / 70 = 2.179130`; the volume is
+/// `2 π R r² A`.
 #[test]
 fn a_closed_loft_through_half_a_ring_closes_whichever_way_it_is_turned() {
     let (big_r, r) = (50.0, 5.0);
-    let volume = TAU * big_r * r * r * (409.0 + 97.0 * 2f64.sqrt()) / 254.0;
+    let volume = TAU * big_r * r * r * (79.0 + 52.0 * 2f64.sqrt()) / 70.0;
     for by in [[0.0; 3], [312.7, -204.1, 1000.3]] {
         for step in 0..36 {
             let turned = TAU * step as f64 / 36.0;
@@ -7596,6 +7597,140 @@ fn a_closed_loft_through_half_a_ring_closes_whichever_way_it_is_turned() {
             let what = format!("turned {step} x 10 degrees, moved by {by:?}");
             let v = checked_ring(&sections, &what).volume(1e-10).unwrap();
             assert!(rel(v, volume) < 1e-6, "{what}: volume {v} ({volume})");
+        }
+    }
+}
+
+/// The area enclosed by the periodic cubic spline through `points`, its steps as long as the
+/// chords between them (the closing one too): with second derivatives `m` at the points, solving
+/// `h₋ m₋ / 6 + (h₋ + h₊) m / 3 + h₊ m₊ / 6 = (p₊ − p) / h₊ − (p − p₋) / h₋` round the points, a
+/// span is `(m₀ (h − t)³ + m₁ t³) / 6h + (p₀/h − m₀ h/6)(h − t) + (p₁/h − m₁ h/6) t`, and
+/// `½ (a b' − a' b)`, of degree 5 on it, is integrated exactly by three Gauss points.
+fn closed_spline_area(points: &[[f64; 2]]) -> f64 {
+    let n = points.len();
+    let next = |i: usize| (i + 1) % n;
+    let steps: Vec<f64> = (0..n)
+        .map(|i| {
+            let (p, q) = (points[i], points[next(i)]);
+            ((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2)).sqrt()
+        })
+        .collect();
+    // the equations, each with its two right-hand sides, solved by elimination: every row's
+    // diagonal is twice the rest of it, so no exchange of rows is needed
+    let mut rows = vec![vec![0.0; n + 2]; n];
+    for (i, row) in rows.iter_mut().enumerate() {
+        let (before, h0, h1) = ((i + n - 1) % n, steps[(i + n - 1) % n], steps[i]);
+        row[before] += h0 / 6.0;
+        row[i] += (h0 + h1) / 3.0;
+        row[next(i)] += h1 / 6.0;
+        for k in 0..2 {
+            row[n + k] =
+                (points[next(i)][k] - points[i][k]) / h1 - (points[i][k] - points[before][k]) / h0;
+        }
+    }
+    for i in 0..n {
+        let pivot = rows[i].clone();
+        for (j, row) in rows.iter_mut().enumerate() {
+            let by = row[i] / pivot[i];
+            if j != i {
+                for (x, p) in row.iter_mut().zip(&pivot) {
+                    *x -= by * p;
+                }
+            }
+        }
+    }
+    let m = |i: usize, k: usize| rows[i][n + k] / rows[i][i];
+    let mut area = 0.0;
+    for (i, &h) in steps.iter().enumerate() {
+        let j = next(i);
+        for (x, w) in [
+            (-0.774_596_669_241_483_4, 5.0 / 9.0),
+            (0.0, 8.0 / 9.0),
+            (0.774_596_669_241_483_4, 5.0 / 9.0),
+        ] {
+            let t = h * (x + 1.0) / 2.0;
+            let s = h - t;
+            let at = |k: usize| {
+                let (from, to) = (
+                    points[i][k] / h - m(i, k) * h / 6.0,
+                    points[j][k] / h - m(j, k) * h / 6.0,
+                );
+                (
+                    (m(i, k) * s.powi(3) + m(j, k) * t.powi(3)) / (6.0 * h) + from * s + to * t,
+                    (m(j, k) * t * t - m(i, k) * s * s) / (2.0 * h) - from + to,
+                )
+            };
+            let ((a, da), (b, db)) = (at(0), at(1));
+            area += w * h / 2.0 * (a * db - da * b) / 2.0;
+        }
+    }
+    area
+}
+
+/// #34056: a closed loft closes from any angle, with any number of sections and any spacing, at
+/// any size, and across the corner the last and the first section's planes make. Circles and
+/// squares on their corners round an axis, at the angles given: each section is the first turned
+/// about the axis, so every point of it goes along the periodic cubic spline `(a, b)` through the
+/// unit circle's points at those angles, scaled by its distance `ρ` from the axis, and every
+/// step between sections is `ρ` times that curve's chord ([`closed_spline_area`]'s spacing). The
+/// volume is `2 A ∫∫ ρ dρ dz` over the section, `A` the area the curve encloses: `2 A R` times
+/// the section's area, `π r²` or the square's `2 r²`. (Every curve here turns one way about the
+/// axis, no nearer to it than 0.29 of the ring, so the skin does not meet itself.) The spline is
+/// checked against the half ring's closed form first.
+#[test]
+fn a_closed_loft_closes_from_any_angle_at_any_size() {
+    let unit = |degrees: &[f64]| -> Vec<[f64; 2]> {
+        degrees
+            .iter()
+            .map(|a| [det::cos(a.to_radians()), det::sin(a.to_radians())])
+            .collect()
+    };
+    let half = (79.0 + 52.0 * 2f64.sqrt()) / 70.0;
+    assert!(rel(closed_spline_area(&unit(&[0.0, 90.0, 180.0])), half) < 1e-14);
+    let rings: [&[f64]; 11] = [
+        &[0.0, 90.0, 180.0],
+        &[0.0, 60.0, 180.0],
+        &[0.0, 45.0, 90.0, 180.0],
+        &[0.0, 30.0, 120.0, 180.0],
+        &[0.0, 85.0, 170.0],
+        &[0.0, 100.0, 190.0],
+        &[0.0, 80.0, 200.0],
+        &[0.0, 90.0, 180.0, 270.0],
+        &[0.0, 90.0, 200.0, 270.0],
+        &[0.0, 30.0, 90.0, 180.0, 250.0],
+        &[0.0, 20.0, 100.0, 160.0, 215.0, 300.0],
+    ];
+    for degrees in rings {
+        let area = closed_spline_area(&unit(degrees));
+        for scale in [0.05, 1.0, 30.0] {
+            let (big_r, r) = (50.0 * scale, 5.0 * scale);
+            for round in [true, false] {
+                let sections: Vec<Vec<Curve>> = unit(degrees)
+                    .iter()
+                    .map(|[c, s]| {
+                        let centre = [big_r * c, big_r * s, 0.0];
+                        if round {
+                            return vec![circle(centre, [-s, *c, 0.0], [*c, *s, 0.0], r)];
+                        }
+                        let corner = |out: f64, up: f64| {
+                            [centre[0] + out * c, centre[1] + out * s, centre[2] + up]
+                        };
+                        let corners = [
+                            corner(r, 0.0),
+                            corner(0.0, -r),
+                            corner(-r, 0.0),
+                            corner(0.0, r),
+                        ];
+                        (0..4)
+                            .map(|i| line(corners[i], corners[(i + 1) % 4]))
+                            .collect()
+                    })
+                    .collect();
+                let what = format!("{degrees:?}, scale {scale}, round {round}");
+                let volume = 2.0 * area * big_r * r * r * if round { PI } else { 2.0 };
+                let v = checked_ring(&sections, &what).volume(1e-10).unwrap();
+                assert!(rel(v, volume) < 1e-6, "{what}: volume {v} ({volume})");
+            }
         }
     }
 }
