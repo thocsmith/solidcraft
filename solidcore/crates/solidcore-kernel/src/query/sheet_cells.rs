@@ -522,8 +522,17 @@ pub(super) fn cells(
                 let cell = f.and_then(|f| of.get(&f));
                 out.keep.extend(cell.copied());
             };
-            if let PositionInTriangulation::OnFace(f) = mesh.locate(Point2::new(p[0], p[1])) {
-                take(Some(f.index()));
+            match mesh.locate(Point2::new(p[0], p[1])) {
+                PositionInTriangulation::OnFace(f) => take(Some(f.index())),
+                // Between two triangles, as the middle of a rectangle is.
+                PositionInTriangulation::OnEdge(e) => {
+                    let e = mesh.directed_edge(e);
+                    for e in [e, e.rev()] {
+                        take(e.face().as_inner().map(|f| f.fix().index()));
+                    }
+                }
+                // A corner of the net is on a line, and nothing is beyond the frame.
+                _ => {}
             }
             // On a line, as near as that is known, it is on both sides of it.
             for (a, b) in net.parts.keys() {
