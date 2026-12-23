@@ -374,7 +374,7 @@ mod tests {
             [crate::ListedSheet { name: "Floor", body: &floor, keep: &at_floor }, crate::ListedSheet { name: "Wall", body: &short, keep: &at_wall }];
         let met = crate::sheets_meeting(&listed, true).unwrap();
         assert!(take_used().has(Family::Split));
-        assert_eq!(met.pairs, [[0, 1]]);
+        assert_eq!(met.cut_by, [[1], [0]]);
         crate::trim_by_met_sheet(&floor, met.grown[1].as_ref().unwrap(), keep_floor).unwrap();
         assert!(take_used().has(Family::Split));
     }

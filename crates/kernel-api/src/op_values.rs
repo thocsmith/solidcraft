@@ -198,18 +198,15 @@ pub struct SheetsMeeting<B> {
     /// Each sheet, in order, continued past the others it stops short of; `None` where it is
     /// not.
     pub grown: Vec<Option<B>>,
-    /// The sheets that meet, by their places in the list, the lower first: each is trimmed by
-    /// the other.
-    pub pairs: Vec<[usize; 2]>,
+    /// The sheets that cut each, by their places in the list.
+    pub cut_by: Vec<Vec<usize>>,
     /// Whether each sheet lies on one surface, and so cuts the others by all of it. One that
     /// doesn't cuts by itself as it is, and must cut through what it is given.
     pub one_surface: Vec<bool>,
-    /// What is left short, for the feature's warning.
+    /// Whether each sheet meets none of the others.
+    pub alone: Vec<bool>,
+    /// What is left short or open, for the feature's warning.
     pub notes: Vec<String>,
-    /// The sheet that meets none of the others, by name and with the nearest of them, and then
-    /// nothing else is set: which meet says nothing about such a list. It is trimmed pair by pair,
-    /// every sheet by every other.
-    pub apart: Option<String>,
 }
 
 /// How far an extension goes, over a build's body `B`.

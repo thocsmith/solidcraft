@@ -251,7 +251,14 @@ fn extend_meeting(body: &Body, at: &[Vec3], opts: &ExtendOptions, notes: &mut Ve
             back_to_bounds(body, &faces.into_iter().collect::<Vec<_>>()).map(alone)
         }
         // Not returned early: a tangent refusal is taken below.
-        ExtendLimit::Distance(d) => by_distance(body, at, &picked, d, opts.mode, notes).map_err(KernelError::from).map(alone),
+        ExtendLimit::Distance(d) => continued(body, at, &picked, d, opts.mode, true).map_err(KernelError::from).and_then(|(out, _, free, said)| {
+            crosses_nothing_now(&out, &free)?;
+            if body.face_count() == 1 {
+                notes.extend(runs_back_through_nothing(body, &out, &picked, opts.mode)?);
+            }
+            notes.extend(said);
+            Ok(alone(out))
+        }),
         ExtendLimit::UpTo(tool) => up_to(body, at, &picked, tool, opts.mode).map(alone),
         ExtendLimit::UpToBody(target) => up_to_body(body, at, &picked, target, opts.mode),
         // Taken above.
@@ -300,36 +307,28 @@ fn extend_meeting(body: &Body, at: &[Vec3], opts: &ExtendOptions, notes: &mut Ve
     }
 }
 
-/// `body` continued by `distance` past the edges `picked` (of the points `at`), as `mode` says, and
-/// checked for crossing itself; what there is to say about it goes into `notes`.
-fn by_distance(body: &Body, at: &[Vec3], picked: &[(usize, usize)], distance: f64, mode: ExtendMode, notes: &mut Vec<ExtendNote>) -> Attempted<Body> {
-    let (out, _, free, said) = continued(body, at, picked, distance, mode, true)?;
-    crosses_nothing_now(&out, &free)?;
-    if body.face_count() == 1 {
-        notes.extend(runs_back_through_nothing(body, &out, picked, mode)?);
-    }
-    notes.extend(said);
-    Ok(out)
-}
-
-/// `body` continued naturally by `distance` past the edges picked at `at`, their neighbours
-/// lengthened with them, as [`extend_surface`] continues it; or, where that is less, as far as the
-/// kernel names it can be, or a flat sheet's sides stay apart. For an extension to be cut back, whose length only has to be enough:
-/// the caller checks that it is.
-pub(crate) fn extend_by_at_most(body: &Body, at: &[Vec3], distance: f64) -> Result<Body> {
+/// `body` continued naturally past the edges at `sides`, each by a distance of its own: what a trim
+/// cuts back. Of one curved face one edge after another, each on the surface the one before left.
+pub(crate) fn extend_each(body: &Body, sides: &[(Vec3, f64)]) -> Result<Body> {
     body.require_brep("extend")?;
     let record = crate::native::brep_record(body)?;
     if plain_planar(&record) {
-        // Two sides that run together would cross past where they meet.
-        return crate::surfaces::extend(body, at, distance.min(0.99 * crate::surfaces::sides_cross_at(body, at)?));
+        return crate::surfaces::extend_each(body, sides);
     }
-    let picked = picked_edges(&record, body.size(), at)?;
-    let made = |distance: f64| by_distance(body, at, &picked, distance, ExtendMode::Natural, &mut Vec::new());
-    let out = match made(distance) {
-        Err(Refusal::TooFar { largest: Some(most), .. }) if most > 0.0 && most < distance && !stopped() => made(most),
-        out => out,
-    };
-    Ok(out?)
+    if body.face_count() == 1 {
+        let mut long = body.clone();
+        for (at, distance) in sides {
+            long = one_face(&long, &[*at], *distance, ExtendMode::Natural, Measure::AtMiddle)?.0;
+        }
+        return Ok(long);
+    }
+    let at: Vec<Vec3> = sides.iter().map(|s| s.0).collect();
+    let picked = picked_edges(&record, body.size(), &at)?;
+    let each: BTreeMap<usize, f64> = picked.iter().zip(sides).map(|((_, e), (_, by))| (*e, *by)).collect();
+    let longest = each.values().copied().fold(0.0, f64::max);
+    let (out, _, free, _) = continued_by(body, &at, &picked, longest, &each, ExtendMode::Natural, true)?;
+    crosses_nothing_now(&out, &free)?;
+    Ok(out)
 }
 
 /// Stations along each picked edge where [`straight_across`] reads the surface's bending.
@@ -455,6 +454,20 @@ fn continued(
     mode: ExtendMode,
     exact: bool,
 ) -> Attempted<(Body, Vec<usize>, BTreeSet<usize>, Vec<ExtendNote>)> {
+    continued_by(body, at, picked, distance, &BTreeMap::new(), mode, exact)
+}
+
+/// [`continued`] with distances of their own for some edges of a body of several faces (`each`, by
+/// edge). A face moves on by the longest of its edges.
+fn continued_by(
+    body: &Body,
+    at: &[Vec3],
+    picked: &[(usize, usize)],
+    distance: f64,
+    each: &BTreeMap<usize, f64>,
+    mode: ExtendMode,
+    exact: bool,
+) -> Attempted<(Body, Vec<usize>, BTreeSet<usize>, Vec<ExtendNote>)> {
     if body.face_count() == 1 {
         // one built long to be trimmed back to a target is measured at the middle, as before:
         // the target, not the length, sets where it ends
@@ -490,7 +503,14 @@ fn continued(
         )
         .into());
     }
-    let distances = if has_corner(r, &grow)? { corner_distances(body, r, &grow, distance, mode)? } else { BTreeMap::new() };
+    let distances = if has_corner(r, &grow)? {
+        corner_distances(body, r, &grow, distance, each, mode)?
+    } else if each.is_empty() {
+        BTreeMap::new()
+    } else {
+        let longest = |edges: &BTreeSet<usize>| edges.iter().filter_map(|e| each.get(e)).copied().fold(0.0, f64::max);
+        grow.iter().map(|(f, edges)| (*f, longest(edges))).collect()
+    };
     let mut shells = Vec::new();
     // Each grown face may add edges of its own (a neighbour kept and a piece carried on beside
     // it); every edge the body had stays one edge, each side two faces shared shared again.
@@ -608,6 +628,7 @@ fn corner_distances(
     r: &brep::Brep,
     grow: &BTreeMap<usize, BTreeSet<usize>>,
     distance: f64,
+    each: &BTreeMap<usize, f64>,
     mode: ExtendMode,
 ) -> Attempted<BTreeMap<usize, f64>> {
     let how = match mode {
@@ -619,16 +640,18 @@ fn corner_distances(
     };
     let mut faces = Vec::new();
     let mut points = Vec::new();
+    let mut by = Vec::new();
     for (&f, edges) in grow {
         for &e in edges {
             let p = edge_middle(r, e)?;
+            by.push(each.get(&e).copied().unwrap_or(distance));
             faces.push(f);
             points.push([p.x, p.y, p.z]);
         }
     }
     let reach = body.size() * 0.05 + 1e-6;
     let (sb, _) = smlib_body_ordered(body)?;
-    let moved = sb.extend_distances_at_corners(&points, reach, &vec![distance; points.len()], how).map_err(|e| match e {
+    let moved = sb.extend_distances_at_corners(&points, reach, &by, how).map_err(|e| match e {
         // a face's surface too far for the distance: typed, as one face's is ([`one_face`]),
         // at the faces' edges together, naming no distance (the faces move on by their own)
         solidcraft_smlib::Error::ExtendTooFar { why, .. } => Refusal::TooFar { at: None, distance, why, largest: None },

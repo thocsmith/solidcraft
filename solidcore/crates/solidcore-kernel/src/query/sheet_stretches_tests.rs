@@ -50,6 +50,7 @@ fn rectangle([a, b]: Place, [c, d]: Place, keep: Place) -> Laid {
         edge,
         line: vec![p, q],
         free: true,
+        limit: f64::INFINITY,
     };
     Laid {
         charts: vec![Chart {
@@ -324,6 +325,7 @@ fn the_sides_a_place_lies_beyond() {
         edge,
         line: vec![p, q],
         free: true,
+        limit: f64::INFINITY,
     };
     let chart = Chart {
         outline: parts(&ring).enumerate().map(side).collect(),
@@ -391,6 +393,7 @@ fn a_disc_goes_on_past_its_one_side() {
                 edge: 0,
                 line: (0..=720).map(round).collect(),
                 free: true,
+                limit: f64::INFINITY,
             }],
             holes: Vec::new(),
         }],

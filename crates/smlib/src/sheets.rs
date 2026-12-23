@@ -89,3 +89,22 @@ impl Brep {
         core::offset::sheet_turns_sharply(self.core(), distance)
     }
 }
+
+/// A sheet of a list trimmed by one another ([`sheets_meeting`]), the points to keep, and the length
+/// under which two of its places are one.
+#[derive(Clone, Copy)]
+pub struct Listed<'a> {
+    pub body: &'a Brep,
+    pub keep: &'a [[f64; 3]],
+    pub near: f64,
+}
+
+pub use solidcore_ops::sheets_meeting::{Kind, Meeting, Meets, Note};
+
+/// How the sheets of a list trimmed by one another meet, and how far each is continued first
+/// (`extend`): solidcore's `sheets_meeting`.
+pub fn sheets_meeting(listed: &[Listed<'_>], extend: bool) -> Result<Meeting> {
+    let given: Vec<_> = listed.iter().map(|s| solidcore_ops::sheets_meeting::Listed { body: s.body.core(), keep: s.keep, near: s.near }).collect();
+    let inputs: Vec<(&'static str, &core::Body)> = given.iter().map(|s| ("sheet", s.body)).collect();
+    core::call::ops_as("sheets_meeting", &inputs, core::blend::refused, || solidcore_ops::sheets_meeting::sheets_meeting(&given, extend))
+}

@@ -1339,14 +1339,6 @@ pub fn mutual_trim_noted(_a: &Body, _b: &Body, _keep_a: TrimKeep, _keep_b: TrimK
     refused("mutual trim")
 }
 
-/// [`mutual_trim`] with a surface that stops short extended at its nearest side alone.
-///
-/// # Errors
-/// Always, in the stub build.
-pub fn mutual_trim_nearest(_a: &Body, _b: &Body, _keep_a: TrimKeep, _keep_b: TrimKeep, _extend: bool) -> Result<(Body, Body)> {
-    refused("mutual trim")
-}
-
 /// One sheet of a list trimmed by one another, over the stub body.
 pub type ListedSheet<'a> = solidcraft_kernel_api::op_values::ListedSheet<'a, Body>;
 /// How the sheets of a list meet ([`sheets_meeting`]), over the stub body.

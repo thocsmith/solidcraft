@@ -2574,17 +2574,9 @@ fn keep_of(picks: &[Vec3]) -> kernel::TrimKeep<'_> {
 /// shown from the first (none: in place), the body as shown, and its points to keep.
 type Member<'a> = (usize, ModelBody, Option<crate::Mat>, Traced, &'a [Vec3]);
 
-/// `trimmed`, refused where they are to be stitched and don't all join.
-fn joined(trimmed: Vec<Traced>, stitch: bool) -> Result<Vec<Traced>> {
-    if stitch && !all_joined(&trimmed)? {
-        return Err(DocError::Invalid("the trimmed surfaces don't all meet along edges: they can't be stitched into one".into()));
-    }
-    Ok(trimmed)
-}
-
 /// Each of `members` trimmed by those it meets, all continued first, together
 /// ([`kernel::sheets_meeting`]).
-fn cut_where_they_meet(members: &[Member<'_>], met: kernel::SheetsMeeting, stitch: bool, warning: &mut Option<String>) -> Result<Vec<Traced>> {
+fn cut_where_they_meet(members: &[Member<'_>], met: kernel::SheetsMeeting, warning: &mut Option<String>) -> Result<Vec<Traced>> {
     for note in met.notes {
         note_once(warning, Some(note));
     }
@@ -2598,33 +2590,14 @@ fn cut_where_they_meet(members: &[Member<'_>], met: kernel::SheetsMeeting, stitc
         .collect();
     let mut trimmed = Vec::with_capacity(members.len());
     for (k, ((_, b, _, _, picks), sheet)) in members.iter().zip(&sheets).enumerate() {
-        let by = met.pairs.iter().filter_map(|[p, q]| if *p == k { Some(*q) } else { (*q == k).then_some(*p) });
+        let by = met.cut_by.get(k).into_iter().flatten().copied();
         // The ones on one surface first ([`kept_cells`]).
         let (flat, bent): (Vec<usize>, Vec<usize>) = by.partition(|l| met.one_surface.get(*l).copied().unwrap_or(false));
         let tools: Vec<(&str, &Traced)> =
             flat.into_iter().chain(bent).filter_map(|l| Some((members.get(l)?.1.name.as_str(), sheets.get(l)?))).collect();
         trimmed.push(kept_cells(sheet, picks, |cut, keep| cut_by_met(&b.name, cut, keep, &tools))?);
     }
-    joined(trimmed, stitch)
-}
-
-/// Each of `members` trimmed by every other, two at a time, each pair with an extension of its own
-/// at its nearest side ([`kernel::mutual_trim_nearest`]): what a list is given that has a member
-/// that meets none of the others, exactly as SolidCraft 0.70.0 trimmed every list, so that all it
-/// built builds still. Can depend on the order of the list.
-fn cut_by_every_other(members: &[Member<'_>], extend: bool, stitch: bool) -> Result<Vec<Traced>> {
-    let mut trimmed = Vec::with_capacity(members.len());
-    for (k, (_, _, _, shown, picks)) in members.iter().enumerate() {
-        let cut_by_others = |mut cut: Traced, keep: kernel::TrimKeep<'_>| -> Result<Traced> {
-            for (_, (_, _, _, tool, tool_picks)) in members.iter().enumerate().filter(|(l, _)| *l != k) {
-                let (kept, _) = kernel::mutual_trim_nearest(&cut.body, &tool.body, keep, keep_of(tool_picks), extend)?;
-                cut = Traced::step(kept, &[&cut]);
-            }
-            Ok(cut)
-        };
-        trimmed.push(kept_cells(shown, picks, cut_by_others)?);
-    }
-    joined(trimmed, stitch)
+    Ok(trimmed)
 }
 
 /// Mutual Trim of three or more surfaces (#34049): the body at `i` (keeping `keep`) and each of
@@ -2633,9 +2606,9 @@ fn cut_by_every_other(members: &[Member<'_>], extend: bool, stitch: bool) -> Res
 /// for all of them together, before any is cut ([`kernel::sheets_meeting`]); two that don't meet,
 /// like two walls on opposite sides of a floor, leave each other alone (#37040). Each is then cut
 /// in turn by each it meets as continued, never by one already cut, so no order between them is
-/// chosen: three sheets meeting at a corner each keep their quarter. A list with one that meets
-/// none is trimmed pair by pair instead, saying which ([`cut_by_every_other`]). One point keeps its side of every cut. Several keep the regions they are in
-/// after all the cuts ([`kept_cells`]), not after each one alone. With `stitch`, the kept pieces
+/// chosen: three sheets meeting at a corner each keep their quarter. One that meets
+/// none stays as it is, a body of its own, and a warning names it. One point keeps its side of
+/// every cut. Several keep the regions they are in after all the cuts ([`kept_cells`]), not after each one alone. With `stitch`, the kept pieces
 /// are sewn into the first, and the others are then gone; refused unless every surface joins the
 /// rest along an edge ([`all_joined`]). Each other surface is cut where it is shown from the
 /// first's body, and its kept piece goes back where it was.
@@ -2671,35 +2644,27 @@ fn several_trim(
     }
     let listed: Vec<kernel::ListedSheet> =
         members.iter().map(|(_, b, _, shown, picks)| kernel::ListedSheet { name: &b.name, body: &shown.body, keep: picks }).collect();
-    let mut met = kernel::sheets_meeting(&listed, extend)?;
-    let trimmed = match met.apart.take() {
-        None => cut_where_they_meet(&members, met, stitch, warning)?,
-        Some(apart) => {
-            let trimmed = cut_by_every_other(&members, extend, stitch).map_err(|e| match e {
-                DocError::Kernel(kernel::KernelError::Invalid(why)) | DocError::Invalid(why) => {
-                    DocError::Invalid(format!("{apart} (trimmed pair by pair all the same: {why})"))
-                }
-                e => e,
-            })?;
-            note_once(
-                warning,
-                Some(format!(
-                    "{apart}. The surfaces were trimmed pair by pair: check that their corners close, which can depend on the order they are listed in"
-                )),
-            );
-            trimmed
-        }
-    };
+    let met = kernel::sheets_meeting(&listed, extend)?;
+    let alone = met.alone.clone();
+    let trimmed = cut_where_they_meet(&members, met, warning)?;
     if stitch {
-        let bodies: Vec<&kernel::Body> = trimmed.iter().map(|t| &t.body).collect();
-        let sewn = kernel::stitch(&bodies, 0.0)?;
-        let parts: Vec<&Traced> = trimmed.iter().collect();
-        let sewn = Traced::step(sewn, &parts);
-        if let Some(slot) = st.bodies.get_mut(i) {
-            *slot = ModelBody::traced_new(a.name.clone(), sewn, a.feature);
+        // One that meets none of the others stays a body of its own.
+        let mut lone = alone.iter().copied();
+        let (own, sewn): (Vec<_>, Vec<_>) = members.into_iter().zip(trimmed).partition(|_| lone.next().unwrap_or(false));
+        let parts: Vec<Traced> = sewn.iter().map(|(_, t)| t.clone()).collect();
+        if !all_joined(&parts)? {
+            return Err(DocError::Invalid("the trimmed surfaces don't all meet along edges: they can't be stitched into one".into()));
         }
-        let gone: Vec<String> = members.iter().skip(1).map(|m| m.1.name.clone()).collect();
+        let bodies: Vec<&kernel::Body> = parts.iter().map(|t| &t.body).collect();
+        let whole = Traced::step(kernel::stitch(&bodies, 0.0)?, &parts.iter().collect::<Vec<_>>());
+        let mut sewn = sewn.into_iter().map(|(m, _)| m);
+        if let Some((slot, first)) = sewn.next().and_then(|m| Some((st.bodies.get_mut(m.0)?, m.1))) {
+            *slot = ModelBody::traced_new(first.name, whole, first.feature);
+        }
+        let gone: Vec<String> = sewn.map(|m| m.1.name).collect();
         st.bodies.retain(|x| !gone.contains(&x.name));
+        // The lone ones are as they were.
+        drop(own);
         return Ok(());
     }
     for ((j, b, placed, _, _), cut) in members.into_iter().zip(trimmed) {
@@ -2717,33 +2682,18 @@ fn several_trim(
     Ok(())
 }
 
-/// `cut` (the surface `name`) cut by each of `tools`, the surfaces it meets by name
-/// ([`kernel::trim_by_met_sheet`]), keeping what `keep` says.
-///
-/// The order of `tools` is not chosen by the list: those on one surface come first, whose cuts can
-/// be made in any order. One of several surfaces cuts by itself as it is, and is refused where it
-/// ends inside what it is given; another cut may take that part away, so it is asked again after
-/// the others, until none of those left cuts.
+/// `cut` (the surface `name`) cut by each of `tools`, the surfaces that cut it, by name
+/// ([`kernel::trim_by_met_sheet`]), keeping what `keep` says. Those on one surface come first: one of
+/// several cuts by itself as it is, and goes through what they leave.
 fn cut_by_met(name: &str, mut cut: Traced, keep: kernel::TrimKeep<'_>, tools: &[(&str, &Traced)]) -> Result<Traced> {
-    let mut left: Vec<&(&str, &Traced)> = tools.iter().collect();
-    loop {
-        let (mut refused, mut again) = (None, Vec::new());
-        let asked = left.len();
-        for tool in left {
-            match kernel::trim_by_met_sheet(&cut.body, &tool.1.body, keep) {
-                Err(kernel::KernelError::Invalid(why)) => {
-                    refused.get_or_insert_with(|| DocError::Invalid(format!("`{name}` can't be trimmed by `{}`: {why}", tool.0)));
-                    again.push(tool);
-                }
-                kept => cut = Traced::step(kept?, &[&cut]),
-            }
-        }
-        match refused {
-            None => return Ok(cut),
-            Some(why) if again.len() == asked => return Err(why),
-            Some(_) => left = again,
-        }
+    for (tool, by) in tools {
+        let kept = kernel::trim_by_met_sheet(&cut.body, &by.body, keep).map_err(|e| match e {
+            kernel::KernelError::Invalid(why) => DocError::Invalid(format!("`{name}` can't be trimmed by `{tool}`: {why}")),
+            e => e.into(),
+        })?;
+        cut = Traced::step(kept, &[&cut]);
     }
+    Ok(cut)
 }
 
 /// `shown` after all its cuts (`cut_through`, which makes them all, keeping what it is told),

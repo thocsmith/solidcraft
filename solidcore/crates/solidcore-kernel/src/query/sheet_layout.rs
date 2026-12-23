@@ -1,0 +1,788 @@
+//! A sheet body laid out flat for a mutual trim of a list ([`Drawn`]), and the curves two sheets
+//! share as polylines in both layouts ([`shared`]): what [`super::sheet_stretches`] works on.
+//!
+//! Faces on one analytic surface are one [`Chart`], whatever edges part them. A chart measures the
+//! surface along its two parameter lines through the middle of the face: a plane is itself, a
+//! cylinder is unrolled, a B-spline surface is as true as its lines are evenly spaced. A place of
+//! a periodic surface is the copy nearest the outline's middle.
+//!
+//! A B-spline surface is carried on first, by what the sheets near it can ask of it, and only as
+//! far as it runs on ([`runs_on`]). A surface that can't be carried on keeps its drawn outline:
+//! its sheet is cut, and not continued.
+
+use super::planar_disjoint::cross2;
+use super::sheet_charts::{carried_on, runs_on, sections};
+use super::sheet_stretches::{Chart, Laid, OnCurve, Place, Shared, Side, FARTHEST};
+use crate::error::{Result, SolidError};
+use crate::geom::extent2d::Extent2d;
+use crate::kernel::Kernel;
+use crate::math::{Point2, Point3, Vec3};
+use crate::nurbs::b_spline_surface_n_lib::p2::EvaluateFlags;
+use crate::surface::side::BoxSide;
+use crate::surface::surface::p4::NoObject;
+use crate::surface::surface::p5::DropPointOptions;
+use crate::surface::surface::{Surface, SurfaceKind};
+use crate::topology::brep::p1::faces;
+use crate::topology::brep::trim_extend::loops_of;
+use crate::topology::face::p2::{surface as face_surface, uv_domain};
+use crate::topology::{Brep, EdgeId, FaceId};
+
+const OP: &str = "query::sheet_layout";
+/// The parts a parameter line is measured in.
+const PARTS: u32 = 128;
+/// The most an edge's polyline turns at a corner, in degrees.
+const TURN: f64 = 5.0;
+/// How far from its surfaces a shared curve may be, in the size of the smaller sheet.
+const OFF: f64 = 1e-3;
+/// The most sizes a B-spline surface is asked to run on: past two or three it has turned away.
+const SPLINE: f64 = 3.0;
+
+/// Lengths along a parameter line: strictly increasing pairs of parameter and length, carried on
+/// evenly past both ends.
+#[derive(Debug, Clone, Default)]
+struct Scale(Vec<(f64, f64)>);
+
+impl Scale {
+    fn read(
+        &self,
+        x: f64,
+        from: impl Fn(&(f64, f64)) -> f64,
+        to: impl Fn(&(f64, f64)) -> f64,
+    ) -> f64 {
+        let part = self.0.iter().zip(self.0.iter().skip(1));
+        let last = self.0.len().saturating_sub(2);
+        let within = part
+            .enumerate()
+            .find(|(i, (_, b))| *i == last || x <= from(b));
+        within.map_or(x, |(_, (a, b))| {
+            to(a) + (x - from(a)) * (to(b) - to(a)) / (from(b) - from(a))
+        })
+    }
+
+    fn length(&self, t: f64) -> f64 {
+        self.read(t, |p| p.0, |p| p.1)
+    }
+
+    fn param(&self, l: f64) -> f64 {
+        self.read(l, |p| p.1, |p| p.0)
+    }
+}
+
+/// An edge as one face runs it: its number in the sheet, and its corners in space and on the
+/// surface.
+#[derive(Debug, Clone)]
+struct Run {
+    edge: usize,
+    line: Vec<Point3>,
+    on: Vec<Point2>,
+}
+
+/// One surface of a sheet, and the faces on it.
+#[derive(Debug, Clone)]
+struct Own {
+    surface: Surface,
+    /// The box round the faces, and the one curves are asked for over.
+    drawn: Extent2d,
+    over: Extent2d,
+    loops: Vec<Vec<Run>>,
+    /// The parameters it takes to come round to the same place, 0 where it doesn't.
+    period: [f64; 2],
+    scale: [Scale; 2],
+    /// How far it runs on past each side of `drawn`, in [`BoxSide::ALL`]'s order.
+    far: [f64; 4],
+}
+
+/// A sheet read off its body, and laid out by [`lay_out`].
+#[derive(Debug, Clone)]
+pub struct Drawn {
+    /// The layout; its edges are places in `edges`.
+    pub laid: Laid,
+    /// Each edge, and a point half way along it.
+    pub edges: Vec<(EdgeId, Point3)>,
+    owns: Vec<Own>,
+    keep: Vec<Point3>,
+    low: Point3,
+    high: Point3,
+}
+
+fn missing(what: &'static str) -> SolidError {
+    SolidError::invalid_input(OP, what)
+}
+
+fn foot(k: &Kernel, s: &Surface, on: &Extent2d, p: Point3) -> Result<Option<(Point2, f64)>> {
+    let d = s.drop_point::<NoObject>(k, p, on, &DropPointOptions::default())?;
+    Ok(d.success.then_some((d.result_uv, d.gap)))
+}
+
+/// The copy of `x`, `period` apart, nearest to `to`.
+fn copy_near(x: f64, period: f64, to: f64) -> f64 {
+    if period > 0.0 {
+        x + period * ((to - x) / period).round()
+    } else {
+        x
+    }
+}
+
+/// The derivatives along u and v.
+fn ways(k: &Kernel, s: &Surface, uv: Point2) -> Result<[Vec3; 2]> {
+    let d = s.evaluate(k, uv, 1, 1, EvaluateFlags::default())?;
+    let at = |i: usize, j: usize| d.get(i).and_then(|r| r.get(j)).copied();
+    match (at(1, 0), at(0, 1)) {
+        (Some(u), Some(v)) => Ok([u, v]),
+        _ => Err(missing("a surface's derivatives")),
+    }
+}
+
+fn normal(k: &Kernel, s: &Surface, uv: Point2) -> Result<Vec3> {
+    let [u, v] = ways(k, s, uv)?;
+    let n = u.cross(v);
+    Ok(n * (1.0 / n.length().max(f64::MIN_POSITIVE)))
+}
+
+fn period_of(s: &Surface) -> [f64; 2] {
+    match s.kind() {
+        SurfaceKind::Cylinder(_) => [std::f64::consts::TAU, 0.0],
+        _ => [0.0; 2],
+    }
+}
+
+fn is_plain(s: &Surface) -> bool {
+    matches!(s.kind(), SurfaceKind::Plane(_) | SurfaceKind::Cylinder(_))
+}
+
+impl Drawn {
+    /// The sheet `b`, to keep the pieces with the points `keep`. `near` is the length under which
+    /// two of its places are one.
+    ///
+    /// # Errors
+    /// `InvalidInput` for a face without a surface or a point with no foot; the kernel's.
+    pub fn read(k: &Kernel, b: &Brep, keep: &[Point3], near: f64) -> Result<Drawn> {
+        let mut ids: Vec<EdgeId> = Vec::new();
+        let (mut edges, mut owns): (Vec<(EdgeId, Point3)>, Vec<Own>) = (Vec::new(), Vec::new());
+        for f in faces(b, None)? {
+            let own = Self::face(k, b, f, near, &mut ids, &mut edges)?;
+            let mut into = None;
+            for (i, o) in owns.iter().enumerate() {
+                if o.has(k, &own, near)? {
+                    into = Some(i);
+                    break;
+                }
+            }
+            match into.and_then(|i| owns.get_mut(i)) {
+                Some(o) => o.join(k, own)?,
+                None => owns.push(own),
+            }
+        }
+        let all = || {
+            let runs = owns.iter().flat_map(|o| o.loops.iter().flatten());
+            runs.flat_map(|r| r.line.iter().copied())
+        };
+        let far = Point3::new(f64::INFINITY, f64::INFINITY, f64::INFINITY);
+        let low = all().fold(far, |a, p| {
+            Point3::new(a.x.min(p.x), a.y.min(p.y), a.z.min(p.z))
+        });
+        let less = Point3::new(-far.x, -far.y, -far.z);
+        let high = all().fold(less, |a, p| {
+            Point3::new(a.x.max(p.x), a.y.max(p.y), a.z.max(p.z))
+        });
+        Ok(Drawn {
+            laid: Laid {
+                size: low.distance(high),
+                near,
+                ..Laid::default()
+            },
+            edges,
+            owns,
+            keep: keep.to_vec(),
+            low,
+            high,
+        })
+    }
+
+    fn face(
+        k: &Kernel,
+        b: &Brep,
+        f: FaceId,
+        near: f64,
+        ids: &mut Vec<EdgeId>,
+        edges: &mut Vec<(EdgeId, Point3)>,
+    ) -> Result<Own> {
+        let surface = face_surface(b, f)?
+            .ok_or_else(|| missing("a face without its surface"))?
+            .clone();
+        let (drawn, period) = (uv_domain(b, f)?, period_of(&surface));
+        let mut loops = Vec::new();
+        for uses in loops_of(k, b, f)? {
+            let (mut runs, mut last): (Vec<Run>, Option<Point2>) = (Vec::new(), None);
+            for u in uses {
+                let t = u.curve.tessellate(k, &u.interval, 100.0 * near, TURN, 1)?;
+                let mut line = t.points;
+                if !u.same {
+                    line.reverse();
+                }
+                let mut on = Vec::new();
+                for p in &line {
+                    let (mut uv, _) = foot(k, &surface, &drawn, *p)?
+                        .ok_or_else(|| missing("an edge off its surface"))?;
+                    if let Some(l) = last {
+                        uv = Point2::new(
+                            copy_near(uv.x, period[0], l.x),
+                            copy_near(uv.y, period[1], l.y),
+                        );
+                    }
+                    last = Some(uv);
+                    on.push(uv);
+                }
+                let edge = ids.iter().position(|e| *e == u.edge).unwrap_or(ids.len());
+                if edge == ids.len() {
+                    ids.push(u.edge);
+                    let middle = u
+                        .curve
+                        .evaluate_point(k, 0.5 * (u.interval.min() + u.interval.max()))?;
+                    edges.push((u.edge, middle));
+                }
+                runs.push(Run { edge, line, on });
+            }
+            loops.push(runs);
+        }
+        let over = drawn.clone();
+        Ok(Own {
+            surface,
+            drawn,
+            over,
+            loops,
+            period,
+            scale: Default::default(),
+            far: [0.0; 4],
+        })
+    }
+
+    /// Lays the sheet out, its surfaces carried on by up to `reach`, `far` for a B-spline one.
+    fn lay_out(&mut self, k: &Kernel, reach: f64, far: f64) -> Result<()> {
+        for own in &mut self.owns {
+            own.carry(k, reach, far)?;
+        }
+        let owns = &self.owns;
+        let uses = |e: usize| {
+            let runs = owns.iter().flat_map(|o| o.loops.iter().flatten());
+            runs.filter(|r| r.edge == e).count()
+        };
+        self.laid.charts = owns
+            .iter()
+            .map(|o| o.chart(&uses, self.laid.near))
+            .collect();
+        self.laid.keep.clear();
+        for p in &self.keep {
+            let mut nearest: Option<(f64, usize, Point2)> = None;
+            for (i, o) in owns.iter().enumerate() {
+                let Some((uv, gap)) = foot(k, &o.surface, &o.drawn, *p)? else {
+                    continue;
+                };
+                if nearest.is_none_or(|n| gap < n.0) {
+                    nearest = Some((gap, i, uv));
+                }
+            }
+            let (_, i, uv) = nearest.ok_or_else(|| missing("a point to keep off its sheet"))?;
+            let own = owns
+                .get(i)
+                .ok_or_else(|| missing("a surface of the sheet"))?;
+            self.laid.keep.push((i, own.place(own.nearest_copy(uv))));
+        }
+        Ok(())
+    }
+
+    /// How far a side goes at most (a B-spline surface's), by edge; `None` where it goes as far as
+    /// any.
+    #[must_use]
+    pub fn limit(&self, edge: usize) -> Option<f64> {
+        let sides = self.laid.charts.iter().flat_map(|c| &c.outline);
+        sides
+            .filter(|s| s.edge == edge)
+            .map(|s| s.limit)
+            .find(|l| l.is_finite())
+    }
+}
+
+impl Own {
+    /// Whether the faces of `other` lie on this surface: an analytic one of the same kind.
+    fn has(&self, k: &Kernel, other: &Own, near: f64) -> Result<bool> {
+        let kinds = [&self.surface, &other.surface].map(|s| std::mem::discriminant(s.kind()));
+        if kinds[0] != kinds[1] || !is_plain(&self.surface) {
+            return Ok(false);
+        }
+        let whole = self.ample(&other.loops);
+        for r in other.loops.iter().flatten() {
+            for (p, uv) in r.line.iter().zip(&r.on) {
+                let Some((here, gap)) = foot(k, &self.surface, &whole, *p)? else {
+                    return Ok(false);
+                };
+                let turn = normal(k, &self.surface, here)?.dot(normal(k, &other.surface, *uv)?);
+                if gap > near || turn.abs() < 1.0 - 1e-9 {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// A box of an analytic surface that holds these loops as well: every place of it is one.
+    fn ample(&self, loops: &[Vec<Run>]) -> Extent2d {
+        let all = || {
+            loops
+                .iter()
+                .chain(&self.loops)
+                .flatten()
+                .flat_map(|r| &r.line)
+        };
+        let first = all().next().copied().unwrap_or_default();
+        let far = all().map(|p| p.distance(first)).fold(1.0, f64::max);
+        self.wider(4.0 * far)
+    }
+
+    /// The box round the faces, `by` wider all round; whole round a cylinder.
+    fn wider(&self, by: f64) -> Extent2d {
+        let (a, b) = (self.drawn.min(), self.drawn.max());
+        if self.period[0] > 0.0 {
+            Extent2d::from_bounds(0.0, a.y - by, self.period[0], b.y + by)
+        } else {
+            Extent2d::from_bounds(a.x - by, a.y - by, b.x + by, b.y + by)
+        }
+    }
+
+    /// Takes in the faces of `other`, which lie on this surface: an edge both have is no side.
+    fn join(&mut self, k: &Kernel, other: Own) -> Result<()> {
+        let whole = self.ample(&other.loops);
+        let middle = self.middle();
+        let mut loops = other.loops;
+        for runs in &mut loops {
+            let mut last = middle;
+            for run in runs.iter_mut() {
+                for (p, uv) in run.line.iter().zip(run.on.iter_mut()) {
+                    let (at, _) = foot(k, &self.surface, &whole, *p)?
+                        .ok_or_else(|| missing("an edge off its surface"))?;
+                    *uv = Point2::new(
+                        copy_near(at.x, self.period[0], last.x),
+                        copy_near(at.y, self.period[1], last.y),
+                    );
+                    last = *uv;
+                }
+            }
+        }
+        let has = |of: &[Vec<Run>], e: usize| of.iter().flatten().any(|r| r.edge == e);
+        let kept = |of: &[Vec<Run>], other: &[Vec<Run>]| -> Vec<Run> {
+            of.iter()
+                .flatten()
+                .filter(|r| !has(other, r.edge))
+                .cloned()
+                .collect()
+        };
+        let mut open = kept(&self.loops, &loops);
+        // The other face may run the other way round: its edges are chained by their ends.
+        let theirs = kept(&loops, &self.loops);
+        let turned = |mut r: Run| {
+            r.line.reverse();
+            r.on.reverse();
+            r
+        };
+        let same = {
+            let ways = |of: &[Vec<Run>]| -> Vec<(usize, Option<Point3>)> {
+                of.iter()
+                    .flatten()
+                    .map(|r| (r.edge, r.line.first().copied()))
+                    .collect()
+            };
+            let (a, b) = (ways(&self.loops), ways(&loops));
+            let both = a
+                .iter()
+                .find_map(|(e, p)| b.iter().find(|(d, _)| d == e).map(|(_, q)| (*p, *q)));
+            // An edge both have runs one way in one and the other way in the other.
+            !matches!(both, Some((Some(p), Some(q))) if p.distance(q) < 1e-9)
+        };
+        open.extend(theirs.into_iter().map(|r| if same { r } else { turned(r) }));
+        self.loops.clear();
+        while let Some(first) = open.pop() {
+            let mut ring = vec![first];
+            while let Some(end) = ring.last().and_then(|r| r.line.last().copied()) {
+                let start = |r: &Run| r.line.first().map_or(f64::INFINITY, |p| p.distance(end));
+                let next = (0..open.len()).min_by(|a, b| {
+                    let d = |i: usize| open.get(i).map_or(f64::INFINITY, start);
+                    d(*a).total_cmp(&d(*b))
+                });
+                let home = ring.first().map_or(f64::INFINITY, start);
+                match next.filter(|i| open.get(*i).map_or(f64::INFINITY, start) < home) {
+                    Some(i) => ring.push(open.swap_remove(i)),
+                    None => break,
+                }
+            }
+            self.loops.push(ring);
+        }
+        let on = || {
+            self.loops
+                .iter()
+                .flatten()
+                .flat_map(|r| r.on.iter().copied())
+        };
+        let least = |f: fn(&Point2) -> f64| on().map(|p| f(&p)).fold(f64::INFINITY, f64::min);
+        let most = |f: fn(&Point2) -> f64| on().map(|p| f(&p)).fold(f64::NEG_INFINITY, f64::max);
+        self.drawn =
+            Extent2d::from_bounds(least(|p| p.x), least(|p| p.y), most(|p| p.x), most(|p| p.y));
+        Ok(())
+    }
+
+    /// The middle of the box round the faces.
+    fn middle(&self) -> Point2 {
+        let on = || self.loops.iter().flatten().flat_map(|r| &r.on);
+        let mid = |f: fn(&Point2) -> f64| {
+            let (a, b) = on()
+                .map(f)
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| {
+                    (a.min(x), b.max(x))
+                });
+            0.5 * (a + b)
+        };
+        Point2::new(mid(|p| p.x), mid(|p| p.y))
+    }
+
+    fn nearest_copy(&self, uv: Point2) -> Point2 {
+        let m = self.middle();
+        Point2::new(
+            copy_near(uv.x, self.period[0], m.x),
+            copy_near(uv.y, self.period[1], m.y),
+        )
+    }
+
+    fn place(&self, uv: Point2) -> Place {
+        let [u, v] = &self.scale;
+        [u.length(uv.x), v.length(uv.y)]
+    }
+
+    fn params(&self, p: Place) -> Point2 {
+        let [u, v] = &self.scale;
+        Point2::new(u.param(p[0]), v.param(p[1]))
+    }
+
+    /// Carries the surface on: an analytic one by `reach`, a B-spline one by `far` and only as far
+    /// as it runs on.
+    fn carry(&mut self, k: &Kernel, reach: f64, far: f64) -> Result<()> {
+        if is_plain(&self.surface) {
+            self.over = self.wider(reach);
+            self.far = [f64::INFINITY; 4];
+        } else if far > 0.0 {
+            match carried_on(k, &self.surface, far) {
+                Ok(on) => {
+                    let runs = runs_on(k, &on, &self.drawn)?;
+                    (self.surface, self.over, self.far) = (on, runs.within, runs.far);
+                }
+                // Closed all round, or no way on past it: it stays as drawn.
+                Err(SolidError::ExtendRefused { .. }) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        let middle = self.middle();
+        let (low, high) = (self.over.min(), self.over.max());
+        let mut scales: [Scale; 2] = Default::default();
+        let ends = [
+            (low.x, high.x, self.drawn.min().x),
+            (low.y, high.y, self.drawn.min().y),
+        ];
+        for (i, (scale, (a, b, zero))) in scales.iter_mut().zip(ends).enumerate() {
+            let parts = if is_plain(&self.surface) { 1 } else { PARTS };
+            let mut long = 0.0;
+            for j in 0..=parts {
+                let t = a + (b - a) * f64::from(j) / f64::from(parts);
+                if let Some((s, _)) = scale.0.last().copied() {
+                    let m = 0.5 * (s + t);
+                    let at = if i == 0 {
+                        Point2::new(m, middle.y)
+                    } else {
+                        Point2::new(middle.x, m)
+                    };
+                    let way = ways(k, &self.surface, at)?;
+                    long += (t - s) * way.get(i).map_or(0.0, |w| w.length());
+                }
+                scale.0.push((t, long));
+            }
+            let from = scale.length(zero);
+            scale.0.iter_mut().for_each(|p| p.1 -= from);
+        }
+        self.scale = scales;
+        Ok(())
+    }
+
+    fn chart(&self, uses: &dyn Fn(usize) -> usize, near: f64) -> Chart {
+        let mut rings: Vec<Vec<Side>> = Vec::new();
+        for runs in &self.loops {
+            let side = |r: &Run| {
+                let mut line: Vec<Place> = r.on.iter().map(|uv| self.place(*uv)).collect();
+                line.dedup_by(|a, b| crate::math::det::hypot(a[0] - b[0], a[1] - b[1]) <= near);
+                Side {
+                    edge: r.edge,
+                    line,
+                    free: uses(r.edge) == 1 && self.far.iter().any(|f| *f > 0.0),
+                    limit: f64::INFINITY,
+                }
+            };
+            rings.push(runs.iter().map(side).filter(|s| s.line.len() > 1).collect());
+        }
+        let area = |ring: &[Side]| -> f64 {
+            let all: Vec<Place> = ring.iter().flat_map(|s| s.line.iter().copied()).collect();
+            0.5 * all
+                .iter()
+                .zip(all.iter().cycle().skip(1))
+                .map(|(a, b)| cross2(*a, *b))
+                .sum::<f64>()
+        };
+        let Some(outer) = (0..rings.len()).max_by(|a, b| {
+            let size = |i: usize| rings.get(i).map_or(0.0, |r| area(r).abs());
+            size(*a).total_cmp(&size(*b))
+        }) else {
+            return Chart::default();
+        };
+        let mut outline = rings.swap_remove(outer);
+        // The face is on the left of its outline.
+        if area(&outline) < 0.0 {
+            outline.reverse();
+            outline.iter_mut().for_each(|s| s.line.reverse());
+        }
+        for side in &mut outline {
+            let (Some(a), Some(b)) = (side.line.first(), side.line.last()) else {
+                continue;
+            };
+            let out = [b[1] - a[1], a[0] - b[0]];
+            let past = BoxSide::ALL
+                .into_iter()
+                .zip(self.far)
+                .max_by(|(x, _), (y, _)| {
+                    let along = |s: &BoxSide| {
+                        let d = if s.is_u() { out[0] } else { out[1] };
+                        if s.is_high() {
+                            d
+                        } else {
+                            -d
+                        }
+                    };
+                    along(x).total_cmp(&along(y))
+                });
+            side.limit = past.map_or(f64::INFINITY, |(_, far)| far);
+        }
+        let holes = rings
+            .iter()
+            .map(|r| r.iter().flat_map(|s| s.line.iter().copied()).collect())
+            .collect();
+        Chart { outline, holes }
+    }
+}
+
+/// Lays the sheets out, each carried on as far as the others can ask of it, or as drawn.
+///
+/// # Errors
+/// The kernel's.
+pub fn lay_out(k: &Kernel, sheets: &mut [Drawn], carried: bool) -> Result<()> {
+    let boxes: Vec<(Point3, Point3)> = sheets.iter().map(|s| (s.low, s.high)).collect();
+    let all = boxes.iter().flat_map(|(a, b)| {
+        boxes
+            .iter()
+            .map(move |(c, d)| a.distance(*d).max(b.distance(*c)))
+    });
+    let whole = all.fold(0.0, f64::max);
+    for (i, sheet) in sheets.iter_mut().enumerate() {
+        k.check_cancelled(OP)?;
+        let size = sheet.laid.size;
+        let mut far = 0.0_f64;
+        for (_, (low, high)) in boxes.iter().enumerate().filter(|(j, _)| *j != i) {
+            let gap = |a: f64, b: f64, c: f64, d: f64| (c - b).max(a - d).max(0.0);
+            let apart = Vec3::new(
+                gap(sheet.low.x, sheet.high.x, low.x, high.x),
+                gap(sheet.low.y, sheet.high.y, low.y, high.y),
+                gap(sheet.low.z, sheet.high.z, low.z, high.z),
+            );
+            let round = sheet.low.distance(*high).max(sheet.high.distance(*low));
+            // Farther than its own length a sheet goes only to a surface 45 degrees or more off.
+            let ask = size
+                .max(std::f64::consts::SQRT_2 * round)
+                .min(SPLINE * size);
+            if apart.length() <= ask {
+                far = far.max(ask);
+            }
+        }
+        let reach = (FARTHEST + 1.0) * size + whole;
+        sheet.lay_out(
+            k,
+            if carried { reach } else { size },
+            if carried { far } else { 0.0 },
+        )?;
+    }
+    Ok(())
+}
+
+/// The parts of a polyline of parameters, each within one period of the middle of its outline, all
+/// in the chart of `on`.
+type Split = Vec<[Point2; 2]>;
+
+/// `line` with the places of the surface `own`, the `which`th of each, moved to the copies nearest
+/// its outline, and parted where it runs past half a turn from there.
+fn unrolled(own: &Own, which: usize, line: Split) -> Vec<Split> {
+    let period = own.period[0];
+    if period <= 0.0 {
+        return vec![line];
+    }
+    let low = own.middle().x - 0.5 * period;
+    let u = |p: &[Point2; 2]| p.get(which).map_or(0.0, |q| q.x);
+    let with = |p: &[Point2; 2], x: f64| {
+        let mut p = *p;
+        if let Some(q) = p.get_mut(which) {
+            q.x = x;
+        }
+        p
+    };
+    let mut out: Vec<Split> = vec![Vec::new()];
+    let mut turn = 0.0;
+    for (i, p) in line.iter().enumerate() {
+        let x = u(p);
+        let Some(before) = i.checked_sub(1).and_then(|j| line.get(j)) else {
+            let mid = line
+                .get(1)
+                .map_or(x, |q| 0.5 * (x + copy_near(u(q), period, x)));
+            turn = ((low - mid) / period).ceil();
+            out.last_mut()
+                .into_iter()
+                .for_each(|l| l.push(with(p, x + turn * period)));
+            continue;
+        };
+        let from = u(before) + turn * period;
+        let mut to = copy_near(x, period, from);
+        let end = if to > low + period { low + period } else { low };
+        if to > low + period || to < low {
+            let t = if to == from {
+                0.0
+            } else {
+                (end - from) / (to - from)
+            };
+            let part =
+                |a: Point2, b: Point2| Point2::new(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y));
+            let cut = [part(before[0], p[0]), part(before[1], p[1])];
+            out.last_mut()
+                .into_iter()
+                .for_each(|l| l.push(with(&cut, end)));
+            let shift = if to > low + period { -period } else { period };
+            to += shift;
+            out.push(vec![with(&cut, end + shift)]);
+        }
+        turn = ((to - x) / period).round();
+        out.last_mut().into_iter().for_each(|l| l.push(with(p, to)));
+    }
+    out.retain(|l| l.len() > 1);
+    out
+}
+
+/// The curves each two of `sheets`, laid out, share.
+///
+/// # Errors
+/// `InvalidInput` where a curve can't be found close enough to its surfaces; the kernel's.
+pub fn shared(k: &Kernel, sheets: &[Drawn]) -> Result<Vec<Shared>> {
+    let mut out: Vec<Shared> = Vec::new();
+    for (i, a) in sheets.iter().enumerate() {
+        for (j, b) in sheets.iter().enumerate().skip(i + 1) {
+            k.check_cancelled(OP)?;
+            let size = a.laid.size.min(b.laid.size);
+            // The ends in space of each piece so far, with its place in `out`.
+            let mut ends: Vec<(usize, [Point3; 2])> = Vec::new();
+            for (c, x) in a.owns.iter().enumerate() {
+                for (d, y) in b.owns.iter().enumerate() {
+                    let near = 3e-6 * size;
+                    for s in sections(
+                        k,
+                        [&x.surface, &y.surface],
+                        [&x.over, &y.over],
+                        near,
+                        30.0 * near,
+                    )? {
+                        if s.off > OFF * size {
+                            return Err(missing(
+                                "a shared curve not found close enough to its surfaces",
+                            ));
+                        }
+                        let at = s
+                            .params
+                            .get(s.params.len() / 2)
+                            .ok_or_else(|| missing("a shared curve"))?;
+                        let turn = normal(k, &x.surface, at[0])?.dot(normal(k, &y.surface, at[1])?);
+                        let wide = turn.abs() <= std::f64::consts::FRAC_1_SQRT_2 + 1e-6;
+                        let parted = unrolled(x, 0, s.params)
+                            .into_iter()
+                            .flat_map(|l| unrolled(y, 1, l));
+                        for line in parted {
+                            let end = |p: Option<&[Point2; 2]>| match p {
+                                Some(p) => x.surface.evaluate_point(k, p[0]),
+                                None => Err(missing("a shared curve")),
+                            };
+                            ends.push((out.len(), [end(line.first())?, end(line.last())?]));
+                            let line = line
+                                .iter()
+                                .map(|p| [x.place(p[0]), y.place(p[1])])
+                                .collect();
+                            out.push(Shared {
+                                sheets: [i, j],
+                                charts: [c, d],
+                                chain: out.len(),
+                                line,
+                                wide,
+                            });
+                        }
+                    }
+                }
+            }
+            // Pieces that meet at their ends are one curve.
+            for (n, (p, of)) in ends.iter().enumerate() {
+                for (q, to) in ends.iter().skip(n + 1) {
+                    let meet = of
+                        .iter()
+                        .any(|e| to.iter().any(|f| e.distance(*f) <= 1e-4 * size));
+                    let chain = |i: usize| out.get(i).map(|s| s.chain);
+                    if let (true, Some(one), Some(other)) = (meet, chain(*p), chain(*q)) {
+                        out.iter_mut()
+                            .filter(|s| s.chain == other)
+                            .for_each(|s| s.chain = one);
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Whether the straight way in chart `chart` of `sheet` ends turned less than 45 degrees from where
+/// it starts.
+#[must_use]
+pub fn straight(k: &Kernel, sheet: &Drawn, chart: usize, [from, to]: [Place; 2]) -> bool {
+    let Some(own) = sheet.owns.get(chart) else {
+        return false;
+    };
+    let way = |at: Place| -> Result<Vec3> {
+        let [u, v] = ways(k, &own.surface, own.params(at))?;
+        let unit = |w: Vec3| w * (1.0 / w.length().max(f64::MIN_POSITIVE));
+        Ok(unit(u) * (to[0] - from[0]) + unit(v) * (to[1] - from[1]))
+    };
+    match (way(from), way(to)) {
+        (Ok(a), Ok(b)) => a.dot(b) >= std::f64::consts::FRAC_1_SQRT_2 * a.length() * b.length(),
+        _ => false,
+    }
+}
+
+/// The point in space of a place on a shared curve.
+///
+/// # Errors
+/// `InvalidInput` where there is no such curve; the evaluation's.
+pub fn point_at(
+    k: &Kernel,
+    sheets: &[Drawn],
+    shared: &[Shared],
+    (of, t): OnCurve,
+) -> Result<Point3> {
+    let found = shared.get(of).and_then(|s| {
+        let own = sheets.get(s.sheets[0])?.owns.get(s.charts[0])?;
+        Some((own, s.place(0, t)))
+    });
+    let (own, p) = found.ok_or_else(|| missing("a place on a shared curve"))?;
+    own.surface.evaluate_point(k, own.params(p))
+}
