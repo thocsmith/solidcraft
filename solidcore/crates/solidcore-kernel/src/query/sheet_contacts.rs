@@ -414,10 +414,39 @@ impl<'a> List<'a> {
         self.apart.len() > known
     }
 
+    /// The sides past which what stays of the sheet `i`, continued at its sides `own` and cut by `met`,
+    /// isn't closed: it goes on there for longer than the sheet is, or ends on another's surface where
+    /// that sheet isn't, as drawn or continued at `sides`.
+    fn open(
+        &self,
+        i: usize,
+        own: &BTreeSet<usize>,
+        sides: &BTreeSet<Of>,
+        met: &Contacts,
+    ) -> BTreeSet<usize> {
+        let Some(sheet) = self.cells.get(i) else {
+            return BTreeSet::new();
+        };
+        let staying = sheet.staying(|k| own.contains(&k), |z| met.cuts.contains(&(i, z)));
+        let cells = staying.iter().filter_map(|c| sheet.cells.get(*c));
+        let long = cells.flat_map(|c| &c.long);
+        let cut = self
+            .stretches
+            .iter()
+            .filter(|(c, _)| c.0 == i && met.cuts.contains(c));
+        let ends = cut.flat_map(|(_, s)| s).filter(|(x, y, _)| {
+            let there = y.beyond.iter().all(|k| sides.contains(&(y.sheet, *k)));
+            !there && !x.uncut && x.beyond.is_subset(own) && !staying.is_disjoint(&x.cells)
+        });
+        long.chain(ends.flat_map(|(x, ..)| &x.beyond))
+            .copied()
+            .collect()
+    }
+
     /// The sides, beside those `met` continues, at which a sheet comes in part only to one it touches,
-    /// and at which the sheets that cut it by `met` close all it would gain before it has grown by its
-    /// own length: they are there all along, as drawn or as continued. None of `never`. Sides that
-    /// don't close go all at once, and with them what closes only beside them.
+    /// and at which the others close all it would gain before it has grown by its own length
+    /// ([`List::open`]). None of `never`. First those go that are open with no other side of the sheet
+    /// continued for a wedge, then all that are open together.
     fn wedges(
         &mut self,
         met: &Contacts,
@@ -426,15 +455,20 @@ impl<'a> List<'a> {
     ) -> Result<BTreeSet<Of>> {
         let before = std::mem::take(&mut self.filled);
         let cut = self.stretches.iter().filter(|(c, _)| met.cuts.contains(c));
-        let cut: Vec<_> = cut.flat_map(|(_, s)| s).copied().collect();
         let mut sides: BTreeSet<Of> = cut
-            .iter()
+            .flat_map(|(_, s)| s)
             .filter(|(.., s)| self.touch(s))
             .flat_map(|(x, y, _)| [*x, *y])
             .flat_map(|z| z.heads.keys().map(move |k| (z.sheet, *k)))
             .filter(|of| !never.contains(of))
             .chain(met.continued.iter().copied())
             .collect();
+        let of = |i: usize, all: &BTreeSet<Of>| -> BTreeSet<usize> {
+            all.iter()
+                .filter(|(a, _)| *a == i)
+                .map(|(_, k)| *k)
+                .collect()
+        };
         loop {
             poll()?;
             self.filled.clone_from(&sides);
@@ -443,22 +477,18 @@ impl<'a> List<'a> {
             let mut next: BTreeSet<Of> = reached.flat_map(|(_, s)| s).collect();
             next.retain(|of| sides.contains(of));
             next.extend(&met.continued);
-            let mut open = BTreeSet::new();
-            for (i, sheet) in self.cells.iter().enumerate() {
-                let staying =
-                    sheet.staying(|k| next.contains(&(i, k)), |z| met.cuts.contains(&(i, z)));
-                let cells = staying.iter().filter_map(|c| sheet.cells.get(*c));
-                open.extend(cells.flat_map(|c| &c.long).map(|k| (i, *k)));
-                // Where what stays ends on another's surface past the end of that sheet.
-                let there = |z: &Standing| z.beyond.iter().all(|k| next.contains(&(z.sheet, *k)));
-                let ends = cut.iter().filter(|(x, y, _)| {
-                    x.sheet == i
-                        && !x.uncut
-                        && there(x)
-                        && !there(y)
-                        && !staying.is_disjoint(&x.cells)
-                });
-                open.extend(ends.flat_map(|(x, ..)| &x.beyond).map(|k| (i, *k)));
+            let alone = |(i, k): &Of| {
+                let mut own = of(*i, &met.continued);
+                own.insert(*k);
+                self.open(*i, &own, &next, met).contains(k)
+            };
+            let wedges = next.difference(&met.continued).copied();
+            let mut open: BTreeSet<Of> = wedges.filter(alone).collect();
+            if open.is_empty() {
+                for i in 0..self.cells.len() {
+                    let past = self.open(i, &of(i, &next), &next, met);
+                    open.extend(past.into_iter().map(|k| (i, k)));
+                }
             }
             next.retain(|of| met.continued.contains(of) || !open.contains(of));
             if next == sides {
