@@ -2,6 +2,7 @@
 
 use super::super::sheet_contacts::settle;
 use super::*;
+use crate::math::det::DetMath;
 
 type P3 = [f64; 3];
 
@@ -334,4 +335,81 @@ fn the_sides_a_place_lies_beyond() {
     assert_eq!(chart.beyond([25.0, -3.0], 1e-6), Some(vec![0, 1]));
     assert_eq!(chart.beyond([-1.0, -3.0], 1e-6), Some(vec![0, 5]));
     assert_eq!(chart.beyond([3.0, 3.0], 1e-6), None);
+}
+
+/// Base x 20..40; a wall on y = 15 runs 20 past it at both ends, x 0..60. Both ends are open, and
+/// each is named.
+#[test]
+fn every_open_part_of_a_border_is_named() {
+    let (taken, met) = flat(&[
+        level(0.0, [20.0, 40.0], [0.0, 30.0], [30.0, 5.0, 0.0]),
+        across_y(15.0, [0.0, 60.0], [3.0, 20.0], [30.0, 15.0, 10.0]),
+    ]);
+    assert_lengths(&taken, &met, &[((1, 0), 3.0)]);
+    let left = taken.left(&met);
+    let open = left.iter().filter(|l| matches!(l, Left::Open([1, 0], _)));
+    assert_eq!(open.count(), 2, "{left:?}");
+}
+
+/// Sheet 1 on x = 20 stands 2 over the base, and its surface ends at y = 15, half way over: it
+/// comes down to the base and does not cut it. Sheet 2 on x = 30 does, and what the base keeps
+/// reaches it past the end of the first curve.
+#[test]
+fn a_curve_that_ends_within_a_sheet_does_not_cut_it() {
+    let list = [
+        level(0.0, [0.0, 40.0], [0.0, 30.0], [5.0, 15.0, 0.0]),
+        across_x(20.0, [0.0, 12.0], [2.0, 20.0], [20.0, 6.0, 10.0]),
+        across_x(30.0, [0.0, 30.0], [3.0, 20.0], [30.0, 15.0, 10.0]),
+    ];
+    let laid: Vec<Laid> = list.iter().map(Flat::laid).collect();
+    let mut short = shared(0, &list[0], 1, &list[1]).unwrap();
+    for p in &mut short.line {
+        if p[0][1] > 15.0 {
+            *p = [[20.0, 15.0], [15.0, 0.0]];
+        }
+    }
+    let all = [short, shared(0, &list[0], 2, &list[2]).unwrap()];
+    let (taken, met) = decided(&laid, &all, false);
+    let cuts: Vec<_> = met.cuts.iter().copied().collect();
+    assert_eq!(cuts, [(0, 2), (1, 0), (2, 0)]);
+    assert_lengths(&taken, &met, &[((1, 0), 2.0), ((2, 0), 3.0)]);
+}
+
+/// A disc of radius 10, one closed side; a wall on x = 13, y -6..6, through its plane. The disc
+/// goes on to the wall's ends, sqrt(13^2 + 6^2) - 10, and is open along the wall's plane past both.
+/// At 21 from its side the disc would go farther than it is wide: it is not `near` there.
+#[test]
+fn a_disc_goes_on_past_its_one_side() {
+    let turn = std::f64::consts::TAU / 720.0;
+    let round = |i: i32| {
+        let a = turn * f64::from(i % 720);
+        [10.0 * a.det_cos(), 10.0 * a.det_sin()]
+    };
+    let disc = Laid {
+        charts: vec![Chart {
+            outline: vec![Side {
+                edge: 0,
+                line: (0..=720).map(round).collect(),
+                free: true,
+            }],
+            holes: Vec::new(),
+        }],
+        keep: vec![(0, [0.0, 0.0])],
+        size: 800.0_f64.sqrt(),
+        near: 1e-6,
+    };
+    let wall = |x: f64| across_x(x, [-6.0, 6.0], [-8.0, 8.0], [x, 0.0, 5.0]);
+    let plane = level(0.0, [-10.0, 10.0], [-10.0, 10.0], [0.0; 3]);
+    let of = |x: f64| {
+        let w = wall(x);
+        let all = [shared(0, &plane, 1, &w).unwrap()];
+        decided(&[disc.clone(), w.laid()], &all, false)
+    };
+    let (taken, met) = of(13.0);
+    assert_lengths(&taken, &met, &[((0, 0), 205.0_f64.sqrt() - 10.0)]);
+    let left = taken.left(&met);
+    let open = left.iter().filter(|l| matches!(l, Left::Open([0, 1], _)));
+    assert_eq!(open.count(), 2, "{left:?}");
+    assert!(taken.stretches.iter().any(|s| s.near));
+    assert!(of(31.0).0.stretches.iter().all(|s| !s.near));
 }

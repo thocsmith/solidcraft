@@ -150,8 +150,8 @@ impl Brep {
     /// [`crate::Error::NotExact`]; a distance too far for a face's surface is
     /// [`crate::Error::ExtendTooFar`]; bad picks are [`crate::Error::NoMatch`] or
     /// [`crate::Error::Argument`].
-    pub fn extend_distances_at_corners(&self, points: &[[f64; 3]], tolerance: f64, distance: f64, how: Continuation) -> Result<Vec<f64>> {
-        core::trim::extend_distances_at_corners(self.core(), points, tolerance, distance, how)
+    pub fn extend_distances_at_corners(&self, points: &[[f64; 3]], tolerance: f64, distances: &[f64], how: Continuation) -> Result<Vec<f64>> {
+        core::trim::extend_distances_at_corners(self.core(), points, tolerance, distances, how)
     }
 
     /// A point inside each face, in SMLib's face order: on the face's surface, inside its trims

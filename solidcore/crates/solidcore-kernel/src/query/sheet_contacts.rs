@@ -30,6 +30,9 @@ pub struct Standing {
     pub heads: BTreeSet<usize>,
     /// For each point to keep, the sheets which, cutting this one, would part the stretch from it.
     pub parted_by: Vec<BTreeSet<usize>>,
+    /// Whether the curve ends within the sheet as drawn: it does not part it, and the sheet is not
+    /// cut along it.
+    pub ends_within: bool,
 }
 
 /// A part of a curve two continued sheets share, on one side of every side and every other sheet.
@@ -99,7 +102,7 @@ impl<'a> List<'a> {
         let mut found: Reach = None;
         for (x, y, s) in self.stretches.get(&cut).into_iter().flatten() {
             let within = s.near || s.wide || looks_farther;
-            if !within || !stays(x) || !(y.beyond.is_empty() || stays(y)) {
+            if !within || x.ends_within || !stays(x) || !(y.beyond.is_empty() || stays(y)) {
                 continue;
             }
             let (gap, sides) = found.get_or_insert_with(|| (s.gap, BTreeSet::new()));

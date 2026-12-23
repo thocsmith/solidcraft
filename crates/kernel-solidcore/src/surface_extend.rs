@@ -628,7 +628,7 @@ fn corner_distances(
     }
     let reach = body.size() * 0.05 + 1e-6;
     let (sb, _) = smlib_body_ordered(body)?;
-    let moved = sb.extend_distances_at_corners(&points, reach, distance, how).map_err(|e| match e {
+    let moved = sb.extend_distances_at_corners(&points, reach, &vec![distance; points.len()], how).map_err(|e| match e {
         // a face's surface too far for the distance: typed, as one face's is ([`one_face`]),
         // at the faces' edges together, naming no distance (the faces move on by their own)
         solidcraft_smlib::Error::ExtendTooFar { why, .. } => Refusal::TooFar { at: None, distance, why, largest: None },

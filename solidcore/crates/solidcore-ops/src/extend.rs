@@ -62,7 +62,7 @@ use solidcore::surface::surface::Surface;
 use solidcore::topology::brep::p1 as brep_p1;
 use solidcore::topology::brep::sheet::{merged_faces, one_surface, sheet_of, sheet_on, Pieces};
 use solidcore::topology::brep::side_extend::extended_side;
-use solidcore::topology::brep::trim_extend::corner::corner_distances;
+use solidcore::topology::brep::trim_extend::corner::corner_distances_each;
 use solidcore::topology::brep::trim_extend::curved::extend_trim_on_surface;
 use solidcore::topology::brep::trim_extend::extend_trim;
 use solidcore::topology::face::{p1 as face_p1, p2 as face_p2, p4 as face_p4};
@@ -891,19 +891,19 @@ pub fn past_corner_ordered(
 }
 
 /// How far each of the record edges `edges` of the sheet `sheet` (each on one face's outer
-/// loop) moves across its face, in order, when they are extended `distance` together as `how`
-/// says, so that faces whose picked edges meet at a side they share (a corner) end on one point
-/// of it: the kernel's [`corner_distances`]. Each face then grows alone by its distance, by
+/// loop) moves across its face, in order, when they are extended together, each by its own of
+/// `distances`, as `how` says, so that faces whose picked edges meet at a side they share (a corner) end on one point
+/// of it: the kernel's [`corner_distances_each`]. Each face then grows alone by its distance, by
 /// [`extend_sheet_measured`]'s route for it at [`Measure::AtMiddle`], and the caller sews them.
 ///
 /// Ops tells the kernel which faces grow their trim within their surfaces (the faces
 /// [`extend_sheet`] routes to [`extend_trim`] or [`extend_trim_on_surface`]): only
 /// corners with such a face are solved; a corner of faces that grow their surfaces past a side of
-/// their boxes keeps `distance` on both, as they meet today. It computes nothing.
+/// their boxes keeps its distances, as they meet today. It computes nothing.
 ///
 /// # Errors
-/// - [`Error::Argument`]: a distance not finite and positive, no edges, an edge past the record's
-///   list or of no face;
+/// - [`Error::Argument`]: a distance not finite and positive, no edges, not as many distances as
+///   edges, an edge past the record's list or of no face;
 /// - [`Error::Unsupported`] (with what): an edge between two faces; the kernel's refusals (a face
 ///   with another picked edge that must move on to meet a corner, a face that would move more than four times the distance to meet a corner, faces that carry their
 ///   shared side along different curves, corners that do not settle) and those of each face's
@@ -914,10 +914,11 @@ pub fn extend_distances_at_corners(
     sheet: &Body,
     order: &Order,
     edges: &[usize],
-    distance: f64,
+    distances: &[f64],
     how: Continuation,
 ) -> Result<Vec<f64>> {
-    if !(distance.is_finite() && distance > 0.0) || edges.is_empty() {
+    let usable = distances.iter().all(|d| d.is_finite() && *d > 0.0);
+    if !usable || edges.is_empty() || distances.len() != edges.len() {
         return Err(Error::Argument);
     }
     let picked = edges
@@ -934,7 +935,7 @@ pub fn extend_distances_at_corners(
         let faces = brep_p1::faces(b, None)?;
         let mut picks = Vec::new();
         let mut trimmed = Vec::new();
-        for &e in &picked {
+        for (&e, &distance) in picked.iter().zip(distances) {
             let mut of = None;
             for &f in &faces {
                 if face_p4::edges(b, f, None, false, None)?.contains(&e) {
@@ -951,7 +952,7 @@ pub fn extend_distances_at_corners(
             trimmed.push(grows_its_trim(k, b, f, e, how, distance)?);
         }
         Ok(
-            match corner_distances(k, b, &picks, &trimmed, distance, how) {
+            match corner_distances_each(k, b, &picks, &trimmed, distances, how) {
                 Ok(d) => Ok(d),
                 Err(e) if e.is_unported() || e.is_cancelled() => return Err(e),
                 Err(e) => Err(refused(e)),
@@ -1462,18 +1463,25 @@ mod tests {
         let top = edge_at(&sheet, &order, [9.84807753012208, 1.7364817766693033, 20.0]);
         for d in [0.0, -1.0, f64::NAN, f64::INFINITY] {
             assert_eq!(
-                extend_distances_at_corners(&sheet, &order, &[top], d, Continuation::Natural).err(),
+                extend_distances_at_corners(&sheet, &order, &[top], &[d], Continuation::Natural)
+                    .err(),
                 Some(Error::Argument),
                 "{d}"
             );
         }
         assert_eq!(
-            extend_distances_at_corners(&sheet, &order, &[], 1.0, Continuation::Natural).err(),
+            extend_distances_at_corners(&sheet, &order, &[], &[], Continuation::Natural).err(),
             Some(Error::Argument)
         );
         assert_eq!(
-            extend_distances_at_corners(&sheet, &order, &[top, 99], 1.0, Continuation::Natural)
-                .err(),
+            extend_distances_at_corners(
+                &sheet,
+                &order,
+                &[top, 99],
+                &[1.0, 1.0],
+                Continuation::Natural
+            )
+            .err(),
             Some(Error::Argument)
         );
     }

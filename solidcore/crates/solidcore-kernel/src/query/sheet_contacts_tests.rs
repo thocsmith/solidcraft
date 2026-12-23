@@ -11,6 +11,7 @@ fn stretch(a: (usize, &[usize], &[usize]), b: (usize, &[usize], &[usize]), gap: 
         beyond: beyond.iter().copied().collect(),
         heads: beyond.iter().copied().collect(),
         parted_by: vec![parted.iter().copied().collect()],
+        ends_within: false,
     });
     Stretch {
         on,
