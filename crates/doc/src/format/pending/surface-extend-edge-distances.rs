@@ -15,3 +15,5 @@
 //! older build writes all three back as they came, whatever it did to the feature; where its
 //! distance, edges or those settings are not the same any more, or it goes up to a target, this
 //! build drops them with a warning, and every edge moves by `distance`, as that build showed.
+//! Where they are the same, the model that build saved with the design (every edge moved by
+//! `distance`) is not taken for the feature's, nor kept as the saved body: the design is evaluated.

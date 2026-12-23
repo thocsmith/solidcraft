@@ -1854,6 +1854,24 @@ mod tests {
         solidcraft_kernel::measure(&s.world_state().unwrap().body(name).unwrap().body).unwrap().area
     }
 
+    /// The design `name` that a release saved, opened: in a window, which shows the file's own model
+    /// while the design is built, or without one. Each feature builds, and no body of the file's
+    /// model is kept in the design in place of what its features build, nor said to differ.
+    fn opened_as_designed(name: &str, windowed: bool) -> (Session, Value) {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures").join(name);
+        let mut s = Session::default();
+        if windowed {
+            s.open_stale = Some(Box::new(|_| {}));
+        }
+        let opened = run(&mut s, "doc.open", json!({"path": path.to_string_lossy()}));
+        let rebuilt = s.settle_recheck(true).join(" ");
+        let said = opened["warnings"].to_string();
+        assert!(!said.contains("came out differently") && rebuilt.is_empty(), "windowed: {windowed}: {opened} {rebuilt}");
+        assert!(s.model.results.iter().all(|r| r.error.is_none()), "windowed: {windowed}: {:?}", s.model.results);
+        assert!(!s.doc.features.iter().any(|f| f.name.contains("Saved Model")), "windowed: {windowed}: {:?}", s.doc.features);
+        (s, opened)
+    }
+
     #[test]
     fn extend_takes_the_rim_when_the_point_is_where_a_cylinders_seam_meets_it() {
         for mode in ["natural", "tangent", "curvature"] {
@@ -8587,24 +8605,27 @@ mod tests {
     /// release CLI, which reads only the first distance, and saved after it changed the distance
     /// of `Changed` to 7. That edit moved both edges by 7: `Changed` opens as 27 × 27 = 729 with a
     /// warning and its second distance gone, not as 27 × 30 = 810. `Kept` it left alone: 25 × 30 =
-    /// 750 when built, its distances kept and nothing said of them.
+    /// 750, its distances kept and nothing said of them; the model in the file is 0.69.2's, which has
+    /// it 25 × 25, and isn't kept as saved.
     #[test]
     fn a_surface_extend_whose_distance_0_69_2_changed_drops_its_other_distances() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/surface-extend-each-changed-0.69.2.sc");
-        let mut s = Session::default();
-        let opened = run(&mut s, "doc.open", json!({"path": path.to_string_lossy()}));
-        let said = opened["warnings"].to_string();
-        assert!(said.contains("Changed: changed in an older SolidCraft") && said.contains("(5 mm, 10 mm)"), "{opened}");
-        assert!(!said.contains("Kept: changed"), "{opened}");
-        // Built from its features: the file's own bodies are what 0.69.2 built.
-        let cold = Session::new((*s.doc).clone());
-        assert!((area(&cold, "Sheet") - 729.0).abs() < 1e-9, "{}", area(&cold, "Sheet"));
-        assert!((area(&cold, "Other") - 750.0).abs() < 1e-9, "{}", area(&cold, "Other"));
-        let changed = saved_feature(&cold, "Changed");
-        assert_eq!(changed["distance"], "7");
-        assert!(changed.get("edge_distances").is_none() && changed.get("distances_saved_with").is_none(), "{changed}");
-        let kept = saved_feature(&cold, "Kept");
-        assert_eq!((&kept["edge_distances"], &kept["distances_saved_with"]["distance"]), (&json!(["10"]), &json!("5")), "{kept}");
+        for windowed in [false, true] {
+            let (s, opened) = opened_as_designed("surface-extend-each-changed-0.69.2.sc", windowed);
+            let said = opened["warnings"].to_string();
+            assert!(said.contains("Changed: changed in an older SolidCraft") && said.contains("(5 mm, 10 mm)"), "{opened}");
+            assert!(!said.contains("Kept: changed"), "{opened}");
+            let cold = Session::new((*s.doc).clone());
+            for shown in [&s, &cold] {
+                for (body, want) in [("Sheet", 729.0), ("Other", 750.0)] {
+                    assert!((area(shown, body) - want).abs() < 1e-9, "{body}, windowed: {windowed}: {}", area(shown, body));
+                }
+            }
+            let changed = saved_feature(&cold, "Changed");
+            assert_eq!(changed["distance"], "7");
+            assert!(changed.get("edge_distances").is_none() && changed.get("distances_saved_with").is_none(), "{changed}");
+            let kept = saved_feature(&cold, "Kept");
+            assert_eq!((&kept["edge_distances"], &kept["distances_saved_with"]["distance"]), (&json!(["10"]), &json!("5")), "{kept}");
+        }
     }
 
     /// `surface-extend-mode-changed-0.69.2.sc`: three 20 × 20 sheets with distances of their edges'
@@ -8614,28 +8635,52 @@ mod tests {
     /// y = 20 by 5 and 10, made an Angle extension at 0°: the two strips mitred at their corner, 25 ×
     /// 25 = 625 (two distances aren't built on a corner). Both build so here, with a warning, where
     /// their own distances put back would refuse them. `Kept`, x = 220 from 5 to 10, it left
-    /// alone: 400 + (5 + 10) / 2 · 20 = 550.
+    /// alone: 400 + (5 + 10) / 2 · 20 = 550, where the model it saved has 500.
     #[test]
     fn a_surface_extend_whose_mode_0_69_2_changed_still_builds() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/surface-extend-mode-changed-0.69.2.sc");
-        let mut s = Session::default();
-        let opened = run(&mut s, "doc.open", json!({"path": path.to_string_lossy()}));
-        let said = opened["warnings"].to_string();
-        for (name, had) in [("Tangent", "(5 mm to 10 mm)"), ("Law", "(5 mm, 10 mm)")] {
-            assert!(said.contains(&format!("{name}: changed in an older SolidCraft")) && said.contains(had), "{name}: {opened}");
+        for windowed in [false, true] {
+            let (s, opened) = opened_as_designed("surface-extend-mode-changed-0.69.2.sc", windowed);
+            let said = opened["warnings"].to_string();
+            for (name, had) in [("Tangent", "(5 mm to 10 mm)"), ("Law", "(5 mm, 10 mm)")] {
+                assert!(said.contains(&format!("{name}: changed in an older SolidCraft")) && said.contains(had), "{name}: {opened}");
+            }
+            assert!(!said.contains("Kept: changed"), "{opened}");
+            let cold = Session::new((*s.doc).clone());
+            for shown in [&s, &cold] {
+                for (body, want) in [("Sheet", 500.0), ("Other", 625.0), ("Third", 550.0)] {
+                    assert!((area(shown, body) - want).abs() < 1e-6, "{body}, windowed: {windowed}: {}", area(shown, body));
+                }
+            }
+            for name in ["Tangent", "Law"] {
+                let f = saved_feature(&cold, name);
+                assert!(["edge_distances", "varying", "distances_saved_with"].iter().all(|k| f.get(*k).is_none()), "{f}");
+            }
+            assert_eq!(saved_feature(&cold, "Kept")["varying"][0]["places"]["then"][0]["size"], "10");
         }
-        assert!(!said.contains("Kept: changed"), "{opened}");
-        // Built from its features: the file's own bodies are what 0.69.2 built.
-        let cold = Session::new((*s.doc).clone());
-        assert!(cold.model.results.iter().all(|r| r.error.is_none()), "{:?}", cold.model.results);
-        for (body, want) in [("Sheet", 500.0), ("Other", 625.0), ("Third", 550.0)] {
-            assert!((area(&cold, body) - want).abs() < 1e-6, "{body}: {}", area(&cold, body));
+    }
+
+    /// The model saved with distances of the edges' own, or one that varies, says so, also in its
+    /// format, which an older build (one that moves every edge by the first) then doesn't read: it
+    /// would keep these sheets as bodies of its own. Without the mark it is such a build's, and is
+    /// not adopted. One distance is saved as before.
+    #[test]
+    fn a_saved_model_says_that_its_edges_have_distances_of_their_own() {
+        let whole = "solidcraft-model-cache/10";
+        let own = format!("{whole}+own-distances");
+        for (distance, format) in [(json!([5, 10]), own.as_str()), (json!([5, x20_from_to(5, 8)]), own.as_str()), (json!(5), whole)] {
+            let mut s = Session::default();
+            sheet_20(&mut s);
+            run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[10, 20, 0], [20, 10, 0]], "distance": distance}));
+            let mut saved = s.model.saved(&s.doc).unwrap();
+            assert!(solidcraft_doc::Model::adopt(&s.doc, &saved).is_ok(), "{distance}");
+            let bytes = solidcraft_io::write_design_container_with_cache(&s.doc, solidcraft_io::DesignCompression::Fast, None, Some(&saved)).unwrap();
+            let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+            let manifest: Value = serde_json::from_reader(archive.by_name("cache/model.json").unwrap()).unwrap();
+            assert_eq!(manifest["format"], format, "{distance}");
+            saved.records.as_object_mut().unwrap().remove("own_distances");
+            assert_eq!(saved.reads_own_distances(&s.doc), format == whole, "{distance}");
+            assert_eq!(solidcraft_doc::Model::adopt_from_another_build(&s.doc, &saved).is_ok(), format == whole, "{distance}");
         }
-        for name in ["Tangent", "Law"] {
-            let f = saved_feature(&cold, name);
-            assert!(["edge_distances", "varying", "distances_saved_with"].iter().all(|k| f.get(*k).is_none()), "{f}");
-        }
-        assert_eq!(saved_feature(&cold, "Kept")["varying"][0]["places"]["then"][0]["size"], "10");
     }
 
     /// The half cylinder trimmed by a slanted plane goes back to its span (150π) when its top
