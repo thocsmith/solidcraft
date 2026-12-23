@@ -2722,12 +2722,12 @@ fn cut_where_they_meet(members: &[Member<'_>], met: kernel::SheetsMeeting) -> Re
 /// for all of them together, before any is cut ([`kernel::sheets_meeting`]); two that don't meet,
 /// like two walls on opposite sides of a floor, leave each other alone (#37040). Each is then cut
 /// in turn by each it meets as continued, never by one already cut, so no order between them is
-/// chosen: three sheets meeting at a corner each keep their quarter. One that meets
-/// none stays as it is, a body of its own, and a warning names it. One point keeps its side of
-/// every cut. Several keep the regions they are in after all the cuts ([`kept_cells`]), not after each one alone. With `stitch`, the kept pieces
-/// are sewn into the first, and the others are then gone; refused unless every surface joins the
-/// rest along an edge ([`all_joined`]). Each other surface is cut where it is shown from the
-/// first's body, and its kept piece goes back where it was.
+/// chosen: three sheets meeting at a corner each keep their quarter. One that meets none stays as
+/// it is, a body of its own, and a warning names it. One point keeps its side of every cut.
+/// Several keep the regions they are in after all the cuts ([`kept_cells`]), not after each one
+/// alone. With `stitch`, the kept pieces are sewn into the first, and the others are then gone;
+/// refused unless every surface joins the rest along an edge ([`all_joined`]). Each other surface
+/// is cut where it is shown from the first's body, and its kept piece goes back where it was.
 fn several_trim(
     doc: &Document,
     st: &mut ModelState,
