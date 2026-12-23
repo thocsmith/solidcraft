@@ -120,3 +120,55 @@ fn a_sheet_that_meets_nothing_changes_nothing() {
         &[(&[], &[]), (&[3], high), (&[3], low), (&[1, 2], &[])],
     );
 }
+
+/// A base and two sheets that lean over it and stop short of it and of each other. Which is named
+/// first changes neither what cuts what nor how far each is continued.
+#[test]
+fn the_order_of_the_list_changes_nothing() {
+    let base = flat(&[
+        [-14.908769, -22.790782, 0.0],
+        [14.908769, -22.790782, 0.0],
+        [14.908769, 22.790782, 0.0],
+        [-14.908769, 22.790782, 0.0],
+    ]);
+    let one = flat(&[
+        [6.550204, 11.863862, 10.047527],
+        [-2.217018, 12.083957, 16.384266],
+        [6.862163, -7.233772, 29.616772],
+        [15.629385, -7.453867, 23.280033],
+    ]);
+    let two = flat(&[
+        [8.146763, 25.651792, 5.556787],
+        [-16.383207, 25.651792, 5.556787],
+        [-16.383207, 26.755745, 25.975578],
+        [8.146763, 26.755745, 25.975578],
+    ]);
+    let list = [
+        (&base, [0.0, 0.0, 0.0]),
+        (&one, [6.706183, 2.315045, 19.83215]),
+        (&two, [-4.118222, 26.203769, 15.766182]),
+    ];
+    let first = meeting(&list, true);
+    let other = [0, 2, 1];
+    let again = meeting(&other.map(|i| list[i]), true);
+    for (i, j) in other.into_iter().enumerate() {
+        let (now, then) = (&again.sheets[i], &first.sheets[j]);
+        let mut cut_by: Vec<usize> = now.cut_by.iter().map(|z| other[*z]).collect();
+        cut_by.sort_unstable();
+        assert_eq!(cut_by, then.cut_by, "sheet {j}");
+        assert_eq!(
+            now.lengths.len(),
+            then.lengths.len(),
+            "sheet {j}: {now:?} {then:?}"
+        );
+        for (at, by) in &now.lengths {
+            let same = |(p, q): &&Length| {
+                Point3::from(*p).distance(Point3::from(*at)) < 1e-6 && (q - by).abs() < 1e-6
+            };
+            assert!(
+                then.lengths.iter().any(|l| same(&l)),
+                "sheet {j}: {now:?} {then:?}"
+            );
+        }
+    }
+}
