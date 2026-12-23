@@ -14,18 +14,18 @@ use super::planar_disjoint::cross2;
 use super::sheet_charts::{carried_on, runs_on, sections};
 use super::sheet_stretches::{Chart, Laid, OnCurve, Place, Shared, Side, FARTHEST};
 use crate::error::{Result, SolidError};
+use crate::geom::axis2_placement::Axis2Placement;
 use crate::geom::extent2d::Extent2d;
 use crate::kernel::Kernel;
 use crate::math::{Point2, Point3, Vec3};
 use crate::nurbs::b_spline_surface_n_lib::p2::EvaluateFlags;
-use crate::surface::extend::Continuity;
+use crate::surface::cone::Cone;
 use crate::surface::plane::Plane;
 use crate::surface::side::BoxSide;
 use crate::surface::surface::p4::NoObject;
 use crate::surface::surface::p5::DropPointOptions;
 use crate::surface::surface::{Surface, SurfaceKind};
 use crate::topology::brep::p1::faces;
-use crate::topology::brep::trim_extend::curved::grown;
 use crate::topology::brep::trim_extend::loops_of;
 use crate::topology::face::p2::{surface as face_surface, uv_domain};
 use crate::topology::{Brep, EdgeId, FaceId};
@@ -184,53 +184,29 @@ fn widened(s: &Surface, over: &Extent2d) -> Surface {
     ))
 }
 
-/// `s`, a cylinder, carried on along its axis by `far`, and round it both ways by at most half of
-/// what is left of the turn; how far that is past each side.
-fn round(
+/// The cylinder `c` over its whole turn, and along its axis `far` past the places `on`. It starts
+/// opposite `middle`, a place of it, so a sheet round that is in one part.
+fn whole_turn(
     k: &Kernel,
-    s: &Surface,
-    drawn: &Extent2d,
-    radius: f64,
+    c: &Cone,
+    on: impl Iterator<Item = Point3>,
+    middle: Point3,
     far: f64,
-) -> Result<(Surface, [f64; 4])> {
-    let (a, b) = (drawn.min(), drawn.max());
-    let middle = drawn.mid();
-    let bends = |p: Point2, i: usize| -> Result<bool> {
-        let way = |at: Point2| -> Result<Vec3> {
-            Ok(ways(k, s, at)?.get(i).copied().unwrap_or_default())
-        };
-        let (x, y) = (way(p)?, way(middle)?);
-        Ok(x.cross(y).length() > 1e-6 * x.length() * y.length())
-    };
-    let turns_u = bends(Point2::new(a.x, middle.y), 0)?;
-    let mut own = 0.0;
-    let mut last: Option<Point3> = None;
-    for i in 0..=PARTS {
-        let t = f64::from(i) / f64::from(PARTS);
-        let at = if turns_u {
-            Point2::new(a.x + t * (b.x - a.x), middle.y)
-        } else {
-            Point2::new(middle.x, a.y + t * (b.y - a.y))
-        };
-        let p = s.evaluate_point(k, at)?;
-        own += last.map_or(0.0, |l| l.distance(p));
-        last = Some(p);
-    }
-    // Short of the whole turn, where its two ends would be one.
-    let left = 0.49 * (std::f64::consts::TAU * radius - own);
-    let (mut on, mut by) = (s.clone(), [0.0; 4]);
-    for (side, by) in BoxSide::ALL.into_iter().zip(&mut by) {
-        let go = if side.is_u() == turns_u {
-            far.min(left)
-        } else {
-            far
-        };
-        if go > 1e-3 * radius {
-            on = grown(k, &on, &[side], Continuity::Natural, go)?;
-            *by = go;
-        }
-    }
-    Ok((on, by))
+) -> Result<Surface> {
+    let at = c.rev().position();
+    let (origin, axis) = (at.origin(), at.z_axis());
+    let (low, high) = on
+        .map(|p| (p - origin).dot(axis))
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), t| {
+            (a.min(t), b.max(t))
+        });
+    let out = middle - origin;
+    let back = axis * out.dot(axis) - out;
+    let back = back * (1.0 / back.length().max(f64::MIN_POSITIVE));
+    let from = Axis2Placement::new(origin + axis * (low - far), back, axis.cross(back));
+    let long = high - low + 2.0 * far;
+    let whole = Cone::create_canonical_bounded_cylinder(k, &from, c.radius(0.0), 0.0, 360.0, long)?;
+    Ok(Surface::from(whole))
 }
 
 impl Drawn {
@@ -437,22 +413,8 @@ impl Own {
     fn join(&mut self, k: &Kernel, other: Own) -> Result<()> {
         let whole = self.ample(&other.loops);
         self.surface = widened(&self.surface, &whole);
-        let middle = self.middle();
         let mut loops = other.loops;
-        for runs in &mut loops {
-            let mut last = middle;
-            for run in runs.iter_mut() {
-                for (p, uv) in run.line.iter().zip(run.on.iter_mut()) {
-                    let (at, _) = foot(k, &self.surface, &whole, *p)?
-                        .ok_or_else(|| missing("an edge off its surface"))?;
-                    *uv = Point2::new(
-                        copy_near(at.x, self.period[0], last.x),
-                        copy_near(at.y, self.period[1], last.y),
-                    );
-                    last = *uv;
-                }
-            }
-        }
+        self.feet(k, &whole, &mut loops)?;
         let has = |of: &[Vec<Run>], e: usize| of.iter().flatten().any(|r| r.edge == e);
         let kept = |of: &[Vec<Run>], other: &[Vec<Run>]| -> Vec<Run> {
             of.iter()
@@ -501,31 +463,75 @@ impl Own {
             }
             self.loops.push(ring);
         }
-        let on = || {
-            self.loops
-                .iter()
-                .flatten()
-                .flat_map(|r| r.on.iter().copied())
-        };
-        let least = |f: fn(&Point2) -> f64| on().map(|p| f(&p)).fold(f64::INFINITY, f64::min);
-        let most = |f: fn(&Point2) -> f64| on().map(|p| f(&p)).fold(f64::NEG_INFINITY, f64::max);
-        self.drawn =
-            Extent2d::from_bounds(least(|p| p.x), least(|p| p.y), most(|p| p.x), most(|p| p.y));
+        self.drawn = self.round();
         Ok(())
     }
 
-    /// The middle of the box round the faces.
-    fn middle(&self) -> Point2 {
+    /// The places of `loops` on this surface, over `whole`.
+    fn feet(&self, k: &Kernel, whole: &Extent2d, loops: &mut [Vec<Run>]) -> Result<()> {
+        for runs in loops {
+            let mut last = self.middle();
+            for run in runs.iter_mut() {
+                for (p, uv) in run.line.iter().zip(run.on.iter_mut()) {
+                    let (at, _) = foot(k, &self.surface, whole, *p)?
+                        .ok_or_else(|| missing("an edge off its surface"))?;
+                    *uv = Point2::new(
+                        copy_near(at.x, self.period[0], last.x),
+                        copy_near(at.y, self.period[1], last.y),
+                    );
+                    last = *uv;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The box round the faces' edges.
+    fn round(&self) -> Extent2d {
         let on = || self.loops.iter().flatten().flat_map(|r| &r.on);
-        let mid = |f: fn(&Point2) -> f64| {
-            let (a, b) = on()
-                .map(f)
+        let ends = |f: fn(&Point2) -> f64| {
+            on().map(f)
                 .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| {
                     (a.min(x), b.max(x))
-                });
-            0.5 * (a + b)
+                })
         };
-        Point2::new(mid(|p| p.x), mid(|p| p.y))
+        let ((a, b), (c, d)) = (ends(|p| p.x), ends(|p| p.y));
+        Extent2d::from_bounds(a, c, b, d)
+    }
+
+    /// The middle of that box.
+    fn middle(&self) -> Point2 {
+        self.round().mid()
+    }
+
+    /// Carries the cylinder `c` on by `reach` along its axis, and round it.
+    fn turn(&mut self, k: &Kernel, c: &Cone, reach: f64) -> Result<()> {
+        let mut middle = self.middle();
+        let own = self.surface.natural_uv_domain_with_nurb(k)?.mid();
+        middle.x = copy_near(middle.x, self.period[0], own.x);
+        middle.y = copy_near(middle.y, self.period[1], own.y);
+        let middle = self.surface.evaluate_point(k, middle)?;
+        let mut loops = std::mem::take(&mut self.loops);
+        let on = loops.iter().flatten().flat_map(|r| r.line.iter().copied());
+        self.surface = whole_turn(k, c, on, middle, reach)?;
+        self.over = self.surface.natural_uv_domain_with_nurb(k)?;
+        self.period = period_of(k, &self.surface)?;
+        // The outline is followed from the middle of the new surface, where the sheet's is.
+        let centre = self.over.mid();
+        for r in loops.iter_mut().flatten() {
+            r.on = vec![centre; r.line.len()];
+        }
+        self.loops.clone_from(&loops);
+        self.feet(k, &self.over, &mut loops)?;
+        self.loops = loops;
+        // A sheet all round may have been followed into the next turn.
+        let by = centre.x - self.middle().x;
+        let by = copy_near(0.0, self.period[0], by);
+        for uv in self.loops.iter_mut().flatten().flat_map(|r| &mut r.on) {
+            uv.x += by;
+        }
+        self.drawn = self.round();
+        Ok(())
     }
 
     fn nearest_copy(&self, uv: Point2) -> Point2 {
@@ -555,9 +561,17 @@ impl Own {
             self.far = [f64::INFINITY; 4];
         } else if let (SurfaceKind::Cone(c), true) = (self.surface.kind(), far > 0.0) {
             if c.is_cylinder() {
-                let (on, by) = round(k, &self.surface, &self.drawn, c.radius(0.0), reach)?;
-                (self.over, self.far) = (on.natural_uv_domain_with_nurb(k)?, by);
-                self.surface = on;
+                let c = c.clone();
+                self.turn(k, &c, reach)?;
+                self.measure(k)?;
+                // A side goes round at most to opposite the middle of the sheet, where it would
+                // come to the other one.
+                let [u, _] = &self.scale;
+                let [whole, own] =
+                    [&self.over, &self.drawn].map(|on| u.length(on.max().x) - u.length(on.min().x));
+                let left = 0.5 * (whole - own).max(0.0);
+                self.far = [left, left, f64::INFINITY, f64::INFINITY];
+                return Ok(());
             }
         } else if far > 0.0 {
             match carried_on(k, &self.surface, far) {
@@ -570,6 +584,11 @@ impl Own {
                 Err(e) => return Err(e),
             }
         }
+        self.measure(k)
+    }
+
+    /// Measures the surface along its two parameter lines through the middle of the sheet.
+    fn measure(&mut self, k: &Kernel) -> Result<()> {
         let middle = self.middle();
         let (low, high) = (self.over.min(), self.over.max());
         let mut scales: [Scale; 2] = Default::default();

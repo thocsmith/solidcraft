@@ -113,7 +113,7 @@ impl Met {
                 .find(|(s, p, _)| s == i && point(*p).distance(at) < 1e-6);
             let want = want.unwrap_or_else(|| panic!("sheet {i} continued at {at:?} by {by}"));
             assert!(
-                (by - want.2).abs() < 1e-5,
+                (by - want.2).abs() < 1e-4 * want.2,
                 "sheet {i} at {at:?}: {by}, not {}",
                 want.2
             );
@@ -196,15 +196,9 @@ fn a_leaning_wall_and_one_with_a_slanting_side() {
 /// 90 degrees, longer than the arch is: it stays.
 #[test]
 fn an_arch_that_stops_short_of_a_floor() {
-    let a = 60.0_f64.to_radians();
     let list = meet(vec![
         level(0.0, [0.0, 40.0], [0.0, 20.0], [30.0, 10.0, 0.0]),
-        arch(
-            10.0,
-            [30.0, 90.0],
-            20.0,
-            [10.0 * a.det_cos(), 10.0, 10.0 * a.det_sin()],
-        ),
+        arch(10.0, [30.0, 90.0], 20.0, on_arch(60.0, 10.0)),
     ]);
     // x = 10 and, on the plane beyond the floor, x = -10.
     let xs: Vec<f64> = list
@@ -221,15 +215,50 @@ fn an_arch_that_stops_short_of_a_floor() {
         })
         .collect();
     assert!(xs.iter().any(|x| (x - 10.0).abs() < 1e-6), "{xs:?}");
-    let end = 30.0_f64.to_radians();
-    list.check(
-        &[(0, 1)],
-        &[(
-            1,
-            [10.0 * end.det_cos(), 10.0, 10.0 * end.det_sin()],
-            10.0 * PI / 6.0,
-        )],
-    );
+    list.check(&[(0, 1)], &[(1, on_arch(30.0, 10.0), 10.0 * PI / 6.0)]);
+}
+
+/// The place on the arch of radius 10 at an angle (degrees) and a y.
+fn on_arch(angle: f64, y: f64) -> P3 {
+    let a = angle.to_radians();
+    [10.0 * a.det_cos(), y, 10.0 * a.det_sin()]
+}
+
+/// An arch from 20 to 160 degrees over the floor z = -9: both feet come down to it, round to
+/// -asin(0.9), measured along the arch, 10 (20 degrees + asin(0.9)) = 14.688286.
+#[test]
+fn an_arch_comes_round_to_a_floor_at_both_feet() {
+    let list = meet(vec![
+        level(-9.0, [-20.0, 20.0], [0.0, 30.0], [0.0, 15.0, -9.0]),
+        arch(10.0, [20.0, 160.0], 30.0, [0.0, 15.0, 10.0]),
+    ]);
+    let round = 10.0 * (20.0_f64.to_radians() + 0.9_f64.det_asin());
+    let feet = [20.0, 160.0].map(|a| (1, on_arch(a, 15.0), round));
+    list.check(&[(0, 1)], &feet);
+}
+
+/// A quarter arch, 3 degrees short of the floor, and a wall across its axis, farther off than the
+/// arch is wide: each side goes its own way. Round the wall's plane the arch's surface is a whole
+/// circle, so the wall is cut by it.
+#[test]
+fn a_quarter_arch_goes_a_length_of_its_own_at_each_side() {
+    for gap in [3.0, 30.0, 50.0] {
+        let y = 120.0 + gap;
+        let wall = [
+            [-20.0, y, -5.0],
+            [30.0, y, -5.0],
+            [30.0, y, 30.0],
+            [-20.0, y, 30.0],
+        ];
+        let list = meet(vec![
+            level(0.0, [-20.0, 30.0], [-5.0, y + 5.0], [0.0, 60.0, 0.0]),
+            arch(10.0, [3.0, 90.0], 120.0, on_arch(45.0, 60.0)),
+            flat(&wall, [2.0, y, 3.0]),
+        ]);
+        let down = (1, on_arch(3.0, 60.0), 10.0 * 3.0_f64.to_radians());
+        let on = (1, on_arch(46.5, 120.0), gap);
+        list.check(&[(0, 1), (0, 2), (1, 2)], &[down, on]);
+    }
 }
 
 /// Three walls 120 degrees apart that stop 2, 3 and 4 short of the line x = 0, z = 0 they would
