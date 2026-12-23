@@ -547,6 +547,7 @@ fn surface_loft_contract_and_reply() {
         &[
             "body_name",
             "body_names",
+            "centerline",
             "closed",
             "connectors",
             "continuity",
