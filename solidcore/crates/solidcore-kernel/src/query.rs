@@ -51,6 +51,7 @@ pub mod poly_properties;
 pub mod proved_pcurve;
 pub mod pull_side;
 pub mod same_surface;
+pub mod sheet_charts;
 pub mod sheet_contacts;
 pub mod sheet_stretches;
 pub mod seam_bound;

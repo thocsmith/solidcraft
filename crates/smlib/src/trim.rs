@@ -140,7 +140,7 @@ impl Brep {
     }
 
     /// How far each edge of `self` nearest one of `points` (within `tolerance`) moves across its
-    /// face when they are extended `distance` together as `how` says, in the order of the points:
+    /// face when they are extended together as `how` says, each by its own of `distances`, in the order of the points:
     /// the distance, or farther for a face whose trimmed edge moves on to meet its neighbour's at
     /// a side they share, so both end on one point of it (solidcore's `trim_extend::corner`).
     /// Each face is then extended alone by its distance ([`Brep::extend_sheet`]). A corner the

@@ -1473,6 +1473,11 @@ mod tests {
             extend_distances_at_corners(&sheet, &order, &[], &[], Continuation::Natural).err(),
             Some(Error::Argument)
         );
+        let two = &[1.0, 1.0];
+        assert_eq!(
+            extend_distances_at_corners(&sheet, &order, &[top], two, Continuation::Natural).err(),
+            Some(Error::Argument)
+        );
         assert_eq!(
             extend_distances_at_corners(
                 &sheet,
