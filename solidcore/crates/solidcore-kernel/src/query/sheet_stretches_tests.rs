@@ -1,0 +1,337 @@
+//! Lists of sheets by hand value: flat ones given by their planes and boxes, round ones unrolled.
+
+use super::super::sheet_contacts::settle;
+use super::*;
+
+type P3 = [f64; 3];
+
+fn dot(a: P3, b: P3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: P3, b: P3) -> P3 {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn on(o: P3, d: P3, t: f64) -> P3 {
+    [o[0] + t * d[0], o[1] + t * d[1], o[2] + t * d[2]]
+}
+
+/// A flat sheet: the box `from..to` in the axes `x`, `y` (square to each other, unit) at `o`. Its
+/// sides are 0 at the low y, 1 at the high x, 2 at the high y, 3 at the low x.
+struct Flat {
+    o: P3,
+    x: P3,
+    y: P3,
+    from: Place,
+    to: Place,
+    keep: P3,
+}
+
+impl Flat {
+    fn place(&self, p: P3) -> Place {
+        let d = [p[0] - self.o[0], p[1] - self.o[1], p[2] - self.o[2]];
+        [dot(d, self.x), dot(d, self.y)]
+    }
+
+    fn laid(&self) -> Laid {
+        rectangle(self.from, self.to, self.place(self.keep))
+    }
+}
+
+fn rectangle([a, b]: Place, [c, d]: Place, keep: Place) -> Laid {
+    let ring = [[a, b], [c, b], [c, d], [a, d], [a, b]];
+    let side = |(edge, (p, q)): (usize, (Place, Place))| Side {
+        edge,
+        line: vec![p, q],
+        free: true,
+    };
+    Laid {
+        charts: vec![Chart {
+            outline: parts(&ring).enumerate().map(side).collect(),
+            holes: Vec::new(),
+        }],
+        keep: vec![(0, keep)],
+        size: dist([a, b], [c, d]),
+        near: 1e-6,
+    }
+}
+
+/// z = `z` over a box in x and y.
+fn level(z: f64, x: [f64; 2], y: [f64; 2], keep: P3) -> Flat {
+    Flat {
+        o: [0.0, 0.0, z],
+        x: [1.0, 0.0, 0.0],
+        y: [0.0, 1.0, 0.0],
+        from: [x[0], y[0]],
+        to: [x[1], y[1]],
+        keep,
+    }
+}
+
+/// x = `x` over a box in y and z.
+fn across_x(x: f64, y: [f64; 2], z: [f64; 2], keep: P3) -> Flat {
+    Flat {
+        o: [x, 0.0, 0.0],
+        x: [0.0, 1.0, 0.0],
+        y: [0.0, 0.0, 1.0],
+        from: [y[0], z[0]],
+        to: [y[1], z[1]],
+        keep,
+    }
+}
+
+/// y = `y` over a box in x and z.
+fn across_y(y: f64, x: [f64; 2], z: [f64; 2], keep: P3) -> Flat {
+    Flat {
+        o: [0.0, y, 0.0],
+        x: [1.0, 0.0, 0.0],
+        y: [0.0, 0.0, 1.0],
+        from: [x[0], z[0]],
+        to: [x[1], z[1]],
+        keep,
+    }
+}
+
+/// The line two planes square to each other share, 1e4 each way; none where they are parallel.
+fn shared(i: usize, a: &Flat, j: usize, b: &Flat) -> Option<Shared> {
+    let (n, m) = (cross(a.x, a.y), cross(b.x, b.y));
+    let d = cross(n, m);
+    if dot(d, d) < 0.5 {
+        return None;
+    }
+    let p = on(on([0.0; 3], n, dot(a.o, n)), m, dot(b.o, m));
+    let line = [-1e4, 1e4]
+        .map(|t| on(p, d, t))
+        .map(|q| [a.place(q), b.place(q)]);
+    Some(Shared {
+        sheets: [i, j],
+        charts: [0, 0],
+        chain: 0,
+        line: line.to_vec(),
+        wide: true,
+    })
+}
+
+/// Sheet 0 of the round lists is unrolled from radius 10: 45 degrees of it is `10 pi / 4`.
+fn decided(laid: &[Laid], all: &[Shared], round: bool) -> (Taken, Contacts) {
+    let turned = |[p, q]: [Place; 2]| (p[0] - q[0]).abs() > 2.5 * std::f64::consts::PI;
+    let straight = |sheet: usize, _: usize, way: [Place; 2]| !(round && sheet == 0 && turned(way));
+    let taken = stretches(laid, all, &straight, &mut || Ok(())).unwrap();
+    let met = settle(laid.len(), &taken.stretches, &mut || Ok(())).unwrap();
+    (taken, met)
+}
+
+fn flat(list: &[Flat]) -> (Taken, Contacts) {
+    let laid: Vec<Laid> = list.iter().map(Flat::laid).collect();
+    let mut all = Vec::new();
+    for (j, b) in list.iter().enumerate() {
+        let before = list.iter().enumerate().take(j);
+        all.extend(before.filter_map(|(i, a)| shared(i, a, j, b)));
+    }
+    decided(&laid, &all, false)
+}
+
+fn assert_lengths(taken: &Taken, met: &Contacts, want: &[((usize, usize), f64)]) {
+    let got = taken.lengths(met);
+    let sides: Vec<_> = want.iter().map(|w| w.0).collect();
+    assert_eq!(got.keys().copied().collect::<Vec<_>>(), sides, "{got:?}");
+    for (side, by) in want {
+        assert!((got[side] - by).abs() < 1e-3, "{side:?}: {got:?}, not {by}");
+    }
+}
+
+/// Base z = 0, x 3..40, y 4..30; A on x = 0, y 5..30, z 2..20; B on y = 0, x 6..40, z 1..25: every
+/// sheet is short of both others by a length of its own. Each side goes as far as its own gap.
+#[test]
+fn a_corner_of_uneven_gaps_takes_a_length_for_each_side() {
+    let (taken, met) = flat(&[
+        level(0.0, [3.0, 40.0], [4.0, 30.0], [20.0, 20.0, 0.0]),
+        across_x(0.0, [5.0, 30.0], [2.0, 20.0], [0.0, 20.0, 10.0]),
+        across_y(0.0, [6.0, 40.0], [1.0, 25.0], [20.0, 0.0, 10.0]),
+    ]);
+    assert_eq!(met.cuts.len(), 6);
+    let want = [
+        ((0, 0), 4.0),
+        ((0, 3), 3.0),
+        ((1, 0), 2.0),
+        ((1, 3), 5.0),
+        ((2, 0), 1.0),
+        ((2, 3), 6.0),
+    ];
+    assert_lengths(&taken, &met, &want);
+}
+
+/// Floor z = 0 and shelf z = 5, x 0..40, y 0..30; X on x = 20, z 8..20; End on y = 30, z -1..25. X
+/// comes down 3 to the shelf. The floor lies past the shelf and is not cut by X, nor X by it.
+#[test]
+fn a_sheet_over_a_shelf_does_not_cut_the_floor_below() {
+    let (taken, met) = flat(&[
+        level(0.0, [0.0, 40.0], [0.0, 30.0], [5.0, 15.0, 0.0]),
+        level(5.0, [0.0, 40.0], [0.0, 30.0], [5.0, 15.0, 5.0]),
+        across_x(20.0, [0.0, 30.0], [8.0, 20.0], [20.0, 15.0, 12.0]),
+        across_y(30.0, [0.0, 40.0], [-1.0, 25.0], [5.0, 30.0, 3.0]),
+    ]);
+    assert!(met.cuts.contains(&(1, 2)) && met.cuts.contains(&(2, 1)));
+    assert!(!met.cuts.contains(&(0, 2)) && !met.cuts.contains(&(2, 0)));
+    assert_lengths(&taken, &met, &[((2, 0), 3.0)]);
+}
+
+/// Wall y = 0, x 0..100, z 5..30; a strip z = 2, 4 wide, y -10..10. Wherever along the wall the
+/// strip lies, the wall comes down 3 to it.
+#[test]
+fn a_narrow_sheet_is_met_wherever_it_lies_along_a_side() {
+    for x in [0.5, 15.0, 18.0, 20.0, 47.3, 95.5] {
+        let (taken, met) = flat(&[
+            across_y(0.0, [0.0, 100.0], [5.0, 30.0], [50.0, 0.0, 20.0]),
+            level(2.0, [x, x + 4.0], [-10.0, 10.0], [x + 2.0, 5.0, 2.0]),
+        ]);
+        assert_eq!(met.cuts.len(), 2, "at {x}");
+        assert_eq!(
+            taken.lengths(&met).get(&(0, 0)).map(|l| l.round()),
+            Some(3.0)
+        );
+    }
+}
+
+/// Base x 0..40, y 0..30; a wall on y = 15, x 10..60, z 3..20 runs past the base's edge. It is cut
+/// all along z = 0, and 40..60 of that is open.
+#[test]
+fn a_wall_past_the_edge_of_a_base_says_what_stays_open() {
+    let (taken, met) = flat(&[
+        level(0.0, [0.0, 40.0], [0.0, 30.0], [20.0, 5.0, 0.0]),
+        across_y(15.0, [10.0, 60.0], [3.0, 20.0], [30.0, 15.0, 10.0]),
+    ]);
+    assert_lengths(&taken, &met, &[((1, 0), 3.0)]);
+    let open: Vec<_> = taken
+        .left(&met)
+        .into_iter()
+        .filter(|l| matches!(l, Left::Open([1, 0], _)))
+        .collect();
+    assert_eq!(open.len(), 1);
+}
+
+/// The ruling at `u` along a round sheet unrolled, met by a flat one at `x`.
+fn ruling(sheets: [usize; 2], chain: usize, u: f64, x: impl Fn(f64) -> Place) -> Shared {
+    Shared {
+        sheets,
+        charts: [0, 0],
+        chain,
+        line: [-1e4, 1e4].map(|y| [[u, y], x(y)]).to_vec(),
+        wide: true,
+    }
+}
+
+/// A quarter arch, x = 10 cos a, z = 10 sin a, a 3..90 degrees, y 0..120; a floor z = 0; a wall
+/// square to y, `gap` past the arch. The low side goes 10 (3 pi / 180) round, the far side `gap`
+/// along: neither takes the other's length.
+#[test]
+fn a_round_sheet_takes_a_length_for_each_side() {
+    let degree = 10.0 * std::f64::consts::PI / 180.0;
+    for gap in [3.0, 30.0, 50.0] {
+        let end = 120.0 + gap;
+        let arch = rectangle(
+            [3.0 * degree, 0.0],
+            [90.0 * degree, 120.0],
+            [45.0 * degree, 60.0],
+        );
+        let floor = level(0.0, [-20.0, 30.0], [-5.0, end + 5.0], [0.0, 60.0, 0.0]);
+        let wall = across_y(end, [-20.0, 30.0], [-5.0, 30.0], [2.0, end, 3.0]);
+        // The circle in the wall, an arc's length and its place there.
+        let round: Vec<[Place; 2]> = (-90..=270)
+            .map(|a| {
+                let r = f64::from(a) * std::f64::consts::PI / 180.0;
+                let at = [
+                    10.0 * crate::math::det::cos(r),
+                    10.0 * crate::math::det::sin(r),
+                ];
+                [[f64::from(a) * degree, end], at]
+            })
+            .collect();
+        let circle = Shared {
+            sheets: [0, 2],
+            charts: [0, 0],
+            chain: 0,
+            line: round,
+            wide: true,
+        };
+        let all = [
+            ruling([0, 1], 0, 0.0, |y| [10.0, y]),
+            ruling([0, 1], 1, 180.0 * degree, |y| [-10.0, y]),
+            circle,
+            shared(1, &floor, 2, &wall).unwrap(),
+        ];
+        let (taken, met) = decided(&[arch, floor.laid(), wall.laid()], &all, true);
+        assert!(
+            met.cuts.contains(&(0, 1)) && met.cuts.contains(&(0, 2)),
+            "{met:?}"
+        );
+        let got = taken.lengths(&met);
+        assert!((got[&(0, 3)] - 3.0 * degree).abs() < 1e-3, "{got:?}");
+        assert!((got[&(0, 2)] - gap).abs() < 1e-3, "{got:?}");
+        assert!(!got.contains_key(&(0, 1)), "the top stays: {got:?}");
+    }
+}
+
+/// An arch of radius 10, 20..160 degrees, 24.4 long; a floor 14.69 along it from either foot: more
+/// than its radius, less than its length. Both feet come down to it.
+#[test]
+fn the_length_of_a_round_sheet_is_measured_along_it() {
+    let degree = 10.0 * std::f64::consts::PI / 180.0;
+    let foot = 84.158_067_f64;
+    let arch = rectangle(
+        [20.0 * degree, 0.0],
+        [160.0 * degree, 30.0],
+        [90.0 * degree, 15.0],
+    );
+    let floor = level(-9.0, [-20.0, 20.0], [0.0, 30.0], [0.0, 15.0, -9.0]);
+    let x = 19.0_f64.sqrt();
+    let mut all = [
+        ruling([0, 1], 0, (20.0 - foot) * degree, move |y| [x, y]),
+        ruling([0, 1], 1, (160.0 + foot) * degree, move |y| [-x, y]),
+    ];
+    for s in &mut all {
+        s.wide = false;
+    }
+    let (taken, met) = decided(&[arch, floor.laid()], &all, true);
+    assert_eq!(met.cuts.len(), 2);
+    assert_lengths(
+        &taken,
+        &met,
+        &[((0, 1), foot * degree), ((0, 3), foot * degree)],
+    );
+}
+
+/// In the notch of an L either of the two sides gets to a place alone; past its outer corner both
+/// are needed; a hole is out of reach.
+#[test]
+fn the_sides_a_place_lies_beyond() {
+    let ring = [
+        [0.0, 0.0],
+        [20.0, 0.0],
+        [20.0, 10.0],
+        [10.0, 10.0],
+        [10.0, 20.0],
+        [0.0, 20.0],
+        [0.0, 0.0],
+    ];
+    let side = |(edge, (p, q))| Side {
+        edge,
+        line: vec![p, q],
+        free: true,
+    };
+    let chart = Chart {
+        outline: parts(&ring).enumerate().map(side).collect(),
+        holes: vec![vec![[2.0, 2.0], [4.0, 2.0], [4.0, 4.0], [2.0, 4.0]]],
+    };
+    assert_eq!(chart.beyond([15.0, 5.0], 1e-6), Some(vec![]));
+    assert_eq!(chart.beyond([17.0, 12.0], 1e-6), Some(vec![2]));
+    assert_eq!(chart.beyond([12.0, 17.0], 1e-6), Some(vec![3]));
+    assert_eq!(chart.beyond([25.0, -3.0], 1e-6), Some(vec![0, 1]));
+    assert_eq!(chart.beyond([-1.0, -3.0], 1e-6), Some(vec![0, 5]));
+    assert_eq!(chart.beyond([3.0, 3.0], 1e-6), None);
+}

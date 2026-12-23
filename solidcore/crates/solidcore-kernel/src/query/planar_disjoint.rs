@@ -194,7 +194,7 @@ enum StrictPoint {
 
 /// Classification of a 2D point against a planar polygon with optional holes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PolyClass {
+pub(super) enum PolyClass {
     Inside,
     Boundary,
     Outside,
@@ -1092,15 +1092,15 @@ fn check_edge_touching_face_interior(
 
 // ---- Exact 2D polygon helpers --------------------------------------------------------------
 
-fn dot2(a: [f64; 2], b: [f64; 2]) -> f64 {
+pub(super) fn dot2(a: [f64; 2], b: [f64; 2]) -> f64 {
     a[0] * b[0] + a[1] * b[1]
 }
 
-fn cross2(a: [f64; 2], b: [f64; 2]) -> f64 {
+pub(super) fn cross2(a: [f64; 2], b: [f64; 2]) -> f64 {
     a[0] * b[1] - a[1] * b[0]
 }
 
-fn sub2(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+pub(super) fn sub2(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
     [a[0] - b[0], a[1] - b[1]]
 }
 
@@ -1117,7 +1117,7 @@ fn dist_point_to_segment_2d(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     dot2(d, d).sqrt()
 }
 
-fn point_in_polygon_2d(loops: &[Vec<[f64; 2]>], p: [f64; 2], eps: f64) -> PolyClass {
+pub(super) fn point_in_polygon_2d(loops: &[Vec<[f64; 2]>], p: [f64; 2], eps: f64) -> PolyClass {
     let mut inside = false;
     for lp in loops {
         let n = lp.len();
