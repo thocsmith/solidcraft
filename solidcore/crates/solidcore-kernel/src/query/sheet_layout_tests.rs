@@ -322,6 +322,26 @@ fn an_arch_comes_round_to_a_floor_at_both_feet() {
     list.check(&[(0, 1)], &feet);
 }
 
+/// A wall over a trough, the arch of radius 10 below y from 210 to 330 degrees: it comes down 1 to
+/// z = -5 at the trough's edges, and 6 to its lowest line, half way between them.
+#[test]
+fn a_wall_goes_to_the_lowest_place_of_a_trough() {
+    let x = 10.0 * 0.75_f64.sqrt();
+    let list = meet(vec![
+        arch(10.0, [210.0, 330.0], 20.0, on_arch(270.0, 5.0)),
+        flat(
+            &[
+                [-x, 10.0, -4.0],
+                [x, 10.0, -4.0],
+                [x, 10.0, 12.0],
+                [-x, 10.0, 12.0],
+            ],
+            [0.0, 10.0, 6.0],
+        ),
+    ]);
+    list.check(&[(0, 1)], &[(1, [0.0, 10.0, -4.0], 6.0)]);
+}
+
 /// A quarter arch, 3 degrees short of the floor, and a wall across its axis, farther off than the
 /// arch is wide: each side goes its own way. Round the wall's plane the arch's surface is a whole
 /// circle, so the wall is cut by it.

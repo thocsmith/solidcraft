@@ -641,13 +641,16 @@ fn stands(
             out.standing.beyond.insert(NEVER);
         }
         Some(sides) => {
-            let ends = span.map(|t| at(&line, t));
+            // A curve may run deepest between its ends.
+            let corners = (0..line.len()).map(|i| i as f64);
+            let within = corners.filter(|t| *t > span[0] && *t < span[1]);
+            let on: Vec<Place> = within.chain(span).map(|t| at(&line, t)).collect();
             for i in sides {
                 let (Some(side), Some(behind)) = (c.outline.get(i), behind.get(i)) else {
                     continue;
                 };
                 let foot = side.foot(p);
-                let far = ends.map(|q| side.foot(q).out);
+                let far = on.iter().map(|q| side.foot(*q).out);
                 out.standing.beyond.insert(side.edge);
                 // Asked where the curve comes nearest to the side: that is where it is reached.
                 let (t, at_side) = nearest_to(side, &line, span);
@@ -657,7 +660,7 @@ fn stands(
                 out.near &= foot.out <= behind + read.laid.near;
                 out.ways.push([foot.at, p]);
                 out.out |= foot.out > side.most(read.laid.size);
-                out.past.insert(side.edge, far[0].max(far[1]));
+                out.past.insert(side.edge, far.fold(0.0, f64::max));
             }
             if out.out {
                 out.standing.beyond.insert(NEVER);
