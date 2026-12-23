@@ -15,10 +15,14 @@
 //!    - it gets there within its own face's length in that direction, so that a face at most
 //!      doubles; or it is to go farther ([`Landing::far`]), and the two surfaces run more across
 //!      than beside each other there (45° or more apart), or one of the two would otherwise meet
-//!      nothing. Two that touch as they are go no farther than that length. Two sheets on opposite sides of a base
-//!      that lean toward each other a few degrees would meet too, hundreds of millimetres off:
-//!      they are not meant to;
+//!      nothing. Two that touch as they are go no farther than that length. Two sheets on
+//!      opposite sides of a base that lean toward each other a few degrees would meet too,
+//!      hundreds of millimetres off: they are not meant to, and a note says they are left apart
+//!      ([`left_apart`]);
 //!    - it lands on that sheet, or past a side of it that is continued as well ([`settled`]).
+//!
+//!    A side is asked along all the length it will have, the stretch it gains past an end when the
+//!    next side is continued included ([`lengthened`]).
 //! 3. **What another sheet cuts away counts for nothing**: a station on the far side of a sheet
 //!    this one meets, seen from the points to keep, is left out ([`is_kept`]); and so is one that
 //!    is to go far and would go through such a sheet on its way.
@@ -47,9 +51,11 @@ pub type ListedSheet<'a> = solidcraft_kernel_api::op_values::ListedSheet<'a, Bod
 /// How the sheets of a list meet ([`sheets_meeting`]), over solidcore's body.
 pub type SheetsMeeting = solidcraft_kernel_api::op_values::SheetsMeeting<Body>;
 
-/// Where a side is asked what it faces: the middles of this many equal parts of its interval, so
-/// that no station is an end, which the next side shares.
-const STATIONS: usize = 9;
+/// Where a side is asked what it faces ([`stations`]): in the middles of this many equal parts of
+/// its interval, and this fraction of it from each end, where it may be short in a corner alone.
+/// Not at the ends themselves, which the next side shares.
+const PARTS: usize = 9;
+const FROM_END: f64 = 1e-4;
 /// How many parts a side or a face's edge is traced in, for the direction out of it near a point and for how far the
 /// face runs back from a side.
 const TRACED: usize = 32;
@@ -86,6 +92,22 @@ struct Station {
     normal: Vec3,
 }
 
+/// The fractions of an interval at which a side is asked what it faces.
+fn stations() -> impl Iterator<Item = f64> {
+    let middles = (0..PARTS).map(|i| (i as f64 + 0.5) / PARTS as f64);
+    std::iter::once(FROM_END).chain(middles).chain(std::iter::once(1.0 - FROM_END))
+}
+
+/// An end of a side where the next side of its face, a free one, meets it. The side grows longer
+/// there when that one is continued.
+struct End {
+    at: Vec3,
+    /// The unit direction along the side, on past its end.
+    on: Vec3,
+    /// The next side, by its place in [`Sheet::sides`].
+    next: usize,
+}
+
 /// An edge of a face, as that face has it.
 struct Side {
     edge: usize,
@@ -95,6 +117,9 @@ struct Side {
     middle: Vec3,
     stations: Vec<Station>,
     traced: Vec<Station>,
+    /// Where it starts and stops, each with the direction along it on past there.
+    limits: [(Vec3, Vec3); 2],
+    ends: Vec<End>,
 }
 
 impl Side {
@@ -138,7 +163,12 @@ impl<'a> Sheet<'a> {
                 sides.extend(side(body, surface, e, [edge, face], free)?);
             }
         }
-        Ok(Sheet { name, body, keep, touch: touch_of(body), faces, sides })
+        let touch = touch_of(body);
+        let ends: Vec<Vec<End>> = (0..sides.len()).map(|k| ends_of(&sides, k, touch)).collect();
+        for (side, ends) in sides.iter_mut().zip(ends) {
+            side.ends = ends;
+        }
+        Ok(Sheet { name, body, keep, touch, faces, sides })
     }
 
     /// How far face `face` runs back from `p`, against the direction `out`.
@@ -173,6 +203,14 @@ impl<'a> Sheet<'a> {
     }
 }
 
+/// The ends of side `k` at which the next side of its face can be continued as well.
+fn ends_of(sides: &[Side], k: usize, touch: f64) -> Vec<End> {
+    let Some(side) = sides.get(k).filter(|s| s.free) else { return Vec::new() };
+    let meets = |other: &Side, at: Vec3| other.limits.iter().any(|(p, _)| p.dist(at) <= 2.0 * touch);
+    let next = |at: Vec3| sides.iter().enumerate().position(|(l, s)| l != k && s.free && s.face == side.face && meets(s, at));
+    side.limits.iter().filter_map(|(at, on)| Some(End { at: *at, on: *on, next: next(*at)? })).collect()
+}
+
 /// Edge `edge` of face `face` of `body` (`e` in its record), whose surface is `surface`. `None`
 /// for one with no direction out of the face (a pole).
 fn side(body: &Body, surface: &ToolSide, e: &brep::Edge, [edge, face]: [usize; 2], free: bool) -> Result<Option<Side>> {
@@ -191,13 +229,21 @@ fn side(body: &Body, surface: &ToolSide, e: &brep::Edge, [edge, face]: [usize; 2
     // Which of the two ways across the edge is out is the same all along it.
     let turned = if middle.out.dot(inward) > 0.0 { -1.0 } else { 1.0 };
     let at = |fraction: f64| station(fraction).map(|s| Station { out: s.out * turned, ..s });
+    // An end, with the direction along the edge on past it: away from the point `inner` of it.
+    let limit = |end: f64, inner: f64| -> Option<(Vec3, Vec3)> {
+        let ((p, along), (q, _)) = (curve.at(e.interval, end)?, curve.at(e.interval, inner)?);
+        Some((p, along.normalized()? * if along.dot(p - q) < 0.0 { -1.0 } else { 1.0 }))
+    };
+    let (Some(start), Some(stop)) = (limit(0.0, FROM_END), limit(1.0, 1.0 - FROM_END)) else { return Ok(None) };
     Ok(Some(Side {
         edge,
         face,
         free,
         middle: middle.at,
-        stations: (0..STATIONS).filter_map(|i| at((i as f64 + 0.5) / STATIONS as f64)).collect(),
+        stations: stations().filter_map(at).collect(),
         traced: (0..=TRACED).filter_map(|i| at(i as f64 / TRACED as f64)).collect(),
+        limits: [start, stop],
+        ends: Vec::new(),
     }))
 }
 
@@ -205,6 +251,9 @@ fn side(body: &Body, surface: &ToolSide, e: &brep::Edge, [edge, face]: [usize; 2
 struct Landing {
     /// The sheet and its side, by their places.
     from: (usize, usize),
+    /// The next side of that face, where the station is past the end of this one: it is there only
+    /// while that one is continued ([`lengthened`]).
+    with: Option<usize>,
     at: Vec3,
     /// The sheet it faces, and the face of it.
     to: usize,
@@ -299,7 +348,7 @@ fn way_to(own: &ToolSide, p: &Station, other: &ToolSide, touch: f64, length: f64
 /// Where station `p` of side `k` of sheet `from` lands on face `face` of sheet `to`, if it faces
 /// it (see the module's rule); whether the sides it lands past are continued too is for
 /// [`settled`].
-fn landing(sheets: &[Sheet], (from, k): (usize, usize), p: &Station, to: usize, face: usize) -> Result<Option<Landing>> {
+fn landing(sheets: &[Sheet], (from, k): (usize, usize), with: Option<usize>, p: &Station, to: usize, face: usize) -> Result<Option<Landing>> {
     let (Some(x), Some(y)) = (sheets.get(from), sheets.get(to)) else { return Ok(None) };
     let (Some(side), Some(other)) = (x.sides.get(k), y.faces.get(face)) else { return Ok(None) };
     let Some(own) = x.faces.get(side.face) else { return Ok(None) };
@@ -320,7 +369,7 @@ fn landing(sheets: &[Sheet], (from, k): (usize, usize), p: &Station, to: usize, 
         }
         far |= *by > length;
     }
-    Ok(Some(Landing { from: (from, k), at: p.at, to, face, sign: way.sign, gap, past, lands: q, far, across: way.across }))
+    Ok(Some(Landing { from: (from, k), with, at: p.at, to, face, sign: way.sign, gap, past, lands: q, far, across: way.across }))
 }
 
 /// Whether the straight way from `a` to `b` goes through a sheet of several faces, `but` left out:
@@ -347,48 +396,108 @@ fn through_a_bent_sheet(sheets: &[Sheet], but: [usize; 2], a: Vec3, b: Vec3) -> 
 }
 
 /// Every station of every side that faces another sheet, however far ([`Landing::far`]), up to
-/// [`FARTHEST`]. Of a pair that touches finely as it is (`touching`), only those that are not far:
-/// a side of it may still be short in part.
+/// [`FARTHEST`], those a side gains when the next one is continued among them ([`lengthened`]).
+/// Of a pair that touches finely as it is (`touching`), only those that are not far: a side of it
+/// may still be short in part.
 fn landings(sheets: &[Sheet], touching: &BTreeMap<[usize; 2], bool>) -> Result<Vec<Landing>> {
     let boxes: Vec<_> = sheets.iter().map(|s| s.body.outline_bounds()).collect();
+    let within = |(from, x): (usize, &Sheet)| -> Vec<usize> {
+        let near = |to: usize, y: &Sheet| {
+            let (Some(a), Some(b)) = (boxes.get(from), boxes.get(to)) else { return false };
+            a.distance_to_box(b) <= FARTHEST * (x.body.size() + y.body.size())
+        };
+        sheets.iter().enumerate().filter(|(to, y)| *to != from && near(*to, y)).map(|(to, _)| to).collect()
+    };
+    let others: Vec<Vec<usize>> = sheets.iter().enumerate().map(within).collect();
+    // Where station `p` of side `k` of sheet `from` lands on each of the others.
+    let ask = |(from, k): (usize, usize), with: Option<usize>, p: &Station, found: &mut Vec<Landing>| -> Result<()> {
+        if crate::surface_extend::stopped() {
+            return Err(KernelError::Stopped("trim: stopped".into()));
+        }
+        for &to in others.get(from).into_iter().flatten() {
+            let met = touching.get(&pair(from, to)).copied().unwrap_or(false);
+            for face in 0..sheets.get(to).map_or(0, |y| y.faces.len()) {
+                let Some(l) = landing(sheets, (from, k), with, p, to, face)? else { continue };
+                if !l.far || (!met && !through_a_bent_sheet(sheets, [from, to], l.at, l.lands)?) {
+                    found.push(l);
+                }
+            }
+        }
+        Ok(())
+    };
     let mut found = Vec::new();
     for (from, x) in sheets.iter().enumerate() {
-        for (to, y) in sheets.iter().enumerate().filter(|(to, _)| *to != from) {
-            if crate::surface_extend::stopped() {
-                return Err(KernelError::Stopped("trim: stopped".into()));
+        for (k, side) in x.sides.iter().enumerate().filter(|(_, s)| s.free) {
+            for p in &side.stations {
+                ask((from, k), None, p, &mut found)?;
             }
-            let (Some(a), Some(b)) = (boxes.get(from), boxes.get(to)) else { continue };
-            if a.distance_to_box(b) > FARTHEST * (x.body.size() + y.body.size()) {
-                continue;
-            }
-            let met = touching.get(&pair(from, to)).copied().unwrap_or(false);
-            for (k, side) in x.sides.iter().enumerate().filter(|(_, s)| s.free) {
-                if crate::surface_extend::stopped() {
-                    return Err(KernelError::Stopped("trim: stopped".into()));
-                }
-                for p in &side.stations {
-                    for face in 0..y.faces.len() {
-                        let Some(l) = landing(sheets, (from, k), p, to, face)? else { continue };
-                        if !l.far || (!met && !through_a_bent_sheet(sheets, [from, to], l.at, l.lands)?) {
-                            found.push(l);
-                        }
-                    }
-                }
-            }
+        }
+    }
+    // A side that gains a length may face a sheet there alone, and so lengthen the next in turn:
+    // until none is new. Each end is asked once for each face the next side heads for.
+    let (mut asked, mut seen) = (BTreeSet::new(), 0);
+    while seen < found.len() {
+        let gained = lengthened(sheets, &found, seen, &mut asked);
+        seen = found.len();
+        for (from, with, p) in &gained {
+            ask(*from, Some(*with), p, &mut found)?;
         }
     }
     Ok(found)
 }
 
+/// The stations a side gains where the next side of its face is continued to what it faces
+/// (`landings`, those from place `new` on), each with the side it is on and that next side. A side
+/// that ends past a leaning sheet, all of it, comes short of it farther down once its sheet is
+/// continued down, and a corner is left open there if it isn't asked. The side is taken to go on
+/// straight, and how far the next one goes is read where it is nearest the end they share; what
+/// goes too far is cut away, and left out as any station is ([`is_kept`]).
+fn lengthened(
+    sheets: &[Sheet],
+    landings: &[Landing],
+    new: usize,
+    asked: &mut BTreeSet<(usize, usize, usize, usize, usize)>,
+) -> Vec<((usize, usize), usize, Station)> {
+    let mut gained = Vec::new();
+    for l in landings.iter().skip(new) {
+        let (from, next) = l.from;
+        let Some(x) = sheets.get(from) else { continue };
+        for (k, side) in x.sides.iter().enumerate() {
+            for (e, end) in side.ends.iter().enumerate().filter(|(_, end)| end.next == next) {
+                if !asked.insert((from, k, e, l.to, l.face)) {
+                    continue;
+                }
+                let same = landings.iter().filter(|m| m.from == l.from && (m.to, m.face) == (l.to, l.face));
+                let nearest = same.min_by(|a, b| a.at.dist(end.at).total_cmp(&b.at.dist(end.at)));
+                let across = x.sides.get(next).and_then(|s| s.out_near(end.at)).map_or(0.0, |out| out.dot(end.on));
+                let (Some(own), Some(out), Some(nearest)) = (x.faces.get(side.face), side.out_near(end.at), nearest) else { continue };
+                if across <= LEVEL {
+                    continue;
+                }
+                gained.extend(stations().filter_map(|f| {
+                    let q = end.at + end.on * (f * nearest.gap / across);
+                    let on = own.foot(q)?;
+                    let heads = on.normal.cross(end.on).normalized()?;
+                    let turned = if heads.dot(out) < 0.0 { -1.0 } else { 1.0 };
+                    Some(((from, k), next, Station { at: q - on.normal * on.offset, out: heads * turned, normal: on.normal }))
+                }));
+            }
+        }
+    }
+    gained
+}
+
 /// Of `landings`, which hold among those `counts` lets in: a landing past a side of the other
-/// sheet holds only while that side is continued, which takes a landing of its own that holds.
+/// sheet holds only while that side is continued, which takes a landing of its own that holds, and
+/// one past the end of its own side only while the next side is.
 /// The most that hold together, whatever their order.
 fn settled(landings: &[Landing], counts: impl Fn(&Landing) -> bool) -> Vec<&Landing> {
     let mut held: Vec<&Landing> = landings.iter().filter(|l| counts(l)).collect();
     loop {
         let continued: BTreeSet<(usize, usize)> = held.iter().map(|l| l.from).collect();
         let before = held.len();
-        held.retain(|l| l.past.iter().all(|(k, _)| continued.contains(&(l.to, *k))));
+        let goes_on = |l: &Landing| l.with.is_none_or(|next| continued.contains(&(l.from.0, next)));
+        held.retain(|l| goes_on(l) && l.past.iter().all(|(k, _)| continued.contains(&(l.to, *k))));
         if held.len() == before {
             return held;
         }
@@ -768,6 +877,25 @@ mod tests {
         let end = upright([-20.0, 30.0], [20.0, 30.0], [0.0, 30.0]);
         let met = meeting(&[floor, strip, ("Shelf", &shelf, [10.0, 15.0, 18.0]), ("End", &end, [10.0, 30.0, 10.0])], true).unwrap();
         assert_eq!(met.pairs, [[0, 3], [1, 2], [1, 3], [2, 3]]);
+    }
+
+    /// A side is asked along the stretch it gains when the next one is continued. An upright sheet
+    /// on y = 15 from x = 2, 5 above the base, is past the leaning x = z / 2 all along its side as
+    /// drawn, and short of it below z = 4 once it is continued to the base: by 2 there, against the
+    /// 5 to the base, so both sides go on by 12.5. Without the base nothing is continued.
+    #[test]
+    fn a_side_is_asked_where_its_sheet_is_continued_too() {
+        let floor = base([-20.0, 40.0], [0.0, 30.0]);
+        let wall = upright([2.0, 15.0], [40.0, 15.0], [5.0, 20.0]);
+        let h = 1.25_f64.sqrt();
+        let leaning = flat(Vec3::new(2.5, 0.0, 5.0), Vec3::Y, Vec3::new(0.5 / h, 0.0, 1.0 / h), [30.0, 15.0 * h]);
+        let (wall, leaning) = (("Wall", &wall, [20.0, 15.0, 10.0]), ("Leaning", &leaning, [6.0, 5.0, 12.0]));
+        let met = meeting(&[("Base", &floor, [20.0, 5.0, 0.0]), wall, leaning], true).unwrap();
+        assert_eq!(met.pairs, [[0, 1], [0, 2], [1, 2]]);
+        let [low, high] = span(&met, 1);
+        assert!(close(low, [-10.5, 15.0, -7.5]) && close(high, [40.0, 15.0, 20.0]), "{low} {high}");
+        let two = meeting(&[wall, leaning], true).unwrap();
+        assert!(two.pairs == [[0, 1]] && two.grown.iter().all(Option::is_none));
     }
 
     /// What a far side is not continued for, with a base x, y 0…250, 0…30 and a web on it at

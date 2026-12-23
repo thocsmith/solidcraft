@@ -8876,6 +8876,20 @@ mod tests {
     /// and the same when the design is opened again.
     #[cfg(feature = "solidcore")]
     fn closes(what: &str, draw: impl Fn(&mut Session), at: &[(&str, [f64; 3])], wanted: f64, within: f64, counts: [usize; 3]) {
+        closes_saying(what, draw, at, wanted, within, counts, None);
+    }
+
+    /// [`closes`], with a warning that says `note` where there is one.
+    #[cfg(feature = "solidcore")]
+    fn closes_saying(
+        what: &str,
+        draw: impl Fn(&mut Session),
+        at: &[(&str, [f64; 3])],
+        wanted: f64,
+        within: f64,
+        counts: [usize; 3],
+        note: Option<&str>,
+    ) {
         let mut orders: Vec<Vec<(&str, [f64; 3])>> = (0..at.len()).map(|k| at.iter().cycle().skip(k).take(at.len()).copied().collect()).collect();
         orders.push(at.iter().rev().copied().collect());
         for order in orders {
@@ -8883,7 +8897,10 @@ mod tests {
             let mut s = Session::default();
             draw(&mut s);
             let made = s.execute("surface.trim", &list_trim(&order, true)).unwrap_or_else(|e| panic!("{what}: {e}"));
-            assert!(made["warning"].is_null(), "{what}: {made}");
+            match note {
+                None => assert!(made["warning"].is_null(), "{what}: {made}"),
+                Some(note) => assert!(made["warning"].as_str().is_some_and(|w| w.contains(note)), "{what}: {made}"),
+            }
             let cold = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
             for s in [&s, &cold] {
                 let st = s.world_state().unwrap();
@@ -8915,7 +8932,8 @@ mod tests {
                 upright(s, "SheetB", [35.0, 0.0], [end, 30.0], [3.0, 20.0]);
             };
             let at = [("Base", [20.0, 15.0, 0.0]), ("SheetA", [5.0, 15.0, 10.0]), ("SheetB", [(35.0 + end) / 2.0, 15.0, 10.0])];
-            closes(&format!("ending at {end}"), draw, &at, area, 1e-6, [3, 10, 8]);
+            let note = (end == 33.0).then_some(" lean toward each other but would meet only farther off than they are long");
+            closes_saying(&format!("ending at {end}"), draw, &at, area, 1e-6, [3, 10, 8], note);
         }
     }
 
@@ -9000,6 +9018,25 @@ mod tests {
             sheet_on(s, "SheetB", [-3.0 * tan, 3.0, 3.0], [0.0, 1.0, 0.0], [-sin, 0.0, cos], [37.0, 17.0 / cos]);
         };
         closes("leaning", leaning, &at(-8.0 * tan), 3_281.810_782_814_3, 1e-6, [3, 9, 6]);
+    }
+
+    /// A side that is short only where its sheet is continued: an upright sheet on y = 15 from x = 2
+    /// to 40, 5 above the base, and one that leans over it, x = z / 2, from z = 5 up too. As drawn
+    /// the upright one crosses the other, from x = 2.5 at its foot; continued to the base, below
+    /// z = 4, it ends short of it. The upright one keeps 40 × 20 less the triangle under the other,
+    /// 700; the leaning one half its 30 by 20 √1.25, 335.4101966250; the base 40 × 15. Three faces
+    /// of four edges, three of them shared. The triangle 2 by 4 was left open.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_closes_a_side_short_only_where_its_sheet_is_continued() {
+        let h = 1.25_f64.sqrt();
+        let draw = |s: &mut Session| {
+            sheet(s, "XY", "Base", [-20.0, 0.0], [40.0, 30.0]);
+            upright(s, "Upright", [2.0, 15.0], [40.0, 15.0], [5.0, 20.0]);
+            sheet_on(s, "Leaning", [2.5, 0.0, 5.0], [0.0, 1.0, 0.0], [0.5 / h, 0.0, 1.0 / h], [30.0, 15.0 * h]);
+        };
+        let at = [("Base", [20.0, 5.0, 0.0]), ("Upright", [20.0, 15.0, 10.0]), ("Leaning", [6.0, 5.0, 12.0])];
+        closes("short below", draw, &at, 1_635.410_196_625, 1e-6, [3, 9, 6]);
     }
 
     /// Sheets farther from each other than they are long, as SolidCraft 0.70.0 closed them:
