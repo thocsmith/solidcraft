@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use super::super::sheet_contacts::{settle, Contacts};
-use super::super::sheet_stretches::{stretches, Taken};
+use super::super::sheet_stretches::{stretches, Left, Taken};
 use super::*;
 use crate::curve::curve::Curve;
 use crate::geom::axis2_placement::Axis2Placement;
@@ -237,6 +237,43 @@ fn a_leaning_wall_and_one_with_a_slanting_side() {
         &[(0, 1)],
         &[(1, [20.0, 15.0, 6.5], 240.0 / 909.0_f64.sqrt())],
     );
+}
+
+/// A wall over a long floor, a triangle on its point: from (20, 2) up at 3 in 4 both ways to z = 14.
+/// Both its low sides are continued, and its top runs level with the floor, so nothing closes what it
+/// gains: each side goes no farther than the wall runs back from it, 16 (0.6) + 12 (0.8) = 19.2, and
+/// not to the floor's ends, 0.6 (80) + 1.6 = 49.6. They come together 2 (0.8) = 1.6 on, at x = 20.
+#[test]
+fn a_piece_nothing_closes_goes_no_farther_than_it_is_long() {
+    let list = meet(vec![
+        level(0.0, [-60.0, 100.0], [0.0, 30.0], [0.0, 5.0, 0.0]),
+        flat(
+            &[[20.0, 15.0, 2.0], [36.0, 15.0, 14.0], [4.0, 15.0, 14.0]],
+            [20.0, 15.0, 12.0],
+        ),
+    ]);
+    list.check(
+        &[(0, 1)],
+        &[(1, [28.0, 15.0, 8.0], 19.2), (1, [12.0, 15.0, 8.0], 19.2)],
+    );
+    assert_eq!(list.taken.unclosed(&list.met), BTreeSet::from([1]));
+    for (sheet, of) in list.taken.needed(&list.met) {
+        assert_eq!(sheet, 1);
+        let p = point_at(&Kernel::default(), &list.sheets, &list.curves, of).unwrap();
+        assert!(p.distance(Point3::new(20.0, 15.0, 0.0)) < 1e-6, "{p:?}");
+    }
+    // The floor is cut to both its ends, which the wall does not come to.
+    let left = list.taken.left(&list.met);
+    let open = |x: f64| {
+        left.iter().any(|l| match l {
+            Left::Open([0, 1], of) => {
+                let p = point_at(&Kernel::default(), &list.sheets, &list.curves, *of).unwrap();
+                p.distance(Point3::new(x, 15.0, 0.0)) < 1e-6
+            }
+            _ => false,
+        })
+    };
+    assert!(open(-60.0) || open(100.0), "{left:?}");
 }
 
 /// An arch of radius 10 from 30 to 90 degrees comes down to the floor z = 0 at x = 10, round
