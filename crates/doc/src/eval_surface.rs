@@ -632,8 +632,11 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     };
                     // Never silent: a tangent or curvature extension, stopped at the body, that could
                     // not be checked for running back through its own face.
-                    for said in notes.iter().filter_map(self_crossing_unchecked) {
-                        super::append_warning(warning, said);
+                    for n in &notes {
+                        log_unchecked(n, &f.name);
+                        if let Some(said) = self_crossing_unchecked(n) {
+                            super::append_warning(warning, said);
+                        }
                     }
                     (out, notes)
                 }
@@ -3163,7 +3166,7 @@ fn middle_only(n: &kernel::ExtendNote, d: f64) -> Option<String> {
 /// What Surface Extend says about an extension that could not be checked for running back
 /// through the face it extends ([`kernel::ExtendNote::SelfCrossingUnchecked`], #34464): it is
 /// built as asked, and the user is told it was not checked and what to do. The kernel's reason
-/// (an SMLib check's text) is not the user's: it goes to the log ([`say_distance_notes`],
+/// (an SMLib check's text) is not the user's: it goes to the log ([`log_unchecked`],
 /// #35352, #35483). Nothing for another note.
 fn self_crossing_unchecked(n: &kernel::ExtendNote) -> Option<String> {
     match n {
@@ -3176,6 +3179,14 @@ fn self_crossing_unchecked(n: &kernel::ExtendNote) -> Option<String> {
     }
 }
 
+/// Logs the kernel's reason for a check of the Surface Extend `feature` that could not be made
+/// ([`self_crossing_unchecked`]); nothing for another note.
+fn log_unchecked(n: &kernel::ExtendNote, feature: &str) {
+    if let kernel::ExtendNote::SelfCrossingUnchecked { why } = n {
+        log::warn!("Surface Extend `{feature}`: the check for running back through the extended face could not be made: {why}");
+    }
+}
+
 /// Adds to `warning` what the notes of the Surface Extend `feature`, extended a distance `d`,
 /// say: each edge met at its side's middle only ([`middle_only`]), and once, however many faces
 /// it was missed on, that the self-crossing check could not be made ([`self_crossing_unchecked`]).
@@ -3183,9 +3194,7 @@ fn self_crossing_unchecked(n: &kernel::ExtendNote) -> Option<String> {
 fn say_distance_notes(notes: &[kernel::ExtendNote], d: f64, feature: &str, warning: &mut Option<String>) {
     let mut unchecked_said = false;
     for n in notes {
-        if let kernel::ExtendNote::SelfCrossingUnchecked { why } = n {
-            log::warn!("Surface Extend `{feature}`: the check for running back through the extended face could not be made: {why}");
-        }
+        log_unchecked(n, feature);
         let said = match middle_only(n, d) {
             Some(said) => Some(said),
             None if unchecked_said => None,
