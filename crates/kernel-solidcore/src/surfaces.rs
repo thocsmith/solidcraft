@@ -1877,6 +1877,9 @@ pub fn offset_faces(body: &Body, picked: &[usize], distance: f64, tolerance: f64
 /// they meet within `tolerance`, so two neighbours at different distances come apart. Every
 /// distance zero copies the faces as [`offset_faces`] at zero does.
 pub fn offset_faces_each(body: &Body, picked: &[usize], distances: &[f64], tolerance: f64) -> Result<Body> {
+    if distances.len() == picked.len() && distances.iter().all(|d| *d == 0.0) {
+        return taken(body, body.record(), &picked.iter().map(|f| (*f, false)).collect::<Vec<_>>());
+    }
     offset_faces_sewn(body, picked, distances, tolerance, true, true)
 }
 
@@ -1884,19 +1887,21 @@ pub fn offset_faces_each(body: &Body, picked: &[usize], distances: &[f64], toler
 /// on its own. For [`crate::offset_surface`], whose callers have their own way past a refused
 /// offset (Frame Trim's cope moves the member back along itself instead).
 pub(crate) fn offset_faces_as_stitched(body: &Body, picked: &[usize], distance: f64, tolerance: f64) -> Result<Body> {
+    if distance == 0.0 {
+        return taken(body, body.record(), &picked.iter().map(|f| (*f, false)).collect::<Vec<_>>());
+    }
     offset_faces_sewn(body, picked, &vec![distance; picked.len()], tolerance, true, false)
 }
 
 /// [`offset_faces_each`]; a stitch that sews faces their sources do not join is stitched again in
 /// the groups of its sound seams when `regroup`, else face by face. A stitch that fails is an
-/// error, or with `apart_on_refusal` the components offset apart ([`components_apart`]).
+/// error, or with `apart_on_refusal` the components offset apart ([`components_apart`]). Each face
+/// is the offset of the one it came from, one at zero too, also where all of them are (a group of
+/// a larger offset): so a face has the same history whichever faces are stitched with it.
 fn offset_faces_sewn(body: &Body, picked: &[usize], distances: &[f64], tolerance: f64, regroup: bool, apart_on_refusal: bool) -> Result<Body> {
     let r = body.record();
     if distances.len() != picked.len() {
         return Err(invalid("offset: one distance for each picked face"));
-    }
-    if distances.iter().all(|d| *d == 0.0) {
-        return taken(body, r, &picked.iter().map(|f| (*f, false)).collect::<Vec<_>>());
     }
     // SMLib offsets along the surface's normal, which its import turns to the face's side; a
     // face at zero is the face itself, alone.
@@ -1957,7 +1962,7 @@ fn components_apart(e: KernelError, body: &Body, picked: &[usize], distances: &[
         .iter()
         .map(|shell| {
             let (faces, own) = at_positions(picked, distances, shell);
-            offset_faces_each(body, &faces, &own, tolerance)
+            offset_faces_sewn(body, &faces, &own, tolerance, true, true)
         })
         .collect::<Result<Vec<_>>>()?;
     side_by_side(body, made)
@@ -2011,7 +2016,7 @@ enum SewableTurn {
     Any,
     /// Turns up to this angle, in (0, π/2).
     UpTo(f64),
-    /// None: the images are farther apart than the stitch's tolerance however the faces meet.
+    /// None: the images are farther apart than the stitch's tolerance across a gentle edge.
     Never,
 }
 
@@ -2019,7 +2024,8 @@ enum SewableTurn {
 /// `z` along the other's, lie within `tol` of each other. Normals turned by θ put them
 /// √((a − z)² + 4·a·z·sin²(θ/2)) apart; at one distance d that is 2·|d|·sin(θ/2), so θ goes up to
 /// 2·asin(tol / (2·|d|)). Distances `tol` or more apart never meet across a gentle edge, whatever
-/// their sides (moved to opposite sides, faces folded back on each other could: not told sound).
+/// their sides (moved to opposite sides, faces turning sharply could: not told sound, so left
+/// unsewn).
 /// Two faces not moved, or moved to different sides by less than `tol` together, meet at any turn.
 fn sewable_turn(a: f64, z: f64, tol: f64) -> SewableTurn {
     let gap = (a - z).abs();
@@ -2297,7 +2303,7 @@ pub fn offset_faces_joined_each(body: &Body, picked: &[usize], distances: &[f64]
     if !smooth.is_empty() {
         smooth.sort_unstable();
         let at: Vec<f64> = smooth.iter().map(|f| distance_of(*f)).collect();
-        made.push(offset_faces_each(body, &smooth, &at, tolerance)?);
+        made.push(offset_faces_sewn(body, &smooth, &at, tolerance, true, true)?);
     }
     // Each component's faces with their histories over `body`, put side by side unsewn: the
     // components share no edge in `body`, so their offsets share none either. Where they cannot

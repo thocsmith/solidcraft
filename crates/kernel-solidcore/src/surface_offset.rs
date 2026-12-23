@@ -1179,6 +1179,39 @@ mod tests {
         }
     }
 
+    /// A face at 0 beside a moved one is the offset of its source like the other, whichever way the
+    /// two are built, so its name does not change with the other's distance: the block's bottom
+    /// stays on z = 0 while its top moves in by 19 (z = 1, one stitch) or by 20 (onto the bottom,
+    /// which the stitch refuses: side by side). 2 faces, 2 shells, 12000 mm². So too beside a
+    /// joined corner: an L of two 20 × 10 faces moved out by 2, 10 · (22 + 22) = 440, with a
+    /// separate 10 × 10 face at 0 in the same body, 540 mm² in two shells.
+    #[test]
+    fn a_face_at_zero_is_the_offset_of_its_source_however_it_is_built() {
+        use solidcore_record::{Plane, Seg2, Vec2};
+        let b = box_solid(Vec3::ZERO, Vec3::new(100.0, 60.0, 20.0)).unwrap();
+        let [top, bottom] = [20.0, 0.0].map(|z| face_at(&b, Vec3::new(50.0, 30.0, z)));
+        for by in [-19.0, -20.0] {
+            for corners in [OffsetCorners::Apart, OffsetCorners::Extended] {
+                let out = offset_surface_each(&b, &[top, bottom], &[by, 0.0], 0.01, corners).unwrap_or_else(|e| panic!("{by}, {corners:?}: {e}")).0;
+                assert_eq!((out.face_count(), out.shell_count()), (2, 2), "{by}, {corners:?}");
+                let m = measure(&out).unwrap();
+                assert!(rel(m.area, 12000.0) < 1e-9 && m.bbox.min.z.abs() < 1e-9, "{by}, {corners:?}: {m:?}");
+                assert!((m.bbox.max.z - (20.0 + by)).abs() < 1e-9, "{by}, {corners:?}: {m:?}");
+                offsets_of(&out, &[top, bottom]);
+            }
+        }
+        let plane = Plane { origin: Vec3::ZERO, x: Vec3::X, y: Vec3::Y };
+        let line = |a: (f64, f64), b: (f64, f64)| Seg2::Line { a: Vec2::new(a.0, a.1), b: Vec2::new(b.0, b.1) };
+        let chains = [vec![line((0.0, 0.0), (20.0, 0.0)), line((20.0, 0.0), (20.0, 20.0))], vec![line((100.0, 0.0), (110.0, 0.0))]];
+        let sheets = crate::surfaces::extrude_sheet(&plane, &chains, 0.0, 10.0).unwrap();
+        let faces = [(10.0, 0.0), (20.0, 10.0), (105.0, 0.0)].map(|(x, y)| face_at(&sheets, Vec3::new(x, y, 5.0)));
+        let (out, notes) = offset_surface_each(&sheets, &faces, &[2.0, 2.0, 0.0], 0.01, OffsetCorners::Extended).unwrap();
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!((out.face_count(), out.shell_count()), (3, 2));
+        assert!(rel(measure(&out).unwrap().area, 540.0) < 1e-9);
+        offsets_of(&out, &faces);
+    }
+
     /// #33587 at a distance per face: a 10 × 2 × 1 box's top moved in by 1 lies on z = 0, y 0…2,
     /// and its front (y = 0) moved in by 2 on y = 2, z 0…1, so the top's far edge and the front's
     /// bottom edge are both (x, 2, 0). They are not the images of the edge the two share, (x, 0, 1),
