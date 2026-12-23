@@ -1,9 +1,11 @@
 //! Curves on B-spline sheets carried on by up to two of their sizes.
 
 use super::*;
+use crate::geom::axis2_placement::Axis2Placement;
 use crate::geom::extent2d::Extent2d;
 use crate::nurbs::b_spline_surface::BSplineSurface;
 use crate::nurbs::math::CPoint;
+use crate::surface::cone::p1::Cone;
 use crate::surface::plane::Plane;
 
 /// The size of a sheet, along x and along y.
@@ -177,4 +179,21 @@ fn how_far_a_sheet_runs_on() {
     let z = x * x * x / 900.0;
     assert!(low < x + z && low > 0.9 * (x * x + z * z).sqrt(), "{low}");
     assert!((side - 60.0).abs() < 1e-6, "{side}");
+}
+
+/// A cylinder of radius 10 round z, and planes x = 6 and x = 10: the first crosses it along two of its
+/// lines, the second only touches it along one, and neither is parted there.
+#[test]
+fn a_line_two_surfaces_touch_along_is_none_they_cross_at() {
+    let k = Kernel::default();
+    let frame = Axis2Placement::new(Point3::ZERO, Vec3::X, Vec3::Y);
+    let round = Cone::create_canonical_bounded_cylinder(&k, &frame, 10.0, 0.0, 360.0, 40.0);
+    let round = Surface::from(round.unwrap());
+    let own = round.natural_uv_domain_with_nurb(&k).unwrap();
+    for (x, lines) in [(6.0, 2), (10.0, 0)] {
+        let flat = plane(Point3::new(x, 0.0, 20.0), Vec3::X, 60.0);
+        let on = flat.natural_uv_domain_with_nurb(&k).unwrap();
+        let found = sections(&k, [&round, &flat], [&own, &on], 1e-4, 0.01).unwrap();
+        assert_eq!(found.len(), lines, "x = {x}");
+    }
 }

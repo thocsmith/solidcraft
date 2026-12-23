@@ -571,8 +571,8 @@ fn a_curve_over_a_hole_is_in_reach_beside_it() {
 
 /// A wall x -60..60, z 0..40, and a sheet that leans over it by 20 degrees, z = 20 - x tan 20: it leaves the
 /// wall through its top at x = -20 / tan 20 = -54.9. Under it the wall goes up at that end to close the
-/// corner, 60 tan 20 - 20 = 1.838; over it the cut runs right across the wall as drawn, and going up
-/// would only lead away from it.
+/// corner, 60 tan 20 - 20 = 1.838; over it that corner goes, and going up would only lead away from
+/// what stays.
 #[test]
 fn a_side_comes_only_to_what_lies_before_it() {
     let turn = 20.0_f64.to_radians();
@@ -684,4 +684,54 @@ fn a_turned_sheet_closes_a_corner() {
     let all = [(0, 1), (0, 2), (1, 2)];
     let all = all.map(|(i, j)| shared(i, &list[i], j, &list[j]).unwrap());
     assert_eq!(taken.left(&met, &all), []);
+}
+
+/// Base z = 0; C on y = 0, x -10..40, z -10..45; A on x = 0, 40 by 40, its side toward C on y = (z + 5) / 10:
+/// the two cross at z = -5, on what the base cuts off of both, and are short of each other above. A
+/// is continued to C all the way up, by 35 / 10 = 3.5 at its top.
+#[test]
+fn sheets_that_touch_only_on_what_goes_are_short_of_each_other() {
+    let c = 1.0 / 1.01_f64.sqrt();
+    let s = 0.1 * c;
+    let (taken, met) = flat(&[
+        level(0.0, [-10.0, 40.0], [-10.0, 40.0], [20.0, 20.0, 0.0]),
+        Flat {
+            o: [0.0, 0.0, -5.0],
+            x: [0.0, c, -s],
+            y: [0.0, s, c],
+            from: [0.0, -5.0],
+            to: [40.0, 35.0],
+            keep: [0.0, 20.0, 10.0],
+        },
+        across_y(0.0, [-10.0, 40.0], [-10.0, 45.0], [20.0, 0.0, 10.0]),
+    ]);
+    let both = [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)];
+    assert_eq!(met.cuts, BTreeSet::from(both));
+    assert_lengths(&taken, &met, &[((1, 3), 3.5)]);
+}
+
+/// A wall y = 0, x 0..100, z 0..50, on a floor, under a roof z = 40 + x / 5 that comes out over its
+/// top at x = 50. Where the roof goes on past the wall's end, the wall goes up to it, 10 at most. Where
+/// the roof ends at x = 52, only a part of that would be under it: the wall stays as drawn.
+#[test]
+fn a_wedge_is_filled_only_as_far_as_the_other_sheet_is_there() {
+    let c = 1.0 / 1.04_f64.sqrt();
+    let s = 0.2 * c;
+    for (end, want) in [(110.0, vec![((0, 2), 10.0)]), (52.0, vec![])] {
+        let (taken, met) = flat(&[
+            across_y(0.0, [0.0, 100.0], [0.0, 50.0], [10.0, 0.0, 20.0]),
+            level(0.0, [-10.0, 110.0], [-20.0, 20.0], [10.0, -10.0, 0.0]),
+            Flat {
+                o: [0.0, 0.0, 40.0],
+                x: [c, 0.0, s],
+                y: [0.0, 1.0, 0.0],
+                from: [-10.0, -20.0],
+                to: [end / c, 20.0],
+                keep: [10.0, -10.0, 42.0],
+            },
+        ]);
+        let both = [(0, 1), (0, 2), (1, 0), (2, 0)];
+        assert_eq!(met.cuts, BTreeSet::from(both));
+        assert_lengths(&taken, &met, &want);
+    }
 }

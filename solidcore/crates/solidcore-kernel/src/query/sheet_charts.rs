@@ -17,6 +17,7 @@ use crate::math::{Point2, Point3, Vec3};
 use crate::nurbs::b_spline_surface_n_lib::p2::EvaluateFlags;
 use crate::surface::extend::Continuity;
 use crate::surface::side::BoxSide;
+use crate::surface::surface::p2::TsectCurveType;
 use crate::surface::surface::p4::NoObject;
 use crate::surface::surface::p5::DropPointOptions;
 use crate::surface::surface::Surface;
@@ -132,7 +133,7 @@ pub struct Section {
     pub off: f64,
 }
 
-/// The curves the surfaces `a` and `b` share over the boxes `over`, found to within `near`, as
+/// The curves the surfaces `a` and `b` cross each other along over the boxes `over`, found to within `near`, as
 /// polylines no farther than `chord` from them, each corner with its foot on both surfaces.
 ///
 /// # Errors
@@ -158,7 +159,11 @@ pub fn sections(
         }
     };
     let mut out = Vec::new();
-    for c in &found.curves_3d {
+    for (i, c) in found.curves_3d.iter().enumerate() {
+        // Where the two only touch along a curve, neither parts the other.
+        if found.curve_types.get(i) == Some(&TsectCurveType::Tangent) {
+            continue;
+        }
         let line = c.tessellate(k, &c.natural_interval(), chord, TURN, 1)?;
         let mut section = Section::default();
         for p in line.points {
