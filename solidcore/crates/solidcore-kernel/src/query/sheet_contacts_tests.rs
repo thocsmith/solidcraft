@@ -221,8 +221,8 @@ fn what_stays_is_what_hangs_together_with_a_point_to_keep() {
 /// Five cells in a row, 0 to 4, the point to keep in 0. Sheet 1 is on one surface and crosses the
 /// row twice, between 0 and 1 and between 1 and 2; sheet 2 between 3 and 4. Of sheet 1 a side stays,
 /// 0 with 2 and all beyond, so that sheet 2 has something to cut; of a sheet folded as sheet 1 is
-/// not, only what hangs together with the point. A way round the end of sheet 1's first curve leaves
-/// it no sides: nothing is parted by it.
+/// not, only what hangs together with the point. With a way round the end of sheet 1's first curve
+/// cell 1 hangs together with 0, and 2 is across one cut from there.
 #[test]
 fn one_point_keeps_its_side_of_a_sheet_on_one_surface() {
     let row = |sided: &[usize], borders: &[(usize, usize, &[usize])]| {
@@ -254,7 +254,7 @@ fn one_point_keeps_its_side_of_a_sheet_on_one_surface() {
     assert_eq!(stays(&row(&[1], &crossed), &[1, 2]), [0]);
     let mut round = crossed.to_vec();
     round.push((0, 1, &[]));
-    assert_eq!(stays(&row(&[1, 2], &round), &[1, 2]), [0, 1, 2, 3]);
+    assert_eq!(stays(&row(&[1, 2], &round), &[1, 2]), [0, 1]);
     // What only a side continued across the cut would bring is no piece of it.
     let mut past = row(&[1, 2], &crossed);
     for c in &mut past.cells[2..] {

@@ -82,64 +82,63 @@ pub struct Cells {
 
 impl Cells {
     /// Which cells stay, of a sheet continued at the sides `continued` and cut by the sheets
-    /// `cut_by`: the pieces a way within the sheet leads to that crosses each of `sided` that cuts it
-    /// an even number of times. One without a point to keep counts only where some of it is the sheet
-    /// as drawn, so that no sheet is continued across a cut for what would lie beyond; and none where
-    /// a sheet not of `sided` cuts. A curve round whose end a way leads has no two sides, and parts
-    /// nothing.
-    ///
-    /// Continued at more sides no fewer stay, cut by more sheets no more: [`settle`] ends by that.
+    /// `cut_by`: the piece that hangs together with the points to keep, and, where only `sided` cut
+    /// it, every other piece on its side of each of them. Which side that is, is told from piece to
+    /// piece, over as few cuts as lead there. Another piece counts only where some of it is the sheet
+    /// as drawn, so that no sheet is continued across a cut for what would lie beyond.
     #[must_use]
     pub fn staying(
         &self,
         continued: impl Fn(usize) -> bool,
         cut_by: impl Fn(usize) -> bool,
     ) -> BTreeSet<usize> {
-        let there = |c: &Cell| c.beyond.iter().any(|b| b.iter().all(|k| continued(*k)));
-        let there = |i: usize| self.cells.get(i).is_some_and(there);
-        let sided: BTreeSet<usize> = self.sided.iter().copied().filter(|z| cut_by(*z)).collect();
-        // By cell, the sheets it is on the other side of.
-        let mut across: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
-        across.extend(self.keep.iter().map(|i| (*i, BTreeSet::new())));
-        let mut no_sides = BTreeSet::new();
-        let mut next: Vec<usize> = self.keep.iter().copied().collect();
-        while let Some(i) = next.pop() {
-            let (Some(cell), Some(here)) = (self.cells.get(i), across.get(&i).cloned()) else {
-                continue;
-            };
-            for (to, by) in cell.beside.iter().filter(|(to, _)| there(*to)) {
-                let by: BTreeSet<usize> = by.intersection(&sided).copied().collect();
-                let on = &here ^ &by;
-                if let Some(known) = across.get(to) {
-                    no_sides.extend(known ^ &on);
-                } else {
-                    across.insert(*to, on);
-                    next.push(*to);
+        let there = |i: &usize| {
+            let cell = self.cells.get(*i);
+            cell.is_some_and(|c| c.beyond.iter().any(|b| b.iter().all(|k| continued(*k))))
+        };
+        let drawn = |i: &usize| {
+            let cell = self.cells.get(*i);
+            cell.is_some_and(|c| c.beyond.contains(&BTreeSet::new()))
+        };
+        let mut seen = self.keep.clone();
+        // All of a piece from some cells of it, and what lies across its cuts, by the sheets that cut.
+        let piece = |from: BTreeSet<usize>, seen: &mut BTreeSet<usize>| {
+            let (mut found, mut across) = (from.clone(), Vec::new());
+            let mut next: Vec<usize> = from.into_iter().collect();
+            while let Some(cell) = next.pop().and_then(|i| self.cells.get(i)) {
+                for (to, by) in cell.beside.iter().filter(|(to, _)| there(to)) {
+                    let by: BTreeSet<usize> = by.iter().copied().filter(|z| cut_by(*z)).collect();
+                    if !by.is_empty() {
+                        across.push((*to, by));
+                    } else if seen.insert(*to) {
+                        found.insert(*to);
+                        next.push(*to);
+                    }
                 }
             }
-        }
-        let mine = across.iter().filter(|(_, z)| z.is_subset(&no_sides));
-        let mine: BTreeSet<usize> = mine.map(|(i, _)| *i).collect();
-        let parts = |z: &usize| cut_by(*z) && !no_sides.contains(z);
-        let other = |z: &usize| cut_by(*z) && !sided.contains(z);
+            (found, across)
+        };
+        let (mut stays, across) = piece(self.keep.clone(), &mut seen);
         let mut borders = self.cells.iter().flat_map(|c| &c.beside);
-        let mut found = self.keep.clone();
-        if !borders.any(|(_, by)| by.iter().any(other)) {
-            let drawn = |i: &usize| {
-                let cell = self.cells.get(*i);
-                cell.is_some_and(|c| c.beyond.contains(&BTreeSet::new()))
-            };
-            found.extend(mine.iter().copied().filter(drawn));
+        if borders.any(|(_, by)| by.iter().any(|z| cut_by(*z) && !self.sided.contains(z))) {
+            return stays;
         }
-        next.extend(&found);
-        while let Some(cell) = next.pop().and_then(|i| self.cells.get(i)) {
-            for (to, by) in &cell.beside {
-                if mine.contains(to) && !by.iter().any(parts) && found.insert(*to) {
-                    next.push(*to);
+        // By the sheets on whose other side a piece is, what leads into it over one cut more.
+        let mut next: BTreeSet<(BTreeSet<usize>, usize)> =
+            across.into_iter().map(|(to, by)| (by, to)).collect();
+        while !next.is_empty() {
+            for (side, into) in std::mem::take(&mut next) {
+                if !seen.insert(into) {
+                    continue;
+                }
+                let (found, across) = piece(BTreeSet::from([into]), &mut seen);
+                next.extend(across.into_iter().map(|(to, by)| (&side ^ &by, to)));
+                if side.is_empty() && found.iter().any(drawn) {
+                    stays.extend(found);
                 }
             }
         }
-        found
+        stays
     }
 }
 
@@ -262,6 +261,7 @@ impl<'a> List<'a> {
         from: BTreeSet<Of>,
         poll: &mut dyn FnMut() -> Result<()>,
     ) -> Result<BTreeSet<Of>> {
+        let narrowed = !from.is_empty();
         let mut sides = from;
         loop {
             poll()?;
@@ -271,6 +271,12 @@ impl<'a> List<'a> {
                 .filter_map(|c| self.reach(*c, &mut stays))
                 .flat_map(|(_, s)| s)
                 .collect();
+            // One way only, so that it ends.
+            let next = if narrowed {
+                &next & &sides
+            } else {
+                &next | &sides
+            };
             if next == sides {
                 return Ok(sides);
             }
