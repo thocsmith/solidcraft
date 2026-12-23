@@ -19,6 +19,7 @@ use crate::kernel::Kernel;
 use crate::math::{Point2, Point3, Vec3};
 use crate::nurbs::b_spline_surface_n_lib::p2::EvaluateFlags;
 use crate::surface::extend::Continuity;
+use crate::surface::plane::Plane;
 use crate::surface::side::BoxSide;
 use crate::surface::surface::p4::NoObject;
 use crate::surface::surface::p5::DropPointOptions;
@@ -165,6 +166,22 @@ fn period_of(k: &Kernel, s: &Surface) -> Result<[f64; 2]> {
 /// Whether every place of the surface's plane is one of it.
 fn is_plain(s: &Surface) -> bool {
     matches!(s.kind(), SurfaceKind::Plane(_))
+}
+
+/// `s` over the box `over` where it is a plane, its parameters as they were: a plane ends at the box
+/// it was made over, and has no place and no curve past it.
+fn widened(s: &Surface, over: &Extent2d) -> Surface {
+    let SurfaceKind::Plane(p) = s.kind() else {
+        return s.clone();
+    };
+    let at = p.position();
+    Surface::from(Plane::new(
+        at.origin(),
+        at.x_axis(),
+        at.y_axis(),
+        p.uv_scale(),
+        over,
+    ))
 }
 
 /// `s`, a cylinder, carried on along its axis by `far`, and round it both ways by at most half of
@@ -376,12 +393,13 @@ impl Own {
             return Ok(false);
         }
         let whole = self.ample(&other.loops);
+        let surface = widened(&self.surface, &whole);
         for r in other.loops.iter().flatten() {
             for (p, uv) in r.line.iter().zip(&r.on) {
-                let Some((here, gap)) = foot(k, &self.surface, &whole, *p)? else {
+                let Some((here, gap)) = foot(k, &surface, &whole, *p)? else {
                     return Ok(false);
                 };
-                let turn = normal(k, &self.surface, here)?.dot(normal(k, &other.surface, *uv)?);
+                let turn = normal(k, &surface, here)?.dot(normal(k, &other.surface, *uv)?);
                 if gap > near || turn.abs() < 1.0 - 1e-9 {
                     return Ok(false);
                 }
@@ -407,12 +425,18 @@ impl Own {
     /// The box round the faces, `by` wider all round.
     fn wider(&self, by: f64) -> Extent2d {
         let (a, b) = (self.drawn.min(), self.drawn.max());
+        // In parameters: a plane's may be longer or shorter than its lengths.
+        let by = match self.surface.kind() {
+            SurfaceKind::Plane(p) => by / p.uv_scale().x.abs().min(p.uv_scale().y.abs()),
+            _ => by,
+        };
         Extent2d::from_bounds(a.x - by, a.y - by, b.x + by, b.y + by)
     }
 
     /// Takes in the faces of `other`, which lie on this surface: an edge both have is no side.
     fn join(&mut self, k: &Kernel, other: Own) -> Result<()> {
         let whole = self.ample(&other.loops);
+        self.surface = widened(&self.surface, &whole);
         let middle = self.middle();
         let mut loops = other.loops;
         for runs in &mut loops {
@@ -527,6 +551,7 @@ impl Own {
     fn carry(&mut self, k: &Kernel, reach: f64, far: f64) -> Result<()> {
         if is_plain(&self.surface) {
             self.over = self.wider(reach);
+            self.surface = widened(&self.surface, &self.over);
             self.far = [f64::INFINITY; 4];
         } else if let (SurfaceKind::Cone(c), true) = (self.surface.kind(), far > 0.0) {
             if c.is_cylinder() {
