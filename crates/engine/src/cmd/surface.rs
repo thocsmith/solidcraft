@@ -9325,20 +9325,6 @@ mod tests {
     /// and the same when the design is opened again.
     #[cfg(feature = "solidcore")]
     fn closes(what: &str, draw: impl Fn(&mut Session), at: &[(&str, [f64; 3])], wanted: f64, within: f64, counts: [usize; 3]) {
-        closes_saying(what, draw, at, wanted, within, counts, None);
-    }
-
-    /// [`closes`], with a warning that says `note` where there is one.
-    #[cfg(feature = "solidcore")]
-    fn closes_saying(
-        what: &str,
-        draw: impl Fn(&mut Session),
-        at: &[(&str, [f64; 3])],
-        wanted: f64,
-        within: f64,
-        counts: [usize; 3],
-        note: Option<&str>,
-    ) {
         let mut orders: Vec<Vec<(&str, [f64; 3])>> = (0..at.len()).map(|k| at.iter().cycle().skip(k).take(at.len()).copied().collect()).collect();
         orders.push(at.iter().rev().copied().collect());
         for order in orders {
@@ -9346,10 +9332,7 @@ mod tests {
             let mut s = Session::default();
             draw(&mut s);
             let made = s.execute("surface.trim", &list_trim(&order, true)).unwrap_or_else(|e| panic!("{what}: {e}"));
-            match note {
-                None => assert!(made["warning"].is_null(), "{what}: {made}"),
-                Some(note) => assert!(made["warning"].as_str().is_some_and(|w| w.contains(note)), "{what}: {made}"),
-            }
+            assert!(made["warning"].is_null(), "{what}: {made}");
             let cold = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
             for s in [&s, &cold] {
                 let st = s.world_state().unwrap();
@@ -9369,7 +9352,8 @@ mod tests {
     /// free.
     ///
     /// With the second sheet turned by 2 over its 30 length (3.8°), the two would meet some
-    /// 420 mm past their ends, and were extended there. The base keeps the trapezoid 30 and 28 wide,
+    /// 420 mm past their ends, and were extended there. That is farther than they are long, so
+    /// nothing is said of it. The base keeps the trapezoid 30 and 28 wide,
     /// 870, and that sheet is √904 long: 870 + 600 + 20 √904 = 2071.3318551349.
     #[cfg(feature = "solidcore")]
     #[test]
@@ -9381,8 +9365,7 @@ mod tests {
                 upright(s, "SheetB", [35.0, 0.0], [end, 30.0], [3.0, 20.0]);
             };
             let at = [("Base", [20.0, 15.0, 0.0]), ("SheetA", [5.0, 15.0, 10.0]), ("SheetB", [(35.0 + end) / 2.0, 15.0, 10.0])];
-            let note = (end == 33.0).then_some(" lean toward each other but would meet only farther off than they are long");
-            closes_saying(&format!("ending at {end}"), draw, &at, area, 1e-6, [3, 10, 8], note);
+            closes(&format!("ending at {end}"), draw, &at, area, 1e-6, [3, 10, 8]);
         }
     }
 
@@ -9596,14 +9579,13 @@ mod tests {
     }
 
     /// A sheet turned by 45° in its own plane, one corner toward the base and one toward the
-    /// sheet on x = 0: none of its sides heads straighter at either than along it, so by the
-    /// list's rule it meets nothing. SolidCraft 0.70.0, which trimmed every pair, built it, and it
-    /// still builds, pair by pair, with a warning: the base and the sheet on x = 0 are cut at
-    /// y = 20, to 40 × 20 and 20 × 20. How much of the turned one is left has no sum by hand: it
-    /// depends on how far its sides are extended. 680 is what 0.70.0 leaves of it, in both orders.
+    /// sheet on x = 0: none of its sides heads straighter at either than along it, so it meets
+    /// nothing. It stays as drawn, 10 √2 square, and a warning names it. The other two are trimmed
+    /// as they are without it: the base ends on the sheet on x = 0, 40 × 40, which comes down 3 to it,
+    /// 40 × 20. SolidCraft 0.70.0 cut all three by each other, though none reached the turned one.
     #[cfg(feature = "solidcore")]
     #[test]
-    fn list_trim_of_a_sheet_turned_to_its_corner_builds_as_before() {
+    fn list_trim_leaves_a_sheet_turned_to_its_corner_as_it_is() {
         let r = 0.5_f64.sqrt();
         let draw = |s: &mut Session| {
             sheet(s, "XY", "Base", [0.0, 0.0], [40.0, 40.0]);
@@ -9618,8 +9600,8 @@ mod tests {
             p["stitch"] = json!(false);
             let made = run(&mut s, "surface.trim", p);
             let warning = made["warning"].as_str().unwrap_or_default();
-            assert!(warning.contains("`Turned` meets none of the other surfaces") && warning.contains("trimmed pair by pair"), "{made}");
-            for (name, want) in [("Base", 800.0), ("Side", 400.0), ("Turned", 680.0)] {
+            assert!(warning.contains("`Turned` meets none of the other surfaces and is left as it is"), "{made}");
+            for (name, want) in [("Base", 1600.0), ("Side", 800.0), ("Turned", 200.0)] {
                 assert!((area(&s, name) - want).abs() < 1e-6, "{name}: {} against {want}", area(&s, name));
             }
             at.reverse();
@@ -9687,42 +9669,53 @@ mod tests {
         closes("through", through, &at, 4800.0, 1e-6, [5, 12, 4]);
     }
 
-    /// A sheet of the list that meets none of the others is refused by name, with the nearest
-    /// and how far it is, and nothing is changed: `Far` is level, 460 under the base. The sheet
-    /// standing on the base would reach it only through the base, which cuts it off.
+    /// A sheet of the list that meets none of the others stays as it is, a body of its own, and a
+    /// warning names it: `Far` is level, 460 under the base. The sheet standing on the base would
+    /// reach it only through the base, which cuts it off. The other two are stitched: the base keeps
+    /// 35 × 30, and with the sheet's 30 × 20 that is 1650.
     #[test]
     fn list_trim_names_a_sheet_that_meets_none_of_the_others() {
-        let mut s = Session::default();
-        sheet(&mut s, "XY", "Base", [0.0, 0.0], [40.0, 30.0]);
-        upright(&mut s, "SheetA", [5.0, 0.0], [5.0, 30.0], [0.0, 20.0]);
-        sheet_on(&mut s, "Far", [0.0, 0.0, -460.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [40.0, 30.0]);
-        let at = [("Base", [20.0, 15.0, 0.0]), ("SheetA", [5.0, 15.0, 10.0]), ("Far", [20.0, 15.0, -460.0])];
         for extend in [true, false] {
-            let e = s.execute("surface.trim", &list_trim(&at, extend)).unwrap_err().to_string();
-            assert!(e.contains("`Far` meets none of the other surfaces (`Base`, the nearest, is 460.000 mm away)"), "{e}");
+            let mut s = Session::default();
+            sheet(&mut s, "XY", "Base", [0.0, 0.0], [40.0, 30.0]);
+            upright(&mut s, "SheetA", [5.0, 0.0], [5.0, 30.0], [0.0, 20.0]);
+            sheet_on(&mut s, "Far", [0.0, 0.0, -460.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [40.0, 30.0]);
+            let at = [("Base", [20.0, 15.0, 0.0]), ("SheetA", [5.0, 15.0, 10.0]), ("Far", [20.0, 15.0, -460.0])];
+            let made = run(&mut s, "surface.trim", list_trim(&at, extend));
+            let said = made["warning"].as_str().unwrap_or_default();
+            assert!(said.contains("`Far` meets none of the other surfaces and is left as it is"), "{made}");
+            assert_eq!(s.world_state().unwrap().bodies.len(), 2, "sewn into one, and the one that meets nothing");
+            assert!((area(&s, "Base") - 1650.0).abs() < 1e-6, "{}", area(&s, "Base"));
+            assert!((area(&s, "Far") - 1200.0).abs() < 1e-9, "left as it was");
         }
-        assert!((area(&s, "Base") - 1200.0).abs() < 1e-9, "left as it was");
     }
 
     /// Without Extend only sheets that touch or cross are trimmed by each other. Two standing on
-    /// the base, on opposite sides, close with it to 2100 as they are; one 3 above the base meets
-    /// nothing, and is refused with what would help; two that reach the base but stop 3 short of
-    /// each other at the corner are trimmed by the base alone (each 37 × 20, the base cut at
-    /// both: 1600 + 1480 = 3080), and the warning names them.
+    /// the base, on opposite sides, close with it to 2100 as they are. One 3 above the base meets
+    /// nothing: it stays 30 × 17, and the warning says what would help; the base keeps 35 × 30 beside
+    /// the other, 1650 with it. Two that reach the base but stop 3 short of each other at the
+    /// corner are trimmed by the base alone (each 37 × 20, the base cut at both:
+    /// 1600 + 1480 = 3080), and the warning names them.
     #[test]
     fn list_trim_without_extend_trims_only_sheets_that_meet() {
         let base = ("Base", [20.0, 15.0, 0.0]);
-        let mut s = Session::default();
-        sheet(&mut s, "XY", "Base", [0.0, 0.0], [40.0, 30.0]);
-        upright(&mut s, "SheetA", [5.0, 0.0], [5.0, 30.0], [0.0, 20.0]);
-        upright(&mut s, "SheetB", [35.0, 0.0], [35.0, 30.0], [0.0, 20.0]);
-        upright(&mut s, "Short", [35.0, 0.0], [35.0, 30.0], [3.0, 20.0]);
-        let (a, b) = (("SheetA", [5.0, 15.0, 10.0]), ("SheetB", [35.0, 15.0, 10.0]));
-        let e = s.execute("surface.trim", &list_trim(&[base, a, ("Short", b.1)], false)).unwrap_err().to_string();
-        assert!(e.contains("`Short` does not reach any of the other surfaces") && e.contains("extend it to meet"), "{e}");
-        let made = run(&mut s, "surface.trim", list_trim(&[base, a, b], false));
+        let (a, b) = (("SheetA", [5.0, 15.0, 10.0]), [35.0, 15.0, 10.0]);
+        let opposite = |low: f64| {
+            let mut s = Session::default();
+            sheet(&mut s, "XY", "Base", [0.0, 0.0], [40.0, 30.0]);
+            upright(&mut s, "SheetA", [5.0, 0.0], [5.0, 30.0], [0.0, 20.0]);
+            upright(&mut s, "SheetB", [35.0, 0.0], [35.0, 30.0], [low, 20.0]);
+            let made = run(&mut s, "surface.trim", list_trim(&[base, a, ("SheetB", b)], false));
+            (s, made)
+        };
+        let (s, made) = opposite(0.0);
         assert!(made["warning"].is_null(), "{made}");
         assert!((area(&s, "Base") - 2100.0).abs() < 1e-6, "{}", area(&s, "Base"));
+        let (s, made) = opposite(3.0);
+        let said = made["warning"].as_str().unwrap_or_default();
+        assert!(said.contains("`SheetB` meets none of the other surfaces") && said.contains("turn on Extend to close the gap"), "{made}");
+        assert!((area(&s, "Base") - 1650.0).abs() < 1e-6, "{}", area(&s, "Base"));
+        assert!((area(&s, "SheetB") - 510.0).abs() < 1e-9, "{}", area(&s, "SheetB"));
 
         let mut s = Session::default();
         sheet(&mut s, "XY", "Base", [-10.0, -10.0], [40.0, 40.0]);
