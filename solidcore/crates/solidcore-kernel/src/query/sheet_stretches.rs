@@ -798,7 +798,7 @@ pub fn stretches(
                 runs_out: false,
             });
         }
-        taken.mark_run_out(from);
+        taken.mark_run_out(from, goes_on(laid, shared, of));
     }
     // Two that touch as they are drawn go no farther to each other than they are long.
     let of = |s: &Stretch| [s.on[0].sheet, s.on[1].sheet];
@@ -808,6 +808,36 @@ pub fn stretches(
         s.wide &= !touch.contains(&of(s));
     }
     Ok(taken)
+}
+
+/// Whether the curve `shared[of]` goes on at its start and at its end: another piece of its chain,
+/// or its own other end, is there on one of the two sheets. On the other it may be parted, where
+/// that is closed all round or goes over to its next surface.
+fn goes_on(laid: &[Laid], shared: &[Shared], of: usize) -> [bool; 2] {
+    let Some(s) = shared.get(of) else {
+        return [false; 2];
+    };
+    let ends = |z: &Shared| [z.line.first().copied(), z.line.last().copied()];
+    let size = s.sheets.iter().filter_map(|i| laid.get(*i)).map(|x| x.size);
+    let near = 2e-4 * size.fold(f64::INFINITY, f64::min);
+    let mine = ends(s);
+    let mut found = [false; 2];
+    for (here, found) in found.iter_mut().enumerate() {
+        let Some(p) = mine.get(here).copied().flatten() else {
+            continue;
+        };
+        let same = |z: &&Shared| z.sheets == s.sheets && z.chain == s.chain;
+        let chain = shared.iter().enumerate();
+        *found = chain.filter(|(_, z)| same(z)).any(|(k, z)| {
+            let theirs = ends(z).into_iter().enumerate();
+            let theirs = theirs.filter(|(there, _)| k != of || *there != here);
+            theirs.filter_map(|(_, q)| q).any(|q| {
+                let mut on = p.iter().zip(&q).zip(s.charts.iter().zip(&z.charts));
+                on.any(|((a, b), (c, d))| c == d && dist(*a, *b) <= near)
+            })
+        });
+    }
+    found
 }
 
 /// Of a stretch a sheet is cut along: what it is to that sheet, what to the one that cuts it, its
@@ -832,13 +862,15 @@ fn cut_along(x: &Standing, y: &Standing, met: &Contacts) -> bool {
 
 impl Taken {
     /// Notes which of the stretches from `from` on, those of one curve, end where a sheet may be
-    /// continued no farther: at the curve's end, or beside one out of reach.
-    fn mark_run_out(&mut self, from: usize) {
+    /// continued no farther: at the curve's end, unless it goes on there (`ends`: at its start and
+    /// its end), or beside one out of reach.
+    fn mark_run_out(&mut self, from: usize, ends: [bool; 2]) {
         let never = |s: &Stretch| s.on.iter().any(|x| x.beyond.contains(&NEVER));
         let out: Vec<bool> = self.stretches.iter().skip(from).map(never).collect();
         for (i, m) in self.measured.iter_mut().skip(from).enumerate() {
-            let beside = |k: Option<usize>| k.and_then(|k| out.get(k)).copied().unwrap_or(true);
-            m.runs_out = beside(i.checked_sub(1)) || beside(Some(i + 1));
+            let before = i.checked_sub(1).and_then(|k| out.get(k)).copied();
+            let after = out.get(i + 1).copied();
+            m.runs_out = before.unwrap_or(!ends[0]) || after.unwrap_or(!ends[1]);
         }
     }
 

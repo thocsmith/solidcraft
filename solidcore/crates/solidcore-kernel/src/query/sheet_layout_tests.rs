@@ -261,6 +261,27 @@ fn a_quarter_arch_goes_a_length_of_its_own_at_each_side() {
     }
 }
 
+/// A pipe of radius 10 from z = 3 to 20, all round, comes down 3 to a floor; a cone from radius 8 at
+/// z = 2 to 4 at z = 6 (45 degrees, its point at z = 10) 2 sqrt 2 along itself.
+#[test]
+fn a_sheet_closed_all_round_comes_down_to_a_floor() {
+    let list = |[low, high]: [f64; 2], z: f64, long: f64| {
+        let mut k = Kernel::default();
+        let at = Axis2Placement::new(Vec3::new(0.0, 0.0, z), Vec3::X, Vec3::Y);
+        let c = Cone::create_canonical(&k, &at, low, high, long, false, false).unwrap();
+        let (b, _) = sheet_on(&mut k, Surface::from(c), 1e-6).unwrap();
+        let keep = Point3::new(0.0, 0.5 * (low + high), z + 0.5 * long);
+        meet(vec![
+            level(0.0, [-30.0, 30.0], [-20.0, 20.0], [25.0, 0.0, 0.0]),
+            Drawn::read(&k, &b, &[keep], 1e-6).unwrap(),
+        ])
+    };
+    let pipe = list([10.0, 10.0], 3.0, 17.0);
+    pipe.check(&[(0, 1)], &[(1, [-10.0, 0.0, 3.0], 3.0)]);
+    let cone = list([8.0, 4.0], 2.0, 4.0);
+    cone.check(&[(0, 1)], &[(1, [-8.0, 0.0, 2.0], 8.0_f64.sqrt())]);
+}
+
 /// Three walls 120 degrees apart that stop 2, 3 and 4 short of the line x = 0, z = 0 they would
 /// share: each goes there, and is cut by both others.
 #[test]

@@ -3,10 +3,11 @@
 //!
 //! Faces on one plane are one [`Chart`], whatever edges part them. A chart measures the
 //! surface along its two parameter lines through the middle of the face: a plane is itself, a
-//! cylinder is unrolled, a B-spline surface is as true as its lines are evenly spaced. A place of
-//! a surface closed all round is the copy nearest the outline's middle.
+//! cylinder is unrolled, a cone too, as wide all along as at the middle; a B-spline surface is as
+//! true as its lines are evenly spaced. A place of a surface closed all round is the copy nearest
+//! the outline's middle.
 //!
-//! A B-spline surface is carried on first, by what the sheets near it can ask of it, and only as
+//! A cylinder and a cone are asked for curves all round, as they cut. A B-spline surface is carried on first, by what the sheets near it can ask of it, and only as
 //! far as it runs on ([`runs_on`]). A surface that can't be carried on keeps its drawn outline:
 //! its sheet is cut, and not continued.
 
@@ -37,6 +38,8 @@ const PARTS: u32 = 128;
 const TURN: f64 = 5.0;
 /// How far from its surfaces a shared curve may be, in the size of the smaller sheet.
 const OFF: f64 = 1e-3;
+/// How near its point a cone is asked for curves, in the length of its sheet.
+const TIP: f64 = 1e-3;
 /// The most sizes a B-spline surface is asked to run on: past two or three it has turned away.
 const SPLINE: f64 = 3.0;
 
@@ -184,15 +187,16 @@ fn widened(s: &Surface, over: &Extent2d) -> Surface {
     ))
 }
 
-/// The cylinder `c` over its whole turn, and along its axis `far` past the places `on`. It starts
-/// opposite `middle`, a place of it, so a sheet round that is in one part.
+/// The cylinder or cone `c` over its whole turn, and along its axis `far` past the places `on`; a
+/// cone short of its point. It starts opposite `middle`, a place of it, so a sheet round that is in
+/// one part. With it, how far it goes past the places at its low and its high end, along itself.
 fn whole_turn(
     k: &Kernel,
     c: &Cone,
     on: impl Iterator<Item = Point3>,
     middle: Point3,
     far: f64,
-) -> Result<Surface> {
+) -> Result<(Surface, [f64; 2])> {
     let at = c.rev().position();
     let (origin, axis) = (at.origin(), at.z_axis());
     let (low, high) = on
@@ -200,13 +204,28 @@ fn whole_turn(
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), t| {
             (a.min(t), b.max(t))
         });
+    let (mut from, mut to) = (low - far, high + far);
+    let mut past = [f64::INFINITY; 2];
+    let slope = c.tan_semi_angle();
+    if !c.is_cylinder() && slope != 0.0 {
+        let point = -c.radius(0.0) / slope;
+        let along = crate::math::det::hypot(1.0, slope);
+        let least = TIP * (high - low);
+        if point < high && from < point + least {
+            from = low.min(point + least);
+            past[0] = along * (low - from);
+        } else if point > low && to > point - least {
+            to = high.max(point - least);
+            past[1] = along * (to - high);
+        }
+    }
     let out = middle - origin;
     let back = axis * out.dot(axis) - out;
     let back = back * (1.0 / back.length().max(f64::MIN_POSITIVE));
-    let from = Axis2Placement::new(origin + axis * (low - far), back, axis.cross(back));
-    let long = high - low + 2.0 * far;
-    let whole = Cone::create_canonical_bounded_cylinder(k, &from, c.radius(0.0), 0.0, 360.0, long)?;
-    Ok(Surface::from(whole))
+    let frame = Axis2Placement::new(origin + axis * from, back, axis.cross(back));
+    let ends = [from, to].map(|h| c.radius(h));
+    let whole = Cone::create_canonical(k, &frame, ends[0], ends[1], to - from, false, false)?;
+    Ok((Surface::from(whole), past))
 }
 
 impl Drawn {
@@ -504,8 +523,9 @@ impl Own {
         self.round().mid()
     }
 
-    /// Carries the cylinder `c` on by `reach` along its axis, and round it.
-    fn turn(&mut self, k: &Kernel, c: &Cone, reach: f64) -> Result<()> {
+    /// Carries the cylinder or cone `c` on by `reach` along its axis, and round it. How far that
+    /// is past its low and its high end.
+    fn turn(&mut self, k: &Kernel, c: &Cone, reach: f64) -> Result<[f64; 2]> {
         let mut middle = self.middle();
         let own = self.surface.natural_uv_domain_with_nurb(k)?.mid();
         middle.x = copy_near(middle.x, self.period[0], own.x);
@@ -513,7 +533,8 @@ impl Own {
         let middle = self.surface.evaluate_point(k, middle)?;
         let mut loops = std::mem::take(&mut self.loops);
         let on = loops.iter().flatten().flat_map(|r| r.line.iter().copied());
-        self.surface = whole_turn(k, c, on, middle, reach)?;
+        let past;
+        (self.surface, past) = whole_turn(k, c, on, middle, reach)?;
         self.over = self.surface.natural_uv_domain_with_nurb(k)?;
         self.period = period_of(k, &self.surface)?;
         // The outline is followed from the middle of the new surface, where the sheet's is.
@@ -531,7 +552,7 @@ impl Own {
             uv.x += by;
         }
         self.drawn = self.round();
-        Ok(())
+        Ok(past)
     }
 
     fn nearest_copy(&self, uv: Point2) -> Point2 {
@@ -560,19 +581,17 @@ impl Own {
             self.surface = widened(&self.surface, &self.over);
             self.far = [f64::INFINITY; 4];
         } else if let (SurfaceKind::Cone(c), true) = (self.surface.kind(), far > 0.0) {
-            if c.is_cylinder() {
-                let c = c.clone();
-                self.turn(k, &c, reach)?;
-                self.measure(k)?;
-                // A side goes round at most to opposite the middle of the sheet, where it would
-                // come to the other one.
-                let [u, _] = &self.scale;
-                let [whole, own] =
-                    [&self.over, &self.drawn].map(|on| u.length(on.max().x) - u.length(on.min().x));
-                let left = 0.5 * (whole - own).max(0.0);
-                self.far = [left, left, f64::INFINITY, f64::INFINITY];
-                return Ok(());
-            }
+            let c = c.clone();
+            let [low, high] = self.turn(k, &c, reach)?;
+            self.measure(k)?;
+            // A side goes round at most to opposite the middle of the sheet, where it would come
+            // to the other one.
+            let [u, _] = &self.scale;
+            let [whole, own] =
+                [&self.over, &self.drawn].map(|on| u.length(on.max().x) - u.length(on.min().x));
+            let left = 0.5 * (whole - own).max(0.0);
+            self.far = [left, left, low, high];
+            return Ok(());
         } else if far > 0.0 {
             match carried_on(k, &self.surface, far) {
                 Ok(on) => {
