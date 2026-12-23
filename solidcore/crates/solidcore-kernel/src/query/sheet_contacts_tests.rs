@@ -9,7 +9,7 @@ fn stretch(a: (usize, &[usize], &[usize]), b: (usize, &[usize], &[usize]), gap: 
     let on = [a, b].map(|(sheet, beyond, parted)| Standing {
         sheet,
         beyond: beyond.iter().copied().collect(),
-        heads: beyond.iter().copied().collect(),
+        heads: beyond.iter().map(|k| (*k, BTreeSet::new())).collect(),
         // The sheets that part it, until `laid` makes a cell of it.
         cells: parted.iter().copied().collect(),
         uncut: false,
@@ -40,6 +40,9 @@ fn laid(sheets: usize, all: &[Stretch]) -> (Vec<Cells>, Vec<Stretch>) {
         let own = of.len();
         of.push(drawn());
         let parted = std::mem::replace(&mut x.cells, BTreeSet::from([own]));
+        for from in x.heads.values_mut() {
+            *from = BTreeSet::from([own]);
+        }
         of[0].beside.insert((own, parted));
     }
     (cells, all)

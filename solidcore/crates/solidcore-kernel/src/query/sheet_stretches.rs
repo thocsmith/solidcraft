@@ -625,10 +625,11 @@ fn stands(
     let other = s.sheets.iter().copied().find(|x| *x != sheet)?;
     let middle = 0.5 * (span[0] + span[1]);
     let mut gone = away.get(1 - which).into_iter().flatten();
+    let beside = cells_at(&read.beside, of, middle);
     let mut out = Stand {
         standing: Standing {
             sheet,
-            cells: cells_at(&read.beside, of, middle),
+            cells: beside.into_iter().flatten().collect(),
             uncut: read.stops.contains(&(other, s.chain))
                 || gone.any(|[a, b]| middle > *a && middle < *b),
             ..Standing::default()
@@ -672,7 +673,13 @@ fn stands(
                             runs_along(t, &side.foot(at(&line, t)))
                         })
                 {
-                    out.standing.heads.insert(side.edge);
+                    // The side comes to the curve from where it lies.
+                    let turn = cross2(along(&line, middle), sub2(foot.at, p));
+                    let [left, right] = beside;
+                    let from = if turn > 0.0 { left } else { right };
+                    out.standing
+                        .heads
+                        .insert(side.edge, from.into_iter().collect());
                 }
                 out.near &= foot.out <= behind + read.laid.near;
                 out.ways.push([foot.at, p]);

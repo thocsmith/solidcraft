@@ -31,8 +31,10 @@ pub struct Standing {
     pub sheet: usize,
     /// The sides beyond which the stretch lies; none where it is on the sheet as drawn.
     pub beyond: BTreeSet<usize>,
-    /// Of those, the sides that head to the other sheet: which it is continued at to reach it.
-    pub heads: BTreeSet<usize>,
+    /// Of those, the sides that head to the other sheet: which it is continued at to reach it, where
+    /// one of these cells stays, the ones between that side and the stretch. What lies beyond the
+    /// stretch from there doesn't come to it over that side.
+    pub heads: BTreeMap<usize, BTreeSet<usize>>,
     /// The sheet's [`Cells`] on the stretch's two sides.
     pub cells: BTreeSet<usize>,
     /// Whether the sheet is not cut along it, nor parted by it: the curve ends within the sheet as
@@ -175,14 +177,14 @@ impl<'a> Stays<'a> {
     }
 
     /// Whether a stretch is on what stays of its sheet, continued as well at the sides of it that
-    /// head to the other.
-    fn holds(&mut self, x: &Standing) -> bool {
+    /// head to the other: then those sides.
+    fn holds(&mut self, x: &Standing) -> Option<Vec<usize>> {
         let continued = self.continued;
         let on = |k: usize| continued.contains(&(x.sheet, k));
-        if !x.beyond.iter().all(|k| x.heads.contains(k) || on(*k)) {
-            return false;
+        if !x.beyond.iter().all(|k| x.heads.contains_key(k) || on(*k)) {
+            return None;
         }
-        let more: BTreeSet<usize> = x.heads.iter().copied().filter(|k| !on(*k)).collect();
+        let more: BTreeSet<usize> = x.heads.keys().copied().filter(|k| !on(*k)).collect();
         let (cells, cuts) = (self.cells.get(x.sheet), self.cuts);
         let known = self.known.entry((x.sheet, more));
         let staying = known.or_insert_with_key(|(_, more)| {
@@ -190,7 +192,12 @@ impl<'a> Stays<'a> {
             let staying = cells.map(|c| c.staying(|k| on(k) || more.contains(&k), cut_by));
             staying.unwrap_or_default()
         });
-        !staying.is_disjoint(&x.cells)
+        let asks = |k: &usize| {
+            let from = x.heads.get(k);
+            from.is_some_and(|from| !staying.is_disjoint(from))
+        };
+        let there = x.beyond.iter().all(|k| on(*k) || asks(k)) && !staying.is_disjoint(&x.cells);
+        there.then(|| x.beyond.iter().copied().filter(asks).collect())
     }
 }
 
@@ -227,16 +234,20 @@ impl<'a> List<'a> {
         let mut found: Reach = None;
         for (x, y, s) in self.stretches.get(&cut).into_iter().flatten() {
             let within = s.near || s.wide || looks_farther;
-            if !within || x.uncut || !stays.holds(x) {
+            if !within || x.uncut {
                 continue;
             }
-            if !y.beyond.is_empty() && !stays.holds(y) {
-                continue;
-            }
+            let Some(mine) = stays.holds(x) else { continue };
+            let theirs = if y.beyond.is_empty() {
+                Some(Vec::new())
+            } else {
+                stays.holds(y)
+            };
+            let Some(theirs) = theirs else { continue };
             let (gap, sides) = found.get_or_insert_with(|| (s.gap, BTreeSet::new()));
             *gap = gap.min(s.gap);
-            for of in [x, y] {
-                sides.extend(of.beyond.intersection(&of.heads).map(|k| (of.sheet, *k)));
+            for (of, asked) in [(x, mine), (y, theirs)] {
+                sides.extend(asked.into_iter().map(|k| (of.sheet, k)));
             }
         }
         found
@@ -301,7 +312,7 @@ impl<'a> List<'a> {
                 .flat_map(|(_, s)| {
                     s.iter()
                         .flat_map(|(x, y, _)| [*x, *y])
-                        .flat_map(|z| z.heads.iter().map(|k| (z.sheet, *k)))
+                        .flat_map(|z| z.heads.keys().map(|k| (z.sheet, *k)))
                 })
                 .collect();
             let widest = self.sides(&possible, &out.cuts, most, poll)?;

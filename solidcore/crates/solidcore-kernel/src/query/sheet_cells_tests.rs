@@ -60,6 +60,11 @@ fn curve(by: usize, chart: usize, line: &[Place]) -> Shared {
     }
 }
 
+/// Whether one of the two cells beside a curve stays.
+fn on(staying: &BTreeSet<usize>, beside: [Option<usize>; 2]) -> bool {
+    beside.iter().flatten().any(|c| staying.contains(c))
+}
+
 /// Whether the place of each of `asked`, each a chart and a place, stays: sheet 0 continued at
 /// `sides` and cut by all the `curves`, of which those by a sheet of `stop` end within it.
 fn stays(
@@ -79,7 +84,7 @@ fn stays(
     let (cells, beside) = cells(0, laid, &all, &[], &stops, &mut || Ok(())).unwrap();
     let staying = cells.staying(|k| sides.contains(&k), |z| z != 99 && !stop.contains(&z));
     (curves.len()..all.len())
-        .map(|of| !staying.is_disjoint(&cells_at(&beside, of, 0.5)))
+        .map(|of| on(&staying, cells_at(&beside, of, 0.5)))
         .collect()
 }
 
@@ -176,7 +181,7 @@ fn a_surface_that_goes_on_without_its_sheet_parts_nothing() {
     let stops = |s: &Shared| s.sheets[1] == 2;
     let (cells, beside) = cells(0, &laid, &probes, &away, &stops, &mut || Ok(())).unwrap();
     let staying = cells.staying(|_| false, |z| z == 1);
-    let stays = [2, 3, 4].map(|of| !staying.is_disjoint(&cells_at(&beside, of, 0.5)));
+    let stays = [2, 3, 4].map(|of| on(&staying, cells_at(&beside, of, 0.5)));
     assert_eq!(stays, [true, true, false]);
 }
 
@@ -214,10 +219,7 @@ fn lines_nearer_than_they_are_known_are_one() {
         let staying = cells.staying(|_| false, |_| true);
         assert_eq!(staying.len(), 1);
         for (of, t) in [(0, 0.55), (1, 1.05)] {
-            assert!(
-                !staying.is_disjoint(&cells_at(&on, of, t)),
-                "{beside}, {of}"
-            );
+            assert!(on(&staying, cells_at(&on, of, t)), "{beside}, {of}");
         }
     }
 }

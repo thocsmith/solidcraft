@@ -568,3 +568,37 @@ fn a_curve_over_a_hole_is_in_reach_beside_it() {
     let open = left.iter().filter(|l| matches!(l, Left::Open([1, 0], _)));
     assert_eq!((open.count(), left.len()), (1, 1), "{left:?}");
 }
+
+/// A wall x -60..60, z 0..40, and a sheet that leans over it by 20 degrees, z = 20 - x tan 20: it leaves the
+/// wall through its top at x = -20 / tan 20 = -54.9. Under it the wall goes up at that end to close the
+/// corner, 60 tan 20 - 20 = 1.838; over it the cut runs right across the wall as drawn, and going up
+/// would only lead away from it.
+#[test]
+fn a_side_comes_only_to_what_lies_before_it() {
+    let turn = 20.0_f64.to_radians();
+    let (c, s) = (turn.det_cos(), turn.det_sin());
+    for (keep, want) in [
+        ([-55.0, 0.0, 10.0], Some(60.0 * s / c - 20.0)),
+        ([45.0, 0.0, 30.0], None),
+    ] {
+        let list = [
+            across_y(0.0, [-60.0, 60.0], [0.0, 40.0], keep),
+            Flat {
+                o: [0.0, 0.0, 20.0],
+                x: [c, 0.0, -s],
+                y: [0.0, 1.0, 0.0],
+                from: [-90.0, -60.0],
+                to: [90.0, 60.0],
+                keep: [-80.0 * c, -50.0, 20.0 + 80.0 * s],
+            },
+        ];
+        let (taken, met) = flat(&list);
+        assert!(met.cuts.contains(&(0, 1)));
+        let up = taken.lengths(&met).get(&(0, 2)).copied();
+        if let (Some(up), Some(want)) = (up, want) {
+            assert!(up > want - 1e-3, "{up}, not {want}");
+        } else {
+            assert_eq!(up, want);
+        }
+    }
+}

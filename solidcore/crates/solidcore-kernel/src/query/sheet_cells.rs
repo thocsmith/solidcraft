@@ -349,15 +349,15 @@ fn off(p: Place, a: Place, b: Place) -> f64 {
 /// the cell on that chart's side of it, and the sheets that cut along it.
 type Joint = ([f64; 2], usize, BTreeSet<usize>);
 
-/// By shared curve, its parts from where to where along it, with the cells on their two sides.
-pub(super) type Beside = BTreeMap<usize, Vec<([f64; 2], BTreeSet<usize>)>>;
+/// By shared curve, its parts from where to where along it, with the cells on their left and right.
+pub(super) type Beside = BTreeMap<usize, Vec<([f64; 2], [Option<usize>; 2])>>;
 
-/// The cells on the two sides of the curve `of` at `t` along it.
-pub(super) fn cells_at(beside: &Beside, of: usize, t: f64) -> BTreeSet<usize> {
+/// The cells on the left and on the right of the curve `of` at `t` along it.
+pub(super) fn cells_at(beside: &Beside, of: usize, t: f64) -> [Option<usize>; 2] {
     let away = |[a, b]: [f64; 2]| (a.min(b) - t).max(t - a.max(b)).max(0.0);
     let parts = beside.get(&of).into_iter().flatten();
     let nearest = parts.min_by(|a, b| away(a.0).total_cmp(&away(b.0)));
-    nearest.map(|(_, cells)| cells.clone()).unwrap_or_default()
+    nearest.map(|(_, cells)| *cells).unwrap_or_default()
 }
 
 /// The triangles of one chart, filled from line to line: the cell of each by its index, the cells
@@ -481,7 +481,12 @@ pub(super) fn cells(
             let mut by = BTreeSet::new();
             for m in marks {
                 let Line::Curve(i) = m.line else { continue };
-                let both = left.into_iter().chain(right).collect();
+                let forward = m.at[0] <= m.at[1];
+                let both = if forward {
+                    [left, right]
+                } else {
+                    [right, left]
+                };
                 beside.entry(i).or_default().push((m.at, both));
                 let Some(curve) = curves.iter().find(|c| c.of == i) else {
                     continue;
