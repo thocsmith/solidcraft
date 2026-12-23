@@ -1733,7 +1733,7 @@ pub(crate) fn halted(e: &KernelError) -> bool {
 }
 
 /// A point as a note names it: to a thousandth of a millimetre.
-fn point_words(p: Vec3) -> String {
+pub(crate) fn point_words(p: Vec3) -> String {
     format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z)
 }
 
