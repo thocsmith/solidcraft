@@ -230,7 +230,7 @@ use crate::geom::spline_space::{
     contract, embed, tensor_fit, Cond, Interpolant, Linear, Monotone, Space, MAX_END_FACTOR,
 };
 use crate::kernel::Kernel;
-use crate::math::{clamp_to, det, Vec3};
+use crate::math::{clamp_to, det, Vec3, EFF_ZERO_PARAM};
 use crate::nurbs::b_spline_surface::BSplineSurface;
 use crate::nurbs::math::{gamma, CPoint};
 use crate::nurbs::srf_basic::Surface;
@@ -1372,6 +1372,7 @@ fn closest(a: &mut Track, b: &mut Track, tol: f64) -> Step<Crossing> {
         let seg = d.get(m).map_or(0, |x| x.1);
         let (sa, rb) = (a.sample_s(m), (b.sample_s(seg) + b.sample_s(seg + 1)) / 2.0);
         let c = refine(a, b, sa, rb)?;
+        let c = round_the_end(a, b, c)?;
         let gap = a.point(c.s)?.distance(b.point(c.r)?);
         if gap <= tol {
             // on a closed curve its two ends are one point: a crossing found from either is one
@@ -1407,6 +1408,37 @@ fn closest(a: &mut Track, b: &mut Track, tol: f64) -> Step<Crossing> {
         }
         _ => refuse(NetworkSurfaceRefusal::CrossTwice { a: a.id, b: b.id }),
     }
+}
+
+/// The crossing `c`, found with a closed curve's parameter held at an end ([`refine`]), looked
+/// for from that curve's other end too: the two ends are one point, and the curves may cross
+/// just round it. A ring whose start is a hair from the line crossing it has samples near the
+/// line at both its ends, and the search from the end the crossing is not beside stops at that
+/// end, within the tolerance of the line: the same crossing was read as two, and the network
+/// refused ([`NetworkSurfaceRefusal::CrossTwice`]; tangency-labs/solidcraft#35147 review). The
+/// nearer of the two is the crossing; one found at the same place stays as it is.
+fn round_the_end(a: &mut Track, b: &mut Track, mut c: Crossing) -> Step<Crossing> {
+    let held = |x: f64| x <= 0.0 || x >= 1.0;
+    let gap = |a: &mut Track, b: &mut Track, c: &Crossing| -> Step<f64> {
+        Ok(a.point(c.s)?.distance(b.point(c.r)?))
+    };
+    let apart = |x: f64, y: f64| {
+        let d = (x - y).abs();
+        d.min(1.0 - d)
+    };
+    if a.closed && held(c.s) {
+        let round = refine(a, b, 1.0 - c.s, c.r)?;
+        if apart(round.s, c.s) > BREAK_GAP && gap(a, b, &round)? < gap(a, b, &c)? {
+            c = round;
+        }
+    }
+    if b.closed && held(c.r) {
+        let round = refine(a, b, c.s, 1.0 - c.r)?;
+        if apart(round.r, c.r) > BREAK_GAP && gap(a, b, &round)? < gap(a, b, &c)? {
+            c = round;
+        }
+    }
+    Ok(c)
 }
 
 /// The closest points of `a` and `b` near `(s, r)`: Gauss–Newton on `|a(s) − b(r)|²`, the
@@ -5316,7 +5348,17 @@ fn transpose(m: &[Vec<Vec3>]) -> Vec<Vec<Vec3>> {
 /// quarter points, where lines cross it at 0°, 90°, ...) came out a few 1e-9 beside it, a
 /// second break that close: a fitting space no interpolation solves (#34061). Moving a break
 /// changes no checked value, since the fit is held to its tolerance wherever its breaks are.
+///
+/// A joint within `cross` of one of an earlier ring's is taken at that one for the same reason:
+/// two sketch circles lofted with no lines across have their quarter points as far apart as the
+/// second's seam was read, two breaks closer than a surface can tell knots apart
+/// ([`EFF_ZERO_PARAM`]). The surface made of the fit had them moved, so it was not the surface
+/// the fit was checked on, and the larger the rings the finer the fit cut the span between them:
+/// from a radius of about 950 (rings 20 apart) the surface could not be proved, or was no valid
+/// spline (tangency-labs/solidcraft#35147 review).
 fn joint_breaks(tracks: &[Track], places: &[Placement], cross: f64) -> Vec<Vec<f64>> {
+    // the network parameters of the joints of the rings before
+    let mut placed: Vec<f64> = Vec::new();
     tracks
         .iter()
         .zip(places)
@@ -5325,21 +5367,29 @@ fn joint_breaks(tracks: &[Track], places: &[Placement], cross: f64) -> Vec<Vec<f
                 [0.0, 1.0]
                     .into_iter()
                     .chain(p.at.iter().copied())
+                    .chain(placed.iter().copied())
                     .map(|x| (x, p.map.eval(x)[0]))
                     .collect()
             } else {
                 Vec::new()
             };
-            t.joint_params()
+            // along the ring, and never closer than a surface's knots are told apart
+            let reach = cross.max(EFF_ZERO_PARAM * t.length);
+            let breaks: Vec<f64> = t
+                .joint_params()
                 .into_iter()
                 .map(|s| {
                     located
                         .iter()
-                        .filter(|(_, at)| (s - at).abs() * t.length <= cross)
+                        .filter(|(_, at)| (s - at).abs() * t.length <= reach)
                         .min_by(|a, b| (s - a.1).abs().total_cmp(&(s - b.1).abs()))
                         .map_or_else(|| p.param_of(s), |(x, _)| *x)
                 })
-                .collect()
+                .collect();
+            if t.closed {
+                placed.extend(&breaks);
+            }
+            breaks
         })
         .collect()
 }
@@ -5916,6 +5966,79 @@ mod tests {
                 area(&s, 128)
             );
             closes_round_in_u(&s);
+        }
+    }
+
+    /// tangency-labs/solidcraft#35147 review: a loft of two rings with joints at their quarter
+    /// points, at the app's tolerances, from a radius of 10 to 5000, 20 and twice the radius
+    /// apart. The second's seam is the point nearest the first's, read to a few 1e-9 of the ring,
+    /// so its quarter points came out that far from the first's: breaks closer than the surface
+    /// tells knots apart (1.2e-8), which the surface then moved. Each quarter point is one break
+    /// now, so every knot comes from halving the quarters. A circle is as easy to fit everywhere
+    /// but beside its joints, where the map from arc length to its parameter bends a little (its
+    /// table measures chords, its end slope the true speed): equal spans up to 1250, 1/128 each,
+    /// and a few spans halved to 1/512 at 2000 and 1/1024 at 5000 beside each quarter point.
+    /// None is halved past 1/2048. The surface is the cylinder to the fit.
+    #[test]
+    fn a_loft_of_rings_has_one_break_at_each_quarter_at_every_size() {
+        let app = Tolerances {
+            cross: 0.01,
+            fit: 1e-4,
+        };
+        for r in [10.0, 900.0, 1000.0, 1250.0, 2000.0, 5000.0] {
+            for h in [20.0, 2.0 * r] {
+                let s = network_surface(
+                    &Kernel::default(),
+                    vec![quarter_ring(r, 0.0), quarter_ring(r, h)],
+                    Vec::new(),
+                    app,
+                )
+                .unwrap()
+                .unwrap_or_else(|e| panic!("r {r}, h {h}: {e:?}"));
+                let s = s.nurb.as_ref().unwrap().clone();
+                let nearest = s
+                    .u_knots()
+                    .windows(2)
+                    .map(|w| w[1] - w[0])
+                    .filter(|d| *d > 0.0)
+                    .fold(f64::INFINITY, f64::min);
+                assert!(nearest > 0.999 / 2048.0, "r {r}, h {h}: {nearest:e}");
+                let off = off_frustum(&s, r, r, h);
+                assert!(off < 2e-4, "r {r}, h {h}: {off:e}");
+                closes_round_in_u(&s);
+            }
+        }
+    }
+
+    /// tangency-labs/solidcraft#35147 review: rings whose starts are a hair apart, at the app's
+    /// tolerances. The first starts at 0°, the second `d` mm of arc round from it either way,
+    /// with a line across at 0° alone and four at 0°, 90°, 180° and 270°. The 0° line crosses
+    /// the second ring once, `d` from its start, though points at both of the ring's ends are
+    /// within the 0.01 mm of it (for `d` up to that): it was refused as crossing it twice. Each
+    /// is the cylinder r = 10, h = 20, closed round, to the fit.
+    #[test]
+    fn a_line_crossing_a_ring_a_hair_from_its_start_crosses_it_once() {
+        let app = Tolerances {
+            cross: 0.01,
+            fit: 1e-4,
+        };
+        for across in [&[0.0][..], &[0.0, 90.0, 180.0, 270.0][..]] {
+            for d in [1e-9, 1e-7, 3e-5, 9e-5, 1e-4, 6e-4, 6e-3, 1e-2, 0.1] {
+                for d in [d, -d] {
+                    let s = network_surface(
+                        &Kernel::default(),
+                        vec![ring(10.0, 0.0, 0.0, 1.0), ring(10.0, 20.0, d / 10.0, 1.0)],
+                        generators(10.0, 10.0, 20.0, across),
+                        app,
+                    )
+                    .unwrap()
+                    .unwrap_or_else(|e| panic!("{} across, {d:e}: {e:?}", across.len()));
+                    let s = s.nurb.as_ref().unwrap().clone();
+                    let off = off_frustum(&s, 10.0, 10.0, 20.0);
+                    assert!(off < 2e-4, "{} across, {d:e}: {off:e}", across.len());
+                    closes_round_in_u(&s);
+                }
+            }
         }
     }
 
