@@ -215,11 +215,11 @@ fn lines_nearer_than_they_are_known_are_one() {
         let x = 20.0 + beside;
         let two = curve(2, 0, &[[x, -90.0], [x, 10.0], [x, 90.0]]);
         let stops = |_: &Shared| false;
-        let (cells, on) = cells(0, &laid, &[one, two], &[], &stops, &mut || Ok(())).unwrap();
+        let (cells, along) = cells(0, &laid, &[one, two], &[], &stops, &mut || Ok(())).unwrap();
         let staying = cells.staying(|_| false, |_| true);
         assert_eq!(staying.len(), 1);
         for (of, t) in [(0, 0.55), (1, 1.05)] {
-            assert!(on(&staying, cells_at(&on, of, t)), "{beside}, {of}");
+            assert!(on(&staying, cells_at(&along, of, t)), "{beside}, {of}");
         }
     }
 }

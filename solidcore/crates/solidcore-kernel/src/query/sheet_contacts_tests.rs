@@ -19,6 +19,7 @@ fn stretch(a: (usize, &[usize], &[usize]), b: (usize, &[usize], &[usize]), gap: 
         gap,
         near: true,
         wide: false,
+        touch: false,
     }
 }
 

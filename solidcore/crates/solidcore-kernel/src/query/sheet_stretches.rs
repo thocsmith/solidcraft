@@ -360,7 +360,7 @@ impl Chart {
     }
 
     /// How far the sheet's own surface runs back from the side `side`: what it may be continued by.
-    fn behind(&self, side: &Side) -> f64 {
+    pub(super) fn behind(&self, side: &Side) -> f64 {
         let all = || self.outline.iter().flat_map(|s| s.line.iter());
         if side.is_ring() {
             // All round, it runs back as far as it is wide.
@@ -878,6 +878,7 @@ pub fn stretches(
             taken.stretches.push(Stretch {
                 near: a.near && b.near,
                 wide,
+                touch: false,
                 gap: nearest.1,
                 on: [a.standing, b.standing],
             });
@@ -897,7 +898,8 @@ pub fn stretches(
     let drawn = |s: &&Stretch| s.on.iter().all(|x| x.beyond.is_empty());
     let touch: BTreeSet<[usize; 2]> = taken.stretches.iter().filter(drawn).map(of).collect();
     for s in &mut taken.stretches {
-        s.wide &= !touch.contains(&of(s));
+        s.touch = touch.contains(&of(s));
+        s.wide &= !s.touch;
     }
     Ok(taken)
 }

@@ -16,6 +16,12 @@
 //! only grows, and those that may still hold, which only shrinks. Where the two stop apart, cuts
 //! exclude each other: the nearest is taken, with all as near as it, and the rest follows. The
 //! result depends neither on the order of the sheets nor on sheets that reach none of the others.
+//!
+//! Two sheets that stop short of each other are continued till they meet. Two that touch as they
+//! are drawn are cut as they are, as a trim of two cuts them. Where one of these comes to the other
+//! along a part of a side only, the wedge left open is filled if the cuts close it all round before
+//! the sheet has grown by its own length that way; if not, the side stays as drawn. That is asked
+//! once the rest is settled, and what a filled wedge meets is settled again.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -53,6 +59,8 @@ pub struct Stretch {
     pub near: bool,
     /// Whether the two may go farther than that to each other.
     pub wide: bool,
+    /// Whether the two sheets touch as they are drawn, here or elsewhere.
+    pub touch: bool,
 }
 
 /// A part of a sheet, as far as it can be continued, that no line runs through: neither one of its
@@ -66,6 +74,8 @@ pub struct Cell {
     pub beside: BTreeSet<(usize, BTreeSet<usize>)>,
     /// The sides past which it goes on as far as the sheet may, with nothing to close it.
     pub endless: BTreeSet<usize>,
+    /// The sides past which it goes on farther than the sheet is long that way, or as far as it may.
+    pub long: BTreeSet<usize>,
 }
 
 /// What the curves a sheet shares with the others, and its own sides, part it into.
@@ -176,14 +186,16 @@ impl<'a> Stays<'a> {
     }
 
     /// Whether a stretch is on what stays of its sheet, continued as well at the sides of it that
-    /// head to the other: then those sides.
-    fn holds(&mut self, x: &Standing) -> Option<Vec<usize>> {
+    /// head to the other and `may` be: then those sides.
+    fn holds(&mut self, x: &Standing, may: impl Fn(Of) -> bool) -> Option<Vec<usize>> {
         let continued = self.continued;
         let on = |k: usize| continued.contains(&(x.sheet, k));
-        if !x.beyond.iter().all(|k| x.heads.contains_key(k) || on(*k)) {
+        let heads = |k: &usize| x.heads.contains_key(k) && may((x.sheet, *k));
+        if !x.beyond.iter().all(|k| heads(k) || on(*k)) {
             return None;
         }
-        let more: BTreeSet<usize> = x.heads.keys().copied().filter(|k| !on(*k)).collect();
+        let more = x.heads.keys().copied();
+        let more: BTreeSet<usize> = more.filter(|k| heads(k) && !on(*k)).collect();
         let (cells, cuts) = (self.cells.get(x.sheet), self.cuts);
         let known = self.known.entry((x.sheet, more));
         let staying = known.or_insert_with_key(|(_, more)| {
@@ -192,7 +204,7 @@ impl<'a> Stays<'a> {
             staying.unwrap_or_default()
         });
         let asks = |k: &usize| {
-            let from = x.heads.get(k);
+            let from = x.heads.get(k).filter(|_| heads(k));
             from.is_some_and(|from| !staying.is_disjoint(from))
         };
         let there = x.beyond.iter().all(|k| on(*k) || asks(k)) && !staying.is_disjoint(&x.cells);
@@ -206,6 +218,8 @@ struct List<'a> {
     stretches: BTreeMap<Of, Vec<(&'a Standing, &'a Standing, &'a Stretch)>>,
     /// Sheets that meet nothing within reach, and may therefore look farther.
     lone: BTreeSet<usize>,
+    /// The sides that may be continued to a sheet that theirs touches as drawn.
+    filled: BTreeSet<Of>,
 }
 
 impl<'a> List<'a> {
@@ -214,6 +228,7 @@ impl<'a> List<'a> {
             cells,
             stretches: BTreeMap::new(),
             lone: BTreeSet::new(),
+            filled: BTreeSet::new(),
         };
         for s in all {
             let [a, b] = &s.on;
@@ -227,6 +242,11 @@ impl<'a> List<'a> {
         list
     }
 
+    /// Whether the side `of` may be continued for the stretch `s`.
+    fn may(&self, s: &Stretch, of: Of) -> bool {
+        !s.touch || self.filled.contains(&of)
+    }
+
     /// Whether what stays of `cut.0` is reached by `cut.1`.
     fn reach(&self, cut: Of, stays: &mut Stays) -> Reach {
         let looks_farther = self.lone.contains(&cut.0) || self.lone.contains(&cut.1);
@@ -236,11 +256,14 @@ impl<'a> List<'a> {
             if !within || x.uncut {
                 continue;
             }
-            let Some(mine) = stays.holds(x) else { continue };
+            let may = |of: Of| self.may(s, of);
+            let Some(mine) = stays.holds(x, may) else {
+                continue;
+            };
             let theirs = if y.beyond.is_empty() {
                 Some(Vec::new())
             } else {
-                stays.holds(y)
+                stays.holds(y, may)
             };
             let Some(theirs) = theirs else { continue };
             let (gap, sides) = found.get_or_insert_with(|| (s.gap, BTreeSet::new()));
@@ -317,9 +340,11 @@ impl<'a> List<'a> {
                 .filter(|(c, _)| possible.contains(c))
                 .flat_map(|(_, s)| {
                     s.iter()
-                        .flat_map(|(x, y, _)| [*x, *y])
-                        .flat_map(|z| z.heads.keys().map(|k| (z.sheet, *k)))
+                        .flat_map(|(x, y, s)| [(*x, *s), (*y, *s)])
+                        .flat_map(|(z, s)| z.heads.keys().map(move |k| (s, (z.sheet, *k))))
                 })
+                .filter(|(s, of)| self.may(s, *of))
+                .map(|(_, of)| of)
                 .collect();
             let widest = self.sides(&possible, &out.cuts, most, poll)?;
             let fewer = self.holding(&possible, &out.cuts, &widest, &out.cuts);
@@ -349,6 +374,65 @@ impl<'a> List<'a> {
             out.cuts.extend(&taken);
         }
     }
+
+    /// How the sheets cut each other, with the sides `filled` to continue where two touch.
+    fn settled(&mut self, poll: &mut dyn FnMut() -> Result<()>) -> Result<Contacts> {
+        self.lone.clear();
+        let mut out = Contacts::default();
+        self.decide(&mut out, self.stretches.keys().copied().collect(), poll)?;
+        let met: BTreeSet<usize> = out.cuts.iter().flat_map(|(a, b)| [*a, *b]).collect();
+        self.lone = (0..self.cells.len()).filter(|a| !met.contains(a)).collect();
+        if !self.lone.is_empty() {
+            let again = self
+                .stretches
+                .keys()
+                .filter(|(a, b)| self.lone.contains(a) || self.lone.contains(b));
+            let possible = again.chain(&out.cuts).copied().collect();
+            self.decide(&mut out, possible, poll)?;
+        }
+        Ok(out)
+    }
+
+    /// The sides, beside those `met` continues, at which a sheet comes to one it touches as drawn in
+    /// part only, and at which all it would gain is closed by the cuts of `met` before it has grown
+    /// by its own length. The most that are closed together: those that are not go all at once.
+    fn wedges(
+        &mut self,
+        met: &Contacts,
+        poll: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<BTreeSet<Of>> {
+        let before = std::mem::take(&mut self.filled);
+        let touching = self.stretches.iter().filter(|(c, _)| met.cuts.contains(c));
+        let touching = touching.flat_map(|(_, s)| s).filter(|(.., s)| s.touch);
+        let both = touching.flat_map(|(x, y, _)| [*x, *y]);
+        let mut sides: BTreeSet<Of> = both
+            .flat_map(|z| z.heads.keys().map(|k| (z.sheet, *k)))
+            .chain(met.continued.iter().copied())
+            .collect();
+        loop {
+            poll()?;
+            self.filled.clone_from(&sides);
+            let mut stays = Stays::new(self.cells, &sides, &met.cuts);
+            let reached = met.cuts.iter().filter_map(|c| self.reach(*c, &mut stays));
+            let mut next: BTreeSet<Of> = reached.flat_map(|(_, s)| s).collect();
+            next.extend(&met.continued);
+            let mut open = BTreeSet::new();
+            for (i, sheet) in self.cells.iter().enumerate() {
+                let staying =
+                    sheet.staying(|k| next.contains(&(i, k)), |z| met.cuts.contains(&(i, z)));
+                let staying = staying.iter().filter_map(|c| sheet.cells.get(*c));
+                open.extend(staying.flat_map(|c| &c.long).map(|k| (i, *k)));
+            }
+            next.retain(|of| sides.contains(of));
+            next.retain(|of| met.continued.contains(of) || !open.contains(of));
+            if next == sides {
+                break;
+            }
+            sides = next;
+        }
+        self.filled = before;
+        Ok(&sides - &met.continued)
+    }
 }
 
 /// Which sheets, each parted into its `cells`, cut which, and the sides each is continued at to do
@@ -356,6 +440,9 @@ impl<'a> List<'a> {
 ///
 /// A sheet that cuts none and is cut by none is asked again, allowed to go as far as its stretches
 /// do; what the others settled stays. One that still meets nothing is in no cut.
+///
+/// Sheets that touch as drawn are continued to each other only at wedges the cuts close:
+/// each time some are found, everything is settled again with them.
 ///
 /// `poll` is asked before every pass over the stretches.
 ///
@@ -367,19 +454,14 @@ pub fn settle(
     poll: &mut dyn FnMut() -> Result<()>,
 ) -> Result<Contacts> {
     let mut list = List::new(cells, stretches);
-    let mut out = Contacts::default();
-    list.decide(&mut out, list.stretches.keys().copied().collect(), poll)?;
-    let met: BTreeSet<usize> = out.cuts.iter().flat_map(|(a, b)| [*a, *b]).collect();
-    list.lone = (0..cells.len()).filter(|a| !met.contains(a)).collect();
-    if !list.lone.is_empty() {
-        let again = list
-            .stretches
-            .keys()
-            .filter(|(a, b)| list.lone.contains(a) || list.lone.contains(b));
-        let possible = again.chain(&out.cuts).copied().collect();
-        list.decide(&mut out, possible, poll)?;
+    loop {
+        let met = list.settled(poll)?;
+        let more = list.wedges(&met, poll)?;
+        if more.is_subset(&list.filled) {
+            return Ok(met);
+        }
+        list.filled.extend(more);
     }
-    Ok(out)
 }
 
 #[cfg(test)]

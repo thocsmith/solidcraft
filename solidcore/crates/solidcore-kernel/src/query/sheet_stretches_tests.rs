@@ -602,3 +602,58 @@ fn a_side_comes_only_to_what_lies_before_it() {
         }
     }
 }
+
+/// A cylinder of radius 20 open for 90 degrees, a -135..135 degrees, z 0..40; a sheet that leans
+/// through its axis by 60 degrees, z = 20 - x tan 60; a wall y = 3. What stays of the cylinder is
+/// above the one and before the other. The leaning sheet runs below its bottom from a = -54.7
+/// degrees on: there it goes down to it, 20 tan 60 - 20 = 14.641 at most, up to the wall, and all of
+/// that is closed. Above its top and round in the opening the cut leads away from what stays, so
+/// that the sheet doesn't grow there.
+#[test]
+fn only_a_wedge_that_the_cuts_close_is_filled() {
+    let turn = 60.0_f64.to_radians();
+    let (c, s) = (turn.det_cos(), turn.det_sin());
+    let along = 20.0 * std::f64::consts::PI / 180.0;
+    let mut round = rectangle([-135.0 * along, 0.0], [135.0 * along, 40.0], [-6.0, 2.0]);
+    for side in [1, 3] {
+        round.charts[0].outline[side].limit = 45.0 * along;
+    }
+    let leaning = Flat {
+        o: [0.0, 0.0, 20.0],
+        x: [c, 0.0, -s],
+        y: [0.0, 1.0, 0.0],
+        from: [-60.0, -60.0],
+        to: [60.0, 60.0],
+        keep: [27.5, -55.0, 20.0 - 27.5 * s / c],
+    };
+    let wall = across_y(3.0, [-60.0, 60.0], [-60.0, 90.0], [55.0, 3.0, -55.0]);
+    let ellipse = (-720..=720).map(|i| {
+        let a = f64::from(i) * 0.25;
+        let (x, y) = (
+            20.0 * a.to_radians().det_cos(),
+            20.0 * a.to_radians().det_sin(),
+        );
+        [[a * along, 20.0 - x * s / c], [x / c, y]]
+    });
+    let ellipse = Shared {
+        sheets: [0, 1],
+        charts: [0, 0],
+        chain: 0,
+        line: ellipse.collect(),
+        within: 1e-3,
+        wide: true,
+    };
+    let a = 8.626_926_558_678_9;
+    let x = 391.0_f64.sqrt();
+    let all = [
+        ellipse,
+        ruling([0, 2], 0, a * along, |z| [x, z]),
+        ruling([0, 2], 1, (180.0 - a) * along, |z| [-x, z]),
+        shared(1, &leaning, 2, &wall).unwrap(),
+    ];
+    let (taken, met) = decided(&[round, leaning.laid(), wall.laid()], &all, false);
+    let both = [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)];
+    assert_eq!(met.cuts, BTreeSet::from(both));
+    let deep = 20.0 * s / c - 20.0;
+    assert_lengths(&taken, &met, &[((0, 0), deep)]);
+}

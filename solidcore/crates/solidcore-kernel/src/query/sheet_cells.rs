@@ -371,6 +371,7 @@ fn filled(
 ) -> (BTreeMap<usize, usize>, Vec<Cell>) {
     let mut of: BTreeMap<usize, usize> = BTreeMap::new();
     let mut cells = Vec::new();
+    let behind: Vec<f64> = chart.outline.iter().map(|s| chart.behind(s)).collect();
     for start in mesh.inner_faces() {
         if of.contains_key(&start.fix().index()) {
             continue;
@@ -381,12 +382,20 @@ fn filled(
         let mut widest: (f64, Option<Vec<usize>>) = (f64::NEG_INFINITY, None);
         let take = |cell: &mut Cell, sides: Option<Vec<usize>>, corners: &[Place]| {
             let Some(sides) = sides else { return };
-            let sides: Vec<&Side> = sides.iter().filter_map(|i| chart.outline.get(*i)).collect();
-            cell.beyond.insert(sides.iter().map(|s| s.edge).collect());
-            for side in sides {
-                let most = side.most(laid.size) + near;
-                if corners.iter().any(|p| side.foot(*p).out > most) {
+            let sides = sides.iter();
+            let sides = sides.filter_map(|i| chart.outline.get(*i).zip(behind.get(*i)));
+            let sides: Vec<(&Side, &f64)> = sides.collect();
+            cell.beyond
+                .insert(sides.iter().map(|(s, _)| s.edge).collect());
+            for (side, behind) in sides {
+                let most = side.most(laid.size);
+                let out = corners.iter().map(|p| side.foot(*p).out);
+                let out = out.fold(f64::NEG_INFINITY, f64::max);
+                if out > most + near {
                     cell.endless.insert(side.edge);
+                }
+                if out > most.min(*behind) + near {
+                    cell.long.insert(side.edge);
                 }
             }
         };
