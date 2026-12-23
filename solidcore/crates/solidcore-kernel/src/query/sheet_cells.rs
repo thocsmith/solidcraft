@@ -10,7 +10,7 @@
 //! parts it only if it is closed too. Where the other sheet has gone over to its next surface, the
 //! curve is its surface's alone, and parts nothing either ([`Away`]).
 //!
-//! The charts of a sheet join along the edges they share, and a chart that is closed all round with
+//! The charts of a sheet join along the edges they share, at a hole too, and a chart that is closed all round with
 //! itself, along its seam: also past the ends of that edge, where both are continued.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,10 +33,9 @@ const JOINED: f64 = 1e-3;
 enum Line {
     /// A shared curve, by its place in the list of them, measured as [`super::sheet_stretches::OnCurve`].
     Curve(usize),
-    /// A side of the outline, by its place there, measured along its edge ([`Side::at`]).
+    /// A side of the outline or of a hole, by its place in [`Chart::sides`], measured along its
+    /// edge ([`Side::at`]).
     Side(usize),
-    /// The edge of a hole.
-    Hole,
     /// The frame round everything.
     Frame,
 }
@@ -265,7 +264,8 @@ fn net(
     let mut frame = [[f64::INFINITY; 2], [f64::NEG_INFINITY; 2]];
     let sides = chart.outline.iter().flat_map(|s| &s.line);
     let curved = curves.iter().flat_map(|c| &c.line);
-    for p in sides.chain(chart.holes.iter().flatten()).chain(curved) {
+    let holes = chart.holes.iter().flatten().flat_map(|s| &s.line);
+    for p in sides.chain(holes).chain(curved) {
         let [low, high] = &mut frame;
         for (x, (low, high)) in p.iter().zip(low.iter_mut().zip(high)) {
             *low = low.min(*x);
@@ -283,7 +283,8 @@ fn net(
     for (p, q) in parts(&corners) {
         net.add(Line::Frame, [(p, 0.0), (q, 1.0)]);
     }
-    for (i, side) in chart.outline.iter().enumerate() {
+    for (i, side) in chart.sides().enumerate() {
+        let on_outline = i < chart.outline.len();
         let along = |j: usize| side.at.get(j).copied().unwrap_or(0.0);
         let long = length(&side.line).max(f64::MIN_POSITIVE);
         for (j, ((p, q), ends)) in side.carried().enumerate() {
@@ -291,6 +292,9 @@ fn net(
             net.add(Line::Side(i), [(p, s), (q, t)]);
             // Past an end the edge is measured on in its own length.
             let on = if side.forward() { 1.0 } else { -1.0 };
+            if !on_outline {
+                continue;
+            }
             if ends[0] {
                 let (to, far) = to_frame(p, [-d[0], -d[1]], frame);
                 net.add(Line::Side(i), [(to, s - on * far / long), (p, s)]);
@@ -299,15 +303,6 @@ fn net(
                 let (to, far) = to_frame(q, d, frame);
                 net.add(Line::Side(i), [(q, t), (to, t + on * far / long)]);
             }
-        }
-    }
-    for hole in &chart.holes {
-        let round = hole
-            .iter()
-            .copied()
-            .zip(hole.iter().copied().cycle().skip(1));
-        for (p, q) in round {
-            net.add(Line::Hole, [(p, 0.0), (q, 1.0)]);
         }
     }
     for Curve {
@@ -470,10 +465,11 @@ pub(super) fn cells(
         });
         let curves: Vec<_> = here.collect();
         let net = net(laid, chart, &curves, stops, poll)?;
+        poll()?;
         let mesh = net.mesh()?;
         let (of, mut found) = filled(laid, chart, &mesh, net.near, out.cells.len());
         out.cells.append(&mut found);
-        let mut sides: Vec<Vec<Joint>> = vec![Vec::new(); chart.outline.len()];
+        let mut sides: Vec<Vec<Joint>> = vec![Vec::new(); chart.sides().count()];
         let node = |i: usize| spade::handles::FixedVertexHandle::from_index(i);
         for ((a, b), marks) in &net.parts {
             let Some(edge) = mesh.get_edge_from_neighbors(node(*a), node(*b)) else {
@@ -501,7 +497,7 @@ pub(super) fn cells(
             }
             for m in marks {
                 let Line::Side(i) = m.line else { continue };
-                let (Some(side), Some(joints)) = (chart.outline.get(i), sides.get_mut(i)) else {
+                let (Some(side), Some(joints)) = (chart.sides().nth(i), sides.get_mut(i)) else {
                     continue;
                 };
                 // The face is on the left of its side.
@@ -516,7 +512,7 @@ pub(super) fn cells(
                 }
             }
         }
-        for (side, found) in chart.outline.iter().zip(sides) {
+        for (side, found) in chart.sides().zip(sides) {
             joints.entry(side.edge).or_default().push(found);
         }
         for (_, p) in laid.keep.iter().filter(|(on, _)| *on == c) {

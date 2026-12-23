@@ -6,8 +6,9 @@
 //! is a list of [`Stretch`]es, each wholly on one side of everything, and what those lines part each
 //! sheet into, its [`Cells`]. Nothing here reads geometry.
 //!
-//! What stays of a sheet is what hangs together with a point to keep: the cells reached from there
-//! without leaving the sheet as continued and without crossing a sheet that cuts it.
+//! What stays of a sheet is what the trim keeps of it ([`Cells::staying`]). With one point to keep
+//! that is its side of every sheet that cuts it and lies on one surface, however many pieces that
+//! is; of any other, and with several points, what hangs together with a point.
 //!
 //! A sheet is *cut by* another where a stretch of theirs lies on what stays of the first, and on
 //! the other as drawn or on what stays of it. What stays depends on the cuts, and the cuts on what
@@ -34,9 +35,9 @@ pub struct Standing {
     pub heads: BTreeSet<usize>,
     /// The sheet's [`Cells`] on the stretch's two sides.
     pub cells: BTreeSet<usize>,
-    /// Whether the curve ends within the sheet as drawn: it does not part it, and the sheet is not
-    /// cut along it.
-    pub ends_within: bool,
+    /// Whether the sheet is not cut along it, nor parted by it: the curve ends within the sheet as
+    /// drawn, or the other sheet has gone over to its next surface here.
+    pub uncut: bool,
 }
 
 /// A part of a curve two continued sheets share, on one side of every side and every other sheet.
@@ -72,11 +73,18 @@ pub struct Cells {
     pub cells: Vec<Cell>,
     /// The ones with the points to keep.
     pub keep: BTreeSet<usize>,
+    /// The other sheets of which one side stays, in however many pieces: those on one surface,
+    /// where there is one point to keep.
+    pub sided: BTreeSet<usize>,
 }
 
 impl Cells {
-    /// Which cells stay with the points to keep, of a sheet continued at the sides `continued` and
-    /// cut by the sheets `cut_by`.
+    /// Which cells stay, of a sheet continued at the sides `continued` and cut by the sheets
+    /// `cut_by`: those a way within the sheet leads to that crosses each of `sided` that cuts it an
+    /// even number of times, and hangs together with a point to keep beside the others that cut it.
+    /// A curve round whose end a way leads has no two sides, and parts nothing.
+    ///
+    /// Continued at more sides no fewer stay, cut by more sheets no more: [`settle`] ends by that.
     #[must_use]
     pub fn staying(
         &self,
@@ -84,12 +92,41 @@ impl Cells {
         cut_by: impl Fn(usize) -> bool,
     ) -> BTreeSet<usize> {
         let there = |c: &Cell| c.beyond.iter().any(|b| b.iter().all(|k| continued(*k)));
+        let there = |i: usize| self.cells.get(i).is_some_and(there);
+        let sided: BTreeSet<usize> = self.sided.iter().copied().filter(|z| cut_by(*z)).collect();
+        // By cell, the sheets it is on the other side of.
+        let mut across: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+        across.extend(self.keep.iter().map(|i| (*i, BTreeSet::new())));
+        let mut no_sides = BTreeSet::new();
+        let mut next: Vec<usize> = self.keep.iter().copied().collect();
+        while let Some(i) = next.pop() {
+            let (Some(cell), Some(here)) = (self.cells.get(i), across.get(&i).cloned()) else {
+                continue;
+            };
+            for (to, by) in cell.beside.iter().filter(|(to, _)| there(*to)) {
+                let by: BTreeSet<usize> = by.intersection(&sided).copied().collect();
+                let on = &here ^ &by;
+                match across.get(to) {
+                    Some(known) => no_sides.extend(known ^ &on),
+                    None => {
+                        across.insert(*to, on);
+                        next.push(*to);
+                    }
+                }
+            }
+        }
+        let mine = across.iter().filter(|(_, z)| z.is_subset(&no_sides));
+        let mine: BTreeSet<usize> = mine.map(|(i, _)| *i).collect();
+        let parts = |z: &usize| !sided.contains(z) && cut_by(*z);
+        let mut borders = self.cells.iter().flat_map(|c| &c.beside);
+        if !borders.any(|(_, by)| by.iter().any(parts)) {
+            return mine;
+        }
         let mut found = self.keep.clone();
-        let mut next: Vec<usize> = found.iter().copied().collect();
+        next.extend(&found);
         while let Some(cell) = next.pop().and_then(|i| self.cells.get(i)) {
             for (to, by) in &cell.beside {
-                let open = self.cells.get(*to).is_some_and(there);
-                if open && !by.iter().any(|z| cut_by(*z)) && found.insert(*to) {
+                if mine.contains(to) && !by.iter().any(parts) && found.insert(*to) {
                     next.push(*to);
                 }
             }
@@ -184,7 +221,7 @@ impl<'a> List<'a> {
         let mut found: Reach = None;
         for (x, y, s) in self.stretches.get(&cut).into_iter().flatten() {
             let within = s.near || s.wide || looks_farther;
-            if !within || x.ends_within || !stays.holds(x) {
+            if !within || x.uncut || !stays.holds(x) {
                 continue;
             }
             if !y.beyond.is_empty() && !stays.holds(y) {

@@ -9820,6 +9820,69 @@ mod tests {
         keeps("a hole", draw, &at, &[("Base", 1550.0), ("SheetA", 800.0), ("SheetB", 800.0)], true);
     }
 
+    /// A plate 80 × 80 with a pipe of radius 15 standing in its hole, sewn along the hole's edge; a
+    /// level sheet on z = 20 across the pipe, 40 high, and a wall on x = 70 on the plate, up to the
+    /// level sheet. What hangs together over the hole's edge is one sheet: with the point on the plate
+    /// it keeps 70 × 80 - 225 π and the pipe's lower half, 600 π.
+    ///
+    /// A hat section: flanges 8 and 10 wide, webs 10 high and a top 22 wide, all 40 long. Two walls
+    /// on the wide flange, on y = 10 and on x = 35, cut it all: with the point on the other flange it
+    /// keeps y over 10 up to x = 35: (8 + 10 + 22 + 10 + 5) · 30. The two flanges lie on one plane,
+    /// and hang together over the top alone.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_takes_faces_joined_at_a_hole_or_over_others_as_one_sheet() {
+        use std::f64::consts::PI;
+        let circle = |s: &mut Session| {
+            run(s, "sketch.circle.center", json!({"center": [40, 40], "radius": 15}));
+            run(s, "sketch.finish", json!({}));
+        };
+        let draw = |s: &mut Session| {
+            run(s, "sketch.create", json!({"plane": "XY", "name": "Plate sketch"}));
+            run(s, "sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [80, 80]}));
+            circle(s);
+            run(s, "surface.patch", json!({"sketch": "Plate sketch", "body_name": "Plate", "profiles": [0]}));
+            run(s, "sketch.create", json!({"plane": "XY", "name": "Pipe sketch"}));
+            circle(s);
+            run(s, "surface.extrude", json!({"sketch": "Pipe sketch", "distance": 40, "body_name": "Pipe", "curves": ["c1"]}));
+            run(s, "surface.stitch", json!({"bodies": ["Plate", "Pipe"], "allow_open": true}));
+            sheet_on(s, "Level", [0.0, 0.0, 20.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [80.0, 80.0]);
+            upright(s, "Wall", [70.0, 0.0], [70.0, 80.0], [0.0, 20.0]);
+        };
+        let at = [("Plate", [5.0, 5.0, 0.0]), ("Level", [5.0, 5.0, 20.0]), ("Wall", [70.0, 5.0, 10.0])];
+        keeps("a pipe in a hole", draw, &at, &[("Plate", 5600.0 + 375.0 * PI)], false);
+        let draw = |s: &mut Session| {
+            run(s, "sketch.create", json!({"plane": {"origin": [0, 40, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": "Hat sketch"}));
+            run(s, "sketch.line", json!({"points": [[0, 0], [8, 0], [8, 10], [30, 10], [30, 0], [40, 0]]}));
+            run(s, "sketch.finish", json!({}));
+            run(s, "surface.extrude", json!({"sketch": "Hat sketch", "distance": 40, "body_name": "Hat", "curves": ["l1", "l2", "l3", "l4", "l5"]}));
+            upright(s, "A", [30.0, 10.0], [40.0, 10.0], [0.0, 30.0]);
+            upright(s, "B", [35.0, 10.0], [35.0, 40.0], [0.0, 30.0]);
+        };
+        let at = [("Hat", [4.0, 20.0, 0.0]), ("A", [32.0, 10.0, 20.0]), ("B", [35.0, 20.0, 20.0])];
+        keeps("a hat section", draw, &at, &[("Hat", 1650.0)], false);
+    }
+
+    /// An arch of radius 10 on a floor, x -40…40 and y 0…60, and a rib on x = -25, one side of it. One
+    /// point beside the arch keeps the floor on both sides of it, as in a trim by the arch alone; the
+    /// rib stands on the piece without the point and cuts it too: (30 + 15) × 60. The
+    /// arch and the rib end on the floor and stay whole.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_decides_on_all_a_point_keeps() {
+        let draw = |s: &mut Session| {
+            run(s, "sketch.create", json!({"plane": {"origin": [0, 60, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": "Arch sketch"}));
+            let ends = json!({"start": [-10, 0], "end": [10, 0], "through": [0, 10]});
+            let id = run(s, "sketch.arc.three_point", ends)["created"]["curves"][0].clone();
+            run(s, "sketch.finish", json!({}));
+            run(s, "surface.extrude", json!({"sketch": "Arch sketch", "distance": 60, "body_name": "Arch", "curves": [id]}));
+            sheet_on(s, "Floor", [-40.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [80.0, 60.0]);
+            upright(s, "Rib", [-25.0, 0.0], [-25.0, 60.0], [0.0, 20.0]);
+        };
+        let at = [("Arch", [0.0, 30.0, 10.0]), ("Floor", [30.0, 30.0, 0.0]), ("Rib", [-25.0, 30.0, 10.0])];
+        keeps("both sides of an arch", draw, &at, &[("Arch", 600.0 * std::f64::consts::PI), ("Floor", 2700.0), ("Rib", 1200.0)], false);
+    }
+
     /// A strip 4 wide, 3 under a wall 100 long, wherever it stands along the wall: the wall comes
     /// down to it, 100 × 28, and the strip, y -10…10, keeps the half in front of the wall, up to
     /// the sheet on y = 10: 4 × 10.
@@ -9918,6 +9981,27 @@ mod tests {
         let said = made["warning"].as_str().unwrap_or_default();
         assert!(said.contains("`SheetA` and `SheetB` stop short of each other"), "{made}");
         assert!((area(&s, "Base") - 3080.0).abs() < 1e-6, "{}", area(&s, "Base"));
+    }
+
+    /// Without Extend a pipe of radius 10, z 0…40, cuts a wall on x = 0 that is larger all round, y -30…30
+    /// and z -10…50, as its whole surface does, also past its ends: beside it and over the level sheet
+    /// on z = 20 the wall keeps 2 · 20 × 30, and the pipe its quarter, 10 π × 20.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_without_extend_cuts_by_the_whole_of_a_pipe() {
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Pipe sketch"}));
+        run(&mut s, "sketch.circle.center", json!({"center": [0, 0], "radius": 10}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.extrude", json!({"sketch": "Pipe sketch", "distance": 40, "body_name": "Pipe", "curves": ["c1"]}));
+        upright(&mut s, "Wall", [0.0, -30.0], [0.0, 30.0], [-10.0, 50.0]);
+        sheet_on(&mut s, "Level", [-30.0, -30.0, 20.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [60.0, 60.0]);
+        let mut trim = list_trim(&[("Pipe", [8.0, 6.0, 30.0]), ("Wall", [0.0, 25.0, 45.0]), ("Level", [25.0, 25.0, 20.0])], false);
+        trim["stitch"] = json!(false);
+        run(&mut s, "surface.trim", trim);
+        for (name, want) in [("Wall", 1200.0), ("Pipe", 200.0 * std::f64::consts::PI)] {
+            assert!((area(&s, name) - want).abs() < 1e-3, "{name}: {} against {want}", area(&s, name));
+        }
     }
 
     /// The opposite sheets of [`list_trim_leaves_sheets_on_opposite_sides_of_a_base_alone`] with

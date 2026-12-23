@@ -61,7 +61,30 @@ fn rectangle([a, b]: Place, [c, d]: Place, keep: Place) -> Laid {
         keep: vec![(0, keep)],
         size: dist([a, b], [c, d]),
         near: 1e-6,
+        one: true,
     }
+}
+
+/// A hole with these corners, in order, its edges numbered from `first`.
+fn hole(corners: &[Place], first: usize) -> Vec<Side> {
+    let next = corners.iter().cycle().skip(1);
+    let sides = corners.iter().zip(next).enumerate();
+    let mut hole: Vec<Side> = sides
+        .map(|(i, (p, q))| Side {
+            edge: first + i,
+            line: vec![*p, *q],
+            at: vec![0.0, 1.0],
+            free: false,
+            limit: f64::INFINITY,
+        })
+        .collect();
+    // Drawn the way an outline runs; the face is outside it.
+    hole.reverse();
+    for side in &mut hole {
+        side.line.reverse();
+        side.at.reverse();
+    }
+    hole
 }
 
 /// z = `z` over a box in x and y.
@@ -371,7 +394,7 @@ fn the_sides_a_place_lies_beyond() {
     };
     let chart = Chart {
         outline: parts(&ring).enumerate().map(side).collect(),
-        holes: vec![vec![[2.0, 2.0], [4.0, 2.0], [4.0, 4.0], [2.0, 4.0]]],
+        holes: vec![hole(&[[2.0, 2.0], [4.0, 2.0], [4.0, 4.0], [2.0, 4.0]], 6)],
     };
     assert_eq!(chart.beyond([15.0, 5.0], 1e-6), Some(vec![]));
     assert_eq!(chart.beyond([17.0, 12.0], 1e-6), Some(vec![2]));
@@ -457,6 +480,7 @@ fn a_sheet_that_narrows_is_not_continued_to_its_point() {
             keep: vec![(0, [5.0, gap + 15.0])],
             size: 500.0_f64.sqrt(),
             near: 1e-6,
+            one: true,
         }
     };
     let floor = level(0.0, [0.0, 40.0], [0.0, 30.0], [5.0, 15.0, 0.0]);
@@ -470,6 +494,13 @@ fn a_sheet_that_narrows_is_not_continued_to_its_point() {
         let got = taken.roomy(&met, &laid)[&(1, 0)];
         assert!((got - gap - room).abs() < 1e-9, "{got}");
         assert!(got < 20.0 / 9.0);
+        // Where its surface ends sooner, no farther than that.
+        let mut ends = laid;
+        for side in &mut ends[1].charts[0].outline {
+            side.limit = gap + 1e-3;
+        }
+        let got = taken.roomy(&met, &ends)[&(1, 0)];
+        assert!((got - gap - 1e-3).abs() < 1e-12, "{got}");
     }
 }
 
@@ -497,6 +528,7 @@ fn a_disc_goes_on_past_its_one_side() {
         keep: vec![(0, [0.0, 0.0])],
         size: 800.0_f64.sqrt(),
         near: 1e-6,
+        one: true,
     };
     let wall = |x: f64| across_x(x, [-6.0, 6.0], [-8.0, 8.0], [x, 0.0, 5.0]);
     let plane = level(0.0, [-10.0, 10.0], [-10.0, 10.0], [0.0; 3]);
@@ -523,13 +555,10 @@ fn a_curve_over_a_hole_is_in_reach_beside_it() {
         across_x(0.0, [-10.0, 40.0], [0.0, 20.0], [0.0, 20.0, 10.0]),
     ];
     let mut laid = list.each_ref().map(Flat::laid);
-    laid[0].charts[0].holes = vec![vec![
-        [15.0, -5.0],
-        [25.0, -5.0],
-        [25.0, 5.0],
-        [15.0, 5.0],
-        [15.0, -5.0],
-    ]];
+    laid[0].charts[0].holes = vec![hole(
+        &[[15.0, -5.0], [25.0, -5.0], [25.0, 5.0], [15.0, 5.0]],
+        4,
+    )];
     let curve = |i: usize, j: usize| shared(i, &list[i], j, &list[j]).unwrap();
     let all = [curve(0, 1), curve(0, 2), curve(1, 2)];
     let (taken, met) = decided(&laid, &all, false);

@@ -203,13 +203,14 @@ fn ops_curve(c: &Curve) -> solidcore_ops::sweep::Curve {
     }
 }
 
-/// A sheet of a list trimmed by one another ([`sheets_meeting`]), the points to keep, and the length
-/// under which two of its places are one.
+/// A sheet of a list trimmed by one another ([`sheets_meeting`]), the points to keep, the length
+/// under which two of its places are one, and whether it cuts as one surface, past its edges.
 #[derive(Clone, Copy)]
 pub struct Listed<'a> {
     pub body: &'a Brep,
     pub keep: &'a [[f64; 3]],
     pub near: f64,
+    pub one: bool,
 }
 
 pub use solidcore_ops::sheets_meeting::{Kind, Meeting, Meets, Note};

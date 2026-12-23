@@ -45,6 +45,7 @@ fn meeting(list: &[(&Body, P3)], extend: bool) -> Meeting {
     let listed: Vec<Listed<'_>> = list
         .iter()
         .map(|(body, keep)| Listed {
+            one: true,
             body,
             keep: std::slice::from_ref(keep),
             near: 1e-6,

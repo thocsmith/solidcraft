@@ -1,15 +1,16 @@
 //! A sheet body laid out flat for a mutual trim of a list ([`Drawn`]), and the curves two sheets
 //! share as polylines in both layouts ([`shared`]): what [`super::sheet_stretches`] works on.
 //!
-//! Faces on one plane are one [`Chart`], whatever edges part them. A chart measures the
+//! Faces on one plane that hang together by their edges are one [`Chart`]. A chart measures the
 //! surface along its two parameter lines through the middle of the face: a plane is itself, a
 //! cylinder is unrolled, a cone too, as wide all along as at the middle; a B-spline surface is as
 //! true as its lines are evenly spaced. A place of a surface closed all round is the copy nearest
 //! the outline's middle.
 //!
-//! A cylinder and a cone are asked for curves all round, as they cut. A B-spline surface is carried on first, by what the sheets near it can ask of it, and only as
-//! far as it runs on ([`runs_on`]). A surface that can't be carried on keeps its drawn outline:
-//! its sheet is cut, and not continued.
+//! A plane, a cylinder and a cone are asked for curves all over, a cylinder and a cone all round, as
+//! they cut, whether their sheets may be continued or not. A B-spline surface is carried on first, by
+//! what the sheets near it can ask of it, and only as far as it runs on ([`runs_on`]). A surface that
+//! can't be carried on keeps its drawn outline: its sheet is cut, and not continued.
 
 use super::planar_disjoint::cross2;
 use super::sheet_charts::{carried_on, runs_on, sections};
@@ -42,6 +43,9 @@ const TURN: f64 = 5.0;
 const OFF: f64 = 1e-3;
 /// How near its point a cone is asked for curves, in the length of its sheet.
 const TIP: f64 = 1e-3;
+/// What two sides that go round to each other leave open of the way between them: the surface
+/// can't come round to itself.
+const APART: f64 = 1e-3;
 /// The most sizes a B-spline surface is asked to run on: past two or three it has turned away.
 const SPLINE: f64 = 3.0;
 
@@ -317,17 +321,21 @@ impl Drawn {
         let (mut edges, mut owns): (Vec<(EdgeId, Point3)>, Vec<Own>) = (Vec::new(), Vec::new());
         for f in faces(b, None)? {
             let own = Self::face(k, b, f, near, &mut ids, &mut edges)?;
-            let mut into = None;
-            for (i, o) in owns.iter().enumerate() {
-                if o.has(k, &own, near)? {
-                    into = Some(i);
-                    break;
+            // It may be what joins several.
+            let (mut apart, mut whole): (Vec<Own>, Option<Own>) = (Vec::new(), None);
+            for o in std::mem::take(&mut owns) {
+                if !o.shares_an_edge(&own) || !o.has(k, &own, near)? {
+                    apart.push(o);
+                } else if let Some(w) = &mut whole {
+                    w.join(k, o)?;
+                } else {
+                    let mut o = o;
+                    o.join(k, own.clone())?;
+                    whole = Some(o);
                 }
             }
-            match into.and_then(|i| owns.get_mut(i)) {
-                Some(o) => o.join(k, own)?,
-                None => owns.push(own),
-            }
+            apart.push(whole.unwrap_or(own));
+            owns = apart;
         }
         let all = || {
             let runs = owns.iter().flat_map(|o| o.loops.iter().flatten());
@@ -450,6 +458,12 @@ impl Drawn {
 }
 
 impl Own {
+    fn shares_an_edge(&self, other: &Own) -> bool {
+        let mut mine = self.loops.iter().flatten();
+        let theirs = || other.loops.iter().flatten();
+        mine.any(|r| theirs().any(|s| s.edge == r.edge))
+    }
+
     /// Whether the faces of `other` lie on this surface: an analytic one of the same kind.
     fn has(&self, k: &Kernel, other: &Own, near: f64) -> Result<bool> {
         let kinds = [&self.surface, &other.surface].map(|s| std::mem::discriminant(s.kind()));
@@ -650,7 +664,7 @@ impl Own {
             self.over = self.wider(reach);
             self.surface = widened(&self.surface, &self.over);
             self.far = [f64::INFINITY; 4];
-        } else if let (SurfaceKind::Cone(c), true) = (self.surface.kind(), far > 0.0) {
+        } else if let SurfaceKind::Cone(c) = self.surface.kind() {
             let c = c.clone();
             let [low, high] = self.turn(k, &c, reach)?;
             self.measure(k)?;
@@ -659,7 +673,7 @@ impl Own {
             let [u, _] = &self.scale;
             let [whole, own] =
                 [&self.over, &self.drawn].map(|on| u.length(on.max().x) - u.length(on.min().x));
-            let left = 0.5 * (whole - own).max(0.0);
+            let left = 0.5 * (1.0 - APART) * (whole - own).max(0.0);
             self.far = [left, left, low, high];
             return Ok(());
         } else if far > 0.0 {
@@ -761,11 +775,7 @@ impl Own {
         let mut outline = rings.swap_remove(outer);
         // The face is on the left of its outline.
         if area(&outline) < 0.0 {
-            outline.reverse();
-            for side in &mut outline {
-                side.line.reverse();
-                side.at.reverse();
-            }
+            turn_round(&mut outline);
         }
         for side in &mut outline {
             let (Some(a), Some(b)) = (side.line.first(), side.line.last()) else {
@@ -788,11 +798,25 @@ impl Own {
                 });
             side.limit = past.map_or(f64::INFINITY, |(_, far)| far);
         }
-        let holes = rings
-            .iter()
-            .map(|r| r.iter().flat_map(|s| s.line.iter().copied()).collect())
-            .collect();
-        Chart { outline, holes }
+        for ring in &mut rings {
+            if area(ring) > 0.0 {
+                turn_round(ring);
+            }
+            ring.iter_mut().for_each(|s| s.free = false);
+        }
+        Chart {
+            outline,
+            holes: rings,
+        }
+    }
+}
+
+/// Has the sides of a ring run the other way round.
+fn turn_round(ring: &mut [Side]) {
+    ring.reverse();
+    for side in ring {
+        side.line.reverse();
+        side.at.reverse();
     }
 }
 
@@ -831,7 +855,7 @@ pub fn lay_out(k: &Kernel, sheets: &mut [Drawn], carried: bool) -> Result<()> {
         let reach = (FARTHEST + 1.0) * size + whole;
         sheet.lay_out(
             k,
-            if carried { reach } else { size },
+            if carried { reach } else { size + whole },
             if carried { far } else { 0.0 },
         )?;
     }

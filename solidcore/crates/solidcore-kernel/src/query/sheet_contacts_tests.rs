@@ -12,7 +12,7 @@ fn stretch(a: (usize, &[usize], &[usize]), b: (usize, &[usize], &[usize]), gap: 
         heads: beyond.iter().copied().collect(),
         // The sheets that part it, until `laid` makes a cell of it.
         cells: parted.iter().copied().collect(),
-        ends_within: false,
+        uncut: false,
     });
     Stretch {
         on,
@@ -32,6 +32,7 @@ fn laid(sheets: usize, all: &[Stretch]) -> (Vec<Cells>, Vec<Stretch>) {
     let one = Cells {
         cells: vec![drawn()],
         keep: BTreeSet::from([0]),
+        ..Cells::default()
     };
     let (mut cells, mut all) = (vec![one; sheets], all.to_vec());
     for x in all.iter_mut().flat_map(|s| &mut s.on) {
@@ -160,8 +161,8 @@ fn sides_that_wait_for_each_other_settle() {
     let mut two = one.clone();
     one.on[0].heads.clear();
     two.on[1].heads.clear();
-    one.on[1].ends_within = true;
-    two.on[1].ends_within = true;
+    one.on[1].uncut = true;
+    two.on[1].uncut = true;
     let mut passes = 0;
     let mut poll = || {
         passes += 1;
@@ -183,6 +184,7 @@ fn what_stays_is_what_hangs_together_with_a_point_to_keep() {
     let mut ring = Cells {
         cells: vec![Cell::default(); 5],
         keep: BTreeSet::from([0]),
+        ..Cells::default()
     };
     for (i, c) in ring.cells.iter_mut().enumerate() {
         let past: &[usize] = if i == 4 { &[7] } else { &[] };
@@ -211,4 +213,43 @@ fn what_stays_is_what_hangs_together_with_a_point_to_keep() {
     ring.keep.insert(2);
     assert_eq!(stays(&ring, &[1, 2], &[]), [0, 1, 2]);
     assert_eq!(stays(&ring, &[1, 2], &[7]), [0, 1, 2, 4]);
+}
+
+/// Five cells in a row, 0 to 4, the point to keep in 0. Sheet 1 is on one surface and crosses the
+/// row twice, between 0 and 1 and between 1 and 2; sheet 2 between 3 and 4. Of sheet 1 a side stays,
+/// 0 with 2 and all beyond, so that sheet 2 has something to cut; of a sheet folded as sheet 1 is
+/// not, only what hangs together with the point. A way round the end of sheet 1's first curve leaves
+/// it no sides: nothing is parted by it.
+#[test]
+fn one_point_keeps_its_side_of_a_sheet_on_one_surface() {
+    let row = |sided: &[usize], borders: &[(usize, usize, &[usize])]| {
+        let mut row = Cells {
+            cells: vec![Cell::default(); 5],
+            keep: BTreeSet::from([0]),
+            sided: sided.iter().copied().collect(),
+        };
+        for c in &mut row.cells {
+            c.beyond.insert(BTreeSet::new());
+        }
+        for (a, b, by) in borders {
+            let by: BTreeSet<usize> = by.iter().copied().collect();
+            row.cells[*a].beside.insert((*b, by.clone()));
+            row.cells[*b].beside.insert((*a, by));
+        }
+        row
+    };
+    let stays = |cells: &Cells, cuts: &[usize]| -> Vec<usize> {
+        let staying = cells.staying(|_| true, |z| cuts.contains(&z));
+        staying.into_iter().collect()
+    };
+    let crossed: [(usize, usize, &[usize]); 4] =
+        [(0, 1, &[1]), (1, 2, &[1]), (2, 3, &[]), (3, 4, &[2])];
+    assert_eq!(stays(&row(&[], &crossed), &[1, 2]), [0]);
+    let both = row(&[1, 2], &crossed);
+    assert_eq!(stays(&both, &[1]), [0, 2, 3, 4]);
+    assert_eq!(stays(&both, &[1, 2]), [0, 2, 3]);
+    assert_eq!(stays(&row(&[1], &crossed), &[1, 2]), [0]);
+    let mut round = crossed.to_vec();
+    round.push((0, 1, &[]));
+    assert_eq!(stays(&row(&[1, 2], &round), &[1, 2]), [0, 1, 2, 3]);
 }

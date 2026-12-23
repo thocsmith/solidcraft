@@ -482,3 +482,43 @@ fn a_corner_and_a_sheet_that_meets_nothing() {
     ));
     meet(more).check(&pairs, &want);
 }
+
+/// A cylinder of radius 10 over 200 degrees: past each side its surface goes on over less than half
+/// of the 160 degrees left open, and the two together stay short of all of it. A flat sheet goes on
+/// without end; and a cylinder is there all round for the curves also where nothing is continued.
+#[test]
+fn the_sides_of_a_cylinder_do_not_come_round_to_each_other() {
+    let k = Kernel::default();
+    let at = |a: f64| {
+        [
+            10.0 * a.to_radians().det_cos(),
+            15.0,
+            10.0 * a.to_radians().det_sin(),
+        ]
+    };
+    let list = || {
+        vec![
+            arch(10.0, [0.0, 200.0], 30.0, at(100.0)),
+            level(-5.0, [-40.0, 40.0], [0.0, 30.0], [30.0, 15.0, -5.0]),
+        ]
+    };
+    let mut sheets = list();
+    lay_out(&k, &mut sheets, true).unwrap();
+    let sides = &sheets[0].laid.charts[0].outline;
+    let open = 10.0 * 160.0_f64.to_radians();
+    let round: Vec<f64> = sides
+        .iter()
+        .map(|s| s.limit)
+        .filter(|l| *l < open)
+        .collect();
+    assert_eq!(round.len(), 2, "{round:?}");
+    let both: f64 = round.iter().sum();
+    assert!(
+        both < open * (1.0 - 1e-4) && both > open * (1.0 - 1e-2),
+        "{both} of {open}"
+    );
+    let mut sheets = list();
+    lay_out(&k, &mut sheets, false).unwrap();
+    // z = -5 crosses the whole cylinder twice, x = -5 sqrt 3 on the arch as drawn or not.
+    assert_eq!(shared(&k, &sheets).unwrap().len(), 2);
+}

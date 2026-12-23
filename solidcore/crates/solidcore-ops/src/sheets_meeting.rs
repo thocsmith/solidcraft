@@ -27,6 +27,8 @@ pub struct Listed<'a> {
     pub keep: &'a [[f64; 3]],
     /// The length.
     pub near: f64,
+    /// Whether the caller cuts with it as one surface, past its edges, and keeps one side.
+    pub one: bool,
 }
 
 /// What the caller is to tell the user.
@@ -91,9 +93,11 @@ pub fn sheets_meeting(listed: &[Listed<'_>], extend: bool) -> Result<Meeting> {
             .iter()
             .map(|[x, y, z]| Point3::new(*x, *y, *z))
             .collect();
-        drawn.push(read_body(CALL, sheet.body, |k, b| {
+        let mut read = read_body(CALL, sheet.body, |k, b| {
             Drawn::read(k, b, &keep, sheet.near)
-        })?);
+        })?;
+        read.laid.one = sheet.one;
+        drawn.push(read);
     }
     run(CALL, |k| {
         lay_out(k, &mut drawn, extend)?;

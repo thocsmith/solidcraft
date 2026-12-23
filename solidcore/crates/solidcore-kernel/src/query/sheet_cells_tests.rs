@@ -22,7 +22,30 @@ fn rectangle([a, b]: Place, [c, d]: Place, keep: &[Place]) -> Laid {
         keep: keep.iter().map(|p| (0, *p)).collect(),
         size: dist([a, b], [c, d]),
         near: 1e-6,
+        one: true,
     }
+}
+
+/// A hole with these corners, in order, its edges numbered from `first`.
+fn hole(corners: &[Place], first: usize) -> Vec<Side> {
+    let next = corners.iter().cycle().skip(1);
+    let sides = corners.iter().zip(next).enumerate();
+    let mut hole: Vec<Side> = sides
+        .map(|(i, (p, q))| Side {
+            edge: first + i,
+            line: vec![*p, *q],
+            at: vec![0.0, 1.0],
+            free: false,
+            limit: f64::INFINITY,
+        })
+        .collect();
+    // Drawn the way an outline runs; the face is outside it.
+    hole.reverse();
+    for side in &mut hole {
+        side.line.reverse();
+        side.at.reverse();
+    }
+    hole
 }
 
 /// A curve on sheet 0, chart `chart`, that it shares with `by`.
@@ -113,7 +136,10 @@ fn only_the_side_nothing_closes_is_endless() {
 #[test]
 fn a_curve_parts_a_sheet_only_right_across() {
     let mut laid = rectangle([0.0, 0.0], [40.0, 30.0], &[[20.0, 5.0]]);
-    laid.charts[0].holes = vec![vec![[15.0, 10.0], [25.0, 10.0], [25.0, 20.0], [15.0, 20.0]]];
+    laid.charts[0].holes = vec![hole(
+        &[[15.0, 10.0], [25.0, 10.0], [25.0, 20.0], [15.0, 20.0]],
+        4,
+    )];
     let over = [(0, [20.0, 25.0])];
     let ends = curve(1, 0, &[[-50.0, 15.0], [12.0, 15.0]]);
     assert_eq!(stays(&laid, &[ends], &[1], &[], &over), [true]);
@@ -297,4 +323,29 @@ fn a_stop_ends_the_joining() {
     let mut poll = || Err(SolidError::cancelled("test"));
     let stopped = cells(0, &laid, &across, &[], &|_| false, &mut poll);
     assert!(stopped.unwrap_err().is_cancelled());
+}
+
+/// A plate with a hole and a sheet that goes on from the hole's lower edge, 15 long: the two hang
+/// together there, all of it or, cut across the hole's middle, the half with the point; past the
+/// cut, on the sheet's own chart, nothing does.
+#[test]
+fn a_surface_joined_at_a_hole_hangs_together_with_the_sheet() {
+    let mut laid = rectangle([0.0, 0.0], [40.0, 30.0], &[[5.0, 5.0]]);
+    laid.charts[0].holes = vec![hole(
+        &[[15.0, 10.0], [25.0, 10.0], [25.0, 20.0], [15.0, 20.0]],
+        4,
+    )];
+    let mut on = rectangle([15.0, 0.0], [25.0, 15.0], &[]).charts.remove(0);
+    for (side, edge) in on.outline.iter_mut().zip([4, 10, 11, 12]) {
+        side.edge = edge;
+        side.free = edge != 4;
+    }
+    laid.charts.push(on);
+    let at = [(1, [16.0, 7.0]), (1, [24.0, 7.0])];
+    assert_eq!(stays(&laid, &[], &[], &[], &at), [true, true]);
+    let across = [
+        curve(1, 0, &[[20.0, -100.0], [20.0, 100.0]]),
+        curve(1, 1, &[[20.0, -100.0], [20.0, 100.0]]),
+    ];
+    assert_eq!(stays(&laid, &across, &[], &[], &at), [true, false]);
 }

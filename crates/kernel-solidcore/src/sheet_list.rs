@@ -37,14 +37,21 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
         check_keep(&TrimKeep::Regions(keep))?;
         breps.push((crate::native::smlib_body(body)?, keep.iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(), touch_of(body)));
     }
-    let given: Vec<Listed> = breps.iter().map(|(body, keep, near)| Listed { body, keep, near: *near }).collect();
+    let one_surface: Vec<bool> = listed.iter().map(|s| on_one_surface(s.body)).collect();
+    let given: Vec<Listed> = breps.iter().zip(&one_surface).map(|((body, keep, near), one)| Listed { body, keep, near: *near, one: *one }).collect();
     let met = solidcraft_smlib::trim::sheets_meeting(&given, extend).map_err(|e| crate::smlib_error("trim: how the surfaces meet", e))?;
     let mut grown = Vec::with_capacity(listed.len());
     for (sheet, meets) in listed.iter().zip(&met.sheets) {
         grown.push(if meets.lengths.is_empty() { None } else { Some(continued(sheet, meets)?) });
     }
     let name = |k: usize| listed.get(k).map_or("", |s| s.name);
-    let mut notes: Vec<String> = met.notes.iter().map(|n| words(n, name, extend)).collect();
+    let mut notes: Vec<String> = Vec::new();
+    // Two sides that end at one corner say the same.
+    for note in met.notes.iter().map(|n| words(n, name, extend)) {
+        if !notes.contains(&note) {
+            notes.push(note);
+        }
+    }
     let cut_by: Vec<Vec<usize>> = met.sheets.into_iter().map(|s| s.cut_by).collect();
     let alone: Vec<bool> = (0..listed.len()).map(|k| cut_by.get(k).is_some_and(Vec::is_empty) && !cut_by.iter().flatten().any(|l| *l == k)).collect();
     if alone.iter().all(|a| *a) {
@@ -53,7 +60,7 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
     for (k, _) in alone.iter().enumerate().filter(|(_, a)| **a) {
         notes.push(format!("`{}` meets none of the other surfaces and is left as it is", name(k)));
     }
-    Ok(SheetsMeeting { grown, cut_by, one_surface: listed.iter().map(|s| on_one_surface(s.body)).collect(), alone, notes })
+    Ok(SheetsMeeting { grown, cut_by, one_surface, alone, notes })
 }
 
 /// `sheet` continued as `meets` says, and checked against it.
