@@ -1153,8 +1153,9 @@ fn a_step_meets_a_line_within_its_own_length() {
 /// A fit whose middles agree with the truth is not done while its quarter points do not: the truth
 /// `(t, 0.001 sin 32 pi t, 0)` on [0, 1]. Through 17 stations (every 1/16) the fit is the straight
 /// line, and the middles (odd 32nds) lie on it too, as the sine is zero at every 32nd; the quarter
-/// points (odd 64ths) are 0.001 off it, 100 tolerances. More stations are put in until both are
-/// within the tolerance, and so is every point between.
+/// points (odd 64ths) are 0.001 off it, 100 tolerances. Read at the middles it is done; read at the
+/// quarter points too it gets stations until both are within the tolerance, and so is every point
+/// between.
 #[test]
 fn a_fit_right_only_at_its_middles_gets_more_stations() {
     let k = Kernel::default();
@@ -1169,9 +1170,14 @@ fn a_fit_right_only_at_its_middles_gets_more_stations() {
     let quarter = first[0] + 0.25 * (first[1] - first[0]);
     assert!((at(quarter).y - 0.001).abs() <= 1e-12);
     assert!(at(0.5 * (first[0] + first[1])).y.abs() <= 1e-12);
-    let out = fitted(&k, stations, |t| Ok(at(t)), 1e-5).unwrap();
+    let out = fitted(&k, stations, |t| Ok(at(t)), Read::Middles, 1e-5).unwrap();
+    assert!(
+        out.stations == FIRST_STATIONS && out.worst <= 1e-12,
+        "{out:?}"
+    );
+    let out = fitted(&k, stations, |t| Ok(at(t)), Read::Quarters, 1e-5).unwrap();
     assert!(out.stations > FIRST_STATIONS && out.stations < MAX_STATIONS);
-    assert!(out.worst <= 1e-5 && out.between <= 1e-5, "{out:?}");
+    assert!(out.worst <= 1e-5, "{out:?}");
     for i in 0..=1000 {
         let t = f64::from(i) / 1000.0;
         let off = out.curve.evaluate_point(&k, t).unwrap().distance(at(t));

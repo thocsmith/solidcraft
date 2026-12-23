@@ -5,7 +5,7 @@
 //! Not upstream. [`super::extend_trim`]'s construction carried onto a curved surface, its
 //! straight lines the surface's geodesics:
 //! - The picked edge moves `distance` outward across the surface: to its geodesic offset
-//!   ([`geodesic_offset`]), each point the end of the geodesic of length `distance` that leaves
+//!   ([`geodesic_offset_to_quarters`]), each point the end of the geodesic of length `distance` that leaves
 //!   the edge square to it, away from the face (the side the face's outer loop does not wind
 //!   round, its winding the kernel's [`compute_loop_orientation_3d`]). An edge is offset piece
 //!   by piece between its knots (a rational circle's quarters, a cubic's simple knots: the
@@ -67,7 +67,7 @@
 use crate::curve::curve::p2::CurveKind;
 use crate::curve::curve::Curve;
 use crate::curve::geodesic_offset::{
-    geodesic_end, geodesic_from, geodesic_offset, GeodesicError, Overrun, Side,
+    geodesic_end, geodesic_from, geodesic_offset_to_quarters, GeodesicError, Overrun, Side,
 };
 use crate::error::{native_failure, Result, SolidError};
 use crate::geom::extent1d::Extent1d;
@@ -335,7 +335,7 @@ fn overran(e: GeodesicError) -> SolidError {
 ///   ([`ExtendRefusal::PastContinuation`]) or crosses the face's own outline, or past the other
 ///   end of a neighbour that heads outward ([`ExtendRefusal::CrossesOutline`]);
 /// - `InvalidInput`: a distance not finite and positive; `e` not an edge of `f`'s outer loop;
-///   the picked edge's geodesic offset refused otherwise ([`geodesic_offset`]: the surface is
+///   the picked edge's geodesic offset refused otherwise ([`geodesic_offset_to_quarters`]: the surface is
 ///   singular on its way);
 /// - `Unsupported`: a plane, a vertex loop, an outer loop of fewer than three edges, an edge the
 ///   outer loop runs along twice (a seam), a face whose outer loop does not run round it
@@ -1765,9 +1765,9 @@ fn on_neighbour(
     })
 }
 
-/// `curve` over `ivl` offset `distance` along `s` (over `dom`) to `side` ([`geodesic_offset`]),
-/// within a tenth of `tol` (measured at each span's middle and quarter points against the
-/// geodesics shot there, [`geodesic_offset`]: not proved), and each piece whose distance
+/// `curve` over `ivl` offset `distance` along `s` (over `dom`) to `side`, within a tenth of `tol`
+/// ([`geodesic_offset_to_quarters`]: measured at each span's middle and quarter points against the
+/// geodesics shot there, not proved), and each piece whose distance
 /// from `s` is enclosed ([`moved_edge_gap`]) proved within `tol` of it over its whole length: the
 /// face is built again from it, so a piece proved off the surface between the points measured
 /// is refused (one not enclosed is taken on the measured gaps, and counted): piece by piece between
@@ -1822,10 +1822,10 @@ fn offset_by_pieces(
         let mut part = curve.copy(k)?;
         let mut span = Extent1d::from_raw(*a, *z);
         part.trim(k, &mut span, TrimMode::Silent)?;
-        let off =
-            geodesic_offset(k, s, dom, &part, &span, distance, side, 0.1 * tol).map_err(overran)?;
+        let off = geodesic_offset_to_quarters(k, s, dom, &part, &span, distance, side, 0.1 * tol)
+            .map_err(overran)?;
         #[allow(clippy::neg_cmp_op_on_partial_ord)] // refuses NaN too
-        if !(off.worst.max(off.between) <= 0.1 * tol) {
+        if !(off.worst <= 0.1 * tol) {
             // the offset is not within a tenth of the tolerance
             return Err(SolidError::NotConverged {
                 operation: OP,
@@ -3429,8 +3429,9 @@ mod tests {
         // what was measured passes: the offset through the stations, its gaps at the spans'
         // middles and quarter points within a tenth of the tolerance
         let off =
-            geodesic_offset(&k, &bumped, &dom, &edge, &ivl, 2.0, Side::Left, 0.1 * TOL).unwrap();
-        assert!(off.worst.max(off.between) <= 0.1 * TOL, "{off:?}");
+            geodesic_offset_to_quarters(&k, &bumped, &dom, &edge, &ivl, 2.0, Side::Left, 0.1 * TOL)
+                .unwrap();
+        assert!(off.worst <= 0.1 * TOL, "{off:?}");
         // the curve runs 4.4e-5 under the bump
         let under = off.curve.evaluate_point(&k, 0.52125).unwrap();
         assert!(under.distance(top) >= 40.0 * TOL, "{under:?} {top:?}");
