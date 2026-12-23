@@ -10981,11 +10981,68 @@ fn a_closed_loft_refuses_what_has_ends() {
         ("solid.loft", json!({"sections": four, "closed": true, "continuity": ["g1", "g0"]}), "no ends"),
         ("surface.loft", json!({"sections": four, "closed": true, "continuity": ["g1", "g1"]}), "no ends"),
         ("solid.loft", json!({"sections": four, "closed": true, "rails": [{"sketch": "R", "curves": ["c1"]}]}), "guide rails"),
+        ("solid.loft", json!({"sections": four, "closed": true, "centerline": {"sketch": "R", "curves": ["c1"]}}), "centerline"),
         ("solid.loft", json!({"sections": four, "closed": "yes"}), "true or false"),
     ] {
         let e = s.execute(cmd, &p).unwrap_err().to_string();
         assert!(e.contains(words), "{cmd} {p}: {e}");
         assert_eq!(s.doc.features.len(), features, "{cmd} {p}: nothing added");
+    }
+    // A Surface Loft has no centerline here, and its contract says so. One that gets a centerline
+    // says what a closed loft does with it: it is never left out in silence.
+    s.param_check = crate::schema::ParamCheck::Strict;
+    let p = json!({"sections": four, "closed": true, "centerline": {"sketch": "R", "curves": ["c1"]}});
+    let e = s.execute("surface.loft", &p).unwrap_err().to_string();
+    assert!(e.contains("centerline"), "{e}");
+    assert_eq!(s.doc.features.len(), features, "nothing added");
+}
+
+/// #34056: a closed loft builds whether or not its sections' vertices line up, at any size. The
+/// issue's ring with its second circle drawn as four arcs, the first vertex `d` mm of arc round
+/// from where the circles start, either way: the same circles, so the same ring (the volume moves
+/// with the square of the turn, 0.065 of it: under 1e-6), as a solid and as a closed sheet, and a
+/// hundred times larger.
+#[test]
+fn a_closed_loft_builds_with_a_seam_a_hair_from_a_sections_vertex() {
+    let mut s = Session::default();
+    for (k, scale) in [1.0, 100.0].into_iter().enumerate() {
+        let (big_r, r) = (50.0 * scale, 5.0 * scale);
+        for (i, (plane, x)) in [("XZ", big_r), ("XZ", -big_r), ("YZ", -big_r)].into_iter().enumerate() {
+            run(&mut s, "sketch.create", json!({"plane": plane, "name": format!("K{k}C{i}")}));
+            run(&mut s, "sketch.circle.center", json!({"center": [x, 0], "radius": r}));
+            run(&mut s, "sketch.finish", json!({}));
+        }
+        for (j, d) in [1e-7, 1e-5, 1e-3, -1e-3, 1e-2, -1e-2].into_iter().enumerate() {
+            let what = format!("x{scale}, {d} mm");
+            let at = |eighth: usize| {
+                let (sin, cos) = cad_geom::det::sin_cos(d / r + eighth as f64 * std::f64::consts::FRAC_PI_4);
+                [big_r + r * cos, r * sin]
+            };
+            let arcs = format!("K{k}A{j}");
+            run(&mut s, "sketch.create", json!({"plane": "YZ", "name": arcs}));
+            for q in 0..4 {
+                let p = json!({"start": at(2 * q), "through": at(2 * q + 1), "end": at((2 * q + 2) % 8)});
+                run(&mut s, "sketch.arc.three_point", p);
+            }
+            run(&mut s, "sketch.finish", json!({}));
+            let name = |i: usize| json!({"sketch": format!("K{k}C{i}")});
+            let sections = json!([name(0), {"sketch": arcs}, name(1), name(2)]);
+            let (ring, sheet) = (format!("K{k}Ring{j}"), format!("K{k}Sheet{j}"));
+            run(&mut s, "solid.loft", json!({"sections": sections, "closed": true, "operation": "new", "body_name": ring}));
+            run(&mut s, "surface.loft", json!({"sections": sections, "closed": true, "body_name": sheet}));
+            let want = 7625.0 * std::f64::consts::PI * scale * scale * scale;
+            let v = body_volume(&s, &ring);
+            assert!((v - want).abs() < 1e-6 * want, "{what}: {v} (want {want})");
+            let st = s.model.state();
+            let area = |name: &str| {
+                let b = &st.body(name).unwrap().body;
+                assert!(b.validity().is_empty(), "{what}, {name}: {:?}", b.validity());
+                assert_eq!(b.shell_count(), 1, "{what}, {name}");
+                solidcraft_kernel::measure(b).unwrap().area
+            };
+            let (solid, sheet) = (area(&ring), area(&sheet));
+            assert!((solid - sheet).abs() < 1e-6 * solid, "{what}: {solid} and {sheet}");
+        }
     }
 }
 

@@ -218,6 +218,26 @@ fn a_solid_loft_runs_through_flat_3d_sketch_loops_exactly() {
     }
 }
 
+/// A closed loft (#34056) through flat 3D sketch loops: four R5 circles, each two 3D arcs, round a
+/// ring of radius 50 close into the ring the same planar circles make, `7625π` mm³
+/// (`a_closed_loft_through_four_circles_is_a_ring` derives it).
+#[test]
+fn a_closed_solid_loft_runs_through_flat_3d_sketch_loops() {
+    let mut s = crate::session();
+    let mut sections = Vec::new();
+    for (i, [c, d]) in [[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0]].into_iter().enumerate() {
+        let name = format!("Ring{i}");
+        let (outer, inner) = ([55.0 * c, 55.0 * d, 0.0], [45.0 * c, 45.0 * d, 0.0]);
+        run(&mut s, "sketch.create3d", json!({ "name": name }));
+        run(&mut s, "sketch.arc3d", json!({ "start": outer, "through": [50.0 * c, 50.0 * d, 5.0], "end": inner }));
+        run(&mut s, "sketch.arc3d", json!({ "start": inner, "through": [50.0 * c, 50.0 * d, -5.0], "end": outer }));
+        run(&mut s, "sketch.finish", json!({}));
+        sections.push(json!({ "sketch": name }));
+    }
+    run(&mut s, "solid.loft", json!({ "sections": sections, "closed": true, "operation": "new", "body_name": "Ring" }));
+    near_to(body_volume(&mut s, "Ring"), 7625.0 * std::f64::consts::PI, 1e-6, "closed ring");
+}
+
 /// What a solid loft through 3D sketch loops refuses, changing nothing: a sketch with no profile
 /// in its plane and two flat 3D loops (pick one), a loop it does not have, two loops in one
 /// section, `profiles`, `point` or `face` with `profiles_3d`, and a loop that is not flat. A

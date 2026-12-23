@@ -7403,3 +7403,128 @@ fn closed_loft_through_sections_with_holes_is_refused() {
         other => panic!("{other:?}"),
     }
 }
+
+/// A closed ring solid through `sections`, checked: no free edge, and valid at every level.
+fn checked_ring(sections: &[Vec<Curve>], what: &str) -> Body {
+    let ring = loft_with_ends(sections, true, [LoftEnd::Closed; 2], false)
+        .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+    assert!(
+        solidcore_ops::stitch::open_edges(&ring).unwrap().is_empty(),
+        "{what}: a free edge"
+    );
+    let report = ring.check(CheckLevel::All).unwrap();
+    assert!(report.is_valid(), "{what}: {}", report.text);
+    ring
+}
+
+/// #34056: a large ring closes as a small one does. Eight circles round rings of radius 50, 1000
+/// and 5000, thick (a tenth of the ring's radius) and thin (R5): the volume and the area are the
+/// closed form's ([`ring_area_volume`]) to the same relative accuracy at every size.
+#[test]
+fn a_closed_loft_is_as_exact_when_it_is_large() {
+    for big_r in [50.0, 1000.0, 5000.0] {
+        for r in [5.0, big_r / 10.0] {
+            let what = format!("R {big_r}, r {r}");
+            let ring = checked_ring(&ring_sections(8, big_r, r), &what);
+            let (area, volume) = ring_area_volume(8, big_r, r);
+            let (v, a) = (ring.volume(1e-10).unwrap(), ring.area(1e-10).unwrap());
+            assert!(
+                rel(v, volume) < 1e-6 && rel(a, area) < 1e-6,
+                "{what}: volume {v} ({volume}), area {a} ({area})"
+            );
+        }
+    }
+}
+
+/// #34056: a section whose start, or whose vertices, lie a hair round from the other sections'.
+/// Four R5 circles round a ring of radius 50, the second drawn as four arcs, `d` mm of arc on
+/// either way: all four vertices moved (its seam is then a hair from the others' quarter points),
+/// or the second vertex alone (two sections' knots a hair apart). The section is the same circle
+/// each time, only its points pair `δ = d / 5` radians further round. The configuration mirrored
+/// in the ring's plane is the one with `−δ` and has the same volume, so the volume has no term in
+/// `δ`: it is the ring's of [`ring_area_volume`] but for a term in `δ²` (0.065 δ² of it,
+/// integrated by hand for the whole circle turned), at most 4e-6 radians squared here, so the
+/// ring is held to 1e-6 throughout.
+#[test]
+fn a_closed_loft_builds_with_a_vertex_a_hair_from_the_others() {
+    let (big_r, r) = (50.0, 5.0);
+    let (_, volume) = ring_area_volume(4, big_r, r);
+    // the second section, at (0, R): its circle about −x from the reference +y
+    let arcs = |at: [f64; 5]| -> Vec<Curve> {
+        at.windows(2)
+            .map(|w| Curve::Arc {
+                center: [0.0, big_r, 0.0],
+                axis: [-1.0, 0.0, 0.0],
+                reference: [0.0, 1.0, 0.0],
+                radius: r,
+                start: w[0],
+                end: w[1],
+            })
+            .collect()
+    };
+    for d in [1e-9, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2] {
+        for turn in [d / r, -d / r] {
+            let q = FRAC_PI_2;
+            for (what, at) in [
+                (
+                    "every vertex",
+                    [0.0, q, 2.0 * q, 3.0 * q, TAU].map(|a| a + turn),
+                ),
+                ("one vertex", [0.0, q + turn, 2.0 * q, 3.0 * q, TAU]),
+            ] {
+                let mut sections = ring_sections(4, big_r, r);
+                sections[1] = arcs(at);
+                let what = format!("{what}, {turn:e} round");
+                let v = checked_ring(&sections, &what).volume(1e-10).unwrap();
+                assert!(rel(v, volume) < 1e-6, "{what}: volume {v} ({volume})");
+            }
+        }
+    }
+}
+
+/// #34056, #33625: where a closed loft lies does not change its shape, and the spacing kept for
+/// lofts made before #33625 changes nothing in it: there was no closed loft then. A ring through
+/// circles and squares in turn: a circle's control points have weights and a square's have none, so
+/// measured between homogeneous control points the steps are equal only round the origin.
+#[test]
+fn a_closed_loft_has_one_shape_wherever_it_lies() {
+    let ring = |by: [f64; 3], homogeneous: bool| -> f64 {
+        let sections: Vec<Vec<Curve>> = (0..4)
+            .map(|k| {
+                let a = TAU * k as f64 / 4.0;
+                let (c, s) = (det::cos(a), det::sin(a));
+                let centre = [by[0] + 50.0 * c, by[1] + 50.0 * s, by[2]];
+                if k % 2 == 0 {
+                    return vec![circle(centre, [-s, c, 0.0], [c, s, 0.0], 5.0)];
+                }
+                // a square on its corners, from the outermost one the way the circles go (down)
+                let corner =
+                    |out: f64, up: f64| [centre[0] + out * c, centre[1] + out * s, centre[2] + up];
+                let corners = [
+                    corner(5.0, 0.0),
+                    corner(0.0, -5.0),
+                    corner(-5.0, 0.0),
+                    corner(0.0, 5.0),
+                ];
+                (0..4)
+                    .map(|i| line(corners[i], corners[(i + 1) % 4]))
+                    .collect()
+            })
+            .collect();
+        let made = loft_with_ends(&sections, true, [LoftEnd::Closed; 2], homogeneous)
+            .unwrap_or_else(|e| panic!("{by:?}: {e:?}"));
+        made.volume(1e-10).unwrap()
+    };
+    let near = ring([0.0; 3], false);
+    for (by, homogeneous) in [
+        ([300.0, -200.0, 1000.0], false),
+        ([300.0, -200.0, 1000.0], true),
+        ([0.0; 3], true),
+    ] {
+        let v = ring(by, homogeneous);
+        assert!(
+            rel(v, near) < 1e-8,
+            "moved by {by:?}, homogeneous {homogeneous}: {v}, {near} at the origin"
+        );
+    }
+}
