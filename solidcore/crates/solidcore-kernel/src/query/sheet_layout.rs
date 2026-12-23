@@ -878,3 +878,7 @@ pub fn point_at(
     let (own, p) = found.ok_or_else(|| missing("a place on a shared curve"))?;
     own.surface.evaluate_point(k, own.params(p))
 }
+
+#[cfg(test)]
+#[path = "sheet_layout_tests.rs"]
+mod tests;

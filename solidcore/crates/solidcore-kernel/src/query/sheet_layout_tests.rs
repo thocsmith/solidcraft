@@ -1,0 +1,306 @@
+//! Sheets read off their bodies, laid out and met, by hand value: what [`lay_out`] and [`shared`]
+//! give to [`stretches`], and the lengths that come of it.
+
+use std::collections::BTreeSet;
+
+use super::super::sheet_contacts::{settle, Contacts};
+use super::super::sheet_stretches::{stretches, Taken};
+use super::*;
+use crate::curve::curve::Curve;
+use crate::geom::axis2_placement::Axis2Placement;
+use crate::math::det::DetMath;
+use crate::primitive::api_curves::create_line_segment;
+use crate::primitive::api_trim_ops::create_planar_faces;
+use crate::surface::cone::Cone;
+use crate::topology::brep::sheet::sheet_on;
+
+const PI: f64 = std::f64::consts::PI;
+
+type P3 = [f64; 3];
+
+fn point([x, y, z]: P3) -> Point3 {
+    Point3::new(x, y, z)
+}
+
+/// The flat sheet with these corners, in order, to keep the piece with `keep`.
+fn flat(corners: &[P3], keep: P3) -> Drawn {
+    let mut k = Kernel::default();
+    let next = corners.iter().cycle().skip(1);
+    let sides: Vec<Curve> = corners
+        .iter()
+        .zip(next)
+        .map(|(a, b)| Curve::from(create_line_segment(point(*a), point(*b)).unwrap()))
+        .collect();
+    let b = create_planar_faces(&mut k, &sides).unwrap();
+    Drawn::read(&k, &b, &[point(keep)], 1e-6).unwrap()
+}
+
+/// z = `z` over a box in x and y.
+fn level(z: f64, [a, b]: [f64; 2], [c, d]: [f64; 2], keep: P3) -> Drawn {
+    flat(&[[a, c, z], [b, c, z], [b, d, z], [a, d, z]], keep)
+}
+
+/// The sheet over y in 0..`long` that runs from `from` to `to` in x and z.
+fn strip(from: [f64; 2], to: [f64; 2], long: f64, keep: P3) -> Drawn {
+    let ([a, b], [c, d]) = (from, to);
+    flat(
+        &[[a, 0.0, b], [a, long, b], [c, long, d], [c, 0.0, d]],
+        keep,
+    )
+}
+
+/// The arch of radius `r` about the y axis over y in 0..`long`, from the angle `from` to `to`
+/// (degrees, 0 at +x and 90 at +z).
+fn arch(r: f64, [from, to]: [f64; 2], long: f64, keep: P3) -> Drawn {
+    let mut k = Kernel::default();
+    // X x Z = -Y: the axis runs toward -y from y = `long`.
+    let at = Axis2Placement::new(Vec3::new(0.0, long, 0.0), Vec3::X, Vec3::Z);
+    let c = Cone::create_canonical_bounded_cylinder(&k, &at, r, from, to, long).unwrap();
+    let (b, _) = sheet_on(&mut k, Surface::from(c), 1e-6).unwrap();
+    Drawn::read(&k, &b, &[point(keep)], 1e-6).unwrap()
+}
+
+/// A list laid out and decided.
+struct Met {
+    sheets: Vec<Drawn>,
+    curves: Vec<Shared>,
+    taken: Taken,
+    met: Contacts,
+}
+
+fn meet(mut sheets: Vec<Drawn>) -> Met {
+    let k = Kernel::default();
+    lay_out(&k, &mut sheets, true).unwrap();
+    let curves = shared(&k, &sheets).unwrap();
+    let laid: Vec<Laid> = sheets.iter().map(|d| d.laid.clone()).collect();
+    let on = |sheet: usize, chart: usize, way| straight(&k, &sheets[sheet], chart, way);
+    let taken = stretches(&laid, &curves, &on, &mut || Ok(())).unwrap();
+    let met = settle(laid.len(), &taken.stretches, &mut || Ok(())).unwrap();
+    Met {
+        sheets,
+        curves,
+        taken,
+        met,
+    }
+}
+
+impl Met {
+    /// The points of a shared curve between the two sheets, as each of them has it.
+    fn curve(&self, i: usize, j: usize) -> Vec<[Point3; 2]> {
+        let k = Kernel::default();
+        let found: Vec<&Shared> = self.curves.iter().filter(|s| s.sheets == [i, j]).collect();
+        assert_eq!(found.len(), 1, "curves of {i} and {j}");
+        let s = found[0];
+        let on = |which: usize, p: Place| {
+            let own = &self.sheets[s.sheets[which]].owns[s.charts[which]];
+            own.surface.evaluate_point(&k, own.params(p)).unwrap()
+        };
+        s.line.iter().map(|p| [on(0, p[0]), on(1, p[1])]).collect()
+    }
+
+    /// The pairs cut, both ways, and each length by the sheet and the middle of its side.
+    fn check(&self, cuts: &[(usize, usize)], lengths: &[(usize, P3, f64)]) {
+        let both: BTreeSet<(usize, usize)> = cuts
+            .iter()
+            .flat_map(|(a, b)| [(*a, *b), (*b, *a)])
+            .collect();
+        assert_eq!(self.met.cuts, both);
+        let got = self.taken.lengths(&self.met);
+        for ((i, edge), by) in &got {
+            let at = self.sheets[*i].edges[*edge].1;
+            let want = lengths
+                .iter()
+                .find(|(s, p, _)| s == i && point(*p).distance(at) < 1e-6);
+            let want = want.unwrap_or_else(|| panic!("sheet {i} continued at {at:?} by {by}"));
+            assert!(
+                (by - want.2).abs() < 1e-5,
+                "sheet {i} at {at:?}: {by}, not {}",
+                want.2
+            );
+        }
+        assert_eq!(got.len(), lengths.len(), "{got:?}");
+    }
+}
+
+/// A plane has no curve past the box it was made over: over the same wide boxes, the planes of two
+/// sheets 5 apart share nothing as they come from the sheets, and one line made anew.
+#[test]
+fn a_plane_is_made_anew_over_the_box_asked_for() {
+    let k = Kernel::default();
+    let a = level(0.0, [0.0, 40.0], [0.0, 30.0], [5.0, 15.0, 0.0]);
+    let b = strip([20.0, 5.0], [20.0, 25.0], 30.0, [20.0, 15.0, 20.0]);
+    let (a, b) = (&a.owns[0], &b.owns[0]);
+    let (on_a, on_b) = (a.wider(100.0), b.wider(100.0));
+    let as_drawn = sections(&k, [&a.surface, &b.surface], [&on_a, &on_b], 1e-4, 1e-3).unwrap();
+    assert_eq!(as_drawn.len(), 0);
+    let wide = [widened(&a.surface, &on_a), widened(&b.surface, &on_b)];
+    let anew = sections(&k, [&wide[0], &wide[1]], [&on_a, &on_b], 1e-4, 1e-3).unwrap();
+    assert_eq!(anew.len(), 1);
+    // y from -100 to 130 on both.
+    let (p, q) = (anew[0].points[0], *anew[0].points.last().unwrap());
+    assert!((p.distance(q) - 230.0).abs() < 1e-3, "{p:?} {q:?}");
+}
+
+/// A wall over the middle of a floor, 5 short of it. They share x = 20, z = 0, as far as either
+/// may go (50 sizes; the wall's is sqrt(30^2 + 20^2) = 36.06), and the wall's low side goes 5.
+#[test]
+fn a_wall_that_stops_short_of_a_floor() {
+    let list = meet(vec![
+        level(0.0, [0.0, 40.0], [0.0, 30.0], [5.0, 15.0, 0.0]),
+        strip([20.0, 5.0], [20.0, 25.0], 30.0, [20.0, 15.0, 20.0]),
+    ]);
+    let curve = list.curve(0, 1);
+    for [p, q] in &curve {
+        assert!(p.distance(*q) < 1e-6, "{p:?} {q:?}");
+        assert!((p.x - 20.0).abs() < 1e-6 && p.z.abs() < 1e-6, "{p:?}");
+    }
+    let ys = || curve.iter().map(|[p, _]| p.y);
+    assert!(ys().fold(0.0, f64::min) < -50.0 * 36.05);
+    assert!(ys().fold(0.0, f64::max) > 50.0 * 36.05);
+    list.check(&[(0, 1)], &[(1, [20.0, 15.0, 5.0], 5.0)]);
+    assert!(list.taken.unclosed(&list.met).is_empty());
+}
+
+/// The wall leans at 60 degrees through the line x = 20, z = 0, from 5 to 25 along itself: 5 again.
+/// One upright with its low side from z = 5 at y = 0 to z = 8 at y = 30 goes 5 and 8 straight down
+/// at its ends, and square to that side, as a side is continued, at most
+/// 8 * 30 / sqrt(30^2 + 3^2) = 7.960298.
+#[test]
+fn a_leaning_wall_and_one_with_a_slanting_side() {
+    let (c, s) = (0.5, 0.75_f64.sqrt());
+    let floor = || level(0.0, [0.0, 40.0], [0.0, 30.0], [5.0, 15.0, 0.0]);
+    let along = |t: f64| [20.0 + t * c, t * s];
+    let [x, z] = along(15.0);
+    let list = meet(vec![
+        floor(),
+        strip(along(5.0), along(25.0), 30.0, [x, 15.0, z]),
+    ]);
+    let [x, z] = along(5.0);
+    list.check(&[(0, 1)], &[(1, [x, 15.0, z], 5.0)]);
+
+    let corners = [
+        [20.0, 0.0, 5.0],
+        [20.0, 30.0, 8.0],
+        [20.0, 30.0, 25.0],
+        [20.0, 0.0, 25.0],
+    ];
+    let list = meet(vec![floor(), flat(&corners, [20.0, 15.0, 20.0])]);
+    list.check(
+        &[(0, 1)],
+        &[(1, [20.0, 15.0, 6.5], 240.0 / 909.0_f64.sqrt())],
+    );
+}
+
+/// An arch of radius 10 from 30 to 90 degrees comes down to the floor z = 0 at x = 10, round
+/// 30 degrees more: 10 pi / 6 along itself. Its other end would come round to x = -10 only after
+/// 90 degrees, longer than the arch is: it stays.
+#[test]
+fn an_arch_that_stops_short_of_a_floor() {
+    let a = 60.0_f64.to_radians();
+    let list = meet(vec![
+        level(0.0, [0.0, 40.0], [0.0, 20.0], [30.0, 10.0, 0.0]),
+        arch(
+            10.0,
+            [30.0, 90.0],
+            20.0,
+            [10.0 * a.det_cos(), 10.0, 10.0 * a.det_sin()],
+        ),
+    ]);
+    // x = 10 and, on the plane beyond the floor, x = -10.
+    let xs: Vec<f64> = list
+        .curves
+        .iter()
+        .map(|s| {
+            let own = &list.sheets[0].owns[0];
+            let p = own
+                .surface
+                .evaluate_point(&Kernel::default(), own.params(s.line[0][0]))
+                .unwrap();
+            assert!(p.z.abs() < 1e-6, "{p:?}");
+            p.x
+        })
+        .collect();
+    assert!(xs.iter().any(|x| (x - 10.0).abs() < 1e-6), "{xs:?}");
+    let end = 30.0_f64.to_radians();
+    list.check(
+        &[(0, 1)],
+        &[(
+            1,
+            [10.0 * end.det_cos(), 10.0, 10.0 * end.det_sin()],
+            10.0 * PI / 6.0,
+        )],
+    );
+}
+
+/// Three walls 120 degrees apart that stop 2, 3 and 4 short of the line x = 0, z = 0 they would
+/// share: each goes there, and is cut by both others.
+#[test]
+fn three_walls_that_stop_short_of_one_line() {
+    let wall = |turn: f64, from: f64| {
+        let (c, s) = (turn.to_radians().det_cos(), turn.to_radians().det_sin());
+        let at = |t: f64| [t * c, t * s];
+        let [x, z] = at(12.0);
+        strip(at(from), at(20.0), 10.0, [x, 5.0, z])
+    };
+    let gaps = [2.0, 3.0, 4.0];
+    let turns = [0.0, 120.0, 240.0];
+    let list = meet(turns.iter().zip(gaps).map(|(t, g)| wall(*t, g)).collect());
+    let side = |i: usize| {
+        let t: f64 = f64::to_radians(turns[i]);
+        (
+            i,
+            [gaps[i] * t.det_cos(), 5.0, gaps[i] * t.det_sin()],
+            gaps[i],
+        )
+    };
+    list.check(&[(0, 1), (0, 2), (1, 2)], &[side(0), side(1), side(2)]);
+}
+
+/// A corner of three square sheets, each short of the others by its own length, with one more far
+/// beyond the ends of all: the corner is decided as it is without it, and it meets nothing. Every
+/// side goes to the plane it heads to: the floor 3 to x = 0 and 2 to y = 0, the walls 5 and 4 down
+/// and 2 and 3 along.
+#[test]
+fn a_corner_and_a_sheet_that_meets_nothing() {
+    let corner = || {
+        vec![
+            level(0.0, [3.0, 40.0], [2.0, 30.0], [20.0, 15.0, 0.0]),
+            flat(
+                &[
+                    [0.0, 2.0, 5.0],
+                    [0.0, 30.0, 5.0],
+                    [0.0, 30.0, 20.0],
+                    [0.0, 2.0, 20.0],
+                ],
+                [0.0, 15.0, 10.0],
+            ),
+            flat(
+                &[
+                    [3.0, 0.0, 4.0],
+                    [40.0, 0.0, 4.0],
+                    [40.0, 0.0, 20.0],
+                    [3.0, 0.0, 20.0],
+                ],
+                [20.0, 0.0, 10.0],
+            ),
+        ]
+    };
+    let want = [
+        (0, [3.0, 16.0, 0.0], 3.0),
+        (0, [21.5, 2.0, 0.0], 2.0),
+        (1, [0.0, 16.0, 5.0], 5.0),
+        (1, [0.0, 2.0, 12.5], 2.0),
+        (2, [21.5, 0.0, 4.0], 4.0),
+        (2, [3.0, 0.0, 12.0], 3.0),
+    ];
+    let pairs = [(0, 1), (0, 2), (1, 2)];
+    meet(corner()).check(&pairs, &want);
+    let mut more = corner();
+    more.push(level(
+        300.0,
+        [100.0, 110.0],
+        [100.0, 110.0],
+        [105.0, 105.0, 300.0],
+    ));
+    meet(more).check(&pairs, &want);
+}

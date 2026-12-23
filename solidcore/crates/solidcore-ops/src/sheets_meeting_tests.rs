@@ -1,0 +1,118 @@
+//! Lists of sheets by hand value: which is cut by which, and how far each side is continued. The
+//! geometry under it is tested where it is computed (`query::sheet_layout`).
+
+use solidcore::kernel::Kernel;
+use solidcore::math::Point3;
+use solidcore::primitive::api_curves::create_line_segment;
+use solidcore::primitive::api_trim_ops::create_planar_faces;
+
+use super::*;
+
+type P3 = [f64; 3];
+
+/// The flat sheet with these corners, in order.
+fn flat(corners: &[P3]) -> Body {
+    let mut k = Kernel::default();
+    let ends = corners.iter().zip(corners.iter().cycle().skip(1));
+    let sides: Vec<_> = ends
+        .map(|(a, b)| create_line_segment(Point3::from(*a), Point3::from(*b)).unwrap())
+        .map(solidcore::curve::curve::Curve::from)
+        .collect();
+    Body::new(create_planar_faces(&mut k, &sides).unwrap())
+}
+
+/// z = 0 over x 0..40 and y 0..30.
+fn floor() -> Body {
+    flat(&[
+        [0.0, 0.0, 0.0],
+        [40.0, 0.0, 0.0],
+        [40.0, 30.0, 0.0],
+        [0.0, 30.0, 0.0],
+    ])
+}
+
+/// x = `x` over y 0..30, from z = `low` to 25.
+fn wall(x: f64, low: f64) -> Body {
+    flat(&[
+        [x, 0.0, low],
+        [x, 30.0, low],
+        [x, 30.0, 25.0],
+        [x, 0.0, 25.0],
+    ])
+}
+
+fn meeting(list: &[(&Body, P3)], extend: bool) -> Meeting {
+    let listed: Vec<Listed<'_>> = list
+        .iter()
+        .map(|(body, keep)| Listed {
+            body,
+            keep: std::slice::from_ref(keep),
+            near: 1e-6,
+        })
+        .collect();
+    sheets_meeting(&listed, extend).unwrap()
+}
+
+/// Each sheet's cuts, and its lengths by the middle of the side.
+fn check(met: &Meeting, want: &[(&[usize], &[(P3, f64)])]) {
+    assert_eq!(met.sheets.len(), want.len());
+    for (i, (sheet, (cut_by, lengths))) in met.sheets.iter().zip(want).enumerate() {
+        assert_eq!(sheet.cut_by, *cut_by, "sheet {i}");
+        assert_eq!(sheet.lengths.len(), lengths.len(), "{:?}", sheet.lengths);
+        for (at, by) in &sheet.lengths {
+            let near = |p: &P3| Point3::from(*p).distance(Point3::from(*at)) < 1e-6;
+            let found = lengths.iter().find(|(p, _)| near(p));
+            let (_, long) = found.unwrap_or_else(|| panic!("sheet {i} continued at {at:?}"));
+            assert!((by - long).abs() < 1e-5, "sheet {i} at {at:?}: {by}");
+        }
+    }
+}
+
+/// A wall 5 over the middle of a floor goes down 5. It is closed there: it may go a little farther.
+/// Without `extend` the two are left apart, and a note says so.
+#[test]
+fn a_wall_comes_down_to_a_floor() {
+    let (floor, wall) = (floor(), wall(20.0, 5.0));
+    let list = [(&floor, [5.0, 15.0, 0.0]), (&wall, [20.0, 15.0, 20.0])];
+    let met = meeting(&list, true);
+    let down: &[(P3, f64)] = &[([20.0, 15.0, 5.0], 5.0)];
+    check(&met, &[(&[1], &[]), (&[0], down)]);
+    assert!(met.sheets[1].closed);
+    let places = &met.sheets[1].places;
+    let on = |p: &P3| (p[0] - 20.0).abs() < 1e-6 && p[2].abs() < 1e-6;
+    assert!(!places.is_empty() && places.iter().all(on), "{places:?}");
+    assert!(met.notes.is_empty(), "{:?}", met.notes);
+
+    let met = meeting(&list, false);
+    check(&met, &[(&[], &[]), (&[], &[])]);
+    let kinds: Vec<Kind> = met.notes.iter().map(|n| n.kind).collect();
+    assert_eq!(kinds, [Kind::Apart]);
+}
+
+/// Two walls over the floor, 5 and 3 short, and a sheet that meets nothing: the same in the other
+/// order, and as without it.
+#[test]
+fn a_sheet_that_meets_nothing_changes_nothing() {
+    let (floor, one, two) = (floor(), wall(10.0, 5.0), wall(30.0, 3.0));
+    let far = flat(&[
+        [100.0, 100.0, 300.0],
+        [110.0, 100.0, 300.0],
+        [110.0, 110.0, 300.0],
+        [100.0, 110.0, 300.0],
+    ]);
+    let (low, high): (&[(P3, f64)], &[(P3, f64)]) =
+        (&[([10.0, 15.0, 5.0], 5.0)], &[([30.0, 15.0, 3.0], 3.0)]);
+    let on = (&floor, [20.0, 15.0, 0.0]);
+    let (a, b) = ((&one, [10.0, 15.0, 20.0]), (&two, [30.0, 15.0, 20.0]));
+    let c = (&far, [105.0, 105.0, 300.0]);
+    let met = meeting(&[on, a, b, c], true);
+    check(
+        &met,
+        &[(&[1, 2], &[]), (&[0], low), (&[0], high), (&[], &[])],
+    );
+    let met = meeting(&[c, b, a, on], true);
+    check(
+        &met,
+        &[(&[], &[]), (&[3], high), (&[3], low), (&[1, 2], &[])],
+    );
+}

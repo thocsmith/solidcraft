@@ -836,14 +836,20 @@ impl Taken {
     pub fn lengths(&self, met: &Contacts) -> BTreeMap<(usize, usize), f64> {
         let unclosed = self.unclosed(met);
         let mut far: BTreeMap<(usize, usize), f64> = BTreeMap::new();
-        for (x, y, _, past) in self.cut(met) {
-            let meets = y.beyond.is_empty() || stays(y, met);
-            if unclosed.contains(&x.sheet) && !meets {
-                continue;
-            }
+        let mut goes = |sheet: usize, past: &Past| {
             for (edge, by) in past {
-                let most = far.entry((x.sheet, *edge)).or_insert(0.0);
+                let most = far.entry((sheet, *edge)).or_insert(0.0);
                 *most = most.max(*by);
+            }
+        };
+        for (x, y, m, past) in self.cut(met) {
+            let meets = y.beyond.is_empty() || stays(y, met);
+            if meets || !unclosed.contains(&x.sheet) {
+                goes(x.sheet, past);
+            }
+            // What cuts it comes to it, also where it is not cut itself.
+            if let (true, [p, q]) = (meets, &m.past) {
+                goes(y.sheet, if std::ptr::eq(p, past) { q } else { p });
             }
         }
         far

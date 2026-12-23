@@ -154,3 +154,9 @@ pub fn sheets_meeting(listed: &[Listed<'_>], extend: bool) -> Result<Meeting> {
         Ok(out)
     })
 }
+
+#[cfg(test)]
+#[path = "sheets_meeting_tests.rs"]
+// Closed forms of the tests, not ops geometry.
+#[allow(clippy::disallowed_methods)]
+mod tests;

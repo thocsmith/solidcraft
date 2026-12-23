@@ -377,6 +377,29 @@ fn a_curve_that_ends_within_a_sheet_does_not_cut_it() {
     assert_lengths(&taken, &met, &[((1, 0), 2.0), ((2, 0), 3.0)]);
 }
 
+/// A surface that starts within the base, at (10, 15), and turns along x = 45, 5 past the base's
+/// side; the sheet on it stands there, over y 18..28 (38..48 along the curve). It is cut by the
+/// base, which it does not cut: the base goes the 5 to it all the same.
+#[test]
+fn a_sheet_comes_to_the_one_it_cuts_where_it_is_not_cut_itself() {
+    let base = level(0.0, [0.0, 40.0], [0.0, 30.0], [5.0, 15.0, 0.0]).laid();
+    let sheet = rectangle([38.0, -5.0], [48.0, 5.0], [43.0, 3.0]);
+    let curve = Shared {
+        sheets: [0, 1],
+        charts: [0, 0],
+        chain: 0,
+        line: vec![
+            [[10.0, 15.0], [0.0, 0.0]],
+            [[45.0, 15.0], [35.0, 0.0]],
+            [[45.0, 60.0], [80.0, 0.0]],
+        ],
+        wide: true,
+    };
+    let (taken, met) = decided(&[base, sheet], &[curve], false);
+    assert_eq!(met.cuts.iter().copied().collect::<Vec<_>>(), [(1, 0)]);
+    assert_lengths(&taken, &met, &[((0, 1), 5.0)]);
+}
+
 /// A disc of radius 10, one closed side; a wall on x = 13, y -6..6, through its plane. The disc
 /// goes on to the wall's ends, sqrt(13^2 + 6^2) - 10, and is open along the wall's plane past both.
 /// At 21 from its side the disc would go farther than it is wide: it is not `near` there.
