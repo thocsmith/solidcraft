@@ -7629,26 +7629,31 @@ fn a_closed_loft_is_as_exact_when_it_is_large() {
 }
 
 /// #34056: a section whose start, or whose vertices, lie a hair round from the other sections'.
-/// Four R5 circles round a ring of radius 50, the second drawn as four arcs, `d` mm of arc on
-/// either way: all four vertices moved (its seam is then a hair from the others' quarter points),
-/// or the second vertex alone; and drawn as one rational quadratic on the four quarters whose
-/// second knot is `δ` past the others' quarter (two sections' knots a hair apart). The section is
-/// the same circle each time, only its points pair up to about `δ = d / 5` radians further round.
-/// The volume moves with `δ²`: by 0.065 δ² of the ring's of [`ring_area_volume`] with the whole
-/// circle turned, by less with a part of it (integrated numerically for each). `δ²` is at most
-/// 4e-6 here, so the ring is held to 1e-6 throughout.
+/// Four circles of radius `r` round a ring ten times as large, one of them drawn as four arcs,
+/// `d r` of arc on either way: all four vertices moved (its seam is then a hair from the others'
+/// quarter points), or the second vertex alone; and drawn as one rational quadratic on the four
+/// quarters whose second knot is `d` past the others' quarter (two sections' breaks a hair apart).
+/// The section is the same circle each time, only its points pair up to about `d` radians further
+/// round. The volume moves with `d²`: by 0.065 d² of the ring's of [`ring_area_volume`] with the
+/// whole circle turned, by less with a part of it (integrated numerically for each). `d²` is at
+/// most 4e-6 here, so the ring is held to 1e-6 throughout. The odd section is the second, and at
+/// two of the distances also the first and the last, on both sides of the step that closes the
+/// ring; and the ring is made at a twentieth and at thirty times the size.
+///
+/// Where the breaks were kept apart, the skin had a crease at each of them, a sliver between,
+/// and the check refused the ring at some distances and not at others.
 #[test]
 fn a_closed_loft_builds_with_a_vertex_a_hair_from_the_others() {
-    let (big_r, r) = (50.0, 5.0);
-    let (_, volume) = ring_area_volume(4, big_r, r);
-    // the second section, at (0, R): its circle about −x from the reference +y
-    let arcs = |at: [f64; 5]| -> Vec<Curve> {
+    // section `k` at angle 2πk/4: its circle about the ring's tangent from the outer point
+    let frame = |k: usize| [[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0]][k];
+    let arcs = |k: usize, size: f64, at: [f64; 5]| -> Vec<Curve> {
+        let [c, s] = frame(k);
         at.windows(2)
             .map(|w| Curve::Arc {
-                center: [0.0, big_r, 0.0],
-                axis: [-1.0, 0.0, 0.0],
-                reference: [0.0, 1.0, 0.0],
-                radius: r,
+                center: [50.0 * size * c, 50.0 * size * s, 0.0],
+                axis: [-s, c, 0.0],
+                reference: [c, s, 0.0],
+                radius: 5.0 * size,
                 start: w[0],
                 end: w[1],
             })
@@ -7656,7 +7661,8 @@ fn a_closed_loft_builds_with_a_vertex_a_hair_from_the_others() {
     };
     // the same circle as one curve: its quarters' square corners between their ends, and the end
     // of the first quarter at the parameter `first`
-    let quarters = |first: f64| -> Curve {
+    let quarters = |k: usize, size: f64, first: f64| -> Vec<Curve> {
+        let [c, s] = frame(k);
         let around = [
             (1.0, 0.0),
             (1.0, -1.0),
@@ -7668,7 +7674,7 @@ fn a_closed_loft_builds_with_a_vertex_a_hair_from_the_others() {
             (1.0, 1.0),
             (1.0, 0.0),
         ];
-        Curve::Nurbs {
+        vec![Curve::Nurbs {
             degree: 2,
             points: around
                 .iter()
@@ -7679,31 +7685,44 @@ fn a_closed_loft_builds_with_a_vertex_a_hair_from_the_others() {
                     } else {
                         std::f64::consts::FRAC_1_SQRT_2
                     };
-                    [0.0, big_r + r * out, r * up, w]
+                    let rho = size * (50.0 + 5.0 * out);
+                    [rho * c, rho * s, 5.0 * size * up, w]
                 })
                 .collect(),
             knots: vec![
                 0.0, 0.0, 0.0, first, first, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 4.0,
             ],
+        }]
+    };
+    let q = FRAC_PI_2;
+    let check = |size: f64, odd: usize, turn: f64| {
+        let (_, volume) = ring_area_volume(4, 50.0 * size, 5.0 * size);
+        for (what, section) in [
+            (
+                "every vertex",
+                arcs(odd, size, [0.0, q, 2.0 * q, 3.0 * q, TAU].map(|a| a + turn)),
+            ),
+            (
+                "one vertex",
+                arcs(odd, size, [0.0, q + turn, 2.0 * q, 3.0 * q, TAU]),
+            ),
+            ("one break", quarters(odd, size, 1.0 + turn)),
+        ] {
+            let mut sections = ring_sections(4, 50.0 * size, 5.0 * size);
+            sections[odd] = section;
+            let what = format!("{what}, {turn:e} round, section {odd}, size {size}");
+            let v = checked_ring(&sections, &what).volume(1e-10).unwrap();
+            assert!(rel(v, volume) < 1e-6, "{what}: volume {v} ({volume})");
         }
     };
-    for d in [1e-9, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2] {
-        for turn in [d / r, -d / r] {
-            let q = FRAC_PI_2;
-            for (what, second) in [
-                (
-                    "every vertex",
-                    arcs([0.0, q, 2.0 * q, 3.0 * q, TAU].map(|a| a + turn)),
-                ),
-                ("one vertex", arcs([0.0, q + turn, 2.0 * q, 3.0 * q, TAU])),
-                ("one knot", vec![quarters(1.0 + turn)]),
-            ] {
-                let mut sections = ring_sections(4, big_r, r);
-                sections[1] = second;
-                let what = format!("{what}, {turn:e} round");
-                let v = checked_ring(&sections, &what).volume(1e-10).unwrap();
-                assert!(rel(v, volume) < 1e-6, "{what}: volume {v} ({volume})");
-            }
+    for d in [2e-10, 1e-8, 2e-8, 6e-8, 2e-7, 2e-6, 2e-5, 2e-4, 2e-3] {
+        check(1.0, 1, d);
+        check(1.0, 1, -d);
+    }
+    for d in [2e-7, 2e-3] {
+        for (size, odd) in [(1.0, 0), (1.0, 3), (0.05, 1), (30.0, 1)] {
+            check(size, odd, d);
+            check(size, odd, -d);
         }
     }
 }
