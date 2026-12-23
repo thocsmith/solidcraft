@@ -66,11 +66,12 @@ fn crosses_the_strip(found: &[Section], own: &Extent2d, side: BoxSide) -> bool {
             t < side.at(own)
         }
     };
-    // Its part within the strip.
+    // A part of it within the strip: a straight one has corners only at its ends.
     let strip = |s: &&Section| {
-        s.params
-            .iter()
-            .any(|p| past(p) && (0.0..=1.0).contains(&along(p)))
+        s.params.windows(2).any(|w| {
+            let (a, b) = (along(&w[0]), along(&w[1]));
+            (past(&w[0]) || past(&w[1])) && a.min(b) < 1.0 && a.max(b) > 0.0
+        })
     };
     let mut there = found.iter().filter(strip);
     let (Some(one), None) = (there.next(), there.next()) else {
@@ -106,7 +107,8 @@ fn a_sheet_that_runs_on_has_one_curve_across_what_it_gains() {
                     continue;
                 }
             };
-            let far = runs_on(&k, &on, &own).unwrap();
+            let runs = runs_on(&k, &on, &own).unwrap();
+            let far = runs.far;
             println!(
                 "{name} {by}: carried on in {:?}, runs on {far:.1?}",
                 clock.elapsed()
@@ -114,13 +116,11 @@ fn a_sheet_that_runs_on_has_one_curve_across_what_it_gains() {
             for (side, far) in BoxSide::ALL.into_iter().zip(far) {
                 let at = side.point(&own, 0.5);
                 let out = ways(&k, &s, side, at).unwrap().0.unitize().unwrap();
-                let target = plane(
-                    s.evaluate_point(&k, at).unwrap() + out * gap,
-                    out,
-                    4.0 * reach,
-                );
+                let middle = s.evaluate_point(&k, at).unwrap();
+                let target = plane(middle + out * gap, out, 4.0 * reach);
+                let whole = target.natural_uv_domain_with_nurb(&k).unwrap();
                 let clock = std::time::Instant::now();
-                let found = sections(&k, &on, &target, 0.01);
+                let found = sections(&k, [&on, &target], [&runs.within, &whole], 1e-4, 0.01);
                 let good = found
                     .as_ref()
                     .is_ok_and(|f| crosses_the_strip(f, &own, side));
@@ -136,8 +136,14 @@ fn a_sheet_that_runs_on_has_one_curve_across_what_it_gains() {
                     "  {side:?} gap {gap}: runs on {far:.1}, across {good}, {read}, {:?}",
                     clock.elapsed()
                 );
-                // The sides away from the middle are a little farther from the plane.
-                if far > 1.3 * gap {
+                // A line out turns by 45 degrees at most, and comes to the plane in sqrt 2 times
+                // the distance from where it leaves the side, the farthest place of it here.
+                let from = |i: i32| {
+                    let p = s.evaluate_point(&k, side.point(&own, f64::from(i) / 16.0));
+                    gap - (p.unwrap() - middle).dot(out)
+                };
+                let most = (0..=16).map(from).fold(gap, f64::max);
+                if far > std::f64::consts::SQRT_2 * most {
                     reached += 1;
                     if !good {
                         wrong.push(format!("{name} {side:?} gap {gap}: runs on {far}, {read}"));
@@ -158,13 +164,14 @@ fn how_far_a_sheet_runs_on() {
     let flat = sheet(3, |_, _| 0.0);
     let own = flat.natural_uv_domain_with_nurb(&k).unwrap();
     let on = carried_on(&k, &flat, 60.0).unwrap();
-    for far in runs_on(&k, &on, &own).unwrap() {
+    for far in runs_on(&k, &on, &own).unwrap().far {
         assert!((far - 60.0).abs() < 1e-6, "{far}");
     }
     // z = x^3 / 30^2 over 0..30: its slope is 0 at x = 0, and -1 way out at x = -sqrt(300).
     let bent = sheet(3, |i, _| if i == 3 { 30.0 } else { 0.0 });
     let on = carried_on(&k, &bent, 60.0).unwrap();
-    let [low, _, side, _] = runs_on(&k, &on, &own).unwrap();
+    let runs = runs_on(&k, &on, &own).unwrap();
+    let [low, _, side, _] = runs.far;
     // The arc's length there: between the chord and x plus the height.
     let x = 300.0_f64.sqrt();
     let z = x * x * x / 900.0;

@@ -39,6 +39,15 @@ pub fn carried_on(k: &Kernel, s: &Surface, reach: f64) -> Result<Surface> {
     grown(k, s, &BoxSide::ALL, Continuity::Natural, reach)
 }
 
+/// How far a surface carried on past its box runs on ([`runs_on`]).
+#[derive(Debug, Clone)]
+pub struct RunsOn {
+    /// Past each side of the box, in [`BoxSide::ALL`]'s order, in lengths along the surface.
+    pub far: [f64; 4],
+    /// The parameters it runs on over: curves are asked for within these, and no farther.
+    pub within: Extent2d,
+}
+
 /// How far along itself `on`, a surface carried on from the box `own`, goes on past each side of
 /// that box ([`BoxSide::ALL`]'s order) before a line out from the side has turned 45 degrees, or
 /// comes together with those beside it; at most to its own box. Zero at a side it isn't carried on
@@ -46,11 +55,11 @@ pub fn carried_on(k: &Kernel, s: &Surface, reach: f64) -> Result<Surface> {
 ///
 /// # Errors
 /// Those of the evaluation.
-pub fn runs_on(k: &Kernel, on: &Surface, own: &Extent2d) -> Result<[f64; 4]> {
+pub fn runs_on(k: &Kernel, on: &Surface, own: &Extent2d) -> Result<RunsOn> {
     let whole = on.natural_uv_domain_with_nurb(k)?;
-    let mut out = [0.0; 4];
-    for (side, far) in BoxSide::ALL.into_iter().zip(&mut out) {
-        let mut least = f64::INFINITY;
+    let (mut far, mut ends) = ([0.0; 4], [0.0; 4]);
+    for ((side, far), end) in BoxSide::ALL.into_iter().zip(&mut far).zip(&mut ends) {
+        let (mut least, mut part) = (f64::INFINITY, 1.0_f64);
         for i in 0..=LINES {
             let from = side.point(own, f64::from(i) / f64::from(LINES));
             let to = if side.is_u() {
@@ -58,11 +67,17 @@ pub fn runs_on(k: &Kernel, on: &Surface, own: &Extent2d) -> Result<[f64; 4]> {
             } else {
                 Point2::new(from.x, side.at(&whole))
             };
-            least = least.min(line_out(k, on, side, from, to)?);
+            let (long, of) = line_out(k, on, side, from, to)?;
+            (least, part) = (least.min(long), part.min(of));
         }
         *far = least;
+        *end = side.at(own) + part * (side.at(&whole) - side.at(own));
     }
-    Ok(out)
+    let [u0, u1, v0, v1] = ends;
+    Ok(RunsOn {
+        far,
+        within: Extent2d::from_bounds(u0, v0, u1, v1),
+    })
 }
 
 /// The derivatives of `s` at `uv`, across the side (outward) and along it.
@@ -78,10 +93,16 @@ fn ways(k: &Kernel, s: &Surface, side: BoxSide, uv: Point2) -> Result<(Vec3, Vec
 }
 
 /// The length of one line out, from `from` on the side to `to` on the outer box, as far as it runs
-/// on.
-fn line_out(k: &Kernel, s: &Surface, side: BoxSide, from: Point2, to: Point2) -> Result<f64> {
+/// on, and the part of it that is.
+fn line_out(
+    k: &Kernel,
+    s: &Surface,
+    side: BoxSide,
+    from: Point2,
+    to: Point2,
+) -> Result<(f64, f64)> {
     let (out, along) = ways(k, s, side, from)?;
-    let mut far = 0.0;
+    let (mut far, mut part) = (0.0, 0.0);
     let mut last = s.evaluate_point(k, from)?;
     for i in 1..=STEPS {
         let t = f64::from(i) / f64::from(STEPS);
@@ -95,8 +116,9 @@ fn line_out(k: &Kernel, s: &Surface, side: BoxSide, from: Point2, to: Point2) ->
         let here = s.evaluate_point(k, uv)?;
         far += here.distance(last);
         last = here;
+        part = t;
     }
-    Ok(far)
+    Ok((far, part))
 }
 
 /// A curve two surfaces share, as a polyline.
@@ -110,19 +132,20 @@ pub struct Section {
     pub off: f64,
 }
 
-/// The curves two surfaces share over their boxes, each corner within `chord` of the next by the
-/// curve between, with its foot on both.
+/// The curves the surfaces `a` and `b` share over the boxes `over`, found to within `near`, as
+/// polylines no farther than `chord` from them, each corner with its foot on both surfaces.
 ///
 /// # Errors
 /// Those of the intersection and of the feet; `InvalidInput` where a corner has no foot.
-pub fn sections(k: &Kernel, a: &Surface, b: &Surface, chord: f64) -> Result<Vec<Section>> {
-    let boxes = [
-        a.natural_uv_domain_with_nurb(k)?,
-        b.natural_uv_domain_with_nurb(k)?,
-    ];
+pub fn sections(
+    k: &Kernel,
+    [a, b]: [&Surface; 2],
+    [on_a, on_b]: [&Extent2d; 2],
+    near: f64,
+    chord: f64,
+) -> Result<Vec<Section>> {
     let edges = [true, true];
-    let [on_a, on_b] = &boxes;
-    let found = a.global_surface_intersect(k, on_a, b, on_b, edges, None, None)?;
+    let found = a.global_surface_intersect(k, on_a, b, on_b, edges, Some(near), None)?;
     let foot = |s: &Surface, on: &Extent2d, p: Point3| {
         let d = s.drop_point::<NoObject>(k, p, on, &DropPointOptions::default())?;
         if d.success {
