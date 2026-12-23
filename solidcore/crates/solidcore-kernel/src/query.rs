@@ -40,6 +40,7 @@ pub mod like_features;
 pub mod line_contact;
 mod line_meeting;
 pub mod r#loop;
+pub mod moved_face;
 pub mod normal;
 pub mod offset_wall;
 pub mod path_plane;
@@ -57,6 +58,7 @@ pub mod tangent_edge;
 pub mod tangent_side;
 pub mod tess;
 pub mod tool_reach;
+pub mod trim_onto_domain;
 pub mod vertex_meet;
 pub mod walls_square;
 
