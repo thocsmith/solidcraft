@@ -1638,11 +1638,11 @@ fn in_turn(body: &Body, sheet: &solidcraft_smlib::Brep, at: &[Vec3], reach: f64,
     }
     let (mut first, mut last) = (Vec::new(), Vec::new());
     for (pick, uniform) in uniform.into_iter().enumerate() {
-        let met = if uniform { Met::ByTheSurface } else { met_with_the_others(sheet, at, pick, reach, distance, how)? };
+        let met = if uniform { HowMet::ByTheSurface } else { met_with_the_others(sheet, at, pick, reach, distance, how)? };
         match met {
-            Met::ByTheSurface => first.push(Turn { pick, measure: Measure::AllAlongItsSide, note: None }),
-            Met::AtItsMiddle(note) => first.push(Turn { pick, measure: Measure::AtMiddle, note: Some(note) }),
-            Met::ByItsOffset => last.push(Turn { pick, measure: Measure::AllAlongItsSide, note: None }),
+            HowMet::ByTheSurface => first.push(Turn { pick, measure: Measure::AllAlongItsSide, note: None }),
+            HowMet::AtItsMiddle(note) => first.push(Turn { pick, measure: Measure::AtMiddle, note: Some(note) }),
+            HowMet::ByItsOffset => last.push(Turn { pick, measure: Measure::AllAlongItsSide, note: None }),
         }
     }
     first.append(&mut last);
@@ -1650,7 +1650,7 @@ fn in_turn(body: &Body, sheet: &solidcraft_smlib::Brep, at: &[Vec3], reach: f64,
 }
 
 /// How the distance of one of several picked sides is met ([`in_turn`]).
-enum Met {
+enum HowMet {
     /// The surface grows past it, or nothing builds with the others grown: it takes its turn among
     /// the sides that need the whole box.
     ByTheSurface,
@@ -1663,7 +1663,7 @@ enum Met {
 /// How the edge at `at[pick]` is extended with the other picked sides of `sheet` grown, each at
 /// its middle ([`in_turn`]). A side whose surface goes no farther is left as it is: it is refused
 /// in its own turn, or grows its trim there.
-fn met_with_the_others(sheet: &solidcraft_smlib::Brep, at: &[Vec3], pick: usize, reach: f64, distance: f64, how: Continuation) -> Attempted<Met> {
+fn met_with_the_others(sheet: &solidcraft_smlib::Brep, at: &[Vec3], pick: usize, reach: f64, distance: f64, how: Continuation) -> Attempted<HowMet> {
     let mut grown: Option<solidcraft_smlib::Brep> = None;
     let extended = |on: &solidcraft_smlib::Brep, p: Vec3, measure| {
         on.extend_sheet_measured([p.x, p.y, p.z], &[], reach, distance, how, measure).map_err(|e| refusal(e, p, distance))
@@ -1676,12 +1676,12 @@ fn met_with_the_others(sheet: &solidcraft_smlib::Brep, at: &[Vec3], pick: usize,
             Err(_) => {}
         }
     }
-    let Some(p) = at.get(pick) else { return Ok(Met::ByTheSurface) };
+    let Some(p) = at.get(pick) else { return Ok(HowMet::ByTheSurface) };
     match extended(grown.as_ref().unwrap_or(sheet), *p, Measure::AllAlong) {
-        Ok((_, Some(note))) => Ok(Met::AtItsMiddle(note)),
-        Ok((_, None)) => Ok(Met::ByItsOffset),
+        Ok((_, Some(note))) => Ok(HowMet::AtItsMiddle(note)),
+        Ok((_, None)) => Ok(HowMet::ByItsOffset),
         Err(r) if r.halts() => Err(r),
-        Err(_) => Ok(Met::ByTheSurface),
+        Err(_) => Ok(HowMet::ByTheSurface),
     }
 }
 

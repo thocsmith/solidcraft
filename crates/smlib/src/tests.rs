@@ -230,6 +230,7 @@ const ANSWERING: &[&str] = &[
     "untrim_face",
     "extend_sheet",
     "extend_sheet_measured",
+    "side_is_uniform",
     "extend_distances_at_corners",
     "face_points",
     "trim_by_dropped_curves",
