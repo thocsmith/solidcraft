@@ -25731,8 +25731,9 @@ fn path_points_from(curves: &[PathCurve], start: Vec3) -> Result<Option<(kernel:
     path_points_picked(curves, start)
 }
 
-/// [`path_points_from`] whether or not a curve is a 3D sketch curve (a planar curve is its exact
-/// segments); `None` for no curves.
+/// [`path_points`] whether or not a curve is a 3D sketch curve (a planar curve is its exact
+/// segments), with the curve each piece of the path is and whether it runs against it, as
+/// [`path_points_from`]; `None` for no curves.
 #[allow(clippy::type_complexity)]
 fn path_points_picked(curves: &[PathCurve], start: Vec3) -> Result<Option<(kernel::PointPath, Vec<(usize, bool)>)>> {
     if curves.is_empty() || curves.len() > 1000 {
@@ -25865,9 +25866,9 @@ fn loft_loop_3d(ss: &SolvedSketch, sec: &crate::LoftSection) -> Result<(Plane, R
     }
     let nowhere = Vec3::new(f64::NAN, f64::NAN, f64::NAN);
     let path = |ids: &[String]| -> Result<(kernel::PointPath, Vec<String>)> {
-        let (path, from) = path_points_picked(&curves_in(ss, ids), nowhere)?
+        let (path, order) = path_points_picked(&curves_in(ss, ids), nowhere)?
             .ok_or_else(|| DocError::Invalid(format!("a flat 3D loop of {} has no curves", ss.name)))?;
-        let named = from.iter().map(|(k, _)| ids.get(*k).cloned()).collect::<Option<Vec<_>>>();
+        let named = order.iter().map(|(k, _)| ids.get(*k).cloned()).collect::<Option<Vec<_>>>();
         Ok((path, named.ok_or_else(|| DocError::Invalid(format!("a flat 3D loop of {} lost a curve", ss.name)))?))
     };
     let (outer, outer_ids) = path(&found.outer_curves)?;
