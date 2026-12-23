@@ -259,6 +259,43 @@ fn a_solid_loft_through_3d_sketch_loops_refuses_what_it_cannot_build() {
     near(body_volume(&mut s, "Box"), 12_000.0, "the pyramid's square");
 }
 
+/// Connectors on a solid loft through a flat 3D loop are refused by name, changing nothing, whether
+/// one section is a loop or both are. A Surface Loft refuses them on the same two loops too: it takes
+/// them on open 3D sections only. Between two planar 20×20 squares 30 apart a connector from first
+/// corner to first corner is taken, and the box is 20·20·30 = 12000 mm³.
+#[test]
+fn a_solid_loft_through_a_flat_3d_loop_refuses_connectors() {
+    let mut s = crate::session();
+    loops_sketch(&mut s, "Lo", &[&square_at(0.0, 0.0)], &[]);
+    loops_sketch(&mut s, "Hi", &[&square_at(30.0, 0.0)], &[]);
+    for (name, z) in [("P0", 0.0), ("P1", 30.0)] {
+        run(&mut s, "sketch.create", json!({ "plane": "XY", "offset": z, "name": name }));
+        let ring = [[-10.0, -10.0], [10.0, -10.0], [10.0, 10.0], [-10.0, 10.0]];
+        run(&mut s, "sketch.line", json!({ "points": ring, "closed": true, "ids": ["w1", "w2", "w3", "w4"] }));
+        run(&mut s, "sketch.finish", json!({}));
+    }
+    // The start of `w1`, the corner (-10, -10), on each section.
+    let corner = json!([[{ "curve": "w1", "at": 0 }, { "curve": "w1", "at": 0 }]]);
+    let refused = |s: &mut Session, cmd: &str, p: Value, want: &str| {
+        let saved = s.doc.to_json();
+        let err = s.execute(cmd, &p).unwrap_err().to_string();
+        assert!(err.contains(want), "{cmd}: {err}");
+        assert_eq!(s.doc.to_json(), saved, "{cmd}: nothing changed");
+    };
+    let want = "not supported yet: connectors, end angles or strengths on a loft through a 3D sketch loop: remove them";
+    for [a, b] in [["Lo", "Hi"], ["P0", "Hi"], ["Lo", "P1"]] {
+        let sections = json!([{ "sketch": a }, { "sketch": b }]);
+        refused(&mut s, "solid.loft", json!({ "sections": sections, "connectors": corner, "operation": "new" }), want);
+    }
+    let curves = json!(["w1", "w2", "w3", "w4"]);
+    let sections = json!([{ "sketch": "Lo", "curves": curves }, { "sketch": "Hi", "curves": curves }]);
+    refused(&mut s, "surface.loft", json!({ "sections": sections, "connectors": corner }), "not supported yet: connectors on a closed section");
+
+    let planar = json!([{ "sketch": "P0" }, { "sketch": "P1" }]);
+    run(&mut s, "solid.loft", json!({ "sections": planar, "connectors": corner, "operation": "new", "body_name": "Joined" }));
+    near(body_volume(&mut s, "Joined"), 12_000.0, "planar squares with a connector");
+}
+
 /// The curves of a 3D sketch in the plane at height z: a line through two points, a spline through
 /// more.
 fn flat_sketch(s: &mut Session, name: &str, z: f64, curves: &[&[[f64; 2]]]) {
