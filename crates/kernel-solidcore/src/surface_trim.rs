@@ -3481,7 +3481,8 @@ mod tests {
         assert_eq!(unmet_cuts(&grown.body, &floor, &cut).unwrap().len(), 1, "the floor's cut under the −x end is unmet");
         let below = SplitTool::Plane(Plane::new(Vec3::new(0.0, 0.0, -4.5), Vec3::X, Vec3::Y).unwrap());
         let target = Target { one: true, tool: &below, sheet: &floor };
-        let (ta, tf, note) = every_short_side(&a, &grown, &target, &floor, cut.clone(), None, None, "second").unwrap();
+        let (ta, tf, note) =
+            every_short_side(&a, &grown, &target, &floor, cut.clone(), None, Further { sides: ShortSides::Every, blend: None }, "second").unwrap();
         assert_eq!((area(&ta), area(&tf)), (area(&grown.body), area(&cut)), "main's result");
         let note = note.unwrap();
         assert!(
