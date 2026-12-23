@@ -247,10 +247,10 @@ fn wall_on_a_wavy_floor(h: f64) -> Body {
 
 /// Wavy kept sides, each a wall on a floor cut along [`wave`]. Their length and the angle they turn
 /// through are ∫|c′| and ∫|c′ × c″|/|c′|² of the cubic, integrated (h = 25: 36.8 mm and 4.81
-/// radians). Each rebuilt side runs some hundred-thousandths of a millimetre beside its edge.
-/// Read apart like that, wall and floor could not be checked for crossing: 0.69.2's Intersection
-/// Curve of the two refuses for h = 10, 12, 16, 22, 25 and 30 ("empty parameter interval", ...),
-/// and finds nothing once they are sewn.
+/// radians). Each rebuilt side runs beside its edge, within the distance it is sewn at. Read apart
+/// like that, wall and floor may not be checked for crossing: 0.69.2 matches the wall alone, its
+/// side through 33 stations, and its Intersection Curve of that wall and the floor refuses one way
+/// or both for each h here ("empty parameter interval", ...), and finds nothing once they are sewn.
 #[test]
 fn a_wavy_kept_side_stays_joined() {
     for (h, rim, turn) in [(25.0, 36.81, 4.81), (10.0, 23.97, 3.4), (12.0, 25.4, 3.71), (16.0, 28.58, 4.18), (22.0, 33.95, 4.64), (30.0, 41.76, 5.03)]
@@ -261,17 +261,38 @@ fn a_wavy_kept_side_stays_joined() {
     }
 }
 
-/// The same wall matched to one under the floor, 10 mm in from the wavy side, its top edge at
-/// z = −5: the rebuilt face leaves its kept side upward, as the wall did, and ends at that edge from
-/// above too, so it comes down through the floor. Still sewn along the wavy side, it is said to cross
-/// the very face it is sewn to.
+/// The cylinder face over the arc of radius `r` about (`x`, 0) in XZ that starts at angle 180° and
+/// turns by `sweep`, y from 0 to 10.
+fn bent(x: f64, r: f64, sweep: f64) -> Body {
+    let arc = Seg2::Arc { center: Vec2::new(x, 0.0), radius: r, start: std::f64::consts::PI, sweep };
+    // the normal of (x, z) is −y
+    crate::extrude_sheet(&Plane { origin: Vec3::ZERO, x: X, y: Z }, &[vec![arc]], -10.0, 0.0).unwrap()
+}
+
+/// A neighbour that curls back into the rebuilt face's way: a cylinder face of radius 10 about
+/// x = 10 from the floor's side x = 0 over the top and down to (10, −10), so through z = 0 again at
+/// x = 20. The floor rebuilt to x = 25 (250 mm²) stays sewn at x = 0 and passes through it there:
+/// said, though it is a face the floor is sewn to.
 #[test]
-fn a_face_that_comes_back_through_the_one_it_is_sewn_to_says_so() {
-    let sheet = wall_on_a_wavy_floor(25.0);
-    let slack = 10.0 * sheet.tolerance() * 36.81;
-    let (out, _, warning) = matched_within(&sheet, v(10.0, 0.0, 5.0), &wavy_wall(25.0, -10.0, -15.0, -5.0), v(10.0, -10.0, -5.0), slack);
+fn a_face_that_crosses_the_one_it_is_sewn_to_says_so() {
+    let sheet = sewn_up(&[&floor(), &bent(10.0, 10.0, -1.5 * std::f64::consts::PI)], 1);
+    let (out, rebuilt, warning) = matched(&sheet, v(5.0, 5.0, 0.0), &target_from(25.0), v(25.0, 5.0, 0.0));
     assert_eq!(warning.as_deref(), Some("the rebuilt face crosses or ends on another face of the body"));
-    assert_eq!((out.face_count(), shared_count(&out)), (2, 1));
+    assert!((rebuilt - 250.0).abs() < 1e-6, "{rebuilt}");
+    assert_eq!((out.edge_count(), shared_count(&out)), (7, 1));
+}
+
+/// One neighbour on two sides: a half cylinder standing on x = 0 and on x = 10, the matched edge. The
+/// floor rebuilt to x = 15 stays sewn to it at x = 0 and runs on under its other foot, where they came
+/// apart: that is said, once, and is no crossing of its own. The foot's two corners lie on the
+/// floor's longer sides, which are split there: 4 + 4 − 1 + 2 = 9 edges.
+#[test]
+fn a_neighbour_joined_on_one_side_and_left_on_another_is_said_once() {
+    let sheet = sewn_up(&[&floor(), &bent(5.0, 5.0, -std::f64::consts::PI)], 2);
+    let (out, rebuilt, warning) = matched(&sheet, v(5.0, 5.0, 0.0), &target_from(15.0), v(15.0, 5.0, 0.0));
+    assert_eq!(warning, Some(came_apart(1)));
+    assert!((rebuilt - 150.0).abs() < 1e-6, "{rebuilt}");
+    assert_eq!((out.edge_count(), shared_count(&out)), (9, 1));
 }
 
 /// A side the match makes longer runs along the free edge of a face it did not share an edge with:

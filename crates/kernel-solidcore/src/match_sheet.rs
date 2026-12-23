@@ -7,14 +7,14 @@
 //! stays where it is with a free edge there, and a note says so. Nothing is refused for it: such
 //! a match built before, with the other faces lost.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use solidcore_record::brep as b;
 
 use crate::body::Body;
 use crate::history::{Change, FaceOrigin};
 use crate::matchsurf::{reason, stops};
-use crate::surface_extend::{Piece, connected_faces, crossed_face, kept_piece, neighbours, shared_edges};
+use crate::surface_extend::{Piece, connected_faces, crossed_face, kept_piece, meets_off_shared, neighbours, shared_edges};
 use crate::surfaces::{Parts, sewing_tolerance, sewn_split, sheet_of, sheet_of_split};
 use crate::{KernelError, Result};
 
@@ -72,15 +72,19 @@ pub(crate) fn put_back(body: &Body, target: &Body, face: usize, sheet: &Body, tu
         notes.push("whether the faces next to the rebuilt face are still joined to it could not be checked".into());
         return Ok((out, notes));
     };
+    let mut open = BTreeMap::new();
     if notes.is_empty() {
         match parted(body, face, &near, &out, &origins, reach) {
-            Ok(0) => {}
-            Ok(n) => notes.push(came_apart(n)),
+            Ok(found) if found.is_empty() => {}
+            Ok(found) => {
+                notes.push(came_apart(found.len()));
+                open = found;
+            }
             Err(e) if stops(&e) => return Err(e),
             Err(e) => notes.push(format!("whether the faces next to the rebuilt face are still joined to it could not be checked ({})", reason(&e))),
         }
     }
-    match crosses(body, face, sheet, &out, &origins, reach) {
+    match crosses(body, face, sheet, &out, &origins, &open, reach) {
         Ok(false) => {}
         Ok(true) => notes.push("the rebuilt face crosses or ends on another face of the body".into()),
         Err(e) if stops(&e) => return Err(e),
@@ -117,21 +121,22 @@ pub(crate) fn kept_side_shared(r: &b::Brep, face: usize, far: &[usize]) -> Optio
 }
 
 /// Whether the rebuilt face `sheet` (in the place of face `face` of `body`) crosses another face of
-/// the body or ends on one, as Surface Extend tells it ([`crossed_face`]). A face it is sewn to in
-/// the result `out` (faces `origins`) is read there, as sewn, where the two may meet along the edges
-/// they share: the rebuilt side is built near a curved edge, not on it ([`kept_side_shared`]), and
-/// apart the two faces' edges run beside each other, neither one edge nor two, where the imprint
-/// can leave a face of no width between them that no record holds. Sewn they are one edge. Along an
-/// edge means within the distance the sheet is sewn at (`reach`, [`sewing_tolerance`]). Every other
-/// face is read as it was in `body`; one whose box lies clear of the rebuilt face's cannot meet it
-/// and is not asked.
-fn crosses(body: &Body, face: usize, sheet: &Body, out: &Body, origins: &[usize], reach: f64) -> Result<bool> {
+/// the body or ends on one, as Surface Extend tells it. A face it is sewn to in the result `out`
+/// (faces `origins`) is read there, as sewn ([`meets_off_shared`]), where the two may meet along the
+/// edges they share and along those they shared before that came apart (`open`, [`parted`]). Read
+/// before the sewing, their edges would run beside each other, since the rebuilt side is built near
+/// a curved edge, not on it ([`kept_side_shared`]), and there the imprint can leave a face of no
+/// width that no record holds. Along an edge means within the distance the sheet is sewn at
+/// (`reach`, [`sewing_tolerance`]). Every other face is read as it was in `body`
+/// ([`crossed_face`]); one whose box lies clear of the rebuilt face's cannot meet it and is not
+/// asked.
+fn crosses(body: &Body, face: usize, sheet: &Body, out: &Body, origins: &[usize], open: &BTreeMap<usize, Vec<usize>>, reach: f64) -> Result<bool> {
     let r = body.record();
     let reach = sewing_tolerance(r, reach);
     let o = out.record();
     let now = origins.iter().position(|f| *f == face).ok_or_else(|| KernelError::Failed("the rebuilt face is missing".into()))?;
-    let joined = neighbours(o, now);
-    let mut skip: Vec<usize> = joined.iter().filter_map(|g| origins.get(*g).copied()).collect();
+    let joined: Vec<(usize, usize)> = neighbours(o, now).into_iter().filter_map(|g| Some((g, *origins.get(g)?))).collect();
+    let mut skip: Vec<usize> = joined.iter().map(|(_, was)| *was).collect();
     let tol = 10.0 * body.tolerance().max(sheet.tolerance());
     if let (Some(faces), Some(own)) = (body.face_boxes(), sheet.face_boxes()) {
         // Boxes at least `tol` apart: a negative depth allowed, which solidcore's test takes.
@@ -143,9 +148,15 @@ fn crosses(body: &Body, face: usize, sheet: &Body, out: &Body, origins: &[usize]
     if joined.is_empty() {
         return Ok(false);
     }
-    let others: Vec<usize> = (0..o.faces.len()).filter(|g| !joined.contains(g)).collect();
     let piece = crate::surfaces::taken(out, o, &[(now, false)])?;
-    Ok(crossed_face(out, o, now, &piece, &others, reach)?.is_some())
+    for (g, was) in joined {
+        let mut along = shared_edges(o, now, g);
+        along.extend(open.get(&was).into_iter().flatten());
+        if meets_off_shared(&piece, out, g, &along, reach)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// `pieces` sewn into one within `reach`, the pieces `beside` them unsewn; refused where the
@@ -181,33 +192,32 @@ fn origins(out: &Body) -> Result<Vec<usize>> {
         .ok_or_else(lost)
 }
 
-/// How many of the faces `near` of `body` (those that shared an edge with its face `face`) have
-/// an edge of `out` that lies on such a shared edge and that the rebuilt face does not use: they
-/// are no longer joined to it all along the edges they shared. `out`'s faces are `body`'s faces
-/// `origins`. An unjoined part of a shared edge is always an edge of its own in the sewn sheet
-/// (the sewing splits edges where the other ends); that an edge lies on a
-/// shared one is solidcore's proof over its whole length, within the distance the sheet was
-/// sewn at.
-fn parted(body: &Body, face: usize, near: &BTreeSet<usize>, out: &Body, origins: &[usize], reach: f64) -> Result<usize> {
+/// The faces of `near` of `body` (those that shared an edge with its face `face`) that are no longer
+/// joined to it all along the edges they shared, each with the edges of `out` that lie on such a
+/// shared edge and that the rebuilt face does not use. `out`'s faces are `body`'s faces `origins`.
+/// An unjoined part of a shared edge is always an edge of its own in the sewn sheet (the sewing
+/// splits edges where the other ends); that an edge lies on a shared one is solidcore's proof over
+/// its whole length, within the distance the sheet was sewn at.
+fn parted(body: &Body, face: usize, near: &BTreeSet<usize>, out: &Body, origins: &[usize], reach: f64) -> Result<BTreeMap<usize, Vec<usize>>> {
     let r = body.record();
     let o = out.record();
     let tol = sewing_tolerance(r, reach);
     let form = body.ops_body().ok_or_else(|| KernelError::Failed("the surface has no solidcore form".into()))?;
     let (ops, order) = &*form;
-    let mut open: BTreeSet<usize> = BTreeSet::new();
-    for e in &o.edges {
+    let mut open: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for (i, e) in o.edges.iter().enumerate() {
         let of: BTreeSet<usize> = e.uses.iter().filter_map(|u| origins.get(u.face as usize).copied()).collect();
         if of.contains(&face) {
             continue;
         }
-        for &g in of.intersection(near).filter(|g| !open.contains(*g)).collect::<Vec<_>>() {
+        for &g in of.intersection(near) {
             let shared = shared_edges(r, face, g);
             if ops.curve_on_edges(order, &shared, e.parameters(), e.interval, tol).map_err(|e| crate::body::ops_failure("shared edge", e))? {
-                open.insert(g);
+                open.entry(g).or_default().push(i);
             }
         }
     }
-    Ok(open.len())
+    Ok(open)
 }
 
 #[cfg(test)]
