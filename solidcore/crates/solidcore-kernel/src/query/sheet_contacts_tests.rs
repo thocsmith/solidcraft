@@ -124,3 +124,26 @@ fn a_stop_ends_the_settling() {
     let stopped = settle(2, &all, &mut || Err(SolidError::cancelled("test")));
     assert!(stopped.unwrap_err().is_cancelled());
 }
+
+/// Two sheets with two curves: along the first only the second sheet's side 1 heads to the first,
+/// though side 0 of the first lies between, along the second only that side 0 does. Neither goes
+/// anywhere without the other, and both curves end within the second sheet, so that only the first
+/// is cut. Asked with the sides of the first alone, each pass took the one for the other for ever.
+#[test]
+fn sides_that_wait_for_each_other_settle() {
+    let mut one = stretch((0, &[0], &[]), (1, &[1], &[]), 1.0);
+    let mut two = one.clone();
+    one.on[0].heads.clear();
+    two.on[1].heads.clear();
+    one.on[1].ends_within = true;
+    two.on[1].ends_within = true;
+    let mut passes = 0;
+    let mut poll = || {
+        passes += 1;
+        assert!(passes < 100, "it goes on for ever");
+        Ok(())
+    };
+    let met = settle(2, &[one, two], &mut poll).unwrap();
+    assert_eq!(met.cuts, set(&[(0, 1)]));
+    assert_eq!(met.continued, set(&[(0, 0), (1, 1)]));
+}

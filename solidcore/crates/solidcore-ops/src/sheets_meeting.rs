@@ -99,7 +99,7 @@ pub fn sheets_meeting(listed: &[Listed<'_>], extend: bool) -> Result<Meeting> {
         let laid: Vec<_> = drawn.iter().map(|d| d.laid.clone()).collect();
         let on = |sheet: usize, chart: usize, way| {
             let sheet = drawn.get(sheet);
-            sheet.is_some_and(|d| straight(k, d, chart, way))
+            sheet.map_or(Ok(false), |d| straight(k, d, chart, way))
         };
         let mut poll = || k.check_cancelled(CALL);
         let taken = stretches(&laid, &curves, &on, &mut poll)?;

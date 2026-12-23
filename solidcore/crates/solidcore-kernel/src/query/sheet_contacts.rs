@@ -161,14 +161,17 @@ impl<'a> List<'a> {
         poll: &mut dyn FnMut() -> Result<()>,
     ) -> Result<()> {
         loop {
-            // Every side that heads to a sheet still possible: the most any of them can be continued.
+            // Every side of either sheet that heads to the other where a cut is still possible: the
+            // most any of them can be continued. `reach` gives no side but these, so the sides only
+            // get fewer from here.
             let most = self
                 .stretches
                 .iter()
                 .filter(|(c, _)| possible.contains(c))
                 .flat_map(|(_, s)| {
                     s.iter()
-                        .flat_map(|(x, _, _)| x.heads.iter().map(|k| (x.sheet, *k)))
+                        .flat_map(|(x, y, _)| [*x, *y])
+                        .flat_map(|z| z.heads.iter().map(|k| (z.sheet, *k)))
                 })
                 .collect();
             let widest = self.sides(&possible, &out.cuts, most, poll)?;

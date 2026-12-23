@@ -125,7 +125,7 @@ struct Scale(Vec<Part>);
 impl Scale {
     /// The first part of which `holds` is true, or the last.
     fn part(&self, holds: impl Fn(&Part) -> bool) -> Option<&Part> {
-        self.0.iter().find(|p| holds(p)).or(self.0.last())
+        self.0.iter().find(|p| holds(p)).or_else(|| self.0.last())
     }
 
     fn length(&self, t: f64) -> f64 {
@@ -965,21 +965,21 @@ pub fn shared(k: &Kernel, sheets: &[Drawn]) -> Result<Vec<Shared>> {
 }
 
 /// Whether the straight way in chart `chart` of `sheet` ends turned less than 45 degrees from where
-/// it starts.
-#[must_use]
-pub fn straight(k: &Kernel, sheet: &Drawn, chart: usize, [from, to]: [Place; 2]) -> bool {
+/// it starts; not where there is no such chart.
+///
+/// # Errors
+/// The evaluation's.
+pub fn straight(k: &Kernel, sheet: &Drawn, chart: usize, [from, to]: [Place; 2]) -> Result<bool> {
     let Some(own) = sheet.owns.get(chart) else {
-        return false;
+        return Ok(false);
     };
     let way = |at: Place| -> Result<Vec3> {
         let [u, v] = ways(k, &own.surface, own.params(at))?;
         let unit = |w: Vec3| w * (1.0 / w.length().max(f64::MIN_POSITIVE));
         Ok(unit(u) * (to[0] - from[0]) + unit(v) * (to[1] - from[1]))
     };
-    match (way(from), way(to)) {
-        (Ok(a), Ok(b)) => a.dot(b) >= std::f64::consts::FRAC_1_SQRT_2 * a.length() * b.length(),
-        _ => false,
-    }
+    let (a, b) = (way(from)?, way(to)?);
+    Ok(a.dot(b) >= std::f64::consts::FRAC_1_SQRT_2 * a.length() * b.length())
 }
 
 /// The point in space of a place on a shared curve.

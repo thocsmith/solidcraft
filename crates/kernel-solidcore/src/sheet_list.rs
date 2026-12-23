@@ -38,7 +38,7 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
         breps.push((crate::native::smlib_body(body)?, keep.iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(), touch_of(body)));
     }
     let given: Vec<Listed> = breps.iter().map(|(body, keep, near)| Listed { body, keep, near: *near }).collect();
-    let met = solidcraft_smlib::trim::sheets_meeting(&given, extend).map_err(|e| KernelError::Failed(format!("trim: how the surfaces meet: {e}")))?;
+    let met = solidcraft_smlib::trim::sheets_meeting(&given, extend).map_err(|e| crate::smlib_error("trim: how the surfaces meet", e))?;
     let mut grown = Vec::with_capacity(listed.len());
     for (sheet, meets) in listed.iter().zip(&met.sheets) {
         grown.push(if meets.lengths.is_empty() { None } else { Some(continued(sheet, meets)?) });

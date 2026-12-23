@@ -128,6 +128,8 @@ pub struct Taken {
     measured: Vec<Measured>,
     /// By sheet and edge, how far the sheet runs back from that side.
     behind: BTreeMap<(usize, usize), f64>,
+    /// By sheet, how near two places are one.
+    near: Vec<f64>,
 }
 
 /// A place on a shared curve: the curve's place in the list, and the part of the polyline (whole
@@ -526,11 +528,16 @@ impl Shared {
     }
 }
 
-/// Where a curve (`line`, in `chart`) crosses a side of the sheet or the limit of one.
+/// Where a curve (`line`, in `chart`) crosses a side of the sheet, the limit of one, or a hole.
 fn crossings_of_sides(read: &Read, chart: usize, line: &[Place], found: &mut Vec<f64>) {
     let (Some(c), Some(behind)) = (read.laid.charts.get(chart), read.behind.get(chart)) else {
         return;
     };
+    for (i, part) in parts(line).enumerate() {
+        let edges = c.holes.iter().flat_map(|h| parts(h));
+        let on = edges.filter_map(|e| crossing(part, e, [false, false]));
+        found.extend(on.map(|t| i as f64 + t));
+    }
     for (side, behind) in c.outline.iter().zip(behind) {
         let crossed: Vec<f64> = parts(line)
             .enumerate()
@@ -752,14 +759,14 @@ fn nearest(reads: &[Read], s: &Shared, span: [f64; 2], beyond: &[&BTreeSet<usize
 
 /// Whether a way in a chart of a sheet (the sheet, the chart, from where to where) runs straight on
 /// in space: at its end it is turned less than 45 degrees from where it started.
-pub type Straight<'a> = &'a dyn Fn(usize, usize, [Place; 2]) -> bool;
+pub type Straight<'a> = &'a dyn Fn(usize, usize, [Place; 2]) -> Result<bool>;
 
 /// Every stretch of the curves `shared` by the sheets `laid`. A sheet goes farther than it is long
 /// only where that is `straight` on: an arch does not come round to the floor from its top.
 /// `poll` is asked before each curve.
 ///
 /// # Errors
-/// Those of `poll`.
+/// Those of `poll` and of `straight`.
 pub fn stretches(
     laid: &[Laid],
     shared: &[Shared],
@@ -779,7 +786,10 @@ pub fn stretches(
             stops: stops(i, x, shared),
         })
         .collect();
-    let mut taken = Taken::default();
+    let mut taken = Taken {
+        near: laid.iter().map(|x| x.near).collect(),
+        ..Taken::default()
+    };
     for (i, read) in reads.iter().enumerate() {
         for (c, behind) in read.laid.charts.iter().zip(&read.behind) {
             let sides = c
@@ -843,11 +853,19 @@ pub fn stretches(
                 continue;
             };
             let nearest = nearest(&reads, s, span, &[&a.standing.beyond, &b.standing.beyond]);
-            let on = |which: usize, x: &Stand| {
+            let on = |which: usize, x: &Stand| -> Result<bool> {
                 let of = s.sheets.get(which).zip(s.charts.get(which));
-                of.is_some_and(|(sheet, chart)| x.ways.iter().all(|w| straight(*sheet, *chart, *w)))
+                let Some((sheet, chart)) = of else {
+                    return Ok(false);
+                };
+                for w in &x.ways {
+                    if !straight(*sheet, *chart, *w)? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
             };
-            let wide = s.wide && on(0, &a) && on(1, &b);
+            let wide = s.wide && on(0, &a)? && on(1, &b)?;
             taken.stretches.push(Stretch {
                 near: a.near && b.near,
                 wide,
@@ -990,7 +1008,7 @@ impl Taken {
                 }
                 let nearest = contacts.get(&(x.sheet, y.sheet)).map(|c| c.0);
                 let place = nearest.filter(|_| unclosed.contains(&z.sheet));
-                out.push((z.sheet, place.unwrap_or(m.middle())));
+                out.push((z.sheet, place.unwrap_or_else(|| m.middle())));
             }
         }
         out
@@ -1064,9 +1082,11 @@ impl Taken {
         let (far, unclosed) = (self.lengths(met), self.unclosed(met));
         // Whether a piece no cut closes ends before the stretch does.
         let ends_before = |z: &Standing, past: &Past| {
+            // A stretch is split `near` past the length, which is as good as at it.
+            let near = self.near.get(z.sheet).copied().unwrap_or(0.0);
             let short = |(e, by): (&usize, &f64)| {
                 let most = far.get(&(z.sheet, *e));
-                most.is_some_and(|f| *by > f * (1.0 + 1e-9))
+                most.is_some_and(|f| *by > f * (1.0 + 1e-9) + 2.0 * near)
             };
             unclosed.contains(&z.sheet) && past.iter().any(short)
         };
@@ -1093,7 +1113,7 @@ impl Taken {
         let mut ends: BTreeMap<[usize; 2], OnCurve> = BTreeMap::new();
         for (x, _, m, past) in self.cut(met).filter(|(_, _, m, _)| m.runs_out) {
             for edge in past.keys() {
-                ends.entry([x.sheet, *edge]).or_insert(m.middle());
+                ends.entry([x.sheet, *edge]).or_insert_with(|| m.middle());
             }
         }
         open.extend(ends.into_iter().map(|(of, p)| Left::Ends(of, p)));

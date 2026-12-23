@@ -9801,6 +9801,26 @@ mod tests {
         keeps("under, met", under(true), &at, &areas, false);
     }
 
+    /// A base x and y -10…40 with a hole x 15…25, y -5…5, and sheets on y = 0 and x = 0 that stand on
+    /// it and cross at the corner, 20 high. The hole is in the way of the first only in part: the
+    /// base keeps its quarter less half the hole, 1600 - 10 · 5, each sheet 40 × 20. The first is
+    /// open along the hole, with a warning.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_cuts_a_base_with_a_hole_under_a_sheet() {
+        let draw = |s: &mut Session| {
+            run(s, "sketch.create", json!({"plane": "XY", "name": "Base sketch"}));
+            run(s, "sketch.rectangle.two_point", json!({"p0": [-10, -10], "p1": [40, 40]}));
+            run(s, "sketch.rectangle.two_point", json!({"p0": [15, -5], "p1": [25, 5]}));
+            run(s, "sketch.finish", json!({}));
+            run(s, "surface.patch", json!({"sketch": "Base sketch", "body_name": "Base", "profiles": [0]}));
+            upright(s, "SheetA", [-10.0, 0.0], [40.0, 0.0], [0.0, 20.0]);
+            upright(s, "SheetB", [0.0, -10.0], [0.0, 40.0], [0.0, 20.0]);
+        };
+        let at = [("Base", [5.0, 30.0, 0.0]), ("SheetA", [10.0, 0.0, 10.0]), ("SheetB", [0.0, 20.0, 10.0])];
+        keeps("a hole", draw, &at, &[("Base", 1550.0), ("SheetA", 800.0), ("SheetB", 800.0)], true);
+    }
+
     /// A strip 4 wide, 3 under a wall 100 long, wherever it stands along the wall: the wall comes
     /// down to it, 100 × 28, and the strip, y -10…10, keeps the half in front of the wall, up to
     /// the sheet on y = 10: 4 × 10.

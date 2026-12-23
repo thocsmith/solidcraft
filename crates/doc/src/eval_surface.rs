@@ -2065,16 +2065,6 @@ impl SeamSides {
         *self.free.borrow_mut() = free;
     }
 
-    /// Adds what one of a feature's several trims made of the further sides, each side once.
-    fn also_told(&self, further: Vec<kernel::FurtherSide>) {
-        let mut all = self.further.borrow_mut();
-        for side in further {
-            if !all.contains(&side) {
-                all.push(side);
-            }
-        }
-    }
-
     /// Whether a trim extended a surface at a side besides the nearest.
     pub(super) fn extended_further(&self) -> bool {
         self.further.borrow().iter().any(|side| side.left_short.is_none())

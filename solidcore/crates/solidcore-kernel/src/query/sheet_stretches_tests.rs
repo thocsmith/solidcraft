@@ -123,7 +123,8 @@ fn shared(i: usize, a: &Flat, j: usize, b: &Flat) -> Option<Shared> {
 /// Sheet 0 of the round lists is unrolled from radius 10: 45 degrees of it is `10 pi / 4`.
 fn decided(laid: &[Laid], all: &[Shared], round: bool) -> (Taken, Contacts) {
     let turned = |[p, q]: [Place; 2]| (p[0] - q[0]).abs() > 2.5 * std::f64::consts::PI;
-    let straight = |sheet: usize, _: usize, way: [Place; 2]| !(round && sheet == 0 && turned(way));
+    let straight =
+        |sheet: usize, _: usize, way: [Place; 2]| Ok(!(round && sheet == 0 && turned(way)));
     let taken = stretches(laid, all, &straight, &mut || Ok(())).unwrap();
     let met = settle(laid.len(), &taken.stretches, &mut || Ok(())).unwrap();
     (taken, met)
@@ -485,4 +486,32 @@ fn a_disc_goes_on_past_its_one_side() {
     assert_eq!(open.count(), 2, "{left:?}");
     assert!(taken.stretches.iter().any(|s| s.near));
     assert!(of(31.0).0.stretches.iter().all(|s| !s.near));
+}
+
+/// Base x and y -10..40 with a hole x 15..25, y -5..5; A on y = 0 and B on x = 0, both -10..40 long
+/// and z 0..20. The hole is in the middle of what A shares with the base before B: beside it the two
+/// meet, so that every sheet is cut by both others, and A stays open along the hole.
+#[test]
+fn a_curve_over_a_hole_is_in_reach_beside_it() {
+    let list = [
+        level(0.0, [-10.0, 40.0], [-10.0, 40.0], [30.0, 30.0, 0.0]),
+        across_y(0.0, [-10.0, 40.0], [0.0, 20.0], [10.0, 0.0, 10.0]),
+        across_x(0.0, [-10.0, 40.0], [0.0, 20.0], [0.0, 20.0, 10.0]),
+    ];
+    let mut laid = list.each_ref().map(Flat::laid);
+    laid[0].charts[0].holes = vec![vec![
+        [15.0, -5.0],
+        [25.0, -5.0],
+        [25.0, 5.0],
+        [15.0, 5.0],
+        [15.0, -5.0],
+    ]];
+    let curve = |i: usize, j: usize| shared(i, &list[i], j, &list[j]).unwrap();
+    let all = [curve(0, 1), curve(0, 2), curve(1, 2)];
+    let (taken, met) = decided(&laid, &all, false);
+    let both = [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)];
+    assert_eq!(met.cuts, BTreeSet::from(both));
+    let left = taken.left(&met);
+    let open = left.iter().filter(|l| matches!(l, Left::Open([1, 0], _)));
+    assert_eq!((open.count(), left.len()), (1, 1), "{left:?}");
 }
