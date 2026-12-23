@@ -67,8 +67,7 @@
 use crate::curve::curve::p2::CurveKind;
 use crate::curve::curve::Curve;
 use crate::curve::geodesic_offset::{
-    geodesic_end, geodesic_from, geodesic_offset, geodesic_offset_between, GeodesicError, Overrun,
-    Side,
+    geodesic_end, geodesic_from, geodesic_offset, GeodesicError, Overrun, Side,
 };
 use crate::error::{native_failure, Result, SolidError};
 use crate::geom::extent1d::Extent1d;
@@ -1768,7 +1767,7 @@ fn on_neighbour(
 
 /// `curve` over `ivl` offset `distance` along `s` (over `dom`) to `side` ([`geodesic_offset`]),
 /// within a tenth of `tol` (measured at each span's middle and quarter points against the
-/// geodesics shot there, [`geodesic_offset_between`]: not proved), and each piece whose distance
+/// geodesics shot there, [`geodesic_offset`]: not proved), and each piece whose distance
 /// from `s` is enclosed ([`moved_edge_gap`]) proved within `tol` of it over its whole length: the
 /// face is built again from it, so a piece proved off the surface between the points measured
 /// is refused (one not enclosed is taken on the measured gaps, and counted): piece by piece between
@@ -1825,12 +1824,8 @@ fn offset_by_pieces(
         part.trim(k, &mut span, TrimMode::Silent)?;
         let off =
             geodesic_offset(k, s, dom, &part, &span, distance, side, 0.1 * tol).map_err(overran)?;
-        // read at the spans' quarter points too, not only their middles
-        let between =
-            geodesic_offset_between(k, s, dom, &part, &span, &off, distance, side, 0.1 * tol)
-                .map_err(overran)?;
         #[allow(clippy::neg_cmp_op_on_partial_ord)] // refuses NaN too
-        if !(off.worst.max(between) <= 0.1 * tol) {
+        if !(off.worst.max(off.between) <= 0.1 * tol) {
             // the offset is not within a tenth of the tolerance
             return Err(SolidError::NotConverged {
                 operation: OP,
@@ -3435,23 +3430,7 @@ mod tests {
         // middles and quarter points within a tenth of the tolerance
         let off =
             geodesic_offset(&k, &bumped, &dom, &edge, &ivl, 2.0, Side::Left, 0.1 * TOL).unwrap();
-        let between = geodesic_offset_between(
-            &k,
-            &bumped,
-            &dom,
-            &edge,
-            &ivl,
-            &off,
-            2.0,
-            Side::Left,
-            0.1 * TOL,
-        )
-        .unwrap();
-        assert!(
-            off.worst.max(between) <= 0.1 * TOL,
-            "{} {between}",
-            off.worst
-        );
+        assert!(off.worst.max(off.between) <= 0.1 * TOL, "{off:?}");
         // the curve runs 4.4e-5 under the bump
         let under = off.curve.evaluate_point(&k, 0.52125).unwrap();
         assert!(under.distance(top) >= 40.0 * TOL, "{under:?} {top:?}");

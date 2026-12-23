@@ -1149,3 +1149,32 @@ fn a_step_meets_a_line_within_its_own_length() {
     // a stage out of the box on the way: not met either
     assert!(meets(|_| Ok(None), line, 1.1, 1.5, true).unwrap().is_none());
 }
+
+/// A fit whose middles agree with the truth is not done while its quarter points do not: the truth
+/// `(t, 0.001 sin 32 pi t, 0)` on [0, 1]. Through 17 stations (every 1/16) the fit is the straight
+/// line, and the middles (odd 32nds) lie on it too, as the sine is zero at every 32nd; the quarter
+/// points (odd 64ths) are 0.001 off it, 100 tolerances. More stations are put in until both are
+/// within the tolerance, and so is every point between.
+#[test]
+fn a_fit_right_only_at_its_middles_gets_more_stations() {
+    let k = Kernel::default();
+    let unit = Extent1d::from_raw(0.0, 1.0);
+    let at = |t: f64| Point3::new(t, 0.001 * det::sin(32.0 * std::f64::consts::PI * t), 0.0);
+    let stations = |count: usize| -> Result<(Vec<f64>, Vec<Point3>)> {
+        let params = station_params(&unit, count);
+        let points = params.iter().map(|&t| at(t)).collect();
+        Ok((params, points))
+    };
+    let first = station_params(&unit, FIRST_STATIONS);
+    let quarter = first[0] + 0.25 * (first[1] - first[0]);
+    assert!((at(quarter).y - 0.001).abs() <= 1e-12);
+    assert!(at(0.5 * (first[0] + first[1])).y.abs() <= 1e-12);
+    let out = fitted(&k, stations, |t| Ok(at(t)), 1e-5).unwrap();
+    assert!(out.stations > FIRST_STATIONS && out.stations < MAX_STATIONS);
+    assert!(out.worst <= 1e-5 && out.between <= 1e-5, "{out:?}");
+    for i in 0..=1000 {
+        let t = f64::from(i) / 1000.0;
+        let off = out.curve.evaluate_point(&k, t).unwrap().distance(at(t));
+        assert!(off <= 2e-5, "{t}: {off}");
+    }
+}

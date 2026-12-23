@@ -1,1 +1,1 @@
-sketch: Offset Curve along a face from a curve on a joint of the face's spline is built where a rounding off the joint made it refuse, and is no longer off where it built (#37096)
+sketch: Offset Curve along a face from a curve on a joint of the face's spline is built where a rounding off the joint made it refuse, and is no longer off where it built; along any curved face it is also held to its tolerance beside the middles of its spans, not at them only (#37096)

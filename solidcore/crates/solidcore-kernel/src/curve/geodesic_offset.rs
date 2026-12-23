@@ -30,14 +30,17 @@
 //!   geodesics to them (the offset's own direction there), the offset folds over itself and is
 //!   refused.
 //! - The offset is the cubic B-spline interpolating the geodesics' end points at the stations'
-//!   own parameters. It is measured at the middle of every span: the geodesic shot from the
-//!   curve there against the spline's point there. While the worst is past the tolerance the
-//!   stations double (from 17, at most [`MAX_STATIONS`]).
+//!   own parameters. It is measured at the middle and the quarter points of every span: the
+//!   geodesic shot from the curve there against the spline's point there. While the worst is past
+//!   the tolerance the stations double (from 17, at most [`MAX_STATIONS`]). The middles alone do
+//!   not tell: where the ends begin to lie across a knot line of the surface their curve is less
+//!   smooth, and the spline can cross it near a span's middle and stray four times as far beside
+//!   it.
 //!
 //! What holds: at every station the offset passes through the end of the geodesic of length
 //! `distance` (to the integration's tolerance); between stations its distance from the shot
-//! geodesics' ends is measured at the span middles and returned ([`GeodesicOffset::worst`]).
-//! Measured, not proved.
+//! geodesics' ends is measured at the span middles and quarter points and returned
+//! ([`GeodesicOffset::worst`], [`GeodesicOffset::between`]). Measured, not proved.
 //!
 //! [`geodesic_end`] gives one station's geodesic end and the curve's tangent carried to it (the
 //! offset's own point and direction there), as the construction shoots them; [`geodesic_from`]
@@ -190,6 +193,8 @@ pub struct GeodesicOffset {
     /// The largest distance found, at the middle of each span, between the offset and the end
     /// of the geodesic shot from the curve there.
     pub worst: f64,
+    /// The same at each span's quarter points, either side of its middle.
+    pub between: f64,
     /// The stations the offset was built through.
     pub stations: usize,
 }
@@ -265,31 +270,6 @@ fn station_params(ivl: &Extent1d, count: usize) -> Vec<f64> {
     (0..count).map(|i| ivl.evaluate(i as f64 / steps)).collect()
 }
 
-/// The farthest `offset` (what [`geodesic_offset`] made of `curve` over `interval` with these
-/// arguments) lies from the ends of the geodesics shot at the quarter points of its spans
-/// between stations: a second reading between the stations, either side of the middles
-/// [`GeodesicOffset::worst`] reads, which a bulge of the fit away from the middles passes.
-/// Measured, not proved.
-///
-/// # Errors
-/// As [`geodesic_offset`]'s for one station.
-#[allow(clippy::too_many_arguments)]
-pub fn geodesic_offset_between(
-    k: &Kernel,
-    surface: &Surface,
-    domain: &Extent2d,
-    curve: &Curve,
-    interval: &Extent1d,
-    offset: &GeodesicOffset,
-    distance: f64,
-    side: Side,
-    tolerance: f64,
-) -> Result<f64> {
-    let shoot = Shoot::new(k, surface, domain, Some(curve), distance, side, tolerance)?;
-    let params = station_params(interval, offset.stations);
-    gap_at_quarters(k, &offset.curve, &params, |t| Ok(shoot.end_at(t)?.0))
-}
-
 /// The farthest `fit` lies from `truth` at the quarter points of the spans between `params`.
 fn gap_at_quarters(
     k: &Kernel,
@@ -312,9 +292,10 @@ fn gap_at_quarters(
 }
 
 /// The cubic B-spline through the points `stations(count)` gives at its parameters, measured at
-/// the middle of every span against `truth` there, the stations doubled from
+/// the middle and the quarter points of every span against `truth` there, the stations doubled from
 /// [`FIRST_STATIONS`] while the worst is past `tolerance` (at most [`MAX_STATIONS`]): the one
-/// fit [`geodesic_offset`] and [`geodesic_from`] make.
+/// fit [`geodesic_offset`] and [`geodesic_from`] make. (The quarter points are read once the middles
+/// are within it, or no more stations are to come.)
 fn fitted(
     k: &Kernel,
     mut stations: impl FnMut(usize) -> Result<(Vec<f64>, Vec<Point3>)>,
@@ -347,11 +328,15 @@ fn fitted(
             );
         }
         if worst <= tolerance || count >= MAX_STATIONS {
-            return Ok(GeodesicOffset {
-                curve: fit,
-                worst,
-                stations: count,
-            });
+            let between = gap_at_quarters(k, &fit, &params, &mut truth)?;
+            if between <= tolerance || count >= MAX_STATIONS {
+                return Ok(GeodesicOffset {
+                    curve: fit,
+                    worst,
+                    between,
+                    stations: count,
+                });
+            }
         }
         count = (2 * count - 1).min(MAX_STATIONS);
     }
@@ -389,8 +374,9 @@ pub fn geodesic_end(
 /// it is). Stations at even steps of that length, each the end of the geodesic of that length (as
 /// [`geodesic_offset`] shoots them, settled to a tenth of `tolerance`), interpolated, the stations
 /// doubled until the interpolant is within `tolerance` of the geodesic shot at every span's
-/// middle (at most [`MAX_STATIONS`]; [`GeodesicOffset::worst`] says how near). On a plane a
-/// straight line; on a cylinder a helix, its rulings and circles included.
+/// middle and quarter points (at most [`MAX_STATIONS`]; [`GeodesicOffset::worst`] and
+/// [`GeodesicOffset::between`] say how near). On a plane a straight line; on a cylinder a helix, its
+/// rulings and circles included.
 ///
 /// Where it meets the box: the box's sides are among the knot lines a step is cut at, so the
 /// geodesic is integrated up to the side and stops there, moving out across it; the length it

@@ -809,30 +809,33 @@ fn edge_where(body: &Body, at: impl Fn([f64; 3]) -> bool) -> usize {
         .expect("an edge there")
 }
 
-/// [`knotted_loft`]'s edge at y = 120 extended 10 and 20 Natural (#32916): built all along, no
-/// note, every point of the new edge the distance from the old one (measured as for
+/// [`knotted_loft`]'s edge at y = 120 extended 10 and 20 every way, and 3 Natural: built all along
+/// (#32916), no note, every point of the new edge the distance from the old one (measured as for
 /// [`a_lofted_sheet_is_extended_the_distance_all_along_its_edge`]). The edge's offset across
 /// the surface was fitted in one piece between the edge's knots where it is at most once
 /// differentiable, and an interpolating cubic converges too slowly across a jump in the third
 /// derivative (on the issue's sheet still 1.1e-5 off at 1025 stations, against a tenth of the
 /// tolerance): the edge was extended at its middle only, with a note. Split at every knot it is
 /// built, and so are Tangent and Curvature, whose geodesics start on the continuation's seam with
-/// the surface (#37096).
+/// the surface (#37096). The fit gets stations until the quarter points of its spans are within the
+/// tolerance as well as the middles: 3 Natural and 10 Curvature were refused where the middles
+/// were within it first, the offset less smooth where its geodesics end on a knot line.
 #[test]
 fn a_fit_point_loft_is_extended_the_distance_across_its_knot_lines() {
     let (sheet, order) = knotted_loft();
     let edge = edge_where(&sheet, |p| (p[1] - 120.0).abs() < 1e-9);
     let old = along_edge(&sheet, edge, 4000);
     let far_of = |out: &Body| along_edges_where(out, |p| p[1] > 121.0, 40);
-    for d in [10.0, 20.0] {
-        for how in HOWS.into_iter().chain([Continuation::Ruled]) {
-            let (out, note) =
-                extend_sheet_measured(&sheet, &order, edge, d, how, Measure::AllAlong)
-                    .unwrap_or_else(|e| panic!("{d} {how:?}: {e:?}"));
-            assert_eq!(out.counts().unwrap()[0], 1, "{d} {how:?}");
-            assert_eq!(note, None, "{d} {how:?}");
-            far_is_the_distance(&far_of(&out), &old, d, &format!("{d} {how:?}"));
-        }
+    let every = [10.0, 20.0].into_iter().flat_map(|d| {
+        let ways = HOWS.into_iter().chain([Continuation::Ruled]);
+        ways.map(move |how| (d, how))
+    });
+    for (d, how) in every.chain([(3.0, Continuation::Natural)]) {
+        let (out, note) = extend_sheet_measured(&sheet, &order, edge, d, how, Measure::AllAlong)
+            .unwrap_or_else(|e| panic!("{d} {how:?}: {e:?}"));
+        assert_eq!(out.counts().unwrap()[0], 1, "{d} {how:?}");
+        assert_eq!(note, None, "{d} {how:?}");
+        far_is_the_distance(&far_of(&out), &old, d, &format!("{d} {how:?}"));
     }
 }
 
