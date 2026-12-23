@@ -1065,6 +1065,36 @@ fn a_distant_knot_does_not_put_a_parameter_on_a_line_a_span_away() {
     assert!(at == 1.0 && (f - 0.5).abs() <= 1e-9, "{f} {at}");
 }
 
+/// Nor where the parameter is on a line itself, beside the long span: at 2, or a hair past it, it
+/// stays there moving back, and meets the line at 1 half its way back to 0. So at an end of the
+/// knots, 0 or 1e16 the other way round, moving in.
+#[test]
+fn a_distant_knot_does_not_move_a_parameter_off_the_line_it_is_on() {
+    let e = f64::EPSILON;
+    let up = [0.0, 1.0, 2.0, 1e16];
+    let down = [-1e16, -2.0, -1.0, 0.0];
+    for (knots, sign) in [(&up, 1.0), (&down, -1.0)] {
+        for (x, rate, want) in [
+            (2.0, -1.0, 2.0),
+            (2.0, 1.0, 2.0),
+            (2.0 + 2.0 * e, -1.0, 2.0),
+            (2.5, -1.0, 2.5),
+            (1.0, -1.0, 1.0),
+            (1.0, 1.0, 1.0),
+            (0.0, 1.0, 0.0),
+        ] {
+            let got = onto_line(sign * x, sign * rate, knots, 0.0);
+            assert_eq!(got, sign * want, "{x:e} at {rate:e}, {sign}");
+        }
+        for (from, to, line) in [(2.0, 0.0, 1.0), (0.0, 2.0, 1.0)] {
+            let (f, at) = knot_on_way(sign * from, sign * to, 1.0, knots, 0.0)
+                .unwrap()
+                .unwrap();
+            assert!(at == sign * line && f == 0.5, "{from} to {to}: {f} {at}");
+        }
+    }
+}
+
 /// The line a step starts on, or a rounding off, is not on its way, so a step along it is not
 /// cut there: from 2 roundings past 1 to 2 before it, the way's middle was a crossing. A line
 /// more than a rounding off is met however small a part of the way off it lies: 1e-12 of a step.

@@ -7651,7 +7651,7 @@ mod tests {
             run(&mut s, "sketch.line", json!({"points": [[30, 0], [12, 20]]}));
             run(&mut s, "sketch.finish", json!({}));
             run(&mut s, "surface.revolve", json!({"sketch": "S", "curves": ["l1"], "axis": "Z", "angle": angle, "body_name": "Sheet"}));
-            let (sin, cos) = (0.5 * angle).to_radians().sin_cos();
+            let (sin, cos) = (0.5 * angle).to_radians().det_sin_cos();
             let edges = json!([[21, 0, 10], [12.0 * cos, -12.0 * sin, 20]]);
             let reply = run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": edges, "mode": "natural", "distance": distance}));
             let said = reply["warning"].as_str().unwrap_or_default();

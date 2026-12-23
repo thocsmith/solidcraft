@@ -519,31 +519,46 @@ const KNOT_COPIES: u32 = 4;
 /// How far apart a parameter at `x` and a knot line of `knots` may lie by rounding alone: the
 /// spacing of the numbers a parameter there is worked out from (as large as `x` or the largest
 /// knot, whichever is larger; not `x`'s own spacing, which vanishes beside a knot at 0),
-/// [`ROUNDINGS`] times. Beside a knot so far off that this is no small part of the span `x` lies
-/// in (more than [`CUT_MARGIN`] of the way between the lines either side of it), it is that part,
-/// or the roundings of numbers as large as those lines where that is more: a distant knot does not
-/// make a span near `x` a rounding wide.
+/// [`ROUNDINGS`] times. Where a knot is so far off that this is no small part of the spans at the
+/// line nearest `x` (more than [`CUT_MARGIN`] of the shorter), it is that part, or the roundings
+/// of numbers as large as `x` and that line where that is more: a distant knot does not make a
+/// short span a rounding wide, neither one `x` lies in nor one it is on the end of.
 fn rounding(x: f64, knots: &[f64], period: f64) -> f64 {
-    let (mut largest, mut behind, mut ahead) = (x.abs(), f64::NEG_INFINITY, f64::INFINITY);
+    // on a periodic parameter, a knot's copies either side of `from`
+    let copies = |kn: f64, from: f64| {
+        if period > 0.0 {
+            let turns = (from - kn) / period;
+            [kn + turns.floor() * period, kn + turns.ceil() * period]
+        } else {
+            [kn, kn]
+        }
+    };
+    let (mut largest, mut line) = (x.abs(), f64::INFINITY);
     for &kn in knots {
         largest = largest.max(kn.abs());
-        // on a periodic parameter, the knot's copies either side of `x`
-        let (low, high) = if period > 0.0 {
-            let turns = (x - kn) / period;
-            (kn + turns.floor() * period, kn + turns.ceil() * period)
-        } else {
-            (kn, kn)
-        };
-        if low < x {
-            behind = behind.max(low);
-        }
-        if high > x {
-            ahead = ahead.min(high);
+        for at in copies(kn, x) {
+            if (at - x).abs() < (line - x).abs() {
+                line = at;
+            }
         }
     }
-    let lines = x.abs().max(behind.abs()).max(ahead.abs());
-    let near = (CUT_MARGIN * (ahead - behind)).max(ROUNDINGS * f64::EPSILON * lines);
-    (ROUNDINGS * f64::EPSILON * largest).min(near)
+    let whole = ROUNDINGS * f64::EPSILON * largest;
+    if !line.is_finite() {
+        return whole;
+    }
+    let mut span = if period > 0.0 { period } else { f64::INFINITY };
+    for &kn in knots {
+        for at in copies(kn, line) {
+            // rounding leaves a seam's end and its other end's copy apart: they are one line
+            let one = ROUNDINGS * f64::EPSILON * line.abs().max(at.abs()).max(period);
+            let gap = (at - line).abs();
+            if gap > one {
+                span = span.min(gap);
+            }
+        }
+    }
+    let near = (CUT_MARGIN * span).max(ROUNDINGS * f64::EPSILON * x.abs().max(line.abs()));
+    whole.min(near)
 }
 
 /// Where a step's way first meets a knot line ([`knot_ahead`]) that is not the one it starts on:
