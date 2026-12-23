@@ -4,7 +4,7 @@
 //! ([`solidcore_ops::sheets_meeting`]), made from the sheets as they are, so it doesn't depend on
 //! their order; this file continues the bodies by the lengths it gives, and words what it notes.
 
-use solidcraft_geom::prelude::*;
+use solidcore_record::Vec3;
 use solidcraft_smlib::trim::{Kind, Listed, Meets, Note};
 
 use crate::body::Body;
