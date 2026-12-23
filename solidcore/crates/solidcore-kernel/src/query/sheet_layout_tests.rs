@@ -522,3 +522,48 @@ fn the_sides_of_a_cylinder_do_not_come_round_to_each_other() {
     // z = -5 crosses the whole cylinder twice, x = -5 sqrt 3 on the arch as drawn or not.
     assert_eq!(shared(&k, &sheets).unwrap().len(), 2);
 }
+
+/// A cone from radius 20 on z = 0 to 8 on z = 40: a length past a straight edge is taken at the
+/// middle of that edge, as it is where the edge runs from end to end, radius 14, and the cone is
+/// unrolled. Of an edge cut short at a quarter the middle is at z = 5, where the radius is 18.5.
+#[test]
+fn a_length_past_a_side_is_measured_at_the_middle_of_its_edge() {
+    let mut k = Kernel::default();
+    let frame = Axis2Placement::new(Point3::default(), Vec3::X, Vec3::Y);
+    let c = Cone::create_canonical(&k, &frame, 20.0, 8.0, 40.0, false, false).unwrap();
+    let (b, _) = sheet_on(&mut k, Surface::from(c), 1e-6).unwrap();
+    let mut sheets = vec![Drawn::read(&k, &b, &[point([0.0, 14.0, 20.0])], 1e-6).unwrap()];
+    lay_out(&k, &mut sheets, true).unwrap();
+    let drawn = &mut sheets[0];
+    let straight = |r: &&mut Run| {
+        let z = |p: Option<&Point3>| p.map_or(0.0, |p| p.z);
+        (z(r.line.first()) - z(r.line.last())).abs() > 1.0
+    };
+    let edge = {
+        let mut runs = drawn.owns[0].loops.iter_mut().flatten();
+        runs.find(straight).unwrap().edge
+    };
+    let (round, by) = drawn.at_the_edge(&k, edge, 7.0).unwrap();
+    assert!(round && (by - 7.0).abs() < 1e-9, "{by}");
+    for run in drawn.owns[0].loops.iter_mut().flatten().filter(straight) {
+        let up = run.line[0].z < 20.0;
+        let last = run.on.len() - 1;
+        let (low, high) = if up {
+            (run.on[0], run.on[last])
+        } else {
+            (run.on[last], run.on[0])
+        };
+        let quarter = Point2::new(
+            low.x + 0.25 * (high.x - low.x),
+            low.y + 0.25 * (high.y - low.y),
+        );
+        run.on = if up {
+            vec![low, quarter]
+        } else {
+            vec![quarter, low]
+        };
+        run.at = vec![0.0, 1.0];
+    }
+    let (round, by) = drawn.at_the_edge(&k, edge, 7.0).unwrap();
+    assert!(round && (by - 7.0 * 18.5 / 14.0).abs() < 1e-9, "{by}");
+}

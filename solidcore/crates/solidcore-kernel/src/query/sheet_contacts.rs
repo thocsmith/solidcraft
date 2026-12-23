@@ -7,8 +7,8 @@
 //! sheet into, its [`Cells`]. Nothing here reads geometry.
 //!
 //! What stays of a sheet is what the trim keeps of it ([`Cells::staying`]). With one point to keep
-//! that is its side of every sheet that cuts it and lies on one surface, however many pieces that
-//! is; of any other, and with several points, what hangs together with a point.
+//! that is its side of every sheet that cuts it and lies on one surface, however many pieces of the
+//! sheet as drawn that is; of any other, and with several points, what hangs together with a point.
 //!
 //! A sheet is *cut by* another where a stretch of theirs lies on what stays of the first, and on
 //! the other as drawn or on what stays of it. What stays depends on the cuts, and the cuts on what
@@ -80,9 +80,11 @@ pub struct Cells {
 
 impl Cells {
     /// Which cells stay, of a sheet continued at the sides `continued` and cut by the sheets
-    /// `cut_by`: those a way within the sheet leads to that crosses each of `sided` that cuts it an
-    /// even number of times, and hangs together with a point to keep beside the others that cut it.
-    /// A curve round whose end a way leads has no two sides, and parts nothing.
+    /// `cut_by`: the pieces a way within the sheet leads to that crosses each of `sided` that cuts it
+    /// an even number of times. One without a point to keep counts only where some of it is the sheet
+    /// as drawn, so that no sheet is continued across a cut for what would lie beyond; and none where
+    /// a sheet not of `sided` cuts. A curve round whose end a way leads has no two sides, and parts
+    /// nothing.
     ///
     /// Continued at more sides no fewer stay, cut by more sheets no more: [`settle`] ends by that.
     #[must_use]
@@ -106,23 +108,27 @@ impl Cells {
             for (to, by) in cell.beside.iter().filter(|(to, _)| there(*to)) {
                 let by: BTreeSet<usize> = by.intersection(&sided).copied().collect();
                 let on = &here ^ &by;
-                match across.get(to) {
-                    Some(known) => no_sides.extend(known ^ &on),
-                    None => {
-                        across.insert(*to, on);
-                        next.push(*to);
-                    }
+                if let Some(known) = across.get(to) {
+                    no_sides.extend(known ^ &on);
+                } else {
+                    across.insert(*to, on);
+                    next.push(*to);
                 }
             }
         }
         let mine = across.iter().filter(|(_, z)| z.is_subset(&no_sides));
         let mine: BTreeSet<usize> = mine.map(|(i, _)| *i).collect();
-        let parts = |z: &usize| !sided.contains(z) && cut_by(*z);
+        let parts = |z: &usize| cut_by(*z) && !no_sides.contains(z);
+        let other = |z: &usize| cut_by(*z) && !sided.contains(z);
         let mut borders = self.cells.iter().flat_map(|c| &c.beside);
-        if !borders.any(|(_, by)| by.iter().any(parts)) {
-            return mine;
-        }
         let mut found = self.keep.clone();
+        if !borders.any(|(_, by)| by.iter().any(other)) {
+            let drawn = |i: &usize| {
+                let cell = self.cells.get(*i);
+                cell.is_some_and(|c| c.beyond.contains(&BTreeSet::new()))
+            };
+            found.extend(mine.iter().copied().filter(drawn));
+        }
         next.extend(&found);
         while let Some(cell) = next.pop().and_then(|i| self.cells.get(i)) {
             for (to, by) in &cell.beside {

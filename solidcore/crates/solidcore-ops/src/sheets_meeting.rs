@@ -60,8 +60,8 @@ pub struct Note {
 pub struct Meets {
     /// The sheets that cut it, by their places in the list: none where it meets nothing.
     pub cut_by: Vec<usize>,
-    /// A point on each side it is continued past, and by how much: a little farther than it has
-    /// to where cuts take the rest away.
+    /// A point on each side it is continued past, and by how much, in the order to continue it in:
+    /// a little farther than it has to where cuts take the rest away.
     pub lengths: Vec<([f64; 3], f64)>,
     /// Places the continued sheet must reach.
     pub places: Vec<[f64; 3]>,
@@ -126,10 +126,20 @@ pub fn sheets_meeting(listed: &[Listed<'_>], extend: bool) -> Result<Meeting> {
             });
         }
         let point = |of| point_at(k, &drawn, &curves, of).map(|p| p.to_array());
+        let mut lengths = Vec::new();
         for ((i, edge), by) in taken.roomy(&met, &laid) {
-            let side = drawn.get(i).and_then(|d| d.edges.get(edge));
-            if let (Some((_, middle)), Some(sheet)) = (side, out.sheets.get_mut(i)) {
-                sheet.lengths.push((middle.to_array(), by));
+            let sheet = drawn.get(i);
+            let side = sheet.and_then(|d| Some((d, d.edges.get(edge)?)));
+            if let Some((d, (_, middle))) = side {
+                let (round, by) = d.at_the_edge(k, edge, by)?;
+                lengths.push((!round, i, (middle.to_array(), by)));
+            }
+        }
+        // The sides that go round come first (`at_the_edge`).
+        lengths.sort_by_key(|(after, ..)| *after);
+        for (_, i, length) in lengths {
+            if let Some(sheet) = out.sheets.get_mut(i) {
+                sheet.lengths.push(length);
             }
         }
         for (i, of) in taken.needed(&met) {

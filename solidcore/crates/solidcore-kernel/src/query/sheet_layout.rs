@@ -802,7 +802,9 @@ impl Own {
             if area(ring) > 0.0 {
                 turn_round(ring);
             }
-            ring.iter_mut().for_each(|s| s.free = false);
+            for side in ring {
+                side.free = false;
+            }
         }
         Chart {
             outline,
@@ -1017,6 +1019,52 @@ pub fn straight(k: &Kernel, sheet: &Drawn, chart: usize, [from, to]: [Place; 2])
     };
     let (a, b) = (way(from)?, way(to)?);
     Ok(a.dot(b) >= std::f64::consts::FRAC_1_SQRT_2 * a.length() * b.length())
+}
+
+impl Drawn {
+    /// How far the length `by`, past the side `edge`, is at the middle of that edge, where a sheet's
+    /// extension is measured: a cone is not as wide there as where it is unrolled. With it, whether
+    /// the side goes round a cylinder or cone. Those are continued first: past an end of it the
+    /// middle of the edge moves, and with it the length.
+    ///
+    /// # Errors
+    /// The evaluation's.
+    pub fn at_the_edge(&self, k: &Kernel, edge: usize, by: f64) -> Result<(bool, f64)> {
+        let runs = |o: &Own| o.loops.iter().flatten().position(|r| r.edge == edge);
+        let found = self.owns.iter().find_map(|o| {
+            let run = o.loops.iter().flatten().nth(runs(o)?)?;
+            Some((o, run))
+        });
+        let Some((own, run)) = found.filter(|(o, _)| !is_plain(&o.surface)) else {
+            return Ok((false, by));
+        };
+        let half = |(_, [a, b]): &(_, [f64; 2])| (a - 0.5) * (b - 0.5) <= 0.0;
+        let on = run.on.iter().zip(run.on.iter().skip(1));
+        let at = run.at.iter().zip(run.at.iter().skip(1));
+        let mut parts = on.zip(at.map(|(a, b)| [*a, *b]));
+        let (Some(((p, q), [a, b])), Some(first), Some(last)) =
+            (parts.find(half), run.on.first(), run.on.last())
+        else {
+            return Ok((false, by));
+        };
+        let t = if a == b { 0.0 } else { (0.5 - a) / (b - a) };
+        let here = Point2::new(p.x + t * (q.x - p.x), p.y + t * (q.y - p.y));
+        let (from, to) = (own.place(*first), own.place(*last));
+        let across = (to[0] - from[0]).abs() < (to[1] - from[1]).abs();
+        let middle = own.middle();
+        let (i, unrolled) = if across {
+            (0, Point2::new(here.x, middle.y))
+        } else {
+            (1, Point2::new(middle.x, here.y))
+        };
+        let speed = |uv: Point2| -> Result<f64> {
+            let ways = ways(k, &own.surface, uv)?;
+            Ok(ways.get(i).map_or(0.0, |w| w.length()))
+        };
+        let wide = speed(unrolled)?.max(f64::MIN_POSITIVE);
+        let round = across && matches!(own.surface.kind(), SurfaceKind::Cone(_));
+        Ok((round, by * speed(here)? / wide))
+    }
 }
 
 /// The point in space of a place on a shared curve.

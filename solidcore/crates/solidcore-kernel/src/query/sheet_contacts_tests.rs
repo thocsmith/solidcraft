@@ -252,4 +252,11 @@ fn one_point_keeps_its_side_of_a_sheet_on_one_surface() {
     let mut round = crossed.to_vec();
     round.push((0, 1, &[]));
     assert_eq!(stays(&row(&[1, 2], &round), &[1, 2]), [0, 1, 2, 3]);
+    // What only a side continued across the cut would bring is no piece of it.
+    let mut past = row(&[1, 2], &crossed);
+    for c in &mut past.cells[2..] {
+        c.beyond = BTreeSet::from([BTreeSet::from([7])]);
+    }
+    assert_eq!(stays(&past, &[1]), [0]);
+    assert_eq!(stays(&past, &[]), [0, 1, 2, 3, 4]);
 }
