@@ -125,7 +125,7 @@ pub fn sheets_meeting(listed: &[Listed<'_>], extend: bool) -> Result<Meeting> {
                 ..Meets::default()
             });
         }
-        let point = |of| point_at(k, &drawn, &curves, of).map(|p| p.to_array());
+        let point = |of| point_at(k, &drawn, &curves, of).map(Point3::to_array);
         let mut lengths = Vec::new();
         for ((i, edge), by) in taken.roomy(&met, &laid) {
             let sheet = drawn.get(i);

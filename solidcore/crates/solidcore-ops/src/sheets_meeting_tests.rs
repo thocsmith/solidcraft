@@ -9,6 +9,8 @@ use solidcore::primitive::api_trim_ops::create_planar_faces;
 use super::*;
 
 type P3 = [f64; 3];
+/// The middle of a side, and how far the sheet is continued there.
+type Length = (P3, f64);
 
 /// The flat sheet with these corners, in order.
 fn flat(corners: &[P3]) -> Body {
@@ -55,7 +57,7 @@ fn meeting(list: &[(&Body, P3)], extend: bool) -> Meeting {
 }
 
 /// Each sheet's cuts, and its lengths by the middle of the side.
-fn check(met: &Meeting, want: &[(&[usize], &[(P3, f64)])]) {
+fn check(met: &Meeting, want: &[(&[usize], &[Length])]) {
     assert_eq!(met.sheets.len(), want.len());
     for (i, (sheet, (cut_by, lengths))) in met.sheets.iter().zip(want).enumerate() {
         assert_eq!(sheet.cut_by, *cut_by, "sheet {i}");
@@ -102,7 +104,7 @@ fn a_sheet_that_meets_nothing_changes_nothing() {
         [110.0, 110.0, 300.0],
         [100.0, 110.0, 300.0],
     ]);
-    let (low, high): (&[(P3, f64)], &[(P3, f64)]) =
+    let (low, high): (&[Length], &[Length]) =
         (&[([10.0, 15.0, 5.0], 5.0)], &[([30.0, 15.0, 3.0], 3.0)]);
     let on = (&floor, [20.0, 15.0, 0.0]);
     let (a, b) = ((&one, [10.0, 15.0, 20.0]), (&two, [30.0, 15.0, 20.0]));
