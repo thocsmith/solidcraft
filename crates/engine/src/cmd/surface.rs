@@ -9039,6 +9039,44 @@ mod tests {
         closes("short below", draw, &at, 1_635.410_196_625, 1e-6, [3, 9, 6]);
     }
 
+    /// Three curved sheets that meet at one line: the arc of radius 39 from (0, 0) to (30, 0),
+    /// 20 high, and the same turned a quarter and half round, each drawn from 3 short of the line.
+    /// The circles of two next to each other cross again within an arc's length past its far end,
+    /// where neither is meant to go: each keeps its arc, 20 · 78 asin(15 / 39) = 615.8741467316.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_continues_curved_sheets_to_the_line_where_they_first_meet() {
+        let one = 20.0 * 78.0 * (15.0_f64 / 39.0).asin();
+        let names = ["East", "North", "West"];
+        let turned = |[x, y]: [f64; 2], k: usize| [[x, y], [-y, x], [-x, -y]][k];
+        for order in [[0, 1, 2], [1, 2, 0], [2, 1, 0]] {
+            let mut s = Session::default();
+            for (k, name) in names.iter().enumerate() {
+                let sk = format!("{name} sketch");
+                run(&mut s, "sketch.create", json!({"plane": "XY", "name": sk}));
+                let from = turned([2.810_857_399_843_607_5, 1.046_252_208_193_109_3], k);
+                let arc = run(
+                    &mut s,
+                    "sketch.arc.three_point",
+                    json!({"start": from, "end": turned([30.0, 0.0], k), "through": turned([15.0, 3.0], k)}),
+                )["created"]["curves"][0]
+                    .clone();
+                run(&mut s, "sketch.finish", json!({}));
+                run(&mut s, "surface.extrude", json!({"sketch": sk, "curves": [arc], "distance": 20, "body_name": name}));
+            }
+            let at = order.map(|k| {
+                let [x, y] = turned([15.0, 3.0], k);
+                (names[k], [x, y, 6.0])
+            });
+            let mut trim = list_trim(&at, true);
+            trim["stitch"] = json!(false);
+            run(&mut s, "surface.trim", trim);
+            for name in names {
+                assert!((area(&s, name) - one).abs() < 1e-3, "{order:?}: {name} {} vs {one}", area(&s, name));
+            }
+        }
+    }
+
     /// Sheets farther from each other than they are long, as SolidCraft 0.70.0 closed them:
     ///
     /// - A strip 5 high, 8 or 20 above a base and 3 short of a sheet on x = 0 at its end: it goes

@@ -126,7 +126,12 @@ struct Side {
 impl Side {
     /// The direction out of the face across this edge, near `p`.
     fn out_near(&self, p: Vec3) -> Option<Vec3> {
-        self.traced.iter().map(|s| (s.at.dist(p), s.out)).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, out)| out)
+        self.nearest(p).map(|s| s.out)
+    }
+
+    /// The place along this side nearest to `p`.
+    fn nearest(&self, p: Vec3) -> Option<&Station> {
+        self.traced.iter().min_by(|a, b| a.at.dist(p).total_cmp(&b.at.dist(p)))
     }
 }
 
@@ -293,8 +298,9 @@ struct How {
 }
 
 impl Landing {
-    /// Whether it counts however far it is: the two close a corner. Two that run beside each other are far apart where they meet because they
-    /// are nearly parallel, not because either stops short.
+    /// Whether it counts however far it is: the two close a corner. Two that run beside each other
+    /// are far apart where they meet because they are nearly parallel, not because either stops
+    /// short.
     fn meant(&self) -> bool {
         !self.how.far || self.how.across
     }
@@ -377,23 +383,39 @@ fn landing(sheets: &[Sheet], (from, k): (usize, usize), with: Option<Next>, p: &
     let length = x.behind(side.face, p) + x.touch;
     let Some(way) = way_to(own, p, other, x.touch, length, length.max(FARTHEST * x.body.size())) else { return Ok(None) };
     let (gap, q, mut far) = (way.gone, way.at, way.gone > length);
-    let Some((past, short)) = landed(x, y, face, q)? else { return Ok(None) };
+    let Some((past, short)) = landed(x, side.face, y, face, q)? else { return Ok(None) };
     far |= short;
     let how = How { crosses: false, far, across: way.across };
     Ok(Some(Landing { from: (from, k), with, at: p.at, to, face, sign: way.sign, gap, past, lands: q, how }))
 }
 
-/// Which sides of `y` the point `q` of the surface of its face `face` lies past, where sheet `x`
-/// comes to it ([`Sheet::past`]), and whether it is past one by more than its face is long that
-/// way. `None` where no side can be continued to it.
-fn landed(x: &Sheet, y: &Sheet, face: usize, q: Vec3) -> Result<Option<(Vec<(usize, f64)>, bool)>> {
+/// Which sides of `y` the point `q` of the surface of its face `face` lies past, where face `own`
+/// of `x` comes to it ([`past_no_more_than_far`]). `None` where no side can be continued to it, or
+/// one would go through `x` on its way there: two curved surfaces can meet twice, and of a sheet
+/// continued to the second place all past the first is cut away.
+fn landed(x: &Sheet, own: usize, y: &Sheet, face: usize, q: Vec3) -> Result<Option<(Vec<(usize, f64)>, bool)>> {
     let touch = x.touch.max(y.touch);
+    let Some((past, far)) = past_no_more_than_far(y, face, q, touch)? else { return Ok(None) };
+    let (Some(cuts), Some(surface)) = (x.faces.get(own), y.faces.get(face)) else { return Ok(None) };
+    for (l, _) in &past {
+        let Some(start) = y.sides.get(*l).and_then(|side| side.nearest(q)) else { return Ok(None) };
+        let Some(through) = first_through(cuts, surface, start.at, q, touch) else { continue };
+        if past_no_more_than_far(x, own, through, touch)?.is_some_and(|(_, far)| !far) {
+            return Ok(None);
+        }
+    }
+    Ok(Some((past, far)))
+}
+
+/// Which sides of sheet `y` the point `q` of the surface of its face `face` lies past
+/// ([`Sheet::past`]), and whether it is past one by more than the face is long that way. `None`
+/// where no side can be continued to it.
+fn past_no_more_than_far(y: &Sheet, face: usize, q: Vec3, touch: f64) -> Result<Option<(Vec<(usize, f64)>, bool)>> {
     let Some(past) = y.past(face, q, 2.0 * touch)? else { return Ok(None) };
     let mut far = false;
     for (l, by) in &past {
-        let Some(short) = y.sides.get(*l) else { return Ok(None) };
-        let nearest = short.traced.iter().min_by(|a, b| a.at.dist(q).total_cmp(&b.at.dist(q)));
-        let Some(length) = nearest.map(|s| y.behind(face, s) + touch) else { return Ok(None) };
+        let Some(nearest) = y.sides.get(*l).and_then(|side| side.nearest(q)) else { return Ok(None) };
+        let length = y.behind(face, nearest) + touch;
         if *by > length.max(FARTHEST * y.body.size()) {
             return Ok(None);
         }
@@ -402,12 +424,33 @@ fn landed(x: &Sheet, y: &Sheet, face: usize, q: Vec3) -> Result<Option<(Vec<(usi
     Ok(Some((past, far)))
 }
 
+/// Where the way from `a` to `b` along `surface` first goes through the surface `cuts`, `None`
+/// where it stays on one side of it. One that starts on it goes through nothing.
+fn first_through(cuts: &ToolSide, surface: &ToolSide, a: Vec3, b: Vec3, touch: f64) -> Option<Vec3> {
+    let start = cuts.at(a);
+    if start.abs() <= touch {
+        return None;
+    }
+    let on = |t: f64| {
+        let p = a + (b - a) * t;
+        surface.foot(p).map_or(p, |foot| p - foot.normal * foot.offset)
+    };
+    let past = |t: f64| cuts.at(on(t)) * start.signum() < -touch;
+    let first = (1..TRACED).map(|i| i as f64 / TRACED as f64).find(|t| past(*t))?;
+    let (mut low, mut high) = (first - 1.0 / TRACED as f64, first);
+    for _ in 0..HALVINGS {
+        let middle = 0.5 * (low + high);
+        if past(middle) { high = middle } else { low = middle }
+    }
+    Some(on(low))
+}
+
 /// Where the stretch from `a` to `b` that side `k` of sheet `from` gains with the next (`with`)
 /// goes through face `face` of sheet `to`, continued or not: the two meet there, and neither side
 /// `k` nor any other need go on for it. `None` where it doesn't.
 fn crossing(sheets: &[Sheet], (from, k): (usize, usize), with: Next, [a, b]: [&Station; 2], to: usize, face: usize) -> Result<Option<Landing>> {
     let (Some(x), Some(y)) = (sheets.get(from), sheets.get(to)) else { return Ok(None) };
-    let Some(other) = y.faces.get(face) else { return Ok(None) };
+    let (Some(side), Some(other)) = (x.sides.get(k), y.faces.get(face)) else { return Ok(None) };
     let (at_a, at_b) = (other.at(a.at), other.at(b.at));
     if at_a.abs() <= x.touch || at_b.abs() <= x.touch || (at_a > 0.0) == (at_b > 0.0) {
         return Ok(None);
@@ -418,7 +461,7 @@ fn crossing(sheets: &[Sheet], (from, k): (usize, usize), with: Next, [a, b]: [&S
         if (other.at(a.at + (b.at - a.at) * middle) > 0.0) == (at_a > 0.0) { low = middle } else { high = middle }
     }
     let q = a.at + (b.at - a.at) * low;
-    let (Some((past, far)), Some(foot)) = (landed(x, y, face, q)?, other.foot(q)) else { return Ok(None) };
+    let (Some((past, far)), Some(foot)) = (landed(x, side.face, y, face, q)?, other.foot(q)) else { return Ok(None) };
     let how = How { crosses: true, far, across: a.normal.dot(foot.normal).abs() <= ACROSS };
     Ok(Some(Landing { from: (from, k), with: Some(with), at: q, to, face, sign: at_a.signum(), gap: 0.0, past, lands: q, how }))
 }
@@ -1041,6 +1084,26 @@ mod tests {
         // By two and a half times 0.5, 1.25 along the arc: 0.75 past the base.
         let [low, high] = span(&met, 1);
         assert!((low.z + 0.75).abs() < 0.01 && (high.z - 10.0).abs() < 1e-6 && low.x.abs() < 1e-6, "{low} {high}");
+    }
+
+    /// Two arcs of radius 39 from the origin to (30, 0) and to (0, 30), upright, each 3 short of
+    /// the origin, where they cross square. Their circles cross again at (51, -21), 30.5 along the
+    /// first past its far end, less than its own length: the second would come to it only through
+    /// the first, so each is continued at the origin alone.
+    #[test]
+    fn curved_sheets_that_would_cross_twice_are_continued_to_the_first_place_alone() {
+        let arc = |center: Vec2, from: f64| {
+            let sweep = 2.0 * (15.0_f64 / 39.0).asin() - 3.0 / 39.0;
+            let arc = Seg2::Arc { center, radius: 39.0, start: from - 3.0 / 39.0, sweep: -sweep };
+            extrude_sheet(&Plane::new(Vec3::ZERO, Vec3::X, Vec3::Y).unwrap(), &[vec![arc]], 0.0, 20.0).unwrap()
+        };
+        let east = arc(Vec2::new(15.0, -36.0), 36.0_f64.atan2(-15.0));
+        let north = arc(Vec2::new(36.0, 15.0), (-15.0_f64).atan2(-36.0));
+        let met = meeting(&[("East", &east, [15.0, 3.0, 10.0]), ("North", &north, [-3.0, 15.0, 10.0])], true).unwrap();
+        assert_eq!(met.pairs, [[0, 1]]);
+        let ([low, high], [low_n, high_n]) = (span(&met, 0), span(&met, 1));
+        assert!((high.x - 30.0).abs() < 1e-6 && low.x < -1.0 && low.x > -10.0, "{low} {high}");
+        assert!((high_n.y - 30.0).abs() < 1e-6 && low_n.y < -1.0 && low_n.y > -10.0, "{low_n} {high_n}");
     }
 
     /// A flat sheet whose sides run together: 40 wide at the base and 10 at z = 30, so that they
