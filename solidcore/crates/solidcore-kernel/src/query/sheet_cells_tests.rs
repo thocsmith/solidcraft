@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::error::SolidError;
+use crate::math::det::DetMath;
 
 /// The sheet over `from..to`; its sides are 0 at the bottom, 1 on the right, 2 at the top, 3 on the
 /// left.
@@ -121,6 +122,22 @@ fn a_cut_parts_a_sheet_from_side_to_side() {
         .flat_map(|c| cells.cells[*c].endless.iter().copied())
         .collect();
     assert_eq!(endless, BTreeSet::from([2]));
+}
+
+/// A sheet over -10..10 both ways, cut along a line at any angle, 2 from its middle, and continued at
+/// every side: its two parts hang together nowhere, not round the end of the line far out either.
+#[test]
+fn nothing_leads_round_the_end_of_a_cut() {
+    for i in 0..360 {
+        let turn = (f64::from(i) + 0.37).to_radians();
+        let (c, s) = (turn.det_cos(), turn.det_sin());
+        let at = |along: f64, off: f64| [along * c - off * s, along * s + off * c];
+        let cut = [curve(1, 0, &[at(-90.0, 2.0), at(90.0, 2.0)])];
+        let laid = rectangle([-10.0, -10.0], [10.0, 10.0], &[[0.1, 0.2]]);
+        let asked = [at(1.0, -3.0), at(1.0, 6.0), at(70.0, 1.0), at(70.0, 3.0)].map(|p| (0, p));
+        let stay = stays(&laid, &cut, &[], &[0, 1, 2, 3], &asked);
+        assert_eq!(stay, [true, false, true, false], "{i}");
+    }
 }
 
 /// Continued below, where a cut 20 down closes it, and to the right, where nothing does: only the

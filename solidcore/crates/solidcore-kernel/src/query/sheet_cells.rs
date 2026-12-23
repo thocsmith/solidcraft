@@ -506,7 +506,10 @@ pub(super) fn cells(
                     by.extend(curve.shared.sheets.iter().filter(|x| **x != sheet));
                 }
             }
-            if let (Some(left), Some(right)) = (left, right) {
+            // Nothing is beyond the frame: a place on it may lie a rounding inside, and leaves a
+            // sliver there that is no part of the sheet and leads round no line's end.
+            let framed = marks.iter().any(|m| matches!(m.line, Line::Frame));
+            if let (Some(left), Some(right), false) = (left, right, framed) {
                 join(&mut out.cells, left, right, &by);
             }
             for m in marks {
