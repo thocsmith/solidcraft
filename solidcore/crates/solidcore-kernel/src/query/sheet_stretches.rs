@@ -285,7 +285,7 @@ impl Chart {
         let n = self.outline.len();
         let before = self
             .outline
-            .get(i.checked_sub(1).unwrap_or(n.saturating_sub(1)));
+            .get(if i == 0 { n.saturating_sub(1) } else { i - 1 });
         let (Some(a), Some(b)) = (before, self.outline.get(i)) else {
             return false;
         };
