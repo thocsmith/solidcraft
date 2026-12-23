@@ -97,7 +97,7 @@ fn a_sheet_that_runs_on_has_one_curve_across_what_it_gains() {
             // The larger of the sheet's length and sqrt 2 times the diagonal round both.
             let gap = by * SIZE;
             let reach =
-                std::f64::consts::SQRT_2 * ((SIZE + gap).powi(2) + 2.0 * SIZE * SIZE).sqrt();
+                std::f64::consts::SQRT_2 * ((SIZE + gap) * (SIZE + gap) + 2.0 * SIZE * SIZE).sqrt();
             let clock = std::time::Instant::now();
             let on = match carried_on(&k, &s, reach) {
                 Ok(on) => on,
@@ -167,7 +167,7 @@ fn how_far_a_sheet_runs_on() {
     let [low, _, side, _] = runs_on(&k, &on, &own).unwrap();
     // The arc's length there: between the chord and x plus the height.
     let x = 300.0_f64.sqrt();
-    let z = x.powi(3) / 900.0;
-    assert!(low < x + z && low > 0.9 * x.hypot(z), "{low}");
+    let z = x * x * x / 900.0;
+    assert!(low < x + z && low > 0.9 * (x * x + z * z).sqrt(), "{low}");
     assert!((side - 60.0).abs() < 1e-6, "{side}");
 }
