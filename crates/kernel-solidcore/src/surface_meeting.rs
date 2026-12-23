@@ -763,7 +763,7 @@ mod tests {
             assert!(met.pairs == [[0, 1]] && met.grown.iter().all(Option::is_none));
         }
         let shelf = flat(Vec3::new(0.0, 0.0, 10.0), Vec3::X, Vec3::Y, [10.0, 30.0]);
-        let (low, high) = (upright([30.0, 0.0], [30.0, 30.0], [0.0, 20.0]), flat(Vec3::new(30.0, 0.0, 20.0), Vec3::X, Vec3::Y, [5.0, 30.0]));
+        let (low, high) = (upright([30.0, 0.0], [30.0, 30.0], [0.0, 20.0]), flat(Vec3::new(25.0, 0.0, 20.0), Vec3::X, Vec3::Y, [5.0, 30.0]));
         let wall = crate::stitch(&[&low, &high], 0.0).unwrap();
         let far = upright([100.0, 0.0], [100.0, 30.0], [0.0, 20.0]);
         let sheets = [on, ("Shelf", &shelf, [5.0, 15.0, 10.0]), ("Wall", &wall, [30.0, 15.0, 5.0]), ("Far", &far, [100.0, 15.0, 5.0])];
