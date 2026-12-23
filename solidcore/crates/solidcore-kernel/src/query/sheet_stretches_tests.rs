@@ -604,14 +604,14 @@ fn a_side_comes_only_to_what_lies_before_it() {
 }
 
 /// A cylinder of radius 20 open for 90 degrees, a -135..135 degrees, z 0..40; a sheet that leans
-/// through its axis by 60 degrees, z = 20 - x tan 60; a wall y = 3. What stays of the cylinder is
-/// above the one and before the other. The leaning sheet runs below its bottom from a = -54.7
-/// degrees on: there it goes down to it, 20 tan 60 - 20 = 14.641 at most, up to the wall, and all of
-/// that is closed. Above its top and round in the opening the cut leads away from what stays, so
-/// that the sheet doesn't grow there.
+/// through its axis by 50 degrees, z = 20 - x tan 50; a wall y = 3. What stays of the cylinder is
+/// above the one and before the other. The leaning sheet runs below its bottom from a = -33 degrees
+/// on, at 33 degrees to it: there it goes down to it, 20 tan 50 - 20 = 3.835 at most, up to the
+/// wall, and all of that is closed. In the opening nothing closes what it would gain, so that it
+/// doesn't grow there.
 #[test]
 fn only_a_wedge_that_the_cuts_close_is_filled() {
-    let turn = 60.0_f64.to_radians();
+    let turn = 50.0_f64.to_radians();
     let (c, s) = (turn.det_cos(), turn.det_sin());
     let along = 20.0 * std::f64::consts::PI / 180.0;
     let mut round = rectangle([-135.0 * along, 0.0], [135.0 * along, 40.0], [-6.0, 2.0]);
