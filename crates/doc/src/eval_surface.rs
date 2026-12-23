@@ -2618,8 +2618,8 @@ fn cut_where_they_meet(members: &[Member<'_>], extend: bool, stitch: bool, warni
 }
 
 /// Each of `members` trimmed by every other, two at a time, each pair with an extension of its own
-/// ([`kernel::mutual_trim_noted`]): how SolidCraft 0.70.0 trimmed a list. A list that
-/// [`cut_where_they_meet`] refuses and this builds keeps building.
+/// ([`kernel::mutual_trim_noted`]): pair by pair, as SolidCraft 0.70.0 trimmed a list, so that one
+/// it built and [`cut_where_they_meet`] refuses keeps building. Depends on the order of the list.
 fn cut_by_every_other(members: &[Member<'_>], extend: bool, stitch: bool, warning: &mut Option<String>) -> Result<Vec<Traced>> {
     let mut trimmed = Vec::with_capacity(members.len());
     for (k, (_, _, _, shown, picks)) in members.iter().enumerate() {
@@ -2681,7 +2681,7 @@ fn several_trim(
     }
     let mut said = None;
     let trimmed = match cut_where_they_meet(&members, extend, stitch, &mut said) {
-        // Nothing SolidCraft 0.70.0 built is refused.
+        // A list SolidCraft 0.70.0 built is to build still.
         Err(why) if !stopped(&why) => {
             said = None;
             match cut_by_every_other(&members, extend, stitch, &mut said) {

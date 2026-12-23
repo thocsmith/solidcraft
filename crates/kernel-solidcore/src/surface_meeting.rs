@@ -13,9 +13,9 @@
 //!      end of a wall standing on a floor, does not face the floor; nor does one of a surface
 //!      parallel to the other there ([`LEVEL`]);
 //!    - it gets there within its own face's length in that direction, so that a face at most
-//!      doubles; or it is to go farther ([`Landing::far`]), and lands on the other sheet as that
-//!      is, or the two surfaces run more across than beside each other there (45° or more apart),
-//!      or one of the two would otherwise meet nothing. Two sheets on opposite sides of a base
+//!      doubles; or it is to go farther ([`Landing::far`]), and the two surfaces run more across
+//!      than beside each other there (45° or more apart), or one of the two would otherwise meet
+//!      nothing. Two that touch as they are go no farther than that length. Two sheets on opposite sides of a base
 //!      that lean toward each other a few degrees would meet too, hundreds of millimetres off:
 //!      they are not meant to;
 //!    - it lands on that sheet, or past a side of it that is continued as well ([`settled`]).
@@ -224,11 +224,10 @@ struct Landing {
 }
 
 impl Landing {
-    /// Whether it counts however far it is: it lands on the other sheet as that is, or the two
-    /// close a corner. Two that run beside each other are far apart where they meet because they
+    /// Whether it counts however far it is: the two close a corner. Two that run beside each other are far apart where they meet because they
     /// are nearly parallel, not because either stops short.
     fn meant(&self) -> bool {
-        !self.far || self.past.is_empty() || self.across
+        !self.far || self.across
     }
 }
 
@@ -324,9 +323,33 @@ fn landing(sheets: &[Sheet], (from, k): (usize, usize), p: &Station, to: usize, 
     Ok(Some(Landing { from: (from, k), at: p.at, to, face, sign: way.sign, gap, past, lands: q, far, across: way.across }))
 }
 
+/// Whether the straight way from `a` to `b` goes through a sheet of several faces, `but` left out:
+/// one that would cut it off, and that [`is_kept`], which asks sides, can't tell of. On a curved
+/// sheet the way is taken as its chord.
+fn through_a_bent_sheet(sheets: &[Sheet], but: [usize; 2], a: Vec3, b: Vec3) -> Result<bool> {
+    for (_, sheet) in sheets.iter().enumerate().filter(|(z, s)| !but.contains(z) && s.faces.len() > 1) {
+        for (face, surface) in sheet.faces.iter().enumerate() {
+            let (from, to) = (surface.at(a), surface.at(b));
+            if from.abs() <= sheet.touch || to.abs() <= sheet.touch || (from > 0.0) == (to > 0.0) {
+                continue;
+            }
+            let (mut low, mut high) = (0.0, 1.0);
+            for _ in 0..HALVINGS {
+                let middle = 0.5 * (low + high);
+                if (surface.at(a + (b - a) * middle) > 0.0) == (from > 0.0) { low = middle } else { high = middle }
+            }
+            if distance_to(a + (b - a) * low, sheet.body, Members::Faces(&[face]))? <= 2.0 * sheet.touch {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 /// Every station of every side that faces another sheet, however far ([`Landing::far`]), up to
-/// [`FARTHEST`].
-fn landings(sheets: &[Sheet]) -> Result<Vec<Landing>> {
+/// [`FARTHEST`]. Of a pair that touches finely as it is (`touching`), only those that are not far:
+/// a side of it may still be short in part.
+fn landings(sheets: &[Sheet], touching: &BTreeMap<[usize; 2], bool>) -> Result<Vec<Landing>> {
     let boxes: Vec<_> = sheets.iter().map(|s| s.body.outline_bounds()).collect();
     let mut found = Vec::new();
     for (from, x) in sheets.iter().enumerate() {
@@ -338,10 +361,17 @@ fn landings(sheets: &[Sheet]) -> Result<Vec<Landing>> {
             if a.distance_to_box(b) > FARTHEST * (x.body.size() + y.body.size()) {
                 continue;
             }
+            let met = touching.get(&pair(from, to)).copied().unwrap_or(false);
             for (k, side) in x.sides.iter().enumerate().filter(|(_, s)| s.free) {
+                if crate::surface_extend::stopped() {
+                    return Err(KernelError::Stopped("trim: stopped".into()));
+                }
                 for p in &side.stations {
                     for face in 0..y.faces.len() {
-                        found.extend(landing(sheets, (from, k), p, to, face)?);
+                        let Some(l) = landing(sheets, (from, k), p, to, face)? else { continue };
+                        if !l.far || (!met && !through_a_bent_sheet(sheets, [from, to], l.at, l.lands)?) {
+                            found.push(l);
+                        }
                     }
                 }
             }
@@ -457,7 +487,7 @@ fn apart(a: &Sheet, b: &Sheet) -> Result<f64> {
 pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<SheetsMeeting> {
     let sheets: Vec<Sheet> = listed.iter().map(Sheet::read).collect::<Result<_>>()?;
     let touching = touching(&sheets)?;
-    let landings = landings(&sheets)?;
+    let landings = landings(&sheets, &touching)?;
     let (mut held, mut pairs) = agreed(&sheets, &touching, &landings, Landing::meant);
     // A sheet that meets nothing so goes as far as it takes, as one of two would.
     let alone: BTreeSet<usize> = (0..sheets.len()).filter(|k| !pairs.iter().any(|p| p.contains(k))).collect();
@@ -468,9 +498,10 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
     if !extend {
         // Sheets that touch by the larger one's measure alone, while a side of one is short of the
         // other, stop short.
-        let short = pairs_of(&held);
+        // Only those close by are worth a word.
+        let short = pairs_of(&held.iter().copied().filter(|l| !l.far).collect::<Vec<_>>());
         let touching: BTreeSet<[usize; 2]> = touching.iter().filter(|(p, finely)| **finely || !short.contains(*p)).map(|(p, _)| *p).collect();
-        for [a, b] in pairs.difference(&touching) {
+        for [a, b] in short.difference(&touching) {
             let (Some(a), Some(b)) = (sheets.get(*a), sheets.get(*b)) else { continue };
             notes.push(format!(
                 "`{}` and `{}` stop short of each other and are not trimmed by each other: turn on Extend to close the gap",
@@ -700,6 +731,43 @@ mod tests {
         let end = upright([-20.0, 30.0], [20.0, 30.0], [0.0, 30.0]);
         let met = meeting(&[floor, strip, ("Shelf", &shelf, [10.0, 15.0, 18.0]), ("End", &end, [10.0, 30.0, 10.0])], true).unwrap();
         assert_eq!(met.pairs, [[0, 3], [1, 2], [1, 3], [2, 3]]);
+    }
+
+    /// What a far side is not continued for, with a base x, y 0…250, 0…30 and a web on it at
+    /// x = 0, z 0…20:
+    ///
+    /// - A flange 20 long from the web's top, drooping 5°: it would come down on the base some
+    ///   209 past its end, but the two surfaces run beside each other. Sheets of their own, or
+    ///   web and flange one sheet that touches the base: neither is continued.
+    /// - The same one sheet with the flange drooping 50° over 5 long: its end is 16.2 above the
+    ///   base and closes a corner with it, but the sheet touches the base already.
+    /// - A sheet at x = 100 beyond a wall of two faces at x = 30: the web's shelf, level, 10 long
+    ///   at z = 10, meets the wall and not what stands behind it.
+    #[test]
+    fn a_far_side_is_not_continued_beside_a_sheet_or_through_one() {
+        let floor = base([0.0, 250.0], [0.0, 30.0]);
+        let web = upright([0.0, 0.0], [0.0, 30.0], [0.0, 20.0]);
+        let flange = |degrees: f64, long: f64| {
+            let (sin, cos) = (degrees.to_radians().sin(), degrees.to_radians().cos());
+            flat(Vec3::new(0.0, 0.0, 20.0), Vec3::new(cos, 0.0, -sin), Vec3::Y, [long, 30.0])
+        };
+        let on = ("Base", &floor, [100.0, 15.0, 0.0]);
+        let droops = flange(5.0, 20.0);
+        let met = meeting(&[on, ("Web", &web, [0.0, 15.0, 10.0]), ("Flange", &droops, [10.0, 15.0, 19.0])], true).unwrap();
+        assert_eq!(met.pairs, [[0, 1], [1, 2]]);
+        assert!(met.grown.iter().all(Option::is_none));
+        for flange in [droops, flange(50.0, 5.0)] {
+            let bent = crate::stitch(&[&web, &flange], 0.0).unwrap();
+            assert_eq!(bent.face_count(), 2);
+            let met = meeting(&[on, ("Bent", &bent, [0.0, 15.0, 10.0])], true).unwrap();
+            assert!(met.pairs == [[0, 1]] && met.grown.iter().all(Option::is_none));
+        }
+        let shelf = flat(Vec3::new(0.0, 0.0, 10.0), Vec3::X, Vec3::Y, [10.0, 30.0]);
+        let (low, high) = (upright([30.0, 0.0], [30.0, 30.0], [0.0, 20.0]), flat(Vec3::new(30.0, 0.0, 20.0), Vec3::X, Vec3::Y, [5.0, 30.0]));
+        let wall = crate::stitch(&[&low, &high], 0.0).unwrap();
+        let far = upright([100.0, 0.0], [100.0, 30.0], [0.0, 20.0]);
+        let sheets = [on, ("Shelf", &shelf, [5.0, 15.0, 10.0]), ("Wall", &wall, [30.0, 15.0, 5.0]), ("Far", &far, [100.0, 15.0, 5.0])];
+        assert_eq!(meeting(&sheets, true).unwrap().pairs, [[0, 2], [0, 3], [1, 2]]);
     }
 
     /// A side that another sheet cuts away faces nothing: `A` stands across the base from z = -20
