@@ -34,7 +34,7 @@ pub struct SavedWith {
     pub picks: Vec<Position>,
     /// The settings that decide whether, and how, the other distances are built, by the names and
     /// values the feature saves them with; one at its default is not named. A setting that goes
-    /// with any distances (a law extension's angle) is not here.
+    /// with any distances (an Angle extension's angle) is not here.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub settings: BTreeMap<String, Value>,
 }

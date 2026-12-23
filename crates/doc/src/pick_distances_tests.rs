@@ -64,7 +64,7 @@ fn distances_an_older_build_edited_around_are_dropped_with_a_warning() {
         ("a pick at another point", |f| f["edges"] = json!([[20, 10, 0], [10, 0, 0]])),
         ("up to a plane instead", |f| f["up_to"] = json!({"plane": {"type": "origin", "name": "XY"}})),
         ("tangent instead of natural", |f| f["mode"] = json!("tangent")),
-        ("a law strip instead", |f| {
+        ("an Angle strip instead", |f| {
             f["mode"] = json!("law");
             f["angle"] = json!("30");
         }),
@@ -104,7 +104,7 @@ fn distances_an_older_build_left_alone_are_kept() {
     }
 }
 
-/// Distances of a feature whose settings aren't the default ones say which they go with: a law
+/// Distances of a feature whose settings aren't the default ones say which they go with: an Angle
 /// extension that leaves its neighbours keeps them through a change of its angle, which goes with
 /// any distances, and loses them where it is made natural.
 #[test]

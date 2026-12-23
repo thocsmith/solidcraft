@@ -92,7 +92,7 @@ use solidcore_record::brep::{self};
 use solidcraft_smlib::trim::{Continuation, Measure};
 
 use crate::body::Body;
-use crate::history::{Change, FaceOrigin, FaceProv};
+use crate::history::{Change, EdgeOrigin, FaceOrigin, FaceProv};
 use crate::native::{body_from_smlib_ordered, smlib_body_ordered, smlib_operand_ordered};
 use crate::surface_trim::TrimKeep;
 use crate::surfaces::Parts;
@@ -168,7 +168,7 @@ const VARYING_SUPPORTED: &str = "not supported yet: a distance that varies along
 /// - any other sheet or mode: the picks with one distance extended together, as one extension by
 ///   that distance, group after group in the order each distance first appears; the result's
 ///   history is over `[body]`. Refused at two distances: two picks of one edge, two edges that are
-///   extended together ([`one_distance_together`]), and in a law extension two edges that meet at
+///   extended together ([`one_distance_together`]), and in an Angle extension two edges that meet at
 ///   a vertex (one strip mitres a corner at one length only: not supported yet). A reach that
 ///   varies along its edge is not supported yet there.
 ///
@@ -266,7 +266,7 @@ pub fn extend_surface_each(body: &Body, at: &[Vec3], reaches: &[EdgeReach], opts
                     for (f, _) in others {
                         if shared_end(&record, *e, *f)?.is_some() {
                             return Err(KernelError::Invalid(
-                                "not supported yet: a law extension of two edges that meet at a corner, at different distances (give them one distance, or extend them one at a time)"
+                                "not supported yet: an Angle extension of two edges that meet at a corner, at different distances (give them one distance, or extend them one at a time)"
                                     .into(),
                             ));
                         }
@@ -278,23 +278,45 @@ pub fn extend_surface_each(body: &Body, at: &[Vec3], reaches: &[EdgeReach], opts
     if opts.mode != ExtendMode::Law && body.face_count() > 1 {
         one_distance_together(body, &groups)?;
     }
-    // Group after group, each the extension by its distance of the body the one before made; the
-    // history composed back onto `body`.
-    let mut out = body.clone();
-    let mut history: Option<crate::history::History> = None;
+    // Group after group, each the extension by its distance of the body the one before made, its
+    // history carried back onto `body`. An edge is picked there at its middle: the point given may
+    // lie off it, nearer an edge that a step before made.
+    let counts = record::counts(&[body]);
+    let mut out = crate::boolean_record::operand(body, 0, &counts);
     let mut notes = Vec::new();
-    for (k, (d, points, _)) in groups.iter().enumerate() {
-        let (next, said) = extend_surface_noted(&out, points, &ExtendOptions { limit: ExtendLimit::Distance(*d), ..*opts })?;
-        notes.extend(said.into_iter().map(|n| (n, *d)));
-        let step = next.history().cloned();
-        history = match (k, history, step) {
-            (0, _, step) => step,
-            (_, Some(before), Some(step)) => step.substituted(0, &before).map_err(|e| log::debug!("no history: {e}")).ok(),
-            _ => None,
-        };
-        out = next;
+    for (d, given, edges) in &groups {
+        let points = edges.iter().map(|(e, _)| edge_middle(&record, *e)).collect::<Result<Vec<_>>>()?;
+        let (next, said) = extend_surface_noted(&out, &points, &ExtendOptions { limit: ExtendLimit::Distance(*d), ..*opts })?;
+        notes.extend(said.into_iter().map(|mut n| {
+            // an edge named by the point it was picked at here is named by the one given
+            if let ExtendNote::MiddleOnly { at, .. } = &mut n
+                && let Some(p) = points.iter().zip(given).find_map(|(middle, p)| (*middle == *at).then_some(p))
+            {
+                *at = *p;
+            }
+            (n, *d)
+        }));
+        out = record::after(next, &with_edges_from(out, &points, edges, &counts)?, &counts);
     }
-    Ok((out.with_checked_history(history, &record::counts(&[body])), notes))
+    Ok((out, notes))
+}
+
+/// `out`, a step of [`extend_surface_each`], with its history saying of each edge at `points` that
+/// it is the edge of `edges` it was in the body extended (its operand), where it doesn't yet: a
+/// strip sewn to a sheet leaves the sheet's other edges without an origin
+/// ([`crate::surfaces::sheet_of`]). The next step may make a strip of such an edge, and what a face
+/// was made from can't be carried back through an edge that came from nothing.
+fn with_edges_from(out: Body, points: &[Vec3], edges: &[(usize, usize)], counts: &[(usize, usize)]) -> Result<Body> {
+    let Some(mut history) = out.history().cloned() else { return Ok(out) };
+    let now = picked_edges(&crate::native::brep_record(&out)?, out.size(), points)?;
+    for ((now, _), (was, _)) in now.iter().zip(edges) {
+        if let Some(edge) = history.edges.get_mut(*now)
+            && edge.origins.is_empty()
+        {
+            edge.origins.push(EdgeOrigin::Edge { operand: 0, edge: *was });
+        }
+    }
+    Ok(out.with_checked_history(Some(history), counts))
 }
 
 /// The picks of [`extend_surface_each`] with one distance: it, their points, and their edges, each
@@ -5794,7 +5816,7 @@ mod tests {
         assert!((bb.max.x - 25.0).abs() < 1e-9, "{bb:?}");
     }
 
-    /// #34041, each distance's edges extended after the one before (here law strips at 0°, off
+    /// #34041, each distance's edges extended after the one before (here Angle strips at 0°, off
     /// the 20 × 20 square's opposite edges x = 0 by 3 and x = 20 by 5): 400 + 3 · 20 + 5 · 20 =
     /// 560, the history of the two steps composed onto the square (its one face kept, each
     /// strip's face new), the same as one strip after the other. Every reach one constant is the
@@ -5810,10 +5832,11 @@ mod tests {
         assert!(rel(area(&out), 560.0) < 1e-9, "{}", area(&out));
         let h = out.history().expect("the steps' history, composed over the square");
         assert_eq!(h.operands, 1);
-        // the square's face is the face it was; each strip's face is new
+        // the square's face is the face it was; each strip's face is new, made from its edge
         let square = FaceOrigin::Face { operand: 0, face: 0 };
         assert_eq!(h.faces.iter().filter(|f| f.origins.contains(&square)).count(), 1, "{h:?}");
         assert_eq!(h.faces.len(), 3);
+        assert_eq!(strips_from(&out), made_from(&s, &at));
         let one = extend_surface(&s, &at[..1], &law(0.0, ExtendLimit::Distance(3.0))).unwrap();
         let two = extend_surface(&one, &at[1..], &law(0.0, ExtendLimit::Distance(5.0))).unwrap();
         assert_eq!((out.face_count(), out.edge_count()), (two.face_count(), two.edge_count()));
@@ -5832,6 +5855,72 @@ mod tests {
         let varying = [EdgeReach { start: 1.0, end: 2.0, between: ends }, EdgeReach::constant(1.0)];
         let e = extend_surface_each(&s, &at, &varying, &law(0.0, ExtendLimit::Distance(1.0))).unwrap_err();
         assert!(e.to_string().contains("not supported yet: a distance that varies along an edge"), "{e}");
+    }
+
+    /// What each new face of `out` was made from, ascending (`out`'s history is over the one body
+    /// extended).
+    fn strips_from(out: &Body) -> Vec<FaceOrigin> {
+        let h = out.history().expect("the steps' history, composed over the body extended");
+        assert_eq!(h.operands, 1);
+        let mut made: Vec<FaceOrigin> = h.faces.iter().filter(|f| f.change == Change::Generated).flat_map(|f| f.origins.clone()).collect();
+        made.sort_unstable();
+        made
+    }
+
+    /// The edges of `body` at `at` as the origins of faces made from them, ascending.
+    fn made_from(body: &Body, at: &[Vec3]) -> Vec<FaceOrigin> {
+        let picked = picked_edges(&crate::native::brep_record(body).unwrap(), body.size(), at).unwrap();
+        let mut from: Vec<FaceOrigin> = picked.iter().map(|(edge, _)| FaceOrigin::Edge { operand: 0, edge: *edge }).collect();
+        from.sort_unstable();
+        from
+    }
+
+    /// #34041, a pick off its edge, nearer a strip an earlier distance made: the U-shaped sheet
+    /// 24 x 20 less its notch x 10…14, y 8…20 (480 - 48 = 432), its size 31.2, so that a pick may
+    /// lie 1.56 off its edge. The notch's side x = 10 goes 3 into the notch, to x = 13, and its side
+    /// x = 14, picked at x = 13.2 (0.8 off it, 0.2 off the new edge), by 0.5 to x = 13.5: 432 +
+    /// 3 · 12 + 0.5 · 12 = 474, open between x = 13 and 13.5. Taken at the point given, the second
+    /// distance would move the first strip's edge on to x = 13.5, 474 too. Each strip is made from
+    /// the edge it was picked for.
+    #[test]
+    fn extend_each_keeps_to_the_edges_picked_on_the_body_given() {
+        let outline = [[0.0, 0.0], [24.0, 0.0], [24.0, 20.0], [14.0, 20.0], [14.0, 8.0], [10.0, 8.0], [10.0, 20.0], [0.0, 20.0]];
+        let u = floor(&outline);
+        let at = [Vec3::new(10.0, 14.0, 0.0), Vec3::new(13.2, 14.0, 0.0)];
+        let reaches = [3.0, 0.5].map(EdgeReach::constant);
+        let (out, _) = extend_surface_each(&u, &at, &reaches, &law(0.0, ExtendLimit::Distance(1.0))).unwrap();
+        assert!(rel(area(&out), 474.0) < 1e-9, "{}", area(&out));
+        let covered = |x: f64| out.face_at(Vec3::new(x, 14.0, 0.0), 1e-6).is_some();
+        assert!(covered(12.75) && !covered(13.25) && covered(13.75));
+        assert_eq!(strips_from(&out), made_from(&u, &[at[0], Vec3::new(14.0, 14.0, 0.0)]));
+    }
+
+    /// #34041, a tangent extension that runs off flat (strips at 0° off edges trimmed within a
+    /// curved surface, [`tangent_runs_off_flat_where_the_surface_bends_only_past_the_edge`]) keeps
+    /// what its strips were made from at two distances too. The S-shaped cubic of that test, 10
+    /// deep, cut at x = 0 and x = 5 and by the plane y + 0.2x = 10: the edge x = 0 is 10 long and the
+    /// edge x = 5 is 9, straight along y. By 2 and 3 they add 2 · 10 + 3 · 9 = 47, in two flat
+    /// strips, each made from its edge.
+    #[test]
+    fn extend_each_keeps_what_flat_tangent_strips_were_made_from() {
+        let v = Vec2::new;
+        let s_curve = vec![Seg2::Cubic { p0: v(-10.0, 5.0), p1: v(-10.0 / 3.0, 0.0), p2: v(10.0 / 3.0, 0.0), p3: v(10.0, -5.0) }];
+        let on = |x: f64, y: f64| {
+            let s = x / 20.0;
+            Vec3::new(x, y, 5.0 * (2.0 * s * s * s + 1.5 * s))
+        };
+        let mut cut = crate::extrude_sheet(&Plane::XZ, &[s_curve], 0.0, 10.0).unwrap();
+        for (origin, normal) in [(Vec3::ZERO, Vec3::X), (Vec3::new(5.0, 0.0, 0.0), Vec3::X), (Vec3::new(0.0, 10.0, 0.0), Vec3::new(0.2, 1.0, 0.0))] {
+            let tool = SplitTool::Plane(Plane::from_normal(origin, normal).unwrap());
+            cut = crate::trim(&cut, &tool, on(2.0, 2.0)).unwrap();
+        }
+        let at = [on(0.0, 5.0), on(5.0, 4.5)];
+        let reaches = [2.0, 3.0].map(EdgeReach::constant);
+        let (out, notes) = extend_surface_each(&cut, &at, &reaches, &with(ExtendMode::Tangent, ExtendLimit::Distance(1.0), true)).unwrap();
+        assert!(notes.is_empty(), "the flat strips were built: {notes:?}");
+        assert_eq!(out.face_count(), 3);
+        assert!(rel(area(&out), area(&cut) + 47.0) < 1e-4, "{} vs {} + 47", area(&out), area(&cut)); // (measured on meshes)
+        assert_eq!(strips_from(&out), made_from(&cut, &at));
     }
 
     /// #34041, edges that are extended together take one distance. The top edges of the three
