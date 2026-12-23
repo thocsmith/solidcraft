@@ -13,11 +13,15 @@
 //!      end of a wall standing on a floor, does not face the floor; nor does one of a surface
 //!      parallel to the other there ([`LEVEL`]);
 //!    - it gets there within its own face's length in that direction, so that a face at most
-//!      doubles. Two sheets that lean toward each other a few degrees would meet too, hundreds of
-//!      millimetres off: they are not meant to;
+//!      doubles; or it is to go farther ([`Landing::far`]), and lands on the other sheet as that
+//!      is, or the two surfaces run more across than beside each other there (45° or more apart),
+//!      or one of the two would otherwise meet nothing. Two sheets on opposite sides of a base
+//!      that lean toward each other a few degrees would meet too, hundreds of millimetres off:
+//!      they are not meant to;
 //!    - it lands on that sheet, or past a side of it that is continued as well ([`settled`]).
 //! 3. **What another sheet cuts away counts for nothing**: a station on the far side of a sheet
-//!    this one meets, seen from the points to keep, is left out ([`is_kept`]).
+//!    this one meets, seen from the points to keep, is left out ([`is_kept`]); and so is one that
+//!    is to go far and would go through such a sheet on its way.
 //! 4. **Each sheet is continued once**, at all its facing sides together and past all they face
 //!    ([`continued_past`]). Continued to one sheet and cut, then to the next, the corner between
 //!    the two would lie on the first cut's tangent, not on the sheet that made it (#37041).
@@ -55,6 +59,9 @@ const TRACED: usize = 32;
 const ACROSS: f64 = std::f64::consts::FRAC_1_SQRT_2 + 1e-6;
 /// The least slope at which one surface comes nearer another. Under it the two run level.
 const LEVEL: f64 = 1e-3;
+/// How far a side is asked for what it faces, in its sheet's size: as far as a mutual trim of two
+/// extends one to the other.
+const FARTHEST: f64 = 50.0;
 /// Most steps on the way from a side to what it faces ([`way_to`]).
 const STEPS: usize = 64;
 /// Most halvings of a step that would pass through the surface it heads for.
@@ -208,12 +215,38 @@ struct Landing {
     gap: f64,
     /// The sides of that sheet it lands past, by their places, and how far past each.
     past: Vec<(usize, f64)>,
+    /// Where it lands.
+    lands: Vec3,
+    /// It, or a side it lands past, has farther to go than its own face is long that way.
+    far: bool,
+    /// The two surfaces run more across than beside each other where it lands: 45° or more apart.
+    across: bool,
+}
+
+impl Landing {
+    /// Whether it counts however far it is: it lands on the other sheet as that is, or the two
+    /// close a corner. Two that run beside each other are far apart where they meet because they
+    /// are nearly parallel, not because either stops short.
+    fn meant(&self) -> bool {
+        !self.far || self.past.is_empty() || self.across
+    }
+}
+
+/// A way from a side to a surface it heads for ([`way_to`]).
+struct Way {
+    /// How long it is, and where it ends.
+    gone: f64,
+    at: Vec3,
+    /// Which side of the other surface it comes from: 1 or -1.
+    sign: f64,
+    /// [`Landing::across`].
+    across: bool,
 }
 
 /// The way from `p`, a station of a face whose surface is `own`, across its side in that surface
-/// to `other`: how far it is, and where it ends. `None` where it does not head there, or it is
-/// farther than `longest`.
-fn way_to(own: &ToolSide, p: &Station, other: &ToolSide, touch: f64, longest: f64) -> Option<(f64, Vec3, f64)> {
+/// to `other`. `None` where it does not head there, or it is farther than `longest`. `length` is
+/// how long the face is that way.
+fn way_to(own: &ToolSide, p: &Station, other: &ToolSide, touch: f64, length: f64, longest: f64) -> Option<Way> {
     let foot = other.foot(p.at)?;
     let sign = if foot.offset < 0.0 { -1.0 } else { 1.0 };
     let mut left = foot.offset * sign;
@@ -235,8 +268,9 @@ fn way_to(own: &ToolSide, p: &Station, other: &ToolSide, touch: f64, longest: f6
             return None;
         }
         // As far as the other would be if both were flat, in steps short enough to follow a
-        // curved one, and never through the other.
-        let mut step = (left / falls).min(longest / 8.0);
+        // curved one (longer ones far out, or a long way would take too many), and never through
+        // the other.
+        let mut step = (left / falls).min(if gone > length { gone / 4.0 } else { length / 8.0 });
         let mut ahead = None;
         for _ in 0..HALVINGS {
             let q = at + heading * step;
@@ -256,7 +290,7 @@ fn way_to(own: &ToolSide, p: &Station, other: &ToolSide, touch: f64, longest: f6
         }
         (at, left, up) = (q, foot.offset * sign, foot.normal * sign);
         if left <= touch {
-            return Some((gone, at, sign));
+            return Some(Way { gone, at, sign, across: normal.dot(up).abs() <= ACROSS });
         }
         heading = (heading - normal * heading.dot(normal)).normalized()?;
     }
@@ -272,22 +306,26 @@ fn landing(sheets: &[Sheet], (from, k): (usize, usize), p: &Station, to: usize, 
     let Some(own) = x.faces.get(side.face) else { return Ok(None) };
     // Short by its own measure, as its cut asks it: a small sheet can be short of a large one by
     // less than what counts as touching for the large one.
-    let Some((gap, q, sign)) = way_to(own, p, other, x.touch, x.behind(side.face, p) + x.touch) else { return Ok(None) };
+    let length = x.behind(side.face, p) + x.touch;
+    let Some(way) = way_to(own, p, other, x.touch, length, length.max(FARTHEST * x.body.size())) else { return Ok(None) };
+    let (gap, q, mut far) = (way.gone, way.at, way.gone > length);
     let touch = x.touch.max(y.touch);
     let Some(past) = y.past(face, q, 2.0 * touch)? else { return Ok(None) };
-    // A side it lands past is continued no farther than its own face is long either.
+    // A side it lands past has as far to go, and is far by its own face's length.
     for (l, by) in &past {
         let Some(short) = y.sides.get(*l) else { return Ok(None) };
         let nearest = short.traced.iter().min_by(|a, b| a.at.dist(q).total_cmp(&b.at.dist(q)));
-        if nearest.is_none_or(|s| *by > y.behind(face, s) + touch) {
+        let Some(length) = nearest.map(|s| y.behind(face, s) + touch) else { return Ok(None) };
+        if *by > length.max(FARTHEST * y.body.size()) {
             return Ok(None);
         }
+        far |= *by > length;
     }
-    Ok(Some(Landing { from: (from, k), at: p.at, to, face, sign, gap, past }))
+    Ok(Some(Landing { from: (from, k), at: p.at, to, face, sign: way.sign, gap, past, lands: q, far, across: way.across }))
 }
 
-/// Every station of every side that faces another sheet. Sheets farther apart than they are long
-/// together face nothing of each other.
+/// Every station of every side that faces another sheet, however far ([`Landing::far`]), up to
+/// [`FARTHEST`].
 fn landings(sheets: &[Sheet]) -> Result<Vec<Landing>> {
     let boxes: Vec<_> = sheets.iter().map(|s| s.body.outline_bounds()).collect();
     let mut found = Vec::new();
@@ -297,7 +335,7 @@ fn landings(sheets: &[Sheet]) -> Result<Vec<Landing>> {
                 return Err(KernelError::Stopped("trim: stopped".into()));
             }
             let (Some(a), Some(b)) = (boxes.get(from), boxes.get(to)) else { continue };
-            if a.distance_to_box(b) > x.body.size() + y.body.size() {
+            if a.distance_to_box(b) > FARTHEST * (x.body.size() + y.body.size()) {
                 continue;
             }
             for (k, side) in x.sides.iter().enumerate().filter(|(_, s)| s.free) {
@@ -369,6 +407,35 @@ fn touching(sheets: &[Sheet]) -> Result<BTreeMap<[usize; 2], bool>> {
     Ok(pairs)
 }
 
+/// The pairs of sheets `held` brings together.
+fn pairs_of(held: &[&Landing]) -> BTreeSet<[usize; 2]> {
+    held.iter().map(|l| pair(l.from.0, l.to)).collect()
+}
+
+/// Which of the landings that `count` hold, and the pairs of sheets that meet, those `touching`
+/// among them. What a sheet cuts away of another depends on which meet, and which meet on what is
+/// left: from all that face each other, until the two agree.
+fn agreed<'a>(
+    sheets: &[Sheet],
+    touching: &BTreeMap<[usize; 2], bool>,
+    landings: &'a [Landing],
+    count: impl Fn(&Landing) -> bool,
+) -> (Vec<&'a Landing>, BTreeSet<[usize; 2]>) {
+    let of = |held: &[&Landing]| -> BTreeSet<[usize; 2]> { touching.keys().copied().chain(pairs_of(held)).collect() };
+    let mut held = settled(landings, &count);
+    let mut pairs = of(&held);
+    for _ in 0..=sheets.len() {
+        let left = |l: &Landing| is_kept(sheets, &pairs, l.from.0, l.at) && (!l.far || is_kept(sheets, &pairs, l.from.0, l.lands));
+        held = settled(landings, |l| count(l) && left(l));
+        let now = of(&held);
+        if now == pairs {
+            break;
+        }
+        pairs = now;
+    }
+    (held, pairs)
+}
+
 /// How far apart two sheets are, exactly.
 fn apart(a: &Sheet, b: &Sheet) -> Result<f64> {
     let all = |x: &Sheet| (0..x.body.face_count()).collect::<Vec<usize>>();
@@ -376,7 +443,7 @@ fn apart(a: &Sheet, b: &Sheet) -> Result<f64> {
 }
 
 /// How the sheets of a list trimmed by one another meet: the pairs that do, and each sheet
-/// continued, with `extend`, where it stops short of another it would meet close by (the module
+/// continued, with `extend`, where it stops short of another it would meet (the module
 /// says when, and by how much). Only a pair named here is to be cut; the other sheets of the list
 /// leave each other alone. A sheet continued is still the sheet it was: its history is over
 /// `[body]`. The answer is the same in every order of the list.
@@ -391,25 +458,17 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
     let sheets: Vec<Sheet> = listed.iter().map(Sheet::read).collect::<Result<_>>()?;
     let touching = touching(&sheets)?;
     let landings = landings(&sheets)?;
-    // What a sheet cuts away of another depends on which meet, and which meet on what is left:
-    // from all that face each other, until the two agree.
-    let of_pairs = |held: &[&Landing]| -> BTreeSet<[usize; 2]> { held.iter().map(|l| pair(l.from.0, l.to)).collect() };
-    let of = |held: &[&Landing]| -> BTreeSet<[usize; 2]> { touching.keys().copied().chain(of_pairs(held)).collect() };
-    let mut held = settled(&landings, |_| true);
-    let mut pairs = of(&held);
-    for _ in 0..=sheets.len() {
-        held = settled(&landings, |l| is_kept(&sheets, &pairs, l.from.0, l.at));
-        let now = of(&held);
-        if now == pairs {
-            break;
-        }
-        pairs = now;
+    let (mut held, mut pairs) = agreed(&sheets, &touching, &landings, Landing::meant);
+    // A sheet that meets nothing so goes as far as it takes, as one of two would.
+    let alone: BTreeSet<usize> = (0..sheets.len()).filter(|k| !pairs.iter().any(|p| p.contains(k))).collect();
+    if !alone.is_empty() {
+        (held, pairs) = agreed(&sheets, &touching, &landings, |l| l.meant() || alone.contains(&l.from.0) || alone.contains(&l.to));
     }
     let mut notes = Vec::new();
     if !extend {
         // Sheets that touch by the larger one's measure alone, while a side of one is short of the
         // other, stop short.
-        let short = of_pairs(&held);
+        let short = pairs_of(&held);
         let touching: BTreeSet<[usize; 2]> = touching.iter().filter(|(p, finely)| **finely || !short.contains(*p)).map(|(p, _)| *p).collect();
         for [a, b] in pairs.difference(&touching) {
             let (Some(a), Some(b)) = (sheets.get(*a), sheets.get(*b)) else { continue };
@@ -449,9 +508,7 @@ fn meets_nothing(sheets: &[Sheet], k: usize, sheet: &Sheet, short: bool) -> Kern
     KernelError::Invalid(if short {
         format!("`{name}` does not reach any of the other surfaces{away}: extend it to meet, or take it off the list")
     } else {
-        format!(
-            "`{name}` meets none of the other surfaces{away}, and would not if it were extended by up to its own length: bring it nearer, or take it off the list"
-        )
+        format!("`{name}` meets none of the other surfaces{away}, and would not if they were extended: bring it nearer, or take it off the list")
     })
 }
 
@@ -616,6 +673,33 @@ mod tests {
         assert_eq!(two.pairs, [[0, 1]]);
         let (floor, a) = (span(&two, 0), span(&two, 1));
         assert!(close(floor[0], [3.0, -4.5, 0.0]) && close(a[0], [3.0, 0.0, -4.5]), "{floor:?} {a:?}");
+    }
+
+    /// Sides farther from what they face than their sheet is long. Two sheets that lean toward each
+    /// other over a base, x = ∓15 at z = 0, drawn from z = 2 to 5: leaning 45° each they are 90°
+    /// apart and close at z = 15; leaning 14° they are 28° apart, would close at z = 60, and are
+    /// left alone. A strip 5 high, 20 above a base, lands on the base as it is, and one that meets
+    /// nothing else nearer is continued as well; but none goes through a sheet that cuts it: with a
+    /// shelf between, across the strip's foot, only the shelf and the strip meet.
+    #[test]
+    fn a_side_goes_farther_than_its_sheet_is_long_to_close_a_corner() {
+        let floor = base([-20.0, 20.0], [0.0, 30.0]);
+        for (degrees, pairs) in [(45.0_f64, vec![[0, 1], [0, 2], [1, 2]]), (14.0, vec![[0, 1], [0, 2]])] {
+            let (sin, cos) = (degrees.to_radians().sin(), degrees.to_radians().cos());
+            let tan = sin / cos;
+            let leaning = |s: f64| flat(Vec3::new(s * (15.0 - 2.0 * tan), 0.0, 2.0), Vec3::Y, Vec3::new(-s * sin, 0.0, cos), [30.0, 3.0 / cos]);
+            let (l, r) = (leaning(-1.0), leaning(1.0));
+            let at = 15.0 - 3.5 * tan;
+            let met = meeting(&[("Base", &floor, [0.0, 15.0, 0.0]), ("L", &l, [-at, 15.0, 3.5]), ("R", &r, [at, 15.0, 3.5])], true).unwrap();
+            assert_eq!(met.pairs, pairs, "leaning {degrees}");
+        }
+        let strip = upright([0.0, 0.0], [0.0, 30.0], [20.0, 25.0]);
+        let (floor, strip) = (("Base", &floor, [10.0, 15.0, 0.0]), ("Strip", &strip, [0.0, 15.0, 24.0]));
+        assert_eq!(meeting(&[floor, strip], true).unwrap().pairs, [[0, 1]]);
+        let shelf = flat(Vec3::new(-20.0, 0.0, 18.0), Vec3::X, Vec3::Y, [40.0, 30.0]);
+        let end = upright([-20.0, 30.0], [20.0, 30.0], [0.0, 30.0]);
+        let met = meeting(&[floor, strip, ("Shelf", &shelf, [10.0, 15.0, 18.0]), ("End", &end, [10.0, 30.0, 10.0])], true).unwrap();
+        assert_eq!(met.pairs, [[0, 3], [1, 2], [1, 3], [2, 3]]);
     }
 
     /// A side that another sheet cuts away faces nothing: `A` stands across the base from z = -20

@@ -9002,6 +9002,76 @@ mod tests {
         closes("leaning", leaning, &at(-8.0 * tan), 3_281.810_782_814_3, 1e-6, [3, 9, 6]);
     }
 
+    /// Sheets farther from each other than they are long, as SolidCraft 0.70.0 closed them:
+    ///
+    /// - A strip 5 high, 8 or 20 above a base and 3 short of a sheet on x = 0 at its end: it goes
+    ///   down to the base. 1600 + 2 · 40 (5 + gap): 2640 and 3600.
+    /// - Three sheets on the sides of the triangle (0, 0), (60, 0), (20, 50), 10 high, each the
+    ///   middle fifth of its side: 10 (60 + √4100 + √2900) = 1778.8289018688. Each meets nothing
+    ///   within its own length. A ring of three faces: 9 edges, 3 of them shared.
+    /// - Two sheets that lean 45° toward each other over a base, from x = ∓15, drawn from z = 2 to
+    ///   5: they meet at z = 15, two and a half times their own length on. 30 × 30 +
+    ///   2 · 30 · 15 √2 = 2172.7922061358.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_closes_sheets_farther_apart_than_they_are_long() {
+        for (gap, area) in [(8.0, 2640.0), (20.0, 3600.0)] {
+            let draw = |s: &mut Session| {
+                sheet(s, "XY", "Base", [-10.0, -10.0], [40.0, 40.0]);
+                upright(s, "Strip", [3.0, 0.0], [40.0, 0.0], [gap, gap + 5.0]);
+                upright(s, "Side", [0.0, 3.0], [0.0, 40.0], [3.0, gap + 5.0]);
+            };
+            let at = [("Base", [20.0, 20.0, 0.0]), ("Strip", [20.0, 0.0, gap + 2.0]), ("Side", [0.0, 20.0, gap + 2.0])];
+            closes(&format!("strip {gap} above"), draw, &at, area, 1e-6, [3, 9, 6]);
+        }
+        let corners = [[0.0, 0.0], [60.0, 0.0], [20.0, 50.0]];
+        let on = |k: usize, t: f64| -> [f64; 2] {
+            let (a, b) = (corners[k], corners[(k + 1) % 3]);
+            [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+        };
+        let names = ["SheetA", "SheetB", "SheetC"];
+        let draw = |s: &mut Session| names.iter().enumerate().for_each(|(k, name)| upright(s, name, on(k, 0.4), on(k, 0.6), [0.0, 10.0]));
+        let at: Vec<(&str, [f64; 3])> = names.iter().enumerate().map(|(k, name)| (*name, [on(k, 0.5)[0], on(k, 0.5)[1], 5.0])).collect();
+        closes("triangle", draw, &at, 1_778.828_901_868_8, 1e-6, [3, 9, 6]);
+        let r = 0.5_f64.sqrt();
+        let draw = |s: &mut Session| {
+            sheet(s, "XY", "Base", [-20.0, 0.0], [20.0, 30.0]);
+            for (name, side) in [("Left", -1.0), ("Right", 1.0)] {
+                sheet_on(s, name, [side * 13.0, 0.0, 2.0], [0.0, 1.0, 0.0], [-side * r, 0.0, r], [30.0, 3.0 / r]);
+            }
+        };
+        let at = [("Base", [0.0, 15.0, 0.0]), ("Left", [-11.5, 15.0, 3.5]), ("Right", [11.5, 15.0, 3.5])];
+        closes("leaning together", draw, &at, 2_172.792_206_135_8, 1e-6, [3, 9, 6]);
+    }
+
+    /// A sheet turned by 45° in its own plane, one corner toward the base and one toward the
+    /// sheet on x = 0: none of its sides heads straighter at either than along it, so by the
+    /// list's rule it meets nothing. SolidCraft 0.70.0, which trimmed every pair, built it, and it
+    /// still builds, the same whichever is first: the base and the sheet on x = 0 are cut at
+    /// y = 20, to 40 × 20 and 20 × 20; the turned one is 680, as 0.70.0 made it.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_of_a_sheet_turned_to_its_corner_builds_as_before() {
+        let r = 0.5_f64.sqrt();
+        let draw = |s: &mut Session| {
+            sheet(s, "XY", "Base", [0.0, 0.0], [40.0, 40.0]);
+            upright(s, "Side", [0.0, 0.0], [0.0, 40.0], [3.0, 20.0]);
+            sheet_on(s, "Turned", [20.0, 20.0, 4.0], [r, 0.0, r], [-r, 0.0, r], [10.0 / r, 10.0 / r]);
+        };
+        let mut at = [("Base", [30.0, 30.0, 0.0]), ("Side", [0.0, 30.0, 10.0]), ("Turned", [20.0, 20.0, 14.0])];
+        for _ in 0..2 {
+            let mut s = Session::default();
+            draw(&mut s);
+            let mut p = list_trim(&at, true);
+            p["stitch"] = json!(false);
+            run(&mut s, "surface.trim", p);
+            for (name, want) in [("Base", 800.0), ("Side", 400.0), ("Turned", 680.0)] {
+                assert!((area(&s, name) - want).abs() < 1e-6, "{name}: {} against {want}", area(&s, name));
+            }
+            at.reverse();
+        }
+    }
+
     /// #37041: a corner on a curved base, two sheets on y = 0 and x = 0, each 3 short of the other
     /// and well above the base, up to z = 20: closed the same whichever is picked first. With the
     /// base first, the upright sheets' lower ends left the base by hundredths of a millimetre.
@@ -9064,15 +9134,15 @@ mod tests {
     }
 
     /// A sheet of the list that meets none of the others is refused by name, with the nearest
-    /// and how far it is, and nothing is changed: 460 along from the base's edge at x = 40, far
-    /// past any it could be extended to.
+    /// and how far it is, and nothing is changed: `Far` is level, 460 under the base. The sheet
+    /// standing on the base would reach it only through the base, which cuts it off.
     #[test]
     fn list_trim_names_a_sheet_that_meets_none_of_the_others() {
         let mut s = Session::default();
         sheet(&mut s, "XY", "Base", [0.0, 0.0], [40.0, 30.0]);
         upright(&mut s, "SheetA", [5.0, 0.0], [5.0, 30.0], [0.0, 20.0]);
-        upright(&mut s, "Far", [500.0, 0.0], [500.0, 30.0], [0.0, 20.0]);
-        let at = [("Base", [20.0, 15.0, 0.0]), ("SheetA", [5.0, 15.0, 10.0]), ("Far", [500.0, 15.0, 10.0])];
+        sheet_on(&mut s, "Far", [0.0, 0.0, -460.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [40.0, 30.0]);
+        let at = [("Base", [20.0, 15.0, 0.0]), ("SheetA", [5.0, 15.0, 10.0]), ("Far", [20.0, 15.0, -460.0])];
         for extend in [true, false] {
             let e = s.execute("surface.trim", &list_trim(&at, extend)).unwrap_err().to_string();
             assert!(e.contains("`Far` meets none of the other surfaces (`Base`, the nearest, is 460.000 mm away)"), "{e}");

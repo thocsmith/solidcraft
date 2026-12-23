@@ -2288,6 +2288,7 @@ mod join_copies_saved;
 mod kernel_pool;
 mod kicad_import;
 pub(crate) mod large_step_import;
+mod list_trim_saved;
 mod loft_ring;
 mod loft_spacing;
 mod match_surface_gap_saved;

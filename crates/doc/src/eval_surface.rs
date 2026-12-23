@@ -2570,12 +2570,79 @@ fn keep_of(picks: &[Vec3]) -> kernel::TrimKeep<'_> {
     }
 }
 
+/// A surface of a Mutual Trim of three or more ([`several_trim`]): its slot, the body, where it is
+/// shown from the first (none: in place), the body as shown, and its points to keep.
+type Member<'a> = (usize, ModelBody, Option<crate::Mat>, Traced, &'a [Vec3]);
+
+/// Whether `e` is the work's own end (cancelled, or a defect in the kernel), never an answer to
+/// try another way after.
+fn stopped(e: &DocError) -> bool {
+    matches!(e, DocError::Kernel(kernel::KernelError::Stopped(_) | kernel::KernelError::Internal(_)))
+}
+
+/// `trimmed`, refused where they are to be stitched and don't all join.
+fn joined(trimmed: Vec<Traced>, stitch: bool) -> Result<Vec<Traced>> {
+    if stitch && !all_joined(&trimmed)? {
+        return Err(DocError::Invalid("the trimmed surfaces don't all meet along edges: they can't be stitched into one".into()));
+    }
+    Ok(trimmed)
+}
+
+/// Each of `members` trimmed by those it meets, all continued first, together
+/// ([`kernel::sheets_meeting`]).
+fn cut_where_they_meet(members: &[Member<'_>], extend: bool, stitch: bool, warning: &mut Option<String>) -> Result<Vec<Traced>> {
+    let listed: Vec<kernel::ListedSheet> =
+        members.iter().map(|(_, b, _, shown, picks)| kernel::ListedSheet { name: &b.name, body: &shown.body, keep: picks }).collect();
+    let met = kernel::sheets_meeting(&listed, extend)?;
+    for note in met.notes {
+        note_once(warning, Some(note));
+    }
+    let sheets: Vec<Traced> = members
+        .iter()
+        .zip(met.grown)
+        .map(|((_, _, _, shown, _), grown)| match grown {
+            Some(grown) => Traced::step(grown, &[shown]),
+            None => shown.clone(),
+        })
+        .collect();
+    let mut trimmed = Vec::with_capacity(members.len());
+    for (k, ((_, b, _, _, picks), sheet)) in members.iter().zip(&sheets).enumerate() {
+        let by = met.pairs.iter().filter_map(|[p, q]| if *p == k { Some(*q) } else { (*q == k).then_some(*p) });
+        // The ones on one surface first ([`kept_cells`]).
+        let (flat, bent): (Vec<usize>, Vec<usize>) = by.partition(|l| met.one_surface.get(*l).copied().unwrap_or(false));
+        let tools: Vec<(&str, &Traced)> =
+            flat.into_iter().chain(bent).filter_map(|l| Some((members.get(l)?.1.name.as_str(), sheets.get(l)?))).collect();
+        trimmed.push(kept_cells(sheet, picks, |cut, keep| cut_by_met(&b.name, cut, keep, &tools))?);
+    }
+    joined(trimmed, stitch)
+}
+
+/// Each of `members` trimmed by every other, two at a time, each pair with an extension of its own
+/// ([`kernel::mutual_trim_noted`]): how SolidCraft 0.70.0 trimmed a list. A list that
+/// [`cut_where_they_meet`] refuses and this builds keeps building.
+fn cut_by_every_other(members: &[Member<'_>], extend: bool, stitch: bool, warning: &mut Option<String>) -> Result<Vec<Traced>> {
+    let mut trimmed = Vec::with_capacity(members.len());
+    for (k, (_, _, _, shown, picks)) in members.iter().enumerate() {
+        let cut_by_others = |mut cut: Traced, keep: kernel::TrimKeep<'_>| -> Result<Traced> {
+            for (_, (_, _, _, tool, tool_picks)) in members.iter().enumerate().filter(|(l, _)| *l != k) {
+                let (kept, _, note) = kernel::mutual_trim_noted(&cut.body, &tool.body, keep, keep_of(tool_picks), extend)?;
+                note_once(warning, note);
+                cut = Traced::step(kept, &[&cut]);
+            }
+            Ok(cut)
+        };
+        trimmed.push(kept_cells(shown, picks, cut_by_others)?);
+    }
+    joined(trimmed, stitch)
+}
+
 /// Mutual Trim of three or more surfaces (#34049): the body at `i` (keeping `keep`) and each of
 /// `others` (keeping its points) trimmed by those of the others it meets. Which meet, and how far
 /// each is continued first (with `extend`) where it stops short of another close by, is decided
 /// for all of them together, before any is cut ([`kernel::sheets_meeting`]); two that don't meet,
 /// like two walls on opposite sides of a floor, leave each other alone (#37040), and one that
-/// meets none is refused by name. Each is then cut in turn by each it meets as continued, never by
+/// meets none is refused by name, unless trimming every pair
+/// apart, as SolidCraft 0.70.0 did, builds it ([`cut_by_every_other`]). Each is then cut in turn by each it meets as continued, never by
 /// one already cut, so no order between them is chosen: three sheets meeting at a corner each keep
 /// their quarter. One point keeps its side of every cut. Several keep the regions they are in
 /// after all the cuts ([`kept_cells`]), not after each one alone. With `stitch`, the kept pieces
@@ -2612,33 +2679,20 @@ fn several_trim(
         };
         members.push((j, b, placed, shown, *picks));
     }
-    let listed: Vec<kernel::ListedSheet> =
-        members.iter().map(|(_, b, _, shown, picks)| kernel::ListedSheet { name: &b.name, body: &shown.body, keep: picks }).collect();
-    let met = kernel::sheets_meeting(&listed, extend)?;
-    for note in met.notes {
-        note_once(warning, Some(note));
-    }
-    let sheets: Vec<Traced> = members
-        .iter()
-        .zip(met.grown)
-        .map(|((_, _, _, shown, _), grown)| match grown {
-            Some(grown) => Traced::step(grown, &[shown]),
-            None => shown.clone(),
-        })
-        .collect();
-    let mut trimmed = Vec::with_capacity(members.len());
-    for (k, ((_, b, _, _, picks), sheet)) in members.iter().zip(&sheets).enumerate() {
-        let by = met.pairs.iter().filter_map(|[p, q]| if *p == k { Some(*q) } else { (*q == k).then_some(*p) });
-        // The ones on one surface first ([`kept_cells`]).
-        let (flat, bent): (Vec<usize>, Vec<usize>) = by.partition(|l| met.one_surface.get(*l).copied().unwrap_or(false));
-        let tools: Vec<(&str, &Traced)> =
-            flat.into_iter().chain(bent).filter_map(|l| Some((members.get(l)?.1.name.as_str(), sheets.get(l)?))).collect();
-        trimmed.push(kept_cells(&b.name, sheet, picks, &tools)?);
-    }
-    if stitch {
-        if !all_joined(&trimmed)? {
-            return Err(DocError::Invalid("the trimmed surfaces don't all meet along edges: they can't be stitched into one".into()));
+    let mut said = None;
+    let trimmed = match cut_where_they_meet(&members, extend, stitch, &mut said) {
+        // Nothing SolidCraft 0.70.0 built is refused.
+        Err(why) if !stopped(&why) => {
+            said = None;
+            match cut_by_every_other(&members, extend, stitch, &mut said) {
+                Err(other) if !stopped(&other) => return Err(why),
+                trimmed => trimmed?,
+            }
         }
+        trimmed => trimmed?,
+    };
+    note_once(warning, said);
+    if stitch {
         let bodies: Vec<&kernel::Body> = trimmed.iter().map(|t| &t.body).collect();
         let sewn = kernel::stitch(&bodies, 0.0)?;
         let parts: Vec<&Traced> = trimmed.iter().collect();
@@ -2665,40 +2719,43 @@ fn several_trim(
     Ok(())
 }
 
-/// `shown` (the surface `name`) cut by each of `tools`, the surfaces it meets by name
-/// ([`kernel::trim_by_met_sheet`]), keeping `picks` of it. One point keeps its side of each cut.
-/// Several keep the regions they lie in once every cut is made: a region is parted only where one
-/// cut runs (the kernel's mutual trim), so cutting all of `shown` in turn with every point would
-/// join again, at the next cut, the pieces an earlier cut parted. Instead each point is carried
-/// through all the cuts alone, keeping only its own region each time, and the pieces the points
-/// end on are sewn into one body. A point on a piece another point already ended on adds nothing.
+/// `cut` (the surface `name`) cut by each of `tools`, the surfaces it meets by name
+/// ([`kernel::trim_by_met_sheet`]), keeping what `keep` says.
 ///
 /// The order of `tools` is not chosen by the list: those on one surface come first, whose cuts can
 /// be made in any order. One of several surfaces cuts by itself as it is, and is refused where it
 /// ends inside what it is given; another cut may take that part away, so it is asked again after
 /// the others, until none of those left cuts.
-fn kept_cells(name: &str, shown: &Traced, picks: &[Vec3], tools: &[(&str, &Traced)]) -> Result<Traced> {
-    let cut_through = |mut cut: Traced, keep: kernel::TrimKeep<'_>| -> Result<Traced> {
-        let mut left: Vec<&(&str, &Traced)> = tools.iter().collect();
-        loop {
-            let (mut refused, mut again) = (None, Vec::new());
-            let asked = left.len();
-            for tool in left {
-                match kernel::trim_by_met_sheet(&cut.body, &tool.1.body, keep) {
-                    Err(kernel::KernelError::Invalid(why)) => {
-                        refused.get_or_insert_with(|| DocError::Invalid(format!("`{name}` can't be trimmed by `{}`: {why}", tool.0)));
-                        again.push(tool);
-                    }
-                    kept => cut = Traced::step(kept?, &[&cut]),
+fn cut_by_met(name: &str, mut cut: Traced, keep: kernel::TrimKeep<'_>, tools: &[(&str, &Traced)]) -> Result<Traced> {
+    let mut left: Vec<&(&str, &Traced)> = tools.iter().collect();
+    loop {
+        let (mut refused, mut again) = (None, Vec::new());
+        let asked = left.len();
+        for tool in left {
+            match kernel::trim_by_met_sheet(&cut.body, &tool.1.body, keep) {
+                Err(kernel::KernelError::Invalid(why)) => {
+                    refused.get_or_insert_with(|| DocError::Invalid(format!("`{name}` can't be trimmed by `{}`: {why}", tool.0)));
+                    again.push(tool);
                 }
-            }
-            match refused {
-                None => return Ok(cut),
-                Some(why) if again.len() == asked => return Err(why),
-                Some(_) => left = again,
+                kept => cut = Traced::step(kept?, &[&cut]),
             }
         }
-    };
+        match refused {
+            None => return Ok(cut),
+            Some(why) if again.len() == asked => return Err(why),
+            Some(_) => left = again,
+        }
+    }
+}
+
+/// `shown` after all its cuts (`cut_through`, which makes them all, keeping what it is told),
+/// keeping `picks` of it. One point keeps its side of each cut. Several keep the regions they lie
+/// in once every cut is made: a region is parted only where one cut runs (the kernel's mutual
+/// trim), so cutting all of `shown` in turn with every point would join again, at the next cut,
+/// the pieces an earlier cut parted. Instead each point is carried through all the cuts alone,
+/// keeping only its own region each time, and the pieces the points end on are sewn into one body.
+/// A point on a piece another point already ended on adds nothing.
+fn kept_cells(shown: &Traced, picks: &[Vec3], mut cut_through: impl FnMut(Traced, kernel::TrimKeep<'_>) -> Result<Traced>) -> Result<Traced> {
     if picks.len() <= 1 {
         return cut_through(shown.clone(), keep_of(picks));
     }
