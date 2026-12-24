@@ -2863,12 +2863,13 @@ fn several_trim(
 /// `shown` (the surface `name`) cut by each of `tools`, the surfaces that cut it, by name
 /// ([`cut_in_turn`]). What is left doesn't depend on which cuts first, but whether a cut is found
 /// can: a tool that parts the whole surface can end inside what another leaves of it. So where one
-/// wasn't found, the cuts are made again with that one first, as long as fewer are left out.
+/// wasn't found on what others left, the cuts are made again with that one first, as long as fewer are
+/// left out.
 fn cut_by_met(name: &str, shown: Traced, keep: kernel::TrimKeep<'_>, tools: &[(&str, &Traced)]) -> Result<Traced> {
     let mut order = tools.to_vec();
     let (mut cut, mut left_out) = cut_in_turn(name, &shown, keep, &order)?;
-    while !left_out.is_empty() {
-        let (first, rest): (Vec<_>, Vec<_>) = order.iter().enumerate().partition(|(k, _)| left_out.contains(k));
+    while left_out.iter().any(|(_, late)| *late) {
+        let (first, rest): (Vec<_>, Vec<_>) = order.iter().enumerate().partition(|(k, _)| left_out.contains(&(*k, true)));
         order = first.into_iter().chain(rest).map(|(_, tool)| *tool).collect();
         match cut_in_turn(name, &shown, keep, &order) {
             Ok((again, still)) if still.len() < left_out.len() => (cut, left_out) = (again, still),
@@ -2880,19 +2881,36 @@ fn cut_by_met(name: &str, shown: Traced, keep: kernel::TrimKeep<'_>, tools: &[(&
 }
 
 /// `cut` (the surface `name`) cut by each of `tools` in turn ([`kernel::trim_by_met_sheet`]), keeping
-/// what `keep` says, and the places in `tools` of those not found to reach what was left of it.
-fn cut_in_turn(name: &str, cut: &Traced, keep: kernel::TrimKeep<'_>, tools: &[(&str, &Traced)]) -> Result<(Traced, Vec<usize>)> {
-    let (mut cut, mut left_out) = (cut.clone(), Vec::new());
-    for (k, (tool, by)) in tools.iter().enumerate() {
+/// what `keep` says. One that isn't found to cut it is asked again of what the others leave. With it
+/// the places in `tools` of those that aren't found there either, each with whether it was only asked
+/// once another had cut.
+fn cut_in_turn(name: &str, cut: &Traced, keep: kernel::TrimKeep<'_>, tools: &[(&str, &Traced)]) -> Result<(Traced, Vec<(usize, bool)>)> {
+    let (mut cut, mut made) = (cut.clone(), 0_usize);
+    // Those that didn't cut, with how many had when each was last asked.
+    let mut asked: Vec<(usize, bool, usize)> = Vec::new();
+    let trim = |cut: &Traced, k: usize| -> Result<Option<Traced>> {
+        let Some((tool, by)) = tools.get(k) else { return Ok(None) };
         let kept = kernel::trim_by_met_sheet(&cut.body, &by.body, keep).map_err(|e| match e {
             kernel::KernelError::Invalid(why) => DocError::Invalid(format!("`{name}` can't be trimmed by `{tool}`: {why}")),
             e => e.into(),
         })?;
-        match kept {
-            Some(kept) => cut = Traced::step(kept, &[&cut]),
-            None => left_out.push(k),
+        Ok(kept.map(|kept| Traced::step(kept, &[cut])))
+    };
+    for k in 0..tools.len() {
+        match trim(&cut, k)? {
+            Some(kept) => (cut, made) = (kept, made + 1),
+            None => asked.push((k, made > 0, made)),
         }
     }
+    while let Some(i) = asked.iter().position(|(_, _, then)| *then < made) {
+        let (k, late, _) = asked.swap_remove(i);
+        match trim(&cut, k)? {
+            Some(kept) => (cut, made) = (kept, made + 1),
+            None => asked.push((k, late, made)),
+        }
+    }
+    let mut left_out: Vec<(usize, bool)> = asked.into_iter().map(|(k, late, _)| (k, late)).collect();
+    left_out.sort_unstable();
     Ok((cut, left_out))
 }
 
@@ -3654,7 +3672,7 @@ mod tests {
         let area = |t: &Traced| kernel::measure(&t.body).unwrap().area;
         let (pipe, wall) = (("Pipe", &pipe), ("Wall", &wall));
         let (cut, left_out) = cut_in_turn("Base", &base, keep, &[pipe, wall]).unwrap();
-        assert!((area(&cut) - 900.0).abs() < 1e-6 && left_out == [1], "{} {left_out:?}", area(&cut));
+        assert!((area(&cut) - 900.0).abs() < 1e-6 && left_out == [(1, true)], "{} {left_out:?}", area(&cut));
         for tools in [[pipe, wall], [wall, pipe]] {
             let cut = cut_by_met("Base", base.clone(), keep, &tools).unwrap();
             assert!((area(&cut) - 450.0).abs() < 1e-6, "{} first: {}", tools[0].0, area(&cut));

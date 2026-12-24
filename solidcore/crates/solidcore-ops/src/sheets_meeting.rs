@@ -10,7 +10,7 @@
 
 use solidcore::math::Point3;
 use solidcore::query::sheet_contacts::settle;
-use solidcore::query::sheet_layout::{lay_out, point_at, shared, straight, Drawn};
+use solidcore::query::sheet_layout::{laid_out, point_at, straight, Drawn, LaidOut};
 use solidcore::query::sheet_stretches::{stretches, Left};
 
 use crate::body::Body;
@@ -100,8 +100,7 @@ pub fn sheets_meeting(listed: &[Listed<'_>], extend: bool) -> Result<Meeting> {
         drawn.push(read);
     }
     run(CALL, |k| {
-        lay_out(k, &mut drawn, extend)?;
-        let curves = shared(k, &drawn)?;
+        let LaidOut { curves, as_drawn } = laid_out(k, &mut drawn, extend)?;
         let laid: Vec<_> = drawn.iter().map(|d| d.laid.clone()).collect();
         let on = |sheet: usize, chart: usize, way| {
             let sheet = drawn.get(sheet);
@@ -112,6 +111,16 @@ pub fn sheets_meeting(listed: &[Listed<'_>], extend: bool) -> Result<Meeting> {
         let mut asked = taken.stretches.clone();
         asked.retain(|s| extend || s.on.iter().all(|x| x.beyond.is_empty()));
         let met = settle(&taken.cells, &asked, &mut poll)?;
+        // One that isn't cut with another may stop short of it, and no note could say so.
+        if let Some((on, why)) = as_drawn {
+            let cut = |i: usize, j: usize| met.cuts.contains(&(i, j)) || met.cuts.contains(&(j, i));
+            if on
+                .iter()
+                .any(|i| (0..drawn.len()).any(|j| j != *i && !cut(*i, j)))
+            {
+                return Err(why);
+            }
+        }
         let mut out = Meeting::default();
         for i in 0..drawn.len() {
             let cut_by = met

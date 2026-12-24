@@ -1441,7 +1441,7 @@ pub fn sheets_meeting(_listed: &[ListedSheet<'_>], _extend: bool) -> Result<Shee
 }
 
 /// A sheet of a list cut by one of those it meets ([`sheets_meeting`]), keeping what `keep` says;
-/// `None` where that one isn't found to reach it.
+/// `None` where that one isn't found to cut it.
 ///
 /// # Errors
 /// Always, in the stub build.

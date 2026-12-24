@@ -764,6 +764,29 @@ impl Own {
         Ok(past)
     }
 
+    /// Takes back what the surface was carried on past a point it closes to: there is nothing.
+    fn stop_at_points(&mut self) {
+        let (drawn, within) = (self.drawn, self.over);
+        let is_point = |side: BoxSide| {
+            let end = side.at(&drawn);
+            let at = |uv: &Point2| if side.is_u() { uv.x } else { uv.y };
+            let near = 1e-6 * (at(&drawn.max()) - at(&drawn.min()));
+            let mut points = self.loops.iter().flatten().filter(|r| r.is_point());
+            points.any(|r| r.on.iter().all(|uv| (at(uv) - end).abs() <= near))
+        };
+        let ends = BoxSide::ALL.map(|side| {
+            let on = if is_point(side) { &drawn } else { &within };
+            side.at(on)
+        });
+        for (side, far) in BoxSide::ALL.into_iter().zip(&mut self.far) {
+            if is_point(side) {
+                *far = 0.0;
+            }
+        }
+        let [u0, u1, v0, v1] = ends;
+        self.over = Extent2d::from_bounds(u0, v0, u1, v1);
+    }
+
     fn nearest_copy(&self, uv: Point2) -> Point2 {
         let m = self.middle();
         Point2::new(
@@ -806,6 +829,7 @@ impl Own {
                 Ok(on) => {
                     let runs = runs_on(k, &on, &self.drawn)?;
                     (self.surface, self.over, self.far) = (on, runs.within, runs.far);
+                    self.stop_at_points();
                 }
                 // Closed all round, or no way on past it: it stays as drawn.
                 Err(SolidError::ExtendRefused { .. }) => {}
@@ -954,6 +978,44 @@ fn turn_round(ring: &mut [Side]) {
 /// # Errors
 /// The kernel's.
 pub fn lay_out(k: &Kernel, sheets: &mut [Drawn], carried: bool) -> Result<()> {
+    lay_out_as(k, sheets, carried, carried)
+}
+
+/// The curves a list laid out shares ([`laid_out`]).
+#[derive(Debug)]
+pub struct LaidOut {
+    pub curves: Vec<Shared>,
+    /// The sheets on a B-spline surface, where those had to stay as drawn, and why: how far such a
+    /// sheet stops short of one it isn't cut with is not known.
+    pub as_drawn: Option<(Vec<usize>, SolidError)>,
+}
+
+/// Lays `sheets` out as [`lay_out`] does, and finds the curves they share ([`shared`]). A B-spline
+/// surface carried on can pass so near itself that such a curve isn't found on it: then those
+/// surfaces stay as drawn, and their sheets are cut and not continued.
+///
+/// # Errors
+/// Those of both.
+pub fn laid_out(k: &Kernel, sheets: &mut [Drawn], carried: bool) -> Result<LaidOut> {
+    let read = sheets.to_vec();
+    lay_out(k, sheets, carried)?;
+    let (curves, as_drawn) = match shared(k, sheets) {
+        Err(why @ SolidError::InvalidInput { .. }) if carried => {
+            sheets.iter_mut().zip(read).for_each(|(s, r)| *s = r);
+            lay_out_as(k, sheets, carried, false)?;
+            let round = |o: &Own| matches!(o.surface.kind(), SurfaceKind::Cone(_));
+            let bent = |s: &Drawn| s.owns.iter().any(|o| !is_plain(&o.surface) && !round(o));
+            let on = sheets.iter().enumerate().filter(|(_, s)| bent(s));
+            let on = on.map(|(i, _)| i).collect();
+            (shared(k, sheets)?, Some((on, why)))
+        }
+        found => (found?, None),
+    };
+    Ok(LaidOut { curves, as_drawn })
+}
+
+/// [`lay_out`], the B-spline surfaces `bent` or as drawn.
+fn lay_out_as(k: &Kernel, sheets: &mut [Drawn], carried: bool, bent: bool) -> Result<()> {
     let boxes: Vec<(Point3, Point3)> = sheets.iter().map(|s| (s.low, s.high)).collect();
     let all = boxes.iter().flat_map(|(a, b)| {
         boxes
@@ -985,7 +1047,7 @@ pub fn lay_out(k: &Kernel, sheets: &mut [Drawn], carried: bool) -> Result<()> {
         sheet.lay_out(
             k,
             if carried { reach } else { size + whole },
-            if carried { far } else { 0.0 },
+            if bent { far } else { 0.0 },
         )?;
     }
     Ok(())

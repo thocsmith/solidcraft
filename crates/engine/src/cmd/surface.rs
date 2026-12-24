@@ -9946,6 +9946,31 @@ mod tests {
         }
     }
 
+    /// A sheet is cut by all it meets whichever comes first in the list. A cone from radius 20 at
+    /// z = 0 to 2 at z = 40; the sheet x = 1 over y -60…60 and z -50…100, drawn from its top corner
+    /// down, which keeps what is outside the cone; and a floor at z = 30, under which both stay. Of
+    /// the sheet stays 120 · 80 less the hyperbola between z = -50 and 30, where the cone is 42.5 and
+    /// 6.5 wide: with g(r) = r √(r² - 1) - arcosh r, (g(42.5) - g(6.5)) / 0.45 = 3915.8209, so
+    /// 5684.1791.
+    #[test]
+    fn list_trim_finds_a_cut_only_what_another_leaves_shows() {
+        let at = [("Cone", [-11.0, 0.0, 20.0]), ("Wall", [1.0, 50.0, 0.0]), ("Floor", [-65.0, 0.0, 30.0])];
+        for order in [[0, 1, 2], [2, 1, 0], [1, 0, 2]] {
+            let mut s = Session::default();
+            run(&mut s, "sketch.create", json!({"name": "Profile", "plane": {"origin": [0, 0, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}}));
+            run(&mut s, "sketch.line", json!({"points": [[0, -30], [0, 60]]}));
+            run(&mut s, "sketch.line", json!({"points": [[20, 0], [2, 40]]}));
+            run(&mut s, "sketch.finish", json!({}));
+            run(&mut s, "surface.revolve", json!({"sketch": "Profile", "body_name": "Cone", "curves": ["l2"], "axis": "l1", "angle": 360}));
+            sheet_on(&mut s, "Wall", [1.0, 60.0, 100.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0], [120.0, 150.0]);
+            sheet_on(&mut s, "Floor", [-70.0, -70.0, 30.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [140.0, 140.0]);
+            let mut trim = list_trim(&order.map(|i| at[i]), false);
+            trim["stitch"] = json!(false);
+            run(&mut s, "surface.trim", trim);
+            assert!((area(&s, "Wall") - 5684.1791).abs() < 1e-3, "{order:?}: {}", area(&s, "Wall"));
+        }
+    }
+
     /// Three upright sheets 20 long and 10 high on the sides of the triangle (0, 0), (4, 0), (0, 3),
     /// each short of its corners. No choice joins all three, and none stays short in silence: A goes
     /// 1 and C goes 6, to (4, 0), 21 × 10 and 26 × 10, and B stays as drawn, 200, and is named with

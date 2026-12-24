@@ -730,8 +730,8 @@ pub fn mutual_trim_noted(
 
 /// `x`, one of a list of sheets trimmed by one another, cut by one of those it meets
 /// ([`crate::sheets_meeting`]), keeping what `keep` says: as [`mutual_trim`] without `extend` cuts
-/// one of two that meet, the other left alone. Kept whole where the other ends on it; `None` where it
-/// isn't found to reach what is left of it: the cuts of a list are made one after another, and one that
+/// one of two that meet, the other left alone. `None` where it isn't found to cut what is left of it:
+/// the other ends on it, or stops short; the cuts of a list are made one after another, and one that
 /// would only have cut what an earlier one took away has nothing left to cut. The history is over `[x]`.
 pub fn trim_by_met_sheet(x: &Body, other: &Body, keep: TrimKeep) -> Result<Option<Body>> {
     for x in [x, other] {
@@ -741,14 +741,13 @@ pub fn trim_by_met_sheet(x: &Body, other: &Body, keep: TrimKeep) -> Result<Optio
     if x.face_count() == 1 && other.face_count() == 1 {
         let tool = SplitTool::Face { body: other, face: 0 };
         return match relation(x, &tool)? {
-            Relation::Short => Ok(None),
+            Relation::Short | Relation::Ends => Ok(None),
             met => acted(x, &tool, met, keep, false, "first").map(Some),
         };
     }
     Ok(match meet(x, other, on_one_surface(other), keep, "first")? {
         Meet::Cut(cut) => Some(*cut),
-        Meet::Ends | Meet::Reaches => Some(whole(x)),
-        Meet::Short => None,
+        Meet::Ends | Meet::Reaches | Meet::Short => None,
     })
 }
 
@@ -2214,8 +2213,8 @@ mod tests {
                 assert!(rel(area(&twice), 50.0) < 1e-9, "{}", area(&twice));
             }
         }
-        let ends = trim_by_met_sheet(&square, &line(&[[10.0, -5.0], [10.0, 15.0]]), keep).unwrap().unwrap();
-        assert!(rel(area(&ends), 100.0) < 1e-9, "{}", area(&ends));
+        let ends = trim_by_met_sheet(&square, &line(&[[10.0, -5.0], [10.0, 15.0]]), keep).unwrap();
+        assert!(ends.is_none());
     }
 
     /// A pick far from the sheet still finds the face nearest it. The sheet: the slanted strip
