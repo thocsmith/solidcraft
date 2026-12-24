@@ -9896,6 +9896,56 @@ mod tests {
         }
     }
 
+    /// A surface that closes to a point cuts and is cut like any other. Round the z axis, radius 20:
+    /// a cone from z = 0 to its point at z = 40, a dome over z = 0, and a ball about z = 20. With
+    /// each, an upright sheet x = d over y -40…40 and z -20…80, which keeps what is outside, and
+    /// z = 10 over a square of 80, which keeps x > d outside; of the round one stays x < d, z > 10.
+    /// Above d a circle of radius r has the area c(r, d) = r² acos(d / r) - d √(r² - d²).
+    ///
+    /// - The cone, d = 1: 15 wide at z = 10. √5 (225π - c(15, 1)) = 857.3240; 80 · 70 less the
+    ///   hyperbola's 2 (15 √224 - arcosh 15) = 5157.8013; 39 · 80 - c(15, 1) = 2796.5486.
+    /// - The cone, d = 0, the sheet through its point: √5 · 225π / 2 = 790.2917; 5600 - 15 · 30 =
+    ///   5150; 40 · 80 - 225π / 2 = 2846.5708.
+    /// - The dome, d = 1: in slices of x, each 40π dx times the part of its circle above z = 10,
+    ///   670.1968; 5600 - c(√399, 10) = 5355.3729; 3120 - c(√300, 1) = 2683.3829.
+    /// - The ball, d = 1: likewise 1968.741; 5600 - (399π - c(√399, 10)) = 4591.1316; 2683.3829.
+    #[test]
+    fn list_trim_cuts_a_surface_that_closes_to_a_point() {
+        let cone = [[20.0, 0.0], [0.0, 40.0]];
+        let dome = [[20.0, 0.0], [200.0_f64.sqrt(), 200.0_f64.sqrt()], [0.0, 20.0]];
+        let ball = [[0.0, 0.0], [20.0, 20.0], [0.0, 40.0]];
+        let cases: [(&str, &[[f64; 2]], f64, [f64; 3], [f64; 3]); 4] = [
+            ("cone", &cone, 1.0, [-10.0, 0.0, 20.0], [857.3240, 5157.8013, 2796.5486]),
+            ("cone through its point", &cone, 0.0, [-10.0, 0.0, 20.0], [790.2917, 5150.0, 2846.5708]),
+            ("dome", &dome, 1.0, [-12.0, 0.0, 16.0], [670.1968, 5355.3729, 2683.3829]),
+            ("ball", &ball, 1.0, [-20.0, 0.0, 20.0], [1968.741, 4591.1316, 2683.3829]),
+        ];
+        for (what, profile, d, keep, areas) in cases {
+            for extend in [false, true] {
+                let mut s = Session::default();
+                run(&mut s, "sketch.create", json!({"name": "Profile", "plane": {"origin": [0, 0, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}}));
+                run(&mut s, "sketch.line", json!({"points": [[0, -30], [0, 60]]}));
+                let drawn = match profile {
+                    [a, b, c] => run(&mut s, "sketch.arc.three_point", json!({"start": a, "through": b, "end": c})),
+                    _ => run(&mut s, "sketch.line", json!({"points": profile})),
+                };
+                let curve = if profile.len() == 3 { "a1" } else { "l2" };
+                run(&mut s, "sketch.finish", json!({}));
+                run(&mut s, "surface.revolve", json!({"sketch": "Profile", "body_name": "Round", "curves": [curve], "axis": "l1", "angle": 360}));
+                upright(&mut s, "Wall", [d, -40.0], [d, 40.0], [-20.0, 80.0]);
+                sheet_on(&mut s, "Floor", [-40.0, -40.0, 10.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [80.0, 80.0]);
+                let mut trim = list_trim(&[("Wall", [d, 30.0, 50.0]), ("Round", keep), ("Floor", [30.0, 30.0, 10.0])], extend);
+                trim["stitch"] = json!(false);
+                let made = run(&mut s, "surface.trim", trim);
+                assert!(made["warning"].is_null(), "{what}: {made}");
+                for (name, want) in ["Round", "Wall", "Floor"].into_iter().zip(areas) {
+                    let got = area(&s, name);
+                    assert!((got - want).abs() < 1e-3, "{what}, extend {extend}: {name} {got} against {want} ({drawn})");
+                }
+            }
+        }
+    }
+
     /// Three upright sheets 20 long and 10 high on the sides of the triangle (0, 0), (4, 0), (0, 3),
     /// each short of its corners. No choice joins all three, and none stays short in silence: A goes
     /// 1 and C goes 6, to (4, 0), 21 × 10 and 26 × 10, and B stays as drawn, 200, and is named with

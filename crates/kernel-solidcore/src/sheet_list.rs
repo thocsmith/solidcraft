@@ -106,6 +106,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use solidcore_record::{Loop2, Plane, Region2, Vec2};
+    use solidcraft_geom::PlaneGeom;
 
     use super::*;
 

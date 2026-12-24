@@ -5,7 +5,9 @@
 //! surface along its two parameter lines through the middle of the face: a plane is itself, a
 //! cylinder is unrolled, a cone too, as wide all along as at the middle; a B-spline surface is as
 //! true as its lines are evenly spaced. A place of a surface closed all round is the copy nearest
-//! the outline's middle.
+//! the outline's middle. A point a surface closes to (a cone's tip, the top of a dome) is a line
+//! there, along which all its places are that point: the outline runs across it by a side of its
+//! own, past which nothing is continued.
 //!
 //! A plane, a cylinder and a cone are asked for curves all over, a cylinder and a cone all round, as
 //! they cut, whether their sheets may be continued or not. A B-spline surface is carried on first, by
@@ -43,6 +45,9 @@ const TURN: f64 = 5.0;
 const OFF: f64 = 1e-3;
 /// How near its point a cone is asked for curves, in the length of its sheet.
 const TIP: f64 = 1e-3;
+/// How long a line of a surface is at most, all of it one point, in the length under which two
+/// places are one.
+const CLOSED: f64 = 1e-2;
 /// What two sides that go round to each other leave open of the way between them: the surface
 /// can't come round to itself.
 const APART: f64 = 1e-3;
@@ -151,6 +156,130 @@ struct Run {
     line: Vec<Point3>,
     on: Vec<Point2>,
     at: Vec<f64>,
+}
+
+/// From this number on an edge is none of the sheet's, but a point one of its surfaces closes to.
+const POINTS: usize = 0x4000_0000;
+
+impl Run {
+    /// Whether it is a point the surface closes to.
+    fn is_point(&self) -> bool {
+        self.edge >= POINTS
+    }
+
+    /// The point `p`, the `n`th of its sheet that a surface closes to.
+    fn point(n: usize, p: Point3) -> Run {
+        Run {
+            edge: POINTS + n,
+            line: vec![p, p],
+            on: vec![Point2::new(0.0, 0.0); 2],
+            at: vec![0.0, 1.0],
+        }
+    }
+}
+
+/// How long the lines of `s` through its place `uv` are over the box `on`, the one along u first,
+/// were they as wide all along as there. Nothing where the surface closes to a point.
+fn long_at(k: &Kernel, s: &Surface, on: &Extent2d, uv: Point2) -> Result<[f64; 2]> {
+    let [u, v] = ways(k, s, uv)?;
+    let (low, high) = (on.min(), on.max());
+    Ok([u.length() * (high.x - low.x), v.length() * (high.y - low.y)])
+}
+
+/// `uv`, a place where a surface closes to a point, moved along the line that is that point, the
+/// shorter of the two through it (`long`), to beside `to`.
+fn along_the_point(uv: Point2, long: [f64; 2], to: Point2) -> Point2 {
+    if long[0] <= long[1] {
+        Point2::new(to.x, uv.y)
+    } else {
+        Point2::new(uv.x, to.y)
+    }
+}
+
+/// Gives each corner of `runs`, one loop round a face, its place on `s` over the box `on`, a copy
+/// near the one before it; the first near `from`. Where the loop comes to a point the surface
+/// closes to, it goes on where the next run starts, and the point's own run leads across. A loop
+/// with such a point starts with one.
+fn follow(
+    k: &Kernel,
+    s: &Surface,
+    on: &Extent2d,
+    period: [f64; 2],
+    from: Option<Point2>,
+    runs: &mut [Run],
+) -> Result<()> {
+    let points: Vec<bool> = runs.iter().map(Run::is_point).collect();
+    let after = |i: usize| points.get(i + 1).or(points.first()).copied();
+    let mut last = from;
+    let (mut started, mut parted) = (false, false);
+    for (i, run) in runs.iter_mut().enumerate() {
+        if run.is_point() {
+            parted = true;
+            continue;
+        }
+        let mut at = Vec::new();
+        for p in &run.line {
+            let (uv, _) = foot(k, s, on, *p)?.ok_or_else(|| missing("an edge off its surface"))?;
+            at.push(uv);
+        }
+        // A point's foot is any place of its line: it is where the run comes from or goes to.
+        let mut settle = |of: Option<usize>, next: Option<usize>| -> Result<()> {
+            let (Some(of), Some(next)) = (of, next) else {
+                return Ok(());
+            };
+            let (Some(uv), Some(to)) = (at.get(of).copied(), at.get(next).copied()) else {
+                return Ok(());
+            };
+            let moved = along_the_point(uv, long_at(k, s, on, uv)?, to);
+            at.get_mut(of).into_iter().for_each(|uv| *uv = moved);
+            Ok(())
+        };
+        if parted {
+            settle(Some(0), Some(1))?;
+        }
+        if after(i) == Some(true) {
+            let ends = run.line.len();
+            settle(ends.checked_sub(1), ends.checked_sub(2))?;
+        }
+        if let (true, true, Some(l), Some(first)) = (parted, started, last, at.first()) {
+            // Back the way it came it would enclose nothing: it is the copy a whole turn on.
+            let round = |x: f64, l: f64, period: f64| {
+                if (x - l).abs() < 1e-6 * period {
+                    x + period
+                } else {
+                    x
+                }
+            };
+            last = Some(Point2::new(
+                round(first.x, l.x, period[0]),
+                round(first.y, l.y, period[1]),
+            ));
+        }
+        run.on.clear();
+        for mut uv in at {
+            if let Some(l) = last {
+                uv = Point2::new(
+                    copy_near(uv.x, period[0], l.x),
+                    copy_near(uv.y, period[1], l.y),
+                );
+            }
+            last = Some(uv);
+            run.on.push(uv);
+        }
+        (started, parted) = (true, false);
+    }
+    let ends: Vec<[Option<Point2>; 2]> = runs
+        .iter()
+        .map(|r| [r.on.first(), r.on.last()].map(|uv| uv.copied()))
+        .collect();
+    for (i, run) in runs.iter_mut().enumerate().filter(|(_, r)| r.is_point()) {
+        let before = i.checked_sub(1).map_or(ends.last(), |j| ends.get(j));
+        let next = ends.get(i + 1).or(ends.first());
+        if let (Some([_, Some(a)]), Some([Some(b), _])) = (before, next) {
+            run.on = vec![*a, *b];
+        }
+    }
+    Ok(())
 }
 
 /// How far along a line each of its corners is, in its length.
@@ -317,10 +446,10 @@ impl Drawn {
     /// # Errors
     /// `InvalidInput` for a face without a surface or a point with no foot; the kernel's.
     pub fn read(k: &Kernel, b: &Brep, keep: &[Point3], near: f64) -> Result<Drawn> {
-        let mut ids: Vec<EdgeId> = Vec::new();
+        let (mut ids, mut points): (Vec<EdgeId>, usize) = (Vec::new(), 0);
         let (mut edges, mut owns): (Vec<(EdgeId, Point3)>, Vec<Own>) = (Vec::new(), Vec::new());
         for f in faces(b, None)? {
-            let own = Self::face(k, b, f, near, &mut ids, &mut edges)?;
+            let own = Self::face(k, b, f, near, &mut ids, &mut edges, &mut points)?;
             // It may be what joins several.
             let (mut apart, mut whole): (Vec<Own>, Option<Own>) = (Vec::new(), None);
             for o in std::mem::take(&mut owns) {
@@ -370,6 +499,7 @@ impl Drawn {
         near: f64,
         ids: &mut Vec<EdgeId>,
         edges: &mut Vec<(EdgeId, Point3)>,
+        points: &mut usize,
     ) -> Result<Own> {
         let surface = face_surface(b, f)?
             .ok_or_else(|| missing("a face without its surface"))?
@@ -377,7 +507,7 @@ impl Drawn {
         let (drawn, period) = (uv_domain(b, f)?, period_of(k, &surface)?);
         let mut loops = Vec::new();
         for uses in loops_of(k, b, f)? {
-            let (mut runs, mut last): (Vec<Run>, Option<Point2>) = (Vec::new(), None);
+            let mut runs: Vec<Run> = Vec::new();
             for u in uses {
                 let t = u.curve.tessellate(k, &u.interval, 100.0 * near, TURN, 1)?;
                 let mut line = t.points;
@@ -385,19 +515,6 @@ impl Drawn {
                 if !u.same {
                     line.reverse();
                     at.reverse();
-                }
-                let mut on = Vec::new();
-                for p in &line {
-                    let (mut uv, _) = foot(k, &surface, &drawn, *p)?
-                        .ok_or_else(|| missing("an edge off its surface"))?;
-                    if let Some(l) = last {
-                        uv = Point2::new(
-                            copy_near(uv.x, period[0], l.x),
-                            copy_near(uv.y, period[1], l.y),
-                        );
-                    }
-                    last = Some(uv);
-                    on.push(uv);
                 }
                 let edge = ids.iter().position(|e| *e == u.edge).unwrap_or(ids.len());
                 if edge == ids.len() {
@@ -407,8 +524,26 @@ impl Drawn {
                         .evaluate_point(k, 0.5 * (u.interval.min() + u.interval.max()))?;
                     edges.push((u.edge, middle));
                 }
-                runs.push(Run { edge, line, on, at });
+                if let Some(p) = line.first() {
+                    let (uv, _) = foot(k, &surface, &drawn, *p)?
+                        .ok_or_else(|| missing("an edge off its surface"))?;
+                    let long = long_at(k, &surface, &drawn, uv)?;
+                    if !is_plain(&surface) && long[0].min(long[1]) <= CLOSED * near {
+                        runs.push(Run::point(*points, *p));
+                        *points += 1;
+                    }
+                }
+                runs.push(Run {
+                    edge,
+                    line,
+                    on: Vec::new(),
+                    at,
+                });
             }
+            if let Some(i) = runs.iter().position(Run::is_point) {
+                runs.rotate_left(i);
+            }
+            follow(k, &surface, &drawn, period, None, &mut runs)?;
             loops.push(runs);
         }
         Ok(Own {
@@ -573,18 +708,8 @@ impl Own {
     /// The places of `loops` on this surface, over `whole`.
     fn feet(&self, k: &Kernel, whole: &Extent2d, loops: &mut [Vec<Run>]) -> Result<()> {
         for runs in loops {
-            let mut last = self.middle();
-            for run in runs.iter_mut() {
-                for (p, uv) in run.line.iter().zip(run.on.iter_mut()) {
-                    let (at, _) = foot(k, &self.surface, whole, *p)?
-                        .ok_or_else(|| missing("an edge off its surface"))?;
-                    *uv = Point2::new(
-                        copy_near(at.x, self.period[0], last.x),
-                        copy_near(at.y, self.period[1], last.y),
-                    );
-                    last = *uv;
-                }
-            }
+            let from = Some(self.middle());
+            follow(k, &self.surface, whole, self.period, from, runs)?;
         }
         Ok(())
     }
@@ -752,7 +877,7 @@ impl Own {
                     edge: r.edge,
                     line,
                     at,
-                    free: uses(r.edge) == 1 && self.far.iter().any(|f| *f > 0.0),
+                    free: !r.is_point() && uses(r.edge) == 1 && self.far.iter().any(|f| *f > 0.0),
                     limit: f64::INFINITY,
                 }
             };
@@ -796,7 +921,8 @@ impl Own {
                     };
                     along(x).total_cmp(&along(y))
                 });
-            side.limit = past.map_or(f64::INFINITY, |(_, far)| far);
+            let point = side.edge >= POINTS;
+            side.limit = past.map_or(f64::INFINITY, |(_, far)| if point { 0.0 } else { far });
         }
         for ring in &mut rings {
             if area(ring) > 0.0 {
@@ -925,6 +1051,45 @@ fn unrolled(own: &Own, which: usize, line: Split) -> Vec<Split> {
     out
 }
 
+/// `line` parted where it goes through a point the surface `own` closes to, the `which`th of each:
+/// its place there is beside the one it comes from, or goes on to. `near`: how wide that point is
+/// at most.
+fn through_points(
+    k: &Kernel,
+    own: &Own,
+    which: usize,
+    line: Split,
+    near: f64,
+) -> Result<Vec<Split>> {
+    if !own.loops.iter().flatten().any(Run::is_point) {
+        return Ok(vec![line]);
+    }
+    let mut out: Vec<Split> = vec![Vec::new()];
+    let place = |i: Option<usize>| line.get(i?)?.get(which).copied();
+    for (i, p) in line.iter().enumerate() {
+        let Some(uv) = place(Some(i)) else { continue };
+        let long = long_at(k, &own.surface, &own.over, uv)?;
+        let ends = [place(i.checked_sub(1)), place(Some(i + 1))];
+        if long[0].min(long[1]) > near {
+            out.last_mut().into_iter().for_each(|l| l.push(*p));
+            continue;
+        }
+        for (after, to) in ends.into_iter().enumerate() {
+            let Some(to) = to else { continue };
+            let mut p = *p;
+            if let Some(q) = p.get_mut(which) {
+                *q = along_the_point(uv, long, to);
+            }
+            if after == 1 {
+                out.push(Vec::new());
+            }
+            out.last_mut().into_iter().for_each(|l| l.push(p));
+        }
+    }
+    out.retain(|l| l.len() > 1);
+    Ok(out)
+}
+
 /// The curves each two of `sheets`, laid out, share.
 ///
 /// # Errors
@@ -960,8 +1125,13 @@ pub fn shared(k: &Kernel, sheets: &[Drawn]) -> Result<Vec<Shared>> {
                         } else {
                             0.0
                         };
-                        let parted = unrolled(x, 0, s.params)
+                        let mut parts = Vec::new();
+                        for l in through_points(k, x, 0, s.params, near)? {
+                            parts.extend(through_points(k, y, 1, l, near)?);
+                        }
+                        let parted = parts
                             .into_iter()
+                            .flat_map(|l| unrolled(x, 0, l))
                             .flat_map(|l| unrolled(y, 1, l));
                         for line in parted {
                             let end = |p: Option<&[Point2; 2]>| match p {

@@ -599,3 +599,30 @@ fn a_length_past_a_side_is_measured_at_the_middle_of_its_edge() {
     let (round, by) = drawn.at_the_edge(&k, edge, 7.0).unwrap();
     assert!(round && (by - 7.0 * 18.5 / 14.0).abs() < 1e-9, "{by}");
 }
+
+/// A cone of radius 20 at z = 0 closes to a point at z = 40: at z = 10 it is 15 wide, more than the
+/// upright sheet x = 1 is off its axis. The three cut each other as they do where the cone ends just
+/// short of its point. The sheet x = 0 goes through the point itself.
+#[test]
+fn a_sheet_that_closes_to_a_point_is_cut_and_cuts_as_one_that_does_not() {
+    let list = |top: f64, x: f64| {
+        let mut k = Kernel::default();
+        let at = Axis2Placement::new(Vec3::ZERO, Vec3::X, Vec3::Y);
+        let c = Cone::create_canonical(&k, &at, 20.0, top, 40.0, false, false).unwrap();
+        let (b, _) = sheet_on(&mut k, Surface::from(c), 1e-6).unwrap();
+        let upright = [
+            [x, -40.0, -20.0],
+            [x, 40.0, -20.0],
+            [x, 40.0, 80.0],
+            [x, -40.0, 80.0],
+        ];
+        meet(vec![
+            Drawn::read(&k, &b, &[Point3::new(-10.0, 0.0, 20.0)], 1e-6).unwrap(),
+            flat(&upright, [x, 30.0, 50.0]),
+            level(10.0, [-40.0, 40.0], [-40.0, 40.0], [30.0, 30.0, 10.0]),
+        ])
+    };
+    for (top, x) in [(0.01, 1.0), (0.0, 1.0), (0.0, 0.0)] {
+        list(top, x).check(&[(0, 1), (0, 2), (1, 2)], &[]);
+    }
+}
