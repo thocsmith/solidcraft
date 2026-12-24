@@ -5808,24 +5808,22 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     // along its edge, whatever picks are added, taken away or reordered (matched by point, as #34044's Surface
     // Offset does), and a new pick takes the box's; each goes as a stored length so that a bare
     // number stays millimetres in a design of other units. A varying distance's places are saved
-    // with the picks and given back where they are shown, as the constructor reads both. An edit
+    // with the picks and given back beside them, as the constructor reads both. An edit
     // that changes the box moves every edge by the new distance.
     let mut extend_box_kept = false;
     let mut extend_picks = None;
-    if let FeatureKind::SurfaceExtend { distance, edge_distances, varying, edges, body, picks_on_bodies, up_to: None, .. } = &old.kind
+    if let FeatureKind::SurfaceExtend { distance, edge_distances, varying, edges, up_to: None, .. } = &old.kind
         && !(edge_distances.is_empty() && varying.is_empty())
         && cid == "surface.extend"
         && let Some(parameters) = params.as_object_mut()
         && parameters.get("up_to").is_none_or(Value::is_null)
         && let Some(picks) = parameters.get("edges").and_then(Value::as_array)
     {
-        // the points as `surface.extend` reads them
+        // the points as `surface.extend` reads them: `frames` has taken the picks into the sheet's
+        // own frame by now, and there the feature keeps its own
         let given: Vec<cad_values::Vec3> = picks.iter().filter_map(crate::params::vec3).collect();
         let saved: Vec<cad_values::Vec3> = edges.iter().map(|p| p.0).collect();
-        // on the sheet since #32918 (`picks_on_bodies`), else where the component is
-        let named = parameters.get("body").and_then(Value::as_str);
-        let frames = crate::frames::saved_pick_frames(s, &old, Some(&**body), named, *picks_on_bodies);
-        let kept = crate::frames::match_saved_picks(&given, &saved, &frames);
+        let kept = crate::frames::match_saved_picks(&given, &saved, &[solidcraft_doc::IDENTITY]);
         extend_box_kept = super::varying_size::is_stored_length(s, parameters.get("distance"), distance);
         // (an edit with no picks is `surface.extend`'s to refuse)
         if extend_box_kept && !given.is_empty() {
@@ -6848,8 +6846,9 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
 /// edge stays picked: a distance goes with the pick it was set on, so an edge picked at a new
 /// point instead of its saved one takes the window's distance. A pick taken away, its edge picked
 /// nowhere else, is the edit's own choice and says nothing. `given` are the edit's picks and
-/// `kept` which saved ones they are, both in the world; `trial` holds the model before the
-/// feature. As `dropped_face_distances` does for Surface Offset's faces (#34044), when that lands.
+/// `kept` which saved ones they are, both in the sheet's own frame; `trial` holds the model
+/// before the feature. A point is said where the sheet that was picked is shown. As
+/// `dropped_face_distances` does for Surface Offset's faces (#34044), when that lands.
 fn dropped_edge_distances(trial: &Session, old: &FeatureKind, given: &[cad_values::Vec3], kept: &crate::frames::KeptPicks) -> Option<String> {
     let FeatureKind::SurfaceExtend { distance, edge_distances, varying, edges, body, .. } = old else { return None };
     let new: Vec<cad_values::Vec3> = given.iter().zip(&kept.from).filter(|(_, from)| from.is_none()).map(|(p, _)| *p).collect();
@@ -6864,24 +6863,23 @@ fn dropped_edge_distances(trial: &Session, old: &FeatureKind, given: &[cad_value
             None => (start != distance).then(|| length(start)),
         }
     };
-    let gone: Vec<(String, cad_values::Vec3)> = edges
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| !still.contains(i))
-        .filter_map(|(i, at)| Some((own(i)?, solidcraft_doc::apply_point(&kept.frame, at.0))))
-        .collect();
+    let gone: Vec<(String, cad_values::Vec3)> =
+        edges.iter().enumerate().filter(|(i, _)| !still.contains(i)).filter_map(|(i, at)| Some((own(i)?, at.0))).collect();
     if new.is_empty() || gone.is_empty() {
         return None;
     }
-    let world = trial.world_state().ok()?;
-    let frames = trial.body_frames();
+    let before = trial.model.state();
+    let sheet = &before.body(body)?.body;
+    // (`None` where no part is moved)
+    let shown = given.iter().find_map(|p| crate::frames::picked_frame(*p));
     let point = |p: cad_values::Vec3| {
+        let p = shown.as_ref().map_or(p, |frame| solidcraft_doc::apply_point(frame, p));
         let [x, y, z] = [p.x, p.y, p.z].map(|v| (v * 1e4).round() / 1e4 + 0.0);
         format!("({x}, {y}, {z})")
     };
     let dropped: Vec<String> = gone
         .into_iter()
-        .filter(|(_, at)| new.iter().any(|p| on_one_edge(&world, &frames, &**body, *at, *p)))
+        .filter(|(_, at)| new.iter().any(|p| on_one_edge(sheet, *at, *p)))
         .map(|(own, at)| {
             format!("the edge picked at {} is picked at another point now: its own distance, {own}, is dropped for {}", point(at), length(distance))
         })
@@ -6889,11 +6887,10 @@ fn dropped_edge_distances(trial: &Session, old: &FeatureKind, given: &[cad_value
     (!dropped.is_empty()).then(|| dropped.join("; "))
 }
 
-/// Whether world points `a` and `b` lie on one edge of `body` (any placement of it).
-fn on_one_edge(world: &solidcraft_doc::ModelState, frames: &crate::BodyFrames, body: &str, a: cad_values::Vec3, b: cad_values::Vec3) -> bool {
-    let picked = |wb: &solidcraft_doc::ModelBody| wb.name == body || frames.iter().any(|(world, own, _)| *world == wb.name && own == body);
-    let edge = |wb: &solidcraft_doc::ModelBody, p: cad_values::Vec3| wb.body.nearest_edge(p, 1e-6).ok().flatten().map(|(e, _)| e);
-    world.bodies.iter().filter(|wb| picked(wb)).any(|wb| edge(wb, a).is_some_and(|e| edge(wb, b) == Some(e)))
+/// Whether points `a` and `b` lie on one edge of `body`.
+fn on_one_edge(body: &solidcraft_kernel::Body, a: cad_values::Vec3, b: cad_values::Vec3) -> bool {
+    let edge = |p: cad_values::Vec3| body.nearest_edge(p, 1e-6).ok().flatten().map(|(e, _)| e);
+    edge(a).is_some_and(|e| edge(b) == Some(e))
 }
 
 /// Starts the key of a Surface Extend's distance for one pick ([`key_extend_distances`]).

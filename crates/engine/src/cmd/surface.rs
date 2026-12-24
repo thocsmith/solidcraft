@@ -8847,6 +8847,8 @@ mod tests {
         };
         let reply = edit(&mut s, json!([x20.clone(), near_y20]));
         assert!(reply["warning"].as_str().unwrap_or_default().contains("its own distance, 10, is dropped"), "{reply}");
+        // said where it is shown: (10, 20, 0) turned a quarter turn is (−20, 10, 0), moved by (37, −12, 5)
+        assert!(reply["warning"].as_str().unwrap_or_default().contains("the edge picked at (17, -2, 5) is"), "{reply}");
         assert!((own_area_and_box(&s, "Sheet").0 - 625.0).abs() < 1e-6);
         run(&mut s, "edit.undo", json!({}));
         let reply = edit(&mut s, json!([x20, x0]));

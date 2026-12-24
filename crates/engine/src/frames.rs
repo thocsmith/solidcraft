@@ -366,43 +366,6 @@ pub(crate) fn picks_stay_world(id: &str) -> bool {
     )
 }
 
-/// The placements that take a point saved in `feature` to where Edit Feature shows it. A pick
-/// saved `on_body` is in the frame of the body it is on (`body`, else any body), one frame per
-/// placement of that body, which is looked for in the model before the feature: a later one may
-/// have removed it. The feature's own component's frame comes last there, for a command given the
-/// point as it is saved. Any other pick is in the component's frame alone.
-///
-/// `named` is what the edit calls that body. Where it is one of its placements by its world name
-/// (`Sheet`, `Sheet (Part:2)`), the edit's picks are read there and nowhere else ([`frame_at`]),
-/// so that placement is the only one, without the component's either: a point can be one pick
-/// through it and another through the next.
-pub(crate) fn saved_pick_frames(s: &Session, feature: &solidcraft_doc::Feature, body: Option<&str>, named: Option<&str>, on_body: bool) -> Vec<Mat> {
-    let mut frames: Vec<Mat> = Vec::new();
-    if on_body {
-        let mut placed = s.placed_document().body_frames_with_source(&s.model.state_before(feature.id));
-        placed.retain(|(world, own, ..)| body.is_none_or(|body| body == own || body == world));
-        if let Some((.., m)) = placed.iter().find(|(world, ..)| Some(world.as_str()) == named) {
-            return vec![*m];
-        }
-        for (.., m) in placed {
-            if !frames.contains(&m) {
-                frames.push(m);
-            }
-        }
-    }
-    let m = component_frame(s, feature.component);
-    if !frames.contains(&m) {
-        frames.push(m);
-    }
-    frames
-}
-
-/// Where `component` is shown: at the placement it is edited in while it is the active one, else
-/// at its first.
-pub fn component_frame(s: &Session, component: u64) -> Mat {
-    if component == s.active_component { s.active_component_frame() } else { s.placed_document().component_transform(component) }
-}
-
 /// Which saved pick each given pick is ([`match_saved_picks`]).
 pub(crate) struct KeptPicks {
     /// For each given pick, the index of the saved pick it is; `None` for a new one. No saved
@@ -413,11 +376,11 @@ pub(crate) struct KeptPicks {
     pub frame: Mat,
 }
 
-/// Match the picks an edit gives, as shown in the world, to the feature's saved ones, one to one
+/// Match the picks an edit gives, as the command reads them, to the feature's saved ones, one to one
 /// and by point, so that what was set on a pick (a distance of its own) stays with it when picks
 /// are added, taken away or reordered. `frames` are the placements the saved points may be shown
-/// through ([`saved_pick_frames`]): the one under which most picks are found is taken, the first
-/// of equals, never one for one pick and another for the next.
+/// through (the identity where both are in one frame): the one under which most picks are found is
+/// taken, the first of equals, never one for one pick and another for the next.
 ///
 /// Two points are one pick when they differ by no more than the rounding of taking a point into
 /// a frame and back: each coordinate is a sum of four products, so a trip loses a few
