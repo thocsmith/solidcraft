@@ -557,10 +557,10 @@ mod tests {
         run(&mut s, "sketch.finish", json!({}));
         run(&mut s, "surface.extrude", json!({"sketch": "Rim", "distance": 10, "body_name": "A"}));
         flat(&mut s, "XY", "Floor", [0.0, 0.0], [10.0, 10.0]);
-        run(&mut s, "construct.plane.offset", json!({"base": "XY", "offset": 10, "name": "Top"}));
-        flat(&mut s, "Top", "Lid", [0.0, 0.0], [8.0, 10.0]);
+        run(&mut s, "construct.plane.offset", json!({"base": "XY", "offset": 10, "name": "Above"}));
+        flat(&mut s, "Above", "Lid", [0.0, 0.0], [8.0, 10.0]);
         run(&mut s, "surface.stitch", json!({"bodies": ["A", "Floor", "Lid"], "allow_open": true}));
-        flat(&mut s, "Top", "Tg", [10.0, 0.0], [20.0, 10.0]);
+        flat(&mut s, "Above", "Tg", [10.0, 0.0], [20.0, 10.0]);
         let (area, edges) = area_and_edges(&mut s);
         assert!((area - 580.0).abs() < 1e-6, "area {area}");
         assert_eq!(edges, 15, "a cube's 12, two split at x = 8, and the lid's free one");
