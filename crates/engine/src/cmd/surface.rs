@@ -8499,7 +8499,7 @@ mod tests {
             (sizes(&[low.clone(), ([20.0, 10.0, 0.0], json!(1))]), "the size at [20, 10, 0] is at neither end"),
             (sizes(&[low.clone(), at(20.0, 0.01)]), "both at one end"),
             (sizes(&[low.clone(), at(20.0, 0.0)]), "`distance`: both sizes are at [20, 0, 0]"),
-            (sizes(&[low.clone()]), "`distance`: a size that varies needs two places, one at each end of the edge"),
+            (sizes(std::slice::from_ref(&low)), "`distance`: a size that varies needs two places, one at each end of the edge"),
             (sizes(&[low.clone(), at(20.0, 10.0), high.clone()]), "`distance`: not supported yet: a size that varies between 3 places"),
             (json!({"sizes": [{"at": [20, 0, 0], "size": 1}, {"at": [20, 20, 0]}]}), "`distance`: `sizes[1]` needs `size`"),
             (json!({"start": 0, "end": 10, "from": [20, 0, 0]}), "`distance`: a size that varies is"),
