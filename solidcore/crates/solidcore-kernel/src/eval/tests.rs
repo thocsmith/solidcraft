@@ -287,11 +287,12 @@ fn a_net_put_on_a_plane_has_each_point_dropped_square_onto_it() {
     assert_eq!(form::on_plane(&level, &level), None);
 }
 
-/// A patch of four points grown to hold trims past it ([`form::patch_holding`]) is the same surface,
+/// A patch of four points grown to hold a box past it ([`form::patch_holding`]) is the same surface,
 /// continued. The twisted patch S(u, v) = (u, v, u v) on [0, 1] x [0, 2] has corners (0, 0, 0),
-/// (0, 2, 0), (1, 0, 0) and (1, 2, 2); a trim point at (-1, 3), also as (-2, 6) of weight 2, takes it to
+/// (0, 2, 0), (1, 0, 0) and (1, 2, 2); a trim's box [-1, 0.5] x [1, 3] takes it to
 /// [-1, 1] x [0, 3], whose corners by that formula are (-1, 0, 0), (-1, 3, -3), (1, 0, 0) and
-/// (1, 3, 3). Trims inside leave it as it is, and so do a weight of 0, a net of degree 2 and a plane.
+/// (1, 3, 3). A box inside, its own box included, leaves it as it is, and so do a box that is not
+/// finite, a net of degree 2 and a plane.
 #[test]
 fn a_patch_grown_to_hold_its_trims_is_the_same_surface() {
     let patch = |u: [f64; 2], v: [f64; 2], points: [[[f64; 3]; 2]; 2]| Surface::Spline {
@@ -312,16 +313,15 @@ fn a_patch_grown_to_hold_its_trims_is_the_same_surface() {
             [[1., 0., 0.], [1., 3., 3.]],
         ],
     );
-    let inside = [0.5, 1.0, 1.0];
-    for past in [[-1., 3., 1.], [-2., 6., 2.]] {
-        assert_eq!(
-            form::patch_holding(&net, [inside, past]).as_ref(),
-            Some(&grown)
-        );
+    let past = [[-1., 0.5], [1., 3.]];
+    assert_eq!(form::patch_holding(&net, past), Some(grown));
+    for held in [
+        [[0.25, 0.5], [1., 1.5]],
+        [[0., 1.], [0., 2.]],
+        [[f64::NAN, 2.], [0., 2.]],
+    ] {
+        assert_eq!(form::patch_holding(&net, held), None, "{held:?}");
     }
-    let corner = [1., 2., 1.];
-    assert_eq!(form::patch_holding(&net, [inside, corner]), None);
-    assert_eq!(form::patch_holding(&net, [[-1., 3., 0.]]), None);
     let quadratic = Surface::Spline {
         u_knots: vec![0., 0., 0., 1., 1., 1.],
         v_knots: vec![0., 0., 2., 2.],
@@ -337,7 +337,7 @@ fn a_patch_grown_to_hold_its_trims_is_the_same_surface() {
         v_axis: [0., 1., 0.],
     };
     for other in [quadratic, plane] {
-        assert_eq!(form::patch_holding(&other, [[-1., 3., 1.]]), None);
+        assert_eq!(form::patch_holding(&other, past), None);
     }
 }
 

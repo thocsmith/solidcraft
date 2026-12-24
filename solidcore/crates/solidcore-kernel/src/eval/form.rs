@@ -283,26 +283,15 @@ pub fn plane(s: &Surface, reach: [[f64; 2]; 2]) -> Option<Surface> {
     })
 }
 
-/// The degree-1 patch of four control points `net` (a plane's form, [`plane`], or a flat face as a
-/// file writes it) on a box that holds every one of `controls`, a face's pcurves' control points as
-/// [`reach`] takes them: the box its knots span grown by [`reach`], its corner points the patch's own
-/// polynomial `(1-s)(1-t) P00 + s(1-t) P10 + (1-s)t P01 + s t P11` there. A bilinear polynomial is given
-/// by its values at the four corners of any box, so the grown net is the same surface on the same
-/// parameters, continued: every point of the face stays where it is, to the rounding of four corners.
-///
-/// A flat patch's pcurves are the closed forms of the plane it is on (`eval::pcurve`), which has no
-/// edge, so an edge that moved in that plane can be given one that runs past the patch, or whose
-/// control points do though the curve stays on it. `None` where the box already holds them (the net
-/// stays as it is, bit for bit), for another surface, and where [`reach`] or a corner is not finite.
-pub fn patch_holding(
-    net: &Surface,
-    controls: impl IntoIterator<Item = [f64; 3]>,
-) -> Option<Surface> {
+/// The box of parameters `[[u0, u1], [v0, v1]]` and the points `[[P00, P01], [P10, P11]]` (the first
+/// index along u) of a polynomial degree-1 patch of four control points; `None` for another surface.
+#[allow(clippy::type_complexity)] // a box and four points
+pub(super) fn four_points(s: &Surface) -> Option<([[f64; 2]; 2], [[Vec3; 2]; 2])> {
     let Surface::Spline {
         u_knots,
         v_knots,
         points,
-    } = net
+    } = s
     else {
         return None;
     };
@@ -318,12 +307,28 @@ pub fn patch_holding(
     if a != a1 || b != b1 || c != c1 || d != d1 || !(a < b && c < d) {
         return None;
     }
-    let held = [[a, b], [c, d]];
-    let grown = reach(held, controls)?;
-    if grown == held {
+    Some(([[a, b], [c, d]], [[v3(p00), v3(p01)], [v3(p10), v3(p11)]]))
+}
+
+/// The degree-1 patch of four control points `net` (a plane's form, [`plane`], or a flat face as a
+/// file writes it) on a box that holds the box `held` of parameters too: the box its knots span and
+/// `held` together, its corner points the patch's own polynomial
+/// `(1-s)(1-t) P00 + s(1-t) P10 + (1-s)t P01 + s t P11` there. A bilinear polynomial is given by its
+/// values at the four corners of any box, so the grown net is the same surface on the same parameters,
+/// continued: every point of the face stays where it is, to the rounding of four corners.
+///
+/// A flat patch's pcurves are the closed forms of the plane it is on (`eval::pcurve`), which has no
+/// edge, so a face's box round them can run past the patch. `None` where the patch's box already holds
+/// `held` (the net stays as it is, bit for bit), for another surface, and where `held` or a corner is
+/// not finite.
+pub fn patch_holding(net: &Surface, held: [[f64; 2]; 2]) -> Option<Surface> {
+    let (own, [[p00, p01], [p10, p11]]) = four_points(net)?;
+    let [[u0, u1], [v0, v1]] = held;
+    let grown = reach(own, [[u0, v0, 1.0], [u1, v1, 1.0]])?;
+    if grown == own {
         return None;
     }
-    let [p00, p01, p10, p11] = [p00, p01, p10, p11].map(v3);
+    let [[a, b], [c, d]] = own;
     let at = |u: f64, v: f64| {
         let (s, t) = ((u - a) / (b - a), (v - c) / (d - c));
         let p = p00 * ((1.0 - s) * (1.0 - t))

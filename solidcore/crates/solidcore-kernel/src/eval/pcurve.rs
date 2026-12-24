@@ -1326,27 +1326,7 @@ fn cut(c: Curve2, [t0, t1]: [f64; 2]) -> Result<Curve2> {
 /// writes it) as that plane: the patch is affine in (u, v), so it is the plane at every
 /// parameter, and its pcurves have the plane's closed forms.
 fn flat_patch(s: &Surface) -> Option<Surface> {
-    let Surface::Spline {
-        u_knots,
-        v_knots,
-        points,
-    } = s
-    else {
-        return None;
-    };
-    let (&[a, a1, b, b1], &[c, c1, d, d1]) = (u_knots.as_slice(), v_knots.as_slice()) else {
-        return None;
-    };
-    let [row0, row1] = points.as_slice() else {
-        return None;
-    };
-    let (&[p00, p01], &[p10, p11]) = (row0.as_slice(), row1.as_slice()) else {
-        return None;
-    };
-    let [p00, p01, p10, p11] = [p00, p01, p10, p11].map(v3);
-    if a != a1 || b != b1 || c != c1 || d != d1 || !(a < b && c < d) {
-        return None;
-    }
+    let ([[a, b], [c, d]], [[p00, p01], [p10, p11]]) = super::form::four_points(s)?;
     let size = [p00, p01, p10, p11]
         .iter()
         .flat_map(|p| [p.x.abs(), p.y.abs(), p.z.abs()])

@@ -1226,8 +1226,8 @@ fn planar(f: &Face) -> bool {
 /// A face no edit gave that a moved edge bounds must be planar, unless the caller proves each
 /// moved edge on its surface after the splice (`proved`: [`edit::edit_faces`]'s followed edges);
 /// there the moved edges' pcurves are made at the body's tolerance, not the edges' own. A neighbour on
-/// a flat net that its new trims leave has that net continued to hold them
-/// ([`convert::net_holding_trims`]), as a neighbour on the plane itself needs nothing. A body
+/// a flat net that ends inside the box of its new trims has that net continued to hold it
+/// ([`convert::net_holding`]), as a neighbour on the plane itself needs nothing. A body
 /// that was a closed solid facing out must be one after ([`stays_solid`]).
 fn splice(body: &Brep, edits: &[Edit], proved: bool) -> Result<Brep> {
     let (before, _) = Body::from_record(body, true)?;
@@ -1459,13 +1459,6 @@ fn splice_judged(
                 }
             }
         }
-        // a flat net is only as large as the face it was made for, and its trims are its plane's:
-        // it must hold their control points, which the kernel takes the face's box round below
-        if at.is_none() {
-            if let Some(net) = convert::net_holding_trims(f)? {
-                f.surface = net;
-            }
-        }
     }
     // each rebuilt neighbour's box around its new loops, the kernel's
     let neighbours: Vec<usize> = refit
@@ -1484,6 +1477,11 @@ fn splice_judged(
                 })
             })??;
             if let Some(face) = out.faces.get_mut(n) {
+                // the box is round the trims' spans' control points, so it can be larger than the
+                // loops; a plane holds any box, a flat net only as much as the face it was made for
+                if let Some(net) = convert::net_holding(face, d)? {
+                    face.surface = net;
+                }
                 face.domain = d;
             }
         }

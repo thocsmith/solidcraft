@@ -1244,12 +1244,42 @@ fn closed_wall() -> (Brep, usize, usize) {
 /// The box every control point of `f`'s pcurves is in.
 fn trims_box(f: &Face) -> [[f64; 2]; 2] {
     let mut held = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
-    for [x, y, w] in trim_controls(f) {
-        for (d, p) in [x / w, y / w].into_iter().enumerate() {
-            held[d] = [held[d][0].min(p), held[d][1].max(p)];
+    for l in &f.loops {
+        let Loop::Edges { edges } = l else { continue };
+        for u in edges {
+            let points: Vec<[f64; 2]> = match &u.pcurve {
+                Curve2::Spline { points, .. } => points.clone(),
+                Curve2::RationalSpline { homogeneous, .. } => {
+                    homogeneous.iter().map(|[x, y, w]| [x / w, y / w]).collect()
+                }
+            };
+            for p in points {
+                for (h, c) in held.iter_mut().zip(p) {
+                    *h = [h[0].min(c), h[1].max(c)];
+                }
+            }
         }
     }
     held
+}
+
+/// Whether box `inner` is in box `outer`.
+fn inside(inner: [[f64; 2]; 2], outer: [[f64; 2]; 2]) -> bool {
+    inner
+        .iter()
+        .zip(&outer)
+        .all(|(i, o)| o[0] <= i[0] && i[1] <= o[1])
+}
+
+/// Flat face `f` put on a four-point net over the box `u`, `v` of the parameters it has.
+fn on_net_over(f: &mut Face, [u, v]: [[f64; 2]; 2]) {
+    let corners = [[u[0], v[0]], [u[0], v[1]], [u[1], v[0]], [u[1], v[1]]];
+    let at = crate::pcurve::surface_points(&f.surface, &corners).unwrap();
+    f.surface = Surface::Spline {
+        u_knots: vec![u[0], u[0], u[1], u[1]],
+        v_knots: vec![v[0], v[0], v[1], v[1]],
+        points: vec![vec![at[0], at[1]], vec![at[2], at[3]]],
+    };
 }
 
 /// A flat four-point face's knots' ends, u then v, and its net's extent along x and y.
@@ -1283,8 +1313,8 @@ fn net_box(f: &Face) -> ([[f64; 2]; 2], [[f64; 2]; 2]) {
 /// down to one each, (60, 0), (60, -4), (70, -12), (85, 0), (70, 12), (60, 4), (60, 0) (each piece's
 /// inner points lie a third and two thirds between two of them: (75, -8) and (80, -4) between
 /// (70, -12) and (85, 0)), reach 5 mm past the outline in x and 4 mm in y, though the curve stays where
-/// it was. The kernel puts the face's box round the control points, and the record refused a
-/// box past the patch.
+/// it was. The kernel puts the face's box round the control points of a trim of several spans, and the
+/// record refused a box past the patch.
 ///
 /// The top's net is now continued to hold them: the box round the net it had and those seven points,
 /// where the edit gives those (Remove Knots, and a refit to four cubic spans, which is that curve
@@ -1301,15 +1331,9 @@ fn a_wall_s_edge_follows_on_a_flat_net_smaller_than_its_control_points() {
     let (converted, _) = convert_faces(&record, &[top]).unwrap();
     let mut tight = converted.clone();
     let f = &mut tight.faces[top];
-    let [u, v] = trims_box(f);
-    let corners = [[u[0], v[0]], [u[0], v[1]], [u[1], v[0]], [u[1], v[1]]];
-    let at = crate::pcurve::surface_points(&f.surface, &corners).unwrap();
-    f.surface = Surface::Spline {
-        u_knots: vec![u[0], u[0], u[1], u[1]],
-        v_knots: vec![v[0], v[0], v[1], v[1]],
-        points: vec![vec![at[0], at[1]], vec![at[2], at[3]]],
-    };
-    f.domain = [u, v];
+    let outline = trims_box(f);
+    on_net_over(f, outline);
+    f.domain = outline;
     let (_, [x, y]) = net_box(&tight.faces[top]);
     for (got, want) in [(x, [60.0, 80.0]), (y, [-8.0, 8.0])] {
         assert!((got[0] - want[0]).abs() < 1e-9 && (got[1] - want[1]).abs() < 1e-9);
@@ -1336,22 +1360,16 @@ fn a_wall_s_edge_follows_on_a_flat_net_smaller_than_its_control_points() {
             let f = &after.faces[top];
             let (knots, now) = net_box(f);
             let trims = trims_box(f);
-            for d in 0..2 {
-                assert!(
-                    knots[d][0] <= trims[d][0] && trims[d][1] <= knots[d][1],
-                    "{what}: trims {trims:?} past {knots:?}"
-                );
-                assert!(
-                    knots[d][0] <= f.domain[d][0] && f.domain[d][1] <= knots[d][1],
-                    "{what}: box {:?} past {knots:?}",
-                    f.domain
-                );
-            }
+            assert!(
+                inside(trims, knots) && inside(f.domain, knots),
+                "{what}: trims {trims:?}, box {:?} past {knots:?}",
+                f.domain
+            );
             if same_curve {
                 let curve = [[60.0, 85.0], [-12.0, 12.0]];
-                for d in 0..2 {
-                    let want = [was[d][0].min(curve[d][0]), was[d][1].max(curve[d][1])];
-                    let off = (now[d][0] - want[0]).abs().max((now[d][1] - want[1]).abs());
+                for ((n, w), c) in now.iter().zip(&was).zip(&curve) {
+                    let want = [w[0].min(c[0]), w[1].max(c[1])];
+                    let off = (n[0] - want[0]).abs().max((n[1] - want[1]).abs());
                     assert!(off < 1e-6, "{what}: {now:?} after {was:?}");
                 }
             }
@@ -1373,32 +1391,85 @@ fn a_wall_s_edge_follows_on_a_flat_net_smaller_than_its_control_points() {
     }
 }
 
-/// The same edit where the top is the plane it was, or its net holds the new trims already, changes
-/// nothing of the top's surface: the plane has no net, and a net of 60 mm round the outline stays bit
-/// for bit.
+/// The same edit where the top is the plane it was, or a net of 20 mm more all round, changes nothing of
+/// the top's surface.
 #[test]
 fn a_neighbour_whose_net_holds_its_trims_keeps_it() {
     use crate::surface_cvs::{edit_faces_with, EditLimits, FaceMake, Make};
     let (record, wall, top) = closed_wall();
-    let (mut wide, _) = convert_faces(&record, &[top]).unwrap();
+    let mut wide = record.clone();
     let f = &mut wide.faces[top];
-    let [u, v] = trims_box(f);
-    let far = [
-        [u[0] - 20.0, v[0] - 20.0, 1.0],
-        [u[1] + 20.0, v[1] + 20.0, 1.0],
-    ];
-    let net = solidcore_convert::surface(&f.surface).unwrap();
-    let grown = solidcore::eval::form::patch_holding(&net, far).unwrap();
-    f.surface = solidcore_convert::record_surface(grown).unwrap();
+    let around = trims_box(f).map(|[a, b]| [a - 20.0, b + 20.0]);
+    on_net_over(f, around);
     for before in [&record, &wide] {
         let limits = EditLimits {
             tolerance: 0.01,
             keep: None,
         };
         let make = Make::RemoveKnots(None);
-        let (after, _) =
-            edit_faces_with(before, &[FaceMake { face: wall, make }], &limits).unwrap();
+        let made = edit_faces_with(before, &[FaceMake { face: wall, make }], &limits);
+        let after = made.unwrap().0;
         assert_eq!(after.faces[top].surface, before.faces[top].surface);
-        solid_of(&Body::from_record(&after, true).unwrap().0, 4880.0, "wide");
+        let body = Body::from_record(&after, true).unwrap().0;
+        solid_of(&body, 4880.0, "wide");
     }
+}
+
+/// The kernel halves a trim that is one cubic span before it takes its box, so a control point can lie
+/// past a net that still holds the box, and that built before a net was ever continued: such a net
+/// stays bit for bit. The arch (20, 0), (20, 8), (0, 8), (0, 0) closed by a line is y = 24 t (1 - t), 6 high
+/// at most, and its area is (6·160 + 3·160 + 3·160)/20 = 96: 20 up, 1920 mm³. Written as its two halves,
+/// (20, 0), (20, 4), (15, 6), (10, 6), (5, 6), (0, 4), (0, 0), it has no point over y = 6, and the top's net
+/// goes to y = 7. Its wall refitted to one cubic span has the two points at y = 8.
+#[test]
+fn a_net_that_holds_the_box_but_not_a_control_point_stays() {
+    use crate::surface_cvs::{edit_faces_with, EditLimits, FaceMake, Make};
+    let halves = [
+        [20.0, 0.0],
+        [20.0, 4.0],
+        [15.0, 6.0],
+        [10.0, 6.0],
+        [5.0, 6.0],
+        [0.0, 4.0],
+        [0.0, 0.0],
+    ]
+    .map(|[x, y]| [x, y, 0.0, 1.0]);
+    let arch = Profile::Nurbs {
+        degree: 3,
+        points: halves.to_vec(),
+        knots: vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0],
+    };
+    let base = Profile::Line {
+        start: [0.0; 3],
+        end: [20.0, 0.0, 0.0],
+    };
+    let up = [0.0, 0.0, 1.0];
+    let outline = [base, arch];
+    let body = extrude(&outline, up, 20.0, 0.0, DraftCorner::Curvature, true).unwrap();
+    let (mut before, _) = body.to_record().unwrap();
+    let flat = ends(&before);
+    let top = *flat.iter().find(|&&f| top_of(&before, f) > 10.0).unwrap();
+    let wall = (0..before.faces.len())
+        .find(|&f| surface_kind(&before.faces[f].surface) == "spline")
+        .unwrap();
+    let f = &mut before.faces[top];
+    let around = trims_box(f).map(|[a, b]| [a - 1.0, b + 1.0]);
+    on_net_over(f, around);
+    let limits = EditLimits {
+        tolerance: 1e-6,
+        keep: None,
+    };
+    let make = Make::Refit {
+        degree: [3, 1],
+        spans: [1, 1],
+    };
+    let made = edit_faces_with(&before, &[FaceMake { face: wall, make }], &limits);
+    let after = made.unwrap().0;
+    assert!(
+        !inside(trims_box(&after.faces[top]), around),
+        "no point past the net"
+    );
+    assert_eq!(after.faces[top].surface, before.faces[top].surface);
+    let body = Body::from_record(&after, true).unwrap().0;
+    solid_of(&body, 1920.0, "one span");
 }
