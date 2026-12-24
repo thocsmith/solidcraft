@@ -1203,3 +1203,202 @@ fn faces_edited_together_stay_their_whole_boxes() {
     }
     assert!(failed.is_empty(), "{failed:?}");
 }
+
+/// The closed cubic through (60, 0), (70, -8), (80, 0) and (70, 8), as its four Bezier pieces, extruded 20
+/// up: the record, its wall and its top. With the corners from the centre (70, 0), a piece is (-10, 0),
+/// (-10, 4), (-5, 8), (0, 8), whose area to the centre is (3/20)(2·40 + 80 + 60 + 80 + 2·40) + 80/20 = 61:
+/// the section is 244 mm² and the solid 4880 mm³.
+fn closed_wall() -> (Brep, usize, usize) {
+    let points = [
+        [60.0, 0.0],
+        [60.0, -4.0],
+        [65.0, -8.0],
+        [70.0, -8.0],
+        [75.0, -8.0],
+        [80.0, -4.0],
+        [80.0, 0.0],
+        [80.0, 4.0],
+        [75.0, 8.0],
+        [70.0, 8.0],
+        [65.0, 8.0],
+        [60.0, 4.0],
+        [60.0, 0.0],
+    ]
+    .map(|[x, y]| [x, y, 0.0, 1.0]);
+    let round = Profile::Nurbs {
+        degree: 3,
+        points: points.to_vec(),
+        knots: vec![
+            0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 4.0, 4.0, 4.0, 4.0,
+        ],
+    };
+    let up = [0.0, 0.0, 1.0];
+    let body = extrude(&[round], up, 20.0, 0.0, DraftCorner::Curvature, true).unwrap();
+    let (record, _) = body.to_record().unwrap();
+    let flat = ends(&record);
+    let top = *flat.iter().find(|&&f| top_of(&record, f) > 10.0).unwrap();
+    let wall = (0..record.faces.len()).find(|f| !flat.contains(f)).unwrap();
+    (record, wall, top)
+}
+
+/// The box every control point of `f`'s pcurves is in.
+fn trims_box(f: &Face) -> [[f64; 2]; 2] {
+    let mut held = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
+    for [x, y, w] in trim_controls(f) {
+        for (d, p) in [x / w, y / w].into_iter().enumerate() {
+            held[d] = [held[d][0].min(p), held[d][1].max(p)];
+        }
+    }
+    held
+}
+
+/// A flat four-point face's knots' ends, u then v, and its net's extent along x and y.
+fn net_box(f: &Face) -> ([[f64; 2]; 2], [[f64; 2]; 2]) {
+    let Surface::Spline {
+        u_knots,
+        v_knots,
+        points,
+    } = &f.surface
+    else {
+        panic!("not a spline: {:?}", f.surface);
+    };
+    assert_eq!((u_knots.len(), v_knots.len()), (4, 4));
+    let along = |d: usize| {
+        let at = points.iter().flatten().map(|p| p[d]);
+        [
+            at.clone().fold(f64::INFINITY, f64::min),
+            at.fold(f64::NEG_INFINITY, f64::max),
+        ]
+    };
+    (
+        [[u_knots[0], u_knots[3]], [v_knots[0], v_knots[3]]],
+        [along(0), along(1)],
+    )
+}
+
+/// The wall of [`closed_wall`] edited beside its converted top, whose net is a flat patch. The wall's
+/// edge goes along in the top's plane, and its trim is its own control points in the patch's
+/// parameters. The patch is only as large as the face it was made for: its first net holds the thirteen
+/// Bezier points of the old edge, and the seven points of the same curve with its inner knots taken
+/// down to one each, (60, 0), (60, -4), (70, -12), (85, 0), (70, 12), (60, 4), (60, 0) (each piece's
+/// inner points lie a third and two thirds between two of them: (75, -8) and (80, -4) between
+/// (70, -12) and (85, 0)), reach 5 mm past the outline in x and 4 mm in y, though the curve stays where
+/// it was. The kernel puts the face's box round the control points, and the record refused a
+/// box past the patch.
+///
+/// The top's net is now continued to hold them: the box round the net it had and those seven points,
+/// where the edit gives those (Remove Knots, and a refit to four cubic spans, which is that curve
+/// again). So for the net the conversion makes and for one that ends at the outline's own extremes, as
+/// a file can hold. A quintic refit of eight spans moves the edge by up to its bound, off the second net
+/// too. Each time the top's edges lie on its surface within the body's tolerance, the solid has
+/// the volume (each point of the wall moved by the bound at most, over an area of at most the box
+/// round the outline's perimeter, 72, times 20) and passes the whole check, and takes a hole of radius
+/// 1 through both ends, 20 π mm³ less.
+#[test]
+fn a_wall_s_edge_follows_on_a_flat_net_smaller_than_its_control_points() {
+    use crate::surface_cvs::{edit_faces_with, EditLimits, FaceMake, Make};
+    let (record, wall, top) = closed_wall();
+    let (converted, _) = convert_faces(&record, &[top]).unwrap();
+    let mut tight = converted.clone();
+    let f = &mut tight.faces[top];
+    let [u, v] = trims_box(f);
+    let corners = [[u[0], v[0]], [u[0], v[1]], [u[1], v[0]], [u[1], v[1]]];
+    let at = crate::pcurve::surface_points(&f.surface, &corners).unwrap();
+    f.surface = Surface::Spline {
+        u_knots: vec![u[0], u[0], u[1], u[1]],
+        v_knots: vec![v[0], v[0], v[1], v[1]],
+        points: vec![vec![at[0], at[1]], vec![at[2], at[3]]],
+    };
+    f.domain = [u, v];
+    let (_, [x, y]) = net_box(&tight.faces[top]);
+    for (got, want) in [(x, [60.0, 80.0]), (y, [-8.0, 8.0])] {
+        assert!((got[0] - want[0]).abs() < 1e-9 && (got[1] - want[1]).abs() < 1e-9);
+    }
+    let refit = |degree: usize, spans: usize| Make::Refit {
+        degree: [degree, 1],
+        spans: [spans, 1],
+    };
+    for (net, before) in [("converted", &converted), ("tight", &tight)] {
+        let (_, was) = net_box(&before.faces[top]);
+        for (name, make, tolerance, same_curve) in [
+            ("knots removed", Make::RemoveKnots(None), 0.01, true),
+            ("four cubic spans", refit(3, 4), 1e-6, true),
+            ("eight quintic spans", refit(5, 8), 0.05, false),
+        ] {
+            let what = format!("{net}, {name}");
+            let limits = EditLimits {
+                tolerance,
+                keep: None,
+            };
+            let (after, report) =
+                edit_faces_with(before, &[FaceMake { face: wall, make }], &limits)
+                    .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            let f = &after.faces[top];
+            let (knots, now) = net_box(f);
+            let trims = trims_box(f);
+            for d in 0..2 {
+                assert!(
+                    knots[d][0] <= trims[d][0] && trims[d][1] <= knots[d][1],
+                    "{what}: trims {trims:?} past {knots:?}"
+                );
+                assert!(
+                    knots[d][0] <= f.domain[d][0] && f.domain[d][1] <= knots[d][1],
+                    "{what}: box {:?} past {knots:?}",
+                    f.domain
+                );
+            }
+            if same_curve {
+                let curve = [[60.0, 85.0], [-12.0, 12.0]];
+                for d in 0..2 {
+                    let want = [was[d][0].min(curve[d][0]), was[d][1].max(curve[d][1])];
+                    let off = (now[d][0] - want[0]).abs().max((now[d][1] - want[1]).abs());
+                    assert!(off < 1e-6, "{what}: {now:?} after {was:?}");
+                }
+            }
+            let off = edges_off(&after, top, &f.surface);
+            assert!(off <= after.tolerance, "{what}: edges {off} off");
+            let body = Body::from_record(&after, true).unwrap().0;
+            let found = body.check(CheckLevel::All).unwrap();
+            assert!(found.is_valid(), "{what}: {found}");
+            let volume = body.volume(1e-9).unwrap();
+            let moved = report.faces[0].bound * 72.0 * 20.0;
+            assert!(
+                (volume - 4880.0).abs() <= moved + 1e-5,
+                "{what}: {volume}, moved {moved} at most"
+            );
+            let drill = make_cylinder([70.0, 0.0, -1.0], 1.0, 22.0).unwrap();
+            let drilled = boolean(body, drill, BooleanOp::Subtract).unwrap().unwrap();
+            solid_of(&drilled, volume - 20.0 * PI, &format!("{what}, drilled"));
+        }
+    }
+}
+
+/// The same edit where the top is the plane it was, or its net holds the new trims already, changes
+/// nothing of the top's surface: the plane has no net, and a net of 60 mm round the outline stays bit
+/// for bit.
+#[test]
+fn a_neighbour_whose_net_holds_its_trims_keeps_it() {
+    use crate::surface_cvs::{edit_faces_with, EditLimits, FaceMake, Make};
+    let (record, wall, top) = closed_wall();
+    let (mut wide, _) = convert_faces(&record, &[top]).unwrap();
+    let f = &mut wide.faces[top];
+    let [u, v] = trims_box(f);
+    let far = [
+        [u[0] - 20.0, v[0] - 20.0, 1.0],
+        [u[1] + 20.0, v[1] + 20.0, 1.0],
+    ];
+    let net = solidcore_convert::surface(&f.surface).unwrap();
+    let grown = solidcore::eval::form::patch_holding(&net, far).unwrap();
+    f.surface = solidcore_convert::record_surface(grown).unwrap();
+    for before in [&record, &wide] {
+        let limits = EditLimits {
+            tolerance: 0.01,
+            keep: None,
+        };
+        let make = Make::RemoveKnots(None);
+        let (after, _) =
+            edit_faces_with(before, &[FaceMake { face: wall, make }], &limits).unwrap();
+        assert_eq!(after.faces[top].surface, before.faces[top].surface);
+        solid_of(&Body::from_record(&after, true).unwrap().0, 4880.0, "wide");
+    }
+}

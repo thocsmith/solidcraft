@@ -287,6 +287,60 @@ fn a_net_put_on_a_plane_has_each_point_dropped_square_onto_it() {
     assert_eq!(form::on_plane(&level, &level), None);
 }
 
+/// A patch of four points grown to hold trims past it ([`form::patch_holding`]) is the same surface,
+/// continued. The twisted patch S(u, v) = (u, v, u v) on [0, 1] x [0, 2] has corners (0, 0, 0),
+/// (0, 2, 0), (1, 0, 0) and (1, 2, 2); a trim point at (-1, 3), also as (-2, 6) of weight 2, takes it to
+/// [-1, 1] x [0, 3], whose corners by that formula are (-1, 0, 0), (-1, 3, -3), (1, 0, 0) and
+/// (1, 3, 3). Trims inside leave it as it is, and so do a weight of 0, a net of degree 2 and a plane.
+#[test]
+fn a_patch_grown_to_hold_its_trims_is_the_same_surface() {
+    let patch = |u: [f64; 2], v: [f64; 2], points: [[[f64; 3]; 2]; 2]| Surface::Spline {
+        u_knots: vec![u[0], u[0], u[1], u[1]],
+        v_knots: vec![v[0], v[0], v[1], v[1]],
+        points: points.iter().map(|row| row.to_vec()).collect(),
+    };
+    let net = patch(
+        [0., 1.],
+        [0., 2.],
+        [[[0., 0., 0.], [0., 2., 0.]], [[1., 0., 0.], [1., 2., 2.]]],
+    );
+    let grown = patch(
+        [-1., 1.],
+        [0., 3.],
+        [
+            [[-1., 0., 0.], [-1., 3., -3.]],
+            [[1., 0., 0.], [1., 3., 3.]],
+        ],
+    );
+    let inside = [0.5, 1.0, 1.0];
+    for past in [[-1., 3., 1.], [-2., 6., 2.]] {
+        assert_eq!(
+            form::patch_holding(&net, [inside, past]).as_ref(),
+            Some(&grown)
+        );
+    }
+    let corner = [1., 2., 1.];
+    assert_eq!(form::patch_holding(&net, [inside, corner]), None);
+    assert_eq!(form::patch_holding(&net, [[-1., 3., 0.]]), None);
+    let quadratic = Surface::Spline {
+        u_knots: vec![0., 0., 0., 1., 1., 1.],
+        v_knots: vec![0., 0., 2., 2.],
+        points: vec![
+            vec![[0., 0., 0.], [0., 2., 0.]],
+            vec![[0.5, 0., 0.], [0.5, 2., 1.]],
+            vec![[1., 0., 0.], [1., 2., 2.]],
+        ],
+    };
+    let plane = Surface::Plane {
+        origin: [0.; 3],
+        u_axis: [1., 0., 0.],
+        v_axis: [0., 1., 0.],
+    };
+    for other in [quadratic, plane] {
+        assert_eq!(form::patch_holding(&other, [[-1., 3., 1.]]), None);
+    }
+}
+
 /// A plane's NURBS form ([`form::plane`]) is the plane on the plane's own parameters: the
 /// bilinear interpolation of an affine map is that map, so at every (u, v) of the box the form's
 /// point is the plane's and its partials are the plane's axes, to the rounding of the four corner

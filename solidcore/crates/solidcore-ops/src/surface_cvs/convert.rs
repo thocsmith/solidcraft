@@ -29,7 +29,9 @@
 //! an edge not proved to run along its side at the side's even pace (an arc cut from
 //! a longer one) would leave the face trimmed on it, and a net the check refuses is no net to keep. The plane's form is the kernel's bilinear B-spline on the face's box
 //! ([`solidcore::eval::form::plane`]), on the same parameters, over the box its trims reach
-//! ([`reach`]: its own box, and every pcurve that runs a hair past it), the face trimmed on it.
+//! ([`reach`]: its own box, and every pcurve that runs a hair past it), the face trimmed on it. An
+//! edit of the face beside it can give it a trim past that net later, as the plane would take: the
+//! splice then continues the net by the same rule ([`net_holding_trims`]).
 //!
 //! Every face the kernel writes on a cylinder, cone, sphere or torus carries its form; a label
 //! without one (a record written elsewhere, its pcurves in the analytic surface's own angles) is
@@ -283,12 +285,10 @@ fn on_edit_net(body: &Brep, face: usize, sheet: &Brep) -> crate::Result<Option<F
     Ok(net_passes(&f, body.tolerance)?.then_some(f))
 }
 
-/// The box face `f`'s trims reach in its surface's parameters ([`solidcore::eval::form::reach`]:
-/// its own box grown to hold every control point of its pcurves). `None` for a pcurve weight not
-/// positive or a point not finite.
-fn reach(f: &Face) -> Option<[[f64; 2]; 2]> {
-    let controls = f
-        .loops
+/// Every control point of face `f`'s pcurves, homogeneous (`[u w, v w, w]`): what
+/// [`solidcore::eval::form::reach`] takes.
+fn trim_controls(f: &Face) -> impl Iterator<Item = [f64; 3]> + '_ {
+    f.loops
         .iter()
         .filter_map(|l| match l {
             Loop::Edges { edges } => Some(edges),
@@ -300,8 +300,28 @@ fn reach(f: &Face) -> Option<[[f64; 2]; 2]> {
                 Curve2::Spline { points, .. } => points.iter().map(|&[x, y]| [x, y, 1.0]).collect(),
                 Curve2::RationalSpline { homogeneous, .. } => homogeneous.clone(),
             }
-        });
-    solidcore::eval::form::reach(f.domain, controls)
+        })
+}
+
+/// The box face `f`'s trims reach in its surface's parameters ([`solidcore::eval::form::reach`]:
+/// its own box grown to hold every control point of its pcurves). `None` for a pcurve weight not
+/// positive or a point not finite.
+fn reach(f: &Face) -> Option<[[f64; 2]; 2]> {
+    solidcore::eval::form::reach(f.domain, trim_controls(f))
+}
+
+/// Face `f`'s surface on a net that holds its trims, where `f` is on a flat patch of four points that
+/// they leave ([`solidcore::eval::form::patch_holding`]: the same surface on the same parameters,
+/// continued); `None` where the net stays as it is. The rule [`convert_faces`] makes a plane's net by
+/// ([`reach`]), kept when an edit gives the face new trims.
+pub(super) fn net_holding_trims(f: &Face) -> crate::Result<Option<Surface>> {
+    if f.nurbs.is_some() || !matches!(f.surface, Surface::Spline { .. }) {
+        return Ok(None);
+    }
+    let net = solidcore_convert::surface(&f.surface).map_err(|e| Error::Record(e.to_string()))?;
+    solidcore::eval::form::patch_holding(&net, trim_controls(f))
+        .map(|s| solidcore_convert::record_surface(s).map_err(|e| Error::Record(e.to_string())))
+        .transpose()
 }
 
 /// How face `face` of `body` is converted, or why it is not.

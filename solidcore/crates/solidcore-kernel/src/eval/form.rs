@@ -283,6 +283,63 @@ pub fn plane(s: &Surface, reach: [[f64; 2]; 2]) -> Option<Surface> {
     })
 }
 
+/// The degree-1 patch of four control points `net` (a plane's form, [`plane`], or a flat face as a
+/// file writes it) on a box that holds every one of `controls`, a face's pcurves' control points as
+/// [`reach`] takes them: the box its knots span grown by [`reach`], its corner points the patch's own
+/// polynomial `(1-s)(1-t) P00 + s(1-t) P10 + (1-s)t P01 + s t P11` there. A bilinear polynomial is given
+/// by its values at the four corners of any box, so the grown net is the same surface on the same
+/// parameters, continued: every point of the face stays where it is, to the rounding of four corners.
+///
+/// A flat patch's pcurves are the closed forms of the plane it is on (`eval::pcurve`), which has no
+/// edge, so an edge that moved in that plane can be given one that runs past the patch, or whose
+/// control points do though the curve stays on it. `None` where the box already holds them (the net
+/// stays as it is, bit for bit), for another surface, and where [`reach`] or a corner is not finite.
+pub fn patch_holding(
+    net: &Surface,
+    controls: impl IntoIterator<Item = [f64; 3]>,
+) -> Option<Surface> {
+    let Surface::Spline {
+        u_knots,
+        v_knots,
+        points,
+    } = net
+    else {
+        return None;
+    };
+    let (&[a, a1, b, b1], &[c, c1, d, d1]) = (u_knots.as_slice(), v_knots.as_slice()) else {
+        return None;
+    };
+    let [row0, row1] = points.as_slice() else {
+        return None;
+    };
+    let (&[p00, p01], &[p10, p11]) = (row0.as_slice(), row1.as_slice()) else {
+        return None;
+    };
+    if a != a1 || b != b1 || c != c1 || d != d1 || !(a < b && c < d) {
+        return None;
+    }
+    let held = [[a, b], [c, d]];
+    let grown = reach(held, controls)?;
+    if grown == held {
+        return None;
+    }
+    let [p00, p01, p10, p11] = [p00, p01, p10, p11].map(v3);
+    let at = |u: f64, v: f64| {
+        let (s, t) = ((u - a) / (b - a), (v - c) / (d - c));
+        let p = p00 * ((1.0 - s) * (1.0 - t))
+            + p10 * (s * (1.0 - t))
+            + p01 * ((1.0 - s) * t)
+            + p11 * (s * t);
+        p.is_finite().then_some([p.x, p.y, p.z])
+    };
+    let (u_knots, v_knots, [[a, b], [c, d]]) = bilinear(grown[0], grown[1], at)?;
+    Some(Surface::Spline {
+        u_knots: u_knots.to_vec(),
+        v_knots: v_knots.to_vec(),
+        points: vec![vec![a, b], vec![c, d]],
+    })
+}
+
 /// The B-spline `net` put on the plane `s`: each control point moved square onto the plane, its
 /// weight, the knots and the point's place in the net kept. The move is an affine map, and a
 /// B-spline of points an affine map moved is the B-spline moved by it, so every point of the result
