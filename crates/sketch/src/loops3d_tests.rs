@@ -4,7 +4,7 @@
 
 use cad_values::{Plane, Vec2, Vec3};
 
-use crate::loops3d::{closed_3d_loop_of, find_spatial_3d_loops};
+use crate::loops3d::{ClosedLoop3D, ClosedLoops3D, find_spatial_3d_loops};
 use crate::model::{CurveKind, Sketch};
 use crate::profiles3d::find_planar_3d_profiles;
 use crate::wire::{Wire, WireSpace};
@@ -159,14 +159,44 @@ fn a_loop_is_found_by_its_curves_and_by_no_other_set() {
         sk.wires.push(wire(&format!("t{}", k + 1), &[tri[k], tri[(k + 1) % 3]]));
     }
     let planar = find_planar_3d_profiles(&sk, Plane::XY);
-    let spatial = find_spatial_3d_loops(&sk, Plane::XY, &planar);
-    assert_eq!((planar.len(), spatial.len()), (1, 1));
+    let listed = ClosedLoops3D::new(&sk, Plane::XY, &planar);
     let ids = |list: &[&str]| list.iter().map(|s| (*s).to_string()).collect::<Vec<String>>();
-    let found = |list: &[&str]| closed_3d_loop_of(&planar, &spatial, &ids(list)).map(|c| c.len());
-    assert_eq!(spatial[0].outline_ids(), ids(&["w1", "w2", "w3", "w4"]));
-    assert_eq!(found(&["w1", "w2", "w3", "w4"]), Some(4), "the saddle");
-    assert_eq!(found(&["t1", "t2", "t3"]), Some(3), "a planar loop, by its outline");
+    let found = |list: &[&str]| listed.made_of(&ids(list)).map(|(i, l)| (i, l.curves().len()));
+    assert_eq!(found(&["t1", "t2", "t3"]), Some((0, 3)), "a planar loop, by its outline");
+    assert_eq!(found(&["w1", "w2", "w3", "w4"]), Some((1, 4)), "the saddle, listed after it");
     for gone in [&["w1", "w2", "w3"][..], &["w1", "w2", "w3", "w4", "w5"], &["w1", "w2", "w3", "t1"], &[]] {
         assert_eq!(found(gone), None, "{gone:?}");
     }
+    // The index is the place in the one list, planar loops first, and nothing past its end.
+    assert!(matches!(listed.get(0), Some(ClosedLoop3D::Planar(_))) && matches!(listed.get(1), Some(ClosedLoop3D::Spatial(_))));
+    assert!(listed.get(2).is_none() && listed.iter().count() == 2);
+    for (l, own, other) in [(listed.get(0).unwrap(), "t2", "w2"), (listed.get(1).unwrap(), "w2", "t2")] {
+        assert!(l.bounded_by(own) && !l.bounded_by(other), "{own}");
+    }
+}
+
+#[test]
+fn a_loop_that_crosses_itself_in_a_plane_is_no_loop_in_no_plane() {
+    // A bow tie of four lines in z = 0: w1 and w3 cross at (10, 10). The planar search lists the
+    // triangles on either side of the crossing, each with parts of w1 and w3; the four whole lines
+    // bound no one face, and they do lie in a plane.
+    let sk = lines(&[v(0.0, 0.0, 0.0), v(20.0, 20.0, 0.0), v(20.0, 0.0, 0.0), v(0.0, 20.0, 0.0)]);
+    let planar = find_planar_3d_profiles(&sk, Plane::XY);
+    assert_eq!(planar.len(), 2);
+    // Each triangle: base 20, the crossing 10 from it.
+    assert!(planar.iter().all(|p| !p.outer_whole && (p.area - 100.0).abs() < 1e-9));
+    assert!(loops(&sk).is_empty());
+    // Two curves that cross where they are not joined (a figure eight): found by their ids as one
+    // of its lobes, which says it is not the whole of them.
+    let mut eight = Sketch::new();
+    eight.view.three_d = true;
+    eight.wires.push(wire("a", &[v(0.0, 0.0, 0.0), v(10.0, 5.0, 0.0), v(30.0, -5.0, 0.0), v(40.0, 0.0, 0.0)]));
+    eight.wires.push(wire("b", &[v(0.0, 0.0, 0.0), v(10.0, -5.0, 0.0), v(30.0, 5.0, 0.0), v(40.0, 0.0, 0.0)]));
+    let lobes = find_planar_3d_profiles(&eight, Plane::XY);
+    let listed = ClosedLoops3D::new(&eight, Plane::XY, &lobes);
+    assert!(!lobes.is_empty() && listed.iter().count() == lobes.len() && listed.iter().all(|l| matches!(l, ClosedLoop3D::Planar(_)) && !l.whole()));
+    assert!(listed.made_of(&["a".into(), "b".into()]).is_some_and(|(_, l)| !l.whole()));
+    // One corner lifted out of the plane: w1 and w3 miss each other, and the loop lies in no plane.
+    let sk = lines(&[v(0.0, 0.0, 0.0), v(20.0, 20.0, 0.0), v(20.0, 0.0, 0.0), v(0.0, 20.0, 5.0)]);
+    assert_eq!(loops(&sk), vec![vec!["w1", "w2", "w3", "w4"]]);
 }

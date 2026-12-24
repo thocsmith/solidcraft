@@ -66,6 +66,7 @@
 //! lifts to one edge, where it was refused as a seam opened.
 
 use crate::math::det;
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::blend::fillet_section::interval::Ivl;
@@ -1553,9 +1554,11 @@ pub fn local_operation(
     surfaces: Vec<Surface>,
     notifications: &mut OffsetNotifications<'_>,
 ) -> Result<()> {
-    local_operation_for_thread(k, b, faces, surfaces, notifications, false)
+    local_operation_for_thread(k, b, faces, surfaces, notifications, false).map(drop)
 }
 
+/// [`local_operation`], and whether it moved a skin of the body over another whole
+/// ([`OffsetExecutive::skin_swallowed`]).
 pub(crate) fn local_operation_for_thread(
     k: &mut Kernel,
     b: &mut Brep,
@@ -1563,7 +1566,7 @@ pub(crate) fn local_operation_for_thread(
     surfaces: Vec<Surface>,
     notifications: &mut OffsetNotifications<'_>,
     rounded_seam_joined: bool,
-) -> Result<()> {
+) -> Result<bool> {
     if surfaces.len() < faces.len() {
         return Err(SolidError::topology(
             OP,
@@ -1589,16 +1592,34 @@ pub(crate) fn local_operation_for_thread(
                 .is_some_and(|s| matches!(s.kind(), SurfaceKind::Cone(_) | SurfaceKind::Torus(_)))
         })
         .then(|| surfaces.clone());
-    let refused = match attempted(
+    // (not upstream, tangency-labs/solidcraft#36673) moved edges end on the kept edge of two
+    // faces that meet nearly tangentially first; refused so, the operation is tried as it was
+    // before, and its result or refusal is the one given.
+    let blunt_end = Cell::new(false);
+    let before = surfaces.clone();
+    let first = attempted(
         k,
         b,
         faces,
         surfaces,
         notifications,
-        Attempt::AsGiven,
+        Attempt::BluntEndsExact(&blunt_end),
         rounded_seam_joined,
-    ) {
-        Ok(Some(())) => return Ok(()),
+    );
+    let first = match first {
+        Err(e) if blunt_end.get() && !e.is_cancelled() => attempted(
+            k,
+            b,
+            faces,
+            before,
+            notifications,
+            Attempt::AsGiven,
+            rounded_seam_joined,
+        ),
+        r => r,
+    };
+    let refused = match first {
+        Ok(Some(swallowed)) => return Ok(swallowed),
         Ok(None) => {
             return Err(broken(
                 "unturned local_operation_on returned None without cone-seam clearing",
@@ -1628,7 +1649,7 @@ pub(crate) fn local_operation_for_thread(
             attempt,
             rounded_seam_joined,
         ) {
-            Ok(Some(())) => return Ok(()),
+            Ok(Some(swallowed)) => return Ok(swallowed),
             Err(e) if e.is_unported_or_cancelled() => return Err(e),
             Ok(None) | Err(_) => {}
         }
@@ -1638,7 +1659,11 @@ pub(crate) fn local_operation_for_thread(
 
 /// How [`local_operation`] tries to build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Attempt {
+enum Attempt<'a> {
+    /// As given, each moved edge ended on the kept edge of two faces that meet nearly
+    /// tangentially at its end ([`OffsetExecutive::set_exact_blunt_ends`]); the cell tells
+    /// whether one was.
+    BluntEndsExact(&'a Cell<bool>),
     /// The faces' surfaces and seams as they came in.
     AsGiven,
     /// Periodic cone and cylinder seams turned clear of features first ([`clear_cone_seams`]),
@@ -1650,19 +1675,62 @@ enum Attempt {
     TrimsOffTheirSeam,
 }
 
-/// One `attempt` of [`local_operation`]. (not upstream) A refusal or a failure leaves `b` as it
-/// came in, the caches its surfaces had included (the operation runs on its copy), and the
-/// caller's notification stores as they were; a panic puts them back too before it goes on, as
-/// `with_rollback_untouched` puts the body back.
+/// What one run of a local operation came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Run {
+    /// The body is built. `swallowed`: a skin that another moved over whole was taken out.
+    Built { swallowed: bool },
+    /// The body is built and sound with every skin, but one moved over another whole.
+    SkinsNested,
+}
+
+/// One `attempt` of [`local_operation`], run again to take out the skins another moved over whole
+/// (#37378) where the body passed every check with them. Whether any was taken out; `None` as
+/// [`local_operation_on`]'s.
 fn attempted(
     k: &mut Kernel,
     b: &mut Brep,
     faces: &[FaceId],
     surfaces: Vec<Surface>,
     notifications: &mut OffsetNotifications<'_>,
-    attempt: Attempt,
+    attempt: Attempt<'_>,
     rounded_seam_joined: bool,
-) -> Result<Option<()>> {
+) -> Result<Option<bool>> {
+    let again = surfaces.clone();
+    let mut run = |surfaces, drop_swallowed| {
+        attempted_once(
+            k,
+            b,
+            faces,
+            surfaces,
+            &mut *notifications,
+            attempt,
+            rounded_seam_joined,
+            drop_swallowed,
+        )
+    };
+    let done = match run(surfaces, false)? {
+        Some(Run::SkinsNested) => run(again, true)?,
+        done => done,
+    };
+    Ok(done.map(|r| matches!(r, Run::Built { swallowed: true })))
+}
+
+/// One run of [`attempted`]. (not upstream) A refusal or a failure leaves `b` as it
+/// came in, the caches its surfaces had included (the operation runs on its copy), and the
+/// caller's notification stores as they were; a panic puts them back too before it goes on, as
+/// `with_rollback_untouched` puts the body back.
+#[allow(clippy::too_many_arguments)]
+fn attempted_once(
+    k: &mut Kernel,
+    b: &mut Brep,
+    faces: &[FaceId],
+    surfaces: Vec<Surface>,
+    notifications: &mut OffsetNotifications<'_>,
+    attempt: Attempt<'_>,
+    rounded_seam_joined: bool,
+    drop_swallowed: bool,
+) -> Result<Option<Run>> {
     use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
     let records = notifications.records.clone();
     let attributes = notifications.attributes.clone();
@@ -1677,12 +1745,13 @@ fn attempted(
                     &mut *notifications,
                     attempt,
                     rounded_seam_joined,
+                    drop_swallowed,
                 )
             },
-            |r| matches!(r, Ok(Some(()))),
+            |r| matches!(r, Ok(Some(Run::Built { .. }))),
         )
     }));
-    if !matches!(done, Ok(Ok(Some(())))) {
+    if !matches!(done, Ok(Ok(Some(Run::Built { .. })))) {
         *notifications.records = records;
         *notifications.attributes = attributes;
     }
@@ -1735,15 +1804,17 @@ fn away_from_axis(
 /// [`local_operation`] on the copy of `b` it edits. [`Attempt::SeamsTurnedClear`] turns
 /// periodic cone, cylinder and torus seams clear first and returns `Ok(None)` without running
 /// the executive if no seam was turned.
+#[allow(clippy::too_many_arguments)]
 fn local_operation_on(
     k: &mut Kernel,
     b: &mut Brep,
     faces: &[FaceId],
     surfaces: Vec<Surface>,
     notifications: &mut OffsetNotifications<'_>,
-    attempt: Attempt,
+    attempt: Attempt<'_>,
     rounded_seam_joined: bool,
-) -> Result<Option<()>> {
+    drop_swallowed: bool,
+) -> Result<Option<Run>> {
     // (not upstream) the input as it was before anything changes, its standing measured only
     // where the final gate (`refuse_unsound`) needs it to hold the operation to what it adds
     let mut input = InputStanding::of(b)?;
@@ -1985,8 +2056,15 @@ fn local_operation_on(
         })?;
         executive.set_thread_reach(reach, rounded_seam_joined);
     }
+    if drop_swallowed {
+        executive.set_drop_swallowed();
+    }
     executive.set_local_surfaces(&all_faces, new_list, &moved);
+    executive.find_carries_round(k, b)?;
     executive.set_eliminated_bands(&bands);
+    if matches!(attempt, Attempt::BluntEndsExact(_)) {
+        executive.set_exact_blunt_ends();
+    }
     // the shell faces get copied without being offset: none
     executive.set_shell_faces(&[]);
     // extend/intersect to fill new convex edge gaps rather than adding a fillet
@@ -2010,6 +2088,10 @@ fn local_operation_on(
     // whose status is then `SM_ERR`) the offset's error is the operation's, with its own
     // status and reason, as the reach's and the final gate's refusals are
     let offset = executive.do_extended_offset(k, Some(&mut *b), notifications);
+    if let Attempt::BluntEndsExact(made) = attempt {
+        made.set(executive.blunt_end_made());
+    }
+    let swallowed = executive.skin_swallowed();
     drop(executive);
     let new_brep = offset.and_then(|mut new_brep| {
         // the offset B-rep's objects carry what the offset gave them
@@ -2073,7 +2155,11 @@ fn local_operation_on(
     // material: its void flag is read from the faces again (`p5::set_alternating_void_flags`)
     p5::set_alternating_void_flags(b)?;
     refuse_unsound(k, b, &mut input)?;
-    Ok(Some(()))
+    Ok(Some(if swallowed && !drop_swallowed {
+        Run::SkinsNested
+    } else {
+        Run::Built { swallowed }
+    }))
 }
 
 /// (not upstream) The local operation's final gate: the body it built is refused when it

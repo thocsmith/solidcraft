@@ -10,15 +10,19 @@
 //! once curves hanging off it are dropped, joins exactly two curves. A piece where three or more
 //! curves meet at a node holds several loops and none is the piece's own; it is left out. A loop
 //! needs a 3D curve (one of the sketch's own curves only is a 2D profile), and a loop the planar
-//! search already lists (as its outer loop) is not listed again.
+//! search already lists (as its outer loop) is not listed again; nor is one that crosses itself in
+//! a plane (four lines drawn as a bow tie), where that search lists the parts it closes.
+//!
+//! [`ClosedLoops3D`] is the one list of both kinds, numbered as `sketch.inspect` shows it: every
+//! command that takes a 3D loop by its index, or finds a saved one by its curves, reads it there.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use cad_values::{Plane, Vec3};
 use solidcraft_geom::prelude::*;
 
 use crate::model::Sketch;
-use crate::profiles3d::{MERGE_TOL, Nodes, Profile3D};
+use crate::profiles3d::{MERGE_TOL, Nodes, Profile3D, sorted_ids};
 use crate::wire::WireSpace;
 
 /// A closed chain of sketch curves lying in no plane of its own.
@@ -28,30 +32,87 @@ pub struct Loop3D {
     pub curves: Vec<String>,
 }
 
-impl Loop3D {
-    /// The ids of its curves, sorted: what finds the loop again among a sketch's closed 3D loops
-    /// however they come to be numbered ([`closed_3d_loop_of`]).
+/// A sketch's closed 3D loops as `sketch.inspect` lists them under `profiles_3d`, and as commands
+/// pick them by index: the planar ones first, then those that lie in no plane.
+#[derive(Clone, Debug)]
+pub struct ClosedLoops3D<'a> {
+    planar: &'a [Profile3D],
+    spatial: Vec<Loop3D>,
+}
+
+/// One loop of [`ClosedLoops3D`].
+#[derive(Clone, Copy, Debug)]
+pub enum ClosedLoop3D<'a> {
+    /// It lies in a plane of its own.
+    Planar(&'a Profile3D),
+    /// It lies in no plane.
+    Spatial(&'a Loop3D),
+}
+
+impl<'a> ClosedLoops3D<'a> {
+    /// The list of `sk`, whose planar loops are `planar` ([`crate::find_planar_3d_profiles`] with
+    /// the same `plane`).
     #[must_use]
-    pub fn outline_ids(&self) -> Vec<String> {
-        sorted_ids(&self.curves)
+    pub fn new(sk: &Sketch, plane: Plane, planar: &'a [Profile3D]) -> ClosedLoops3D<'a> {
+        ClosedLoops3D { planar, spatial: find_spatial_3d_loops(sk, plane, planar) }
+    }
+
+    /// The loops in the order of their indices.
+    pub fn iter(&self) -> impl Iterator<Item = ClosedLoop3D<'_>> {
+        self.planar.iter().map(ClosedLoop3D::Planar).chain(self.spatial.iter().map(ClosedLoop3D::Spatial))
+    }
+
+    /// Loop `index`, if there is one.
+    #[must_use]
+    pub fn get(&self, index: usize) -> Option<ClosedLoop3D<'_>> {
+        match index.checked_sub(self.planar.len()) {
+            None => self.planar.get(index).map(ClosedLoop3D::Planar),
+            Some(k) => self.spatial.get(k).map(ClosedLoop3D::Spatial),
+        }
+    }
+
+    /// The loop whose outline is made of exactly the curves `outline` (as
+    /// [`ClosedLoop3D::outline_ids`] gives them) and its index: how a loop saved by its curves is
+    /// found again however the list has come to be numbered, and whether or not it has moved into
+    /// a plane or out of one since.
+    #[must_use]
+    pub fn made_of(&self, outline: &[String]) -> Option<(usize, ClosedLoop3D<'_>)> {
+        self.iter().enumerate().find(|(_, l)| l.outline_ids() == outline)
     }
 }
 
-/// `curves`, each once, sorted.
-fn sorted_ids(curves: &[String]) -> Vec<String> {
-    let mut ids = curves.to_vec();
-    ids.sort_unstable();
-    ids.dedup();
-    ids
-}
+impl<'a> ClosedLoop3D<'a> {
+    /// The curves of its outline, in the order the loop runs through them.
+    #[must_use]
+    pub fn curves(self) -> &'a [String] {
+        match self {
+            ClosedLoop3D::Planar(p) => &p.outer_curves,
+            ClosedLoop3D::Spatial(l) => &l.curves,
+        }
+    }
 
-/// The curves of the closed 3D loop made of exactly the curves `outline` (as
-/// [`Loop3D::outline_ids`] gives them): of a loop that lies in no plane (`spatial`), or of the
-/// outline of a planar one (`planar`), where a loop moved into a plane is listed.
-#[must_use]
-pub fn closed_3d_loop_of<'a>(planar: &'a [Profile3D], spatial: &'a [Loop3D], outline: &[String]) -> Option<&'a [String]> {
-    let flat = planar.iter().map(|p| p.outer_curves.as_slice());
-    spatial.iter().map(|l| l.curves.as_slice()).chain(flat).find(|curves| sorted_ids(curves) == outline)
+    /// The ids of the curves of its outline, each once, sorted ([`ClosedLoops3D::made_of`]).
+    #[must_use]
+    pub fn outline_ids(self) -> Vec<String> {
+        sorted_ids(self.curves())
+    }
+
+    /// Whether its outline runs along the whole of each of its curves ([`Profile3D::outer_whole`]);
+    /// one that lies in no plane always does. The curves end to end are the loop only then.
+    #[must_use]
+    pub fn whole(self) -> bool {
+        match self {
+            ClosedLoop3D::Planar(p) => p.outer_whole,
+            ClosedLoop3D::Spatial(_) => true,
+        }
+    }
+
+    /// Whether curve `id` bounds it, its outline or a hole of it.
+    #[must_use]
+    pub fn bounded_by(self, id: &str) -> bool {
+        let among = |ids: &[String]| ids.iter().any(|c| c == id);
+        among(self.curves()) || matches!(self, ClosedLoop3D::Planar(p) if p.hole_curves.iter().any(|h| among(h)))
+    }
 }
 
 /// One curve as an edge of the graph: its end nodes and its id.
@@ -71,7 +132,7 @@ struct Link {
 /// `plane` is the sketch's plane in the frame the caller works in; drawn wires
 /// (`WireSpace::Component`) are read in the same frame, as the planar search reads them. Returns
 /// nothing unless the sketch has 3D Sketch on and wires.
-pub fn find_spatial_3d_loops(sk: &Sketch, plane: Plane, planar: &[Profile3D]) -> Vec<Loop3D> {
+pub(crate) fn find_spatial_3d_loops(sk: &Sketch, plane: Plane, planar: &[Profile3D]) -> Vec<Loop3D> {
     if !sk.view.three_d || sk.wires.is_empty() {
         return Vec::new();
     }
@@ -226,7 +287,19 @@ pub fn find_spatial_3d_loops(sk: &Sketch, plane: Plane, planar: &[Profile3D]) ->
         }
         out.push(Loop3D { curves: ids });
     }
-    out
+    // A planar loop that uses only parts of curves all of one loop here is a part that loop closes
+    // off where it crosses or touches itself: the loop bounds no one face, and is left out.
+    let of: HashMap<&str, usize> = out.iter().enumerate().flat_map(|(k, l)| l.curves.iter().map(move |id| (id.as_str(), k))).collect();
+    let crossed: HashSet<usize> = planar
+        .iter()
+        .filter(|p| !p.outer_whole)
+        .filter_map(|p| {
+            let mut loops = p.outer_curves.iter().map(|id| of.get(id.as_str()).copied());
+            let first = loops.next()??;
+            loops.all(|l| l == Some(first)).then_some(first)
+        })
+        .collect();
+    out.into_iter().enumerate().filter(|(k, _)| !crossed.contains(k)).map(|(_, l)| l).collect()
 }
 
 #[cfg(test)]
