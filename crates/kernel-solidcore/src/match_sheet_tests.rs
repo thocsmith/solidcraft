@@ -364,7 +364,7 @@ fn fast_wall(y0: f64) -> (Body, usize, usize, f64) {
     let side = if wall.face_at(v(0.0, y0 + 1.0, 5.0), 1e-6).is_some() { 1.0 } else { -1.0 };
     let end = wall.face_at(v(0.0, y0 + side, 5.0), 1e-6).expect("the end x = 0");
     // The cubic at 1/2 is (15, y0 + 3), its tangent there along (10, 3).
-    let along = f64::hypot(10.0, 3.0);
+    let along = cad_geom::det::hypot(10.0, 3.0);
     let second = wall.face_at(v(15.0 - 6.0 * side / along, y0 + 3.0 + 20.0 * side / along, 5.0), 1e-3).expect("the second face");
     assert!(wall.unchecked_faces().contains(&second), "fitted, not proved: {:?}", wall.unchecked_faces());
     (wall, second, end, side)
