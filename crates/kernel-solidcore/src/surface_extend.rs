@@ -585,12 +585,12 @@ fn continued(
         return Ok((out, grow.into_keys().collect(), BTreeSet::new(), Vec::new(), grew));
     }
     let (out, splits) = if shells.len() == 1 {
-        crate::surfaces::sheet_of_split(shells.into_iter().flatten().collect(), &[body], 0.0)?
+        crate::surfaces::sheet_of_split(shells.into_iter().flatten().collect(), &[], &[body], 0.0)?
     } else {
         let (mut joined, mut splits) = (Vec::new(), Vec::new());
         for pieces in shells {
             if pieces.len() > 1 {
-                let (piece, made) = crate::surfaces::sewn_split(pieces, 0.0)?;
+                let (piece, _, made) = crate::surfaces::sewn_split(pieces, &[], 0.0)?;
                 joined.push(piece);
                 splits.extend(made);
             } else {

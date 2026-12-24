@@ -15,8 +15,11 @@ use crate::body::Body;
 use crate::history::{Change, FaceOrigin};
 use crate::matchsurf::{reason, stops};
 use crate::surface_extend::{Piece, connected_faces, crossed_face, kept_piece, meets_off_shared, neighbours, shared_edges};
-use crate::surfaces::{Parts, sewing_tolerance, sewn_split, sheet_of, sheet_of_split};
+use crate::surfaces::{Parts, sewing_tolerance, sewn_split, sheet_of_split, sheet_unsewn};
 use crate::{KernelError, Result};
+
+/// A piece with its faces that are not proved ([`Body::unchecked_faces`]), by their index in it.
+type Marked = (Piece, Vec<usize>);
 
 /// `sheet` (one face, made from face `face` of `body` by a match to `target`; turned over when
 /// `turn`) in the place of that face among the other faces of `body`, with what the user should
@@ -32,19 +35,22 @@ use crate::{KernelError, Result};
 /// that make no body at all, is an error.
 ///
 /// The history is over `[body, target]`: the rebuilt face is the body's face, modified, and every
-/// other one the face it was, kept.
+/// other one the face it was, kept. A face `body` holds unproved ([`Body::unchecked_faces`]) is as
+/// unproved in the result.
 pub(crate) fn put_back(body: &Body, target: &Body, face: usize, sheet: &Body, turn: bool) -> Result<(Body, Vec<String>)> {
     let r = body.record();
     let operands = [body, target];
-    let made: Piece = (Parts::of(sheet.record(), &[(0, turn)])?.canonical()?.brep, vec![crate::record::from_face(0, face, Change::Modified)]);
-    let mut own: Option<Piece> = None;
-    let mut beside: Vec<Piece> = Vec::new();
+    let c = Parts::of_body(sheet, sheet.record(), &[(0, turn)])?.canonical()?;
+    let made: Marked = ((c.brep, vec![crate::record::from_face(0, face, Change::Modified)]), c.unchecked);
+    let unproved = body.unchecked_faces();
+    let mut own: Option<Marked> = None;
+    let mut beside: Vec<Marked> = Vec::new();
     for group in connected_faces(r) {
         let rest: Vec<(usize, bool)> = group.iter().filter(|f| **f != face).map(|f| (*f, false)).collect();
         if rest.is_empty() {
             continue;
         }
-        let piece = kept_piece(r, &rest)?;
+        let piece = marked(kept_piece(r, &rest)?, &unproved);
         if group.contains(&face) {
             own = Some(piece);
         } else {
@@ -55,7 +61,7 @@ pub(crate) fn put_back(body: &Body, target: &Body, face: usize, sheet: &Body, tu
     let reach = (2.0 * crate::smlib_sweeps::curve_tolerance(sheet)).max(shared_reach(r, face));
     let mut notes = Vec::new();
     let out = match own {
-        None => sheet_of([vec![made], beside].concat(), false, &operands)?,
+        None => unsewn([vec![made], beside].concat(), &operands)?,
         Some(own) => match sewn(vec![made.clone(), own.clone()], &beside, &operands, reach) {
             Ok(out) => out,
             Err(e) if stops(&e) => return Err(e),
@@ -64,7 +70,7 @@ pub(crate) fn put_back(body: &Body, target: &Body, face: usize, sheet: &Body, tu
                     "the rebuilt face could not be joined to the faces next to it ({}): they stay in the body, apart from it",
                     reason(&e)
                 ));
-                sheet_of([vec![made, own], beside].concat(), false, &operands)?
+                unsewn([vec![made, own], beside].concat(), &operands)?
             }
         },
     };
@@ -159,16 +165,31 @@ fn crosses(body: &Body, face: usize, sheet: &Body, out: &Body, origins: &[usize]
     Ok(false)
 }
 
+/// `piece`, faces of the matched body, with those of them that are among its `unproved` faces.
+fn marked(piece: Piece, unproved: &[usize]) -> Marked {
+    let of = |h: &crate::history::FaceProv| matches!(h.origins.as_slice(), [FaceOrigin::Face { face, .. }] if unproved.contains(face));
+    let unchecked = piece.1.iter().enumerate().filter(|(_, h)| of(h)).map(|(i, _)| i).collect();
+    (piece, unchecked)
+}
+
+/// `pieces` side by side in one body, none sewn to another.
+fn unsewn(pieces: Vec<Marked>, operands: &[&Body]) -> Result<Body> {
+    let (pieces, unchecked): (Vec<Piece>, Vec<Vec<usize>>) = pieces.into_iter().unzip();
+    sheet_unsewn(&pieces, &unchecked, operands)
+}
+
 /// `pieces` sewn into one within `reach`, the pieces `beside` them unsewn; refused where the
 /// result does not hold each of their faces once.
-fn sewn(pieces: Vec<Piece>, beside: &[Piece], operands: &[&Body], reach: f64) -> Result<Body> {
-    let count = pieces.iter().chain(beside).map(|(_, faces)| faces.len()).sum::<usize>();
+fn sewn(pieces: Vec<Marked>, beside: &[Marked], operands: &[&Body], reach: f64) -> Result<Body> {
+    let count = pieces.iter().chain(beside).map(|((_, faces), _)| faces.len()).sum::<usize>();
+    let (pieces, unchecked): (Vec<Piece>, Vec<Vec<usize>>) = pieces.into_iter().unzip();
     let out = if beside.is_empty() {
-        sheet_of_split(pieces, operands, reach)?.0
+        sheet_of_split(pieces, &unchecked, operands, reach)?.0
     } else {
-        let mut all = vec![sewn_split(pieces, reach)?.0];
+        let (piece, unchecked, _) = sewn_split(pieces, &unchecked, reach)?;
+        let mut all = vec![(piece, unchecked)];
         all.extend_from_slice(beside);
-        sheet_of(all, false, operands)?
+        unsewn(all, operands)?
     };
     let faces: BTreeSet<usize> = origins(&out)?.into_iter().collect();
     if out.face_count() != count || faces.len() != count {

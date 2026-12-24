@@ -7,6 +7,8 @@ use solidcraft_geom::Vec3Geom;
 use super::*;
 use crate::bridge::Continuity;
 use crate::matchsurf::match_surface_with_warning;
+use crate::rigor::{Rigor, with_rigor};
+use crate::surfaces::sheet_of;
 
 const X: Vec3 = Vec3::new(1.0, 0.0, 0.0);
 const Y: Vec3 = Vec3::new(0.0, 1.0, 0.0);
@@ -349,6 +351,58 @@ fn a_face_apart_from_the_rebuilt_one_stays_apart() {
     assert_eq!(warning, None);
     assert!((rebuilt - 150.0).abs() < 1e-6, "{rebuilt}");
     assert_eq!((out.edge_count(), shared_count(&out)), (8, 0));
+}
+
+/// The wall over the cubic (0, y0), (10, y0), (20, y0 + 6), (30, y0 + 6) from z = 0 to 10, thickened
+/// by 2 with "Certify geometry" off: its second face, 2 off the first, is a net fitted within a
+/// sampled bound, not proved. The cubic starts along X, so the end there is the plane face x = 0,
+/// 2 wide and 10 high, from y = y0 to y0 + 2·side. Gives the solid, those two faces and `side` (±1).
+fn fast_wall(y0: f64) -> (Body, usize, usize, f64) {
+    let [p0, p1, p2, p3] = [(0.0, 0.0), (10.0, 0.0), (20.0, 6.0), (30.0, 6.0)].map(|(x, y)| Vec2::new(x, y + y0));
+    let sheet = crate::extrude_sheet(&Plane::XY, &[vec![Seg2::Cubic { p0, p1, p2, p3 }]], 0.0, 10.0).unwrap();
+    let wall = with_rigor(Rigor::Fast, || crate::thicken(&sheet, 2.0, false)).unwrap();
+    let side = if wall.face_at(v(0.0, y0 + 1.0, 5.0), 1e-6).is_some() { 1.0 } else { -1.0 };
+    let end = wall.face_at(v(0.0, y0 + side, 5.0), 1e-6).expect("the end x = 0");
+    // The cubic at 1/2 is (15, y0 + 3), its tangent there along (10, 3).
+    let along = f64::hypot(10.0, 3.0);
+    let second = wall.face_at(v(15.0 - 6.0 * side / along, y0 + 3.0 + 20.0 * side / along, 5.0), 1e-3).expect("the second face");
+    assert!(wall.unchecked_faces().contains(&second), "fitted, not proved: {:?}", wall.unchecked_faces());
+    (wall, second, end, side)
+}
+
+/// A kept face that is not proved ([`fast_wall`]'s second face, its end x = 0 sewn to it) is as
+/// unproved in the match's result, so a certified thread takes it with its stated bound. The end's
+/// free side is matched to a face 3 further out in its plane: 3 + 2 wide, 10 high, 50 mm², still
+/// joined to the wall. So is the wall unproved that stands apart from the rebuilt face (the floor,
+/// 150 mm² as above), and no other face is marked.
+#[test]
+fn a_kept_face_that_is_not_proved_stays_so() {
+    let (wall, second, end, side) = fast_wall(0.0);
+    let sheet = crate::surfaces::taken(&wall, wall.record(), &[(second, false), (end, false)]).unwrap();
+    assert_eq!((sheet.unchecked_faces().len(), shared_count(&sheet)), (1, 1));
+    let target = face(v(0.0, -3.0 * side, 0.0), Y * -side, Z, 20.0, 10.0);
+    let d = 10.0 * sheet.tolerance();
+    let (out, rebuilt, warning) = matched_within(&sheet, v(0.0, side, 5.0), &target, v(0.0, -3.0 * side, 5.0), 10.0 * d);
+    assert_eq!(warning, None);
+    assert!((rebuilt - 50.0).abs() < 1e-6 + 10.0 * d, "{rebuilt}");
+    assert_eq!(shared_count(&out), 1);
+    let kept = |out: &Body, was: &Body| {
+        let of = origins(out).unwrap();
+        let marked: Vec<usize> = out.unchecked_faces().iter().map(|f| of[*f]).collect();
+        assert_eq!(marked, was.unchecked_faces(), "the same face is unproved");
+        assert!(out.smlib().is_ok(), "{:?}", out.smlib_refusal());
+    };
+    kept(&out, &sheet);
+
+    let (wall, second, ..) = fast_wall(40.0);
+    let wall = alone(&wall, second);
+    let pieces = [&floor(), &wall].map(|b| (b.record().clone(), vec![crate::record::generated(Vec::new())]));
+    let sheet = sheet_unsewn(&pieces, &[vec![], vec![0]], &[]).unwrap();
+    assert_eq!(sheet.unchecked_faces().len(), 1);
+    let (out, rebuilt, warning) = matched(&sheet, v(5.0, 5.0, 0.0), &target_from(15.0), v(15.0, 5.0, 0.0));
+    assert_eq!(warning, None);
+    assert!((rebuilt - 150.0).abs() < 1e-6, "{rebuilt}");
+    kept(&out, &sheet);
 }
 
 /// Two faces on one plane, over x ∈ [−10, 0] and [0, 10], in either order: the pick at (5, 5) is on
