@@ -984,6 +984,7 @@ pub fn lay_out(k: &Kernel, sheets: &mut [Drawn], carried: bool) -> Result<()> {
 /// The curves a list laid out shares ([`laid_out`]).
 #[derive(Debug)]
 pub struct LaidOut {
+    /// The curves, each between two of its sheets.
     pub curves: Vec<Shared>,
     /// The sheets on a B-spline surface, where those had to stay as drawn, and why: how far such a
     /// sheet stops short of one it isn't cut with is not known.
