@@ -1403,6 +1403,24 @@ fn an_edit_picked_a_little_off_a_face_follows_it() {
     }
 }
 
+/// A conversion's faces picked again on the edge its top and a side share (`timeline.edit`, which does
+/// not ask for one face as the command does) are taken as before: the pick gets the name of one of the two,
+/// and converts that one.
+#[test]
+fn faces_picked_again_on_an_edge_are_still_taken() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "corner": [0, 0, 0], "body_name": "Block"}));
+    let id = run(&mut s, "surface.convert_to_nurbs", json!({"faces": [[5, 5, 10]]}))["feature"].as_u64().unwrap();
+    run(&mut s, "timeline.edit", json!({"feature": id, "set": {"faces": [[10, 5, 10]]}}));
+    let result = s.model.result(id).unwrap();
+    assert!(result.error.is_none(), "{:?}", result.error);
+    let state = s.model.state();
+    let body = &state.body("Block").unwrap().body;
+    let converted = (0..6).filter(|&f| crate::kernel::nets::face_net(body, f, usize::MAX).is_ok()).count();
+    assert_eq!(converted, 1);
+    assert!((volume(&s, "Block") - 1000.0).abs() < 1e-6);
+}
+
 /// The lens's wall edited beside its top put on its NURBS form. That net is only as large as the
 /// outline's own control points; the wall's edge on fewer of them has points further out ((85, 0)
 /// and (70, ±12), where the wall reaches x = 80 and y = ±8), and the edit was refused with "parameter interval

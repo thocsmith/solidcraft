@@ -39957,7 +39957,12 @@ pub fn face_point_names(doc: &Document, st: &ModelState, kind: &FeatureKind, com
         && let Some(owner) = kind.face_body().and_then(|name| st.body(name))
     {
         let names = crate::naming::face_names(owner);
-        let name = |p: &Vec3| crate::appearance::one_face_at(owner, *p).ok().and_then(|face| names.get(face).cloned());
+        let own = ModelState { bodies: vec![owner.clone()], ..ModelState::default() };
+        let name = |p: &Vec3| match crate::appearance::one_face_at(owner, *p) {
+            Ok(face) => names.get(face).cloned(),
+            // On an edge no one face is taken: the name of one of its faces puts the pick on that face.
+            Err(_) => crate::naming::face_names_at(&own, std::slice::from_ref(p)).pop(),
+        };
         return Ok(pts.iter().map(|p| name(p).unwrap_or_default()).collect());
     }
     if let FeatureKind::Form { definition, .. } = kind {
@@ -42546,7 +42551,8 @@ mod named_face_lookup_tests {
     /// up in, inside the 0.87 a pick snaps in, both by the box's diagonal of 17.3) is taken by the features
     /// that change one face in place, so it is saved with that face's name, as a pick on the face is. When
     /// the box is 12 high the name puts the pick on its top. A pick no one face takes (off an edge, off
-    /// the body) has no name.
+    /// the body) has no name; one on an edge keeps the name of one of the edge's faces, which puts it on
+    /// that face.
     #[test]
     fn a_pick_that_snaps_to_a_face_is_saved_with_its_name() {
         let st = parts(2);
@@ -42567,6 +42573,12 @@ mod named_face_lookup_tests {
             ]
             .map(|v| serde_json::from_value::<FeatureKind>(v).unwrap())
         };
+        let edge = Vec3::new(10.0, 5.0, 10.0);
+        let beside = [top.clone(), name_at(&st, "Part0", Vec3::new(10.0, 5.0, 5.0))];
+        for kind in kinds(edge) {
+            let names = face_point_names(&Document::new("Edge pick"), &st, &kind, 0).unwrap();
+            assert!(names.len() == 1 && beside.contains(&names[0]), "{}: {names:?}", kind.type_name());
+        }
         let tall = kernel::box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 12.0)).unwrap();
         let mut grown = parts(2);
         grown.bodies[0] = ModelBody::new("Part0".into(), tall, 1);
