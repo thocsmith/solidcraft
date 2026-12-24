@@ -203,12 +203,34 @@ pub(crate) fn face_near<'a>(bodies: impl Iterator<Item = &'a solidcraft_doc::Mod
         .map(|(_, b)| b)
 }
 
+/// The refusal of a pick on the mesh body `name`: the kernel's own for a body with no exact faces.
+fn mesh_refused(cmd: &str, name: &str) -> EngineError {
+    let why = crate::kernel::nets::NetRefused::NoRecord;
+    bad(cmd, format!("`{name}` is a mesh body: {why} ({})", why.code()))
+}
+
+/// The mesh body under a pick at `at` that is on no exact face: the nearest of `bodies` whose mesh is
+/// within its pick tolerance.
+fn mesh_near<'a>(bodies: impl Iterator<Item = &'a solidcraft_doc::ModelBody>, at: Vec3) -> Option<&'a solidcraft_doc::ModelBody> {
+    use solidcraft_doc::appearance::{nearest_face, pick_tolerance};
+    bodies
+        .filter(|b| b.body.is_mesh())
+        .filter_map(|b| {
+            let (d, _) = nearest_face(b, at)?;
+            (d <= pick_tolerance(b)).then_some((d, b))
+        })
+        .min_by(|x, y| x.0.total_cmp(&y.0))
+        .map(|(_, b)| b)
+}
+
 /// The model name of the one body `faces` are on (`body` narrows the picks to its faces) and the
 /// point of each pick in that body's frame, refused in `cmd`'s words (`verb` says what is done to
 /// each body). The body is the shown one nearest where a point was picked, so a hidden body never
 /// takes the pick, and the point is read in that body's frame: `frames` took it into the frame of
 /// the body under it, which can be a hidden one in another frame. A name is looked up in the
 /// model, where `model.faces` lists it.
+/// A mesh body has no exact faces to edit: `body` naming one is refused (`no_record`) before any
+/// pick is looked up, and so is a pick that lies on one and on no exact face.
 fn picked_on_one_body(s: &Session, cmd: &str, body: Option<&str>, faces: &[RebuildFace], verb: &str) -> Result<(String, Vec<Vec3>)> {
     let world = s.world_state()?;
     let model = s.model.state();
@@ -217,6 +239,11 @@ fn picked_on_one_body(s: &Session, cmd: &str, body: Option<&str>, faces: &[Rebui
         && !world.bodies.iter().any(&scoped)
     {
         return Err(bad(cmd, super::no_body(name, world.bodies.iter().map(|b| b.name.as_str()))));
+    }
+    if let Some(name) = body
+        && world.bodies.iter().filter(|b| scoped(b)).all(|b| b.body.is_mesh())
+    {
+        return Err(mesh_refused(cmd, name));
     }
     let mut owner: Option<(String, String)> = None;
     let mut picks: Vec<Vec3> = Vec::with_capacity(faces.len());
@@ -227,8 +254,11 @@ fn picked_on_one_body(s: &Session, cmd: &str, body: Option<&str>, faces: &[Rebui
                 let nth = faces.iter().take(i).filter(|f| matches!(f, RebuildFace::Point(p) if p == at)).count();
                 let picked = crate::frames::picked_world(*at, nth);
                 let seen = picked.unwrap_or(*at);
-                let b = face_near(world.bodies.iter().filter(|b| scoped(b) && s.body_visible(&b.name)), seen)
-                    .ok_or_else(|| bad(cmd, format!("no face of a shown body at [{}, {}, {}]", seen.x, seen.y, seen.z)))?;
+                let shown: Vec<&solidcraft_doc::ModelBody> = world.bodies.iter().filter(|b| scoped(b) && s.body_visible(&b.name)).collect();
+                let b = face_near(shown.iter().copied(), seen).ok_or_else(|| match mesh_near(shown.iter().copied(), seen) {
+                    Some(mesh) => mesh_refused(cmd, &mesh.name),
+                    None => bad(cmd, format!("no face of a shown body at [{}, {}, {}]", seen.x, seen.y, seen.z)),
+                })?;
                 let own = match picked {
                     Some(seen) => crate::frames::in_body_frame(s, &b.name, seen).unwrap_or(*at),
                     None => *at,

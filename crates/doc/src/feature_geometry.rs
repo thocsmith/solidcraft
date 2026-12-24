@@ -162,6 +162,19 @@ impl FeatureKind {
         }
     }
 
+    /// Whether the feature changes the faces it picks in place, on the body it names, each found by
+    /// [`crate::appearance::one_face_at`]: the face that holds the pick, or the one face it snaps to.
+    pub fn picks_one_face_each(&self) -> bool {
+        matches!(
+            self,
+            FeatureKind::SurfaceRebuild { .. }
+                | FeatureKind::SurfaceInsertKnot { .. }
+                | FeatureKind::SurfaceRemoveKnots { .. }
+                | FeatureKind::SurfaceConvertToNurbs { .. }
+                | FeatureKind::EditFace { .. }
+        )
+    }
+
     /// Whether face point `slot` of a Shaft Spline, in the order the geometry walk gives its points, is a face
     /// the teeth start from (`shaft_start`, `bore_start`). Such a face only says which end of the round face the
     /// teeth start at, and the point saved for it says so as well.

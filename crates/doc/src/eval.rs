@@ -39939,6 +39939,9 @@ fn slot_face_name(kind: &FeatureKind, slot: usize, st: &ModelState, p: Vec3) -> 
 /// A feature that names the body whose faces it picks ([`FeatureKind::face_body`]) names each
 /// point on that body first: another body with a face a hair from the pick (#16871) would
 /// otherwise take the name, and evaluation would move the pick onto that body's face.
+/// A feature that changes its faces in place ([`FeatureKind::picks_one_face_each`]) names the face it
+/// takes, a little off the pick too: with no name, the pick would stay where it is when the face moves,
+/// and take the face, another one or none by how far it moved.
 /// A Shaft Spline names each pick on the body whose round face of the pick's own kind lies there
 /// (the outside of a shaft, the inside of a bore): a hub that sits on its shaft with no play has
 /// its bore on the shaft's own surface, and the bore's pick would otherwise take the shaft's name.
@@ -39950,6 +39953,13 @@ pub fn face_point_names(doc: &Document, st: &ModelState, kind: &FeatureKind, com
         return Ok(vec![name.filter(|s| !s.is_empty()).ok_or_else(|| DocError::Invalid(format!("no named face of `{body}` at {}", face.0)))?]);
     }
     let pts = kind.face_points();
+    if kind.picks_one_face_each()
+        && let Some(owner) = kind.face_body().and_then(|name| st.body(name))
+    {
+        let names = crate::naming::face_names(owner);
+        let name = |p: &Vec3| crate::appearance::one_face_at(owner, *p).ok().and_then(|face| names.get(face).cloned());
+        return Ok(pts.iter().map(|p| name(p).unwrap_or_default()).collect());
+    }
     if let FeatureKind::Form { definition, .. } = kind {
         // Support picks are stored in the feature frame, as in Form recomputation.
         // A flush unrelated body must never acquire the retained support's name.
@@ -42529,6 +42539,53 @@ mod named_face_lookup_tests {
             assert!(with_named_face_points(&doc, &BTreeMap::new(), &st, doc.feature(id).unwrap()).is_ok());
             doc.feature_mut(id).unwrap().face_names = vec![other.clone()];
             assert!(with_named_face_points(&doc, &BTreeMap::new(), &st, doc.feature(id).unwrap()).is_err());
+        }
+    }
+
+    /// A pick a little off a face (0.1 over the top of a box 10 high: past the 0.017 a name is looked
+    /// up in, inside the 0.87 a pick snaps in, both by the box's diagonal of 17.3) is taken by the features
+    /// that change one face in place, so it is saved with that face's name, as a pick on the face is. When
+    /// the box is 12 high the name puts the pick on its top. A pick no one face takes (off an edge, off
+    /// the body) has no name.
+    #[test]
+    fn a_pick_that_snaps_to_a_face_is_saved_with_its_name() {
+        let st = parts(2);
+        let (on, off) = (Vec3::new(5.0, 5.0, 10.0), Vec3::new(5.0, 5.0, 10.1));
+        let top = name_at(&st, "Part0", on);
+        assert!(!top.is_empty());
+        let made_on = serde_json::to_value(crate::NetMadeOn::default()).unwrap();
+        let kinds = |p: Vec3| {
+            [
+                serde_json::json!({"type": "surface_convert_to_nurbs", "body": "Part0", "faces": [p]}),
+                serde_json::json!({"type": "surface_rebuild", "body": "Part0", "faces": [p], "degree": {"u": 3, "v": 1}, "spans": {"u": 2, "v": 1}, "tolerance": "0.01"}),
+                serde_json::json!({"type": "surface_insert_knot", "body": "Part0", "face": p, "direction": "u", "value": 0.5, "made_on": made_on}),
+                serde_json::json!({"type": "surface_remove_knots", "body": "Part0", "face": p, "tolerance": "0.01"}),
+                serde_json::json!({"type": "edit_face", "body": "Part0", "face": p,
+                    "field": {"degree": {"u": 1, "v": 1}, "count": {"u": 2, "v": 2}, "knots": {"u": [0.0, 0.0, 1.0, 1.0], "v": [0.0, 0.0, 1.0, 1.0]},
+                        "vectors": [[0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]},
+                    "made_on": {"degree": {"u": 1, "v": 1}, "count": {"u": 2, "v": 2}}}),
+            ]
+            .map(|v| serde_json::from_value::<FeatureKind>(v).unwrap())
+        };
+        let tall = kernel::box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 12.0)).unwrap();
+        let mut grown = parts(2);
+        grown.bodies[0] = ModelBody::new("Part0".into(), tall, 1);
+        assert_eq!(name_at(&grown, "Part0", Vec3::new(5.0, 5.0, 12.0)), top);
+        for (p, want) in [(on, &top), (off, &top), (Vec3::new(10.1, 5.0, 10.1), &String::new()), (Vec3::new(5.0, 5.0, 40.0), &String::new())] {
+            for kind in kinds(p) {
+                let mut doc = Document::new("Snapped pick");
+                let id = doc.add_feature(kind, None).unwrap();
+                let f = doc.feature(id).unwrap();
+                let names = face_point_names(&doc, &st, &f.kind, f.component).unwrap();
+                assert_eq!(names, [want.clone()], "{} at {p}", f.kind.type_name());
+                if want.is_empty() {
+                    continue;
+                }
+                doc.feature_mut(id).unwrap().face_names = names;
+                let (moved, _) = with_named_face_points(&doc, &BTreeMap::new(), &grown, doc.feature(id).unwrap()).unwrap().unwrap();
+                let at = moved.kind.face_points()[0];
+                assert!((at - Vec3::new(5.0, 5.0, 12.0)).length() < 1e-9, "{} at {at}", moved.kind.type_name());
+            }
         }
     }
 

@@ -1314,6 +1314,139 @@ fn hostile_conversions_are_refused_and_change_nothing() {
     assert_eq!(s.doc.features.len(), features);
 }
 
+/// A mesh body has no exact faces to convert, rebuild or edit: each command given one says so, with the
+/// kernel's code `no_record`, before it looks a pick up (a pick on the mesh, one on nothing and a
+/// name no face has all get that answer), and so does a pick on the mesh with no body named. A solid
+/// whose face holds the pick is still the one taken where the mesh touches it, and a pick on nothing
+/// still says there is no face there. Nothing is added by a refusal.
+#[test]
+fn a_mesh_body_is_refused_as_one_before_its_picks_are_looked_up() {
+    let block = solidcraft_kernel::box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(10.0, 20.0, 30.0)).unwrap();
+    let mesh = block.mesh(&solidcraft_kernel::MeshTolerance::chord(0.01)).unwrap();
+    let data = solidcraft_doc::MeshData {
+        name: "Scan".into(),
+        positions: mesh.positions.iter().flat_map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>().into(),
+        triangles: mesh.triangles.iter().flatten().copied().collect::<Vec<_>>().into(),
+        color: None,
+        corner_normals: Default::default(),
+        fan_diagonals: Default::default(),
+    };
+    let mut doc = solidcraft_doc::Document::default();
+    doc.add_feature(FeatureKind::MeshImport { file: "scan.stl".into(), meshes: vec![data] }, None).unwrap();
+    let mut s = Session::new(doc);
+    run(&mut s, "solid.box", json!({"length": 10, "width": 20, "height": 30, "corner": [10, 0, 0], "body_name": "Block"}));
+    let features = s.doc.features.len();
+    let commands = |face: &Value| {
+        [
+            ("surface.convert_to_nurbs", json!({"faces": [face]})),
+            ("surface.rebuild", json!({"faces": [face], "degree": {"u": 1, "v": 1}, "spans": {"u": 1, "v": 1}, "tolerance": 0.01})),
+            ("surface.insert_knot", json!({"face": face, "direction": "u", "value": 0.5})),
+            ("surface.remove_knots", json!({"face": face, "tolerance": 0.01})),
+        ]
+    };
+    let (on, off) = (json!([5, 10, 30]), json!([500, 500, 500]));
+    for (face, body, mesh) in [
+        (&on, Some("Scan"), true),
+        (&off, Some("Scan"), true),
+        (&json!({"name": "Scan:top"}), Some("Scan"), true),
+        (&on, None, true),
+        (&off, None, false),
+        (&on, Some("Block"), false),
+    ] {
+        for (c, mut p) in commands(face) {
+            if let Some(body) = body {
+                p["body"] = json!(body);
+            }
+            let why = s.execute(c, &p).expect_err("refused").to_string();
+            let says = if mesh { "`Scan` is a mesh body: the body has no exact faces (no_record)" } else { "no face of a shown body" };
+            assert!(why.contains(says), "{c} {p}: {why}");
+            assert_eq!(s.doc.features.len(), features, "{c} {p}");
+        }
+    }
+    let r = run(&mut s, "surface.convert_to_nurbs", json!({"faces": [[10, 10, 15]]}));
+    assert_eq!(r["body"], json!("Block"), "{r}");
+}
+
+/// A pick a little off a face snaps to it, and the feature is saved with the face's name, so it stays
+/// on the face when the body changes. Here every edit of a 10 mm cube's top is picked 0.1 over it: put
+/// on its net, a knot put in and taken out, rebuilt as a quadratic (the plane again), and a corner of
+/// that net's nine points lifted by 4: Bernstein's (1-u)^2 (1-v)^2 has the integral 1/9 on the unit
+/// square, so 400/9 mm³ on the 100 mm² top. With the box 12 high they are all on the top at
+/// z = 12: 1200 + 400/9 mm³ (without the name each pick stayed at z = 10.1, on no face), and 1000 + 400/9
+/// with the box 10 high again.
+#[test]
+fn an_edit_picked_a_little_off_a_face_follows_it() {
+    const OFF: [f64; 3] = [5.0, 5.0, 10.1];
+    let mut s = Session::default();
+    run(&mut s, "parameters.add", json!({"name": "h", "expression": "10"}));
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": "h", "corner": [0, 0, 0], "body_name": "Block"}));
+    let first = s.doc.features.len();
+    let top = run(&mut s, "surface.convert_to_nurbs", json!({"faces": [OFF]}))["faces"][0]["face_name"].clone();
+    run(&mut s, "surface.insert_knot", json!({"face": OFF, "direction": "u", "value": 0.5}));
+    run(&mut s, "surface.remove_knots", json!({"face": OFF, "tolerance": 1e-6}));
+    run(&mut s, "surface.rebuild", json!({"faces": [OFF], "degree": {"u": 2, "v": 2}, "spans": {"u": 1, "v": 1}, "tolerance": 1e-6}));
+    run(&mut s, "surface.edit_face", json!({"face": OFF, "moves": [{"at": [0, 0], "by": [0, 0, 4]}]}));
+    let added = &s.doc.features[first..];
+    assert_eq!(added.len(), 5);
+    for f in added {
+        assert_eq!(json!(f.face_names), json!([top]), "{}", f.name);
+    }
+    let lifted = 400.0 / 9.0;
+    for (h, box_volume) in [("10", 1000.0), ("12", 1200.0), ("10", 1000.0)] {
+        run(&mut s, "parameters.change", json!({"name": "h", "expression": h}));
+        for f in &s.doc.features {
+            let result = s.model.result(f.id).unwrap();
+            assert!(result.error.is_none(), "{} at h = {h}: {:?}", f.name, result.error);
+        }
+        let v = volume(&s, "Block");
+        assert!((v - box_volume - lifted).abs() < 1e-6 * v, "h = {h}: {v}");
+    }
+}
+
+/// The lens's wall edited beside its top put on its NURBS form. That net is only as large as the
+/// outline's own control points; the wall's edge on fewer of them has points further out ((85, 0)
+/// and (70, ±12), where the wall reaches x = 80 and y = ±8), and the edit was refused with "parameter interval
+/// outside the natural domain". Removing the wall's removable knots, and rebuilding it to the four
+/// cubic spans that hold it exactly, now give the 7 × 2 wall they give beside a plane: 4880 mm³, the
+/// same face names, and again when the design is opened from its file. A hole of radius 1 through both
+/// ends then takes 20 π mm³, and with the lens 30 high the solid holds 244 · 30 = 7320 less 30 π.
+#[test]
+fn a_wall_is_edited_beside_an_end_on_its_nurbs_form() {
+    let edits = [
+        ("surface.remove_knots", json!({"face": LENS_WALL, "tolerance": 0.01})),
+        ("surface.rebuild", json!({"faces": [LENS_WALL], "degree": {"u": 3, "v": 1}, "spans": {"u": 4, "v": 1}, "tolerance": 1e-6})),
+    ];
+    for (command, p) in edits {
+        let mut s = Session::default();
+        run(&mut s, "parameters.add", json!({"name": "h", "expression": "20"}));
+        spline(&mut s, json!("XY"), "Lens sketch", json!([[60, 0], [70, 8], [80, 0], [70, -8]]), true);
+        run(&mut s, "solid.extrude", json!({"sketch": "Lens sketch", "distance": "h", "body_name": "Lens"}));
+        let before = names(&mut s, "Lens");
+        run(&mut s, "surface.convert_to_nurbs", json!({"faces": [[70, 0, 20]]}));
+        let r = run(&mut s, command, p);
+        assert_eq!(r["faces"][0]["after"]["count"], json!({"u": 7, "v": 2}), "{r}");
+        let mut cold = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+        for s in [&mut s, &mut cold] {
+            assert!((volume(s, "Lens") - 4880.0).abs() <= 1e-5, "{command}: {}", volume(s, "Lens"));
+            assert_eq!(names(s, "Lens"), before, "{command}");
+            assert_eq!(count(s, "Lens", LENS_WALL), (7, 2), "{command}");
+        }
+        run(
+            &mut s,
+            "solid.cylinder",
+            json!({"base": [70, 0, -1], "radius": 1, "height": 40, "axis": [0, 0, 1], "operation": "cut", "targets": ["Lens"]}),
+        );
+        let hole = std::f64::consts::PI;
+        assert!((volume(&s, "Lens") - 20.0 * (244.0 - hole)).abs() <= 1e-5, "{command}: {}", volume(&s, "Lens"));
+        run(&mut s, "parameters.change", json!({"name": "h", "expression": "30"}));
+        for f in &s.doc.features {
+            let result = s.model.result(f.id).unwrap();
+            assert!(result.error.is_none(), "{command}, {} at 30: {:?}", f.name, result.error);
+        }
+        assert!((volume(&s, "Lens") - 30.0 * (244.0 - hole)).abs() <= 1e-5, "{command}: {}", volume(&s, "Lens"));
+    }
+}
+
 /// CodeRabbit on #34892: a B-spline face whose net is too large to show (a rebuild to 256 × 256
 /// spans of degree 1 has 257² = 66 049 points, past the 65 536 shown) is still on a B-spline
 /// surface, so the conversion's reply says `already`; a plane (no net) and a face that does not
