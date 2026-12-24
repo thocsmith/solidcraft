@@ -7571,9 +7571,11 @@ mod tests {
     /// point of the new edge lies d from the old one across the surface, checked straight (the
     /// chord is no longer than the path across the surface, and short of it by about
     /// `(kappa d)^2 / 24`, the continuation bending by `kappa` up to about 0.024/mm: under 0.4 %
-    /// at 12). At 16, 20, 22 and 30 mm, but not at 18, 0.69.2 fell back to the middle one, saying
-    /// the geodesics don't settle: they start on the seam with the continuation, or run along
-    /// the old side's line, and a rounding decided (#37096).
+    /// at 12). At 16, 20, 22 and 30 mm, but not at 18, 0.69.2 fell back to the middle one: the
+    /// geodesics' ends begin to lie across one of the loft's knot lines there, the new edge bends
+    /// less smoothly at that point, and the 1025 even stations it was fitted through at most left
+    /// it a little past the limit (16 mm: 1.07e-6 against 1e-6). Stations are put closer there
+    /// now (#37096).
     ///
     /// The areas, derived: in coordinates along the old edge and across the surface from it
     /// (distance `t`), the new strip's area is `∫₀ᵈ L(t) dt`, with `L(t)` the length of the
@@ -7583,12 +7585,9 @@ mod tests {
     /// within 2e-4 of it. Main's middle extension, 14502.493509956439 at 12 mm, is not that
     /// strip: its far edge lies up to 18.6 mm from the old one, and it is 305 mm² more.
     ///
-    /// The areas at 16, 20 and 22 mm come from 0.69.2's own at distances between which it built
-    /// all along (15 to 17, 18.5 to 21.75 and 17.5 to 21.75), the area being smooth in the
-    /// distance: the polynomial through six of them. 0.69.2 carried the sides on along their
-    /// tangents, not along the sheet's border (#37094): a sliver at the corner of x = 100, about
-    /// `k d^3 / 6` for the border's bend `k` within the sheet, so they are held to 2 % of the
-    /// strip, 40 to 59 mm². The middle extensions there were 460, 677 and 822 mm² more.
+    /// The areas at 16, 20 and 22 mm are worked out apart from the kernel as the pins below are.
+    /// They are held to 2e-4: the new edge is within 1e-6 of its place along up to 170 mm. The
+    /// middle extensions there were 456, 669 and 811 mm² more.
     #[test]
     fn extend_a_lofted_sheet_s_edge_in_curvature_mode_at_any_distance() {
         let lofted = fit_point_loft;
@@ -7609,9 +7608,9 @@ mod tests {
             } else {
                 assert!(!said.is_some_and(|w| w.contains("does not settle")), "{d} mm");
             }
-            let want = [(16, 14756.19198976), (20, 15366.57596852), (22, 15692.49558)];
+            let want = [(16, 14760.391806767), (20, 15374.992887814), (22, 15703.812232076)];
             if let Some((_, want)) = want.into_iter().find(|w| w.0 == d) {
-                assert!((got - want).abs() < 0.02 * (want - 12767.70486), "{d} mm: {got}");
+                assert!((got - want).abs() < 2e-4, "{d} mm: {got}");
             }
             last = got;
         }
@@ -7676,8 +7675,9 @@ mod tests {
             assert!((a - a0 - simpson).abs() <= 2e-4 * simpson, "{d} mm: the strip {} against {simpson}", a - a0);
             assert!((a - want).abs() < 1e-6, "{d} mm: {a}");
         }
-        // The side edge x = 100 at 30 mm: the middle extension, as before, and said (its offset
-        // leaves the surface, as from 20.5 mm on)
+        // The side edge x = 100 at 30 mm: the middle extension, as before, and said. From 20 mm on
+        // the continuation bends too sharply for its geodesics (to a radius of 4 mm and less),
+        // and they do not settle or leave it.
         let (s, said) = extended([100.0, 60.0, 0.5], 30.0);
         assert!(said.is_some_and(|w| w.contains("at its middle only")), "side edge");
         assert!((area(&s, "Sheet") - 17105.511247615).abs() < 1e-6, "side edge at 30 mm: {}", area(&s, "Sheet"));
@@ -7850,12 +7850,14 @@ mod tests {
 
     /// Two sides of [`fit_point_loft`] picked together, each met all along alone, are both met all
     /// along: one face of four edges, nothing to say. Past opposite sides (y = 0 and 120, or x = 0 and
-    /// 100) the sheet grows by the two strips each adds alone. Past the two beside a corner (100, 120)
+    /// 100) the sheet grows by the two strips each adds alone. Past the two beside a corner
     /// it also grows by the corner between them, a rhombus with both heights 5: 25 over the sine of
-    /// the corner's angle, near a right one, but for the sides' bend. In 0.69.2 the first side left
-    /// the one beside it in two pieces (#37094), or a face Tangent would not run off flat from: it
-    /// refused most of these, or bent Tangent along the surface, and built the rest only because the
-    /// first fell back to its middle (#37096).
+    /// the corner's angle, near a right one, but for the sides' bend. In Tangent the side x = 0
+    /// turns where it goes on past y = 0 or 120 already extended, and the new edge with it: 1025
+    /// even stations miss that turn by four times the limit, and only closer ones there hold it.
+    /// In 0.69.2 the first side left the one beside it in two pieces (#37094), or a face Tangent
+    /// would not run off flat from: it refused most of these, or bent Tangent along the surface,
+    /// and built the rest only because the first fell back to its middle (#37096).
     #[test]
     fn two_sides_of_a_loft_extend_together_as_each_does_alone() {
         let (far, near) = ([30.0, 120.0, 10.0], [30.0, 0.0, 0.0]);
@@ -7876,9 +7878,11 @@ mod tests {
                 let got = extended(&both);
                 assert!((got - alone).abs() < 1e-3, "{mode} {both:?}: {got}, not {alone}");
             }
-            for both in [[far, right], [right, far]] {
-                let corner = extended(&both) - f - r;
-                assert!((20.0..35.0).contains(&corner), "{mode} {both:?}: a corner of {corner}");
+            for (a, b, alone) in [(far, right, f + r), (far, left, f + l), (near, right, n + r), (near, left, n + l)] {
+                for both in [[a, b], [b, a]] {
+                    let corner = extended(&both) - alone;
+                    assert!((25.0..26.0).contains(&corner), "{mode} {both:?}: a corner of {corner}");
+                }
             }
         }
     }

@@ -36,7 +36,7 @@
 //!   the ends begin to lie across a knot line of the surface their curve is less smooth, and the
 //!   spline can cross it near a span's middle and stray four times as far beside it.
 //!   [`geodesic_offset_to_quarters`] reads the quarter points of the spans too, by the same rule,
-//!   and where even stations run out goes on in the spans that are off alone ([`closer_where_off`]):
+//!   and where even stations run out goes on in the spans that are off alone (`closer_where_off`):
 //!   beside such a place, or one where the surface itself is less smooth, the fit gains only by the
 //!   square of the spacing, or by the spacing, and the rest of the curve needs none of it.
 //!
@@ -240,8 +240,8 @@ pub fn geodesic_offset(
 
 /// [`geodesic_offset`] measured at the quarter points of every span as well as the middles, and
 /// given stations until both are within `tolerance`, for an offset that has to be held to the
-/// tolerance all along: evenly up to [`MAX_STATIONS`], then only in the spans still off
-/// ([`closer_where_off`]). `curve` may be smooth over `interval` and its offset not: it bends less
+/// tolerance all along: evenly up to [`MAX_STATIONS`], then only in the spans still off.
+/// `curve` may be smooth over `interval` and its offset not: it bends less
 /// smoothly where the geodesics' ends begin to lie across a knot line of the surface, and turns
 /// where the curve crosses a line the surface's curvature jumps across.
 ///
