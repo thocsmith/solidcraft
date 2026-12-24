@@ -183,7 +183,7 @@ fn a_kept_side_shared_with_two_faces_stays_joined_to_both() {
 #[test]
 fn a_tube_on_a_holes_rim_stays_joined() {
     let hole = Loop2::circle(Vec2::new(5.0, 5.0), 2.0);
-    let tube = crate::extrude_sheet(&Plane::XY, &[hole.segs.clone()], 0.0, 10.0).unwrap();
+    let tube = crate::extrude_sheet(&Plane::XY, std::slice::from_ref(&hole.segs), 0.0, 10.0).unwrap();
     let plate = crate::patch_region(&Plane::XY, &Region2 { outer: rect(0.0, 0.0, 10.0, 10.0), holes: vec![hole] }).unwrap();
     let sheet = crate::stitch(&[&plate, &tube], 1e-6).unwrap();
     let shared = shared_count(&sheet);
@@ -218,7 +218,7 @@ fn stands_on_its_curved_side(sheet: &Body, pick: Vec3, target: &Body, edge: Vec3
 #[test]
 fn a_full_round_kept_side_stays_joined() {
     let circle = Loop2::circle(Vec2::new(0.0, 0.0), 10.0);
-    let wall = |z0: f64, z1: f64| crate::extrude_sheet(&Plane::XY, &[circle.segs.clone()], z0, z1).unwrap();
+    let wall = |z0: f64, z1: f64| crate::extrude_sheet(&Plane::XY, std::slice::from_ref(&circle.segs), z0, z1).unwrap();
     let disc = crate::patch_region(&Plane::XY, &Region2 { outer: circle.clone(), holes: vec![] }).unwrap();
     let sheet = crate::stitch(&[&disc, &wall(0.0, 10.0)], 1e-6).unwrap();
     let turn = 2.0 * std::f64::consts::PI;
