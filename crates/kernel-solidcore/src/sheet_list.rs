@@ -102,25 +102,10 @@ fn words<'a>(note: &Note, name: impl Fn(usize) -> &'a str, extend: bool) -> Stri
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
     use solidcore_record::{Loop2, Plane, Region2, Vec2};
     use solidcraft_geom::PlaneGeom;
 
     use super::*;
-
-    /// Cancels from the poll `limit` on.
-    struct CancelAt {
-        polls: AtomicUsize,
-        limit: usize,
-    }
-    impl crate::watch::Watch for CancelAt {
-        fn cancelled(&self) -> bool {
-            self.polls.fetch_add(1, Ordering::Relaxed) >= self.limit
-        }
-        fn progress(&self, _: &'static str, _: usize, _: usize) {}
-    }
 
     /// A rectangle on `plane` between two corners.
     fn rect(plane: &Plane, [u0, v0]: [f64; 2], [u1, v1]: [f64; 2]) -> Body {
@@ -128,8 +113,8 @@ mod tests {
         crate::patch_region(plane, &Region2 { outer, holes: vec![] }).unwrap()
     }
 
-    /// Two walls 3 over a base: cancelled at its start, half way and at its last poll, the question
-    /// how they meet ends as a stop, never as a refusal of the surfaces or as an answer.
+    /// Two walls 3 over a base: stopped at its first check for a stop, half way and at its last, the
+    /// question how they meet ends as a stop, never as a refusal of the surfaces or as an answer.
     #[test]
     fn a_cancelled_meeting_is_a_stop() {
         let upright = |at: Vec3, along: Vec3| Plane::new(at, along, Vec3::new(0.0, 0.0, 1.0)).unwrap();
@@ -139,17 +124,20 @@ mod tests {
         let keeps = [Vec3::new(5.0, 5.0, 0.0), Vec3::new(20.0, 5.0, 10.0), Vec3::new(5.0, 15.0, 10.0)].map(|p| [p]);
         let bodies = [("Base", &base), ("First", &first), ("Second", &second)];
         let listed: Vec<ListedSheet> = bodies.iter().zip(&keeps).map(|((name, body), keep)| ListedSheet { name, body, keep }).collect();
-        let met = |limit: usize| {
-            let watch = Arc::new(CancelAt { polls: AtomicUsize::new(0), limit });
-            let got = crate::watch::watching(watch.clone(), || sheets_meeting(&listed, true));
-            (got, watch.polls.load(Ordering::Relaxed))
+        let met = |limit: u64| {
+            let counted = || (sheets_meeting(&listed, true), solidcraft_smlib::stop::token().and_then(|t| t.polls()).unwrap());
+            solidcraft_smlib::stop::within_polls(limit, counted).0
         };
-        let (whole, polls) = met(usize::MAX);
-        assert_eq!(whole.unwrap().cut_by, [vec![1, 2], vec![0, 2], vec![0, 1]]);
-        assert!(polls > 2, "{polls}");
-        for limit in [0, polls / 2, polls - 1] {
-            let e = met(limit).0.err().unwrap_or_else(|| panic!("{limit} of {polls}: an answer"));
-            assert!(matches!(e, KernelError::Stopped(_)), "{limit} of {polls}: {e}");
+        // What the bodies keep of the first time is not worked out again, so the checks of the second count.
+        let (before, _) = met(u64::MAX);
+        let (whole, checks) = met(u64::MAX);
+        for got in [before, whole] {
+            assert_eq!(got.unwrap().cut_by, [vec![1, 2], vec![0, 2], vec![0, 1]]);
+        }
+        assert!(checks > 2, "{checks}");
+        for limit in [1, checks / 2, checks] {
+            let e = met(limit).0.err().unwrap_or_else(|| panic!("{limit} of {checks}: an answer"));
+            assert!(matches!(e, KernelError::Stopped(_)), "{limit} of {checks}: {e}");
         }
     }
 }
