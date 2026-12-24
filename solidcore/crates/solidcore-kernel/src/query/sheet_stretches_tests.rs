@@ -741,3 +741,51 @@ fn a_wedge_is_filled_only_as_far_as_the_other_sheet_is_there() {
         assert_lengths(&taken, &met, &want);
     }
 }
+
+/// Two pieces of one curve between a sheet over 0..40 by 0..30 (50 across) and a larger one.
+fn pieces(lines: [[Place; 2]; 2]) -> ([Laid; 2], [Shared; 2]) {
+    let laid = [
+        rectangle([0.0, 0.0], [40.0, 30.0], [20.0, 25.0]),
+        rectangle([-50.0, -50.0], [50.0, 50.0], [0.0, 40.0]),
+    ];
+    let piece = |line: [Place; 2]| Shared {
+        sheets: [0, 1],
+        charts: [0, 0],
+        chain: 0,
+        line: line.map(|p| [p, p]).to_vec(),
+        within: 0.0,
+        wide: true,
+    };
+    (laid, lines.map(piece))
+}
+
+/// A curve runs across a sheet in two pieces, found one by one: their ends in its middle are apart by
+/// no more than a curve is found to, and it goes through the sheet. Where they stay 0.1 apart, it
+/// ends there.
+#[test]
+fn a_curve_in_two_pieces_goes_through_a_sheet() {
+    for (apart, through) in [(0.0, true), (1e-4, true), (5e-3, true), (0.1, false)] {
+        let (laid, all) = pieces([
+            [[-10.0, 15.0], [20.0, 15.0]],
+            [[20.0 + apart, 15.0], [60.0, 15.0]],
+        ]);
+        let ends = curve_ends(0, &laid, &all);
+        let stops = stops(0, &laid[0], &all, &ends);
+        assert_eq!(stops.is_empty(), through, "{apart}");
+        assert!(!ends[0][0].joined && !ends[1][1].joined);
+    }
+}
+
+/// A piece ends where the next one leaves another way or runs straight on, not where the same line is
+/// found twice.
+#[test]
+fn a_piece_ends_where_the_next_one_leaves() {
+    let found = |to: Place| {
+        let (laid, all) = pieces([[[0.0, -20.0], [20.0, 20.0]], [to, [20.0, 20.0]]]);
+        let ends = curve_ends(0, &laid, &all);
+        [0, 1].map(|i| (ends[i][1].joined, ends[i][1].leaves))
+    };
+    assert_eq!(found([40.0, -20.0]), [(true, true); 2]);
+    assert_eq!(found([40.0, 60.0]), [(true, true); 2]);
+    assert_eq!(found([0.0, -20.0]), [(true, false); 2]);
+}

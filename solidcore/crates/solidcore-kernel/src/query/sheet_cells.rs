@@ -21,7 +21,7 @@ use spade::{ConstrainedDelaunayTriangulation, Point2, PositionInTriangulation, T
 use super::planar_disjoint::{cross2, dot2, sub2};
 use super::sheet_contacts::{Cell, Cells};
 use super::sheet_stretches::{between, crossing, dist, length, parts, unit};
-use super::sheet_stretches::{Chart, Laid, Place, Shared, Side};
+use super::sheet_stretches::{Chart, CurveEnd, Laid, Place, Shared, Side};
 use crate::error::{Failure, Reason, Result};
 
 const OP: &str = "query::sheet_cells";
@@ -239,6 +239,8 @@ struct Curve<'a> {
     shared: &'a Shared,
     line: Vec<Place>,
     away: &'a [[f64; 2]],
+    /// Its start and its end.
+    ends: [CurveEnd; 2],
 }
 
 /// For each of a curve's two sheets, from where to where along it that sheet is not there: past an
@@ -252,8 +254,9 @@ pub(super) fn near<'a>(laid: &Laid, curves: impl Iterator<Item = &'a Shared>) ->
 }
 
 /// Joins the lines of `chart` into a net. A curve that is one straight line parts all of the sheet:
-/// it is carried on to the frame, unless it ends within the sheet (`stops`). So is any other, straight
-/// out, at an end where the sheet's surface ends. `poll` is asked before each curve.
+/// it is carried on to the frame, unless it ends within the sheet (`stops`), and not past an end that
+/// the next piece of it leaves from, as one of the two lines through a cone's tip does. So is any
+/// other, straight out, at an end where the sheet's surface ends. `poll` is asked before each curve.
 fn net(
     laid: &Laid,
     chart: &Chart,
@@ -311,6 +314,7 @@ fn net(
         shared,
         line,
         away,
+        ends: at_ends,
     } in curves
     {
         poll()?;
@@ -334,9 +338,9 @@ fn net(
                 (*p, [-d[0], -d[1]], [0.0, -1.0]),
                 (*q, d, [last, last + 1.0]),
             ];
-            for (end, d, [from, to]) in ends {
+            for ((end, d, [from, to]), at_end) in ends.into_iter().zip(at_ends) {
                 let way = if straight {
-                    Some(d)
+                    (!at_end.leaves).then_some(d)
                 } else {
                     chart.out_at(end, near)
                 };
@@ -462,8 +466,8 @@ fn filled(
 
 /// What the curves `shared` and its own sides part the sheet `sheet`, laid out as `laid`, into, and
 /// the cells beside each curve. `stops` says which curves end within it: those part nothing; nor do
-/// they where the other sheet is `away`.
-/// `poll` is asked before each curve.
+/// they where the other sheet is `away`. `ends`: by curve, its start and its end. `poll` is asked
+/// before each curve.
 ///
 /// # Errors
 /// Those of `poll`; `Failed` where the lines can't be joined into a net.
@@ -472,6 +476,7 @@ pub(super) fn cells(
     laid: &Laid,
     shared: &[Shared],
     away: &[Away],
+    ends: &[[CurveEnd; 2]],
     stops: &dyn Fn(&Shared) -> bool,
     poll: &mut dyn FnMut() -> Result<()>,
 ) -> Result<(Cells, Beside)> {
@@ -497,6 +502,7 @@ pub(super) fn cells(
                 shared: s,
                 line: s.on(which),
                 away: theirs.map_or(&[], Vec::as_slice),
+                ends: ends.get(of).copied().unwrap_or_default(),
             })
         });
         let curves: Vec<_> = here.collect();

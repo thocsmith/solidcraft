@@ -76,6 +76,18 @@ fn stays(
     sides: &[usize],
     asked: &[(usize, Place)],
 ) -> Vec<bool> {
+    stays_between(laid, curves, &[], stop, sides, asked)
+}
+
+/// [`stays`], the `curves` with these `ends`.
+fn stays_between(
+    laid: &Laid,
+    curves: &[Shared],
+    ends: &[[CurveEnd; 2]],
+    stop: &[usize],
+    sides: &[usize],
+    asked: &[(usize, Place)],
+) -> Vec<bool> {
     // A short line at each place, by sheet 99, which cuts nothing.
     let mut all = curves.to_vec();
     all.extend(asked.iter().map(|(chart, [x, y])| Shared {
@@ -83,7 +95,7 @@ fn stays(
         ..curve(99, *chart, &[[x - 0.01, *y], [x + 0.01, *y]])
     }));
     let stops = |s: &Shared| s.sheets[1] == 99 || stop.contains(&s.sheets[1]);
-    let (cells, beside) = cells(0, laid, &all, &[], &stops, &mut || Ok(())).unwrap();
+    let (cells, beside) = cells(0, laid, &all, &[], ends, &stops, &mut || Ok(())).unwrap();
     let staying = cells.staying(|k| sides.contains(&k), |z| z != 99 && !stop.contains(&z));
     (curves.len()..all.len())
         .map(|of| on(&staying, cells_at(&beside, of, 0.5)))
@@ -110,13 +122,13 @@ fn a_cut_parts_a_sheet_from_side_to_side() {
     assert_eq!(of(&[[5.0, 5.0], [35.0, 25.0]]), [true, false, true]);
     // The middle of a part is on the line between two of its triangles.
     let laid = rectangle([0.0, 0.0], [40.0, 30.0], &[[20.0, 15.0]]);
-    let (found, _) = cells(0, &laid, &across, &[], &|_| false, &mut || Ok(())).unwrap();
+    let (found, _) = cells(0, &laid, &across, &[], &[], &|_| false, &mut || Ok(())).unwrap();
     assert_eq!(found.keep.len(), 1);
     let laid = rectangle([0.0, 0.0], [40.0, 30.0], &[[20.0, 5.0]]);
     let over = [(0, [20.0, 50.0]), (0, [5.0, 50.0])];
     assert_eq!(stays(&laid, &across, &[], &[], &over), [false, false]);
     assert_eq!(stays(&laid, &across, &[], &[2], &over), [true, false]);
-    let (cells, _) = cells(0, &laid, &across, &[], &|_| false, &mut || Ok(())).unwrap();
+    let (cells, _) = cells(0, &laid, &across, &[], &[], &|_| false, &mut || Ok(())).unwrap();
     let staying = cells.staying(|k| k == 2, |_| true);
     let endless: BTreeSet<usize> = staying
         .iter()
@@ -167,7 +179,7 @@ fn nothing_leads_round_the_end_of_a_cut() {
 fn only_the_side_nothing_closes_is_endless() {
     let laid = rectangle([0.0, 0.0], [40.0, 30.0], &[[5.0, 5.0]]);
     let below = [curve(1, 0, &[[-100.0, -20.0], [100.0, -20.0]])];
-    let (found, _) = cells(0, &laid, &below, &[], &|_| false, &mut || Ok(())).unwrap();
+    let (found, _) = cells(0, &laid, &below, &[], &[], &|_| false, &mut || Ok(())).unwrap();
     let staying = found.staying(|k| k < 2, |_| true);
     assert_eq!(staying.len(), 4);
     let endless = staying.iter().flat_map(|c| &found.cells[*c].endless);
@@ -217,7 +229,7 @@ fn a_surface_that_goes_on_without_its_sheet_parts_nothing() {
         });
     }
     let stops = |s: &Shared| s.sheets[1] == 2;
-    let (cells, beside) = cells(0, &laid, &probes, &away, &stops, &mut || Ok(())).unwrap();
+    let (cells, beside) = cells(0, &laid, &probes, &away, &[], &stops, &mut || Ok(())).unwrap();
     let staying = cells.staying(|_| false, |z| z == 1);
     let stays = [2, 3, 4].map(|of| on(&staying, cells_at(&beside, of, 0.5)));
     assert_eq!(stays, [true, true, false]);
@@ -253,7 +265,8 @@ fn lines_nearer_than_they_are_known_are_one() {
         let x = 20.0 + beside;
         let two = curve(2, 0, &[[x, -90.0], [x, 10.0], [x, 90.0]]);
         let stops = |_: &Shared| false;
-        let (cells, along) = cells(0, &laid, &[one, two], &[], &stops, &mut || Ok(())).unwrap();
+        let (cells, along) =
+            cells(0, &laid, &[one, two], &[], &[], &stops, &mut || Ok(())).unwrap();
         let staying = cells.staying(|_| false, |_| true);
         assert_eq!(staying.len(), 1);
         for (of, t) in [(0, 0.55), (1, 1.05)] {
@@ -361,7 +374,7 @@ fn a_stop_ends_the_joining() {
     let laid = rectangle([0.0, 0.0], [40.0, 30.0], &[[5.0, 5.0]]);
     let across = [curve(1, 0, &[[10.0, -100.0], [10.0, 100.0]])];
     let mut poll = || Err(SolidError::cancelled("test"));
-    let stopped = cells(0, &laid, &across, &[], &|_| false, &mut poll);
+    let stopped = cells(0, &laid, &across, &[], &[], &|_| false, &mut poll);
     assert!(stopped.unwrap_err().is_cancelled());
 }
 
@@ -388,4 +401,33 @@ fn a_surface_joined_at_a_hole_hangs_together_with_the_sheet() {
         curve(1, 1, &[[20.0, -100.0], [20.0, 100.0]]),
     ];
     assert_eq!(stays(&laid, &across, &[], &[], &at), [true, false]);
+}
+
+/// Two straight lines come up through a sheet over 0..40 by 0..30 and end in one point, (20, 20), as
+/// a flat sheet through a cone's tip has them. What lies between them below it goes, and the sheet
+/// hangs together over it: neither line parts it past the point.
+#[test]
+fn two_lines_that_end_in_a_point_part_nothing_past_it() {
+    let laid = rectangle([0.0, 0.0], [40.0, 30.0], &[[20.0, 25.0]]);
+    let lines = [
+        curve(1, 0, &[[0.0, -20.0], [20.0, 20.0]]),
+        curve(1, 0, &[[40.0, -20.0], [20.0, 20.0]]),
+    ];
+    let tip = CurveEnd {
+        joined: true,
+        leaves: true,
+    };
+    let ends = [[CurveEnd::default(), tip]; 2];
+    let at = [
+        [2.0, 25.0],
+        [38.0, 25.0],
+        [2.0, 5.0],
+        [38.0, 5.0],
+        [20.0, 5.0],
+    ]
+    .map(|p| (0, p));
+    assert_eq!(
+        stays_between(&laid, &lines, &ends, &[], &[], &at),
+        [true, true, true, true, false]
+    );
 }

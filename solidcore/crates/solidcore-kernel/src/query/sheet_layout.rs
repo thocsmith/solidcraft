@@ -16,7 +16,7 @@
 
 use super::planar_disjoint::cross2;
 use super::sheet_charts::{carried_on, runs_on, sections};
-use super::sheet_stretches::{Chart, Laid, OnCurve, Place, Shared, Side, FARTHEST};
+use super::sheet_stretches::{Chart, Laid, OnCurve, Place, Shared, Side, FARTHEST, MEETS};
 use crate::error::{Result, SolidError};
 use crate::geom::axis2_placement::Axis2Placement;
 use crate::geom::extent2d::Extent2d;
@@ -1223,7 +1223,7 @@ pub fn shared(k: &Kernel, sheets: &[Drawn]) -> Result<Vec<Shared>> {
                 for (q, to) in ends.iter().skip(n + 1) {
                     let meet = of
                         .iter()
-                        .any(|e| to.iter().any(|f| e.distance(*f) <= 1e-4 * size));
+                        .any(|e| to.iter().any(|f| e.distance(*f) <= MEETS * size));
                     let chain = |i: usize| out.get(i).map(|s| s.chain);
                     if let (true, Some(one), Some(other)) = (meet, chain(*p), chain(*q)) {
                         out.iter_mut()

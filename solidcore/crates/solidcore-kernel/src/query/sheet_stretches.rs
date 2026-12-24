@@ -38,6 +38,9 @@ const HALVINGS: usize = 60;
 const ROOM: [f64; 2] = [0.05, 0.01];
 /// How much of a side's limit is all of it: a curve is split at the limit, near enough.
 const SPENT: f64 = 1.0 - 1e-6;
+/// How near in space, in the size of the smaller of its two sheets, the ends of two pieces of a
+/// shared curve are one place: well over what a curve is found to.
+pub(super) const MEETS: f64 = 1e-4;
 /// The side no sheet is continued at: what lies beyond it is out of reach.
 const NEVER: usize = usize::MAX;
 
@@ -473,33 +476,65 @@ struct Read<'a> {
     beside: Beside,
 }
 
+/// An end of a piece of a shared curve, on one of its sheets.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct CurveEnd {
+    /// Whether another piece of its chain goes on there, or its own other end.
+    pub joined: bool,
+    /// Whether one does so from this very place of the chart, and not back along the piece itself.
+    pub leaves: bool,
+}
+
+/// By shared curve, its start and its end on the sheet `sheet`.
+fn curve_ends(sheet: usize, laid: &[Laid], shared: &[Shared]) -> Vec<[CurveEnd; 2]> {
+    let near = laid.get(sheet).map_or(0.0, |x| x.near);
+    let end = |i: usize, s: &Shared, which: usize, n: usize| {
+        let mut end = CurveEnd::default();
+        for (j, z) in shared.iter().enumerate() {
+            if z.sheets != s.sheets || z.chain != s.chain {
+                continue;
+            }
+            for m in (0..2).filter(|m| i != j || *m != n) {
+                let (one, two) = ((s, s.end(n)), (z, z.end(m)));
+                end.joined |= goes_on(laid, one, two);
+                end.leaves |= apart_on(which, one, two).is_some_and(|d| d <= near)
+                    && dot2(s.way(which, n), z.way(which, m)) < 1.0 - 1e-6;
+            }
+        }
+        end
+    };
+    let of = |(i, s): (usize, &Shared)| match s.which(sheet) {
+        Some(which) => [0, 1].map(|n| end(i, s, which, n)),
+        None => [CurveEnd::default(); 2],
+    };
+    shared.iter().enumerate().map(of).collect()
+}
+
 /// The chains of `shared` that end within the sheet `sheet` as drawn: the surface they are shared
 /// with ends there, so they do not go through it. An end where another piece of its chain goes on
-/// is none.
-fn stops(sheet: usize, laid: &Laid, shared: &[Shared]) -> BTreeSet<(usize, usize)> {
-    let mut ends = Vec::new();
-    for s in shared {
-        let Some(mine) = s.which(sheet) else { continue };
-        let other = s.sheets.iter().copied().find(|x| *x != sheet);
-        let line = s.on(mine);
-        let of = other.zip(s.charts.get(mine).copied());
-        if let (Some((other, chart)), Some(a), Some(b)) = (of, line.first(), line.last()) {
-            ends.push(((other, s.chain), chart, *a));
-            ends.push(((other, s.chain), chart, *b));
+/// ([`curve_ends`]) is none.
+fn stops(
+    sheet: usize,
+    laid: &Laid,
+    shared: &[Shared],
+    ends: &[[CurveEnd; 2]],
+) -> BTreeSet<(usize, usize)> {
+    let mut out = BTreeSet::new();
+    for (s, ends) in shared.iter().zip(ends) {
+        let other = s.sheets.iter().find(|x| **x != sheet);
+        let (Some(which), Some(other)) = (s.which(sheet), other) else {
+            continue;
+        };
+        let chart = s.charts.get(which).and_then(|c| laid.charts.get(*c));
+        let stop = |(n, end): (usize, &CurveEnd)| {
+            let p = s.place(which, s.end(n));
+            !end.joined && chart.is_some_and(|c| c.holds(p, laid.near))
+        };
+        if ends.iter().enumerate().any(stop) {
+            out.insert((*other, s.chain));
         }
     }
-    let goes_on = |i: usize| {
-        let Some((of, chart, p)) = ends.get(i) else {
-            return false;
-        };
-        let mut others = ends.iter().enumerate().filter(|(j, _)| *j != i);
-        others.any(|(_, e)| e.0 == *of && e.1 == *chart && dist(e.2, *p) <= 10.0 * laid.near)
-    };
-    let stop = ends.iter().enumerate().filter(|(i, (_, chart, p))| {
-        let c = laid.charts.get(*chart);
-        c.is_some_and(|c| c.holds(*p, laid.near)) && !goes_on(*i)
-    });
-    stop.map(|(_, (of, ..))| *of).collect()
+    out
 }
 
 impl Shared {
@@ -507,6 +542,30 @@ impl Shared {
     #[must_use]
     pub fn place(&self, which: usize, t: f64) -> Place {
         at(&self.on(which), t)
+    }
+
+    /// Its start (0) or its end (1), along it.
+    fn end(&self, n: usize) -> f64 {
+        if n == 0 {
+            0.0
+        } else {
+            self.line.len().saturating_sub(1) as f64
+        }
+    }
+
+    /// The way it runs from its start (0) or back from its end (1), in the chart of the first or the
+    /// second of its sheets.
+    fn way(&self, which: usize, n: usize) -> Place {
+        let line = self.on(which);
+        let mut from: Vec<Place> = if n == 0 {
+            line.iter().take(2).copied().collect()
+        } else {
+            line.iter().rev().take(2).copied().collect()
+        };
+        match (from.pop(), from.pop()) {
+            (Some(q), Some(p)) => unit(sub2(q, p)),
+            _ => [0.0; 2],
+        }
     }
 
     /// Its polyline in the chart of the first or the second of its sheets.
@@ -778,12 +837,13 @@ pub fn stretches(
     let away: Vec<Away> = shared.iter().map(|s| away(laid, s)).collect();
     let mut reads: Vec<Read> = Vec::new();
     for (i, x) in laid.iter().enumerate() {
-        let stops = stops(i, x, shared);
-        let ends = |s: &Shared| {
+        let ends = curve_ends(i, laid, shared);
+        let stops = stops(i, x, shared, &ends);
+        let within = |s: &Shared| {
             let other = s.sheets.iter().find(|z| **z != i);
             other.is_some_and(|z| stops.contains(&(*z, s.chain)))
         };
-        let (mut cells, beside) = cells(i, x, shared, &away, &ends, poll)?;
+        let (mut cells, beside) = cells(i, x, shared, &away, &ends, &within, poll)?;
         if x.keep.len() == 1 {
             let one = laid.iter().enumerate().filter(|(_, z)| z.one);
             cells.sided = one.map(|(z, _)| z).filter(|z| *z != i).collect();
@@ -990,12 +1050,22 @@ fn end_at(laid: &[Laid], shared: &[Shared], lines: &[Lines], of: usize, t: f64) 
 /// Whether the end `t` of the curve `s` is the end `u` of `z`, another piece of its chain or itself,
 /// on one of the two sheets. On the other it may be parted, where that is closed all round or goes
 /// over to its next surface.
-fn goes_on(laid: &[Laid], (s, t): (&Shared, f64), (z, u): (&Shared, f64)) -> bool {
-    let size = s.sheets.iter().filter_map(|i| laid.get(*i)).map(|x| x.size);
-    let near = 2e-4 * size.fold(f64::INFINITY, f64::min);
-    let charts = s.charts.iter().zip(&z.charts).enumerate();
-    let mut same = charts.filter(|(_, (c, d))| c == d).map(|(which, _)| which);
-    same.any(|which| dist(s.place(which, t), z.place(which, u)) <= near)
+///
+/// The pieces are taken for one curve by how near they come in space; a chart may show that up to
+/// twice as wide.
+fn goes_on(laid: &[Laid], one: (&Shared, f64), two: (&Shared, f64)) -> bool {
+    let sheets = one.0.sheets.iter();
+    let sizes = sheets.filter_map(|i| laid.get(*i)).map(|x| x.size);
+    let near = 2.0 * MEETS * sizes.fold(f64::INFINITY, f64::min);
+    let mut apart = (0..2).filter_map(|which| apart_on(which, one, two));
+    apart.any(|d| d <= near)
+}
+
+/// How far apart the place `t` of the curve `s` and the place `u` of `z` are in the chart of the first
+/// or the second of their sheets; none where they are in two charts of it.
+fn apart_on(which: usize, (s, t): (&Shared, f64), (z, u): (&Shared, f64)) -> Option<f64> {
+    let same = s.charts.get(which)? == z.charts.get(which)?;
+    same.then(|| dist(s.place(which, t), z.place(which, u)))
 }
 
 /// Of a stretch a sheet is cut along: what it is to that sheet, what to the one that cuts it, its
