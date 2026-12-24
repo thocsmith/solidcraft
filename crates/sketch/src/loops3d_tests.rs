@@ -25,6 +25,7 @@ fn wire(id: &str, pts: &[Vec3]) -> Wire {
         arc: None,
         control: None,
         exact: Vec::new(),
+        blend: None,
     }
 }
 
