@@ -67,7 +67,7 @@ fn own(feature: &Feature) -> Option<Own<'_>> {
         FeatureKind::SurfaceExtend { edges, distance, edge_distances, varying, distances_saved_with, up_to, mode, neighbours, .. }
             if !(edge_distances.is_empty() && varying.is_empty()) =>
         {
-            let settings = [("mode", (!mode.is_natural()).then(|| json!(mode))), ("neighbours", (!neighbours).then(|| json!(false)))];
+            let settings = [("mode", (!mode.is_natural()).then(|| json!(mode))), ("neighbours", (!neighbours).then_some(json!(false)))];
             Some(Own {
                 distance,
                 picks: crate::plain(edges),
