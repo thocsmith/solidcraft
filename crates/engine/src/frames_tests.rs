@@ -3862,7 +3862,7 @@ fn given_picks_are_matched_to_the_saved_ones_by_point() {
     assert_eq!(from(&[b], &[a, b], &[IDENTITY, along]), [Some(1)]);
     // turned 30 degrees and 100 km away, a point saved from the world comes back within rounding,
     // which is more than 1e-9 mm there
-    let (sin, cos) = 30f64.to_radians().sin_cos();
+    let (sin, cos) = cad_geom::det::sin_cos(30f64.to_radians());
     let far: Mat = [[cos, sin, 0.0, 0.0], [-sin, cos, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [1e8, -1e8, 1e8, 1.0]];
     let back = mat_inverse(&far).unwrap();
     let world = [a, b, c].map(|p| apply_point(&far, p));
