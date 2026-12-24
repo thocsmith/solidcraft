@@ -35,7 +35,10 @@
 //!   stations double (from 17, at most [`MAX_STATIONS`]). The middles alone do not tell all: where
 //!   the ends begin to lie across a knot line of the surface their curve is less smooth, and the
 //!   spline can cross it near a span's middle and stray four times as far beside it.
-//!   [`geodesic_offset_to_quarters`] reads the quarter points of the spans too, by the same rule.
+//!   [`geodesic_offset_to_quarters`] reads the quarter points of the spans too, by the same rule,
+//!   and where even stations run out goes on in the spans that are off alone ([`closer_where_off`]):
+//!   beside such a place, or one where the surface itself is less smooth, the fit gains only by the
+//!   square of the spacing, or by the spacing, and the rest of the curve needs none of it.
 //!
 //! What holds: at every station the offset passes through the end of the geodesic of length
 //! `distance` (to the integration's tolerance); between stations its distance from the shot
@@ -67,6 +70,16 @@ const OP: &str = "curve::geodesic_offset";
 pub const MAX_STEPS: usize = 4096;
 /// The most stations along the curve.
 pub const MAX_STATIONS: usize = 1025;
+/// The most stations once they are put only where the fit is off ([`closer_where_off`]): one more in
+/// every span of the closest even spacing.
+const MOST_STATIONS: usize = 2 * MAX_STATIONS - 1;
+/// The shortest span halved there, in tolerances: a station is known to a tenth of the tolerance
+/// (its geodesic's settling), a thousandth of the span's length, so that its ends still tell which
+/// way the offset runs ([`runs_back`]) and the fit follows the offset, not the stations' errors.
+const SHORTEST_SPAN: f64 = 100.0;
+/// The shortest part of the parameters a span halved there may take, ten halvings past even
+/// spacing's shortest: the ends of a span across a jump of the offset stay apart however short it is.
+const SHORTEST_PART: f64 = 1.0 / 1_048_576.0;
 /// The stations the construction starts from.
 const FIRST_STATIONS: usize = 17;
 /// The steps the integration starts from.
@@ -226,9 +239,11 @@ pub fn geodesic_offset(
 }
 
 /// [`geodesic_offset`] measured at the quarter points of every span as well as the middles, and
-/// given stations until both are within `tolerance`: for a curve smooth over `interval` (its
-/// offset then converges between the middles as at them), whose offset has to be held to the
-/// tolerance all along.
+/// given stations until both are within `tolerance`, for an offset that has to be held to the
+/// tolerance all along: evenly up to [`MAX_STATIONS`], then only in the spans still off
+/// ([`closer_where_off`]). `curve` may be smooth over `interval` and its offset not: it bends less
+/// smoothly where the geodesics' ends begin to lie across a knot line of the surface, and turns
+/// where the curve crosses a line the surface's curvature jumps across.
 ///
 /// # Errors
 /// As [`geodesic_offset`].
@@ -243,7 +258,15 @@ pub fn geodesic_offset_to_quarters(
     tolerance: f64,
 ) -> Result<GeodesicOffset> {
     let shoot = Shoot::new(k, surface, domain, Some(curve), distance, side, tolerance)?;
-    offset_by(&shoot, interval, Read::Quarters, tolerance)
+    let even = offset_by(&shoot, interval, Read::Quarters, tolerance)?;
+    if even.worst <= tolerance {
+        return Ok(even);
+    }
+    let at = |t: f64| -> Result<Station> {
+        let (end, along) = shoot.end_at(t)?;
+        Ok(Station { t, end, along })
+    };
+    closer_where_off(k, &station_params(interval, even.stations), at, tolerance)
 }
 
 /// The offset `shoot`'s geodesics make of its curve over `interval`, measured at `read`.
@@ -269,19 +292,11 @@ fn offset_by(
                 ends.push(end);
                 tangents.push(tangent);
             }
-            // Past the curve's radius of curvature on the surface the geodesics cross and the
-            // ends run back against the curve's direction carried to them: the offset folds
-            // over itself. (Each chord against the carried tangents at its own ends, in the
-            // tangent planes there: on a curved surface the source's tangent can point anywhere
-            // at the far end.)
             let back = ends
                 .windows(2)
                 .zip(tangents.windows(2))
                 .any(|(e, t)| match (e, t) {
-                    ([p, q], [a, b]) => {
-                        let chord = *q - *p;
-                        chord.dot(*a) < 0.0 || chord.dot(*b) < 0.0
-                    }
+                    ([p, q], [a, b]) => runs_back((*p, *a), (*q, *b)),
                     _ => false,
                 });
             if back {
@@ -293,6 +308,129 @@ fn offset_by(
         read,
         tolerance,
     )
+}
+
+/// Whether the offset runs back against the curve between two neighbouring ends, each with the
+/// curve's direction carried to it: past the curve's radius of curvature on the surface the
+/// geodesics cross, and the offset folds over itself. (The chord against the carried tangents at
+/// its own ends, in the tangent planes there: on a curved surface the source's tangent can point
+/// anywhere at the far end.)
+fn runs_back((p, a): (Point3, Vec3), (q, b): (Point3, Vec3)) -> bool {
+    let chord = q - p;
+    chord.dot(a) < 0.0 || chord.dot(b) < 0.0
+}
+
+/// A point of an offset: its parameter, the end of the geodesic shot there and the curve's unit
+/// direction carried to it.
+#[derive(Clone, Copy, Debug)]
+struct Station {
+    t: f64,
+    end: Point3,
+    along: Vec3,
+}
+
+/// The cubic B-spline through the offset's points (`at`) at the parameters `params`, stations added
+/// only where it is off: each span off by more than `tolerance` at its middle or a quarter point is
+/// halved, and all of them measured again, until none is.
+///
+/// Even spacing ([`fitted`]) resolves an offset that is as smooth everywhere. One that is smooth but
+/// at a few points gains there only by the square of the spacing (its second derivative jumps), or
+/// by the spacing (it turns), and evenly spread stations run out while a span or two are still off.
+/// Halving those alone gives each such point a spacing as fine as it needs for one station a halving
+/// or so, by the same measure and to the same tolerance.
+///
+/// Stops with the worst past the tolerance ([`GeodesicOffset::worst`] says so, for the caller to
+/// refuse) before it would pass [`MOST_STATIONS`], or where every span still off is too short to halve
+/// ([`SHORTEST_SPAN`], [`SHORTEST_PART`]): an offset that turns sharply there, or jumps.
+///
+/// # Errors
+/// [`Overrun::Folds`] where the stations added show the offset to run back between them; those of
+/// `at` and of the fit.
+fn closer_where_off(
+    k: &Kernel,
+    params: &[f64],
+    mut at: impl FnMut(f64) -> Result<Station>,
+    tolerance: f64,
+) -> Result<GeodesicOffset> {
+    let mut stations = Vec::new();
+    for &t in params {
+        stations.push(at(t)?);
+    }
+    let least = match (params.first(), params.last()) {
+        (Some(a), Some(b)) => (b - a) * SHORTEST_PART,
+        _ => return Err(invalid("an offset of no stations")),
+    };
+    // what a span is measured against: the offset at its quarter, middle and other quarter
+    let mut across = |a: Station, b: Station| -> Result<[Station; 3]> {
+        let part = |f: f64| a.t + f * (b.t - a.t);
+        Ok([at(part(0.25))?, at(part(0.5))?, at(part(0.75))?])
+    };
+    let mut spans = Vec::new();
+    for (a, b) in stations.iter().zip(stations.iter().skip(1)) {
+        spans.push(across(*a, *b)?);
+    }
+    loop {
+        let points: Vec<Point3> = stations.iter().map(|s| s.end).collect();
+        let at_params: Vec<f64> = stations.iter().map(|s| s.t).collect();
+        let curve = spline_through(&at_params, &points)?;
+        let mut worst = 0.0_f64;
+        let mut halved = Vec::new();
+        let ends = stations.iter().zip(stations.iter().skip(1));
+        for ((p, q), span) in ends.zip(&spans) {
+            let mut gap = 0.0_f64;
+            for read in span {
+                let on = curve
+                    .evaluate_point(k, read.t)
+                    .map_err(GeodesicError::Kernel)?;
+                gap = gap.max(on.distance(read.end));
+            }
+            worst = worst.max(gap);
+            let long = q.t - p.t > least && p.end.distance(q.end) > SHORTEST_SPAN * tolerance;
+            halved.push(gap > tolerance && long);
+        }
+        let more = halved.iter().filter(|h| **h).count();
+        if worst <= tolerance || more == 0 || stations.len() + more > MOST_STATIONS {
+            return Ok(GeodesicOffset {
+                curve,
+                worst,
+                stations: stations.len(),
+            });
+        }
+        let (mut closer, mut parts) = (Vec::new(), Vec::new());
+        let ends = stations.iter().zip(stations.iter().skip(1));
+        for ((&p, &q), (&span, halved)) in ends.zip(spans.iter().zip(halved)) {
+            closer.push(p);
+            if !halved {
+                parts.push(span);
+                continue;
+            }
+            let [_, middle, _] = span;
+            for (a, b) in [(p, middle), (middle, q)] {
+                if runs_back((a.end, a.along), (b.end, b.along)) {
+                    return Err(GeodesicError::Overrun(Overrun::Folds));
+                }
+                parts.push(across(a, b)?);
+            }
+            closer.push(middle);
+        }
+        closer.extend(stations.last());
+        (stations, spans) = (closer, parts);
+    }
+}
+
+/// The cubic B-spline through `points` at the parameters `params`, one each.
+fn spline_through(params: &[f64], points: &[Point3]) -> Result<Curve> {
+    let made = BSplineCurve::create_interpolating_curve_with_params(
+        ParamMethod::ChordLength,
+        3,
+        3,
+        points,
+        &[],
+        None,
+        false,
+        Some(params),
+    );
+    Ok(Curve::from(made.map_err(GeodesicError::Kernel)?))
 }
 
 /// Where a fit is measured, on each span between its stations ([`fitted`]).
@@ -348,19 +486,7 @@ fn fitted(
     let mut count = FIRST_STATIONS;
     loop {
         let (params, points) = stations(count)?;
-        let fit = Curve::from(
-            BSplineCurve::create_interpolating_curve_with_params(
-                ParamMethod::ChordLength,
-                3,
-                3,
-                &points,
-                &[],
-                None,
-                false,
-                Some(&params),
-            )
-            .map_err(GeodesicError::Kernel)?,
-        );
+        let fit = spline_through(&params, &points)?;
         let mut worst = 0.0_f64;
         for (a, b) in params.iter().zip(params.iter().skip(1)) {
             let mid = 0.5 * (a + b);

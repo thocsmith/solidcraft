@@ -1184,3 +1184,66 @@ fn a_fit_right_only_at_its_middles_gets_more_stations() {
         assert!(off <= 2e-5, "{t}: {off}");
     }
 }
+
+/// Stations put only where a fit is off hold an offset that is smooth but at one point, where 129
+/// even stations do not: `y = 10 (t - 1/3)²` past t = 1/3 and 0 before it (its second derivative
+/// jumps), and `y = 0.01 (t - 1/3)` past it (it turns by a hundredth), x = t. No even station falls
+/// on 1/3. The spline is off there by a part of the jump times the spacing squared, or of the turn
+/// times the spacing: 2.6e-5 and 7.9e-6 against 1e-6. Each halving of the span or two still off quarters the
+/// one and halves the other, so ten more stations or so do for both; even ones would take 1025.
+#[test]
+fn stations_where_a_fit_is_off_hold_a_bend_that_even_ones_miss() {
+    let k = Kernel::default();
+    let even = station_params(&Extent1d::from_raw(0.0, 1.0), 129);
+    let past = |t: f64| (t - 1.0 / 3.0).max(0.0);
+    let bends = |t: f64| (10.0 * past(t) * past(t), 20.0 * past(t));
+    let turns = |t: f64| (0.01 * past(t), if past(t) > 0.0 { 0.01 } else { 0.0 });
+    let shapes: [&dyn Fn(f64) -> (f64, f64); 2] = [&bends, &turns];
+    for (i, y) in shapes.into_iter().enumerate() {
+        let at = |t: f64| -> Result<Station> {
+            let (end, along) = (Point3::new(t, y(t).0, 0.0), Vec3::new(1.0, y(t).1, 0.0));
+            Ok(Station { t, end, along })
+        };
+        let out = closer_where_off(&k, &even, at, 1e-6).unwrap();
+        assert!(out.worst <= 1e-6, "{i}: {out:?}");
+        assert!((130..=150).contains(&out.stations), "{i}: {}", out.stations);
+        for j in 0..=10_000 {
+            let t = f64::from(j) / 10_000.0;
+            let p = out.curve.evaluate_point(&k, t).unwrap();
+            let off = p.distance(at(t).unwrap().end);
+            assert!(off <= 2e-6, "{i} at {t}: {off}");
+        }
+    }
+}
+
+/// They do not get an offset through that jumps, by 0.001 at t = 1/3: the halving ends, the worst
+/// is still far past the tolerance and says so, for the caller to refuse. Nor one that folds
+/// between two even stations: `x = t - 0.006 s / (1 + s²)`, `s = (t - 1/3) / 0.002`, runs back
+/// within 0.0013 of 1/3 (`dx/dt = -2` there), a sixth of the spacing, 1/128. The even stations
+/// go forward all the way (each step at least 0.0029); those put between them show the fold.
+#[test]
+fn stations_where_a_fit_is_off_do_not_hide_a_jump_or_a_fold() {
+    let k = Kernel::default();
+    let even = station_params(&Extent1d::from_raw(0.0, 1.0), 129);
+    let along = Vec3::new(1.0, 0.0, 0.0);
+    let jumps = |t: f64| -> Result<Station> {
+        let y = if t > 1.0 / 3.0 { 0.001 } else { 0.0 };
+        let end = Point3::new(t, y, 0.0);
+        Ok(Station { t, end, along })
+    };
+    let out = closer_where_off(&k, &even, jumps, 1e-6).unwrap();
+    assert!(out.worst > 1e-4, "{}", out.worst);
+    assert!(out.stations < MOST_STATIONS, "{}", out.stations);
+    let folds = |t: f64| -> Result<Station> {
+        let s = (t - 1.0 / 3.0) / 0.002;
+        let end = Point3::new(t - 0.006 * s / (1.0 + s * s), 0.0, 0.0);
+        Ok(Station { t, end, along })
+    };
+    let ends: Vec<f64> = even.iter().map(|&t| folds(t).unwrap().end.x).collect();
+    assert!(ends.windows(2).all(|w| w[1] - w[0] > 0.0029), "{ends:?}");
+    let out = closer_where_off(&k, &even, folds, 1e-6);
+    assert!(
+        matches!(out, Err(GeodesicError::Overrun(Overrun::Folds))),
+        "{out:?}"
+    );
+}

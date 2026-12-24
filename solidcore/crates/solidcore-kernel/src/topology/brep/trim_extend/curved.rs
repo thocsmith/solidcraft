@@ -1779,7 +1779,8 @@ fn on_neighbour(
 /// slowly to reach a tenth of the tolerance (#32916: a fit-point loft's edge, its six simple knots
 /// in one piece, still 1.1e-5 off at 1025 stations against a stop of 1e-6; split at them, each
 /// piece within 1.4e-7 at 257). A knot within the tolerance of an end of `ivl` (along the curve)
-/// makes no piece.
+/// makes no piece. Inside a piece the offset can bend less smoothly too, where the geodesics cross
+/// one of the surface's knot lines or the curve does: the fit puts its stations closer there.
 /// Where two pieces' offsets do not meet within the tolerance the curve turns at the knot (a
 /// corner, the offsets `2 d sin(a / 2)` apart for a turn `a`): refused.
 #[allow(clippy::too_many_arguments)]
