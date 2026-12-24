@@ -19,6 +19,7 @@ fn rectangle([a, b]: Place, [c, d]: Place, keep: &[Place]) -> Laid {
         charts: vec![Chart {
             outline: parts(&ring).enumerate().map(side).collect(),
             holes: Vec::new(),
+            whole: None,
         }],
         keep: keep.iter().map(|p| (0, *p)).collect(),
         size: dist([a, b], [c, d]),
@@ -122,6 +123,26 @@ fn a_cut_parts_a_sheet_from_side_to_side() {
         .flat_map(|c| cells.cells[*c].endless.iter().copied())
         .collect();
     assert_eq!(endless, BTreeSet::from([2]));
+}
+
+/// An arc unrolled, over -10..10 by 0..10, on a cylinder that ends at -30 and at 30, opposite its
+/// middle, and cut along a curve from end to end of that: its two parts hang together nowhere, not
+/// round the ends of the curve, where there is no more surface. A curve that ends at 20, short of the
+/// surface's end, does lead round, once the arc is continued there.
+#[test]
+fn nothing_leads_round_a_curve_where_the_surface_ends() {
+    let mut laid = rectangle([-10.0, 0.0], [10.0, 10.0], &[[0.0, 1.0]]);
+    laid.charts[0].whole = Some([[-30.0, -500.0], [30.0, 500.0]]);
+    let asked = [[0.0, 4.0], [0.0, 6.0], [-29.0, 2.0], [-29.0, 9.0]].map(|p| (0, p));
+    let of = |to: Place| {
+        let bow = Shared {
+            within: 1e-6,
+            ..curve(1, 0, &[[-30.0, 8.0], [0.0, 5.0], to])
+        };
+        stays(&laid, &[bow], &[], &[0, 1, 2, 3], &asked)
+    };
+    assert_eq!(of([30.0, 8.0]), [true, false, true, false]);
+    assert_eq!(of([20.0, 6.0]), [true; 4]);
 }
 
 /// A sheet over -10..10 both ways, cut along a line at any angle, 2 from its middle, and continued at

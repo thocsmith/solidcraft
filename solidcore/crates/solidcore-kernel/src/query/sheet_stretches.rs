@@ -65,6 +65,9 @@ pub struct Chart {
     /// The holes, each its edges in order, with the face on their left. Nothing is continued into
     /// one; another surface may go on from its edge.
     pub holes: Vec<Vec<Side>>,
+    /// The lowest and the highest place its surface has, along each of its two directions; none
+    /// where it goes on without end.
+    pub whole: Option<[Place; 2]>,
 }
 
 /// A sheet of the list, laid out.

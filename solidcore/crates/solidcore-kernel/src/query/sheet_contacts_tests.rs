@@ -113,8 +113,9 @@ fn a_sheet_is_not_cut_by_one_that_stands_on_the_part_that_goes() {
 }
 
 /// B and C lie under the same sheet, each past the other's surface as seen from it: cut by one, the
-/// sheet no longer reaches the other. The nearer is taken; as near as each other, both are. A
-/// fourth sheet that reaches none of them changes nothing.
+/// sheet no longer reaches the other. The nearer is taken. As near as each other, both would be, and
+/// each takes away where the other meets it: neither joins anything. A fourth sheet that reaches none
+/// of them changes nothing.
 #[test]
 fn of_cuts_that_exclude_each_other_the_nearest_is_taken() {
     let list = |b: f64, c: f64| {
@@ -128,7 +129,34 @@ fn of_cuts_that_exclude_each_other_the_nearest_is_taken() {
         assert_eq!(nearer.cuts, set(&[(0, 2), (2, 0)]));
         assert_eq!(nearer.nearest, nearer.cuts);
         let alike = settled(sheets, &list(2.0, 2.0));
-        assert_eq!(alike.cuts, set(&[(0, 1), (0, 2), (1, 0), (2, 0)]));
+        assert_eq!(alike, Contacts::default());
+    }
+}
+
+/// Three sheets of which each two would meet where the third cuts one of them off. 0 and 1 are the
+/// nearest to each other. But 2 lands on what stays of 0 and cuts away where 0 would meet 1, so that
+/// cut joins nothing: without it, 1 and 2 meet, and 0 is left to be told of. Taken for good, it left
+/// 1 as drawn, short of 2, and called it met. The same in whatever order the sheets come.
+#[test]
+fn a_nearest_cut_that_joins_nothing_gives_way_to_one_that_does() {
+    for [a, b, c] in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let met = settled(
+            3,
+            &[
+                stretch((a, &[0], &[c]), (b, &[0], &[]), 2.5),
+                stretch((a, &[0], &[]), (c, &[0], &[b]), 3.06),
+                stretch((b, &[0], &[a]), (c, &[0], &[]), 3.0),
+            ],
+        );
+        assert_eq!(met.cuts, set(&[(b, c), (c, b)]), "{a} {b} {c}");
+        assert_eq!(met.continued, set(&[(b, 0), (c, 0)]), "{a} {b} {c}");
     }
 }
 

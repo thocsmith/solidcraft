@@ -14,7 +14,9 @@
 //! the other as drawn or on what stays of it. What stays depends on the cuts, and the cuts on what
 //! stays. [`settle`] therefore keeps two sets: the cuts that hold whatever else is decided, which
 //! only grows, and those that may still hold, which only shrinks. Where the two stop apart, cuts
-//! exclude each other: the nearest is taken, with all as near as it, and the rest follows. The
+//! exclude each other: the nearest is taken, with all as near as it, and the rest follows. Where the
+//! two sheets of that cut stop short of each other and what follows takes the place away where they
+//! would have met, it joins nothing: it is left out, and all is decided again without it. The
 //! result depends neither on the order of the sheets nor on sheets that reach none of the others.
 //!
 //! Two sheets that stop short of each other are continued till they meet, and so are two that touch
@@ -223,6 +225,10 @@ struct List<'a> {
     filled: BTreeSet<Of>,
     /// Two that touch as drawn, but only on what doesn't stay: they are short of each other.
     apart: BTreeSet<Of>,
+    /// The cuts taken as nearest over a gap since the list was last decided from the start.
+    short: BTreeSet<Of>,
+    /// Of those, the ones what followed took away again: left out.
+    lost: BTreeSet<Of>,
 }
 
 impl<'a> List<'a> {
@@ -233,6 +239,8 @@ impl<'a> List<'a> {
             lone: BTreeSet::new(),
             filled: BTreeSet::new(),
             apart: BTreeSet::new(),
+            short: BTreeSet::new(),
+            lost: BTreeSet::new(),
         };
         for s in all {
             let [a, b] = &s.on;
@@ -335,7 +343,7 @@ impl<'a> List<'a> {
 
     /// Settles which of `possible` hold beside `out.cuts`, which stay as they are.
     fn decide(
-        &self,
+        &mut self,
         out: &mut Contacts,
         mut possible: BTreeSet<Of>,
         poll: &mut dyn FnMut() -> Result<()>,
@@ -380,27 +388,44 @@ impl<'a> List<'a> {
                 .filter(|(_, gap)| *gap <= nearest + 1e-6 * (1.0 + nearest))
                 .map(|(c, _)| *c);
             let taken: Vec<Of> = taken.collect();
+            // Two that touch cut each other as they are drawn, whatever becomes of the place.
+            if nearest > 0.0 {
+                self.short.extend(&taken);
+            }
             out.nearest.extend(&taken);
             out.cuts.extend(&taken);
         }
     }
 
-    /// How the sheets cut each other, with the sides `filled` to continue where two touch.
+    /// How the sheets cut each other, with the sides `filled` to continue where two touch. Every time
+    /// it is decided again there are fewer cuts to decide on, so it ends.
     fn settled(&mut self, poll: &mut dyn FnMut() -> Result<()>) -> Result<Contacts> {
-        self.lone.clear();
-        let mut out = Contacts::default();
-        self.decide(&mut out, self.stretches.keys().copied().collect(), poll)?;
-        let met: BTreeSet<usize> = out.cuts.iter().flat_map(|(a, b)| [*a, *b]).collect();
-        self.lone = (0..self.cells.len()).filter(|a| !met.contains(a)).collect();
-        if !self.lone.is_empty() {
-            let again = self
-                .stretches
-                .keys()
-                .filter(|(a, b)| self.lone.contains(a) || self.lone.contains(b));
-            let possible = again.chain(&out.cuts).copied().collect();
-            self.decide(&mut out, possible, poll)?;
+        loop {
+            self.lone.clear();
+            self.short.clear();
+            let all = self.stretches.keys().copied();
+            let all: BTreeSet<Of> = all.filter(|c| !self.lost.contains(c)).collect();
+            let mut out = Contacts::default();
+            self.decide(&mut out, all.clone(), poll)?;
+            let met: BTreeSet<usize> = out.cuts.iter().flat_map(|(a, b)| [*a, *b]).collect();
+            self.lone = (0..self.cells.len()).filter(|a| !met.contains(a)).collect();
+            if !self.lone.is_empty() {
+                let again = all
+                    .iter()
+                    .filter(|(a, b)| self.lone.contains(a) || self.lone.contains(b));
+                let possible = again.chain(&out.cuts).copied().collect();
+                self.decide(&mut out, possible, poll)?;
+            }
+            let mut stays = Stays::new(self.cells, &out.continued, &out.cuts);
+            let short = self.short.iter().copied();
+            let lost: Vec<Of> = short
+                .filter(|c| self.reach(*c, &mut stays).is_none())
+                .collect();
+            if lost.is_empty() {
+                return Ok(out);
+            }
+            self.lost.extend(lost);
         }
-        Ok(out)
     }
 
     /// Takes the sheets that touch as drawn and that `met` cuts by neither the other for sheets short

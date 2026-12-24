@@ -172,3 +172,59 @@ fn the_order_of_the_list_changes_nothing() {
         }
     }
 }
+
+/// Three upright sheets 20 long, z 0..10, on the sides of the triangle (0, 0), (4, 0), (0, 3): on
+/// y = 0 from x = 5, on x = 0 down from y = -1, and on 3x + 4y = 12 from 1 beyond (0, 3). No choice
+/// joins all three: the second and the third are the nearest to each other, but the first, on its way
+/// to the second, cuts off where they would meet. So the first goes 1 and the third 6, to (4, 0), and
+/// the second stays as it is, with a note of where it would meet the third. The same in every order.
+#[test]
+fn of_three_sheets_round_a_triangle_the_one_left_out_is_named() {
+    let upright = |[a, b]: [f64; 2], [c, d]: [f64; 2]| {
+        flat(&[[a, b, 0.0], [c, d, 0.0], [c, d, 10.0], [a, b, 10.0]])
+    };
+    let sheets = [
+        (upright([5.0, 0.0], [25.0, 0.0]), [15.0, 0.0, 5.0]),
+        (upright([0.0, -1.0], [0.0, -21.0]), [0.0, -11.0, 5.0]),
+        (upright([-0.8, 3.6], [-16.8, 15.6]), [-8.8, 9.6, 5.0]),
+    ];
+    let want = [
+        Some(([5.0, 0.0, 5.0], 1.0)),
+        None,
+        Some(([-0.8, 3.6, 5.0], 6.0)),
+    ];
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let list = order.map(|i| (&sheets[i].0, sheets[i].1));
+        let met = meeting(&list, true);
+        for (i, sheet) in order.into_iter().zip(&met.sheets) {
+            let cut_by: Vec<usize> = sheet.cut_by.iter().map(|z| order[*z]).collect();
+            let Some((at, long)) = want[i] else {
+                assert!(cut_by.is_empty() && sheet.lengths.is_empty(), "{order:?}");
+                continue;
+            };
+            assert_eq!(cut_by, [2 - i], "{order:?}");
+            let [(on, by)] = sheet.lengths[..] else {
+                panic!("{order:?}: {:?}", sheet.lengths)
+            };
+            assert!(Point3::from(on).distance(Point3::from(at)) < 1e-6);
+            // With its room: 5 % and 1 % of the sheet's size.
+            let long = long * 1.05 + 0.01 * 500.0_f64.sqrt();
+            assert!((by - long).abs() < 1e-5, "{order:?}: sheet {i} by {by}");
+        }
+        let apart = |n: &&Note| n.kind == Kind::Apart;
+        let mut between: Vec<_> = met.notes.iter().filter(apart).collect();
+        between.retain(|n| {
+            let mut of = n.sheets.map(|z| order[z]);
+            of.sort_unstable();
+            of == [1, 2] && n.at[0].abs() < 1e-6 && (n.at[1] - 3.0).abs() < 1e-6
+        });
+        assert_eq!(between.len(), 1, "{order:?}: {:?}", met.notes);
+    }
+}

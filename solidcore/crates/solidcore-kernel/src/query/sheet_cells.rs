@@ -7,7 +7,8 @@
 //! triangulation of that is filled from line to line. Lines nearer to each other than they are known
 //! become one there, so that three sheets through one line leave no sliver between two of them. A
 //! curve that ends inside the sheet parts nothing by itself; one round a hole or a closed sheet
-//! parts it only if it is closed too. Where the other sheet has gone over to its next surface, the
+//! parts it only if it is closed too. One that ends where the sheet's surface does, as a cylinder
+//! opposite an arc's middle, parts all there is: nothing leads round that end. Where the other sheet has gone over to its next surface, the
 //! curve is its surface's alone, and parts nothing either ([`Away`]).
 //!
 //! The charts of a sheet join along the edges they share, at a hole too, and a chart that is closed all round with
@@ -251,8 +252,8 @@ pub(super) fn near<'a>(laid: &Laid, curves: impl Iterator<Item = &'a Shared>) ->
 }
 
 /// Joins the lines of `chart` into a net. A curve that is one straight line parts all of the sheet:
-/// it is carried on to the frame, unless it ends within the sheet (`stops`). `poll` is asked before
-/// each curve.
+/// it is carried on to the frame, unless it ends within the sheet (`stops`). So is any other, straight
+/// out, at an end where the sheet's surface ends. `poll` is asked before each curve.
 fn net(
     laid: &Laid,
     chart: &Chart,
@@ -326,16 +327,42 @@ fn net(
                 from = to;
             }
         }
-        let straight = shared.within == 0.0 && !stops(shared);
-        if let (true, Some(p), Some(q)) = (straight, line.first(), line.last()) {
+        let (straight, whole) = (shared.within == 0.0, !stops(shared));
+        if let (true, Some(p), Some(q)) = (whole, line.first(), line.last()) {
             let (d, last) = (unit(sub2(*q, *p)), line.len() as f64 - 1.0);
-            let (to, _) = to_frame(*p, [-d[0], -d[1]], frame);
-            net.add(Line::Curve(*of), [(to, -1.0), (*p, 0.0)]);
-            let (to, _) = to_frame(*q, d, frame);
-            net.add(Line::Curve(*of), [(*q, last), (to, last + 1.0)]);
+            let ends = [
+                (*p, [-d[0], -d[1]], [0.0, -1.0]),
+                (*q, d, [last, last + 1.0]),
+            ];
+            for (end, d, [from, to]) in ends {
+                let way = if straight {
+                    Some(d)
+                } else {
+                    chart.out_at(end, near)
+                };
+                if let Some(way) = way {
+                    let (far, _) = to_frame(end, way, frame);
+                    net.add(Line::Curve(*of), [(end, from), (far, to)]);
+                }
+            }
         }
     }
     Ok(net)
+}
+
+impl Chart {
+    /// The way straight out of its surface at `p`, where that is within `near` of an end of it.
+    fn out_at(&self, p: Place, near: f64) -> Option<Place> {
+        let [low, high] = self.whole?;
+        let ways = [
+            (p[0] - low[0], [-1.0, 0.0]),
+            (high[0] - p[0], [1.0, 0.0]),
+            (p[1] - low[1], [0.0, -1.0]),
+            (high[1] - p[1], [0.0, 1.0]),
+        ];
+        let at = ways.into_iter().filter(|(left, _)| *left <= near);
+        at.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, way)| way)
+    }
 }
 
 /// How far `p` is from the part `a` to `b`.

@@ -219,7 +219,7 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
 }
 
 /// [`solidcraft_kernel_solidcore::trim_by_met_sheet`], marking the Split operation's family used.
-pub fn trim_by_met_sheet(x: &Body, other: &Body, keep: TrimKeep) -> Result<Body> {
+pub fn trim_by_met_sheet(x: &Body, other: &Body, keep: TrimKeep) -> Result<Option<Body>> {
     let _ = which(OpKind::Split);
     solidcraft_kernel_solidcore::trim_by_met_sheet(x, other, keep)
 }

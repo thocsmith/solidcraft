@@ -809,6 +809,7 @@ impl Own {
         Chart {
             outline,
             holes: rings,
+            whole: Some([self.over.min(), self.over.max()].map(|uv| self.place(uv))),
         }
     }
 }

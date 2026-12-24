@@ -730,10 +730,10 @@ pub fn mutual_trim_noted(
 
 /// `x`, one of a list of sheets trimmed by one another, cut by one of those it meets
 /// ([`crate::sheets_meeting`]), keeping what `keep` says: as [`mutual_trim`] without `extend` cuts
-/// one of two that meet, the other left alone. Kept whole where the other ends on it, or no longer
-/// reaches what is left of it: the cuts of a list are made one after another, and one that would
-/// only have cut what an earlier one took away has nothing left to cut. The history is over `[x]`.
-pub fn trim_by_met_sheet(x: &Body, other: &Body, keep: TrimKeep) -> Result<Body> {
+/// one of two that meet, the other left alone. Kept whole where the other ends on it; `None` where it
+/// isn't found to reach what is left of it: the cuts of a list are made one after another, and one that
+/// would only have cut what an earlier one took away has nothing left to cut. The history is over `[x]`.
+pub fn trim_by_met_sheet(x: &Body, other: &Body, keep: TrimKeep) -> Result<Option<Body>> {
     for x in [x, other] {
         x.require_brep("trim")?;
     }
@@ -741,13 +741,14 @@ pub fn trim_by_met_sheet(x: &Body, other: &Body, keep: TrimKeep) -> Result<Body>
     if x.face_count() == 1 && other.face_count() == 1 {
         let tool = SplitTool::Face { body: other, face: 0 };
         return match relation(x, &tool)? {
-            Relation::Short => Ok(whole(x)),
-            met => acted(x, &tool, met, keep, false, "first"),
+            Relation::Short => Ok(None),
+            met => acted(x, &tool, met, keep, false, "first").map(Some),
         };
     }
     Ok(match meet(x, other, on_one_surface(other), keep, "first")? {
-        Meet::Cut(cut) => *cut,
-        Meet::Ends | Meet::Reaches | Meet::Short => whole(x),
+        Meet::Cut(cut) => Some(*cut),
+        Meet::Ends | Meet::Reaches => Some(whole(x)),
+        Meet::Short => None,
     })
 }
 
@@ -2166,8 +2167,8 @@ mod tests {
 
     /// One of a list cut by those it meets, one after another ([`trim_by_met_sheet`]): the
     /// 10 × 10 square cut at x = 5, keeping the right half, is out of reach of a sheet at x = 2,
-    /// flat or bent past the square's end, which then cuts nothing; first cut by that sheet, it
-    /// ends as the same half. One that ends on the other is kept whole. The other is as it was.
+    /// flat or bent past the square's end, which then isn't found to reach it; first cut by that
+    /// sheet, it ends as the same half. One that ends on the other is kept whole. The other is as it was.
     #[test]
     fn a_sheet_met_only_where_another_cut_leaves_the_rest_alone() {
         let square = rect(&Plane::XY, 0.0, 0.0, 10.0, 10.0);
@@ -2179,13 +2180,15 @@ mod tests {
         let keep = TrimKeep::Side(Vec3::new(8.0, 5.0, 0.0));
         for at_2 in [line(&[[2.0, -5.0], [2.0, 15.0]]), line(&[[2.0, -5.0], [2.0, 12.0], [3.0, 15.0]])] {
             for cuts in [[&at_5, &at_2], [&at_2, &at_5]] {
-                let once = trim_by_met_sheet(&square, cuts[0], keep).unwrap();
-                let twice = trim_by_met_sheet(&once, cuts[1], keep).unwrap();
+                let once = trim_by_met_sheet(&square, cuts[0], keep).unwrap().unwrap();
+                let then = trim_by_met_sheet(&once, cuts[1], keep).unwrap();
+                assert_eq!(then.is_none(), std::ptr::eq(cuts[1], &at_2), "{} faces", at_2.face_count());
+                let twice = then.unwrap_or(once);
                 assert_eq!((twice.face_count(), twice.edge_count()), (1, 4), "{} faces", at_2.face_count());
                 assert!(rel(area(&twice), 50.0) < 1e-9, "{}", area(&twice));
             }
         }
-        let ends = trim_by_met_sheet(&square, &line(&[[10.0, -5.0], [10.0, 15.0]]), keep).unwrap();
+        let ends = trim_by_met_sheet(&square, &line(&[[10.0, -5.0], [10.0, 15.0]]), keep).unwrap().unwrap();
         assert!(rel(area(&ends), 100.0) < 1e-9, "{}", area(&ends));
     }
 

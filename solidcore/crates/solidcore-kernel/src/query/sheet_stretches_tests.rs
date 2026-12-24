@@ -57,6 +57,7 @@ fn rectangle([a, b]: Place, [c, d]: Place, keep: Place) -> Laid {
         charts: vec![Chart {
             outline: parts(&ring).enumerate().map(side).collect(),
             holes: Vec::new(),
+            whole: None,
         }],
         keep: vec![(0, keep)],
         size: dist([a, b], [c, d]),
@@ -395,6 +396,7 @@ fn the_sides_a_place_lies_beyond() {
     let chart = Chart {
         outline: parts(&ring).enumerate().map(side).collect(),
         holes: vec![hole(&[[2.0, 2.0], [4.0, 2.0], [4.0, 4.0], [2.0, 4.0]], 6)],
+        whole: None,
     };
     assert_eq!(chart.beyond([15.0, 5.0], 1e-6), Some(vec![]));
     assert_eq!(chart.beyond([17.0, 12.0], 1e-6), Some(vec![2]));
@@ -476,6 +478,7 @@ fn a_sheet_that_narrows_is_not_continued_to_its_point() {
             charts: vec![Chart {
                 outline: parts(&ring).enumerate().map(side).collect(),
                 holes: Vec::new(),
+                whole: None,
             }],
             keep: vec![(0, [5.0, gap + 15.0])],
             size: 500.0_f64.sqrt(),
@@ -524,6 +527,7 @@ fn a_disc_goes_on_past_its_one_side() {
                 limit: f64::INFINITY,
             }],
             holes: Vec::new(),
+            whole: None,
         }],
         keep: vec![(0, [0.0, 0.0])],
         size: 800.0_f64.sqrt(),

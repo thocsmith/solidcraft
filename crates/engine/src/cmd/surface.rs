@@ -9710,6 +9710,27 @@ mod tests {
         }
     }
 
+    /// Three upright sheets 20 long and 10 high on the sides of the triangle (0, 0), (4, 0), (0, 3),
+    /// each short of its corners. No choice joins all three, and none stays short in silence: A goes
+    /// 1 and C goes 6, to (4, 0), 21 × 10 and 26 × 10, and B stays as drawn, 200, and is named with
+    /// C. It was called joined to C, which A had cut off from it.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_names_the_sheet_three_that_cut_each_other_off_leave_out() {
+        let draw = |s: &mut Session| {
+            upright(s, "A", [5.0, 0.0], [25.0, 0.0], [0.0, 10.0]);
+            upright(s, "B", [0.0, -1.0], [0.0, -21.0], [0.0, 10.0]);
+            upright(s, "C", [-0.8, 3.6], [-16.8, 15.6], [0.0, 10.0]);
+        };
+        let at = [("A", [15.0, 0.0, 5.0]), ("B", [0.0, -11.0, 5.0]), ("C", [-8.8, 9.6, 5.0])];
+        keeps("a triangle", draw, &at, &[("A", 210.0), ("B", 200.0), ("C", 260.0)], true);
+        let mut s = Session::default();
+        draw(&mut s);
+        let made = run(&mut s, "surface.trim", list_trim(&at, true));
+        let said = made["warning"].as_str().unwrap_or_default();
+        assert!(said.contains("`B` and `C` would meet at") && said.contains("`B` meets none of the other surfaces"), "{made}");
+    }
+
     /// A sheet is cut only by one that reaches what it keeps:
     ///
     /// - A shelf 5 over a floor, both 40 × 30, and a sheet on x = 20 that comes down 3 to the

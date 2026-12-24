@@ -2707,7 +2707,8 @@ fn cut_where_they_meet(members: &[Member<'_>], met: kernel::SheetsMeeting) -> Re
     let mut trimmed = Vec::with_capacity(members.len());
     for (k, ((_, b, _, _, picks), sheet)) in members.iter().zip(&sheets).enumerate() {
         let by = met.cut_by.get(k).into_iter().flatten().copied();
-        // The ones on one surface first ([`kept_cells`]).
+        // The ones on one surface first: one of several cuts by itself as it is, and goes through
+        // what they leave.
         let (flat, bent): (Vec<usize>, Vec<usize>) = by.partition(|l| met.one_surface.get(*l).copied().unwrap_or(false));
         let tools: Vec<(&str, &Traced)> =
             flat.into_iter().chain(bent).filter_map(|l| Some((members.get(l)?.1.name.as_str(), sheets.get(l)?))).collect();
@@ -2801,18 +2802,40 @@ fn several_trim(
     Ok(())
 }
 
-/// `cut` (the surface `name`) cut by each of `tools`, the surfaces that cut it, by name
-/// ([`kernel::trim_by_met_sheet`]), keeping what `keep` says. Those on one surface come first: one of
-/// several cuts by itself as it is, and goes through what they leave.
-fn cut_by_met(name: &str, mut cut: Traced, keep: kernel::TrimKeep<'_>, tools: &[(&str, &Traced)]) -> Result<Traced> {
-    for (tool, by) in tools {
+/// `shown` (the surface `name`) cut by each of `tools`, the surfaces that cut it, by name
+/// ([`cut_in_turn`]). What is left doesn't depend on which cuts first, but whether a cut is found
+/// can: a tool that parts the whole surface can end inside what another leaves of it. So where one
+/// wasn't found, the cuts are made again with that one first, as long as fewer are left out.
+fn cut_by_met(name: &str, shown: Traced, keep: kernel::TrimKeep<'_>, tools: &[(&str, &Traced)]) -> Result<Traced> {
+    let mut order = tools.to_vec();
+    let (mut cut, mut left_out) = cut_in_turn(name, &shown, keep, &order)?;
+    while !left_out.is_empty() {
+        let (first, rest): (Vec<_>, Vec<_>) = order.iter().enumerate().partition(|(k, _)| left_out.contains(k));
+        order = first.into_iter().chain(rest).map(|(_, tool)| *tool).collect();
+        match cut_in_turn(name, &shown, keep, &order) {
+            Ok((again, still)) if still.len() < left_out.len() => (cut, left_out) = (again, still),
+            Err(e @ DocError::Kernel(kernel::KernelError::Stopped(_))) => return Err(e),
+            _ => break,
+        }
+    }
+    Ok(cut)
+}
+
+/// `cut` (the surface `name`) cut by each of `tools` in turn ([`kernel::trim_by_met_sheet`]), keeping
+/// what `keep` says, and the places in `tools` of those not found to reach what was left of it.
+fn cut_in_turn(name: &str, cut: &Traced, keep: kernel::TrimKeep<'_>, tools: &[(&str, &Traced)]) -> Result<(Traced, Vec<usize>)> {
+    let (mut cut, mut left_out) = (cut.clone(), Vec::new());
+    for (k, (tool, by)) in tools.iter().enumerate() {
         let kept = kernel::trim_by_met_sheet(&cut.body, &by.body, keep).map_err(|e| match e {
             kernel::KernelError::Invalid(why) => DocError::Invalid(format!("`{name}` can't be trimmed by `{tool}`: {why}")),
             e => e.into(),
         })?;
-        cut = Traced::step(kept, &[&cut]);
+        match kept {
+            Some(kept) => cut = Traced::step(kept, &[&cut]),
+            None => left_out.push(k),
+        }
     }
-    Ok(cut)
+    Ok((cut, left_out))
 }
 
 /// `shown` after all its cuts (`cut_through`, which makes them all, keeping what it is told),
@@ -3446,6 +3469,28 @@ mod tests {
             let (made, warning, blends) = shelf_in_a_vee("1", Some(passed_on));
             let want = passed_on("forced by a test".into());
             assert!(matches!(&made, Err(DocError::Kernel(e)) if *e == want) && warning.is_empty() && blends == 1, "{made:?} {warning} {blends}");
+        }
+    }
+
+    /// A sheet x 0…40, y 0…30 kept at x = 35, cut by a pipe of radius 5 along x = 20 and by a wall on
+    /// x = 18. The pipe leaves the two parts outside it, 15 × 30 each, and the wall runs between
+    /// them: cut first, it takes the far one away, 450; cut second, it crosses neither and left
+    /// 900. Whichever comes first, 450.
+    #[test]
+    fn a_cut_of_a_list_that_ends_in_what_another_took_away_is_made_first() {
+        let xz = Plane::new(Vec3::ZERO, Vec3::X, Vec3::Z).unwrap();
+        let sheet = |seg: Seg2| Traced::unnamed(kernel::extrude_sheet(&xz, &[vec![seg]], -30.0, 0.0).unwrap());
+        let line = |a: (f64, f64), b: (f64, f64)| sheet(Seg2::Line { a: Vec2::new(a.0, a.1), b: Vec2::new(b.0, b.1) });
+        let (base, wall) = (line((0.0, 0.0), (40.0, 0.0)), line((18.0, -8.0), (18.0, 8.0)));
+        let pipe = sheet(Seg2::Arc { center: Vec2::new(20.0, 0.0), radius: 5.0, start: -0.5, sweep: std::f64::consts::PI + 1.0 });
+        let keep = kernel::TrimKeep::Side(Vec3::new(35.0, 15.0, 0.0));
+        let area = |t: &Traced| kernel::measure(&t.body).unwrap().area;
+        let (pipe, wall) = (("Pipe", &pipe), ("Wall", &wall));
+        let (cut, left_out) = cut_in_turn("Base", &base, keep, &[pipe, wall]).unwrap();
+        assert!((area(&cut) - 900.0).abs() < 1e-6 && left_out == [1], "{} {left_out:?}", area(&cut));
+        for tools in [[pipe, wall], [wall, pipe]] {
+            let cut = cut_by_met("Base", base.clone(), keep, &tools).unwrap();
+            assert!((area(&cut) - 450.0).abs() < 1e-6, "{} first: {}", tools[0].0, area(&cut));
         }
     }
 

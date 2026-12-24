@@ -1430,11 +1430,12 @@ pub fn sheets_meeting(_listed: &[ListedSheet<'_>], _extend: bool) -> Result<Shee
     refused("mutual trim")
 }
 
-/// A sheet of a list cut by one of those it meets ([`sheets_meeting`]), keeping what `keep` says.
+/// A sheet of a list cut by one of those it meets ([`sheets_meeting`]), keeping what `keep` says;
+/// `None` where that one isn't found to reach it.
 ///
 /// # Errors
 /// Always, in the stub build.
-pub fn trim_by_met_sheet(_x: &Body, _other: &Body, _keep: TrimKeep) -> Result<Body> {
+pub fn trim_by_met_sheet(_x: &Body, _other: &Body, _keep: TrimKeep) -> Result<Option<Body>> {
     refused("mutual trim")
 }
 

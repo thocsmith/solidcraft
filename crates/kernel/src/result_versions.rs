@@ -380,7 +380,7 @@ mod tests {
         let met = crate::sheets_meeting(&listed, true).unwrap();
         assert!(take_used().has(Family::Split));
         assert_eq!(met.cut_by, [[1], [0]]);
-        crate::trim_by_met_sheet(&floor, met.grown[1].as_ref().unwrap(), keep_floor).unwrap();
+        assert!(crate::trim_by_met_sheet(&floor, met.grown[1].as_ref().unwrap(), keep_floor).unwrap().is_some());
         assert!(take_used().has(Family::Split));
     }
 }
