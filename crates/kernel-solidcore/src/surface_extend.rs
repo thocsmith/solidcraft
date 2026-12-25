@@ -358,7 +358,7 @@ fn plain_planar(record: &brep::Brep) -> bool {
 
 /// The outline of `body`, one flat face with straight edges ([`plain_planar`]), in its plane.
 fn flat_outline(body: &Body) -> Option<solidcore_record::Loop2> {
-    let (record, plane) = (body.record(), body.face_plane(0)?);
+    let (record, plane) = (body.record(), body.planar_face(0)?);
     let brep::Loop::Edges { edges } = record.faces.first()?.loops.first()? else { return None };
     let corners: Option<Vec<_>> = edges
         .iter()
@@ -3120,8 +3120,10 @@ impl Facing<'_> {
     /// distance moves them ([`crate::surfaces::extend`]): the end of a notch, or of a step, whose
     /// sides already run on past it and so aren't carried on by [`Facing::continued`]. `None` for any
     /// other surface, and where the edges can't be moved that far or the outline would cross itself.
-    fn pushed_out(&self, length: f64) -> Attempted<Option<Longer>> {
-        if !plain_planar(&crate::native::brep_record(self.body)?) {
+    /// The edges moved are the far ones, though their ends lie on the sheet as it was.
+    fn pushed_out(&self, picked: &[(usize, usize)], length: f64) -> Attempted<Option<Shown>> {
+        let record = crate::native::brep_record(self.body)?;
+        if !plain_planar(&record) {
             return Ok(None);
         }
         let body = match crate::surfaces::extend(self.body, self.at, length) {
@@ -3133,7 +3135,11 @@ impl Facing<'_> {
         if crosses != Some(Some(false)) {
             return Ok(None);
         }
-        Ok(Some(Longer { body, length, grown: vec![0], free: BTreeSet::new(), sides: self.at.len() }))
+        // its edges are those of the loop it was made from, in the loop's order
+        let Some(brep::Loop::Edges { edges }) = record.faces.first().and_then(|f| f.loops.first()) else { return Ok(None) };
+        let moved = |used: u32| picked.iter().any(|(e, _)| *e == used as usize);
+        let far = edges.iter().enumerate().filter(|(_, u)| moved(u.edge)).map(|(i, _)| i).collect();
+        Ok(Some(Shown { body, far }))
     }
 
     /// `long`, this surface continued, cut back where `other` (the other one, continued) meets it,
@@ -3506,7 +3512,7 @@ pub(crate) fn continued_until<T>(
             return Ok(Shown { body: x.body.clone(), far: Vec::new() });
         }
         let long = match x.continued(builds, picked, length) {
-            Err(refused) if !refused.halts() => x.pushed_out(length)?.ok_or(refused)?,
+            Err(refused) if !refused.halts() => return x.pushed_out(picked, length)?.ok_or(refused),
             long => long?,
         };
         let tol = far_tolerance(x.body.size(), long.length);
