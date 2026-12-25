@@ -15,6 +15,7 @@
 //! | [`certified_chain_hausdorff`]  | none     |
 //! | [`CHAIN_PIECES`]               | none     |
 //! | [`certified_rational_distance_by_span`] | none |
+//! | [`certified_rational_rows_distance`] | none |
 //! | [`interpolation_bound`]        | none     |
 //! | [`unweighted`]                 | none     |
 //!
@@ -57,13 +58,16 @@
 //! lost to underflow.
 //!
 //! [`certified_rational_distance_by_span`] is the span bound for two rational curves, formed
-//! from the bounds of their homogeneous points and of their weights (its docs).
+//! from the bounds of their homogeneous points and of their weights (its docs);
+//! [`certified_rational_rows_distance`] is one bound for the rows of a skin, and for what lies
+//! between them.
 //!
 //! Deviations: none (no upstream counterpart). Non-rational 3D curves only, of degree 1 to
-//! [`MAX_DEGREE`], but for [`certified_rational_distance_by_span`] (rational 3D curves with
-//! positive weights; elsewhere a rational curve is bounded through its non-rational twin,
+//! [`MAX_DEGREE`], but for [`certified_rational_distance_by_span`] and
+//! [`certified_rational_rows_distance`] (rational 3D curves with positive weights; elsewhere a rational curve is bounded through its non-rational twin,
 //! [`unweighted`]); their knot vectors clamped, on one domain for [`certified_distance`],
-//! [`certified_distance_by_span`] and [`certified_rational_distance_by_span`].
+//! [`certified_distance_by_span`], [`certified_rational_distance_by_span`] and
+//! [`certified_rational_rows_distance`].
 
 use crate::error::query::QueryFailure;
 use crate::error::{Result, SolidError};
@@ -81,6 +85,7 @@ const OP_CHAIN: &str = "nurbs::crv_deviation::certified_chain_hausdorff";
 const OP_FIT: &str = "nurbs::crv_deviation::interpolation_bound";
 const OP_UNWEIGHTED: &str = "nurbs::crv_deviation::unweighted";
 const OP_RATIONAL: &str = "nurbs::crv_deviation::certified_rational_distance_by_span";
+const OP_ROWS: &str = "nurbs::crv_deviation::certified_rational_rows_distance";
 
 /// A bound `d` with `|c(u_k) - q_k| <= d` for every point `q_k` of `points` and its
 /// parameter `u_k` of `params`, every rounding of computing it included (module docs): how
@@ -743,30 +748,7 @@ pub fn unweighted(c: &Curve) -> Result<(Curve, f64)> {
 pub fn certified_rational_distance_by_span(a: &Curve, b: &Curve) -> Result<Vec<SpanDistance>> {
     const OP: &str = OP_RATIONAL;
     for c in [a, b] {
-        if !shaped(c) {
-            return Err(SolidError::invalid_input(
-                OP,
-                "a degree of 0 or past the most, or knots that do not fit the points",
-            ));
-        }
-        if !finite(c) || !c.cpts().iter().all(|p| p.w.is_finite()) {
-            return Err(SolidError::invalid_input(OP, "numbers not finite"));
-        }
-        if c.cpts().iter().any(|p| p.w == NOW) {
-            return Err(SolidError::invalid_input(
-                OP,
-                "a curve that is not rational",
-            ));
-        }
-        if c.cpts().iter().any(|p| p.z == NOZ) {
-            return Err(SolidError::invalid_input(OP, "a 2D curve"));
-        }
-        if !c.cpts().iter().all(|p| p.w > 0.0) {
-            return Err(SolidError::invalid_input(
-                OP,
-                "a weight that is not positive",
-            ));
-        }
+        check_rational(c, OP)?;
     }
     let Some(&a0) = a.cpts().first() else {
         return Err(SolidError::invalid_input(OP, "a curve without points"));
@@ -790,14 +772,7 @@ pub fn certified_rational_distance_by_span(a: &Curve, b: &Curve) -> Result<Vec<S
         if x.from != w.from || x.to != w.to {
             return Err(SolidError::query(OP, QueryFailure::Defect { why: "the homogeneous points and the weights of each curve share its knots, so their common spans are the same" }));
         }
-        let mut reach = 0.0_f64;
-        for q in span_points(a, x.from)? {
-            let (qx, qy, qz) = (q.x / q.w, q.y / q.w, q.z / q.w);
-            let d = norm_up(qx - c[0], qy - c[1], qz - c[2])
-                .ok_or_else(|| SolidError::query(OP, QueryFailure::BoundOverflows))?;
-            let size = qx.abs().max(qy.abs()).max(qz.abs()) + c_max;
-            reach = reach.max(d + 2.0 * gamma(2) * size);
-        }
+        let reach = reach_from(span_points(a, x.from)?, c, c_max, OP)?;
         let least = span_points(b, x.from)?
             .iter()
             .fold(f64::INFINITY, |m, q| m.min(q.w));
@@ -815,6 +790,124 @@ pub fn certified_rational_distance_by_span(a: &Curve, b: &Curve) -> Result<Vec<S
         });
     }
     Ok(spans)
+}
+
+/// A bound `d` with `|a_i(t) - b_i(t)| <= d` at every parameter `t` for each pair of rational
+/// curves `a_i`, `b_i` of `a` and `b`, and for every combination of the rows: with factors `m_i`
+/// that are not negative and not all 0, `Σ m_i X_i / Σ m_i W_i` of the one set of rows is within
+/// `d` of that of the other (the point between the rows of a surface of degree 1 across them, on
+/// any scales of the rows' weights). Every rounding of computing it included.
+///
+/// With `X`, `W` the homogeneous point and the weight of a row and `c` the given point, let `e_i`
+/// bound `|(X_b - c W_b) - (X_a - c W_a)|` and `f_i` bound `|W_b - W_a|` over the domain, both
+/// curves of their own ([`certified_distance`]). For a combination, `X_a / W_a` lies in the hull of
+/// the control points of all of `a`, so `|X_a / W_a - c| <= R`, their largest distance from `c`,
+/// and as in [`certified_rational_distance_by_span`]
+/// `b - a = [(X_b - c W_b) - (X_a - c W_a) - (X_a / W_a - c) (W_b - W_a)] / W_b`: at most
+/// `Σ m_i (e_i + R f_i) / Σ m_i W_(b,i)`. A weight of `a_i` is nowhere below the least of its
+/// control points' `w_i`, so `W_(b,i) >= w_i - f_i`, and with
+/// `d = max_i (e_i + R f_i) / (w_i - f_i)` the sum is at most `d`. One row alone is the
+/// combination with the other factors 0.
+///
+/// The weights and the reach are read off `a`'s control points, so a finer `a` gives the closer
+/// bound, however few control points `b` has. `c` is best in the middle of the rows; it is any
+/// point, so its own rounding is none. The moved coordinates round as in
+/// [`certified_rational_distance_by_span`]; the sums, the products, the difference and the
+/// quotient of the last step by `γ_8`. Infinite where some `f_i` reaches `w_i`: nothing is
+/// proved.
+///
+/// # Errors
+///
+/// `InvalidInput` for no rows, two lists of different lengths, `c` not finite, and what
+/// [`certified_rational_distance_by_span`] refuses of a pair; [`QueryFailure::BoundOverflows`]
+/// when a bound overflows the floating range; those of the refinement, the extraction and the
+/// elevation.
+pub fn certified_rational_rows_distance(a: &[Curve], b: &[Curve], c: [f64; 3]) -> Result<f64> {
+    const OP: &str = OP_ROWS;
+    if a.is_empty() || a.len() != b.len() {
+        return Err(SolidError::invalid_input(
+            OP,
+            "no rows, or two lists of rows of different lengths",
+        ));
+    }
+    if !c.iter().all(|v| v.is_finite()) {
+        return Err(SolidError::invalid_input(OP, "numbers not finite"));
+    }
+    for row in a.iter().chain(b) {
+        check_rational(row, OP)?;
+    }
+    let c_max = c.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+    let mut reach = 0.0_f64;
+    for row in a {
+        reach = reach.max(reach_from(row.cpts(), c, c_max, OP)?);
+    }
+    let grow = 1.0 + gamma(8);
+    let mut most = 0.0_f64;
+    for (a, b) in a.iter().zip(b) {
+        let (xa, wa, sa) = moved_homogeneous(a, c, c_max)?;
+        let (xb, wb, sb) = moved_homogeneous(b, c, c_max)?;
+        let points = largest(&by_span(&xa, &xb, OP)?) + 4.0 * gamma(2) * sa.max(sb);
+        let weights = largest(&by_span(&wa, &wb, OP)?);
+        let least = a.cpts().iter().fold(f64::INFINITY, |m, q| m.min(q.w)) - weights;
+        if least.is_nan() || least <= 0.0 {
+            return Ok(f64::INFINITY);
+        }
+        let bound = (points + reach * weights) / least * grow;
+        if !bound.is_finite() {
+            return Err(SolidError::query(OP, QueryFailure::BoundOverflows));
+        }
+        most = most.max(bound);
+    }
+    Ok(most)
+}
+
+/// The largest bound of `spans` (each finite: [`by_span`] refuses another).
+fn largest(spans: &[SpanDistance]) -> f64 {
+    spans.iter().fold(0.0_f64, |m, s| m.max(s.bound))
+}
+
+/// The largest distance of the rational control points `points` from `c`, `c_max` its largest
+/// coordinate, each distance's rounding included ([`certified_rational_distance_by_span`]).
+fn reach_from(points: &[CPoint], c: [f64; 3], c_max: f64, op: &'static str) -> Result<f64> {
+    let mut reach = 0.0_f64;
+    for q in points {
+        let (qx, qy, qz) = (q.x / q.w, q.y / q.w, q.z / q.w);
+        let d = norm_up(qx - c[0], qy - c[1], qz - c[2])
+            .ok_or_else(|| SolidError::query(op, QueryFailure::BoundOverflows))?;
+        let size = qx.abs().max(qy.abs()).max(qz.abs()) + c_max;
+        reach = reach.max(d + 2.0 * gamma(2) * size);
+    }
+    Ok(reach)
+}
+
+/// Refuses a curve the rational bounds do not take: not rational, 2D, with a weight that is not
+/// positive or a number not finite, or with a degree or knots that do not fit.
+fn check_rational(c: &Curve, op: &'static str) -> Result<()> {
+    if !shaped(c) {
+        return Err(SolidError::invalid_input(
+            op,
+            "a degree of 0 or past the most, or knots that do not fit the points",
+        ));
+    }
+    if !finite(c) || !c.cpts().iter().all(|p| p.w.is_finite()) {
+        return Err(SolidError::invalid_input(op, "numbers not finite"));
+    }
+    if c.cpts().iter().any(|p| p.w == NOW) {
+        return Err(SolidError::invalid_input(
+            op,
+            "a curve that is not rational",
+        ));
+    }
+    if c.cpts().iter().any(|p| p.z == NOZ) {
+        return Err(SolidError::invalid_input(op, "a 2D curve"));
+    }
+    if !c.cpts().iter().all(|p| p.w > 0.0) {
+        return Err(SolidError::invalid_input(
+            op,
+            "a weight that is not positive",
+        ));
+    }
+    Ok(())
 }
 
 /// A rational curve's homogeneous points moved to `c` (`X - c W`) and its weights, each as a
@@ -1865,5 +1958,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The rows' bound where it can be worked out by hand, about c = 0. A line from (-1, 0, 0) to
+    /// (1, 0, 0) on weights `w` has the reach R = 1. Shifted by 1/4 in z its homogeneous points
+    /// move by w / 4 and its weights do not: d = (w / 4) / w = 1/4 on any weight. On weights 1/8
+    /// larger it is the same line, but its homogeneous points and its weights each differ by 1/8:
+    /// d = (1/8 + 1 · 1/8) / (1 - 1/8) = 2/7. With both as rows the bound is the larger. On weights
+    /// twice its own, the weights differ by all of them: nothing is proved.
+    #[test]
+    fn rational_rows_bound_is_the_worked_out_one() {
+        let line = |z: f64, w: f64| {
+            let points = [-1.0, 1.0]
+                .iter()
+                .map(|&x| CPoint::weighted(Vec3::new(x, 0.0, z), w))
+                .collect();
+            Curve::new(points, 1, vec![0.0, 0.0, 1.0, 1.0]).unwrap()
+        };
+        let bound =
+            |a: &[Curve], b: &[Curve]| certified_rational_rows_distance(a, b, [0.0; 3]).unwrap();
+        let near = |d: f64, want: f64| assert!(d >= want && d <= want + 1e-13, "{d} {want}");
+        for w in [1.0, 2.0, 0.5] {
+            near(bound(&[line(0.0, w)], &[line(0.25, w)]), 0.25);
+        }
+        near(bound(&[line(0.0, 1.0)], &[line(0.0, 1.125)]), 2.0 / 7.0);
+        let a = [line(0.0, 1.0), line(0.0, 1.0)];
+        near(bound(&a, &[line(0.25, 1.0), line(0.0, 1.125)]), 2.0 / 7.0);
+        assert_eq!(bound(&[line(0.0, 1.0)], &[line(0.0, 2.0)]), f64::INFINITY);
+
+        let c = [0.0; 3];
+        assert!(certified_rational_rows_distance(&[], &[], c).is_err());
+        assert!(certified_rational_rows_distance(&a, &a[..1], c).is_err());
+        assert!(certified_rational_rows_distance(&a, &a, [f64::NAN, 0.0, 0.0]).is_err());
+        let mut plain = line(0.0, 1.0);
+        plain.make_non_rat();
+        assert!(certified_rational_rows_distance(&a[..1], &[plain], c).is_err());
     }
 }

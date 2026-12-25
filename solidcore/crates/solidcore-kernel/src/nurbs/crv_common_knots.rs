@@ -69,19 +69,49 @@
 //! there; the same at the other end. The speeds are those the curves had before their joints were
 //! moved, so curves that ran on from each other then do so again.
 //!
+//! **Rational rows.** An arc or a conic among the curves makes a skin on them rational, so what
+//! must agree is the homogeneous curve `(w x, w y, w z, w)` and not only its projection
+//! ([`rational_rows`]). All of the rows, the polynomial ones on weights of 1, are the rows of one
+//! rational surface, and the removal bounds how far that surface moves in homogeneous space.
+//! That distance mixes millimetres with weights, so it is taken in the column's own frame: about
+//! the middle of the rows' points and in units of their reach from it (1 at the most), where a
+//! change of weight counts as much as the farthest point it moves. What may go then follows the
+//! rows' shape, neither where they lie nor how large they are in millimetres. The certificate is
+//! projective too
+//! ([`certified_rational_rows_distance`]): it holds for each row and for every
+//! combination of rows with weights that are not negative, a ruled strip between two of them.
+//!
+//! A homogeneous curve can be creased where its projection is smooth: two quarters of one
+//! circle, as its two exact quadratic pieces give them, run on at one speed, but the weight turns
+//! at the joint. So a knot as full as the degree is no reason to give the column up here. It is
+//! treated as the ends are: it stays, and so do the distinct knots either side of it. Then the
+//! point on it and the two beside it are the exact union's, bit for bit, in every row, and with
+//! them the tangents that meet there. A face is cut at it, or runs on across it, as on the exact
+//! union. The knots elsewhere are thinned within rounding only, so that what is creased there is
+//! not moved, and removed within the tolerance along the union.
+//!
+//! Every row's bound is against its curve on the exact union of the curves' knots: what a skin
+//! is made on without this. The rows' first and last points, and the two next to them, are that
+//! union's bit for bit, weights included, so columns that meet still do in homogeneous space. A
+//! polynomial row comes out polynomial, and a result with a weight that is not positive is given
+//! up. Rows moved onto shared knots are not put back on their own here ("Shared knots"): such a
+//! knot stays full, as the exact union has it.
+//!
 //! **Work.** The passes that take knots out of a curve poll the caller's cancel token once a knot,
 //! and the removal along the union once for each knot it bounds and each step it takes, so a
 //! cancellation or a spent fuel budget stops the work inside a column. The knots' multiplicities
 //! are read in one pass ([`inner_knots`]).
 //!
-//! Deviations: none (no upstream counterpart). Non-rational 3D curves with clamped knots only:
-//! a rational or 2D curve gives no result (the caller keeps the exact union).
+//! Deviations: none (no upstream counterpart). 3D curves with clamped knots only: a 2D curve, or
+//! a weight that is not positive, gives no result (the caller keeps the exact union).
 
 use crate::error::{Result, SolidError};
 use crate::kernel::CancelToken;
 use crate::math::{EFF_ZERO_PARAM, EFF_ZERO_SQRT};
 use crate::nurbs::crv_basic::Curve;
-use crate::nurbs::crv_deviation::{certified_distance, largest_coordinate};
+use crate::nurbs::crv_deviation::{
+    certified_distance, certified_rational_rows_distance, largest_coordinate,
+};
 use crate::nurbs::crv_tool::p2::make_compatible_exact;
 use crate::nurbs::geom::{dist_cpt_cpt, Interval};
 use crate::nurbs::math::{CPoint, NOW, NOZ};
@@ -101,6 +131,11 @@ pub struct CommonKnots {
     /// `[0, 1]`, `c` a given curve moved onto `[0, 1]` and `c'` its result, every rounding
     /// included. Where the curves were first put on their own knots (module docs), `c` is the
     /// given curve on those: the same points, its knots moved by [`KNOT_SHIFT`] at the most.
+    ///
+    /// Where one of the curves is rational, `c` is the given curve on the exact union of the
+    /// curves' knots (the same curve within that union's rounding), and the bound holds between
+    /// the rows too: for every combination of the homogeneous rows with factors that are not
+    /// negative, against the same combination of the given ones.
     pub bound: f64,
 }
 
@@ -116,12 +151,17 @@ pub struct CommonKnots {
 /// their directions (within rounding) but may change in length, by up to about `1e-6` over the
 /// length of the curve's first (last) knot span, relative.
 ///
-/// `None` where nothing is gained or nothing is proved: a rational or 2D curve, a curve with a
-/// crease or a jump of speed inside (a knot as full as its degree that cannot be thinned, the
-/// curves on their own knots too), a union with no knot that can go, two knots left closer than
-/// a surface keeps apart (or than [`KNOT_SHIFT`], the curves on their own knots), a certified
-/// bound past `tol`, or a curve whose first two or last two points the removal moved. The caller
-/// then keeps the exact union.
+/// Where one of the curves is rational, all of them are taken in homogeneous space (module docs,
+/// "Rational rows"): the first two and last two control points are the exact union's with their
+/// weights, a knot as full as the degree stays with its neighbours, and a polynomial curve comes
+/// out polynomial. The other curves come out as without this.
+///
+/// `None` where nothing is gained or nothing is proved: a 2D curve or a weight that is not
+/// positive; with polynomial curves only, a crease or a jump of speed inside one (a knot as full
+/// as its degree that cannot be thinned, the curves on their own knots too); a union with no knot
+/// that can go, two knots left closer than a surface keeps apart (or than [`KNOT_SHIFT`], the
+/// curves on their own knots), a certified bound past `tol`, or a curve whose first two or last
+/// two points the removal moved. The caller then keeps the exact union.
 ///
 /// # Errors
 ///
@@ -152,12 +192,11 @@ pub fn common_knots_within(
             "a knot vector that is not a clamped one of its curve's size",
         ));
     }
-    if curves
-        .iter()
-        .flat_map(Curve::cpts)
-        .any(|p| p.w != NOW || p.z == NOZ)
-    {
+    if curves.iter().flat_map(Curve::cpts).any(|p| p.z == NOZ) {
         return Ok(None);
+    }
+    if curves.iter().any(weighted) {
+        return rational_rows(curves, tol, cancel);
     }
     let mut given = curves.to_vec();
     for c in &mut given {
@@ -211,16 +250,7 @@ pub fn common_knots_within(
     } else {
         vec![start, first, last]
     };
-    // degree 1 across the rows: knots 0, 0, 1, ..., rows - 1, rows - 1
-    let rows: Vec<Vec<CPoint>> = union.iter().map(|c| c.cpts().to_vec()).collect();
-    let mut u = vec![0.0];
-    let mut at = 0.0;
-    for _ in &rows {
-        u.push(at);
-        at += 1.0;
-    }
-    u.push(at - 1.0);
-    let net = Surface::new(rows, 1, q, u, v)?;
+    let net = across_rows(&union, q, v)?;
     let reduced =
         remove_knots_constrained_polled(&net, None, Some(&keep), left, Direction::V, cancel)?;
     if reduced.m() >= full || knots_fixup_would_move(reduced.v_knots(), least).is_some() {
@@ -251,7 +281,257 @@ pub fn common_knots_within(
     }))
 }
 
-/// The share of the tolerance one step of [`on_its_smoothness`] may move a curve by.
+/// Whether a control point of `c` has a weight.
+fn weighted(c: &Curve) -> bool {
+    c.cpts().iter().any(|p| p.w != NOW)
+}
+
+/// [`common_knots_within`] for curves of which one at least is rational (module docs, "Rational
+/// rows"; the arguments checked there).
+fn rational_rows(
+    curves: &[Curve],
+    tol: f64,
+    cancel: Option<&CancelToken>,
+) -> Result<Option<CommonKnots>> {
+    let rational: Vec<bool> = curves.iter().map(weighted).collect();
+    let mut given = curves.to_vec();
+    for (c, &weighted) in given.iter_mut().zip(&rational) {
+        c.reparam_to_interval(Interval::new(0.0, 1.0))?;
+        if !weighted {
+            c.non_rat_to_rat();
+        }
+    }
+    if !given.iter().all(weights_positive) {
+        return Ok(None);
+    }
+    // the rows a skin is made on without this: what the results are certified against
+    poll(cancel)?;
+    let mut exact = given.clone();
+    make_compatible_exact(&mut exact)?;
+    if !exact.iter().all(weights_positive) {
+        return Ok(None);
+    }
+    let Some(frame) = Frame::of(&exact) else {
+        return Ok(None);
+    };
+    // each row in the column's frame, without the multiplicity it does not need: within the
+    // rounding of its numbers and of moving them there
+    let rounding = ROUNDING * f64::EPSILON * (1.0 + frame.far / frame.size);
+    let mut union = Vec::new();
+    for c in &given {
+        if let Some(thin) = thinned_knots(&frame.enter(c)?, rounding, true, cancel)? {
+            union.push(thin);
+        }
+    }
+    poll(cancel)?;
+    make_compatible_exact(&mut union)?;
+    let (Some(on), Some(full)) = (union.first(), exact.first()) else {
+        return Ok(None);
+    };
+    let (q, v) = (on.degree(), on.knots().to_vec());
+    let points = full.cpts().len();
+    let runs = distinct(v.iter().copied());
+    if runs.len() < 3 {
+        return Ok(None);
+    }
+    // the full knots, the ends among them, and the knots either side of each stay
+    let is_full = |i: Option<usize>| {
+        i.and_then(|i| runs.get(i))
+            .is_some_and(|k: &Knot| k.times >= q)
+    };
+    let keep: Vec<f64> = runs
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| {
+            is_full(i.checked_sub(1)) || is_full(Some(i)) || is_full(i.checked_add(1))
+        })
+        .map(|(_, k)| k.at)
+        .collect();
+    let net = across_rows(&union, q, v)?;
+    // (the certificate below adds its own rounding to what the removal spends)
+    let left = (1.0 - SMOOTH_SHARE) * tol / frame.size;
+    let reduced =
+        remove_knots_constrained_polled(&net, None, Some(&keep), left, Direction::V, cancel)?;
+    let knots = reduced.v_knots();
+    if reduced.m().saturating_add(1) >= points
+        || knots_fixup_would_move(knots, EFF_ZERO_PARAM).is_some()
+    {
+        return Ok(None);
+    }
+    let Some(held) = held_points(knots, full.knots(), q) else {
+        return Ok(None);
+    };
+    let mut made = Vec::new();
+    for ((row, before), &weighted) in reduced.rows().zip(&exact).zip(&rational) {
+        poll(cancel)?;
+        let mut points = frame.leave(row);
+        for &(to, from) in &held {
+            let (Some(slot), Some(&p)) = (points.get_mut(to), before.cpts().get(from)) else {
+                return Ok(None);
+            };
+            *slot = p;
+        }
+        if !weighted {
+            // (the weights of a polynomial row are 1 within rounding)
+            for p in &mut points {
+                *p = CPoint::new(p.x / p.w, p.y / p.w, p.z / p.w, 1.0);
+            }
+        }
+        let after = Curve::new(points, q, knots.to_vec())?;
+        if !weights_positive(&after) {
+            return Ok(None);
+        }
+        made.push(after);
+    }
+    if made.len() != curves.len() {
+        return Ok(None);
+    }
+    poll(cancel)?;
+    let bound = certified_rational_rows_distance(&exact, &made, frame.middle)?;
+    // (a NaN bound proves nothing)
+    if bound.is_nan() || bound > tol {
+        return Ok(None);
+    }
+    for (c, _) in made.iter_mut().zip(&rational).filter(|(_, &w)| !w) {
+        c.make_non_rat();
+    }
+    Ok(Some(CommonKnots {
+        curves: made,
+        bound,
+    }))
+}
+
+/// Whether every control point of `c` is finite and has a positive weight.
+fn weights_positive(c: &Curve) -> bool {
+    c.cpts().iter().all(|p| {
+        p.x.is_finite() && p.y.is_finite() && p.z.is_finite() && p.w.is_finite() && p.w > 0.0
+    })
+}
+
+/// A column's own frame ([`rational_rows`]): homogeneous points about `middle` in units of
+/// `size`, their weights as they are.
+#[derive(Debug, Clone, Copy)]
+struct Frame {
+    /// The middle of the box about the rows' control points.
+    middle: [f64; 3],
+    /// The farthest of those points from it, above 0.
+    size: f64,
+    /// The largest coordinate of those points.
+    far: f64,
+}
+
+impl Frame {
+    /// The frame of `rows` (rational, their weights positive); `None` where their points are all
+    /// one, or too far apart for the floating range.
+    fn of(rows: &[Curve]) -> Option<Self> {
+        let points = || {
+            rows.iter()
+                .flat_map(Curve::cpts)
+                .map(|p| [p.x / p.w, p.y / p.w, p.z / p.w])
+        };
+        let first = points().next()?;
+        let (mut lo, mut hi) = (first, first);
+        for p in points() {
+            for ((l, h), x) in lo.iter_mut().zip(&mut hi).zip(p) {
+                *l = l.min(x);
+                *h = h.max(x);
+            }
+        }
+        let mut middle = lo;
+        for (m, h) in middle.iter_mut().zip(hi) {
+            *m += (h - *m) * 0.5;
+        }
+        let at = CPoint::new(middle[0], middle[1], middle[2], NOW);
+        let (mut size, mut far) = (0.0_f64, 0.0_f64);
+        for [x, y, z] in points() {
+            size = size.max(dist_cpt_cpt(CPoint::new(x, y, z, NOW), at));
+            far = far.max(x.abs()).max(y.abs()).max(z.abs());
+        }
+        (size.is_finite() && size > 0.0 && far.is_finite()).then_some(Self { middle, size, far })
+    }
+
+    /// `c` in the frame.
+    fn enter(&self, c: &Curve) -> Result<Curve> {
+        let ([mx, my, mz], s) = (self.middle, self.size);
+        let points = c
+            .cpts()
+            .iter()
+            .map(|p| {
+                CPoint::new(
+                    (p.x - mx * p.w) / s,
+                    (p.y - my * p.w) / s,
+                    (p.z - mz * p.w) / s,
+                    p.w,
+                )
+            })
+            .collect();
+        Curve::new(points, c.degree(), c.knots().to_vec())
+    }
+
+    /// The control points `row` of the frame where they lie.
+    fn leave(&self, row: &[CPoint]) -> Vec<CPoint> {
+        let ([mx, my, mz], s) = (self.middle, self.size);
+        row.iter()
+            .map(|p| {
+                CPoint::new(
+                    p.x * s + mx * p.w,
+                    p.y * s + my * p.w,
+                    p.z * s + mz * p.w,
+                    p.w,
+                )
+            })
+            .collect()
+    }
+}
+
+/// The control points a removal between held knots leaves as they are, on the knots `to` it left
+/// and on the exact union `from`, both clamped and of degree `q`: the first two, the last two,
+/// and at each interior knot of `to` as full as the degree the point on the curve and the two
+/// beside it. Each is a value of the curve's blossom at the full knot and its neighbour alone, so
+/// the multiplicities elsewhere do not matter. `None` where a full knot of `to` is not one of
+/// `from`.
+fn held_points(to: &[f64], from: &[f64], q: usize) -> Option<Vec<(usize, usize)>> {
+    let last = |knots: &[f64]| knots.len().checked_sub(q.checked_add(2)?);
+    let (n, m) = (last(to)?, last(from)?);
+    let mut held = vec![
+        (0, 0),
+        (1, 1),
+        (n.checked_sub(1)?, m.checked_sub(1)?),
+        (n, m),
+    ];
+    let of = distinct(from.iter().copied());
+    for k in distinct(to.iter().copied()) {
+        if k.times != q {
+            continue;
+        }
+        let same = of.get(of.partition_point(|f| f.at < k.at))?;
+        if same.at != k.at || same.times != q {
+            return None;
+        }
+        // the curve passes through the point before the knot's first index
+        for back in 0..3_usize {
+            held.push((k.first.checked_sub(back)?, same.first.checked_sub(back)?));
+        }
+    }
+    Some(held)
+}
+
+/// `rows` (on one degree `q` and the knots `v`) as the rows of a surface of degree 1 across them.
+fn across_rows(rows: &[Curve], q: usize, v: Vec<f64>) -> Result<Surface> {
+    // knots 0, 0, 1, ..., rows - 1, rows - 1
+    let rows: Vec<Vec<CPoint>> = rows.iter().map(|c| c.cpts().to_vec()).collect();
+    let mut u = vec![0.0];
+    let mut at = 0.0;
+    for _ in &rows {
+        u.push(at);
+        at += 1.0;
+    }
+    u.push(at - 1.0);
+    Surface::new(rows, 1, q, u, v)
+}
+
+/// The share of the tolerance one step of [`on_its_smoothness`] may move a curve by, and the share
+/// the removal along rational rows leaves to its certificate's rounding ([`rational_rows`]).
 const SMOOTH_SHARE: f64 = 0.01;
 
 /// The most a knot moves where a curve is put back on its own knots ([`on_their_own_speed`]):
@@ -450,6 +730,17 @@ fn at_one_speed(c: &Curve) -> Result<Option<Curve>> {
 /// ([`Curve::remove_knot`], A5.8). `None` where a knot stays as full as the degree: the curve
 /// is creased there or its speed jumps.
 fn on_its_smoothness(c: &Curve, tol: f64, cancel: Option<&CancelToken>) -> Result<Option<Curve>> {
+    thinned_knots(c, tol, false, cancel)
+}
+
+/// [`on_its_smoothness`], a rational curve taken in homogeneous space; with `full_stays` a knot
+/// that stays as full as the degree is left so, and the other knots are thinned.
+fn thinned_knots(
+    c: &Curve,
+    tol: f64,
+    full_stays: bool,
+    cancel: Option<&CancelToken>,
+) -> Result<Option<Curve>> {
     let mut out = c.clone();
     for k in inner_knots(c) {
         poll(cancel)?;
@@ -459,7 +750,7 @@ fn on_its_smoothness(c: &Curve, tol: f64, cancel: Option<&CancelToken>) -> Resul
             out = thin;
             left = left.saturating_sub(gone);
         }
-        if left >= c.degree() {
+        if left >= c.degree() && !full_stays {
             return Ok(None);
         }
     }

@@ -1,5 +1,7 @@
 use super::*;
+use crate::math::Vec3;
 use crate::nurbs::crv_tool::p2::make_compatible_exact;
+use crate::nurbs::knots::Side;
 
 fn pt(x: f64, y: f64, z: f64) -> CPoint {
     CPoint::new(x, y, z, NOW)
@@ -391,19 +393,27 @@ fn knots_a_surface_would_move_give_no_result() {
 }
 
 /// Nothing to gain or nothing proved gives no result: two rows whose union has only the two
-/// kept knots (0.3 and 0.6), and a rational row. Fewer than two rows and a tolerance that is
+/// kept knots (0.3 and 0.6), polynomial or on weights of 1, and a row with a weight that is not
+/// positive. Fewer than two rows and a tolerance that is
 /// not a positive number are refused.
 #[test]
 fn no_result_where_nothing_goes_and_refusals() {
     let two = [inserted(&arc(), &[0.3]), inserted(&arc(), &[0.6])];
     assert_eq!(common_knots_within(&two, 1e-6, None).unwrap(), None);
-    let mut rational = inserted(&arc(), &[0.25, 0.5, 0.75]);
-    rational.non_rat_to_rat();
-    let with_rational = [inserted(&arc(), &[0.3, 0.6]), rational];
-    assert_eq!(
-        common_knots_within(&with_rational, 1e-6, None).unwrap(),
-        None
-    );
+    let mut rational = two.clone();
+    rational[1].non_rat_to_rat();
+    assert_eq!(common_knots_within(&rational, 1e-6, None).unwrap(), None);
+    for w in [0.0, -1.0, f64::NAN] {
+        let cut = inserted(&quarter(10.0, 0.0), &[0.25, 0.5, 0.75]);
+        let mut points = cut.cpts().to_vec();
+        points[2].w = w;
+        let bad = Curve::new(points, 2, cut.knots().to_vec()).unwrap();
+        let given = [inserted(&arc(), &[0.3, 0.6]), bad];
+        assert!(
+            !matches!(common_knots_within(&given, 1e-6, None), Ok(Some(_))),
+            "{w}"
+        );
+    }
     assert!(common_knots_within(&[arc()], 1e-6, None).is_err());
     for tol in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         assert!(common_knots_within(&two, tol, None).is_err(), "{tol}");
@@ -512,4 +522,240 @@ fn a_row_of_100_000_points_is_smoothed_in_one_pass() {
     let r = on_its_smoothness(&row, 1e-8, Some(&token));
     assert!(matches!(r, Err(SolidError::Cancelled { .. })));
     assert_eq!(token.polls(), Some(50_000));
+}
+
+/// A quarter of the circle of radius `r` about the z axis, at `z`: the rational quadratic Bezier
+/// through (r, 0), (r, r) and (0, r) on the weights 1, cos 45° and 1.
+fn quarter(r: f64, z: f64) -> Curve {
+    let w = std::f64::consts::FRAC_1_SQRT_2;
+    let points = [[r, 0.0, 1.0], [r, r, w], [0.0, r, 1.0]];
+    Curve::new(
+        points
+            .iter()
+            .map(|&[x, y, w]| CPoint::weighted(Vec3::new(x, y, z), w))
+            .collect(),
+        2,
+        vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+    )
+    .unwrap()
+}
+
+/// Half of that circle as its two exact quarters: one rational quadratic whose knot 0.5 is full,
+/// through (r, 0), (r, r), (0, r), (-r, r), (-r, 0). Both quarters run at the speed
+/// 2 cos 45° r / 0.5 where they meet, along -x, but the weight falls to cos 45° on one side of the
+/// joint and on the other: its slope jumps there, and with it the homogeneous curve's.
+fn half(r: f64, z: f64) -> Curve {
+    let w = std::f64::consts::FRAC_1_SQRT_2;
+    let points = [
+        [r, 0.0, 1.0],
+        [r, r, w],
+        [0.0, r, 1.0],
+        [-r, r, w],
+        [-r, 0.0, 1.0],
+    ];
+    Curve::new(
+        points
+            .iter()
+            .map(|&[x, y, w]| CPoint::weighted(Vec3::new(x, y, z), w))
+            .collect(),
+        2,
+        vec![0.0, 0.0, 0.0, 0.5, 0.5, 1.0, 1.0, 1.0],
+    )
+    .unwrap()
+}
+
+/// The rows of `curves`' exact union.
+fn exact_union(curves: &[Curve]) -> Vec<Curve> {
+    let mut union = curves.to_vec();
+    make_compatible_exact(&mut union).unwrap();
+    union
+}
+
+/// The homogeneous point of `c` at `t`, a polynomial curve's on the weight 1: its homogeneous
+/// points, and its weights as an x coordinate, each evaluated as a curve of its own.
+fn homogeneous(c: &Curve, t: f64) -> [f64; 4] {
+    let at = |of: fn(&CPoint) -> CPoint| {
+        let points = c.cpts().iter().map(of).collect();
+        Curve::new(points, c.degree(), c.knots().to_vec())
+            .unwrap()
+            .eval(t, Side::Left)
+            .unwrap()
+    };
+    let p = at(|p| pt(p.x, p.y, p.z));
+    let w = at(|p| pt(if p.w == NOW { 1.0 } else { p.w }, 0.0, 0.0));
+    [p.x, p.y, p.z, w.x]
+}
+
+/// tangency-labs/solidcraft#35142: an exact arc beside a polynomial curve. A quarter circle of
+/// radius 10 cut at 0.25, 0.5 and 0.75 and a cubic arc cut at 0.3 and 0.6: raised to degree 3
+/// each is one homogeneous cubic over `[0, 1]`. The quadratic's knots are double once it is raised,
+/// so the union is 0.25², 0.3, 0.5², 0.6, 0.75², 12 points a row. Every knot goes within rounding
+/// but the first and the last: 8 points. The first two and last two are the union's bit for bit,
+/// the arc's weights with them; the arc is still the circle, x² + y² = 100, and the polynomial row
+/// still has no weights.
+#[test]
+fn an_arc_beside_a_polynomial_row_keeps_only_the_end_knots() {
+    let given = [
+        inserted(&quarter(10.0, 0.0), &[0.25, 0.5, 0.75]),
+        inserted(&arc(), &[0.3, 0.6]),
+    ];
+    let made = common_knots_within(&given, 1e-9, None).unwrap().unwrap();
+    assert!(made.bound <= 1e-9, "{:e}", made.bound);
+    let union = exact_union(&given);
+    assert_eq!(union[0].cpts().len(), 12);
+    for c in &made.curves {
+        assert_eq!(
+            c.knots(),
+            [0.0, 0.0, 0.0, 0.0, 0.25, 0.25, 0.75, 0.75, 1.0, 1.0, 1.0, 1.0]
+        );
+        assert_eq!(c.cpts().len(), 8);
+    }
+    let (p, u) = (made.curves[0].cpts(), union[0].cpts());
+    assert_eq!([p[0], p[1], p[6], p[7]], [u[0], u[1], u[10], u[11]]);
+    assert_eq!((p[0].w, p[7].w), (1.0, 1.0));
+    for i in 0..=40 {
+        let [x, y, z, w] = homogeneous(&made.curves[0], f64::from(i) / 40.0);
+        assert!((x.hypot(y) / w - 10.0).abs() <= 1e-9 && z.abs() <= 1e-9);
+    }
+    assert!(made.curves[1].cpts().iter().all(|p| p.w == NOW));
+    let off = certified_distance(&made.curves[1], &arc()).unwrap();
+    assert!(off <= 1e-9, "{off:e}");
+}
+
+/// A half circle of two quarters beside a cubic arc cut at 0.2, 0.3, 0.4, 0.6, 0.7 and 0.8. The
+/// circle runs on smoothly at 0.5 but its weight turns there, so in homogeneous space the knot
+/// stays, as full as the degree 3, and so do 0.4 and 0.6 beside it; 0.2 and 0.8 are the ends'
+/// neighbours; 0.3 and 0.7 lie inside a polynomial piece of both rows and go. That leaves
+/// 4 + 2 + 3 + 2 = 11 points a row where the union has 13. The point at the joint and the two
+/// beside it are the union's bit for bit, in both rows, so nothing turns there: the circle's two
+/// sides leave its top along x still.
+#[test]
+fn a_joint_the_weights_turn_at_stays_with_its_neighbours() {
+    let given = [
+        half(10.0, 0.0),
+        inserted(&arc(), &[0.2, 0.3, 0.4, 0.6, 0.7, 0.8]),
+    ];
+    let made = common_knots_within(&given, 1e-9, None).unwrap().unwrap();
+    assert!(made.bound <= 1e-9, "{:e}", made.bound);
+    let union = exact_union(&given);
+    assert_eq!(union[0].cpts().len(), 13);
+    let knots = made.curves[0].knots();
+    assert_eq!(knots.len(), 15);
+    assert_eq!(knots[4..11], [0.2, 0.4, 0.5, 0.5, 0.5, 0.6, 0.8]);
+    // 0.5 stands first at index 6 here and at 7 in the union: the curve passes the point before
+    let (p, u) = (made.curves[0].cpts(), union[0].cpts());
+    assert_eq!(p[4..7], u[5..8]);
+    let top = p[5].to_euclid();
+    assert!(top.x.abs() <= 1e-13 && (top.y - 10.0).abs() <= 1e-13);
+    for q in [p[4], p[6]] {
+        assert!((q.to_euclid().y - 10.0).abs() <= 1e-13);
+    }
+    let (p, u) = (made.curves[1].cpts(), union[1].cpts());
+    for (p, u) in p[4..7].iter().zip(&u[5..8]) {
+        assert_eq!(p.to_euclid(), u.to_euclid());
+    }
+}
+
+/// How far the points of [`moving_rows`] are from curves without inner knots.
+const OUT: f64 = 2e-8;
+
+/// Two rows that move when a knot goes, by about [`OUT`]: a quarter circle cut at 0.2, 0.5 and 0.8
+/// with a point and a weight changed, and a cubic along x with small waves on the inner knots 0.25,
+/// 0.5 and 0.75. Their points reach about 60 mm from the middle of the two.
+fn moving_rows() -> [Curve; 2] {
+    let cut = inserted(&quarter(16.0, 0.0), &[0.2, 0.5, 0.8]);
+    let mut points = cut.cpts().to_vec();
+    points[2].x += OUT;
+    points[3].w += OUT / 64.0;
+    let low = Curve::new(points, 2, cut.knots().to_vec()).unwrap();
+    let waves = [0.0, OUT, -OUT, OUT, -OUT, OUT, 0.0];
+    [low, along_x([0.25, 0.5, 0.75], waves, 32.0)]
+}
+
+/// The bound holds in each row and between them, where taking the knots away costs something. The
+/// quadratic row's knots are double once it is raised to degree 3, so the union is `0.2², 0.25,
+/// 0.5², 0.75, 0.8²`, 12 points a row. Each change of 2e-8 is far within the tolerance of 5e-6, so
+/// every knot may go but the first and the last: 8 points a row. The rows move by more than
+/// rounding (1e-13 of their size). At 101 places along the rows and five between them, on three
+/// scales of the second row's weights, the point of the ruled strip on the results is within the
+/// bound of the one on the exact union.
+#[test]
+fn the_bound_of_rational_rows_holds_between_them() {
+    let given = moving_rows();
+    let made = common_knots_within(&given, 5e-6, None).unwrap().unwrap();
+    assert!(made.bound <= 5e-6, "{:e}", made.bound);
+    let union = exact_union(&given);
+    assert_eq!(union[0].cpts().len(), 12);
+    for c in &made.curves {
+        assert_eq!(
+            c.knots(),
+            [0.0, 0.0, 0.0, 0.0, 0.2, 0.2, 0.8, 0.8, 1.0, 1.0, 1.0, 1.0]
+        );
+    }
+    let strip = |rows: &[Curve], t: f64, s: f64, scale: f64| {
+        let (a, b) = (homogeneous(&rows[0], t), homogeneous(&rows[1], t));
+        let h: Vec<f64> = (0..4)
+            .map(|i| a[i] * (1.0 - s) + b[i] * s * scale)
+            .collect();
+        Vec3::new(h[0] / h[3], h[1] / h[3], h[2] / h[3])
+    };
+    let mut most = 0.0_f64;
+    for i in 0..=100 {
+        for s in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            for scale in [0.5, 1.0, 4.0] {
+                let t = f64::from(i) / 100.0;
+                let d = strip(&made.curves, t, s, scale) - strip(&union, t, s, scale);
+                most = most.max(d.length());
+            }
+        }
+    }
+    assert!(most <= made.bound, "{most:e} {:e}", made.bound);
+    assert!(
+        most > 1e-10,
+        "the rows moved by more than rounding: {most:e}"
+    );
+}
+
+/// What goes follows the rows' shape, not where they lie or their size: the rows of
+/// [`moving_rows`], and the same 1024 mm away and four times as large at four times the
+/// tolerance (each exact in binary but for rounding), come out on the same knots.
+#[test]
+fn rational_rows_keep_the_same_knots_elsewhere_and_larger() {
+    let given = moving_rows();
+    let made = common_knots_within(&given, 5e-6, None).unwrap().unwrap();
+    let moved = given.each_ref().map(|c| {
+        let points = c
+            .cpts()
+            .iter()
+            .map(|p| {
+                let w = if p.w == NOW { 1.0 } else { p.w };
+                let [x, y, z] = [p.x, p.y, p.z].map(|v| 4.0 * v + 1024.0 * w);
+                CPoint::new(x, y, z, p.w)
+            })
+            .collect();
+        Curve::new(points, c.degree(), c.knots().to_vec()).unwrap()
+    });
+    let far = common_knots_within(&moved, 2e-5, None).unwrap().unwrap();
+    assert_eq!(far.curves[0].knots(), made.curves[0].knots());
+    assert!(far.bound <= 2e-5, "{:e}", far.bound);
+}
+
+/// The reduction of rational rows stops wherever it is cancelled, too.
+#[test]
+fn the_reduction_of_rational_rows_stops_at_any_poll() {
+    let given = [
+        half(10.0, 0.0),
+        inserted(&arc(), &[0.2, 0.3, 0.4, 0.6, 0.7, 0.8]),
+    ];
+    let counting = CancelToken::after_polls(u64::MAX);
+    let made = common_knots_within(&given, 1e-9, Some(&counting)).unwrap();
+    assert_eq!(made, common_knots_within(&given, 1e-9, None).unwrap());
+    let polls = counting.polls().unwrap();
+    // each of the 1 + 6 knots thinned, the exact union, the union, the two rows and the
+    // certificate, and the removal along the union once at the least
+    assert!(polls >= 13, "{polls}");
+    for n in 1..=polls {
+        let r = common_knots_within(&given, 1e-9, Some(&CancelToken::after_polls(n)));
+        assert!(matches!(r, Err(SolidError::Cancelled { .. })), "{n}: {r:?}");
+    }
 }
