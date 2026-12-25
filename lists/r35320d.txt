@@ -1,0 +1,7 @@
+eng-new|root|cargo test -p solidcraft-engine --lib --test integration --no-fail-fast -- a_repaired_link_drops_what_named_a_piece an_offset_curve_that_is_there_again_at_another_distance
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- offset_curve offset_curves spline_is_reversed spline_reverse offset_rings repair_link sketch_3d inset
+clippy|root|cargo clippy -p solidcraft-sketch -p solidcraft-engine --all-targets -- -D warnings
+fmt|root|cargo fmt --all --check
+mrg-fetch|root|git fetch -q upstream main
+mrg|root|bash ~/mrg.sh
+mchk|root|cargo check -p solidcraft-sketch -p solidcraft-engine -p solidcraft-ui-egui --all-targets
