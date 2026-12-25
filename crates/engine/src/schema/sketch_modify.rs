@@ -1666,7 +1666,7 @@ pub enum TrimOutcome {
 
 /// An end of a piece cut from a projected spline, ellipse or conic. It is held on that curve, and
 /// drags along it unless something else holds it.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct PieceEnd {
     /// The end point.
     pub point: String,
