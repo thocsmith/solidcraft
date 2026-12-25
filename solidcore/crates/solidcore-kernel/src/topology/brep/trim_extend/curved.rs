@@ -650,7 +650,9 @@ fn winds_left(k: &Kernel, b: &Brep, f: FaceId, old_same: bool) -> Result<bool> {
 /// Round its axis a cone, cylinder, sphere or torus is kept apart so too, and runs on as far as
 /// `distance` takes it on its smallest circle: a corner on a circle near the axis lies much farther
 /// round than the distance measured at the side's middle, and a line that does not reach its corner
-/// would be left for a geodesic without a word.
+/// would be left for a geodesic without a word. Asked for a straight run-off (`Tangent`, `Ruled`)
+/// it is not turned farther than [`Surface::extended_sides`] turns it: past that the caller's flat
+/// extension stands.
 fn grown(
     k: &Kernel,
     s: &Surface,
