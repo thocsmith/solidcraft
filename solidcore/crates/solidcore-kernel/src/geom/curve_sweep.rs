@@ -148,6 +148,67 @@ pub fn span_on_faces(samples: &[Crossing], lies: f64) -> Option<[f64; 2]> {
     (nearest.is_finite() && nearest > 2.0 * own).then_some([-0.5 * behind, 0.5 * ahead])
 }
 
+/// Where a sample of a curve lies to the nearest of its feet ([`lies`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lies {
+    /// Which of the sample's feet is the nearest.
+    pub foot: usize,
+    /// How far the sample is from it.
+    pub off: f64,
+    /// Whether the sample is over the face there: on it, or square off it, so that the foot is
+    /// not merely the nearest place of the face's edge to a point beside it.
+    pub over: bool,
+}
+
+/// How far from square off a face, as the sine of the angle to its normal, a point still counts
+/// as over it ([`lies`]).
+const SQUARE_OFF: f64 = 1e-3;
+
+/// How the sample `s` lies to the nearest of its feet, a sample within `on` of it being on the
+/// face; `None` for a sample with no foot.
+#[must_use]
+pub fn lies(s: &Sample, on: f64) -> Option<Lies> {
+    let mut nearest: Option<Lies> = None;
+    for (foot, (p, normal)) in s.feet.iter().enumerate() {
+        let from = s.at - *p;
+        let off = from.length();
+        if nearest.is_none_or(|n| off < n.off) {
+            let over = off <= on || from.cross(*normal).length() <= SQUARE_OFF * off;
+            nearest = Some(Lies { foot, off, over });
+        }
+    }
+    nearest
+}
+
+/// The heights along the sweep, below and above the curve, that a sheet swept from a curve over
+/// the faces, on them or off them, may span to meet them once at each point of the curve: half
+/// way from its own meeting there to the next, infinite on a side with no next. `lies` is how
+/// far from the faces a curve on them may be. A sample's own meeting is looked for within twice
+/// `off / slant`, where a flat face would be met. `None` where no such span holds the own meeting
+/// of every sample: the faces come as near the curve elsewhere as where it lies over them.
+#[must_use]
+pub fn span_over_faces(samples: &[Crossing], lies: f64) -> Option<[f64; 2]> {
+    // Behind, then ahead: the farthest own meeting, and half way to the next.
+    let (mut own, mut half) = ([0.0_f64; 2], [f64::INFINITY; 2]);
+    for s in samples {
+        let here = 2.0 * (s.off + 1e-3 * lies) / s.slant.max(ALONG_FACE);
+        for ((own, half), hits) in own.iter_mut().zip(&mut half).zip([&s.behind, &s.ahead]) {
+            let (mut met, mut next) = (0.0_f64, f64::INFINITY);
+            for d in hits {
+                if *d <= here {
+                    met = met.max(*d);
+                } else {
+                    next = next.min(*d);
+                }
+            }
+            *own = own.max(met);
+            *half = half.min(0.5 * (met + next));
+        }
+    }
+    let ([behind, ahead], [low, high]) = (own, half);
+    (low > behind + lies && high > ahead + lies).then_some([-low, high])
+}
+
 /// The cosine of the angle between the sweep along `dir` and a face with the unit normal
 /// `normal`, whatever its sign ([`Crossing::slant`]).
 #[must_use]
@@ -563,6 +624,58 @@ pub fn loop_turn(points: &[Point3], dir: Vec3) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A flat sheet z = 0 with its normal up. A point on it, and one 3 above it, are over it; one
+    /// 3 beside its edge at (20, 0, 0) is not, nor one 3 above and 3 beside. Of two feet the
+    /// nearer is taken.
+    #[test]
+    fn a_point_beside_a_face_is_not_over_it() {
+        let sample = |at: Vec3, feet: &[Vec3]| Sample {
+            at,
+            feet: feet.iter().map(|f| (*f, Vec3::Z)).collect(),
+        };
+        let edge = Vec3::new(20.0, 0.0, 0.0);
+        let over = |at: Vec3, foot: Vec3| lies(&sample(at, &[foot]), 1e-6).unwrap().over;
+        assert!(over(edge, edge));
+        assert!(over(edge + Vec3::Z * 3.0, edge));
+        assert!(!over(edge + Vec3::X * 3.0, edge));
+        assert!(!over(edge + Vec3::X * 3.0 + Vec3::Z * 3.0, edge));
+        assert!(lies(&sample(edge, &[]), 1e-6).is_none());
+        let two = sample(Vec3::new(20.0, 0.0, 3.0), &[Vec3::ZERO, edge]);
+        let nearest = lies(&two, 1e-6).unwrap();
+        assert_eq!((nearest.foot, nearest.off, nearest.over), (1, 3.0, true));
+    }
+
+    /// A curve on a tube of radius 10 swept through it meets it again 20 on: the sheet ends half
+    /// way, 10. One 2 outside meets it at 2 and again at 22: half way from the one to the other,
+    /// 12. With nothing else to meet the sheet has no end. Where the next meeting of one point
+    /// (at 5, so half way 2.5) comes before another's own (at 4) no one span parts them.
+    #[test]
+    fn a_sheet_ends_half_way_from_its_own_meeting_to_the_next() {
+        let at = |off: f64, ahead: &[f64], behind: &[f64]| Crossing {
+            off,
+            slant: 1.0,
+            ahead: ahead.to_vec(),
+            behind: behind.to_vec(),
+        };
+        let inf = f64::INFINITY;
+        assert_eq!(
+            span_over_faces(&[at(0.0, &[], &[20.0])], 1e-6),
+            Some([-10.0, inf])
+        );
+        assert_eq!(
+            span_over_faces(&[at(2.0, &[], &[2.0, 22.0])], 1e-6),
+            Some([-12.0, inf])
+        );
+        assert_eq!(
+            span_over_faces(&[at(3.0, &[3.0], &[]), at(0.0, &[0.0], &[])], 1e-6),
+            Some([-inf, inf])
+        );
+        assert_eq!(
+            span_over_faces(&[at(4.0, &[4.0], &[]), at(0.0, &[5.0], &[])], 1e-6),
+            None
+        );
+    }
     use crate::math::det;
     use crate::math::{PI, TWO_PI};
 

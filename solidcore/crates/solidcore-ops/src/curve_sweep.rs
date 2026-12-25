@@ -4,7 +4,7 @@
 use solidcore::geom::curve_sweep as k;
 use solidcore::geom::vector3d::Vec3;
 
-pub use k::{span_on_faces, Crossing, SweepRefusal, ALONG_FACE};
+pub use k::{span_on_faces, span_over_faces, Crossing, Lies, SweepRefusal, ALONG_FACE};
 
 fn vec([x, y, z]: [f64; 3]) -> Vec3 {
     Vec3::new(x, y, z)
@@ -45,6 +45,14 @@ fn kernel_samples(samples: &[Sample]) -> Vec<k::Sample> {
             feet: s.feet.iter().map(|(p, n)| (vec(*p), vec(*n))).collect(),
         })
         .collect()
+}
+
+/// How the sample `s` lies to the nearest of its feet: how far, and whether over the face there
+/// or only beside it ([`k::lies`]). `None` for a sample with no foot.
+#[must_use]
+pub fn lies(s: &Sample, on: f64) -> Option<Lies> {
+    let samples = kernel_samples(std::slice::from_ref(s));
+    samples.first().and_then(|s| k::lies(s, on))
 }
 
 /// Whether the faces turn back from the sweep along the unit direction `dir` somewhere on the

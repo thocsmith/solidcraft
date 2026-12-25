@@ -1,0 +1,500 @@
+//! How far curves stray from a chain of curves at the most, all along them (not upstream).
+//!
+//! [`crate::query::deviation`] measures at stations, so a gap between two stations is missed. Here
+//! the whole of each curve is looked at: both sides are cut into rational Bézier pieces, each
+//! halved until its control points, and so the piece, lie within a given distance of its chord
+//! (the hull of positive weights). What is left is the largest distance from one polyline to
+//! another. A stretch of the first is halved while it could still hold a distance larger than the
+//! largest found: between two of its points the distance is at most the larger of theirs with the
+//! chain's bend between their feet, and at most half their sum with the stretch's length (a
+//! distance changes no faster than the point moves). Every distance reported is one measured, and
+//! [`Spread::within`] says how much larger the true one can be.
+//!
+//! The chain is searched by the boxes of [`BLOCK`] segments, the box the last foot lay in first,
+//! so a chain of hundreds of spans costs little more than one.
+//!
+//! Bounded: [`MOST_POINTS`] points of each polyline and [`MOST_STEPS`] halvings; past them the
+//! answer stands, with the `within` that was reached.
+
+use crate::blend::blend_corner::on_face::{bezier_spans, Hom};
+use crate::curve::curve::CurveKind;
+use crate::curve::from_parameters::EdgeCurve;
+use crate::error::Result;
+use crate::eval::query::{halves, split_at};
+use crate::geom::geom_utility::p1::segment_point_distance;
+use crate::geom::vector3d::{Point3, Vec3};
+use crate::kernel::Kernel;
+
+/// The most points of one polyline.
+const MOST_POINTS: usize = 1 << 16;
+/// The most halvings of the measured curves' stretches.
+const MOST_STEPS: usize = 1 << 17;
+/// The segments of the chain in one box, as a power of two.
+const BLOCK_BITS: u32 = 4;
+/// The segments of the chain in one box.
+const BLOCK: usize = 1 << BLOCK_BITS;
+/// The most chain segments between two feet whose bend is measured.
+const MOST_BENDS: usize = 256;
+/// The part of the largest distance it need not be known closer than.
+const RELATIVE: f64 = 1e-4;
+
+/// A distance and the point it was measured at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stray {
+    /// The distance.
+    pub distance: f64,
+    /// The point of the measured curve.
+    pub at: Point3,
+}
+
+/// How far curves stray from a chain ([`spread`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Spread {
+    /// The largest distance found beside the chain.
+    pub beside: Option<Stray>,
+    /// The largest run found past an end of an open chain.
+    pub past: Option<Stray>,
+    /// How much larger the true largest distances can be.
+    pub within: f64,
+}
+
+/// How a chain is read by [`spread`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reading {
+    /// Whether the chain closes on itself: it has no ends to run past.
+    pub closed: bool,
+    /// The unit direction the chain is swept along: a point whose foot is an end of the chain is
+    /// past it by its distance from the line through that end along this. With none, by its
+    /// distance from the end.
+    pub sweep: Option<Vec3>,
+    /// A run past an end up to this is none.
+    pub on: f64,
+    /// How closely the largest distance is wanted.
+    pub within: f64,
+}
+
+/// The largest distance of a point of `curves` from the chain `chain` (its curves end to end),
+/// beside it and past its ends (see the module notes and [`Reading`]). `None` where one of the
+/// curves has no rational Bézier form to bound it by, or the chain has no length. The curves are as
+/// [`crate::curve::from_parameters::from_parameters`] makes them, a conic's B-spline over its
+/// interval alone.
+///
+/// # Errors
+/// Those of the curves' decomposition into Bézier pieces.
+pub fn spread(
+    k: &Kernel,
+    curves: &[EdgeCurve],
+    chain: &[EdgeCurve],
+    how: &Reading,
+) -> Result<Option<Spread>> {
+    // Each side's chords stay within an eighth of what is asked.
+    let bulge = how.within * 0.125;
+    let mut beziers = Vec::new();
+    for c in chain {
+        let Some(more) = pieces(k, c)? else {
+            return Ok(None);
+        };
+        beziers.extend(more);
+    }
+    let Some((points, off)) = chords(beziers, bulge) else {
+        return Ok(None);
+    };
+    let Some(chain) = Chain::new(points, off, how) else {
+        return Ok(None);
+    };
+    let mut out = Spread::default();
+    let mut within = 0.0_f64;
+    for c in curves {
+        let Some((points, off)) = pieces(k, c)?.and_then(|p| chords(p, bulge)) else {
+            return Ok(None);
+        };
+        within = within.max(off + chain.stray_along(&points, how.within, &mut out));
+    }
+    out.within = within + chain.off;
+    Ok(Some(out))
+}
+
+/// The rational Bézier pieces of `c` over its interval, in order. (A conic from
+/// [`crate::curve::from_parameters::from_parameters`] has its B-spline over its interval alone, so
+/// it is not cut at an angle taken for the B-spline's parameter.)
+fn pieces(k: &Kernel, c: &EdgeCurve) -> Result<Option<Vec<Vec<Hom>>>> {
+    let (from, to) = (c.interval.min(), c.interval.max());
+    if let CurveKind::Line(_) = c.curve.kind() {
+        let (p, q) = (
+            c.curve.evaluate_point(k, from)?,
+            c.curve.evaluate_point(k, to)?,
+        );
+        return Ok(Some(vec![vec![[p.x, p.y, p.z, 1.0], [q.x, q.y, q.z, 1.0]]]));
+    }
+    let Some(spans) = bezier_spans(k, &c.curve)? else {
+        return Ok(None);
+    };
+    let mut out = Vec::new();
+    for ([a, b], mut piece) in spans {
+        let (lo, hi) = (a.max(from), b.min(to));
+        if !(lo < hi) {
+            continue;
+        }
+        if hi < b {
+            piece = split_at(&piece, (hi - a) / (b - a)).0;
+        }
+        if lo > a {
+            piece = split_at(&piece, (lo - a) / (hi - a)).1;
+        }
+        out.push(piece);
+    }
+    Ok((!out.is_empty()).then_some(out))
+}
+
+/// The points of a polyline that `pieces` stay within the returned distance of (`bulge`, unless
+/// that takes more than [`MOST_POINTS`]); `None` for a point that is not finite.
+fn chords(pieces: Vec<Vec<Hom>>, bulge: f64) -> Option<(Vec<Point3>, f64)> {
+    let mut points: Vec<Point3> = Vec::new();
+    let mut off = 0.0_f64;
+    let mut todo = pieces;
+    todo.reverse();
+    while let Some(piece) = todo.pop() {
+        let (from, to) = (at(piece.first()?)?, at(piece.last()?)?);
+        let mut far = 0.0_f64;
+        for h in &piece {
+            far = far.max(segment_point_distance(from, to, at(h)?).0);
+        }
+        if far > bulge && points.len() + todo.len() < MOST_POINTS {
+            let (left, right) = halves(&piece);
+            todo.push(right);
+            todo.push(left);
+            continue;
+        }
+        off = off.max(far);
+        if points.last() != Some(&from) {
+            points.push(from);
+        }
+        points.push(to);
+    }
+    (points.len() > 1).then_some((points, off))
+}
+
+/// The point of a homogeneous control point; `None` where it is not finite.
+fn at(h: &Hom) -> Option<Point3> {
+    let [x, y, z, w] = *h;
+    let p = Vec3::new(x / w, y / w, z / w);
+    (p.x.is_finite() && p.y.is_finite() && p.z.is_finite()).then_some(p)
+}
+
+/// A point's nearest point of a chain.
+#[derive(Clone, Copy, Debug)]
+struct Foot {
+    distance: f64,
+    segment: usize,
+    at: Point3,
+    /// The end of an open chain it is.
+    end: Option<Point3>,
+}
+
+/// A point of a measured curve against a chain: its foot, and how far past the chain's end.
+#[derive(Clone, Copy, Debug)]
+struct Read {
+    p: Point3,
+    foot: Foot,
+    past: Option<f64>,
+}
+
+/// Neighbouring segments of a chain in one box.
+struct Block {
+    lo: Point3,
+    hi: Point3,
+    segments: Vec<(usize, Point3, Point3)>,
+}
+
+impl Block {
+    fn grown(&mut self, i: usize, a: Point3, b: Point3) {
+        for p in [a, b] {
+            self.lo = Vec3::new(self.lo.x.min(p.x), self.lo.y.min(p.y), self.lo.z.min(p.z));
+            self.hi = Vec3::new(self.hi.x.max(p.x), self.hi.y.max(p.y), self.hi.z.max(p.z));
+        }
+        self.segments.push((i, a, b));
+    }
+
+    /// How far `p` is from the box.
+    fn distance(&self, p: Point3) -> f64 {
+        let out = |lo: f64, hi: f64, x: f64| (lo - x).max(x - hi).max(0.0);
+        Vec3::new(
+            out(self.lo.x, self.hi.x, p.x),
+            out(self.lo.y, self.hi.y, p.y),
+            out(self.lo.z, self.hi.z, p.z),
+        )
+        .length()
+    }
+}
+
+struct Chain<'a> {
+    points: Vec<Point3>,
+    blocks: Vec<Block>,
+    off: f64,
+    how: &'a Reading,
+}
+
+impl<'a> Chain<'a> {
+    fn new(points: Vec<Point3>, off: f64, how: &'a Reading) -> Option<Self> {
+        let mut blocks: Vec<Block> = Vec::new();
+        for (i, pair) in points.windows(2).enumerate() {
+            let [a, b] = *pair else { continue };
+            match blocks.last_mut() {
+                Some(block) if block.segments.len() < BLOCK => block.grown(i, a, b),
+                _ => {
+                    let mut block = Block {
+                        lo: a,
+                        hi: a,
+                        segments: Vec::new(),
+                    };
+                    block.grown(i, a, b);
+                    blocks.push(block);
+                }
+            }
+        }
+        (!blocks.is_empty()).then_some(Chain {
+            points,
+            blocks,
+            off,
+            how,
+        })
+    }
+
+    /// `p` against the chain, looked for first beside the segment `near`.
+    fn read(&self, p: Point3, near: usize) -> Read {
+        let last = self.points.len().saturating_sub(2);
+        let mut foot = Foot {
+            distance: f64::INFINITY,
+            segment: 0,
+            at: p,
+            end: None,
+        };
+        let first = self.blocks.get(near >> BLOCK_BITS);
+        for block in first.into_iter().chain(&self.blocks) {
+            if block.distance(p) >= foot.distance {
+                continue;
+            }
+            for &(i, a, b) in &block.segments {
+                let (distance, t) = segment_point_distance(a, b, p);
+                if distance < foot.distance {
+                    let end = if self.how.closed {
+                        None
+                    } else if i == 0 && t <= 0.0 {
+                        Some(a)
+                    } else if i == last && t >= 1.0 {
+                        Some(b)
+                    } else {
+                        None
+                    };
+                    foot = Foot {
+                        distance,
+                        segment: i,
+                        at: a + (b - a) * t,
+                        end,
+                    };
+                }
+            }
+        }
+        let past = foot
+            .end
+            .map(|end| {
+                let off = p - end;
+                self.how
+                    .sweep
+                    .map_or(foot.distance, |d| (off - d * off.dot(d)).length())
+            })
+            .filter(|run| *run > self.how.on);
+        Read { p, foot, past }
+    }
+
+    /// How far the chain bends from the chord between two feet.
+    fn bend(&self, a: &Foot, b: &Foot) -> f64 {
+        let (lo, hi) = (a.segment.min(b.segment), a.segment.max(b.segment));
+        if hi - lo > MOST_BENDS {
+            return f64::INFINITY;
+        }
+        let between = self.points.get(lo + 1..=hi).unwrap_or_default();
+        between
+            .iter()
+            .map(|v| segment_point_distance(a.at, b.at, *v).0)
+            .fold(0.0, f64::max)
+    }
+
+    /// The largest distances of the polyline `points` from the chain, kept in `out` where larger
+    /// than those there, and how much larger the true ones can be: `within` or a ten-thousandth of
+    /// them, where [`MOST_STEPS`] allow.
+    fn stray_along(&self, points: &[Point3], within: f64, out: &mut Spread) -> f64 {
+        let mut todo: Vec<[Read; 2]> = Vec::new();
+        let mut before: Option<Read> = None;
+        for p in points {
+            let read = self.read(*p, before.map_or(0, |b| b.foot.segment));
+            keep(out, &read);
+            if let Some(before) = before {
+                todo.push([before, read]);
+            }
+            before = Some(read);
+        }
+        let (mut steps, mut left) = (0_usize, 0.0_f64);
+        while let Some([a, b]) = todo.pop() {
+            let more = self.could_be_more(&a, &b, out);
+            let largest = found(out.beside).max(found(out.past));
+            if more <= within.max(RELATIVE * largest) || steps >= MOST_STEPS {
+                left = left.max(more);
+                continue;
+            }
+            steps += 1;
+            let middle = self.read((a.p + b.p) * 0.5, a.foot.segment);
+            keep(out, &middle);
+            todo.push([middle, b]);
+            todo.push([a, middle]);
+        }
+        left
+    }
+
+    /// How much larger than the largest distances in `out` one between `a` and `b` can be.
+    fn could_be_more(&self, a: &Read, b: &Read, out: &Spread) -> f64 {
+        let length = a.p.distance(b.p);
+        let slow = 0.5 * (a.foot.distance + b.foot.distance + length);
+        let beside = match (a.past, b.past) {
+            // Past one end all along: the run is a distance from one line, largest at an end of
+            // the stretch.
+            (Some(_), Some(_)) if a.foot.end == b.foot.end => return 0.0,
+            (None, None) => {
+                slow.min(a.foot.distance.max(b.foot.distance) + self.bend(&a.foot, &b.foot))
+            }
+            _ => slow,
+        };
+        let past = a.past.into_iter().chain(b.past).fold(0.0, f64::max);
+        let past = if past > 0.0 { past + length } else { 0.0 };
+        (beside - found(out.beside))
+            .max(past - found(out.past))
+            .max(0.0)
+    }
+}
+
+fn found(s: Option<Stray>) -> f64 {
+    s.map_or(0.0, |s| s.distance)
+}
+
+/// Keeps `read` in `out` where it is farther than what is there.
+fn keep(out: &mut Spread, read: &Read) {
+    let (slot, distance) = match read.past {
+        Some(run) => (&mut out.past, run),
+        None => (&mut out.beside, read.foot.distance),
+    };
+    if slot.is_none_or(|s| distance > s.distance) {
+        *slot = Some(Stray {
+            distance,
+            at: read.p,
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::math::{det, PI};
+
+    /// The polyline through `points` as a chain, against the polyline `curve`.
+    fn stray(curve: &[Point3], chain: &[Point3], closed: bool, sweep: Option<Vec3>) -> Spread {
+        let how = Reading {
+            closed,
+            sweep,
+            on: 1e-5,
+            within: 1e-6,
+        };
+        let chain = Chain::new(chain.to_vec(), 0.0, &how).unwrap();
+        let mut out = Spread::default();
+        out.within = chain.stray_along(curve, 1e-6, &mut out);
+        out
+    }
+
+    /// A polyline of `n` chords round the circle of radius `r`.
+    fn ring(r: f64, n: usize) -> Vec<Point3> {
+        (0..=n)
+            .map(|i| {
+                let t = 2.0 * PI * i as f64 / n as f64;
+                Vec3::new(r * det::cos(t), r * det::sin(t), 0.0)
+            })
+            .collect()
+    }
+
+    /// The circle of radius 10 touches the sides of the regular octagon round it at 0, 45, ...
+    /// degrees, where every even station lies. It is farthest from the octagon half way between,
+    /// `10 (1 - cos 22.5 deg)` = 0.761205 from the nearest side.
+    #[test]
+    fn the_largest_gap_between_touching_points_is_found() {
+        let corner = 10.0 / det::cos(PI / 8.0);
+        let octagon: Vec<Point3> = (0..=8)
+            .map(|i| {
+                let t = PI / 8.0 + PI / 4.0 * f64::from(i);
+                Vec3::new(corner * det::cos(t), corner * det::sin(t), 0.0)
+            })
+            .collect();
+        let s = stray(&ring(10.0, 4096), &octagon, true, None);
+        let want = 10.0 * (1.0 - det::cos(PI / 8.0));
+        let beside = s.beside.unwrap();
+        assert!((beside.distance - want).abs() < 1e-4, "{s:?} vs {want}");
+        assert!(s.past.is_none() && s.within < 1e-3 * want, "{s:?}");
+    }
+
+    /// One curve in chords of unlike lengths lies on itself: nothing but the chords' own bulge,
+    /// `10 (1 - cos(pi / 1000))` = 4.9e-5, is found, and little more is left open.
+    #[test]
+    fn one_curve_cut_two_ways_lies_on_itself() {
+        let s = stray(&ring(10.0, 4096), &ring(10.0, 1000), true, None);
+        let bulge = 10.0 * (1.0 - det::cos(PI / 1000.0));
+        let found = s.beside.unwrap().distance;
+        assert!(found <= 1.01 * bulge, "{s:?} vs {bulge}");
+        assert!(s.within <= 2.0 * bulge, "{s:?}");
+    }
+
+    /// The line y = 0 ... 20 at x = 27 against the chain from y = 5 to 15 there, 3 above it: 3
+    /// beside it, and 5 past each end across the sweep. With no sweep a point past the end is as
+    /// far as the end is.
+    #[test]
+    fn a_run_past_an_end_is_told_from_a_gap_beside() {
+        let line = [Vec3::new(27.0, 0.0, 0.0), Vec3::new(27.0, 20.0, 0.0)];
+        let chain = [Vec3::new(27.0, 5.0, 3.0), Vec3::new(27.0, 15.0, 3.0)];
+        let s = stray(&line, &chain, false, Some(Vec3::Z));
+        assert!((s.beside.unwrap().distance - 3.0).abs() < 1e-3, "{s:?}");
+        assert!((s.past.unwrap().distance - 5.0).abs() < 1e-9, "{s:?}");
+        let s = stray(&line, &chain, false, None);
+        assert!(
+            (s.past.unwrap().distance - 34f64.sqrt()).abs() < 1e-9,
+            "{s:?}"
+        );
+    }
+
+    /// Against the slanted line z = y / 5 the gap grows along the curve: at y = 20 it is
+    /// 20 / sqrt 26.
+    #[test]
+    fn a_growing_gap_is_largest_at_the_end() {
+        let line = [Vec3::new(27.0, 0.0, 0.0), Vec3::new(27.0, 20.0, 0.0)];
+        let chain = [Vec3::new(27.0, -10.0, -2.0), Vec3::new(27.0, 30.0, 6.0)];
+        let s = stray(&line, &chain, false, Some(Vec3::Z));
+        let beside = s.beside.unwrap();
+        assert!(
+            (beside.distance - 20.0 / 26f64.sqrt()).abs() < 1e-12,
+            "{s:?}"
+        );
+        assert_eq!(beside.at, line[1]);
+    }
+
+    /// A cubic whose hull is 3 off its chord is cut into chords that stay within what is asked.
+    #[test]
+    fn a_bent_piece_is_cut_into_chords_near_it() {
+        let cubic: Vec<Hom> = vec![
+            [0.0, 0.0, 0.0, 1.0],
+            [1.0, 3.0, 0.0, 1.0],
+            [2.0, 3.0, 0.0, 1.0],
+            [3.0, 0.0, 0.0, 1.0],
+        ];
+        let (points, off) = chords(vec![cubic], 1e-3).unwrap();
+        assert!(off <= 1e-3 && points.len() > 8, "{off} {}", points.len());
+        // x = 3t, y = 9 t (1 - t) = x (3 - x).
+        for p in &points {
+            assert!((p.y - p.x * (3.0 - p.x)).abs() < 1e-12, "{p:?}");
+        }
+    }
+}
