@@ -134,7 +134,7 @@ impl<'a> PickBody<'a> {
         let all = edge_name_index(self.b);
         let Some(name) = all.names.get(hit.edge) else { return true };
         let shared = strip_edge_number(name);
-        let counted = || all.names.iter().enumerate().filter(|(_, n)| strip_edge_number(n) == shared).map(|(edge, _)| edge);
+        let counted = || all.names.iter().enumerate().filter(move |(_, n)| strip_edge_number(n) == shared).map(|(edge, _)| edge);
         // Of those, the ones that run as the picked one did. Where none does the face was turned,
         // and the way they run tells nothing.
         let runs = |edge: usize| runs_like(&self.b.body, edge, held);
