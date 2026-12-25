@@ -16,7 +16,7 @@ use solidcraft_geom::Aabb3;
 use super::surface::seam_point;
 use super::*;
 use crate::Position;
-use crate::name_lookup::{EdgeHit, clear_of_ends, exact_edge_through, locate_edge, lookup_stopped, pick_reach};
+use crate::name_lookup::{EdgeHit, clear_of_ends, locate_edge, lookup_stopped, pick_reach};
 use crate::naming::{edge_name_index, edge_names_at};
 use crate::piece_names::strip_edge_number;
 
@@ -143,8 +143,8 @@ impl<'a> PickBody<'a> {
         if !like(hit.edge) {
             return false;
         }
-        // Clear of its ends, the pick is on this edge and no other.
-        if hit.on_point && clear_of_ends(self.b, hit.edge, p) {
+        // Away from its ends, the pick is on this edge and no other.
+        if hit.on_point && away_from_ends(self.b, hit.edge, p) {
             return true;
         }
         // A body moved or stretched as a whole carries the pick with it, onto its edge. What can't
@@ -157,7 +157,7 @@ impl<'a> PickBody<'a> {
             return true;
         }
         // Else its outline changed. The pick may still lie where it was, on another of them.
-        if exact_edge_through(self.b, p).is_some_and(|there| there != hit.edge && counted().any(|edge| edge == there) && like(there)) {
+        if edge_through(self.b, p).is_some_and(|there| there != hit.edge && counted().any(|edge| edge == there) && like(there)) {
             return false;
         }
         // The number is the picked edge's while no edge like it lies nearer and it counts along the
@@ -173,8 +173,32 @@ impl<'a> PickBody<'a> {
         let reach = pick_reach(self.b);
         held.is_kept()
             && self.bounds().is_some_and(|now| now.min.dist(held.min) <= reach && now.max.dist(held.max) <= reach)
-            && exact_edge_through(self.b, p).is_some_and(|edge| runs_as_held(&self.b.body, edge, held))
+            && edge_through(self.b, p).is_some_and(|edge| runs_as_held(&self.b.body, edge, held))
     }
+
+    /// Whether the edge at `p` has the name `name` but for its number, and runs as the picked one did
+    /// (`held`, where that is kept): a piece of that edge, cut in two since, or that edge numbered
+    /// otherwise.
+    fn has_piece_at(&self, p: Vec3, name: &str, held: Option<&EdgeRef>) -> bool {
+        edge_through(self.b, p).is_some_and(|edge| {
+            let now = edge_name_index(self.b);
+            now.names.get(edge).is_some_and(|now| strip_edge_number(now) == strip_edge_number(name))
+                && held.is_none_or(|r| !r.is_kept() || runs_like(&self.b.body, edge, r))
+        })
+    }
+}
+
+/// Whether a pick at `p`, on edge `edge` of `b`, is on no other edge that meets it: clear of its
+/// ends, or anywhere on an edge that closes on itself (a hole's rim), whose one vertex, often just
+/// where a rim is picked, is no corner.
+fn away_from_ends(b: &ModelBody, edge: usize, p: Vec3) -> bool {
+    clear_of_ends(b, edge, p) || b.body.topology().edge_vertices(edge).is_some_and(|[start, end]| start == end)
+}
+
+/// The edge of `b` that `p` lies on, and no other that meets it there. `None` for a mesh body.
+fn edge_through(b: &ModelBody, p: Vec3) -> Option<usize> {
+    let (d, edge) = kernel::comb_edge_near(&b.body, p).ok().flatten()?;
+    (d <= pick_reach(b) && away_from_ends(b, edge, p)).then_some(edge)
 }
 
 /// The axis (0 to 2) a box of size `size` is widest along, the first of equal ones. The edges of one
@@ -219,7 +243,8 @@ pub(super) fn followed(bodies: &[&ModelBody], held: Held, picks: &[Position], do
                 hit.point
             }
             None => {
-                if place.is_none_or(|r| !on.iter().any(|b| b.unchanged_at(p, r))) {
+                let still_there = |b: &PickBody| place.is_some_and(|r| b.unchanged_at(p, r)) || b.has_piece_at(p, name, place);
+                if !on.iter().any(still_there) {
                     go_on()?;
                     doubts.is_lost(p);
                 }
