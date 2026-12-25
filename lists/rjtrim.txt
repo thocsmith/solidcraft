@@ -1,0 +1,1 @@
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
