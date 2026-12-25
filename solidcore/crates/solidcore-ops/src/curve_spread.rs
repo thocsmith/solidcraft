@@ -105,6 +105,7 @@ pub fn spread(curves: &[Piece], chain: &[Piece], how: &Reading) -> Result<Option
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)] // closed-form oracles, not ops geometry
 mod tests {
     use super::*;
     use solidcore::math::det;

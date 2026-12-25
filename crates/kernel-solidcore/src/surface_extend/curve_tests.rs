@@ -259,9 +259,8 @@ fn a_closed_curve_round_a_disc_or_a_tube() {
         let c = at(0.0, 0.0, z);
         vec![vec![arc(at(r, 0.0, z), c, PI)], vec![arc(at(-r, 0.0, z), c, PI)]]
     };
-    let half = |start: f64| Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 10.0, start, sweep: PI };
-    let disc = patch_region(&Plane::XY, &Region2 { outer: Loop2 { segs: vec![half(0.0), half(PI)] }, holes: vec![] }).unwrap();
-    let (out, notes) = up_to(&disc, &[at(0.0, 10.0, 0.0), at(0.0, -10.0, 0.0)], &circle(15.0, 0.0), ExtendMode::Natural).unwrap();
+    let disc = patch_region(&Plane::XY, &Region2 { outer: Loop2::circle(Vec2::new(0.0, 0.0), 10.0), holes: vec![] }).unwrap();
+    let (out, notes) = up_to(&disc, &[at(0.0, 10.0, 0.0)], &circle(15.0, 0.0), ExtendMode::Natural).unwrap();
     assert!(rel(area(&out), 225.0 * PI) < 1e-3, "{}", area(&out)); // (measured on meshes)
     assert!(notes.is_empty(), "{notes:?}");
     let (out, notes) = up_to(&cylinder(TAU), &[at(0.0, 10.0, 20.0)], &circle(10.0, 26.0), ExtendMode::Natural).unwrap();
