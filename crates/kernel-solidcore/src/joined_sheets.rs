@@ -394,7 +394,10 @@ fn runs_on_to(r: &Brep, e: &b::Edge, to: Vec3) -> bool {
         r.faces.get(u.face as usize).is_some_and(|f| {
             f.nurbs.is_none()
                 && matches!(f.surface, b::Surface::Plane { .. } | b::Surface::PlaneThrough { .. })
-                && ExactSurface::new(&f.surface).is_ok_and(|s| s.project(to, None, 0.5 * r.tolerance).is_some())
+                && ExactSurface::new(&f.surface).is_ok_and(|s| {
+                    // A plane's `project` gives the foot of a point however far off it is.
+                    s.project(to, None, 0.5 * r.tolerance).and_then(|uv| s.point(uv)).is_some_and(|foot| foot.dist(to) <= 0.5 * r.tolerance)
+                })
         })
     };
     e.nurbs.is_none() && matches!(e.curve, b::Curve::Line { .. }) && e.uses.iter().all(holds)

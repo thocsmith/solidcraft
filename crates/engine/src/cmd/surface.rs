@@ -2477,10 +2477,13 @@ mod tests {
     /// (10, 10) to (0, 20) drawn on the YZ plane and run out along x (-10..10): its faces lean
     /// one up and one down. B is the sheet x = 0 (y -10..15, z 0..20), whose normal is level, so
     /// along the seam (A's fold drawn on B) the face pointing most up is A's at one edge and B at
-    /// the other: the distances would swap sides at the fold. An equal bevel builds it.
+    /// the other: the distances would swap sides at the fold. An equal bevel builds it. B from y = -8 or
+    /// -12 is refused the same: the cuts square to the seam's two ends, y + z = 0 and z - y = 20, leave
+    /// B's piece beside the seam whole on its far side or narrow it to a point there, which is no reason
+    /// to build what was refused.
     #[test]
     fn surface_chamfer_refuses_a_reference_that_changes_along_a_seam() {
-        let fold = || {
+        let fold = |from: f64| {
             let mut s = Session::default();
             run(&mut s, "sketch.create", json!({"plane": "YZ", "name": "A sketch"}));
             // YZ sketches have u along Y and v along Z.
@@ -2492,25 +2495,28 @@ mod tests {
                 "surface.extrude",
                 json!({"sketch": "A sketch", "curves": ["l0", "l1"], "distance": 20, "direction": "symmetric", "body_name": "A"}),
             );
-            sheet(&mut s, "YZ", "B", [-10.0, 0.0], [15.0, 20.0]);
+            sheet(&mut s, "YZ", "B", [from, 0.0], [15.0, 20.0]);
             s
         };
         let faces = json!({"a": {"body": "A", "point": [5, 5, 5]}, "b": {"body": "B", "point": [0, -5, 10]}, "distance": 1});
         for (extra, value) in [("distance2", json!(2)), ("angle", json!("30 deg"))] {
-            for flip in [false, true] {
-                let mut s = fold();
+            for (flip, from) in [false, true].into_iter().flat_map(|flip| [-10.0, -8.0, -12.0].map(|from| (flip, from))) {
+                let mut s = fold(from);
                 let before = s.doc.features.len();
                 let mut p = faces.clone();
                 p[extra] = value.clone();
                 p["flip"] = json!(flip);
                 let err = s.execute("surface.chamfer", &p).expect_err(extra).to_string();
-                assert!(err.contains("the seam through [0, 5, 5] mm") || err.contains("the seam through [0, 5, 15] mm"), "{extra} {flip}: {err}");
-                assert!(err.contains("give `distance` alone"), "{extra} {flip}: {err}");
+                assert!(
+                    err.contains("the seam through [0, 5, 5] mm") || err.contains("the seam through [0, 5, 15] mm"),
+                    "{extra} {flip} {from}: {err}"
+                );
+                assert!(err.contains("give `distance` alone"), "{extra} {flip} {from}: {err}");
                 assert_eq!(s.doc.features.len(), before);
                 assert!(s.world_state().unwrap().body("B").is_some());
             }
         }
-        let mut s = fold();
+        let mut s = fold(-10.0);
         run(&mut s, "surface.chamfer", faces);
         let st = s.world_state().unwrap();
         let a = &st.body("A").unwrap().body;

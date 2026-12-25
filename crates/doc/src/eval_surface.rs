@@ -2358,7 +2358,9 @@ fn round_the_seam(sewn: &Traced, round: SeamBlend<'_>) -> Result<Traced> {
     }
     let rounded = match round(&sewn.body, &picks, true) {
         Ok(rounded) => rounded,
-        Err(e) if stopped(&e) => return Err(e),
+        // A refusal that is not the kernel's (a chamfer whose reference surface changes along a seam)
+        // is no blend that failed: with the seams' ends set apart it would be built without asking.
+        Err(e) if stopped(&e) || matches!(e, DocError::Invalid(_)) => return Err(e),
         Err(e) => {
             // The code of the blend as it is, before the try below fails with its own.
             let code = match &e {
