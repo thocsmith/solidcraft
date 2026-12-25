@@ -9665,11 +9665,12 @@ fn recall(app: &SolveApp, dialog: &mut Dialog) {
         }
         // The Distance or Thickness comes back. What was set on single faces, and the places a
         // size varied between, were that dialog's picks. A tolerance that comes back opens the section it is in.
-        (Kind::Surface(crate::dialogs_surface::Surf::Offset { varies, end, own, saved, tolerance, show_advanced, .. }), _) => {
+        (Kind::Surface(crate::dialogs_surface::Surf::Offset { varies, end, own, show_own, saved, tolerance, show_advanced, .. }), _) => {
             *show_advanced = !tolerance.trim().is_empty();
             *varies = false;
             end.clear();
             own.clear();
+            *show_own = false;
             *saved = None;
         }
         (Kind::Surface(crate::dialogs_surface::Surf::Thicken { varies, end, saved, .. }), _) => {

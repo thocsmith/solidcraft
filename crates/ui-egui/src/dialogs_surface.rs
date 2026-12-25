@@ -35,13 +35,15 @@ crate::dialog_descriptor::dialog_descriptors! {
         // `own`: the picked faces with a distance of their own (Distance per Face). `varies`: the
         // Distance changes evenly from the start point to `end` at the end point, two pick boxes of
         // their own ([`crate::varying_places`]). `saved`: the distances an edited feature was opened
-        // with. `for_feature` fills them in and `commands` sends what they make.
+        // with. `for_feature` fills them in and `commands` sends what they make. `show_own`: open
+        // Distance per Face, which holds `own`, once when it is next drawn.
         Offset("surface.offset", "OFFSET SURFACE", [("Faces", FACES, true)],
             FeatureKind::SurfaceOffset { distance, chain, corners, tolerance, .. }) {
             distance: String = "2 mm".into() => distance.to_string(),
             varies: bool = false => false,
             end: String = String::new() => String::new(),
             own: Vec<PickValue> = Vec::new() => Vec::new(),
+            show_own: bool = false => false,
             saved: Option<Box<SavedValues>> = None => None,
             chain: bool = false => *chain,
             // Saved before the choice (#32027): each face moves on its own.
@@ -1351,7 +1353,7 @@ pub(crate) fn rows(
                 enter |= render(host, [Field::expr("angle2", "Angle 2", angle2, REVOLVE_ANGLE_2)]);
             }
         }
-        Surf::Offset { distance, varies, end, own, saved, chain, apart, .. } => {
+        Surf::Offset { distance, varies, end, own, show_own, saved, chain, apart, .. } => {
             // Greyed while every face has a distance of its own: there is none it would move.
             let main = crate::pick_values::Main::varying(distance, *varies, end, None);
             let moves = crate::pick_values::uses_main(main, own, items(inputs, 0));
@@ -1367,6 +1369,7 @@ pub(crate) fn rows(
                 varies: ["ui.varies_across_face", tr!("ui.varies_across_face_tip")],
             };
             cards.across(*varies, inputs, saved.as_deref());
+            cards.reveal = std::mem::take(show_own);
             let main = crate::pick_values::Main::varying(distance, *varies, end, None);
             enter |= crate::pick_values::rows(host, cards, &words, main, own, items(inputs, 0), false);
             let mut corners = usize::from(*apart);
@@ -3628,10 +3631,11 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                 _ => *frame,
             };
             let sizes = crate::pick_values::saved_offset(faces.len(), distance, face_distances, varying, &at);
-            if let Surf::Offset { distance: main, varies, end, own, saved: opened, .. } = &mut k
+            if let Surf::Offset { distance: main, varies, end, own, show_own, saved: opened, .. } = &mut k
                 && let Some((shown, cards, as_saved)) = crate::pick_values::restored(&picked, &sizes, true)
             {
                 *main = shown.size;
+                *show_own = !cards.is_empty();
                 *own = cards;
                 *opened = Some(Box::new(as_saved));
                 if let Some((places, last)) = shown.varies {

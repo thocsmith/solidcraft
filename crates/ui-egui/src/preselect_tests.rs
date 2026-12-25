@@ -7442,6 +7442,21 @@ fn offset_dialog_varies_across_one_face_between_two_with_their_own() {
     assert_eq!(extend_sent(&h)["distance"], json!(["3 mm", moved, "1.5 mm"]));
 }
 
+/// Distance per Face starts folded, and opens for a feature that has a distance in it: Edit Feature
+/// hides none that is in use.
+#[test]
+fn offset_opens_distance_per_face_for_a_saved_one() {
+    for (own, opens) in [("", false), ("2 mm", true)] {
+        let mut h = corner_sheet();
+        open_offset_at(&mut h, &WALLS, "1 mm");
+        type_face_card(&mut h, 1, own);
+        press_ok(&mut h);
+        edit_last(&mut h);
+        assert!(crate::scenario::rect_of("dialog:section:ui.distance_per_face").is_some());
+        assert_eq!(crate::scenario::handle_at("dialog:offset_faces:1").is_some(), opens, "{own}");
+    }
+}
+
 /// A face's own switch starts from what the face has: with nothing typed, the window's sizes at both
 /// ends, 1 to 4. A start typed keeps the window's end; with the window's switch off, an empty end is
 /// the Distance. While no face goes by the window's sizes, its points aren't asked for.
