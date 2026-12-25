@@ -8,7 +8,7 @@ use solidcore_record::{Plane, Seg2, Vec3};
 use solidcraft_geom::prelude::*;
 
 use crate::body::Body;
-use crate::splitface::{SplitTool, ToolSide, tool_runs_on};
+use crate::splitface::{Crossing, SplitTool, ToolSide, tool_runs_on};
 use crate::surface_extend::{Asked, Builds, ExtendLimit, ExtendMode, ExtendOptions, Facing, MeetingTurn, Turn};
 use crate::{FurtherSide, KernelError, Result, ShortSides};
 
@@ -16,6 +16,8 @@ use crate::{FurtherSide, KernelError, Result, ShortSides};
 const MAX_PICKS: usize = 10_000;
 
 pub use solidcraft_kernel_api::TrimKeep;
+/// What a cut of one of a list of sheets comes to ([`trim_by_met_sheet`]), over solidcore's body.
+pub type MetCut = solidcraft_kernel_api::op_values::MetCut<Body>;
 
 /// `keep` picks something, with finite points, and not too many.
 pub(crate) fn check_keep(keep: &TrimKeep<'_>) -> Result<()> {
@@ -758,25 +760,59 @@ pub fn mutual_trim_noted(
 
 /// `x`, one of a list of sheets trimmed by one another, cut by one of those it meets
 /// ([`crate::sheets_meeting`]), keeping what `keep` says: as [`mutual_trim`] without `extend` cuts
-/// one of two that meet, the other left alone. `None` where it isn't found to cut what is left of it:
-/// the other ends on it, or stops short; the cuts of a list are made one after another, and one that
-/// would only have cut what an earlier one took away has nothing left to cut. The history is over `[x]`.
-pub fn trim_by_met_sheet(x: &Body, other: &Body, keep: TrimKeep) -> Result<Option<Body>> {
-    for x in [x, other] {
+/// one of two that meet, the other left alone. The cuts of a list are made one after another, and `x`
+/// is what the ones before left of the sheet `whole`. An `other` on one surface cuts as it would cut
+/// all of `whole`, so what is left in the end doesn't depend on which cut first: where one point is
+/// kept, that takes away a piece on the other side also where it crosses none of `x`. The history is
+/// over `[x]`.
+///
+/// # Errors
+/// Those of the split; [`KernelError::Invalid`] for a point to keep that lies on the cut.
+pub fn trim_by_met_sheet(x: &Body, whole: &Body, other: &Body, keep: TrimKeep) -> Result<MetCut> {
+    for x in [x, whole, other] {
         x.require_brep("trim")?;
     }
     check_keep(&keep)?;
-    if x.face_count() == 1 && other.face_count() == 1 {
-        let tool = SplitTool::Face { body: other, face: 0 };
-        return match relation(x, &tool)? {
-            Relation::Short | Relation::Ends => Ok(None),
-            met => acted(x, &tool, met, keep, false, "first").map(Some),
-        };
+    if !on_one_surface(other) {
+        return Ok(match sheet_meet_or_inside(x, other, keep, "first")? {
+            Err(Inside(why)) => MetCut::Inside(why),
+            Ok(Meet::Cut(cut)) => MetCut::Cut(*cut),
+            Ok(Meet::Ends) => MetCut::Ends,
+            Ok(Meet::Reaches | Meet::Short) => MetCut::Missed,
+        });
     }
-    Ok(match meet(x, other, on_one_surface(other), keep, "first")? {
-        Meet::Cut(cut) => Some(*cut),
-        Meet::Ends | Meet::Reaches | Meet::Short => None,
-    })
+    let tool = SplitTool::SheetInto { body: other, into: whole };
+    let met = match face_meet_or_inside(x, &tool, false)? {
+        Err(Inside(why)) => return Ok(MetCut::Inside(why)),
+        Ok(met) => met,
+    };
+    if x.face_count() == 1 && other.face_count() == 1 {
+        return Ok(match related(x, &tool, met)? {
+            Relation::Crosses(split) => MetCut::Cut(keep_pieces(x, &split, &tool, keep, nearest_faces)?),
+            Relation::Ends => MetCut::Ends,
+            Relation::Short => MetCut::Missed,
+        });
+    }
+    let uncut = match met {
+        FaceMeet::Split(split) => return keep_cut(x, &split, &tool, keep).map(MetCut::Cut),
+        FaceMeet::Ends => MetCut::Ends,
+        FaceMeet::Short => MetCut::Missed,
+    };
+    Ok(on_side_kept(x, &tool, keep)?.map_or(uncut, MetCut::Cut))
+}
+
+/// `x`, which `tool` (one surface) crosses nowhere, without its faces on the other side of that from
+/// the one point kept; `None` where it has none, and where several points are, each in a piece.
+fn on_side_kept(x: &Body, tool: &SplitTool, keep: TrimKeep) -> Result<Option<Body>> {
+    let TrimKeep::Side(p) = keep else { return Ok(None) };
+    let (side, touch) = (ToolSide::of(tool, x)?, touch_of(x));
+    let want = side.at(p);
+    if !want.is_finite() {
+        return Err(KernelError::Invalid("the side of the tool the point is on can't be told".into()));
+    }
+    let kept: Vec<bool> = face_sides(x, &side)?.into_iter().map(|s| s.abs() <= touch || (s >= 0.0) == (want >= 0.0)).collect();
+    let dropped = dropped_of(&kept)?;
+    if dropped.is_empty() { Ok(None) } else { crate::surfaces::remove_faces(x, &dropped).map(Some) }
 }
 
 /// How `x` (the `name` surface) meets `first`, the other one once grown, where that cuts it or `x`
@@ -1343,8 +1379,13 @@ fn meet(x: &Body, other: &Body, one: bool, keep: TrimKeep, name: &str) -> Result
 /// corner or along an edge). Apart, `x` stops short, unless it reaches the surface (extended) of
 /// the sheet's face nearest it, where the sheet is the one short of `x`.
 fn sheet_meet(x: &Body, sheet: &Body, keep: TrimKeep, name: &str) -> Result<Meet> {
+    sheet_meet_or_inside(x, sheet, keep, name)?.map_err(|Inside(why)| KernelError::Invalid(why))
+}
+
+/// [`sheet_meet`], a sheet that meets `x` only inside it told apart from every refusal and failure.
+fn sheet_meet_or_inside(x: &Body, sheet: &Body, keep: TrimKeep, name: &str) -> Result<std::result::Result<Meet, Inside>> {
     if let Some(cut) = sheet_trim(x, sheet, keep)? {
-        return Ok(Meet::Cut(Box::new(cut)));
+        return Ok(Ok(Meet::Cut(Box::new(cut))));
     }
     let own: Vec<usize> = (0..x.face_count()).collect();
     let mut gaps = Vec::with_capacity(sheet.face_count());
@@ -1360,9 +1401,9 @@ fn sheet_meet(x: &Body, sheet: &Body, keep: TrimKeep, name: &str) -> Result<Meet
     let mut nearest: Option<(f64, usize)> = None;
     for (face, (gap, on_x)) in gaps.iter().enumerate() {
         if *gap <= touch && touches_inside(x, &rim, sheet, face, *on_x)? {
-            return Err(KernelError::Invalid(format!(
+            return Ok(Err(Inside(format!(
                 "the other surface meets the {name} surface only inside it and does not cut it through: make it reach across the {name} surface, or end on its edge"
-            )));
+            ))));
         }
         if nearest.is_none_or(|(d, _)| *gap < d) {
             nearest = Some((*gap, face));
@@ -1370,12 +1411,12 @@ fn sheet_meet(x: &Body, sheet: &Body, keep: TrimKeep, name: &str) -> Result<Meet
     }
     let (gap, face) = nearest.ok_or_else(unmeasured)?;
     if gap <= touch {
-        return Ok(Meet::Ends);
+        return Ok(Ok(Meet::Ends));
     }
-    Ok(match face_meet(x, &SplitTool::Face { body: sheet, face }, true)? {
+    Ok(Ok(match face_meet(x, &SplitTool::Face { body: sheet, face }, true)? {
         FaceMeet::Short => Meet::Short,
         FaceMeet::Split(_) | FaceMeet::Ends => Meet::Reaches,
-    })
+    }))
 }
 
 /// Whether face `face` of `sheet`, which touches `x` (at `on_x`, its exact closest point on `x`),
@@ -1440,18 +1481,29 @@ enum FaceMeet {
 /// boundary edge of `x` lies on it; else short of it. A tool that stops inside `x` is refused ([`crate::splitface::split_if_crossed`]);
 /// where only how they meet is asked (`probe`), it parts nothing.
 fn face_meet(x: &Body, tool: &SplitTool, probe: bool) -> Result<FaceMeet> {
+    face_meet_or_inside(x, tool, probe)?.map_err(|Inside(why)| KernelError::Invalid(why))
+}
+
+/// Why one surface doesn't part another it meets: it ends inside it, in words.
+struct Inside(String);
+
+/// [`face_meet`], a tool that stops inside `x` told apart from every refusal and failure.
+fn face_meet_or_inside(x: &Body, tool: &SplitTool, probe: bool) -> Result<std::result::Result<FaceMeet, Inside>> {
     let all: Vec<usize> = (0..x.face_count()).collect();
     // A probe asks of the face as it stands: the path it serves cuts by the sheet as it is, or
     // as Surface Extend grows it, never by one face continued.
-    let split = if probe { crate::splitface::split_if_crossed_as_it_is(x, &all, tool) } else { crate::splitface::split_if_crossed(x, &all, tool) };
-    let split = match split {
+    let split = match crate::splitface::crossing(x, &all, tool, !probe) {
         Err(KernelError::Invalid(_)) if probe => None,
-        split => split?,
+        crossed => match crossed? {
+            Crossing::Split(split, ..) => Some(split),
+            Crossing::Inside(why) if !probe => return Ok(Err(Inside(why))),
+            Crossing::Inside(_) | Crossing::Missed => None,
+        },
     };
-    if let Some((split, _)) = split
+    if let Some(split) = split
         && split.face_count() > x.face_count()
     {
-        return Ok(FaceMeet::Split(Box::new(split)));
+        return Ok(Ok(FaceMeet::Split(Box::new(split))));
     }
     let side = if probe { ToolSide::of_as_it_is(tool, x)? } else { ToolSide::of(tool, x)? };
     let touch = touch_of(x);
@@ -1461,11 +1513,11 @@ fn face_meet(x: &Body, tool: &SplitTool, probe: bool) -> Result<FaceMeet> {
     let parted =
         rim.seams.iter().zip(&rim.seam_faces).any(|(m, faces)| side.at(*m).abs() <= touch && on(faces, |s, t| s > t) && on(faces, |s, t| s < -t));
     if parted {
-        return Ok(FaceMeet::Split(Box::new(whole(x))));
+        return Ok(Ok(FaceMeet::Split(Box::new(whole(x)))));
     }
     let (gap, _) = nearest_of(&rim.edges, |p| Ok(side.at(p).abs()))?;
     let corner = rim.ends.iter().any(|p| side.at(*p).abs() <= touch);
-    Ok(if gap <= touch || corner { FaceMeet::Ends } else { FaceMeet::Short })
+    Ok(Ok(if gap <= touch || corner { FaceMeet::Ends } else { FaceMeet::Short }))
 }
 
 /// `x` (the `name` surface) extended to meet `other` where it stops short of it (`m`), `None`
@@ -2051,7 +2103,12 @@ fn side_nearest(x: &Body, tool: &SplitTool) -> Result<Vec3> {
 /// short of it. A tool face that ends inside `x` and can't be continued past that edge is
 /// refused saying why it wasn't continued ([`crate::splitface::split_if_crossed`]).
 fn relation(x: &Body, tool: &SplitTool) -> Result<Relation> {
-    Ok(match face_meet(x, tool, false)? {
+    related(x, tool, face_meet(x, tool, false)?)
+}
+
+/// [`relation`] of `x` and `tool`, which meet as `met` says.
+fn related(x: &Body, tool: &SplitTool, met: FaceMeet) -> Result<Relation> {
+    Ok(match met {
         FaceMeet::Split(split) => {
             // A tangent tool can split a face along its contact line without
             // crossing it. Only pieces on both sides require a side selection;
@@ -2233,16 +2290,18 @@ mod tests {
         let keep = TrimKeep::Side(Vec3::new(8.0, 5.0, 0.0));
         for at_2 in [line(&[[2.0, -5.0], [2.0, 15.0]]), line(&[[2.0, -5.0], [2.0, 12.0], [3.0, 15.0]])] {
             for cuts in [[&at_5, &at_2], [&at_2, &at_5]] {
-                let once = trim_by_met_sheet(&square, cuts[0], keep).unwrap().unwrap();
-                let then = trim_by_met_sheet(&once, cuts[1], keep).unwrap();
-                assert_eq!(then.is_none(), std::ptr::eq(cuts[1], &at_2), "{} faces", at_2.face_count());
-                let twice = then.unwrap_or(once);
+                let MetCut::Cut(once) = trim_by_met_sheet(&square, &square, cuts[0], keep).unwrap() else { panic!("not cut") };
+                let twice = match trim_by_met_sheet(&once, &square, cuts[1], keep).unwrap() {
+                    MetCut::Cut(twice) if std::ptr::eq(cuts[1], &at_5) => twice,
+                    MetCut::Missed if std::ptr::eq(cuts[1], &at_2) => once,
+                    other => panic!("{} faces: {other:?}", at_2.face_count()),
+                };
                 assert_eq!((twice.face_count(), twice.edge_count()), (1, 4), "{} faces", at_2.face_count());
                 assert!(rel(area(&twice), 50.0) < 1e-9, "{}", area(&twice));
             }
         }
-        let ends = trim_by_met_sheet(&square, &line(&[[10.0, -5.0], [10.0, 15.0]]), keep).unwrap();
-        assert!(ends.is_none());
+        let ends = trim_by_met_sheet(&square, &square, &line(&[[10.0, -5.0], [10.0, 15.0]]), keep).unwrap();
+        assert!(matches!(ends, MetCut::Ends), "{ends:?}");
     }
 
     /// A pick far from the sheet still finds the face nearest it. The sheet: the slanted strip

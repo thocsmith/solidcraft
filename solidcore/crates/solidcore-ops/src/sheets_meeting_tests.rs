@@ -54,7 +54,7 @@ fn meeting(list: &[(&Body, P3)], extend: bool) -> Meeting {
             near: 1e-6,
         })
         .collect();
-    sheets_meeting(&listed, extend).unwrap()
+    sheets_meeting(&listed, extend, None).unwrap()
 }
 
 /// Each sheet's cuts, and its lengths by the middle of the side.

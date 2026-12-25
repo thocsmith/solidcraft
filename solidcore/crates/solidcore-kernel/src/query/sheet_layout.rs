@@ -14,10 +14,14 @@
 //! cylinder and a cone all round, whether their sheets may be continued or not; a sphere and a torus
 //! too, where all of the sheet is on it. A sheet on any other one surface cuts by the whole box of
 //! that, and a B-spline one straight on past each side at which the cut would end inside the other sheet
-//! ([`reached`], which the cutter asks too). Where it doesn't end there, the surface is carried on as
-//! itself, by what the sheets near it can ask of it, and only as far as it runs on ([`runs_on`]): so it
-//! is continued to a sheet it stops short of. A surface that can't be carried on keeps its drawn
-//! outline: its sheet is cut, and not continued.
+//! ([`reached`], which the cutter asks too).
+//!
+//! Where sheets may be continued, that box is first carried on as the surface itself, by what the
+//! sheets near it can ask of it, and only as far as it runs on ([`runs_on`]): that is how a sheet is
+//! continued to one it stops short of, and a cut runs straight on only past that. How far each is then
+//! continued is not known here, so what the sheets do once they are is asked again of the continued ones
+//! as they are drawn. A surface that can't be carried on keeps its drawn outline: its sheet is cut, and
+//! not continued.
 
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -321,8 +325,8 @@ struct Own {
     scale: [Scale; 2],
     /// How far it runs on past each side of `drawn`, in [`BoxSide::ALL`]'s order.
     far: [f64; 4],
-    /// Its B-spline surface before it was carried on, where a cut by the sheet runs straight on past
-    /// that ([`Drawn::straight`]).
+    /// Its B-spline surface over the box curves are asked for over, where a cut by the sheet runs
+    /// straight on past that ([`Drawn::straight`]).
     tool: Option<Surface>,
 }
 
@@ -892,7 +896,7 @@ impl Own {
     }
 
     /// Takes all of its surface's box, by which it cuts, and, where the cut is continued `straight`,
-    /// keeps that surface as it is before it is carried on.
+    /// keeps that surface: what it runs straight on from, where it isn't carried on.
     fn whole_box(&mut self, k: &Kernel, straight: bool) -> Result<()> {
         self.over = self.surface.natural_uv_domain_with_nurb(k)?;
         if straight {
@@ -979,6 +983,11 @@ impl Own {
                     self.over = self.over.union(&runs.within);
                     (self.surface, self.far) = (on, runs.far);
                     self.stop_at_points();
+                    if self.tool.is_some() {
+                        let net = as_b_spline(k, &self.surface)?;
+                        let over = net.map(|net| net.copy_sub_patch(&self.over)).transpose()?;
+                        self.tool = over.map(Surface::from);
+                    }
                 }
                 // Closed all round, or no way on past it: it stays as drawn.
                 Err(SolidError::ExtendRefused { .. }) => {}

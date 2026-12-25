@@ -7,9 +7,15 @@
 //! ([`solidcore::query::sheet_stretches`]), and the decision ([`solidcore::query::sheet_contacts`]).
 //! It computes nothing. The caller continues each sheet by the lengths given, checks that it
 //! reached the places named, and cuts.
+//!
+//! How a sheet cuts depends on how far it was continued where its surface ends, as a B-spline one's
+//! does. So the caller asks again of the continued sheets, as they then are and without `extend`, and
+//! only of the pairs that were to meet (`among`): that answer is about the very sheets that are cut.
+
+use std::collections::BTreeSet;
 
 use solidcore::math::Point3;
-use solidcore::query::sheet_contacts::settle;
+use solidcore::query::sheet_contacts::{settle, Stretch};
 use solidcore::query::sheet_layout::{laid_out, point_at, straight, Drawn, LaidOut};
 use solidcore::query::sheet_stretches::{stretches, Left};
 
@@ -68,6 +74,9 @@ pub struct Meets {
     pub lengths: Vec<([f64; 3], f64)>,
     /// Places the continued sheet must reach.
     pub places: Vec<[f64; 3]>,
+    /// Those of `cut_by` along which what stays of it ends: a cut by another only takes away what
+    /// these do.
+    pub ends_at: Vec<usize>,
 }
 
 /// How the sheets of a list meet.
@@ -77,17 +86,24 @@ pub struct Meeting {
     pub sheets: Vec<Meets>,
     /// What stays open or short.
     pub notes: Vec<Note>,
+    /// The pairs that touch as they are drawn, the lower place first.
+    pub touching: Vec<[usize; 2]>,
 }
 
 impl Answer for Drawn {}
 impl Answer for Meeting {}
 
-/// How the sheets `listed` meet; without `extend` as they are drawn. The answer is the same in
-/// every order of the list.
+/// How the sheets `listed` meet; without `extend` as they are drawn. With `among`, only those pairs
+/// may meet (the lower place first), and any other two leave each other alone. The answer is the same
+/// in every order of the list.
 ///
 /// # Errors
 /// The kernel's: a face without a surface, a curve that can't be found, a stop.
-pub fn sheets_meeting(listed: &[Listed<'_>], extend: bool) -> Result<Meeting> {
+pub fn sheets_meeting(
+    listed: &[Listed<'_>],
+    extend: bool,
+    among: Option<&[[usize; 2]]>,
+) -> Result<Meeting> {
     const CALL: &str = "sheets_meeting";
     let mut drawn = Vec::with_capacity(listed.len());
     for sheet in listed {
@@ -112,8 +128,14 @@ pub fn sheets_meeting(listed: &[Listed<'_>], extend: bool) -> Result<Meeting> {
         };
         let mut poll = || k.check_cancelled(CALL);
         let taken = stretches(&laid, &curves, &on, &mut poll)?;
+        let pair = |s: &Stretch| {
+            let [a, b] = [s.on[0].sheet, s.on[1].sheet];
+            [a.min(b), a.max(b)]
+        };
+        let may = |s: &Stretch| among.is_none_or(|all| all.contains(&pair(s)));
+        let as_they_are = |s: &Stretch| s.on.iter().all(|x| x.beyond.is_empty());
         let mut asked = taken.stretches.clone();
-        asked.retain(|s| extend || s.on.iter().all(|x| x.beyond.is_empty()));
+        asked.retain(|s| may(s) && (extend || as_they_are(s)));
         let met = settle(&taken.cells, &asked, &mut poll)?;
         // One that isn't cut with another may stop short of it, and no note could say so.
         if let Some((on, why)) = as_drawn {
@@ -126,6 +148,9 @@ pub fn sheets_meeting(listed: &[Listed<'_>], extend: bool) -> Result<Meeting> {
             }
         }
         let mut out = Meeting::default();
+        let touching = taken.stretches.iter().filter(|s| s.touch).map(pair);
+        out.touching.extend(touching.collect::<BTreeSet<_>>());
+        let ends_at = taken.ends_at(&met);
         for i in 0..drawn.len() {
             let cut_by = met
                 .cuts
@@ -133,8 +158,10 @@ pub fn sheets_meeting(listed: &[Listed<'_>], extend: bool) -> Result<Meeting> {
                 .filter(|(a, _)| *a == i)
                 .map(|(_, b)| *b)
                 .collect();
+            let ends_at = ends_at.iter().filter(|(a, _)| *a == i);
             out.sheets.push(Meets {
                 cut_by,
+                ends_at: ends_at.map(|(_, b)| *b).collect(),
                 ..Meets::default()
             });
         }

@@ -525,6 +525,15 @@ pub enum SplitTool<'a, F> {
         /// The face, in that body's face order.
         face: usize,
     },
+    /// The surface of a one-face surface body, as [`SplitTool::Face`], but always continued for a cut
+    /// of all of the surface body `into`: what is cut may be what other cuts left of that, and the
+    /// surface that cuts is the same whichever were made before it.
+    SheetInto {
+        /// The body whose surface cuts.
+        body: &'a F,
+        /// What it is continued for.
+        into: &'a F,
+    },
     /// Sketch curves (chains of segments in `plane`) swept along `along` (none: the plane's
     /// normal); each curve splits on its own, an open one extended past its ends.
     Curves {
@@ -600,6 +609,7 @@ impl<F> Clone for SplitTool<'_, F> {
         match self {
             SplitTool::Plane(p) => SplitTool::Plane(*p),
             SplitTool::Face { body, face } => SplitTool::Face { body, face: *face },
+            SplitTool::SheetInto { body, into } => SplitTool::SheetInto { body, into },
             SplitTool::Curves { plane, curves, along, one_curve } => {
                 SplitTool::Curves { plane: *plane, curves: curves.clone(), along: *along, one_curve: one_curve.clone() }
             }
@@ -613,6 +623,7 @@ impl<F: std::fmt::Debug> std::fmt::Debug for SplitTool<'_, F> {
         match self {
             SplitTool::Plane(p) => f.debug_tuple("Plane").field(p).finish(),
             SplitTool::Face { body, face } => f.debug_struct("Face").field("body", body).field("face", face).finish(),
+            SplitTool::SheetInto { body, into } => f.debug_struct("SheetInto").field("body", body).field("into", into).finish(),
             SplitTool::Curves { plane, curves, along, one_curve } => {
                 f.debug_struct("Curves").field("plane", plane).field("curves", curves).field("along", along).field("one_curve", one_curve).finish()
             }

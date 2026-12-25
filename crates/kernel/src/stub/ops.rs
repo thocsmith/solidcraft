@@ -1519,12 +1519,15 @@ pub fn sheets_meeting(_listed: &[ListedSheet<'_>], _extend: bool) -> Result<Shee
     refused("mutual trim")
 }
 
-/// A sheet of a list cut by one of those it meets ([`sheets_meeting`]), keeping what `keep` says;
-/// `None` where that one isn't found to cut it.
+/// What a cut of one of a list of sheets comes to ([`trim_by_met_sheet`]), over the stub body.
+pub type MetCut = solidcraft_kernel_api::op_values::MetCut<Body>;
+
+/// What is left of the sheet `whole` of a list, cut by one of those it meets ([`sheets_meeting`]),
+/// keeping what `keep` says.
 ///
 /// # Errors
 /// Always, in the stub build.
-pub fn trim_by_met_sheet(_x: &Body, _other: &Body, _keep: TrimKeep) -> Result<Option<Body>> {
+pub fn trim_by_met_sheet(_x: &Body, _whole: &Body, _other: &Body, _keep: TrimKeep) -> Result<MetCut> {
     refused("mutual trim")
 }
 

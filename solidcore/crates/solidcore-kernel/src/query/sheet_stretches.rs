@@ -1184,6 +1184,15 @@ impl Taken {
         self.kept(met).endless
     }
 
+    /// The cuts of `met`, the sheet that is cut first, along which what stays of it ends: the others
+    /// only take away what these do.
+    #[must_use]
+    pub fn ends_at(&self, met: &Contacts) -> BTreeSet<(usize, usize)> {
+        let kept = self.kept(met);
+        let of = |(x, y, ..): Cut| (x.sheet, y.sheet);
+        self.cut(&kept).map(of).collect()
+    }
+
     /// Where each two sheets that are brought to each other come nearest, and how far beyond their
     /// sides that is; by the sheet that is cut and the one that cuts it.
     fn contacts(&self, kept: &Kept) -> BTreeMap<(usize, usize), (OnCurve, f64)> {
