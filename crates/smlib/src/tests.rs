@@ -449,7 +449,7 @@ fn every_entry_point_answers() {
     says("extend_distances_at_corners", sheet.extend_distances_at_corners(&[p(5.0, 0.0, 5.0)], 0.1, &[1.0], Continuation::Natural));
     says(
         "sheets_meeting",
-        crate::trim::sheets_meeting(&[crate::trim::Listed { body: &sheet, keep: &[p(5.0, 5.0, 5.0)], near: 1e-6, one: true }], true),
+        crate::trim::sheets_meeting(&[crate::trim::Listed { body: &sheet, keep: &[p(5.0, 5.0, 5.0)], near: 1e-6, one: true, straight: false }], true),
     );
     assert!(sheet.extend_distances_at_corners(&[], 0.1, &[], Continuation::Natural).is_err());
     assert!(a.extend_distances_at_corners(&[p(5.0, 10.0, 10.0)], 0.1, &[f64::NAN], Continuation::Natural).is_err());

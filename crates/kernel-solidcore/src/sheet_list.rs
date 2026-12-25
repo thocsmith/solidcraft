@@ -38,7 +38,14 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
         breps.push((crate::native::smlib_body(body)?, keep.iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(), touch_of(body)));
     }
     let one_surface: Vec<bool> = listed.iter().map(|s| on_one_surface(s.body)).collect();
-    let given: Vec<Listed> = breps.iter().zip(&one_surface).map(|((body, keep, near), one)| Listed { body, keep, near: *near, one: *one }).collect();
+    // The curve a sheet cuts along is the cutter's: it says which surfaces it continues.
+    let straight = listed.iter().map(|s| crate::splitface::tool_is_continued(s.body, 0));
+    let given: Vec<Listed> = breps
+        .iter()
+        .zip(&one_surface)
+        .zip(straight)
+        .map(|(((body, keep, near), one), straight)| Listed { body, keep, near: *near, one: *one, straight })
+        .collect();
     let met = solidcraft_smlib::trim::sheets_meeting(&given, extend).map_err(|e| crate::smlib_error("trim: how the surfaces meet", e))?;
     let mut grown = Vec::with_capacity(listed.len());
     for (sheet, meets) in listed.iter().zip(&met.sheets) {

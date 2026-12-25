@@ -104,6 +104,8 @@ pub struct Shared {
     /// Whether the two may go farther to each other than they are long: their surfaces are 45
     /// degrees or more apart here, and the two do not touch as they are.
     pub wide: bool,
+    /// Whether it runs straight on past its start and past its end, as a cut along it does.
+    pub past: [bool; 2],
 }
 
 /// How far beyond sides of a sheet something lies, by edge.

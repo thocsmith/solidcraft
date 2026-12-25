@@ -250,15 +250,41 @@ fn a_curve_that_ends_within_a_sheet_cuts_it_where_others_take_its_ends_away() {
     assert_eq!(met(&[arc]), set(&[(2, 0)]));
 }
 
-/// Two arcs that end within a sheet and close cell 1 in only between them: neither is cut along
-/// before the other is, so neither is.
+/// Two arcs that end within a sheet and close cell 1 in only between them: neither parts it alone,
+/// and together they do.
 #[test]
-fn two_curves_that_wait_for_each_other_cut_nothing() {
+fn two_curves_that_wait_for_each_other_cut_together() {
     let sheet = bordered(3, &[(0, 1, &[1]), (1, 2, &[2]), (0, 2, &[])]);
     let cells = [sheet, bordered(1, &[]), bordered(1, &[])];
     let all = [touching(1, [0, 1], true), touching(2, [1, 2], true)];
-    let met = settle(&cells, &all, &mut || Ok(())).unwrap();
-    assert_eq!(met.cuts, set(&[(1, 0), (2, 0)]));
+    let met = |all: &[Stretch]| settle(&cells, all, &mut || Ok(())).unwrap().cuts;
+    let both = set(&[(0, 1), (0, 2), (1, 0), (2, 0)]);
+    assert_eq!(met(&all), both);
+    let [one, two] = all.clone();
+    assert_eq!(met(&[two, one]), both);
+    // Alone, one can go round the end of either.
+    for (i, alone) in all.iter().enumerate() {
+        assert_eq!(met(std::slice::from_ref(alone)), set(&[(i + 1, 0)]));
+    }
+}
+
+/// Two arcs in one line that both end within a sheet, and a third sheet that takes their ends away:
+/// the sheet is cut by all three, whichever of the two is asked first.
+#[test]
+fn two_curves_in_one_line_both_cut_where_a_third_takes_their_ends_away() {
+    let sheet = bordered(3, &[(0, 1, &[1, 2]), (0, 2, &[3]), (1, 2, &[3])]);
+    let cells = [sheet, bordered(1, &[]), bordered(1, &[]), bordered(1, &[])];
+    let (one, two) = (touching(1, [0, 1], true), touching(2, [0, 1], true));
+    let third = touching(3, [0, 2], false);
+    let all = set(&[(0, 1), (0, 2), (0, 3), (1, 0), (2, 0), (3, 0)]);
+    for list in [
+        [one.clone(), two.clone(), third.clone()],
+        [third, two.clone(), one.clone()],
+    ] {
+        assert_eq!(settle(&cells, &list, &mut || Ok(())).unwrap().cuts, all);
+    }
+    let pair = settle(&cells, &[one, two], &mut || Ok(())).unwrap().cuts;
+    assert_eq!(pair, set(&[(1, 0), (2, 0)]));
 }
 
 /// A sheet closed all round, of four cells in a ring, 0 to 3, the point to keep in 0: sheet 1 parts

@@ -9,6 +9,9 @@ use super::*;
 use crate::curve::curve::Curve;
 use crate::geom::axis2_placement::Axis2Placement;
 use crate::math::det::DetMath;
+use crate::nurbs::b_spline_surface::BSplineSurface;
+use crate::nurbs::math::{CPoint, NOW};
+use crate::nurbs::srf_basic::Surface as Net;
 use crate::primitive::api_curves::create_line_segment;
 use crate::primitive::api_trim_ops::create_planar_faces;
 use crate::surface::cone::Cone;
@@ -61,6 +64,27 @@ fn arch(r: f64, [from, to]: [f64; 2], long: f64, keep: P3) -> Drawn {
     Drawn::read(&k, &b, &[point(keep)], 1e-6).unwrap()
 }
 
+/// The B-spline sheet of degree 1 both ways through four corners, the first two along one side and
+/// the last two along the opposite one. `one`: it cuts as one surface, run straight on where it ends.
+fn patch(corners: [P3; 4], keep: P3, one: bool) -> Drawn {
+    let mut k = Kernel::default();
+    let [a, b, c, d] = corners.map(|[x, y, z]| CPoint::new(x, y, z, NOW));
+    let knots = || vec![0.0, 0.0, 1.0, 1.0];
+    let n = Net::new(vec![vec![a, b], vec![c, d]], 1, 1, knots(), knots()).unwrap();
+    let s = Surface::from(BSplineSurface::from_gw_nurb(&n));
+    let (b, _) = sheet_on(&mut k, s, 1e-6).unwrap();
+    let mut read = Drawn::read(&k, &b, &[point(keep)], 1e-6).unwrap();
+    (read.laid.one, read.straight) = (one, one);
+    read
+}
+
+/// The upright [`patch`] over the line from `from` to `to` in x and y, z -5..5, to keep its top.
+fn upright(from: [f64; 2], to: [f64; 2], keep: [f64; 2], one: bool) -> Drawn {
+    let ([a, b], [c, d], [x, y]) = (from, to, keep);
+    let corners = [[a, b, -5.0], [a, b, 5.0], [c, d, -5.0], [c, d, 5.0]];
+    patch(corners, [x, y, 3.0], one)
+}
+
 /// A list laid out and decided.
 struct Met {
     sheets: Vec<Drawn>,
@@ -76,9 +100,9 @@ fn meet(sheets: Vec<Drawn>) -> Met {
 
 /// [`meet`], or with `carried` false the sheets as they are drawn.
 fn meet_as(mut sheets: Vec<Drawn>, carried: bool) -> Met {
-    let k = Kernel::default();
+    let mut k = Kernel::default();
     lay_out(&k, &mut sheets, carried).unwrap();
-    let curves = shared(&k, &sheets).unwrap();
+    let curves = shared(&mut k, &sheets).unwrap();
     let laid: Vec<Laid> = sheets.iter().map(|d| d.laid.clone()).collect();
     let on = |sheet: usize, chart: usize, way| straight(&k, &sheets[sheet], chart, way);
     let taken = stretches(&laid, &curves, &on, &mut || Ok(())).unwrap();
@@ -527,7 +551,7 @@ fn a_corner_and_a_sheet_that_meets_nothing() {
 /// without end; and a cylinder is there all round for the curves also where nothing is continued.
 #[test]
 fn the_sides_of_a_cylinder_do_not_come_round_to_each_other() {
-    let k = Kernel::default();
+    let mut k = Kernel::default();
     let at = |a: f64| {
         [
             10.0 * a.to_radians().det_cos(),
@@ -559,7 +583,7 @@ fn the_sides_of_a_cylinder_do_not_come_round_to_each_other() {
     let mut sheets = list();
     lay_out(&k, &mut sheets, false).unwrap();
     // z = -5 crosses the whole cylinder twice, x = -5 sqrt 3 on the arch as drawn or not.
-    assert_eq!(shared(&k, &sheets).unwrap().len(), 2);
+    assert_eq!(shared(&mut k, &sheets).unwrap().len(), 2);
 }
 
 /// A cone from radius 20 on z = 0 to 8 on z = 40: a length past a straight edge is taken at the
@@ -635,18 +659,21 @@ fn a_sheet_that_closes_to_a_point_is_cut_and_cuts_as_one_that_does_not() {
 }
 
 /// The upper half of a ball of radius 20, its rim at z = 0, and the upright sheet x = 1 over
-/// z -20..80: as drawn, their arc ends within the upright sheet, which one can go round, so that only
-/// the dome is cut. A floor at z = 10 takes the ends of the arc away, and the upright sheet is cut
-/// along what is left of it, whichever of them comes first.
+/// z -20..80: as drawn, their arc ends within the upright sheet. Where the dome cuts as one surface it
+/// cuts by the whole ball, along a closed circle, and the two cut each other. Where it cuts only as far
+/// as it goes, one can go round the arc's ends, so that only the dome is cut; a floor at z = 10 takes
+/// those ends away, and the upright sheet is cut along what is left of the arc. Whichever comes first.
 #[test]
 fn a_curve_that_ends_on_what_another_sheet_takes_away_cuts() {
-    let dome = || {
+    let dome = |one: bool| {
         let mut k = Kernel::default();
         let over = Extent2d::from_bounds(0.0, 0.0, 360.0, 90.0);
         let opts = SphereOptions::default();
         let s = Sphere::new(&k, Point3::ZERO, Vec3::X, Vec3::Y, over, 20.0, opts).unwrap();
         let (b, _) = sheet_on(&mut k, Surface::from(s), 1e-6).unwrap();
-        Drawn::read(&k, &b, &[Point3::new(-12.0, 0.0, 16.0)], 1e-6).unwrap()
+        let mut read = Drawn::read(&k, &b, &[Point3::new(-12.0, 0.0, 16.0)], 1e-6).unwrap();
+        read.laid.one = one;
+        read
     };
     let upright = || {
         let corners = [
@@ -658,12 +685,113 @@ fn a_curve_that_ends_on_what_another_sheet_takes_away_cuts() {
         flat(&corners, [1.0, 30.0, 50.0])
     };
     let floor = || level(10.0, [-40.0, 40.0], [-40.0, 40.0], [30.0, 30.0, 10.0]);
-    let two = meet_as(vec![dome(), upright()], false);
+    let two = meet_as(vec![dome(false), upright()], false);
     assert_eq!(two.contacts.cuts, BTreeSet::from([(0, 1)]));
-    for list in [
-        vec![dome(), upright(), floor()],
-        vec![upright(), floor(), dome()],
+    meet_as(vec![dome(true), upright()], false).check(&[(0, 1)], &[]);
+    meet_as(vec![upright(), dome(true)], false).check(&[(0, 1)], &[]);
+    for one in [false, true] {
+        for list in [
+            vec![dome(one), upright(), floor()],
+            vec![upright(), floor(), dome(one)],
+        ] {
+            meet_as(list, false).check(&[(0, 1), (0, 2), (1, 2)], &[]);
+        }
+    }
+}
+
+/// A part of a ball or of a ring cuts a flat sheet by all of it, where all the sheet is on it:
+/// - a ball of radius 20 and x = 12: a circle of radius 16, of which the part 60 degrees round and 45
+///   up and down has two arcs (at its lowest and highest the circle is 53.13 degrees up);
+/// - a ring 30 wide of a tube of 10, and z = 5: circles of radius 30 +- sqrt(75), together 120 pi
+///   long, of which the part 60 degrees round and 45 up and down has an arc of the outer one.
+#[test]
+fn a_part_of_a_ball_or_a_ring_cuts_by_the_whole_of_it() {
+    let over = Extent2d::from_bounds(-60.0, -45.0, 60.0, 45.0);
+    let of = |s: Surface, keep: P3| {
+        let mut k = Kernel::default();
+        let (b, _) = sheet_on(&mut k, s, 1e-6).unwrap();
+        let mut read = Drawn::read(&k, &b, &[point(keep)], 1e-6).unwrap();
+        read.laid.one = true;
+        read
+    };
+    let k = Kernel::default();
+    let opts = SphereOptions::default();
+    let ball = Sphere::new(&k, Point3::ZERO, Vec3::X, Vec3::Y, over, 20.0, opts).unwrap();
+    let ball = || of(Surface::from(ball.clone()), [20.0, 0.0, 0.0]);
+    let at = Axis2Placement::new(Vec3::ZERO, Vec3::X, Vec3::Y);
+    let opts = TorusOptions::default();
+    let ring = Torus::create_canonical(&k, &at, 30.0, 10.0, opts, Some(&over)).unwrap();
+    let ring = || of(Surface::from(ring.clone()), [40.0, 0.0, 0.0]);
+    let beside = || {
+        let corners = [
+            [12.0, -40.0, -40.0],
+            [12.0, 40.0, -40.0],
+            [12.0, 40.0, 40.0],
+            [12.0, -40.0, 40.0],
+        ];
+        flat(&corners, [12.0, 30.0, 30.0])
+    };
+    let across = || level(5.0, [-50.0, 50.0], [-50.0, 50.0], [45.0, 45.0, 5.0]);
+    for (list, long) in [
+        (vec![ball(), beside()], 32.0 * PI),
+        (vec![ring(), across()], 120.0 * PI),
     ] {
-        meet_as(list, false).check(&[(0, 1), (0, 2), (1, 2)], &[]);
+        let met = meet_as(list, false);
+        met.check(&[(0, 1)], &[]);
+        let ends = |s: &Shared| -> f64 {
+            let on = s.line.iter().map(|p| p[1]);
+            on.clone()
+                .zip(on.skip(1))
+                .map(|(a, b)| crate::math::det::hypot(a[0] - b[0], a[1] - b[1]))
+                .sum()
+        };
+        let got: f64 = met.curves.iter().map(ends).sum();
+        assert!((got - long).abs() < 1e-2 * long, "{got}, not {long}");
+    }
+}
+
+/// A floor 40 by 30, and an upright sheet that ends within it at x = 20, on y = 12: on one surface it
+/// cuts straight on to the floor's edge, x = 0, and as one of several it only is cut.
+#[test]
+fn a_sheet_on_one_surface_cuts_straight_on_past_its_end() {
+    let floor = || level(0.0, [0.0, 40.0], [0.0, 30.0], [35.0, 3.0, 0.0]);
+    let wall = |one: bool| upright([20.0, 12.0], [45.0, 12.0], [40.0, 12.0], one);
+    let several = meet_as(vec![floor(), wall(false)], false);
+    assert_eq!(several.contacts.cuts, BTreeSet::from([(1, 0)]));
+    let one = meet_as(vec![floor(), wall(true)], false);
+    one.check(&[(0, 1)], &[]);
+    // Its curve, in one piece or two, ends off the floor on that side, and there it runs on.
+    let k = Kernel::default();
+    let mut ends: Vec<(f64, bool)> = Vec::new();
+    for s in &one.curves {
+        let own = &one.sheets[0].owns[s.charts[0]];
+        for (p, on) in [s.line.first(), s.line.last()].into_iter().zip(s.past) {
+            let uv = own.params(p.unwrap()[0]);
+            ends.push((own.surface.evaluate_point(&k, uv).unwrap().x, on));
+        }
+    }
+    ends.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (first, last) = (ends[0], ends[ends.len() - 1]);
+    assert!(first.0 < 1e-6 && first.1, "{ends:?}");
+    assert!((last.0 - 45.0).abs() < 1e-6 && !last.1, "{ends:?}");
+    meet_as(vec![wall(true), floor()], false).check(&[(0, 1)], &[]);
+}
+
+/// That floor and two such sheets, y = 12 from x = 20 and x = 22 up to y = 14: they cross at (22, 12)
+/// and end just past there, within the floor. They close its corner between them, on one surface each
+/// or not, and in any order.
+#[test]
+fn two_sheets_that_end_past_each_other_close_a_corner() {
+    for one in [false, true] {
+        let floor = || level(0.0, [0.0, 40.0], [0.0, 30.0], [35.0, 3.0, 0.0]);
+        let along = || upright([20.0, 12.0], [45.0, 12.0], [40.0, 12.0], one);
+        let across = || upright([22.0, -5.0], [22.0, 14.0], [22.0, 2.0], one);
+        for list in [
+            vec![floor(), along(), across()],
+            vec![across(), floor(), along()],
+            vec![along(), across(), floor()],
+        ] {
+            meet_as(list, false).check(&[(0, 1), (0, 2), (1, 2)], &[]);
+        }
     }
 }

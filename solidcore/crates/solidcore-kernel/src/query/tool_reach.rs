@@ -37,7 +37,7 @@ use crate::nurbs::b_spline_surface::SurfParamType;
 use crate::query::brep::BrepClassifier;
 use crate::query::face::calculate_bounding_box;
 use crate::query::face::p1::point_inside_face;
-use crate::surface::reach::side_curve;
+use crate::surface::reach::{continued_across, side_curve, Continued, NotContinued};
 use crate::surface::side::BoxSide;
 use crate::surface::surface::Surface;
 use crate::topology::brep::sheet::sheet_on;
@@ -48,6 +48,9 @@ use crate::EntityRef;
 /// The runs an edge is cut into, the length of each run asked beside where a side meets it
 /// (`edge_on`).
 const EDGE_RUNS: usize = 64;
+
+/// The most times [`reached`] adds the sides a continuation runs along: a box has four.
+const MAX_SIDE_ROUNDS: usize = 4;
 
 /// What a surface is continued into ([`sides_meeting`]): faces of a B-rep, and with `solid`
 /// the solid they bound.
@@ -73,6 +76,61 @@ pub fn faces_box(k: &Kernel, brep: &mut Brep, faces: &[FaceId]) -> Result<Option
         region = Some(region.map_or(bx, |r| r.union(&bx)));
     }
     Ok(region)
+}
+
+/// What a bounded surface is as a tool ([`reached`]).
+#[derive(Debug, Clone)]
+pub enum Reached {
+    /// No side needs continuing: the surface as it is.
+    AsItIs,
+    /// Continued past the sides that needed it, at least one ([`Continued::reach`]).
+    Continued(Box<Continued>),
+    /// A side needs continuing and can't be: why.
+    Refused(NotContinued),
+}
+
+/// `s` as it cuts `target`: continued straight past each side of its natural box whose iso-curve
+/// meets the target's inside ([`sides_meeting`]), until that side has left `region`, the target's
+/// box ([`continued_across`]). After a side is continued, the sides beside it run along the new
+/// strip: they are asked again on the continued surface, and it is made again from `s` with every
+/// side that needs it, [`MAX_SIDE_ROUNDS`] times at most. `tol` is the target's tolerance.
+///
+/// # Errors
+///
+/// Those of [`sides_meeting`] and [`continued_across`].
+pub fn reached(
+    k: &mut Kernel,
+    s: &Surface,
+    target: &mut Target<'_>,
+    region: &Extent3d,
+    tol: f64,
+) -> Result<Reached> {
+    let mut sides = sides_meeting(k, s, target, tol)?;
+    if sides.is_empty() {
+        return Ok(Reached::AsItIs);
+    }
+    let mut rounds = 0;
+    let c = loop {
+        let c = match continued_across(k, s, &sides, region, tol)? {
+            Ok(c) => c,
+            Err(why) => return Ok(Reached::Refused(why)),
+        };
+        rounds += 1;
+        // the sides of the continued surface that still meet the target's inside: a side beside a
+        // strip runs along it now
+        let more = sides_meeting(k, &c.surface, target, tol)?;
+        let new: Vec<BoxSide> = more.into_iter().filter(|s| !sides.contains(s)).collect();
+        if new.is_empty() || rounds >= MAX_SIDE_ROUNDS {
+            break c;
+        }
+        sides.extend(new);
+    };
+    // every side asked was left (closed in its direction, a seam, or unbounded): nothing was
+    // continued, so the surface is as it is, not "continued" past no side
+    if c.reach.iter().all(Option::is_none) {
+        return Ok(Reached::AsItIs);
+    }
+    Ok(Reached::Continued(Box::new(c)))
 }
 
 /// The sides of `s`'s natural box whose iso-curve meets `target`'s inside (module docs), in
@@ -420,5 +478,44 @@ mod tests {
         )
         .unwrap();
         assert_eq!(sides, vec![BoxSide::UMax]);
+    }
+
+    /// The sheet y = 50 (z -10..10) over the floor z = 0 (x and y 0..100). From x = 20 to 120 a cut by
+    /// it ends within the floor at x = 20: it is continued past that side alone, 20 or more, to leave
+    /// the floor at x = 0. From x = -10 no side of it ends there, and it is as it is.
+    #[test]
+    fn a_surface_is_continued_past_the_side_that_ends_within_the_target() {
+        for (from, continued) in [(20.0, true), (-10.0, false)] {
+            let mut k = Kernel::default();
+            let floor = bilinear([
+                [0.0, 0.0, 0.0],
+                [0.0, 100.0, 0.0],
+                [100.0, 0.0, 0.0],
+                [100.0, 100.0, 0.0],
+            ]);
+            let wall = bilinear([
+                [from, 50.0, -10.0],
+                [from, 50.0, 10.0],
+                [120.0, 50.0, -10.0],
+                [120.0, 50.0, 10.0],
+            ]);
+            let (mut b, f) = sheet_on(&mut k, floor, 1e-6).unwrap();
+            let region = faces_box(&k, &mut b, &[f]).unwrap().unwrap();
+            let mut into = Target {
+                brep: &mut b,
+                faces: &[f],
+                solid: false,
+            };
+            let got = reached(&mut k, &wall, &mut into, &region, 1e-6).unwrap();
+            match got {
+                Reached::Continued(c) if continued => {
+                    let [low, rest @ ..] = c.reach;
+                    assert!(low.is_some_and(|by| by >= 20.0), "{low:?}");
+                    assert_eq!(rest, [None; 3]);
+                }
+                Reached::AsItIs if !continued => {}
+                got => panic!("from {from}: {got:?}"),
+            }
+        }
     }
 }

@@ -48,6 +48,7 @@ fn meeting(list: &[(&Body, P3)], extend: bool) -> Meeting {
         .iter()
         .map(|(body, keep)| Listed {
             one: true,
+            straight: false,
             body,
             keep: std::slice::from_ref(keep),
             near: 1e-6,

@@ -612,6 +612,13 @@ pub(crate) fn tool_runs_on(sheet: &Body, face: usize) -> bool {
     matches!(surface, Some(Surface::Plane { .. } | Surface::Cylinder { .. } | Surface::Cone { .. } | Surface::Sphere { .. } | Surface::Torus { .. }))
 }
 
+/// Whether the surface of face `face` of `sheet` is one a tool is continued along where a cut by it
+/// ends inside what it cuts ([`face_form`]): a spline, as [`solidcore_ops::split::face_tool`] takes it.
+pub(crate) fn tool_is_continued(sheet: &Body, face: usize) -> bool {
+    let surface = sheet.record().faces.get(face).map(|f| &f.surface);
+    matches!(surface, Some(Surface::Spline { .. } | Surface::RationalSpline { .. }))
+}
+
 /// [`solidcore_ops::split::face_tool`], `None` where the question itself fails: the tool is then
 /// taken as it reaches, as before continuing was asked, so a tool that cut needs no answer to
 /// cut still (a cut that stops short is refused as stopping short). Cancelling is passed on.

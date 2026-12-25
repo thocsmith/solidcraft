@@ -19,9 +19,11 @@
 //! would have met, it joins nothing: it is left out, and all is decided again without it. The
 //! result depends neither on the order of the sheets nor on sheets that reach none of the others.
 //!
-//! A curve that ends within a sheet does not cut it, as one can go round that end; where the other
-//! cuts take the end away, it does. Such a cut may hold while enough others may, and holds once
-//! enough of them do.
+//! The curve along which a sheet cuts another is as long as the cut is: one on a single surface cuts
+//! past its own edges. A curve that ends within a sheet all the same does not cut it, as one can go
+//! round that end; where the other cuts take the end away, it does. Such a cut may hold while enough
+//! others may, and holds once enough of them do. Several may each wait for the others, as two that
+//! run a little past each other at a corner do: they close each other, and all of them hold.
 //!
 //! Two sheets that stop short of each other are continued till they meet, and so are two that touch
 //! as drawn only on what doesn't stay of them. Two that touch on what stays are cut as they are, as a
@@ -109,7 +111,7 @@ impl Cells {
 
     /// Whether the sheet as drawn, cut by the sheets `cut_by`, is parted by the sheet `by` along the
     /// stretch `x`, whose curve ends within it: whether no way leads from the one side of the stretch
-    /// round that end to the other. Not where a third sheet runs in the same line.
+    /// round that end to the other. A third sheet may run in the same line: each cuts along it.
     pub(super) fn closed_off(
         &self,
         x: &Standing,
@@ -121,7 +123,7 @@ impl Cells {
             return false;
         };
         let borders = |i: usize| self.cells.get(i).into_iter().flat_map(|c| &c.beside);
-        if !borders(from).any(|(cell, all)| *cell == to && all.iter().eq([&by])) {
+        if !borders(from).any(|(cell, all)| *cell == to && all.contains(&by)) {
             return false;
         }
         let (mut seen, mut next) = (BTreeSet::from([from]), vec![from]);
@@ -269,6 +271,14 @@ impl<'a> Stays<'a> {
     }
 }
 
+/// Those of `open`, cuts each with its gap, that are as near as the `nearest`.
+fn as_near(open: &[(Of, f64)], nearest: f64) -> Vec<Of> {
+    open.iter()
+        .filter(|(_, gap)| *gap <= nearest + 1e-6 * (1.0 + nearest))
+        .map(|(c, _)| *c)
+        .collect()
+}
+
 struct List<'a> {
     cells: &'a [Cells],
     /// By `(a, b)`, whether `a` is cut by `b`: what each stretch is to `a` and to `b`.
@@ -279,7 +289,8 @@ struct List<'a> {
     filled: BTreeSet<Of>,
     /// Two that touch as drawn, but only on what doesn't stay: they are short of each other.
     apart: BTreeSet<Of>,
-    /// The cuts taken as nearest over a gap since the list was last decided from the start.
+    /// The cuts taken as nearest over a gap, or for others that waited for them, since the list was
+    /// last decided from the start.
     short: BTreeSet<Of>,
     /// Of those, the ones what followed took away again: left out.
     lost: BTreeSet<Of>,
@@ -433,21 +444,27 @@ impl<'a> List<'a> {
                 .difference(&out.cuts)
                 .filter_map(|c| self.reach(*c, &mut stays).map(|(gap, _)| (*c, gap)))
                 .collect();
-            let Some(nearest) = open.iter().map(|(_, gap)| *gap).min_by(f64::total_cmp) else {
-                // Those left wait for each other to cut the ends of their curves off: none does.
-                if possible != out.cuts {
-                    possible.clone_from(&out.cuts);
-                    continue;
-                }
-                out.continued = widest;
-                return Ok(());
+            let of = |open: &[(Of, f64)]| open.iter().map(|(_, gap)| *gap).min_by(f64::total_cmp);
+            let Some(nearest) = of(&open) else {
+                // Those left wait for each other to cut the ends of their curves off. Each is there
+                // with the others, or `fewer` had left it out: the nearest of them are taken, and
+                // bring the rest. One that what follows takes away again holds nothing off.
+                let mut stays = Stays::new(self.cells, &widest, &out.cuts, &possible);
+                let waiting: Vec<(Of, f64)> = possible
+                    .difference(&out.cuts)
+                    .filter_map(|c| self.reach(*c, &mut stays).map(|(gap, _)| (*c, gap)))
+                    .collect();
+                let Some(nearest) = of(&waiting) else {
+                    out.continued = widest;
+                    return Ok(());
+                };
+                let taken = as_near(&waiting, nearest);
+                self.short.extend(&taken);
+                out.cuts.extend(taken);
+                continue;
             };
             // As near as the nearest: symmetric sheets are treated alike, whatever their order.
-            let taken = open
-                .iter()
-                .filter(|(_, gap)| *gap <= nearest + 1e-6 * (1.0 + nearest))
-                .map(|(c, _)| *c);
-            let taken: Vec<Of> = taken.collect();
+            let taken = as_near(&open, nearest);
             // Two that touch cut each other as they are drawn, whatever becomes of the place.
             if nearest > 0.0 {
                 self.short.extend(&taken);

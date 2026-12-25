@@ -6,7 +6,8 @@
 //! shares with another. They are joined into a net without crossings ([`Net`]), and a constrained
 //! triangulation of that is filled from line to line. Lines nearer to each other than they are known
 //! become one there, so that three sheets through one line leave no sliver between two of them. A
-//! curve that ends inside the sheet parts nothing by itself; one round a hole or a closed sheet
+//! curve is as long as the cut along it: a sheet on one surface cuts straight on past its own end
+//! ([`Shared::past`]). A curve that ends inside the sheet all the same parts nothing by itself; one round a hole or a closed sheet
 //! parts it only if it is closed too. One that ends where the sheet's surface does, as a cylinder
 //! opposite an arc's middle, parts all there is: nothing leads round that end. Where the other sheet has gone over to its next surface, the
 //! curve is its surface's alone, and parts nothing either ([`Away`]).
@@ -256,7 +257,8 @@ pub(super) fn near<'a>(laid: &Laid, curves: impl Iterator<Item = &'a Shared>) ->
 /// Joins the lines of `chart` into a net. A curve that is one straight line parts all of the sheet:
 /// it is carried on to the frame, unless it ends within the sheet (`stops`), and not past an end that
 /// the next piece of it leaves from, as one of the two lines through a cone's tip does. So is any
-/// other, straight out, at an end where the sheet's surface ends. `poll` is asked before each curve.
+/// other, straight out, at an end where the sheet's surface ends, and straight on at one where the cut
+/// along it does ([`Shared::past`]). `poll` is asked before each curve.
 fn net(
     laid: &Laid,
     chart: &Chart,
@@ -332,13 +334,25 @@ fn net(
             }
         }
         let (straight, whole) = (shared.within == 0.0, !stops(shared));
+        let last = line.len() as f64 - 1.0;
+        let first = parts(line).next().map(|(p, q)| (p, q, [0.0, -1.0]));
+        let end = parts(&line.iter().rev().copied().collect::<Vec<_>>()).next();
+        let end = end.map(|(p, q)| (p, q, [last, last + 1.0]));
+        for ((runs_on, end), at_end) in shared.past.into_iter().zip([first, end]).zip(at_ends) {
+            // The next piece of it goes on there, if there is one.
+            if let (true, false, Some((p, q, [from, to]))) = (runs_on, at_end.joined, end) {
+                let (far, _) = to_frame(p, unit(sub2(p, q)), frame);
+                net.add(Line::Curve(*of), [(p, from), (far, to)]);
+            }
+        }
         if let (true, Some(p), Some(q)) = (whole, line.first(), line.last()) {
-            let (d, last) = (unit(sub2(*q, *p)), line.len() as f64 - 1.0);
+            let d = unit(sub2(*q, *p));
             let ends = [
                 (*p, [-d[0], -d[1]], [0.0, -1.0]),
                 (*q, d, [last, last + 1.0]),
             ];
-            for ((end, d, [from, to]), at_end) in ends.into_iter().zip(at_ends) {
+            let rest = ends.into_iter().zip(at_ends).zip(shared.past);
+            for (((end, d, [from, to]), at_end), _) in rest.filter(|(_, on)| !on) {
                 let way = if straight {
                     (!at_end.leaves).then_some(d)
                 } else {

@@ -11053,6 +11053,162 @@ mod tests {
         }
     }
 
+    /// An upright sheet, `z` low to high, over the cubic y = c(x) with its control points at x = -50,
+    /// -28 1/3, -6 2/3 and 15 and y = -10, -8, -8 and -10: c = -10 + 6 t (1 - t), t = (x + 50) / 65.
+    /// Straight on past x = 15 it falls by 6 / 65. With `turned`, over x = c(y).
+    #[cfg(feature = "solidcore")]
+    fn bowed(s: &mut Session, name: &str, turned: bool, z: [f64; 2]) {
+        let points = [[-50.0, -10.0], [-85.0 / 3.0, -8.0], [-20.0 / 3.0, -8.0], [15.0, -10.0]];
+        let points = points.map(|[x, y]| if turned { [y, x] } else { [x, y] });
+        let sk = format!("{name} sketch");
+        run(s, "sketch.create", json!({"plane": {"origin": [0, 0, z[0]], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": sk}));
+        let id = run(s, "sketch.spline.control_point", json!({"points": points}))["created"]["curves"][0].clone();
+        run(s, "sketch.finish", json!({}));
+        run(s, "surface.extrude", json!({"sketch": sk, "distance": z[1] - z[0], "body_name": name, "curves": [id]}));
+    }
+
+    /// The sheets `at`, drawn by `draw`, trimmed by one another as they are drawn, without Extend, in
+    /// every order of the list: the area of each.
+    #[cfg(feature = "solidcore")]
+    fn cuts_as_drawn(what: &str, draw: impl Fn(&mut Session), at: &[(&str, [f64; 3])], areas: &[f64]) {
+        let mut orders: Vec<Vec<usize>> = vec![Vec::new()];
+        for _ in at {
+            let longer =
+                |o: &Vec<usize>| (0..at.len()).filter(|k| !o.contains(k)).map(|k| o.iter().copied().chain([k]).collect()).collect::<Vec<_>>();
+            orders = orders.iter().flat_map(longer).collect();
+        }
+        for order in orders {
+            let order: Vec<(&str, [f64; 3])> = order.into_iter().map(|k| at[k]).collect();
+            let what = format!("{what}, {:?}", order.iter().map(|o| o.0).collect::<Vec<_>>());
+            let mut s = Session::default();
+            draw(&mut s);
+            let mut trim = list_trim(&order, false);
+            trim["stitch"] = json!(false);
+            s.execute("surface.trim", &trim).unwrap_or_else(|e| panic!("{what}: {e}"));
+            for ((name, _), want) in at.iter().zip(areas) {
+                assert!((area(&s, name) - want).abs() < 1e-3, "{what}: {name} {} against {want}", area(&s, name));
+            }
+        }
+    }
+
+    /// A sheet on one surface cuts along all of that, straight on past where it ends. A base x and y
+    /// -40…40 at z = 0 and sheets z -10…10 that keep their upper half, one of them [`bowed`], which ends
+    /// within the base:
+    ///
+    /// - With the same turned about x = y, which ends within it too: they cross at p = c(p) =
+    ///   -8.612180, a little before both ends, and close a corner between them. The base keeps twice
+    ///   the integral of c(x) - x over -40…p, 980.788702; each sheet its length up to p, 41.434859, by
+    ///   10. Stitched, also with Extend: one of three faces with 11 edges, 1809.485882.
+    /// - With one on x = 0: over the bowed one and right of x = 0 the base keeps 1600 less the
+    ///   integral of c over 0…15 and of the straight line over 15…40, 2020.059172; the bowed one
+    ///   15.038892 by 10 and the other 40 - c(0) = 48.934911 by 10.
+    /// - The same with the bowed one in two sheets, above and below the base on one line. Each cuts
+    ///   the one on x = 0 straight on past its lower or upper side. Without the one on x = 0 the base
+    ///   keeps what is under the line, 3200 and its integral over -40…40, 2432.011834, and both sheets
+    ///   stay whole, 65.092190 by 10.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_cuts_straight_on_past_the_end_of_a_sheet_on_one_surface() {
+        const P: f64 = -8.612_179_9;
+        const AT_30: f64 = -10.0 + 6.0 * (20.0 / 65.0) * (45.0 / 65.0);
+        const AT_10: f64 = -10.0 + 6.0 * (60.0 / 65.0) * (5.0 / 65.0);
+        assert!((-10.0 + 6.0 * ((P + 50.0) / 65.0) * ((15.0 - P) / 65.0) - P).abs() < 1e-7);
+        let up = [-10.0, 10.0];
+        let corner = |s: &mut Session| {
+            sheet(s, "XY", "Base", [-40.0, -40.0], [40.0, 40.0]);
+            bowed(s, "A", false, up);
+            bowed(s, "B", true, up);
+        };
+        let at = [("Base", [-30.0, -30.0, 0.0]), ("A", [-30.0, AT_30, 5.0]), ("B", [AT_30, -30.0, 5.0])];
+        cuts_as_drawn("a corner", corner, &at, &[980.788_702, 414.348_590, 414.348_590]);
+        for extend in [false, true] {
+            let mut s = Session::default();
+            corner(&mut s);
+            run(&mut s, "surface.trim", list_trim(&at, extend));
+            let st = s.world_state().unwrap();
+            assert_eq!(st.bodies.len(), 1, "extend {extend}");
+            let body = &st.body("Base").unwrap().body;
+            assert_eq!([body.face_count(), body.edge_count()], [3, 11], "extend {extend}");
+            assert!((area(&s, "Base") - 1_809.485_882).abs() < 1e-3, "extend {extend}: {}", area(&s, "Base"));
+        }
+
+        let across = |s: &mut Session| {
+            sheet(s, "XY", "Base", [-40.0, -40.0], [40.0, 40.0]);
+            bowed(s, "A", false, up);
+            upright(s, "Wall", [0.0, -40.0], [0.0, 40.0], up);
+        };
+        let (base, wall) = (("Base", [30.0, 30.0, 0.0]), ("Wall", [0.0, 30.0, 5.0]));
+        let at = [base, ("A", [10.0, AT_10, 5.0]), wall];
+        cuts_as_drawn("one end", across, &at, &[2_020.059_172, 150.388_921, 489.349_112]);
+        let halves = |with_wall: bool| {
+            move |s: &mut Session| {
+                sheet(s, "XY", "Base", [-40.0, -40.0], [40.0, 40.0]);
+                bowed(s, "Up", false, [0.0, 10.0]);
+                bowed(s, "Down", false, [-10.0, 0.0]);
+                if with_wall {
+                    upright(s, "Wall", [0.0, -40.0], [0.0, 40.0], up);
+                }
+            }
+        };
+        let (above, below) = (("Up", [10.0, AT_10, 5.0]), ("Down", [10.0, AT_10, -5.0]));
+        let areas = [2_020.059_172, 150.388_921, 150.388_921, 489.349_112];
+        cuts_as_drawn("two on one line", halves(true), &[base, above, below, wall], &areas);
+        let at = [("Base", [-30.0, -30.0, 0.0]), above, below];
+        cuts_as_drawn("two on one line alone", halves(false), &at, &[2_432.011_834, 650.921_901, 650.921_901]);
+    }
+
+    /// The base has a round hole of radius 4 about (15, -10), where the [`bowed`] sheet ends: a cut by
+    /// it alone would end in the hole, which one can go round. A sheet on x = 0 takes the hole away,
+    /// and with it that end. Left of it the base keeps 1600 and the integral of c over -40…0,
+    /// 1252.071006, the bowed sheet 50.053298 by 10 and the other 40 + c(0) by 10, whichever is asked
+    /// first. It was refused.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_cuts_by_a_sheet_that_ends_in_a_hole_another_takes_away() {
+        const AT_30: f64 = -10.0 + 6.0 * (20.0 / 65.0) * (45.0 / 65.0);
+        let draw = |s: &mut Session| {
+            run(s, "sketch.create", json!({"plane": "XY", "name": "Base sketch"}));
+            run(s, "sketch.rectangle.two_point", json!({"p0": [-40, -40], "p1": [40, 40]}));
+            run(s, "sketch.circle.center", json!({"center": [15, -10], "radius": 4}));
+            run(s, "sketch.finish", json!({}));
+            run(s, "surface.patch", json!({"sketch": "Base sketch", "body_name": "Base", "profiles": [0]}));
+            bowed(s, "A", false, [-10.0, 10.0]);
+            upright(s, "Wall", [0.0, -40.0], [0.0, 40.0], [-10.0, 10.0]);
+        };
+        let at = [("Base", [-30.0, -30.0, 0.0]), ("A", [-30.0, AT_30, 5.0]), ("Wall", [0.0, -30.0, 5.0])];
+        cuts_as_drawn("a hole", draw, &at, &[1_252.071_006, 500.532_980, 310.650_888]);
+    }
+
+    /// The upper half of a ball of radius 20, its rim at z = 0, and upright sheets on x = 1 and y = 2,
+    /// -40…40 long and z -20…80, that go on below the rim: each is cut by the whole ball. Above d a
+    /// circle of radius r has the area c(r, d) = r² acos(d / r) - d √(r² - d²).
+    ///
+    /// - The first keeps y > 2 outside, 38 · 100 - c(√399, 2) = 3253.0185.
+    /// - The second keeps x < 1 outside, 41 · 100 - (396π - c(√396, 1)) = 3438.1819.
+    /// - The dome keeps x < 1, y > 2: in slices of x, 20 dx times the turn of its circle above
+    ///   y = 2 and z = 0, 594.8984.
+    #[test]
+    fn list_trim_cuts_by_the_whole_ball_of_a_dome() {
+        for order in [[0, 1, 2], [2, 1, 0], [1, 2, 0]] {
+            let mut s = Session::default();
+            run(&mut s, "sketch.create", json!({"name": "Profile", "plane": {"origin": [0, 0, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}}));
+            run(&mut s, "sketch.line", json!({"points": [[0, -30], [0, 60]]}));
+            let through = [200.0_f64.sqrt(), 200.0_f64.sqrt()];
+            run(&mut s, "sketch.arc.three_point", json!({"start": [20, 0], "through": through, "end": [0, 20]}));
+            run(&mut s, "sketch.finish", json!({}));
+            run(&mut s, "surface.revolve", json!({"sketch": "Profile", "body_name": "Dome", "curves": ["a1"], "axis": "l1", "angle": 360}));
+            upright(&mut s, "One", [1.0, -40.0], [1.0, 40.0], [-20.0, 80.0]);
+            upright(&mut s, "Two", [-40.0, 2.0], [40.0, 2.0], [-20.0, 80.0]);
+            let at = [("One", [1.0, 30.0, 50.0]), ("Dome", [-12.0, 8.0, 192.0_f64.sqrt()]), ("Two", [-30.0, 2.0, 50.0])];
+            let mut trim = list_trim(&order.map(|i| at[i]), false);
+            trim["stitch"] = json!(false);
+            run(&mut s, "surface.trim", trim);
+            for (name, want) in [("One", 3_253.0185), ("Two", 3_438.1819), ("Dome", 594.8984)] {
+                assert!((area(&s, name) - want).abs() < 1e-3, "{order:?}: {name} {} against {want}", area(&s, name));
+            }
+        }
+    }
+
     /// A surface that closes to a point cuts and is cut like any other. Round the z axis, radius 20:
     /// a cone from z = 0 to its point at z = 40, a dome over z = 0, and a ball about z = 20. With
     /// each, an upright sheet x = d over y -40…40 and z -20…80, which keeps what is outside, and

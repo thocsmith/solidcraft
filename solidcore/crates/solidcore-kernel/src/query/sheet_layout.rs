@@ -9,14 +9,24 @@
 //! there, along which all its places are that point: the outline runs across it by a side of its
 //! own, past which nothing is continued.
 //!
-//! A plane, a cylinder and a cone are asked for curves all over, a cylinder and a cone all round, as
-//! they cut, whether their sheets may be continued or not. A B-spline surface is carried on first, by
-//! what the sheets near it can ask of it, and only as far as it runs on ([`runs_on`]). A surface that
-//! can't be carried on keeps its drawn outline: its sheet is cut, and not continued.
+//! A sheet cuts another along a curve of its surface *as the cutter takes that*, and that is the curve
+//! the two share here ([`shared`]). A plane, a cylinder and a cone are asked for curves all over, a
+//! cylinder and a cone all round, whether their sheets may be continued or not; a sphere and a torus
+//! too, where all of the sheet is on it. A sheet on any other one surface cuts by the whole box of
+//! that, and a B-spline one straight on past each side at which the cut would end inside the other sheet
+//! ([`reached`], which the cutter asks too). Where it doesn't end there, the surface is carried on as
+//! itself, by what the sheets near it can ask of it, and only as far as it runs on ([`runs_on`]): so it
+//! is continued to a sheet it stops short of. A surface that can't be carried on keeps its drawn
+//! outline: its sheet is cut, and not continued.
+
+use std::borrow::Cow;
+use std::rc::Rc;
 
 use super::planar_disjoint::cross2;
 use super::sheet_charts::{carried_on, runs_on, sections};
 use super::sheet_stretches::{Chart, Laid, OnCurve, Place, Shared, Side, FARTHEST, MEETS};
+use super::tool_reach::{faces_box, reached, Reached, Target};
+use crate::blend::fillet_section::station::as_b_spline;
 use crate::error::{Result, SolidError};
 use crate::geom::axis2_placement::Axis2Placement;
 use crate::geom::extent2d::Extent2d;
@@ -26,9 +36,11 @@ use crate::nurbs::b_spline_surface_n_lib::p2::EvaluateFlags;
 use crate::surface::cone::Cone;
 use crate::surface::plane::Plane;
 use crate::surface::side::BoxSide;
+use crate::surface::sphere::Sphere;
 use crate::surface::surface::p4::NoObject;
 use crate::surface::surface::p5::DropPointOptions;
 use crate::surface::surface::{Surface, SurfaceKind};
+use crate::surface::torus::{Torus, TorusOptions};
 use crate::topology::brep::p1::faces;
 use crate::topology::brep::trim_extend::loops_of;
 use crate::topology::face::p2::{surface as face_surface, uv_domain};
@@ -307,6 +319,9 @@ struct Own {
     scale: [Scale; 2],
     /// How far it runs on past each side of `drawn`, in [`BoxSide::ALL`]'s order.
     far: [f64; 4],
+    /// Its B-spline surface before it was carried on, where a cut by the sheet runs straight on past
+    /// that ([`Drawn::straight`]).
+    tool: Option<Surface>,
 }
 
 /// A sheet read off its body, and laid out by [`lay_out`].
@@ -316,10 +331,35 @@ pub struct Drawn {
     pub laid: Laid,
     /// Each edge, and a point half way along it.
     pub edges: Vec<(EdgeId, Point3)>,
+    /// Whether the caller cuts with its one surface continued straight past its box, where the cut
+    /// would end inside what it cuts ([`reached`]).
+    pub straight: bool,
     owns: Vec<Own>,
     keep: Vec<Point3>,
     low: Point3,
     high: Point3,
+    /// The body it was read off.
+    brep: Rc<Brep>,
+}
+
+/// A surface of a sheet as it cuts another.
+struct Cutting<'a> {
+    surface: Cow<'a, Surface>,
+    /// The box curves are asked for over.
+    over: Extent2d,
+    /// Where it was continued straight, its box before that.
+    from: Option<Extent2d>,
+}
+
+impl Cutting<'_> {
+    /// Whether it is continued straight at `uv`.
+    fn is_past(&self, uv: Point2) -> bool {
+        let past = |on: &Extent2d| {
+            let (a, b) = (on.min(), on.max());
+            uv.x < a.x || uv.x > b.x || uv.y < a.y || uv.y > b.y
+        };
+        self.from.as_ref().is_some_and(past)
+    }
 }
 
 fn missing(what: &'static str) -> SolidError {
@@ -398,9 +438,23 @@ fn widened(s: &Surface, over: &Extent2d) -> Surface {
     ))
 }
 
+/// The axis of `at`, with the way opposite `middle` for where a turn round it starts, so that a sheet
+/// round `middle` is in one part.
+fn opposite(at: &Axis2Placement, middle: Point3) -> Axis2Placement {
+    let (origin, axis) = (at.origin(), at.z_axis());
+    let out = middle - origin;
+    let back = axis * out.dot(axis) - out;
+    let long = back.length();
+    let back = if long > 0.0 {
+        back * (1.0 / long)
+    } else {
+        at.x_axis()
+    };
+    Axis2Placement::new(origin, back, axis.cross(back))
+}
+
 /// The cylinder or cone `c` over its whole turn, and along its axis `far` past the places `on`; a
-/// cone short of its point. It starts opposite `middle`, a place of it, so a sheet round that is in
-/// one part. With it, how far it goes past the places at its low and its high end, along itself.
+/// cone short of its point. It starts [`opposite`] `middle`, a place of it. With it, how far it goes past the places at its low and its high end, along itself.
 fn whole_turn(
     k: &Kernel,
     c: &Cone,
@@ -430,10 +484,8 @@ fn whole_turn(
             past[1] = along * (to - high);
         }
     }
-    let out = middle - origin;
-    let back = axis * out.dot(axis) - out;
-    let back = back * (1.0 / back.length().max(f64::MIN_POSITIVE));
-    let frame = Axis2Placement::new(origin + axis * from, back, axis.cross(back));
+    let turned = opposite(at, middle);
+    let frame = Axis2Placement::new(origin + axis * from, turned.x_axis(), turned.y_axis());
     let ends = [from, to].map(|h| c.radius(h));
     let whole = Cone::create_canonical(k, &frame, ends[0], ends[1], to - from, false, false)?;
     Ok((Surface::from(whole), past))
@@ -485,10 +537,12 @@ impl Drawn {
                 ..Laid::default()
             },
             edges,
+            straight: false,
             owns,
             keep: keep.to_vec(),
             low,
             high,
+            brep: Rc::new(b.clone_standing_for_self()?),
         })
     }
 
@@ -554,13 +608,20 @@ impl Drawn {
             period,
             scale: Default::default(),
             far: [0.0; 4],
+            tool: None,
         })
     }
 
     /// Lays the sheet out, its surfaces carried on by up to `reach`, `far` for a B-spline one.
     fn lay_out(&mut self, k: &Kernel, reach: f64, far: f64) -> Result<()> {
         for own in &mut self.owns {
+            if self.laid.one {
+                own.whole_box(k, self.straight)?;
+            }
             own.carry(k, reach, far)?;
+            if self.laid.one {
+                own.all_round(k)?;
+            }
         }
         let owns = &self.owns;
         let uses = |e: usize| {
@@ -732,22 +793,81 @@ impl Own {
         self.round().mid()
     }
 
+    /// The middle of the sheet, as the surface's own box has it.
+    fn nearest_own(&self, k: &Kernel) -> Result<Point2> {
+        let middle = self.middle();
+        let own = self.surface.natural_uv_domain_with_nurb(k)?.mid();
+        Ok(Point2::new(
+            copy_near(middle.x, self.period[0], own.x),
+            copy_near(middle.y, self.period[1], own.y),
+        ))
+    }
+
     /// Carries the cylinder or cone `c` on by `reach` along its axis, and round it. How far that
     /// is past its low and its high end.
     fn turn(&mut self, k: &Kernel, c: &Cone, reach: f64) -> Result<[f64; 2]> {
-        let mut middle = self.middle();
-        let own = self.surface.natural_uv_domain_with_nurb(k)?.mid();
-        middle.x = copy_near(middle.x, self.period[0], own.x);
-        middle.y = copy_near(middle.y, self.period[1], own.y);
-        let middle = self.surface.evaluate_point(k, middle)?;
+        let middle = self.surface.evaluate_point(k, self.nearest_own(k)?)?;
+        let runs = self.loops.iter().flatten();
+        let on = runs.flat_map(|r| r.line.iter().copied());
+        let (whole, past) = whole_turn(k, c, on, middle, reach)?;
+        // It is made with the sheet's middle at its own.
+        self.lie_on(k, whole, None)?;
+        Ok(past)
+    }
+
+    /// Takes the whole of a sphere or a torus, as it cuts, however little of it the sheet covers. How
+    /// far the sheet may be continued on it stays as it is.
+    fn all_round(&mut self, k: &Kernel) -> Result<()> {
+        let from = self.nearest_own(k)?;
+        let middle = self.surface.evaluate_point(k, from)?;
+        let whole = match self.surface.kind() {
+            SurfaceKind::Sphere(s) => {
+                let frame = opposite(s.base().position(), middle);
+                Surface::from(Sphere::create_canonical(k, &frame, s.radius())?)
+            }
+            // One that passes through its own axis isn't whole as a surface to be laid out.
+            SurfaceKind::Torus(t) if t.major_radius() > t.minor_radius() => {
+                let frame = opposite(t.base().position(), middle);
+                let (major, minor) = (t.major_radius(), t.minor_radius());
+                let how = TorusOptions::default();
+                Surface::from(Torus::create_canonical(k, &frame, major, minor, how, None)?)
+            }
+            _ => return Ok(()),
+        };
+        let before = ways(k, &self.surface, from)?;
+        self.lie_on(k, whole, Some(middle))?;
+        // Its two directions may be the other way about, or run the other way.
+        let [a, b, c, d] = self.far;
+        let far = |way: Vec3| {
+            let along = before.map(|w| w.dot(way) / w.length().max(f64::MIN_POSITIVE));
+            let (ends, by) = if along[0].abs() >= along[1].abs() {
+                ([a, b], along[0])
+            } else {
+                ([c, d], along[1])
+            };
+            if by < 0.0 {
+                [ends[1], ends[0]]
+            } else {
+                ends
+            }
+        };
+        let [[u0, u1], [v0, v1]] = ways(k, &self.surface, self.middle())?.map(far);
+        self.far = [u0, u1, v0, v1];
+        self.measure(k)
+    }
+
+    /// Has the sheet lie on `whole`, which holds the surface it is on: its loops are followed on that
+    /// from `middle`, the middle of the sheet, or from the middle of `whole`.
+    fn lie_on(&mut self, k: &Kernel, whole: Surface, middle: Option<Point3>) -> Result<()> {
+        self.over = whole.natural_uv_domain_with_nurb(k)?;
+        self.period = period_of(k, &whole)?;
+        self.surface = whole;
+        let found = match middle {
+            Some(p) => foot(k, &self.surface, &self.over, p)?,
+            None => None,
+        };
+        let centre = found.map_or(self.over.mid(), |(uv, _)| uv);
         let mut loops = std::mem::take(&mut self.loops);
-        let on = loops.iter().flatten().flat_map(|r| r.line.iter().copied());
-        let past;
-        (self.surface, past) = whole_turn(k, c, on, middle, reach)?;
-        self.over = self.surface.natural_uv_domain_with_nurb(k)?;
-        self.period = period_of(k, &self.surface)?;
-        // The outline is followed from the middle of the new surface, where the sheet's is.
-        let centre = self.over.mid();
         for r in loops.iter_mut().flatten() {
             r.on = vec![centre; r.line.len()];
         }
@@ -755,13 +875,27 @@ impl Own {
         self.feet(k, &self.over, &mut loops)?;
         self.loops = loops;
         // A sheet all round may have been followed into the next turn.
-        let by = centre.x - self.middle().x;
-        let by = copy_near(0.0, self.period[0], by);
+        let now = self.middle();
+        let by = Point2::new(
+            copy_near(0.0, self.period[0], centre.x - now.x),
+            copy_near(0.0, self.period[1], centre.y - now.y),
+        );
         for uv in self.loops.iter_mut().flatten().flat_map(|r| &mut r.on) {
-            uv.x += by;
+            uv.x += by.x;
+            uv.y += by.y;
         }
         self.drawn = self.round();
-        Ok(past)
+        Ok(())
+    }
+
+    /// Takes all of its surface's box, by which it cuts, and, where the cut is continued `straight`,
+    /// keeps that surface as it is before it is carried on.
+    fn whole_box(&mut self, k: &Kernel, straight: bool) -> Result<()> {
+        self.over = self.surface.natural_uv_domain_with_nurb(k)?;
+        if straight {
+            self.tool = as_b_spline(k, &self.surface)?.map(|net| Surface::from(net.into_owned()));
+        }
+        Ok(())
     }
 
     /// Takes back what the surface was carried on past a point it closes to: there is nothing.
@@ -805,6 +939,16 @@ impl Own {
         Point2::new(u.param(p[0]), v.param(p[1]))
     }
 
+    /// The parameters of a place, on the box curves are asked for over, and whether it is one of
+    /// that: past it is only what a cut runs straight on over.
+    fn held(&self, p: Place) -> (Point2, bool) {
+        let (uv, low, high) = (self.params(p), self.over.min(), self.over.max());
+        let on = Point2::new(uv.x.clamp(low.x, high.x), uv.y.clamp(low.y, high.y));
+        let near = |off: f64, long: f64| off.abs() <= 1e-9 * long;
+        let there = near(uv.x - on.x, high.x - low.x) && near(uv.y - on.y, high.y - low.y);
+        (on, there)
+    }
+
     /// Carries the surface on: an analytic one by `reach`, a B-spline one by `far` and only as far
     /// as it runs on.
     fn carry(&mut self, k: &Kernel, reach: f64, far: f64) -> Result<()> {
@@ -828,7 +972,9 @@ impl Own {
             match carried_on(k, &self.surface, far) {
                 Ok(on) => {
                     let runs = runs_on(k, &on, &self.drawn)?;
-                    (self.surface, self.over, self.far) = (on, runs.within, runs.far);
+                    // As far as it runs on, and all of its own box where it cuts by that.
+                    self.over = self.over.union(&runs.within);
+                    (self.surface, self.far) = (on, runs.far);
                     self.stop_at_points();
                 }
                 // Closed all round, or no way on past it: it stays as drawn.
@@ -997,7 +1143,7 @@ pub struct LaidOut {
 ///
 /// # Errors
 /// Those of both.
-pub fn laid_out(k: &Kernel, sheets: &mut [Drawn], carried: bool) -> Result<LaidOut> {
+pub fn laid_out(k: &mut Kernel, sheets: &mut [Drawn], carried: bool) -> Result<LaidOut> {
     let read = sheets.to_vec();
     lay_out(k, sheets, carried)?;
     let (curves, as_drawn) = match shared(k, sheets) {
@@ -1059,18 +1205,19 @@ fn lay_out_as(k: &Kernel, sheets: &mut [Drawn], carried: bool, bent: bool) -> Re
 type Split = Vec<[Point2; 2]>;
 
 /// `line` with the places of the surface `own`, the `which`th of each, moved to the copies nearest
-/// its outline, and parted where it runs past half a turn from there.
-fn unrolled(own: &Own, which: usize, line: Split) -> Vec<Split> {
-    let period = own.period[0];
+/// its outline along u (`way` 0) or v (1), and parted where it runs past half a turn from there.
+fn unrolled(own: &Own, which: usize, way: usize, line: Split) -> Vec<Split> {
+    let period = own.period.get(way).copied().unwrap_or(0.0);
     if period <= 0.0 {
         return vec![line];
     }
-    let low = own.middle().x - 0.5 * period;
-    let u = |p: &[Point2; 2]| p.get(which).map_or(0.0, |q| q.x);
+    let along = |q: Point2| if way == 0 { q.x } else { q.y };
+    let low = along(own.middle()) - 0.5 * period;
+    let u = |p: &[Point2; 2]| p.get(which).map_or(0.0, |q| along(*q));
     let with = |p: &[Point2; 2], x: f64| {
         let mut p = *p;
         if let Some(q) = p.get_mut(which) {
-            q.x = x;
+            *(if way == 0 { &mut q.x } else { &mut q.y }) = x;
         }
         p
     };
@@ -1114,24 +1261,26 @@ fn unrolled(own: &Own, which: usize, line: Split) -> Vec<Split> {
     out
 }
 
-/// `line` parted where it goes through a point the surface `own` closes to, the `which`th of each:
-/// its place there is beside the one it comes from, or goes on to. `near`: how wide that point is
-/// at most.
+/// `line` parted where it goes through a point the surface `own`, which cuts as `by`, closes to, the
+/// `which`th of each: its place there is beside the one it comes from, or goes on to. `near`: how
+/// wide that point is at most.
 fn through_points(
     k: &Kernel,
-    own: &Own,
+    (own, by): (&Own, &Cutting),
     which: usize,
     line: Split,
     near: f64,
 ) -> Result<Vec<Split>> {
-    if !own.loops.iter().flatten().any(Run::is_point) {
+    // A sphere has its two points also where the sheet ends before them.
+    let sphere = matches!(own.surface.kind(), SurfaceKind::Sphere(_));
+    if !sphere && !own.loops.iter().flatten().any(Run::is_point) {
         return Ok(vec![line]);
     }
     let mut out: Vec<Split> = vec![Vec::new()];
     let place = |i: Option<usize>| line.get(i?)?.get(which).copied();
     for (i, p) in line.iter().enumerate() {
         let Some(uv) = place(Some(i)) else { continue };
-        let long = long_at(k, &own.surface, &own.over, uv)?;
+        let long = long_at(k, &by.surface, &by.over, uv)?;
         let ends = [place(i.checked_sub(1)), place(Some(i + 1))];
         if long[0].min(long[1]) > near {
             out.last_mut().into_iter().for_each(|l| l.push(*p));
@@ -1153,11 +1302,63 @@ fn through_points(
     Ok(out)
 }
 
-/// The curves each two of `sheets`, laid out, share.
+impl Drawn {
+    /// Its surfaces, in the order of its charts, as they cut the sheet `target`.
+    fn cutting<'a>(&'a self, k: &mut Kernel, target: &Drawn) -> Result<Vec<Cutting<'a>>> {
+        let mut found = Vec::new();
+        for own in &self.owns {
+            let as_it_is = Cutting {
+                surface: Cow::Borrowed(&own.surface),
+                over: own.over,
+                from: None,
+            };
+            let continued = match &own.tool {
+                Some(tool) => straight_into(k, tool, target)?,
+                None => None,
+            };
+            found.push(continued.unwrap_or(as_it_is));
+        }
+        Ok(found)
+    }
+}
+
+/// The B-spline surface `tool` continued straight, where a cut by it would end inside the sheet
+/// `target`; none where it doesn't, and where it can't be continued: it cuts as far as it goes then.
+/// So it does for the cutter, too, where the question itself fails.
+fn straight_into(
+    k: &mut Kernel,
+    tool: &Surface,
+    target: &Drawn,
+) -> Result<Option<Cutting<'static>>> {
+    let mut brep = target.brep.clone_standing_for_self()?;
+    let all = faces(&brep, None)?;
+    let Some(region) = faces_box(k, &mut brep, &all)? else {
+        return Ok(None);
+    };
+    let tol = brep.tolerance();
+    let mut into = Target {
+        brep: &mut brep,
+        faces: &all,
+        solid: false,
+    };
+    let c = match reached(k, tool, &mut into, &region, tol) {
+        Ok(Reached::Continued(c)) => *c,
+        Err(e) if e.is_cancelled() => return Err(e),
+        Ok(Reached::AsItIs | Reached::Refused(_)) | Err(_) => return Ok(None),
+    };
+    Ok(Some(Cutting {
+        over: c.surface.natural_uv_domain_with_nurb(k)?,
+        surface: Cow::Owned(c.surface),
+        from: Some(tool.natural_uv_domain_with_nurb(k)?),
+    }))
+}
+
+/// The curves each two of `sheets`, laid out, share: each of the two surfaces as it cuts the other
+/// sheet (`Cutting`).
 ///
 /// # Errors
 /// `InvalidInput` where a curve can't be found close enough to its surfaces; the kernel's.
-pub fn shared(k: &Kernel, sheets: &[Drawn]) -> Result<Vec<Shared>> {
+pub fn shared(k: &mut Kernel, sheets: &[Drawn]) -> Result<Vec<Shared>> {
     let mut out: Vec<Shared> = Vec::new();
     for (i, a) in sheets.iter().enumerate() {
         for (j, b) in sheets.iter().enumerate().skip(i + 1) {
@@ -1165,12 +1366,13 @@ pub fn shared(k: &Kernel, sheets: &[Drawn]) -> Result<Vec<Shared>> {
             let size = a.laid.size.min(b.laid.size);
             // The ends in space of each piece so far, with its place in `out`.
             let mut ends: Vec<(usize, [Point3; 2])> = Vec::new();
-            for (c, x) in a.owns.iter().enumerate() {
-                for (d, y) in b.owns.iter().enumerate() {
+            let (on_b, on_a) = (a.cutting(k, b)?, b.cutting(k, a)?);
+            for (c, (x, by_x)) in a.owns.iter().zip(&on_b).enumerate() {
+                for (d, (y, by_y)) in b.owns.iter().zip(&on_a).enumerate() {
                     let near = 3e-6 * size;
                     let chord = 30.0 * near;
-                    for s in sections(k, [&x.surface, &y.surface], [&x.over, &y.over], near, chord)?
-                    {
+                    let both = [&*by_x.surface, &*by_y.surface];
+                    for s in sections(k, both, [&by_x.over, &by_y.over], near, chord)? {
                         if s.off > OFF * size {
                             return Err(missing(
                                 "a shared curve not found close enough to its surfaces",
@@ -1180,7 +1382,7 @@ pub fn shared(k: &Kernel, sheets: &[Drawn]) -> Result<Vec<Shared>> {
                             .params
                             .get(s.params.len() / 2)
                             .ok_or_else(|| missing("a shared curve"))?;
-                        let turn = normal(k, &x.surface, at[0])?.dot(normal(k, &y.surface, at[1])?);
+                        let turn = normal(k, both[0], at[0])?.dot(normal(k, both[1], at[1])?);
                         let wide = turn.abs() <= std::f64::consts::FRAC_1_SQRT_2 + 1e-6;
                         // A straight one is found as it is.
                         let within = if s.params.len() > 2 {
@@ -1188,17 +1390,24 @@ pub fn shared(k: &Kernel, sheets: &[Drawn]) -> Result<Vec<Shared>> {
                         } else {
                             0.0
                         };
+                        // Asked before it is parted: only its own two ends run on.
+                        let past = [s.params.first(), s.params.last()]
+                            .map(|p| p.is_some_and(|[p, q]| by_x.is_past(*p) || by_y.is_past(*q)));
                         let mut parts = Vec::new();
-                        for l in through_points(k, x, 0, s.params, near)? {
-                            parts.extend(through_points(k, y, 1, l, near)?);
+                        for l in through_points(k, (x, by_x), 0, s.params, near)? {
+                            parts.extend(through_points(k, (y, by_y), 1, l, near)?);
                         }
-                        let parted = parts
-                            .into_iter()
-                            .flat_map(|l| unrolled(x, 0, l))
-                            .flat_map(|l| unrolled(y, 1, l));
-                        for line in parted {
+                        let mut parted = parts;
+                        for (own, which) in [(x, 0), (y, 1)] {
+                            for way in [0, 1] {
+                                let all = parted.into_iter();
+                                parted = all.flat_map(|l| unrolled(own, which, way, l)).collect();
+                            }
+                        }
+                        let last = parted.len().saturating_sub(1);
+                        for (n, line) in parted.into_iter().enumerate() {
                             let end = |p: Option<&[Point2; 2]>| match p {
-                                Some(p) => x.surface.evaluate_point(k, p[0]),
+                                Some(p) => both[0].evaluate_point(k, p[0]),
                                 None => Err(missing("a shared curve")),
                             };
                             ends.push((out.len(), [end(line.first())?, end(line.last())?]));
@@ -1213,6 +1422,7 @@ pub fn shared(k: &Kernel, sheets: &[Drawn]) -> Result<Vec<Shared>> {
                                 line,
                                 within,
                                 wide,
+                                past: [n == 0 && past[0], n == last && past[1]],
                             });
                         }
                     }
@@ -1238,7 +1448,7 @@ pub fn shared(k: &Kernel, sheets: &[Drawn]) -> Result<Vec<Shared>> {
 }
 
 /// Whether the straight way in chart `chart` of `sheet` ends turned less than 45 degrees from where
-/// it starts; not where there is no such chart.
+/// it starts; not where there is no such chart, nor past where the sheet's surface runs on.
 ///
 /// # Errors
 /// The evaluation's.
@@ -1246,12 +1456,16 @@ pub fn straight(k: &Kernel, sheet: &Drawn, chart: usize, [from, to]: [Place; 2])
     let Some(own) = sheet.owns.get(chart) else {
         return Ok(false);
     };
-    let way = |at: Place| -> Result<Vec3> {
-        let [u, v] = ways(k, &own.surface, own.params(at))?;
+    let [(start, one), (end, two)] = [from, to].map(|p| own.held(p));
+    if !one || !two {
+        return Ok(false);
+    }
+    let way = |at: Point2| -> Result<Vec3> {
+        let [u, v] = ways(k, &own.surface, at)?;
         let unit = |w: Vec3| w * (1.0 / w.length().max(f64::MIN_POSITIVE));
         Ok(unit(u) * (to[0] - from[0]) + unit(v) * (to[1] - from[1]))
     };
-    let (a, b) = (way(from)?, way(to)?);
+    let (a, b) = (way(start)?, way(end)?);
     Ok(a.dot(b) >= std::f64::consts::FRAC_1_SQRT_2 * a.length() * b.length())
 }
 
@@ -1311,12 +1525,21 @@ pub fn point_at(
     shared: &[Shared],
     (of, t): OnCurve,
 ) -> Result<Point3> {
-    let found = shared.get(of).and_then(|s| {
-        let own = sheets.get(s.sheets[0])?.owns.get(s.charts[0])?;
-        Some((own, s.place(0, t)))
-    });
-    let (own, p) = found.ok_or_else(|| missing("a place on a shared curve"))?;
-    own.surface.evaluate_point(k, own.params(p))
+    let s = shared
+        .get(of)
+        .ok_or_else(|| missing("a place on a shared curve"))?;
+    // One of the two may run straight on there, past its surface.
+    let mut found = Vec::new();
+    for (which, (sheet, chart)) in s.sheets.iter().zip(&s.charts).enumerate() {
+        let own = sheets.get(*sheet).and_then(|x| x.owns.get(*chart));
+        let own = own.ok_or_else(|| missing("a place on a shared curve"))?;
+        found.push((own, own.held(s.place(which, t))));
+    }
+    let on = found.iter().find(|(_, (_, there))| *there);
+    let (own, (uv, _)) = on
+        .or(found.first())
+        .ok_or_else(|| missing("a place on a shared curve"))?;
+    own.surface.evaluate_point(k, *uv)
 }
 
 #[cfg(test)]

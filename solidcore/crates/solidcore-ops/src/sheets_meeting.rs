@@ -29,6 +29,9 @@ pub struct Listed<'a> {
     pub near: f64,
     /// Whether the caller cuts with it as one surface, past its edges, and keeps one side.
     pub one: bool,
+    /// Whether the caller cuts with that surface over its whole box, continued straight past it where
+    /// the cut would end inside what it cuts ([`crate::split::face_tool`]).
+    pub straight: bool,
 }
 
 /// What the caller is to tell the user.
@@ -97,6 +100,7 @@ pub fn sheets_meeting(listed: &[Listed<'_>], extend: bool) -> Result<Meeting> {
             Drawn::read(k, b, &keep, sheet.near)
         })?;
         read.laid.one = sheet.one;
+        read.straight = sheet.one && sheet.straight;
         drawn.push(read);
     }
     run(CALL, |k| {

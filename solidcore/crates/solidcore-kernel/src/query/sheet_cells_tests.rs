@@ -60,6 +60,7 @@ fn curve(by: usize, chart: usize, line: &[Place]) -> Shared {
         line: line.iter().map(|p| [*p, [0.0; 2]]).collect(),
         within: 0.0,
         wide: true,
+        past: [false; 2],
     }
 }
 
@@ -270,6 +271,24 @@ fn a_surface_that_goes_on_without_its_sheet_parts_nothing() {
     let staying = cells.staying(|_| false, |z| z == 1);
     let stays = [2, 3, 4].map(|of| on(&staying, cells_at(&beside, of, 0.5)));
     assert_eq!(stays, [true, true, false]);
+}
+
+/// A sheet over 0..40 by 0..30 and a bent curve that ends within it at (20, 12): it parts the sheet
+/// where the cut along it runs straight on from there, and then leaves by the left side at y = 14.
+#[test]
+fn a_curve_parts_a_sheet_where_its_cut_runs_on_past_its_end() {
+    let laid = rectangle([0.0, 0.0], [40.0, 30.0], &[[35.0, 3.0]]);
+    let asked = [[35.0, 25.0], [5.0, 3.0], [1.0, 13.0], [1.0, 15.0]].map(|p| (0, p));
+    let of = |past: [bool; 2]| {
+        let bow = Shared {
+            within: 1e-6,
+            past,
+            ..curve(1, 0, &[[20.0, 12.0], [30.0, 11.0], [45.0, 12.0]])
+        };
+        stays(&laid, &[bow], &[], &[], &asked)
+    };
+    assert_eq!(of([true, false]), [false, true, true, false]);
+    assert_eq!(of([false, true]), [true; 4]);
 }
 
 /// A closed curve parts what is within it from the rest.

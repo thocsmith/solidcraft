@@ -142,6 +142,7 @@ fn shared(i: usize, a: &Flat, j: usize, b: &Flat) -> Option<Shared> {
         line: line.to_vec(),
         within: 0.0,
         wide: true,
+        past: [false; 2],
     })
 }
 
@@ -289,6 +290,7 @@ fn ruling(sheets: [usize; 2], chain: usize, u: f64, x: impl Fn(f64) -> Place) ->
         line: [-1e4, 1e4].map(|y| [[u, y], x(y)]).to_vec(),
         within: 0.0,
         wide: true,
+        past: [false; 2],
     }
 }
 
@@ -325,6 +327,7 @@ fn a_round_sheet_takes_a_length_for_each_side() {
             line: round,
             within: 0.0,
             wide: true,
+            past: [false; 2],
         };
         let all = [
             ruling([0, 1], 0, 0.0, |y| [10.0, y]),
@@ -448,6 +451,7 @@ fn a_sheet_comes_to_the_one_it_cuts_where_it_is_not_cut_itself() {
         ],
         within: 0.0,
         wide: true,
+        past: [false; 2],
     };
     let (taken, met) = decided(&[base, sheet], &[curve], false);
     assert_eq!(met.cuts.iter().copied().collect::<Vec<_>>(), [(1, 0)]);
@@ -648,6 +652,7 @@ fn only_a_wedge_that_the_cuts_close_is_filled() {
         line: ellipse.collect(),
         within: 1e-3,
         wide: true,
+        past: [false; 2],
     };
     let a = 8.626_926_558_678_9;
     let x = 391.0_f64.sqrt();
@@ -755,6 +760,7 @@ fn pieces(lines: [[Place; 2]; 2]) -> ([Laid; 2], [Shared; 2]) {
         line: line.map(|p| [p, p]).to_vec(),
         within: 0.0,
         wide: true,
+        past: [false; 2],
     };
     (laid, lines.map(piece))
 }

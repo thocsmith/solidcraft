@@ -2982,58 +2982,68 @@ fn several_trim(
     Ok(())
 }
 
+/// A cut that isn't settled once the others are made ([`cut_in_turn`]).
+struct Unsettled {
+    /// Its place in the tools.
+    tool: usize,
+    /// Whether it was only asked once another had cut.
+    late: bool,
+    /// Why it was refused; none where it isn't found there.
+    why: Option<DocError>,
+}
+
 /// `shown` (the surface `name`) cut by each of `tools`, the surfaces that cut it, by name
-/// ([`cut_in_turn`]). What is left doesn't depend on which cuts first, but whether a cut is found
+/// ([`cut_in_turn`]). What is left doesn't depend on which cuts first, but whether a cut is settled
 /// can: a tool that parts the whole surface can end inside what another leaves of it. So where one
-/// wasn't found on what others left, the cuts are made again with that one first, as long as fewer are
-/// left out.
+/// wasn't settled on what others left, the cuts are made again with that one first, as long as fewer
+/// are left out. The error is that of a cut refused whatever the others leave; of several, that of the
+/// first by name, so the order of the list doesn't choose.
 fn cut_by_met(name: &str, shown: Traced, keep: kernel::TrimKeep<'_>, tools: &[(&str, &Traced)]) -> Result<Traced> {
     let mut order = tools.to_vec();
-    let (mut cut, mut left_out) = cut_in_turn(name, &shown, keep, &order)?;
-    while left_out.iter().any(|(_, late)| *late) {
-        let (first, rest): (Vec<_>, Vec<_>) = order.iter().enumerate().partition(|(k, _)| left_out.contains(&(*k, true)));
-        order = first.into_iter().chain(rest).map(|(_, tool)| *tool).collect();
-        match cut_in_turn(name, &shown, keep, &order) {
-            Ok((again, still)) if still.len() < left_out.len() => (cut, left_out) = (again, still),
-            Err(e @ DocError::Kernel(kernel::KernelError::Stopped(_))) => return Err(e),
-            _ => break,
+    let (mut cut, mut left) = cut_in_turn(name, &shown, keep, &order)?;
+    while left.iter().any(|l| l.late) {
+        let late = |k: usize| left.iter().any(|l| l.late && l.tool == k);
+        let (first, rest): (Vec<_>, Vec<_>) = order.iter().enumerate().partition(|(k, _)| late(*k));
+        let again: Vec<(&str, &Traced)> = first.into_iter().chain(rest).map(|(_, tool)| *tool).collect();
+        let (other, still) = cut_in_turn(name, &shown, keep, &again)?;
+        if still.len() >= left.len() {
+            break;
         }
+        (order, cut, left) = (again, other, still);
     }
-    Ok(cut)
+    let named = |tool: usize| order.get(tool).map_or("", |(name, _)| *name);
+    let refused = left.into_iter().filter_map(|l| Some((named(l.tool), l.why?))).min_by(|a, b| a.0.cmp(b.0));
+    refused.map_or(Ok(cut), |(_, why)| Err(why))
 }
 
 /// `cut` (the surface `name`) cut by each of `tools` in turn ([`kernel::trim_by_met_sheet`]), keeping
-/// what `keep` says. One that isn't found to cut it is asked again of what the others leave. With it
-/// the places in `tools` of those that aren't found there either, each with whether it was only asked
-/// once another had cut.
-fn cut_in_turn(name: &str, cut: &Traced, keep: kernel::TrimKeep<'_>, tools: &[(&str, &Traced)]) -> Result<(Traced, Vec<(usize, bool)>)> {
+/// what `keep` says. A cut that has no answer yet, as it isn't found or its tool ends inside what is
+/// there, waits until another is made, and is asked of what that leaves. With it those that have none
+/// once all the others are made.
+///
+/// # Errors
+/// Only stopped work; a refusal is given with its cut.
+fn cut_in_turn(name: &str, cut: &Traced, keep: kernel::TrimKeep<'_>, tools: &[(&str, &Traced)]) -> Result<(Traced, Vec<Unsettled>)> {
     let (mut cut, mut made) = (cut.clone(), 0_usize);
-    // Those that didn't cut, with how many had when each was last asked.
-    let mut asked: Vec<(usize, bool, usize)> = Vec::new();
-    let trim = |cut: &Traced, k: usize| -> Result<Option<Traced>> {
-        let Some((tool, by)) = tools.get(k) else { return Ok(None) };
-        let kept = kernel::trim_by_met_sheet(&cut.body, &by.body, keep).map_err(|e| match e {
-            kernel::KernelError::Invalid(why) => DocError::Invalid(format!("`{name}` can't be trimmed by `{tool}`: {why}")),
-            e => e.into(),
-        })?;
-        Ok(kept.map(|kept| Traced::step(kept, &[cut])))
-    };
-    for k in 0..tools.len() {
-        match trim(&cut, k)? {
-            Some(kept) => (cut, made) = (kept, made + 1),
-            None => asked.push((k, made > 0, made)),
+    // Each with how many had cut when it was last asked; none for one not asked yet.
+    let mut waiting: Vec<(Unsettled, Option<usize>)> = (0..tools.len()).map(|tool| (Unsettled { tool, late: false, why: None }, None)).collect();
+    while let Some(i) = waiting.iter().position(|(_, then)| then.is_none_or(|then| then < made)) {
+        let (mut next, then) = waiting.remove(i);
+        let Some((tool, by)) = tools.get(next.tool) else { continue };
+        next.late = if then.is_none() { made > 0 } else { next.late };
+        match kernel::trim_by_met_sheet(&cut.body, &by.body, keep) {
+            Ok(Some(kept)) => {
+                (cut, made) = (Traced::step(kept, &[&cut]), made + 1);
+                continue;
+            }
+            Ok(None) => next.why = None,
+            Err(e @ kernel::KernelError::Stopped(_)) => return Err(e.into()),
+            Err(kernel::KernelError::Invalid(why)) => next.why = Some(DocError::Invalid(format!("`{name}` can't be trimmed by `{tool}`: {why}"))),
+            Err(e) => next.why = Some(e.into()),
         }
+        waiting.push((next, Some(made)));
     }
-    while let Some(i) = asked.iter().position(|(_, _, then)| *then < made) {
-        let (k, late, _) = asked.swap_remove(i);
-        match trim(&cut, k)? {
-            Some(kept) => (cut, made) = (kept, made + 1),
-            None => asked.push((k, late, made)),
-        }
-    }
-    let mut left_out: Vec<(usize, bool)> = asked.into_iter().map(|(k, late, _)| (k, late)).collect();
-    left_out.sort_unstable();
-    Ok((cut, left_out))
+    Ok((cut, waiting.into_iter().map(|(left, _)| left).collect()))
 }
 
 /// `shown` after all its cuts (`cut_through`, which makes them all, keeping what it is told),
@@ -3809,8 +3819,9 @@ mod tests {
         let keep = kernel::TrimKeep::Side(Vec3::new(35.0, 15.0, 0.0));
         let area = |t: &Traced| kernel::measure(&t.body).unwrap().area;
         let (pipe, wall) = (("Pipe", &pipe), ("Wall", &wall));
-        let (cut, left_out) = cut_in_turn("Base", &base, keep, &[pipe, wall]).unwrap();
-        assert!((area(&cut) - 900.0).abs() < 1e-6 && left_out == [(1, true)], "{} {left_out:?}", area(&cut));
+        let (cut, left) = cut_in_turn("Base", &base, keep, &[pipe, wall]).unwrap();
+        let left: Vec<_> = left.iter().map(|l| (l.tool, l.late, l.why.is_some())).collect();
+        assert!((area(&cut) - 900.0).abs() < 1e-6 && left == [(1, true, false)], "{} {left:?}", area(&cut));
         for tools in [[pipe, wall], [wall, pipe]] {
             let cut = cut_by_met("Base", base.clone(), keep, &tools).unwrap();
             assert!((area(&cut) - 450.0).abs() < 1e-6, "{} first: {}", tools[0].0, area(&cut));
