@@ -449,6 +449,7 @@ mod tests {
     }
 
     /// The largest distance between a point of `a` and the one at its place in `b`.
+    #[allow(clippy::disallowed_methods)] // the test's own distance, not ops geometry
     fn apart(a: &[Vec3], b: &[Vec3]) -> f64 {
         assert_eq!(a.len(), b.len());
         a.iter()
