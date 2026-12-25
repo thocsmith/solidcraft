@@ -328,7 +328,7 @@ pub(crate) fn extend_each(body: &Body, sides: &[(Vec3, f64)]) -> Result<Body> {
     }
     let at: Vec<Vec3> = sides.iter().map(|s| s.0).collect();
     let picked = picked_edges(&record, body.size(), &at)?;
-    let each: BTreeMap<usize, f64> = picked.iter().zip(sides).map(|((_, e), (_, by))| (*e, *by)).collect();
+    let each: BTreeMap<usize, f64> = picked.iter().zip(sides).map(|((e, _), (_, by))| (*e, *by)).collect();
     let longest = each.values().copied().fold(0.0, f64::max);
     let (out, _, free, ..) = continued_by(body, &at, &picked, longest, &each, ExtendMode::Natural, true)?;
     crosses_nothing_now(&out, &free)?;
