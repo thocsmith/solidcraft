@@ -700,7 +700,8 @@ fn a_turned_sheet_closes_a_corner() {
 /// A sheet of two surfaces: a floor z = 0, x 0..40, y 0..30, joined to a wall y = 0, x 0..25,
 /// z 0..20 along the wall's foot; and B on x = 32, z 0..20, from y = 5. B stands on the floor, so the
 /// two touch, but not on the wall: that goes on by 32 - 25 = 7 (its side is edge 5) and B by 5 (its
-/// side 3) until they meet. With B from z = 4 it goes down 4 as well, and nothing else changes.
+/// side 3) until they meet. With B from z = 4 it goes down 4 as well, and nothing else changes. On
+/// x = 33 it is 8, still within 0.414 of the side's 20; on x = 34 and 37 it is more, and as drawn.
 #[test]
 fn a_wall_joined_to_a_floor_is_short_of_what_stands_on_the_floor() {
     let floor = level(0.0, [0.0, 40.0], [0.0, 30.0], [5.0, 15.0, 0.0]);
@@ -746,8 +747,15 @@ fn a_wall_joined_to_a_floor_is_short_of_what_stands_on_the_floor() {
         near: 1e-6,
         one: false,
     };
-    for low in [0.0, 4.0] {
-        let b = across_x(32.0, [5.0, 30.0], [low, 20.0], [32.0, 25.0, 15.0]);
+    // How far x = `at` is from the wall, 20 high: up to 0.414 of that is a gap to close.
+    for (low, at) in [
+        (0.0, 32.0),
+        (4.0, 32.0),
+        (0.0, 33.0),
+        (0.0, 34.0),
+        (0.0, 37.0),
+    ] {
+        let b = across_x(at, [5.0, 30.0], [low, 20.0], [at, 25.0, 15.0]);
         let on_the_wall = Shared {
             charts: [1, 0],
             chain: 1,
@@ -755,8 +763,13 @@ fn a_wall_joined_to_a_floor_is_short_of_what_stands_on_the_floor() {
         };
         let all = [shared(0, &floor, 1, &b).unwrap(), on_the_wall];
         let (taken, met) = decided(&[joined.clone(), b.laid()], &all, false);
+        if at - 25.0 > 0.414 * 20.0 {
+            assert!(met.cuts.contains(&(0, 1)));
+            assert_lengths(&taken, &met, &[]);
+            continue;
+        }
         assert_eq!(met.cuts, BTreeSet::from([(0, 1), (1, 0)]));
-        let mut want = vec![((0, 5), 7.0), ((1, 3), 5.0)];
+        let mut want = vec![((0, 5), at - 25.0), ((1, 3), 5.0)];
         if low > 0.0 {
             want.insert(1, ((1, 0), low));
         }

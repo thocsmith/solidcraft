@@ -18,6 +18,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::open_slots::NARROW;
 use super::planar_disjoint::{cross2, dot2, point_in_polygon_2d, sub2, PolyClass};
 use super::sheet_cells::{cells, cells_at, near, Away, Beside};
 use super::sheet_contacts::{Cells, Contacts, Standing, Stretch};
@@ -121,6 +122,8 @@ struct Measured {
     span: [f64; 2],
     /// Its place nearest to the two sheets on that curve, and how far beyond their sides it is.
     nearest: (f64, f64),
+    /// Whether the two face each other over it, one of them short at least, by a narrow gap ([`NARROW`]).
+    narrow: bool,
     /// For each of the two sheets, how far beyond its sides the stretch goes.
     past: [Past; 2],
     /// What is at its two ends.
@@ -642,6 +645,8 @@ struct Stand {
     standing: Standing,
     past: Past,
     near: bool,
+    /// Whether each side that heads to the other is at its nearest within [`NARROW`] of its length.
+    narrow: bool,
     /// The ways from the sides to it, in the sheet's chart.
     ways: Vec<[Place; 2]>,
     out: bool,
@@ -700,6 +705,7 @@ fn stands(
         },
         past: Past::new(),
         near: true,
+        narrow: true,
         ways: Vec::new(),
         out: false,
     };
@@ -741,6 +747,7 @@ fn stands(
                     let turn = cross2(along(&line, middle), sub2(foot.at, p));
                     let [left, right] = beside;
                     let from = if turn > 0.0 { left } else { right };
+                    out.narrow &= nearest.out <= NARROW * length(&side.line);
                     out.standing
                         .heads
                         .insert(side.edge, from.into_iter().collect());
@@ -944,6 +951,11 @@ pub fn stretches(
                 Ok(true)
             };
             let wide = s.wide && on(0, &a)? && on(1, &b)?;
+            // Beside a corner, beyond a side that runs on across it, the gap is not the one they face.
+            let faces = |x: &Standing| x.beyond.iter().all(|side| x.heads.contains_key(side));
+            let (x, y) = (&a.standing, &b.standing);
+            let short = faces(x) && faces(y) && !(x.heads.is_empty() && y.heads.is_empty());
+            let narrow = short && a.narrow && b.narrow;
             taken.stretches.push(Stretch {
                 near: a.near && b.near,
                 wide,
@@ -955,6 +967,7 @@ pub fn stretches(
                 shared: of,
                 span,
                 nearest,
+                narrow,
                 past: [a.past, b.past],
                 ends: span.map(|t| end_at(laid, shared, &lines, of, t)),
             });
@@ -963,8 +976,8 @@ pub fn stretches(
     }
     taken.join(&on_curve, laid, shared);
     // Two that touch as they are drawn go no farther to each other than they are long. A sheet of
-    // several surfaces touches with those that do: a wall joined to a floor still stops short of
-    // what only the floor touches.
+    // several surfaces may stop short beside the one that touches: a wall joined to a floor, of what
+    // stands on the floor. That is a gap to close only where it is narrow; a wider one is as drawn.
     let of = |s: &Stretch| [s.on[0].sheet, s.on[1].sheet];
     let by_surface = |s: &Stretch, m: &Measured| {
         let charts = shared.get(m.shared).map_or([0; 2], |x| x.charts);
@@ -977,8 +990,15 @@ pub fn stretches(
         .map(|(s, m)| by_surface(s, m))
         .collect();
     let sheets: BTreeSet<[usize; 2]> = touch.iter().map(|(sheets, _)| *sheets).collect();
+    let short: BTreeSet<([usize; 2], [usize; 2])> = all()
+        .filter(|(_, m)| m.narrow)
+        .map(|(s, m)| by_surface(s, m))
+        .collect();
     let touching: Vec<bool> = all()
-        .map(|(s, m)| touch.contains(&by_surface(s, m)))
+        .map(|(s, m)| {
+            let here = by_surface(s, m);
+            touch.contains(&here) || sheets.contains(&of(s)) && !short.contains(&here)
+        })
         .collect();
     for (s, touching) in taken.stretches.iter_mut().zip(touching) {
         s.touch = touching;

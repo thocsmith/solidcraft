@@ -71,8 +71,9 @@ const STATIONS: [f64; 9] = [
 const LEAVES_SURFACE: f64 = 1e-3;
 
 /// The widest a slot may be, as a part of the shorter of its two sides: the tangent of 22.5
-/// degrees, half the angle that tells along from across.
-const NARROW: f64 = SQRT_2 - 1.0;
+/// degrees, half the angle that tells along from across. Sheets that are to be continued to each other
+/// beside a surface they touch on take the same limit ([`super::sheet_stretches::stretches`]).
+pub const NARROW: f64 = SQRT_2 - 1.0;
 
 /// A side that stops short.
 #[derive(Clone, Copy, Debug, PartialEq)]

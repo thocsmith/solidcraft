@@ -71,8 +71,8 @@ pub struct Stretch {
     pub near: bool,
     /// Whether the two may go farther than that to each other.
     pub wide: bool,
-    /// Whether the two sheets touch as they are drawn on the two surfaces they have here, here or
-    /// elsewhere.
+    /// Whether the two sheets touch as they are drawn, here or elsewhere. Two that touch only on other
+    /// surfaces than they have here do not where they stop short of each other by a narrow gap.
     pub touch: bool,
 }
 

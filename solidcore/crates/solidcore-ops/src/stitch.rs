@@ -288,6 +288,7 @@ pub fn open_edges(body: &Body) -> Result<Vec<usize>> {
     })
 }
 
+pub use solidcore::query::open_slots::NARROW;
 pub use solidcore::query::shared_edges::EdgeOnShared;
 
 /// A side of a sheet that stops short of another sheet ([`open_slots`]), in record indices.
