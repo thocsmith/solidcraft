@@ -13865,7 +13865,7 @@ mod tests {
             let mut trim = list_trim(&order.map(|i| at[i]), false);
             trim["stitch"] = json!(false);
             run(&mut s, "surface.trim", trim);
-            for (name, want) in [("One", 3_253.0185), ("Two", 3_438.1819), ("Dome", 594.8984)] {
+            for (name, want) in [("One", 3253.0185), ("Two", 3438.1819), ("Dome", 594.8984)] {
                 assert!((area(&s, name) - want).abs() < 1e-3, "{order:?}: {name} {} against {want}", area(&s, name));
             }
         }
