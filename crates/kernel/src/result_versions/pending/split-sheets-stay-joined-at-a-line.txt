@@ -1,1 +1,1 @@
-split: a surface body whose sheets meet at a line, cut across it, has one corner there for all of them and stays one shell (#40112)
+split: a surface body whose sheets meet at a line stays one shell when it is cut across the line, with one corner there for all of them, or has a face untrimmed in place (#40112)
