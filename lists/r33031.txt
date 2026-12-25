@@ -1,0 +1,4 @@
+kern-new|root|cargo test -p solidcraft-kernel-solidcore --lib -- a_sheet_loft_between
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+mrg|root|bash ~/mrg.sh
+mrg-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --tests

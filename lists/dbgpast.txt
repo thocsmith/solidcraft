@@ -1,2 +1,0 @@
-k-new|root|cargo test -p solidcraft-kernel-solidcore --lib -- --nocapture --test-threads=1 a_notch_and_a_step a_solid_is_met sides_that_share
-k-all|root|cargo test -p solidcraft-kernel-solidcore --lib -- intersection_past
