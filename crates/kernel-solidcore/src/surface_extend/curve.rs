@@ -2,33 +2,43 @@
 //!
 //! The curve becomes a tool, and the extension goes up to it by the one up-to-target path
 //! ([`super::extend_surface_noted`] with [`ExtendLimit::UpTo`]): the same search, refusals and cut
-//! back as up to a plane or a face. Only the tool is worked out here, and how far the new edge is from
-//! the curve. The surface is never bent to reach it.
+//! back as up to a plane or a face. Only the tool and the length to start from are worked out here,
+//! and how far the new edge is from the curve. The surface is never bent to reach it.
 //!
 //! The tool is the curve swept square to the extension, along the mean normal of the extension where
-//! the curve lies over it ([`crate::splitface::curves3d_tool`], as Split Face sweeps a 3D curve): a
-//! curve on the extension cuts it along itself, whatever sketch it was drawn in. Where the sweep would
-//! meet the sheet as it was (the far side of a tube open along one side), it is kept to half way there. A
-//! curve that goes round a sheet, closed (a tube's end) or more than half way, has no one normal: its
-//! tool is the plane it lies in.
+//! the curve lies over it ([`crate::splitface::swept_over`]): a curve on the extension cuts it along
+//! itself, whatever sketch it was drawn in. The extension read for that is one long enough that no
+//! point of the curve is nearest its far edge, so it lies under all of the curve that it can. Where the
+//! sweep meets the sheet or its extension a second time (the far side of a tube open along one side) it
+//! is kept to half way there. A curve that goes round a sheet, closed (a tube's end) or more than half
+//! way, has no one normal: its tool is the plane it lies in.
 //!
-//! The new edge is then measured against the curve, at the kernel's points of it. Where it is off
-//! the curve by more than the kernel places a cut, that is said: how far, and where. An edge that runs on past
-//! an end of the curve is told apart ([`ExtendNote::PassesCurveBy`], [`ExtendNote::RunsPastCurveEnd`]).
+//! A curve that crosses the sheet as it was is told by splitting that sheet with the same tool
+//! ([`crosses_the_sheet`]). One that crosses the picked edge itself is taken: the sheet ends on it,
+//! longer on one side and trimmed on the other. Any other part of the sheet cut off is refused.
+//!
+//! The new edge is then measured against the curve all along ([`solidcore_ops::curve_spread`]: the
+//! largest distance, with a bound on what is missed). Where it is farther off than two such edges may be
+//! for Stitch to close at its default tolerance, that is said: how far, and where. An edge that runs on
+//! past an end of the curve is told apart ([`ExtendNote::PassesCurveBy`],
+//! [`ExtendNote::RunsPastCurveEnd`]).
 
 use solidcraft_geom::prelude::*;
+use std::collections::BTreeSet;
 
-use solidcore_ops::extend::FLAT_RUN_OFF_OF_A_TRIMMED_EDGE;
+use solidcore_ops::curve_spread::{Piece, Reading};
+use solidcore_ops::extend::{ExtendRefusal, FLAT_RUN_OFF_OF_A_TRIMMED_EDGE};
 use solidcore_ops::measure::Toward;
-use solidcore_ops::ruled_strip::Reach;
+use solidcore_ops::ruled_strip::{Reach, far_tolerance};
 use solidcore_record::{Plane, Vec3, brep};
 
 use super::{Attempted, ExtendLimit, ExtendMode, ExtendNote, ExtendOptions, FIRST_ROOM, GROW_SAMPLES, REACH, Refusal};
 use super::{
-    continued, edge_middle, extend_surface, extend_surface_noted, failed, grown_in, nearest_boundary_edge, off_seams, picked_edges, searched,
+    connected_faces, continued, edge_middle, extend_meeting, extend_surface, failed, far_edges, grown_in, halts, nearest_boundary_edge, off_seams,
+    on_tolerance, picked_edges, searched,
 };
 use crate::body::Body;
-use crate::splitface::{ToolSide, curves3d_tool, sweep_clear_of, sweep_turns_back};
+use crate::splitface::{Over, ToolSide, split_if_crossed, swept_over};
 use crate::{KernelError, PathSeg, Result, SplitTool};
 
 /// `body`'s boundary edges picked by `at` extended up to the curve `curves`, one or more pieces that
@@ -38,9 +48,9 @@ use crate::{KernelError, PathSeg, Result, SplitTool};
 ///
 /// # Errors
 /// [`KernelError::Invalid`] for no curve, pieces that don't join into one, a law extension (not
-/// supported yet), a curve the extension never comes to lie under, one that crosses the sheet as it is, and
-/// one round the sheet that lies in no plane; [`KernelError::Failed`] where the new edge could not be measured
-/// against the curve; and [`super::extend_surface`]'s, up to that tool.
+/// supported yet), a curve the extension never comes to lie under, one that crosses the sheet anywhere
+/// but across a picked edge, and one round the sheet that lies in no plane; [`KernelError::Failed`] where
+/// the new edge could not be measured against the curve; and [`super::extend_surface`]'s, up to that tool.
 pub fn extend_up_to_curve(
     body: &Body,
     at: &[Vec3],
@@ -50,18 +60,29 @@ pub fn extend_up_to_curve(
 ) -> Result<(Body, Vec<ExtendNote>)> {
     body.require_brep("extend")?;
     if mode == ExtendMode::Law {
-        return Err(KernelError::Invalid("not supported yet: an extension at an angle up to a curve (pick a plane or a face)".into()));
+        return Err(KernelError::Invalid("not supported yet: an Angle extension up to a curve (pick a plane or a face)".into()));
+    }
+    if at.is_empty() || at.len() > super::MAX_PICKS || at.iter().any(|p| !p.is_finite()) {
+        return Err(KernelError::Invalid("pick the edges to extend".into()));
     }
     let chain = joined(curves)?;
-    let tool = tool_of(body, at, &chain, mode)?;
-    let (out, mut notes) = extend_surface_noted(body, at, &ExtendOptions { mode, limit: ExtendLimit::UpTo(&tool), neighbours, angle: 0.0 })?;
+    let record = crate::native::brep_record(body)?;
+    let picked = picked_edges(&record, body.size(), &off_seams(&record, body.size(), at)?)?;
+    let (tool, first) = tool_of(body, at, &picked, &chain, mode)?;
+    crosses_the_sheet(body, &picked, &tool)?;
+    let mut notes = Vec::new();
+    let opts = ExtendOptions { mode, limit: ExtendLimit::UpTo(&tool), neighbours, angle: 0.0 };
+    let (out, _) = extend_meeting(body, at, &opts, first, &mut notes)?;
     notes.extend(off_the_curve(body, &out, &tool, &chain)?);
     Ok((out, notes))
 }
 
-/// How near two ends of the pieces of a curve are the same point: a hundred times the kernel's
-/// working tolerance of 1e-5, as near as a sketch's ends that were drawn or linked to each other come.
-const JOINS: f64 = 1e-3;
+/// How near two ends of the pieces of a curve are the same point: the kernel's working tolerance.
+const JOINS: f64 = 1e-5;
+
+/// How near two ends that are not the same point are taken for a joint that was missed, to say by how
+/// much, rather than for two curves.
+const NEARLY_JOINS: f64 = 1e-2;
 
 /// The pieces `curves` as one curve, end to end, each turned round where it runs the other way.
 fn joined(mut curves: Vec<Vec<PathSeg>>) -> Result<Vec<PathSeg>> {
@@ -82,7 +103,10 @@ fn joined(mut curves: Vec<Vec<PathSeg>>) -> Result<Vec<PathSeg>> {
                 .find_map(|(before, joins, turn)| joins.then_some((i, before, turn)))
         });
         let Some((i, before, turn)) = next else {
-            return Err(KernelError::Invalid("the curves to extend up to don't join end to end: pick those of one curve".into()));
+            let left = curves.iter().filter_map(|segs| ends(segs)).flatten();
+            let gap = left.flat_map(|p| [p.dist(start), p.dist(end)]).fold(f64::INFINITY, f64::min);
+            let by = if gap <= NEARLY_JOINS { format!(" (two of their ends are {gap:.2e} mm apart)") } else { String::new() };
+            return Err(KernelError::Invalid(format!("the curves to extend up to don't join end to end{by}: pick those of one curve")));
         };
         let piece = curves.swap_remove(i);
         let piece = if turn { turned(piece) } else { piece };
@@ -98,24 +122,21 @@ fn closes(chain: &[PathSeg]) -> bool {
     chain.first().zip(chain.last()).is_some_and(|(a, b)| solidcore_ops::curve_sweep::closes(arr(a.start()), arr(b.end())))
 }
 
-/// The tool the curve `chain` is for an extension of `body` past its edges picked by `at` (see the
-/// module notes).
-fn tool_of(body: &Body, at: &[Vec3], chain: &[PathSeg], mode: ExtendMode) -> Result<SplitTool<'static>> {
-    if at.is_empty() || at.len() > super::MAX_PICKS || at.iter().any(|p| !p.is_finite()) {
-        return Err(KernelError::Invalid("pick the edges to extend".into()));
-    }
+/// The tool the curve `chain` is for an extension of `body` past its edges `picked`, picked by `at`,
+/// and the length of an extension that lies under it (see the module notes); no length for a plane, which
+/// says itself how far it is.
+fn tool_of(body: &Body, at: &[Vec3], picked: &[(usize, usize)], chain: &[PathSeg], mode: ExtendMode) -> Result<(SplitTool<'static>, Option<f64>)> {
     let record = crate::native::brep_record(body)?;
     let at = &off_seams(&record, body.size(), at)?;
-    let picked = picked_edges(&record, body.size(), at)?;
     let middles = picked.iter().map(|(e, _)| edge_middle(&record, *e)).collect::<Result<Vec<_>>>()?;
+    let size = body.size().max(1e-6);
     if closes(chain)
-        && let Some(plane) = plane_round(chain, &middles, body.size() * 1e-6)?
+        && let Round::Plane(plane) = plane_round(chain, &middles, size * 1e-6)?
     {
-        return Ok(SplitTool::Plane(plane));
+        return Ok((SplitTool::Plane(plane), None));
     }
     // Long enough to lie under all of the curve that it can (a path on a surface runs longer than
-    // the straight way), so its normals are read along the whole of it; one too long for the surface is shortened.
-    let size = body.size().max(1e-6);
+    // the straight way); one too long for the surface is shortened.
     let (lo, hi) = crate::splitface::bounds_of(chain).ok_or_else(|| KernelError::Invalid("the curve to extend up to has no points".into()))?;
     let far = middles
         .iter()
@@ -123,31 +144,134 @@ fn tool_of(body: &Body, at: &[Vec3], chain: &[PathSeg], mode: ExtendMode) -> Res
         .try_fold(0.0f64, |far, d| d.map(|d| far.max(d)))
         .map_err(|e| failed("curve distance", e.to_string()))?;
     let longest = size * REACH;
-    let mut over_none = None;
+    let on = on_tolerance(body, body);
+    let mut nowhere = None;
+    // The longest that lies under some of the curve: taken where none lies under all of it.
+    let mut some: Option<(SplitTool<'static>, f64)> = None;
     let found = searched((FIRST_ROOM * far).max(super::FIRST_REACH * size).min(longest), longest, "curve", |length| {
-        let (long, faces) = lengthened(body, at, &picked, length, mode)?;
-        match curves3d_tool(&long, &faces, vec![chain.to_vec()], None) {
-            // Round most of a tube there is no one way to sweep the curve either: its plane, again.
-            Ok(tool) => Ok(Some((!sweep_turns_back(&long, &faces, &tool)?).then_some(tool))),
-            Err(e @ KernelError::Invalid(_)) => {
-                over_none.get_or_insert(e);
-                Ok(None)
+        let (long, faces) = lengthened(body, at, picked, length, mode).map_err(|r| short_of_a_turn(r, picked))?;
+        let grows = |sheet: &Vec<usize>| sheet.iter().any(|f| faces.contains(f));
+        let sheet: Vec<usize> = connected_faces(long.record()).into_iter().filter(grows).flatten().collect();
+        let (over, beside) = swept_over(&long, &faces, &sheet, chain, on)?;
+        let tool = match over {
+            Over::Swept(tool) => tool,
+            Over::TurnsBack => return Ok(Some(None)),
+            Over::Nowhere(e) => {
+                nowhere.get_or_insert(e);
+                return Ok(None);
             }
-            Err(e) => Err(e.into()),
+        };
+        if runs_past(body, &long, faces, &beside, far_tolerance(body.size(), length))? {
+            if some.as_ref().is_none_or(|(_, l)| length > *l) {
+                some = Some((tool, length));
+            }
+            return Ok(None);
         }
-    })?;
-    match found {
-        Reach::Cut(Some(tool)) => sweep_clear_of(body, tool),
-        Reach::Cut(None) => {
-            let plane = plane_round(chain, &middles, body.size() * 1e-6)?;
-            plane.map(SplitTool::Plane).ok_or_else(|| KernelError::Invalid(NO_PLANE.into()))
+        Ok(Some(Some((tool, length))))
+    });
+    let never = |why: &str| Err(KernelError::Invalid(format!("the extension never comes to lie under the curve{why}")));
+    match (found, some) {
+        (Ok(Reach::Cut(Some((tool, length)))), _) => Ok((tool, Some(length))),
+        // Round most of a tube there is no one way to sweep the curve either: its plane, again.
+        (Ok(Reach::Cut(None)), _) => match plane_round(chain, &middles, size * 1e-6)? {
+            Round::Plane(plane) => Ok((SplitTool::Plane(plane), None)),
+            Round::Touches => Err(KernelError::Invalid(
+                "the curve goes round the sheet and its plane passes through the middle of a picked edge: there is nothing to extend there".into(),
+            )),
+        },
+        (Err(e), _) if halts(&e) => Err(e),
+        (_, Some((tool, length))) => Ok((tool, Some(length))),
+        (Err(e), None) => Err(e),
+        (Ok(Reach::Missed), None) => never(&nowhere.map(|e| format!(" ({})", why(&e))).unwrap_or_default()),
+        (Ok(Reach::Folded), None) => {
+            Err(KernelError::Invalid("the extension folds over itself or leaves its surface before it reaches the curve".into()))
         }
-        Reach::Missed => {
-            let why = over_none.map(|e| format!(" ({})", why(&e))).unwrap_or_default();
-            Err(KernelError::Invalid(format!("the extension never comes to lie under the curve{why}")))
-        }
-        Reach::Folded => Err(KernelError::Invalid("the extension folds over itself or leaves its surface before it reaches the curve".into())),
     }
+}
+
+/// The refusal `r` of an extension past one edge that would wrap past a full turn, without the length
+/// the kernel names as the longest: the turn itself, where the strip would close on the sheet it
+/// started from. The search then looks for a length between the ones that miss and the turn.
+fn short_of_a_turn(r: Refusal, picked: &[(usize, usize)]) -> Refusal {
+    match r {
+        Refusal::TooFar { at, distance, why: ExtendRefusal::OverATurn, .. } if picked.len() == 1 => {
+            Refusal::TooFar { at, distance, why: ExtendRefusal::OverATurn, largest: None }
+        }
+        r => r,
+    }
+}
+
+/// Whether the curve runs on past the end of the extension `long` of `body`: one of `beside`, the
+/// nearest points of its faces `faces` to the curve's points that lie beside them, is inside a far
+/// edge. One at the end of a far edge is past the extension's side, where no length helps.
+fn runs_past(body: &Body, long: &Body, faces: Vec<usize>, beside: &[Vec3], tol: f64) -> Result<bool> {
+    if beside.is_empty() {
+        return Ok(false);
+    }
+    let form = long.ops_body().ok_or_else(|| failed("the far edge", "the extension has no solidcore form"))?;
+    let (ops, order) = &*form;
+    for far in far_edges(body, long, &faces.into_iter().collect::<BTreeSet<_>>(), tol)? {
+        let ends = [far.points.first(), far.points.last()];
+        for p in beside.iter().filter(|p| ends.iter().flatten().all(|end| end.dist(**p) > tol)) {
+            let near = ops.edge_closest_point(order, far.index, [p.x, p.y, p.z]).map_err(|e| failed("the far edge", e.to_string()))?;
+            if near.is_some_and(|c| c.distance <= tol) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// Refuses a curve whose `tool` cuts the sheet `body` as it is, asked by splitting it there: the faces
+/// joined to a grown one. A picked face cut only into parts that each keep some of a picked edge is
+/// taken: the curve crosses that edge, and the sheet ends on it, longer on one side and trimmed on the
+/// other. A part that lies on the tool (a sliver along an edge the curve follows) is none.
+///
+/// # Errors
+/// [`KernelError::Invalid`] for a curve that cuts any other part off, or runs into the sheet and
+/// ends there.
+fn crosses_the_sheet(body: &Body, picked: &[(usize, usize)], tool: &SplitTool) -> Result<()> {
+    let grows = |sheet: &Vec<usize>| picked.iter().any(|(_, f)| sheet.contains(f));
+    let faces: Vec<usize> = connected_faces(body.record()).into_iter().filter(grows).flatten().collect();
+    let crosses = || {
+        KernelError::Invalid(
+            "the target crosses the sheet itself: an extension only goes on past the picked edge (Trim cuts a sheet back to a curve)".into(),
+        )
+    };
+    let (split, map) = match split_if_crossed(body, &faces, tool) {
+        Ok(Some(split)) => split,
+        Ok(None) => return Ok(()),
+        Err(KernelError::Invalid(_)) => return Err(crosses()),
+        Err(e) => return Err(e),
+    };
+    let on = on_tolerance(body, &split);
+    let side = ToolSide::of(tool, body)?;
+    let inside = crate::surface_untrim::face_points(&split)?;
+    let form = body.ops_body().ok_or_else(|| failed("the sheet's edges", "the sheet has no solidcore form"))?;
+    let (ops, order) = &*form;
+    let r = split.record();
+    for f in &faces {
+        let mut parts: Vec<usize> = map.iter().enumerate().filter(|(_, of)| *of == f).map(|(part, _)| part).collect();
+        parts.retain(|part| inside.get(*part).is_none_or(|p| side.at(*p).abs() > on));
+        if parts.len() < 2 {
+            continue;
+        }
+        let own: Vec<usize> = picked.iter().filter(|(_, of)| of == f).map(|(e, _)| *e).collect();
+        for part in parts {
+            let mut keeps = false;
+            for (i, _) in r.edges.iter().enumerate().filter(|(_, e)| matches!(e.uses.as_slice(), [only] if only.face as usize == part)) {
+                let p = edge_middle(r, i)?;
+                for e in &own {
+                    let near = ops.edge_closest_point(order, *e, [p.x, p.y, p.z]).map_err(|e| failed("the picked edge", e.to_string()))?;
+                    keeps |= near.is_some_and(|c| c.distance <= on);
+                }
+            }
+            if !keeps {
+                return Err(crosses());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Why a curve round the sheet is refused.
@@ -156,8 +280,7 @@ const NO_PLANE: &str = "not supported yet: extending up to a curve that goes rou
 /// The reason a refusal gives, alone.
 fn why(e: &KernelError) -> String {
     match e {
-        // An extension takes no direction to sweep the curve along: that advice is Split Face's.
-        KernelError::Invalid(why) => why.trim_end_matches(": give a direction").to_string(),
+        KernelError::Invalid(why) => why.clone(),
         e => e.to_string(),
     }
 }
@@ -180,106 +303,93 @@ fn lengthened(body: &Body, at: &[Vec3], picked: &[(usize, usize)], length: f64, 
     }
 }
 
-/// The plane the curve `chain`, closed or round most of the sheet, lies in, where the sheet comes at it
-/// from outside that plane: no middle of a picked edge (`middles`) lies in it, within `on`. So the curve
-/// goes round the sheet's extension. `None` where one does: the curve lies round the edge on the sheet's
-/// own plane, as a circle round a disc does.
+/// How a closed curve, or one round most of the sheet, lies to the sheet it goes round ([`plane_round`]).
+enum Round {
+    /// The sheet comes at the curve's plane from outside it: the plane cuts the extension at the curve.
+    Plane(Plane),
+    /// The middle of a picked edge lies in the curve's plane: the curve lies round the edge on the
+    /// sheet's own plane, as a circle round a disc does, or touches the edge.
+    Touches,
+}
+
+/// The plane the curve `chain` lies in, unless a middle of a picked edge (`middles`) lies in it too,
+/// within `on`.
 ///
 /// # Errors
 /// [`KernelError::Invalid`] where it lies in no plane.
-fn plane_round(chain: &[PathSeg], middles: &[Vec3], on: f64) -> Result<Option<Plane>> {
-    let curves: Vec<brep::Curve> = crate::point_path::record_curves(chain)?.into_iter().map(|(curve, _)| curve).collect();
+fn plane_round(chain: &[PathSeg], middles: &[Vec3], on: f64) -> Result<Round> {
+    let curves: Vec<brep::Curve> = crate::point_path::record_curves_of_path(chain)?.into_iter().map(|(curve, _)| curve).collect();
     let found = solidcore_ops::curve_plane::plane_of(&curves).map_err(|e| failed("the curve's plane", e.to_string()))?;
     let plane =
         found.and_then(|p| Plane::from_normal(Vec3::from(p.origin), Vec3::from(p.normal))).ok_or_else(|| KernelError::Invalid(NO_PLANE.into()))?;
-    Ok(middles.iter().all(|p| plane.height(*p).abs() > on).then_some(plane))
+    Ok(if middles.iter().all(|p| plane.height(*p).abs() > on) { Round::Plane(plane) } else { Round::Touches })
 }
 
 /// What is to be said of `out` (`body` extended up to `tool`, the curve `chain`'s): how far its new
-/// edge is from the curve at the most, beside it and past its ends, where that is more than the
-/// kernel places a cut.
+/// edge is from the curve at the most, beside it and past its ends. Beside it, where that is more than
+/// half the gap Stitch closes at its default tolerance: two sheets up to one curve may each be off it.
 ///
 /// # Errors
-/// [`KernelError::Invalid`] where the new edge runs through the sheet as it was: the curve crosses it,
-/// and an extension only ever extends. [`KernelError::Failed`] where no edge lies along the tool.
+/// [`KernelError::Failed`] where the new edge is not found or can't be measured.
 fn off_the_curve(body: &Body, out: &Body, tool: &SplitTool, chain: &[PathSeg]) -> Result<Vec<ExtendNote>> {
     let on = (10.0 * out.tolerance().max(body.tolerance())).max(out.size() * 1e-6);
-    let new = points_along(out, tool, on)?;
+    let new = new_edges(body, out, tool, on)?;
     if new.is_empty() {
         return Err(KernelError::Failed("extend: the extension's new edge could not be found to measure it against the curve".into()));
     }
-    for p in &new {
-        if body.face_and_dist_at(*p, on).is_some() && nearest_boundary_edge(body, *p)?.is_some_and(|(_, d)| d > on) {
-            return Err(KernelError::Invalid(format!(
-                "the curve crosses the sheet as it is, near {p}: an extension only goes on past the picked edges (Trim cuts a sheet back to a curve)"
-            )));
-        }
-    }
-    let curves = crate::point_path::record_curves(chain)?;
-    // The curve's ends, none for a closed one, and the way it is swept, none for its plane.
-    let ends = chain.first().zip(chain.last()).filter(|_| !closes(chain)).map(|(a, b)| [a.start(), b.end()]);
-    let along = match tool {
-        SplitTool::Curves3d { wires } => wires.first().map(|w| w.along),
+    let stitches = 0.5 * crate::surfaces::default_stitch_tolerance(out.size());
+    let sweep = match tool {
+        SplitTool::Curves3d { wires } => wires.first().map(|w| [w.along.x, w.along.y, w.along.z]),
         _ => None,
     };
-    let (mut beside, mut past): (Option<(f64, Vec3)>, Option<(f64, Vec3)>) = (None, None);
-    let distance = |p: Vec3, curve: &brep::Curve, interval: [f64; 2]| -> Result<f64> {
-        solidcore_ops::curve::closest_point_over(curve, interval, [p.x, p.y, p.z], (0.01 * on).max(1e-12))
-            .map_err(|e| failed("the new edge's distance from the curve", e.to_string()))?
-            .map(|c| c.distance)
-            .ok_or_else(|| KernelError::Failed("extend: the new edge's distance from the curve could not be measured".into()))
-    };
-    for p in new {
-        let mut nearest = f64::INFINITY;
-        for (curve, interval) in &curves {
-            nearest = nearest.min(distance(p, curve, *interval)?);
-        }
-        if nearest <= on {
-            continue;
-        }
-        // Nearest an end of the curve: past it, by its distance from the line the end is swept along,
-        // or on that line and so beside it.
-        let mut run = 0.0;
-        if let Some(end) = ends.iter().flatten().find(|e| e.dist(p) <= nearest + 0.1 * on) {
-            run = match along {
-                Some(along) => {
-                    let [a, b] = [*end - along * (2.0 * nearest), *end + along * (2.0 * nearest)];
-                    let line = brep::Curve::Line { start: [a.x, a.y, a.z], end: [b.x, b.y, b.z] };
-                    distance(p, &line, [0.0, 1.0])?
-                }
-                None => nearest,
-            };
-        }
-        let (most, by) = if run > on { (&mut past, run) } else { (&mut beside, nearest) };
-        if most.is_none_or(|(d, _)| by > d) {
-            *most = Some((by, p));
-        }
-    }
-    let beside = beside.map(|(distance, at)| ExtendNote::PassesCurveBy { distance, at });
-    let past = past.map(|(distance, at)| ExtendNote::RunsPastCurveEnd { distance, at });
+    let how = Reading { closed: closes(chain), sweep, on, within: 0.1 * stitches };
+    let spread = solidcore_ops::curve_spread::spread(&new, &crate::point_path::record_curves_of_path(chain)?, &how)
+        .map_err(|e| failed("the new edge's distance from the curve", e.to_string()))?
+        .ok_or_else(|| KernelError::Failed("extend: the new edge's distance from the curve could not be measured".into()))?;
+    let beside = spread.beside.filter(|s| s.distance + spread.within > stitches);
+    let beside = beside.map(|s| ExtendNote::PassesCurveBy { distance: s.distance, at: Vec3::from(s.at) });
+    let past = spread.past.map(|s| ExtendNote::RunsPastCurveEnd { distance: s.distance, at: Vec3::from(s.at) });
     Ok(beside.into_iter().chain(past).collect())
 }
 
-/// Points along the boundary edges of `out` that lie on `tool` all along, within `on`: the kernel's
-/// points of each edge, its ends included.
-fn points_along(out: &Body, tool: &SplitTool, on: f64) -> Result<Vec<Vec3>> {
+/// Points along an edge that tell whether it was one of the sheet's own ([`new_edges`]).
+const OWN_SAMPLES: usize = 3;
+
+/// The curves of the boundary edges of `out` that lie on `tool` all along, within `on`, each over its
+/// edge, but not of those that lie along an edge `body` had: an edge of the sheet that happens to lie in
+/// the tool's plane is no new edge. One whose curve is a traced intersection, which has no form to bound
+/// a distance by, is the line through [`GROW_SAMPLES`] of its points.
+fn new_edges(body: &Body, out: &Body, tool: &SplitTool, on: f64) -> Result<Vec<Piece>> {
     let side = ToolSide::of(tool, out)?;
     let form = out.ops_body().ok_or_else(|| failed("the new edge", "the extension has no solidcore form"))?;
     let (ops, order) = &*form;
     let r = out.record();
-    let mut points = Vec::new();
-    for (i, e) in r.edges.iter().enumerate() {
-        if e.uses.len() != 1 {
+    let mut new = Vec::new();
+    for (i, e) in r.edges.iter().enumerate().filter(|(_, e)| e.uses.len() == 1) {
+        let inside = |n: usize| ops.edge_points(order, i, n).map_err(|err| failed("the new edge", err.to_string()));
+        let ends = e.vertices.map(|v| r.vertices.get(v as usize).map(|v| v.point));
+        let [Some(start), Some(end)] = ends else { return Err(failed("the new edge", format!("edge {i} has no ends"))) };
+        let along: Vec<[f64; 3]> = std::iter::once(start).chain(inside(GROW_SAMPLES)?).chain([end]).collect();
+        // (no side to be told is not on the tool)
+        if !along.iter().all(|p| side.at(Vec3::from(*p)).abs() <= on) {
             continue;
         }
-        let inside = ops.edge_points(order, i, GROW_SAMPLES).map_err(|err| failed("the new edge", err.to_string()))?;
-        let ends = e.vertices.iter().filter_map(|v| r.vertices.get(*v as usize)).map(|v| v.point);
-        let along: Vec<Vec3> = ends.chain(inside).map(Vec3::from).collect();
-        if along.iter().all(|p| side.at(*p).abs() <= on) {
-            points.extend(along);
+        let mut own = true;
+        for p in inside(OWN_SAMPLES)? {
+            own = own && nearest_boundary_edge(body, Vec3::from(p))?.is_some_and(|(_, d)| d <= on);
         }
+        if own {
+            continue;
+        }
+        new.push(match e.parameters() {
+            brep::Curve::SurfaceIntersection { .. } => {
+                let last = along.len().saturating_sub(1) as f64;
+                (brep::Curve::Polyline { points: along }, [0.0, last])
+            }
+            curve => (curve.clone(), e.interval),
+        });
     }
-    Ok(points)
+    Ok(new)
 }
 
 /// Where the first extension up to a tool of 3D curves is measured to ([`super::toward_tool`]).

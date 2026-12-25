@@ -491,21 +491,9 @@ fn sketch_pieces(label: &str, plane: &Plane, segs: &[Seg2]) -> Result<Vec<solidc
 /// span (#26358). A curve of no length is left out: it bounds nothing, as a line between two
 /// equal points bounds nothing.
 fn path_pieces(path: &PointPath) -> Result<Vec<(solidcore_record::brep::Curve, [f64; 2])>> {
-    let mut out = Vec::new();
-    for seg in crate::point_path::path_segs(path)? {
-        if seg.length().is_some_and(|l| l <= 0.0) {
-            continue;
-        }
-        out.push(match seg {
-            // from `a`, `angle` about `axis`: a turn the other way is a turn about the axis reversed
-            PathSeg::Arc { a, center, axis, angle } => {
-                let (normal, sweep) = if angle < 0.0 { (-axis, -angle) } else { (axis, angle) };
-                crate::backend::datum::arc_curve(center, normal, a.dist(center), a, sweep)?
-            }
-            seg => crate::point_path::record_curve(&seg)?,
-        });
-    }
-    Ok(out)
+    let mut segs = crate::point_path::path_segs(path)?;
+    segs.retain(|seg| !seg.length().is_some_and(|l| l <= 0.0));
+    crate::point_path::record_curves_of_path(&segs)
 }
 
 /// The record curve `c` as a spline on its own parameter over `interval` (a line as a degree-1

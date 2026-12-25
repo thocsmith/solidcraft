@@ -160,45 +160,72 @@ fn direction_samples(
     picked.map(|p| solidcore_ops::curve_sweep::Sample { at: a3(*p), feet: faces.iter().filter_map(|f| foot_on(*f, *p)).collect() }).collect()
 }
 
-/// Whether the faces `faces` of `body` turn back from the sweep of a tool of 3D curves somewhere on
-/// one of its curves ([`solidcore_ops::curve_sweep::turns_back`]), asked at the points its direction
-/// was read at. No for any other tool.
-pub(crate) fn sweep_turns_back(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<bool> {
-    let SplitTool::Curves3d { wires } = tool else { return Ok(false) };
-    let (reach, tol) = (reach_of(body).diagonal().max(1.0), (body.size() * 1e-2).max(1e-6));
-    for w in wires {
-        let samples = direction_samples(body, faces, &chain_points(&path_segs(w)?, tol), reach, &mut None);
-        if solidcore_ops::curve_sweep::turns_back(&samples, a3(w.along)) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+/// How a 3D curve lies over faces grown to meet it ([`swept_over`]).
+pub(crate) enum Over {
+    /// None of the curve's points lies over the faces, or the faces have no normal there: why.
+    Nowhere(KernelError),
+    /// The faces turn back from the mean normal along the curve: there is no one way to sweep it.
+    TurnsBack,
+    /// The curve swept along the mean normal where it lies over the faces, its sheet kept to half
+    /// way to the next place its sweep meets them.
+    Swept(SplitTool<'static>),
 }
 
-/// `tool` with the sheet of each 3D curve whose sweep meets `sheet` kept to half way there: asked by
-/// rays both ways along the sweep, from points all along the curve. A curve that lies on `sheet`
-/// itself keeps its whole sweep, and so does any other tool.
-pub(crate) fn sweep_clear_of(sheet: &Body, tool: SplitTool<'static>) -> Result<SplitTool<'static>> {
-    let SplitTool::Curves3d { mut wires } = tool else { return Ok(tool) };
-    let on = (sheet.size() * 1e-6).max(1e-6);
-    for w in &mut wires {
-        let segs = path_segs(w)?;
-        // As many points of each segment as keep a curve of one to the most a span is measured at.
-        let each = (MAX_SPAN_SAMPLES / segs.len().max(1)).max(1);
-        let points = segs.iter().flat_map(|s| (0..=each).filter_map(|i| s.along(i as f64 / each as f64)).map(|(p, _)| p));
-        let nearest =
-            |p: Vec3, d: Vec3| -> Result<f64> { Ok(sheet.face_hits_by_ray(a3(p), a3(d))?.iter().map(|h| h.distance).fold(f64::INFINITY, f64::min)) };
-        let (mut ahead, mut behind) = (f64::INFINITY, f64::INFINITY);
-        for p in points {
-            ahead = ahead.min(nearest(p, w.along)?);
-            behind = behind.min(nearest(p, -w.along)?);
-        }
-        let near = ahead.min(behind);
-        if near.is_finite() && near > on {
-            w.span = Some([-0.5 * near, 0.5 * near]);
+/// Points of a chain of segments the way it lies over faces is read at, at the least (as many of
+/// each segment).
+const OVER_SAMPLES: usize = 32;
+
+/// How the one 3D curve `segs` lies over the faces `faces` of `body`, a point within `on` of a face
+/// being on it, with the nearest points of the faces to its points that lie beside them. The rest of
+/// the sheet the faces are in, `sheet`, is what the sweep may meet again.
+///
+/// # Errors
+/// [`KernelError::Invalid`] where the sweep meets the sheet elsewhere as near the curve as where the
+/// curve lies over it, so that no sheet cuts it along the curve alone.
+pub(crate) fn swept_over(body: &Body, faces: &[usize], sheet: &[usize], segs: &[PathSeg], on: f64) -> Result<(Over, Vec<Vec3>)> {
+    use solidcore_ops::curve_sweep as cs;
+    let each = OVER_SAMPLES.div_ceil(segs.len().max(1));
+    let points: Vec<Vec3> = segs.iter().flat_map(|s| (0..=each).filter_map(|i| s.along(i as f64 / each as f64)).map(|(p, _)| p)).collect();
+    let mut no_normal = None;
+    let samples = direction_samples(body, faces, &points, reach_of(body).diagonal().max(1.0), &mut no_normal);
+    let (mut over, mut beside) = (Vec::new(), Vec::new());
+    for s in samples {
+        let Some(lies) = cs::lies(&s, on) else { continue };
+        let Some(&(foot, normal)) = s.feet.get(lies.foot) else { continue };
+        if lies.over {
+            // The nearest foot alone: a face beside it has nothing to say of the sweep there.
+            over.push((cs::Sample { at: s.at, feet: vec![(foot, normal)] }, lies.off, normal));
+        } else {
+            beside.push(v3(foot));
         }
     }
-    Ok(SplitTool::Curves3d { wires })
+    let over_samples: Vec<cs::Sample> = over.iter().map(|(s, ..)| s.clone()).collect();
+    let along = match cs::sweep_direction(&over_samples, None) {
+        Ok(along) => along,
+        Err(cs::SweepRefusal::NoDirection) => return Ok((Over::TurnsBack, beside)),
+        Err(cs::SweepRefusal::NoFace) => {
+            let why = no_normal.map(|why| format!(": the surface has no normal there ({why})")).unwrap_or_default();
+            return Ok((Over::Nowhere(invalid(format!("the curve lies beside it{why}"))), beside));
+        }
+        Err(cs::SweepRefusal::AlongFace) => return Ok((Over::Nowhere(invalid("the curve would be swept along it")), beside)),
+    };
+    if cs::turns_back(&over_samples, along) {
+        return Ok((Over::TurnsBack, beside));
+    }
+    let hits = |p: [f64; 3], way: Vec3| -> Result<Vec<f64>> {
+        Ok(body.face_hits_by_ray(p, a3(way))?.iter().filter(|h| sheet.contains(&h.face)).map(|h| h.distance).collect())
+    };
+    let way = v3(along);
+    let crossings = over
+        .iter()
+        .map(|(s, off, normal)| Ok(cs::Crossing { off: *off, slant: cs::slant(*normal, along), ahead: hits(s.at, way)?, behind: hits(s.at, -way)? }))
+        .collect::<Result<Vec<_>>>()?;
+    let span = cs::span_over_faces(&crossings, on)
+        .ok_or_else(|| invalid("the curve is too far off the extension to tell where it meets it from the next place its sweep does"))?;
+    let segs = reach_short_ends(body, faces, segs.to_vec(), way);
+    let span = span.iter().any(|h| h.is_finite()).then_some(span);
+    let wires = vec![SweptCurve { segs: segs.iter().map(space_seg).collect(), along: way, span }];
+    Ok((Over::Swept(SplitTool::Curves3d { wires }), beside))
 }
 
 /// Most points of one closed 3D curve the span of its sheet is measured at.
