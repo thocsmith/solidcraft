@@ -581,10 +581,13 @@ fn a_flat_sheet_turned_goes_by_the_number_and_says_so() {
 
 /// The upright sheet turned about its left-hand side: the right-hand side, extended, still runs exactly
 /// as it did. At 120 degrees it is the first along x and no longer the last, while the number, along
-/// y, is still right. At -60 the number is the left-hand side's, and it is the last along x still.
+/// y, is still right. At -60 the number is the left-hand side's, and it is the last along x still. There
+/// the pick at (100, 0, 30), carried with the sheet's box, is on that side, at (50, -86.60, 30). At 60 it
+/// is carried to (50, 0, 30), 50 from the left-hand side and 86.60 from this one, and the box is widest
+/// along y instead of x: the right side all the same, but not beyond doubt, so it is said.
 #[test]
 fn an_upright_side_turned_about_another_stays_that_side() {
-    for (angle, sure) in [("120 deg", false), ("-60 deg", true), ("60 deg", true)] {
+    for (angle, sure) in [("120 deg", false), ("-60 deg", true), ("60 deg", false)] {
         let mut s = Session::default();
         run(&mut s, "parameters.add", json!({"name": "A", "expression": "0 deg"}));
         run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Foot"}));
