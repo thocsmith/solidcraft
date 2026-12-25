@@ -1092,6 +1092,8 @@ pub struct Dialog {
     /// The listed item (and its input) whose row is under the pointer: the view lights it as a
     /// hover (`viewport::list_hover`).
     pub(crate) list_hover: Option<(usize, Sel)>,
+    /// `list_hover` is of a card with a pick's own size ([`crate::pick_values`]), not of a listed row.
+    pub(crate) card_hover: bool,
     /// The listed item (and its input) whose member or plate is under the pointer in the view:
     /// its row is lit and scrolled into sight (`viewport::preview_row_hover`).
     pub(crate) view_hover: Option<(usize, Sel)>,
@@ -1598,6 +1600,7 @@ impl Dialog {
             pattern_marker_owner: std::sync::Arc::new(()),
             listed: None,
             list_hover: None,
+            card_hover: false,
             view_hover: None,
             marked: None,
             shell_chain: Default::default(),
@@ -6515,6 +6518,7 @@ fn apply_pick_events(d: &mut Dialog, s: &Session, events: PickEvents) -> bool {
     let ours = |h: &Option<(usize, Sel)>| {
         h.as_ref().is_some_and(|(i, _)| {
             drawn.contains(i)
+                && !d.card_hover
                 && !crate::boundary_curves::lists_curves(&d.boundary_groups, s, &d.kind, &d.inputs, *i)
                 && !crate::dialogs_surface::split_tool_cards(s, &d.kind, &d.inputs, *i)
         })
@@ -6523,6 +6527,7 @@ fn apply_pick_events(d: &mut Dialog, s: &Session, events: PickEvents) -> bool {
     if hovered.is_some() || ours(&d.list_hover) {
         repaint = d.list_hover != hovered;
         d.list_hover = hovered;
+        d.card_hover = false;
     }
     if let Some(i) = events.toggle_list.and_then(|at| pick_index(d, at))
         && !crate::dialogs_frame::toggle_own_rows(&mut d.kind, i)
@@ -7911,7 +7916,7 @@ pub(crate) fn plane_of_pick(s: &Session, name: &str, feature: Option<u64>) -> Op
 
 /// The point a construction point pick stands for: the picked feature's by its id when the pick
 /// carries one (#28984), else by name.
-fn point_of_pick(s: &Session, name: &str, feature: Option<u64>) -> Option<Vec3> {
+pub(crate) fn point_of_pick(s: &Session, name: &str, feature: Option<u64>) -> Option<Vec3> {
     let Some(id) = feature else { return point_by_name(s, name) };
     crate::open_meshing::session_world(s).construct.iter().find(|c| c.feature == id).and_then(|c| match &c.geom {
         solidcraft_engine::doc::construct::ConstructGeom::Point(p) => Some(*p),

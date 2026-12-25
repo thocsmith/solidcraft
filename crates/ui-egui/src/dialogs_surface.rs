@@ -20,6 +20,7 @@ use solidcraft_ui_intent::continuity::{self, Levels};
 use crate::SolveApp;
 use crate::dialogs::{Kind, OPS, op_index};
 use crate::loft_sections::SurfaceSection;
+use crate::pick_values::{PickValue, SavedValues};
 use crate::selection::{
     AXES, AXIS_PICKS, BODIES, CURVES, EDGES, FACES, PLANES, POINTS, PROFILES, SKETCH_LINES, SNAP_POINTS, SelInput, SelectionExt as _, VERTICES,
     items, point_value as pt,
@@ -57,9 +58,14 @@ crate::dialog_descriptor::dialog_descriptors! {
         // take the mode chosen for another one sends natural ([`extend_sent_mode`]).
         // `extend_target`: up to a whole surface body, that body grows to meet the extension too
         // (Extend the target too, [`extend_options`]); sent with a whole body only (`commands`).
+        // `own`: the picked edges with a distance of their own (Distance per Edge), and `saved` the
+        // distances an edited feature was opened with ([`crate::pick_values`]); both are filled in
+        // by `for_feature`, and `commands` sends the list they make.
         Extend("surface.extend", "EXTEND", [("Edges", EDGES, true)],
             FeatureKind::SurfaceExtend { distance, up_to, mode, angle, extend_target, .. }) {
             distance: String = "10 mm".into() => distance.to_string(),
+            own: Vec<PickValue> = Vec::new() => Vec::new(),
+            saved: Option<Box<SavedValues>> = None => None,
             to_object: bool = false => matches!(up_to, Some(ExtendTo::Plane(_) | ExtendTo::Face(_) | ExtendTo::Body(_) | ExtendTo::Point(_) | ExtendTo::Vertex(_))),
             each_other: bool = false => matches!(up_to, Some(ExtendTo::EachOther)),
             bounds: bool = false => matches!(up_to, Some(ExtendTo::Bounds)),
@@ -632,7 +638,24 @@ fn extend_mode_index(mode: solidcraft_engine::doc::ExtendMode, angle: Option<&st
 /// Extend's pick input for what the edges go up to: Extrude's To Object label, taking what
 /// `surface.extend`'s `up_to` takes.
 const EXTEND_TO: &str = "To Object";
-const EXTEND_TARGETS: crate::selection::Accept = PLANES | FACES | BODIES;
+const EXTEND_TARGETS: crate::selection::Accept = PLANES | FACES | BODIES | VERTICES | SNAP_POINTS | CONSTRUCTION_POINTS;
+
+/// A picked point as Extend's `up_to`: a corner of a body as that vertex, which the extension
+/// follows; any other place (a middle, a centre, a sketch's or a construction point) as the point
+/// where it is now.
+fn extend_point(s: &solidcraft_engine::Session, x: &Sel) -> Option<Value> {
+    let at = match x {
+        Sel::Vertex { point, .. } => *point,
+        Sel::ConstructionPoint { name, feature } => crate::dialogs::point_of_pick(s, name, *feature)?,
+        _ => return None,
+    };
+    if let Sel::Vertex { body, .. } = x
+        && crate::open_meshing::session_world(s).body(body).is_some_and(|b| solidcraft_engine::doc::VertexAt::picked(b, at).is_some())
+    {
+        return Some(json!({"body": body, "vertex": pt(at)}));
+    }
+    Some(json!({"point": pt(at)}))
+}
 
 /// How far a surface extrude goes: a distance, to a picked face or point, or to the first body
 /// in the way.
@@ -762,12 +785,16 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
 
 /// The rows after the inputs; true when Enter was pressed in a field. A choice that adds or
 /// removes a pick input (To Object of Extend and Surface Extrude) changes `inputs` and `active`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn rows(
+    s: &solidcraft_engine::Session,
     host: &mut impl ToolBody,
     k: &mut Surf,
     inputs: &mut Vec<SelInput>,
     active: &mut usize,
     drafts: &mut crate::dialogs::ModeDrafts,
+    neighbours: bool,
+    pointed: &mut crate::pick_values::Pointed,
 ) -> bool {
     let mut enter = false;
     match k {
@@ -833,7 +860,7 @@ pub(crate) fn rows(
                 [Field::choice("th_op", "Operation", operation, &crate::dialogs_new_component::LABELS).reveals(&[crate::dialogs::targets::TARGETS])],
             );
         }
-        Surf::Extend { distance, to_object, each_other, bounds, mode, angle, flip, .. } => {
+        Surf::Extend { distance, own, to_object, each_other, bounds, mode, angle, flip, .. } => {
             let mut extent = if *bounds {
                 3
             } else if *each_other {
@@ -853,6 +880,21 @@ pub(crate) fn rows(
             // Back to Bounds: the face goes as far as its surface does.
             if extent == 0 {
                 enter |= render(host, [Field::expr("distance", "Distance", distance, "")]);
+                let words = crate::pick_values::Words {
+                    id: "extend_edges",
+                    title: "ui.distance_per_edge",
+                    value: "ui.edge_distance",
+                    value_tip: tr!("ui.edge_distance_tip"),
+                    noun: ["edge", "Edge"],
+                    icon: "surface_extend",
+                };
+                // Only a sheet that goes on as it is, its neighbouring edges with it, takes a
+                // distance that varies along an edge.
+                let varies = *mode == 0 && neighbours;
+                let could = |x: &Sel| if varies { crate::pick_values::varying_ends(s, x) } else { None };
+                let (entered, on) = crate::pick_values::rows(host, &words, distance, own, items(inputs, 0), could);
+                enter |= entered;
+                *pointed = on;
             }
             // Back to Bounds is the surface itself: no Type or Continuity to choose.
             if *bounds {
@@ -1898,12 +1940,15 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             crate::dialogs::put_bodies_and_features(&mut p, items(inputs, 0), "bodies", "body_features", None);
             ("surface.thicken", p)
         }
-        Surf::Extend { to_object, each_other, bounds, extend_target, .. } => {
+        Surf::Extend { distance, own, saved, to_object, each_other, bounds, extend_target, .. } => {
             need(0, "the edges to extend")?;
             let body =
                 items(inputs, 0).iter().find_map(|x| if let Sel::Edge { body, .. } = x { Some(body.clone()) } else { None }).unwrap_or_default();
             let edges: Vec<Value> = items(inputs, 0).edge_points().into_iter().map(pt).collect();
             let mut p = json!({"body": body, "edges": edges});
+            if !(*to_object || *each_other || *bounds) {
+                p["distance"] = crate::pick_values::sent(distance, own, saved.as_deref(), items(inputs, 0));
+            }
             let picked = inputs.iter().find(|i| i.label == EXTEND_TO).and_then(|i| i.items.first());
             // A plane or face kept from the feature (one the dialog can't pick); a null is one
             // Distance dropped. Distance drops a kept target, or a stored Each Other or Back to
@@ -1922,7 +1967,10 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                     p["extend_target"] = json!(extend_target);
                 }
                 (_, true, None) if kept => {}
-                (_, true, _) => return Err("select the plane, face or body to extend up to first".into()),
+                (_, true, picked) => {
+                    let point = picked.and_then(|x| extend_point(&app.session, x));
+                    p["up_to"] = point.ok_or_else(|| app.tr("ui.extend_select_target").to_string())?;
+                }
                 // A distance replaces the kept target, or the stored Each Other or Back to Bounds.
                 (_, false, _) if dropped => p["up_to"] = Value::Null,
                 (_, false, _) => {}
@@ -2611,7 +2659,7 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             }
             return Some((Kind::Surface(k), ins, extra));
         }
-        FeatureKind::SurfaceExtend { body, edges, up_to, neighbours, picks_on_bodies, .. } => {
+        FeatureKind::SurfaceExtend { body, edges, distance, edge_distances, varying, up_to, neighbours, picks_on_bodies, .. } => {
             // The dialog edits the edges, the distance or the plane, face or body they go up to, the
             // continuity, and a law extension with its angle; the rest is kept as it was.
             let mut extra = Map::new();
@@ -2629,6 +2677,17 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                 Some(ExtendTo::Plane(PlaneRef::Custom { .. })) => None,
                 Some(ExtendTo::Plane(plane)) => crate::dialogs::plane_sel(s, plane),
                 Some(ExtendTo::Body(name)) => Some(Sel::Body { name: name.to_string() }),
+                // A point shows as the place it is, on no body.
+                Some(ExtendTo::Point(p)) => {
+                    Some(Sel::Vertex { body: String::new(), point: solidcraft_engine::doc::apply_point(&saved(body.as_ref()), p.0) })
+                }
+                // A vertex shows on its body while the body still has it there; one that is gone is
+                // kept below, not turned into a point.
+                Some(ExtendTo::Vertex(t)) => {
+                    let at = solidcraft_engine::doc::apply_point(&saved(t.body.as_ref()), t.point.0);
+                    let pick = Sel::Vertex { body: t.body.to_string(), point: at };
+                    extend_point(s, &pick).filter(|sent| sent.get("vertex").is_some()).map(|_| pick)
+                }
                 _ => None,
             };
             match up_to {
@@ -2657,28 +2716,36 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                     let shown = s.doc.feature(feature.0).map(|f| json!(f.name)).unwrap_or_else(|| json!(feature.0));
                     extra.insert("up_to".into(), shown);
                 }
-                // A point or a vertex (#34040) has no pick here: kept as stored, in world coordinates
-                // as a new Extend gives them.
-                Some(ExtendTo::Point(p)) => {
-                    let at = solidcraft_engine::doc::apply_point(&saved(body.as_ref()), p.0);
-                    extra.insert("up_to".into(), json!({"point": pt(at)}));
-                }
+                // A vertex (#34040) that is gone: as stored, in world coordinates as a new Extend
+                // gives it.
                 Some(ExtendTo::Vertex(t)) => {
                     let at = solidcraft_engine::doc::apply_point(&saved(t.body.as_ref()), t.point.0);
                     extra.insert("up_to".into(), json!({"body": t.body, "vertex": pt(at)}));
                 }
                 _ => {}
             }
-            let k = Surf::simple_restore(kind)?;
+            let mut k = Surf::simple_restore(kind)?;
             let mut ins = inputs(&k);
+            // Each edge on the sheet, in its frame: not an edge of another body that lies at that
+            // point in its own.
+            let picked: Vec<Option<Sel>> = if *picks_on_bodies {
+                edges.iter().map(|p| crate::dialogs::edge_sel_on(s, Some(body.as_ref()), p.0)).collect()
+            } else {
+                edges.iter().map(edge).collect()
+            };
+            if let Surf::Extend { distance: main, own, saved: opened, .. } = &mut k {
+                let frame = saved(body.as_ref());
+                let sizes = crate::pick_values::saved_extend(edges.len(), distance, edge_distances, varying, |at| {
+                    solidcraft_engine::doc::apply_point(&frame, at)
+                });
+                if let Some((shown, cards, as_saved)) = crate::pick_values::restored(&picked, &sizes) {
+                    *main = shown;
+                    *own = cards;
+                    *opened = Some(Box::new(as_saved));
+                }
+            }
             if let Some(inp) = ins.first_mut() {
-                // Each edge on the sheet, in its frame: not an edge of another body that lies at
-                // that point in its own.
-                inp.items = if *picks_on_bodies {
-                    edges.iter().filter_map(|p| crate::dialogs::edge_sel_on(s, Some(body.as_ref()), p.0)).collect()
-                } else {
-                    edges.iter().filter_map(edge).collect()
-                };
+                inp.items = picked.into_iter().flatten().collect();
             }
             if matches!(k, Surf::Extend { to_object: true, .. }) {
                 let mut active = 0;
