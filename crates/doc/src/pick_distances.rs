@@ -147,7 +147,7 @@ fn own<'a>(feature: &'a Feature, earlier: &[Feature]) -> Option<Own<'a>> {
 fn offset_settings(chain: bool, corners: Option<OffsetCorners>) -> BTreeMap<String, Value> {
     // `corners` is named where it isn't what a new offset has; not saved at all, the faces move apart
     let apart = corners.unwrap_or(OffsetCorners::Apart) == OffsetCorners::Apart;
-    let settings = [("chain", chain.then(|| json!(true))), ("corners", apart.then(|| json!(OffsetCorners::Apart)))];
+    let settings = [("chain", chain.then_some(json!(true))), ("corners", apart.then(|| json!(OffsetCorners::Apart)))];
     settings.into_iter().filter_map(|(name, value)| Some((name.to_owned(), value?))).collect()
 }
 
