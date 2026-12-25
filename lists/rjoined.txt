@@ -1,7 +1,0 @@
-cli|root|cargo build -p solidcraft-cli
-new|root|cargo test -p solidcraft-kernel-solidcore --lib -- joined_sheets
-eng-new|root|cargo test -p solidcraft-engine --lib -- sheets_joined_at_a_line
-eng-surf|root|cargo test -p solidcraft-engine --lib -- surface stitch unstitch open_saved_model
-cases|root|python3 ~/joined-line/shells.py target/debug/solidcraft-cli ~/joined-line/cases.json
-doc|root|cargo test -p solidcraft-doc --lib -- surface stitch model_cache
-clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets -- -D warnings
