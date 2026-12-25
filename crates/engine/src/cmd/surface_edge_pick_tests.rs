@@ -4,7 +4,9 @@
 //! as before.
 //!
 //! The free edges of a sheet with one face share a name and are numbered along the axis their
-//! middles spread widest on, so each case works out which edge has the picked one's number.
+//! middles spread widest on, so each case works out which edge has the picked one's number. A pick
+//! also keeps which it was of the edges that run its way, and is followed by that; a design saved
+//! without it ([`unranked`]) goes by the number.
 
 use serde_json::Value;
 use solidcraft_derive::json;
@@ -49,6 +51,17 @@ fn saved_and_opened(s: &Session, change: impl FnOnce(&mut Value)) -> Session {
     Session::new(Document::from_json(&saved.to_string()).unwrap())
 }
 
+/// `s` saved without the ranks of its picked edges, as 0.72.0 leaves a design it has saved, and opened.
+fn unranked(s: &Session) -> Session {
+    saved_and_opened(s, |doc| {
+        for feature in doc["features"].as_array_mut().unwrap() {
+            for place in feature.get_mut("edge_refs").and_then(Value::as_array_mut).into_iter().flatten() {
+                place.as_object_mut().unwrap().remove("rank");
+            }
+        }
+    })
+}
+
 /// An upright sheet W wide (100) and H high (60) standing at height z0 (0), from (0, 0, z0).
 fn upright(s: &mut Session) {
     for (name, value) in [("W", "100 mm"), ("H", "60 mm"), ("z0", "0 mm")] {
@@ -88,13 +101,62 @@ fn a_sheet_moved_or_stretched_says_nothing() {
     }
 }
 
-/// Wider than high, the edges are numbered left, bottom, top, right; higher than wide, bottom,
-/// left, right, top. So past 100 mm the top edge's number is the right-hand edge's, which is
-/// extended as before (to x = 110), and the extension says so, also when the design is saved and
-/// opened. Back below, it says nothing.
+/// The upright sheet with the side at `pick` extended by 10 mm.
+fn extended_at(pick: [f64; 3]) -> Session {
+    let mut s = Session::default();
+    upright(&mut s);
+    run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [pick], "distance": "10 mm"}));
+    s
+}
+
+/// Each of the four sides extended stays that side when the sheet is made higher than wide, narrower
+/// than high, or both, and says nothing; so it does when the design is saved and opened, and back
+/// at 100 by 60. `grown` is how far each side of the box goes out: left, foot, right, top.
+#[test]
+fn a_side_stays_that_side_whatever_the_proportions() {
+    for (pick, grown) in [
+        ([50.0, 0.0, 60.0], [0.0, 0.0, 0.0, 10.0]),
+        ([50.0, 0.0, 0.0], [0.0, 10.0, 0.0, 0.0]),
+        ([0.0, 0.0, 30.0], [10.0, 0.0, 0.0, 0.0]),
+        ([100.0, 0.0, 30.0], [0.0, 0.0, 10.0, 0.0]),
+    ] {
+        let mut s = extended_at(pick);
+        let [left, foot, right, top] = grown;
+        for (w, h) in [(100.0, 140.0), (50.0, 140.0), (50.0, 60.0), (50.0, 70.0), (100.0, 100.0), (300.0, 20.0), (100.0, 60.0)] {
+            set(&mut s, "W", &format!("{w} mm"));
+            set(&mut s, "H", &format!("{h} mm"));
+            assert_bounds(&mut s, "Sheet", [-left, 0.0, -foot, w + right, 0.0, h + top]);
+            assert_eq!(said(&mut s, "Extend1"), "", "{pick:?}, {w} by {h}");
+        }
+        let mut again = saved_and_opened(&s, |_| {});
+        set(&mut again, "H", "140 mm");
+        assert_bounds(&mut again, "Sheet", [-left, 0.0, -foot, 100.0 + right, 0.0, 140.0 + top]);
+        assert_eq!(said(&mut again, "Extend1"), "", "{pick:?}, saved and opened");
+    }
+}
+
+/// Still wider than high, the sheet narrowed to exactly the pick leaves it on the corner, as near to
+/// the right-hand side as to the top: the top is extended, as it is a little wider or narrower.
+#[test]
+fn a_pick_left_on_a_corner_extends_its_own_side() {
+    let mut s = Session::default();
+    upright(&mut s);
+    set(&mut s, "H", "30 mm");
+    run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[50, 0, 30]], "distance": "10 mm"}));
+    for w in [51.0, 50.0, 49.0] {
+        set(&mut s, "W", &format!("{w} mm"));
+        assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, w, 0.0, 40.0]);
+        assert_eq!(said(&mut s, "Extend1"), "", "W = {w}");
+    }
+}
+
+/// Without a rank an edge goes by its number. Wider than high, the edges are numbered left, bottom,
+/// top, right; higher than wide, bottom, left, right, top. So past 100 mm the top edge's number is
+/// the right-hand edge's, which is extended as before (to x = 110), and the extension says so, also
+/// when the design is saved and opened. Back below, it says nothing.
 #[test]
 fn an_extension_whose_edge_number_went_to_another_edge_says_so() {
-    let mut s = extended();
+    let mut s = unranked(&extended());
     set(&mut s, "H", "140 mm");
     assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 110.0, 0.0, 140.0]);
     assert_eq!(said(&mut s, "Extend1"), FLIPPED);
@@ -111,7 +173,7 @@ fn an_extension_whose_edge_number_went_to_another_edge_says_so() {
 /// edge as well.
 #[test]
 fn a_pick_left_at_a_corner_is_not_taken_for_its_edge() {
-    let mut s = extended();
+    let mut s = unranked(&extended());
     set(&mut s, "W", "50 mm");
     assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 60.0, 0.0, 60.0]);
     assert_eq!(said(&mut s, "Extend1"), "may be on a different edge than was picked: [50, 0, 60]; check it, or pick it again");
@@ -136,17 +198,49 @@ fn a_design_saved_without_places_builds_as_it_did() {
     assert!(refs(&old).is_empty());
     run(&mut old, "timeline.edit", json!({"feature": "Extend1", "set": {"edges": [[50, 0, 140]]}}));
     assert_eq!(refs(&old).len(), 1);
+    // Numbered fourth when picked, which is the right-hand edge at 60: but it was the upper of two.
     set(&mut old, "H", "60 mm");
-    // Numbered fourth when picked, and that is the right-hand edge again.
-    assert_bounds(&mut old, "Sheet", [0.0, 0.0, 0.0, 105.0, 0.0, 60.0]);
-    assert!(said(&mut old, "Extend1").contains("[50, 0, 140] (now the edge through [100, 0, 30])"));
+    assert_bounds(&mut old, "Sheet", [0.0, 0.0, 0.0, 100.0, 0.0, 65.0]);
+    assert_eq!(said(&mut old, "Extend1"), "");
+}
+
+/// `sheet-sides-by-number-0.72.0.sc`, saved by SolidCraft 0.72.0 (`solidcraft-cli run --save`): the
+/// upright sheet with 10 mm added past its top edge (`Top`), and from y = 200 a flat one 100 by 60
+/// with a riser at x = N (40), extended by 5 mm (`Riser`). It is built as 0.72.0 builds it, by the
+/// edges' numbers, at H = 140 (the right-hand edge) and at N = 55 (the foot, 100 * 30 + 55 * 30 + 5 * 100).
+/// The edge picked again is followed from then on.
+#[test]
+fn a_design_saved_by_0_72_0_goes_by_the_numbers_until_an_edge_is_picked_again() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/sheet-sides-by-number-0.72.0.sc");
+    let mut s = Session::default();
+    run(&mut s, "doc.open", json!({"path": path}));
+    let step = |s: &mut Session| {
+        let m = run(s, "inspect.measure", json!({}));
+        m["bodies"].as_array().unwrap().iter().find(|b| b["name"] == "Step").unwrap()["area_mm2"].as_f64().unwrap()
+    };
+    assert_bounds(&mut s, "Upright", [0.0, 0.0, 0.0, 100.0, 0.0, 70.0]);
+    assert!((step(&mut s) - 4350.0).abs() < 1e-6);
+    set(&mut s, "H", "140 mm");
+    set(&mut s, "N", "55 mm");
+    assert_bounds(&mut s, "Upright", [0.0, 0.0, 0.0, 110.0, 0.0, 140.0]);
+    assert!((step(&mut s) - 5150.0).abs() < 1e-6);
+    run(&mut s, "timeline.edit", json!({"feature": "Top", "set": {"edges": [[50, 0, 140]]}}));
+    run(&mut s, "timeline.edit", json!({"feature": "Riser", "set": {"edges": [[55, 245, 0]]}}));
+    set(&mut s, "H", "60 mm");
+    set(&mut s, "N", "40 mm");
+    assert_bounds(&mut s, "Upright", [0.0, 0.0, 0.0, 100.0, 0.0, 70.0]);
+    // 100 * 30 + 40 * 30 + 5 * 30.
+    assert!((step(&mut s) - 4350.0).abs() < 1e-6);
+    for feature in ["Top", "Riser"] {
+        assert_eq!(said(&mut s, feature), "", "{feature}");
+    }
 }
 
 /// An edit that leaves the pick alone keeps the place with the name, so the warning stays; the
 /// edge picked again is kept where it is now, and the warning goes.
 #[test]
 fn an_edit_keeps_the_place_until_the_edge_is_picked_again() {
-    let mut s = extended();
+    let mut s = unranked(&extended());
     let refs = |s: &Session| s.doc.features.iter().find(|f| f.name == "Extend1").unwrap().edge_refs.clone();
     // The heights of the sheet's box and how far along x the edge runs, to 1e-6.
     let place = |s: &Session| refs(s).iter().map(|r| [r.min.z, r.max.z, r.dir.x.abs()].map(|v| (v * 1e6).round() / 1e6)).collect::<Vec<_>>();
@@ -158,6 +252,7 @@ fn an_edit_keeps_the_place_until_the_edge_is_picked_again() {
     assert_eq!(said(&mut s, "Extend1"), FLIPPED);
     run(&mut s, "timeline.edit", json!({"feature": "Extend1", "set": {"edges": [[50, 0, 140]]}}));
     assert_eq!(place(&s), [[0.0, 140.0, 1.0]]);
+    assert!(picked.iter().all(|r| r.rank.is_none()) && refs(&s).iter().all(|r| r.rank.is_some()));
     assert_eq!(said(&mut s, "Extend1"), "");
     assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 100.0, 0.0, 145.0]);
 }
@@ -165,9 +260,10 @@ fn an_edit_keeps_the_place_until_the_edge_is_picked_again() {
 /// A flat sheet 60 deep and `W` wide (100) with a step at `N` (40): the riser, x = N from y = 30
 /// to 60, extended by 5 mm. Its outline changes and the riser's place in the sheet's box with it,
 /// so the riser is told from the other edges that run as it does. The edges by the x of their
-/// middles: left (0), top (N/2), riser (N), bottom (W/2), tread ((N + W)/2), right (W).
+/// middles: left (0), top (N/2), riser (N), bottom (W/2), tread ((N + W)/2), right (W). Of the
+/// three that run as the riser does, it is the second whatever N and W are.
 #[test]
-fn a_step_is_followed_while_it_is_the_nearest_edge_of_its_direction() {
+fn a_step_is_followed_by_its_place_among_the_edges_that_run_its_way() {
     let build = || {
         let mut s = Session::default();
         run(&mut s, "parameters.add", json!({"name": "W", "expression": "100 mm"}));
@@ -185,8 +281,19 @@ fn a_step_is_followed_while_it_is_the_nearest_edge_of_its_direction() {
     set(&mut s, "N", "44 mm");
     assert!((area(&mut s) - 4470.0).abs() < 1e-6);
     assert_eq!(said(&mut s, "Extend1"), "");
-    // At 55 the bottom edge (50) is third and is extended: 100 * 30 + 55 * 30 + 5 * 100. The
-    // riser runs as the picked edge did and is nearer, so this is not it.
+    // At 55 the bottom edge (50) has the riser's number, but the riser is extended: 100 * 30 + 55 * 30
+    // and 5 * 30.
+    set(&mut s, "N", "55 mm");
+    assert!((area(&mut s) - 4800.0).abs() < 1e-6);
+    assert_eq!(said(&mut s, "Extend1"), "");
+    // At 90 it is the riser still, 100 * 30 + 90 * 30 + 5 * 30; but the left edge is nearer to where
+    // the riser was, so that it is the one picked is not certain.
+    set(&mut s, "N", "90 mm");
+    assert!((area(&mut s) - 5850.0).abs() < 1e-6);
+    assert!(said(&mut s, "Extend1").contains("[40, 45, 0] (now the edge through [90, 45, 0])"));
+    // By the number, at 55: 100 * 30 + 55 * 30 + 5 * 100. The riser runs as the picked edge did
+    // and is nearer, so this is not it.
+    let mut s = unranked(&build());
     set(&mut s, "N", "55 mm");
     assert!((area(&mut s) - 5150.0).abs() < 1e-6);
     assert!(said(&mut s, "Extend1").contains("[40, 45, 0] (now the edge through [50, 0, 0])"));
@@ -194,18 +301,26 @@ fn a_step_is_followed_while_it_is_the_nearest_edge_of_its_direction() {
     let mut s = build();
     set(&mut s, "W", "200 mm");
     assert_eq!(said(&mut s, "Extend1"), "");
-    // Narrowed to 45 it is deeper than wide, and the third edge by y is the left one, which runs as
-    // the riser does: the pick is still on the riser, so this is not it.
+    // Narrowed to 48 it is deeper than wide, and the third edge by y is the left one: the riser is
+    // extended, 48 * 30 + 40 * 30 + 5 * 30.
     let mut s = build();
-    set(&mut s, "W", "45 mm");
-    assert_bounds(&mut s, "Sheet", [-5.0, 0.0, 0.0, 45.0, 60.0, 0.0]);
+    set(&mut s, "W", "48 mm");
+    assert!((area(&mut s) - 2790.0).abs() < 1e-6);
+    assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 48.0, 60.0, 0.0]);
+    assert_eq!(said(&mut s, "Extend1"), "");
+    // By the number it is the left one, which runs as the riser does: the pick is still on the
+    // riser, so this is not it.
+    let mut s = unranked(&build());
+    set(&mut s, "W", "48 mm");
+    assert_bounds(&mut s, "Sheet", [-5.0, 0.0, 0.0, 48.0, 60.0, 0.0]);
     assert!(said(&mut s, "Extend1").contains("[40, 45, 0] (now the edge through [0, 30, 0])"));
 }
 
 /// A boundary surface keeps its picks the same way: a strip from a sketched line at z = 200 to the
-/// sheet's top edge.
+/// sheet's top edge, at any height. By the number it is through the right-hand edge past 100 mm,
+/// and says so.
 #[test]
-fn a_boundary_surface_through_another_edge_says_so() {
+fn a_boundary_surface_follows_its_edge() {
     let mut s = Session::default();
     upright(&mut s);
     run(&mut s, "sketch.create", json!({"plane": "XY", "offset": "200 mm", "name": "Over"}));
@@ -219,7 +334,12 @@ fn a_boundary_surface_through_another_edge_says_so() {
     set(&mut s, "H", "90 mm");
     assert_eq!(said(&mut s, &feature), "");
     assert_bounds(&mut s, "Strip", [0.0, 0.0, 90.0, 100.0, 30.0, 200.0]);
+    let old = unranked(&s);
+    set(&mut s, "H", "140 mm");
+    assert_bounds(&mut s, "Strip", [0.0, 0.0, 140.0, 100.0, 30.0, 200.0]);
+    assert_eq!(said(&mut s, &feature), "");
     // Through the right-hand edge now, which starts at z = 0.
+    let mut s = old;
     set(&mut s, "H", "140 mm");
     assert_bounds(&mut s, "Strip", [0.0, 0.0, 0.0, 100.0, 30.0, 200.0]);
     assert_eq!(said(&mut s, &feature), FLIPPED);
@@ -266,7 +386,7 @@ fn a_patch_says_when_a_name_finds_no_edge() {
 /// half as wide and then higher; a pick 0.1 from the corner stays within a pick's reach of it.
 #[test]
 fn an_edge_that_runs_across_the_picked_one_is_not_it() {
-    let mut s = extended();
+    let mut s = unranked(&extended());
     set(&mut s, "W", "50 mm");
     set(&mut s, "H", "70 mm");
     assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 60.0, 0.0, 70.0]);
@@ -275,13 +395,19 @@ fn an_edge_that_runs_across_the_picked_one_is_not_it() {
     upright(&mut s);
     run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[99.9, 0, 60]], "distance": "10 mm"}));
     assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 100.0, 0.0, 70.0]);
+    let mut old = unranked(&s);
+    set(&mut old, "H", "140 mm");
+    assert_bounds(&mut old, "Sheet", [0.0, 0.0, 0.0, 110.0, 0.0, 140.0]);
+    assert!(said(&mut old, "Extend1").contains("[99.9, 0, 60]"));
+    // With its rank it is the top edge still.
     set(&mut s, "H", "140 mm");
-    assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 110.0, 0.0, 140.0]);
-    assert!(said(&mut s, "Extend1").contains("[99.9, 0, 60]"));
+    assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 100.0, 0.0, 150.0]);
+    assert_eq!(said(&mut s, "Extend1"), "");
 }
 
-/// A pick on the corner takes the right-hand edge and its name, so it is judged as any other: past
-/// 100 mm high that edge's number, the fourth, is the top edge's.
+/// A pick on the corner takes the right-hand edge and its name, so it is followed and judged as any
+/// other: that edge stays the one extended. By its number, the fourth, it is the top edge past
+/// 100 mm high.
 #[test]
 fn a_pick_on_a_corner_is_judged_by_the_edge_it_took() {
     let mut s = Session::default();
@@ -289,6 +415,11 @@ fn a_pick_on_a_corner_is_judged_by_the_edge_it_took() {
     run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[100, 0, 60]], "distance": "10 mm"}));
     assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 110.0, 0.0, 60.0]);
     assert_eq!(said(&mut s, "Extend1"), "");
+    let old = unranked(&s);
+    set(&mut s, "H", "140 mm");
+    assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 110.0, 0.0, 140.0]);
+    assert_eq!(said(&mut s, "Extend1"), "");
+    let mut s = old;
     set(&mut s, "H", "140 mm");
     assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 100.0, 0.0, 150.0]);
     assert!(said(&mut s, "Extend1").contains("[100, 0, 60] (now the edge through [50, 0, 140])"));
@@ -368,8 +499,9 @@ fn a_round_edge_is_not_taken_for_a_straight_one() {
 }
 
 /// The upright sheet drawn at angle A keeps its edges' numbers, whichever way its box is widest.
-/// Turned and then made higher than wide, the right-hand edge has the top edge's number: 10 mm past
-/// (50, 86.60) along the foot, at (55, 95.26).
+/// Turned by 60 degrees nothing runs as the picked edge did, so its rank says nothing. Then made higher
+/// than wide, the right-hand edge has the top edge's number: 10 mm past (50, 86.60) along the foot,
+/// at (55, 95.26).
 #[test]
 fn a_turned_sheet_says_nothing_until_the_number_moves() {
     let mut s = Session::default();
@@ -411,15 +543,16 @@ fn an_edge_with_one_end_lowered_is_still_the_picked_one() {
     assert_eq!(said(&mut s, "Extend1"), "");
 }
 
-/// 0.72.0 names an edge picked again and leaves the place of the one before. A pick outside its
-/// place's box, or places that aren't one a name, are not judged by.
+/// 0.72.0 names an edge picked again and leaves the place of the one before, without its rank. A
+/// pick outside its place's box, or places that aren't one a name, are not judged by.
 #[test]
 fn a_place_left_from_an_earlier_pick_is_not_used() {
     let mut s = extended();
     let old = s.doc.features.iter().find(|f| f.name == "Extend1").unwrap().edge_refs.clone();
     set(&mut s, "H", "140 mm");
     run(&mut s, "timeline.edit", json!({"feature": "Extend1", "set": {"edges": [[50, 0, 140]]}}));
-    let place = serde_json::to_value(&old[0]).unwrap();
+    let mut place = serde_json::to_value(&old[0]).unwrap();
+    assert_eq!(place.as_object_mut().unwrap().remove("rank"), Some(json!({"along": "z", "before": 1, "of": 2})));
     for places in [vec![place.clone()], vec![place.clone(), place]] {
         let mut left = saved_and_opened(&s, |doc| {
             let extend = doc["features"].as_array_mut().unwrap().iter_mut().find(|f| f["name"] == "Extend1").unwrap();
@@ -676,11 +809,11 @@ fn an_untrim_of_another_hole_says_so() {
     assert!(said.starts_with("may be on a different edge than was picked: [76, 20, 0] (now the edge through ["), "{said}");
 }
 
-/// A pipe along the sheet's top edge follows it by name wherever the sheet goes. Higher than wide the
-/// number is the right-hand edge's: the pipe runs along that, as before, and says so. Without the
-/// place it says nothing.
+/// A pipe along the sheet's top edge follows it wherever the sheet goes. By the name alone, higher
+/// than wide the number is the right-hand edge's: the pipe runs along that, as before, and says
+/// so. Without the place it says nothing.
 #[test]
-fn a_pipe_along_another_edge_says_so() {
+fn a_pipe_follows_its_edge() {
     let mut s = Session::default();
     upright(&mut s);
     let path = json!({"path_body": "Sheet", "path_edges": [[50, 0, 60]], "diameter": 2, "operation": "new", "body_name": "Rail"});
@@ -696,6 +829,11 @@ fn a_pipe_along_another_edge_says_so() {
     let mut old = saved_and_opened(&s, |doc| {
         doc["features"].as_array_mut().unwrap().last_mut().unwrap().as_object_mut().unwrap().remove("edge_refs");
     });
+    let by_number = unranked(&s);
+    set(&mut s, "H", "140 mm");
+    assert_bounds(&mut s, "Rail", [0.0, -1.0, 139.0, 100.0, 1.0, 141.0]);
+    assert_eq!(said_last(&mut s), "");
+    let mut s = by_number;
     for (s, want) in [(&mut old, ""), (&mut s, FLIPPED)] {
         set(s, "H", "140 mm");
         assert_bounds(s, "Rail", [99.0, -1.0, 0.0, 101.0, 1.0, 140.0]);
@@ -708,9 +846,10 @@ fn a_pipe_along_another_edge_says_so() {
 }
 
 /// A circle swept along the riser, 30 long, of the flat sheet with a step, as a solid and as a
-/// surface. Narrowed to 45 mm the left edge has the riser's number, and the sweep is 60 long.
+/// surface. Narrowed to 45 mm it is along the riser still; by the number it is along the left edge,
+/// 60 long.
 #[test]
-fn a_sweep_along_another_edge_says_so() {
+fn a_sweep_follows_its_edge() {
     for (command, operation) in [("solid.sweep", json!({"operation": "new"})), ("surface.sweep", json!({}))] {
         let mut s = stepped();
         run(&mut s, "sketch.create", json!({"plane": "XZ", "name": "Ring"}));
@@ -725,6 +864,11 @@ fn a_sweep_along_another_edge_says_so() {
         set(&mut s, "W", "200 mm");
         assert_bounds(&mut s, "Rail", [38.0, 0.0, -2.0, 42.0, 30.0, 2.0]);
         assert_eq!(said_last(&mut s), "", "{command}");
+        let old = unranked(&s);
+        set(&mut s, "W", "45 mm");
+        assert_bounds(&mut s, "Rail", [38.0, 0.0, -2.0, 42.0, 30.0, 2.0]);
+        assert_eq!(said_last(&mut s), "", "{command}");
+        let mut s = old;
         set(&mut s, "W", "45 mm");
         assert_bounds(&mut s, "Rail", [38.0, 0.0, -2.0, 42.0, 60.0, 2.0]);
         assert_eq!(
@@ -753,8 +897,9 @@ fn strip_from_hole(long: &str, holes: &[f64], at: f64, pick: [f64; 3]) -> Sessio
 
 /// A hole is often picked just where its edge starts and ends, which is no corner: the pick is on that
 /// hole. Holes at 30 and 70: made longer, the plate would carry the pick to the second, but the
-/// strip is still on the first, and says nothing. Holes at 120 to 180: the number of the one at 140,
-/// the fifth edge by x, is the one at 180's in a plate 400 long, which is used, as before, and said.
+/// strip is still on the first, and says nothing. Holes at 120 to 180: in a plate 400 long the strip is
+/// on the one at 140, the second of four, still. The number of that one, the fifth edge by x, is
+/// then the one at 180's, which is used where there is only the number, as before, and said.
 #[test]
 fn a_pick_where_a_hole_starts_is_on_that_hole() {
     for pick in [[35.0, 30.0, 0.0], [30.0, 35.0, 0.0]] {
@@ -766,6 +911,11 @@ fn a_pick_where_a_hole_starts_is_on_that_hole() {
     }
     for (pick, text) in [([145.0, 30.0, 0.0], "[145, 30, 0]"), ([140.0, 35.0, 0.0], "[140, 35, 0]")] {
         let mut s = strip_from_hole("200 mm", &[120.0, 140.0, 160.0, 180.0], 140.0, pick);
+        let old = unranked(&s);
+        set(&mut s, "W", "400 mm");
+        assert!((bounds(&mut s, "Strip")[3] - 145.0).abs() < 1e-3);
+        assert_eq!(said_last(&mut s), "", "{pick:?}");
+        let mut s = old;
         set(&mut s, "W", "400 mm");
         assert!((bounds(&mut s, "Strip")[3] - 185.0).abs() < 1e-3);
         let said = said_last(&mut s);
