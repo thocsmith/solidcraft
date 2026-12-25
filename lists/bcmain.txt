@@ -1,7 +1,0 @@
-cli|root|cargo build -p solidcraft-cli
-cases-MUST-FAIL|root|python3 ~/sheets/run.py target/debug/solidcraft-cli
-one-core|root|taskset -c 0 python3 ~/sheets/run.py target/debug/solidcraft-cli
-old-get|root|git fetch -q --filter=blob:none upstream refs/tags/v0.72.0
-old-to|root|git switch -q --detach FETCH_HEAD
-old-cli|root|cargo build -p solidcraft-cli
-old-cases|root|python3 ~/sheets/run.py target/debug/solidcraft-cli
