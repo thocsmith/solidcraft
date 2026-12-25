@@ -461,7 +461,7 @@ const fn kernel_level(level: CheckLevel) -> KernelCheckLevel {
 /// Nothing here can change the check: a sample that fails to be taken is left to the check,
 /// which takes it as before (and meets the same failure).
 fn take_blend_gaps_side_by_side(
-    k: &mut solidcore::Kernel,
+    k: &mut Kernel,
     b: &Brep,
     level: KernelCheckLevel,
     scope: ValidityScope,

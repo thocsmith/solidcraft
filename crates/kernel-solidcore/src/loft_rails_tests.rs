@@ -1599,11 +1599,14 @@ fn a_sheet_loft_between_bent_loops_about_one_plane_is_the_band_between_them() {
 }
 
 /// A band whose faces cross is refused (CodeRabbit on #40389). A flat C, 60 by 80, open to the left
-/// (its arms and its back 20 wide), and in its lower arm a quad 10 wide about (−10, −30), corners
-/// alternately 8 up and 8 down: one mean plane, the quad inside the C. The straight edges from the
-/// quad to the C's far corners leave the arm: the one from (−15, −31.25, 2) to (20, −20, 0) runs
-/// through the face between the quad's right side and the C's back. A check of faces that bound a
-/// solid says nothing here, and the band was built.
+/// (its arms and its back 20 wide), in its lower arm a quad 10 wide about (−10, −30), corners
+/// alternately 8 up and 8 down, and round the C another, 5 wider on every side: one mean plane, each
+/// inside the next. The quad's right side goes to the backs of the Cs: the middle of that wall, at
+/// z = 0 like the Cs, runs from (−5, −30) by (40, 0) to (45, 0), so it leaves the arm across the outer
+/// C's edge y = −15 (x from −25 to 15) near x = 14, and that edge runs through the wall. A check of
+/// faces that bound a solid says nothing here, and the band was built. Without the outer C the matcher
+/// refuses the pair first: it looks for walls that fold only between two sections, so three are what
+/// reach the check of the faces.
 #[test]
 fn a_sheet_loft_between_bent_loops_whose_band_crosses_itself_is_refused() {
     use crate::{PointPath, PointPiece, SpaceLoftSection, loft_sheet_space_with_rails};
@@ -1612,18 +1615,26 @@ fn a_sheet_loft_between_bent_loops_whose_band_crosses_itself_is_refused() {
         SpaceLoftSection::Space(PointPath { pieces: (0..c.len()).map(|k| PointPiece::Polyline(vec![c[k], c[(k + 1) % c.len()]])).collect() })
     };
     let quad = path(&[[-15.0, -35.0, 8.0], [-5.0, -35.0, -8.0], [-5.0, -25.0, 8.0], [-15.0, -25.0, -8.0]]);
-    let c = path(&[
-        [-20.0, -20.0, 0.0],
-        [20.0, -20.0, 0.0],
-        [20.0, 20.0, 0.0],
-        [-20.0, 20.0, 0.0],
-        [-20.0, 40.0, 0.0],
-        [40.0, 40.0, 0.0],
-        [40.0, -40.0, 0.0],
-        [-20.0, -40.0, 0.0],
-    ]);
-    let e = loft_sheet_space_with_rails(&[quad, c], &[], RailFit::Scale).unwrap_err();
-    assert!(matches!(&e, KernelError::Invalid(m) if m.contains("would pass through itself")), "{e:?}");
+    // The C, `out` wider on every side.
+    let c = |out: f64| {
+        let (left, notch, right, far) = (-20.0 - out, 20.0 - out, 40.0 + out, 40.0 + out);
+        path(&[
+            [left, -notch, 0.0],
+            [notch, -notch, 0.0],
+            [notch, notch, 0.0],
+            [left, notch, 0.0],
+            [left, far, 0.0],
+            [right, far, 0.0],
+            [right, -far, 0.0],
+            [left, -far, 0.0],
+        ])
+    };
+    let refused = |sections: &[SpaceLoftSection], why: &str| {
+        let e = loft_sheet_space_with_rails(sections, &[], RailFit::Scale).unwrap_err();
+        assert!(matches!(&e, KernelError::Invalid(m) if m.contains(why)), "{e:?}");
+    };
+    refused(&[quad.clone(), c(0.0), c(5.0)], "would pass through itself");
+    refused(&[quad, c(0.0)], "would fold through themselves between sections 1 and 2");
 }
 
 /// Loops flat to 1e-5 are flat, and make the flat ring however narrow it is (CodeRabbit on
