@@ -1752,6 +1752,7 @@ fn compute_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors) -> Wor
                 | "sketch.pattern.circular"
                 | "sketch.offset"
                 | "sketch.point.divide"
+                | "sketch.spline.rebuild"
                 | "sketch.fillet"
                 | "sketch.chamfer.equal_distance"
                 | "sketch.chamfer.two_distance"
@@ -1772,6 +1773,7 @@ fn compute_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors) -> Wor
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let mut built = build(&preview.before, &preview.after, colors);
                 built.bounds = state_bounds(&preview.after);
+                built.report = report(cmds, &preview.replies);
                 built
             }))
             .map_err(|_| "the preview failed".to_string()),
@@ -2002,12 +2004,24 @@ fn plates(after: &ModelState, report: Option<&Value>) -> Vec<(String, Arc<Mesh>)
 }
 
 /// The commands whose preview reply a dialog reports on ([`Built::report`]).
-const REPORTS: &[&str] = &["solid.tab_slot", "frame.end_plate.inspect", "solid.living_hinge", "surface.tspline.fill", "surface.tspline.replace"];
+const REPORTS: &[&str] =
+    &["solid.tab_slot", "frame.end_plate.inspect", "solid.living_hinge", "surface.tspline.fill", "surface.tspline.replace", "sketch.spline.rebuild"];
+
+/// Where [`report`] keeps what a Rebuild Spline preview was asked for. A sketch preview has no
+/// [`Built::evaluated`] to compare, and its last reply stays while the next is computed: the
+/// window shows the distance only while these are still its values.
+pub(crate) const ASKED: &str = "asked";
 
 /// The reply a dialog reports on. An Endplate Connector's inspect reply also carries the ends
 /// its feature command (the first) left out.
 fn report(cmds: &[(String, Value)], replies: &[Value]) -> Option<Value> {
-    let mut r = cmds.iter().zip(replies).find(|((c, _), _)| REPORTS.contains(&c.as_str())).map(|(_, r)| r.clone())?;
+    let ((command, params), reply) = cmds.iter().zip(replies).find(|((c, _), _)| REPORTS.contains(&c.as_str()))?;
+    let mut r = reply.clone();
+    if command == "sketch.spline.rebuild"
+        && let Some(o) = r.as_object_mut()
+    {
+        o.insert(ASKED.into(), params.clone());
+    }
     if let (Some(o), Some(left_out)) = (r.as_object_mut(), replies.first().and_then(|f| f.get("left_out"))) {
         o.insert("left_out".into(), left_out.clone());
     }

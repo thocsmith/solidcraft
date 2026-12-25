@@ -472,6 +472,7 @@ pub(crate) fn fields<'a>(doc: &Document, kind: &'a mut crate::dialogs::Kind) -> 
                 Mod::Move { x, y, .. } => vec![x, y],
                 Mod::PatternRect { spacing, spacing2, extent, extent2, .. } => vec![spacing, spacing2, extent, extent2],
                 Mod::Corner { size, distance2, .. } => vec![size, distance2],
+                Mod::RebuildSpline { tolerance, .. } => vec![tolerance],
                 _ => vec![],
             }
         }

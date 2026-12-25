@@ -3316,6 +3316,9 @@ impl SolveApp {
                 if id == "sketch.fillet" {
                     used_up_status(self, language, v);
                 }
+                if id == "sketch.spline.rebuild" {
+                    sketch_modify_ui::rebuild_status(self, language, v);
+                }
                 if id == "occurrence.ground" {
                     unground_joint_status(self, language, v);
                 }

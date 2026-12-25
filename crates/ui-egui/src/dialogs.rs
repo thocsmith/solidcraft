@@ -2351,8 +2351,9 @@ impl Dialog {
                 continue;
             }
             // Sketch modify commands edit only the open sketch; never pre-fill their inputs with
-            // curves, points or profiles preselected from another sketch (#33394).
-            if matches!(d.kind, Kind::SketchModify(_)) && crate::sketch_modify_ui::from_other_sketch(s, sel) {
+            // curves, points or profiles preselected from another sketch (#33394), nor Rebuild
+            // Spline's with a curve that is no spline.
+            if matches!(&d.kind, Kind::SketchModify(k) if crate::sketch_modify_ui::leaves_out(s, k, sel)) {
                 continue;
             }
             // A curve of a finished sketch, as a click in the view selects it, is a curve pick in a
@@ -3732,7 +3733,7 @@ impl Dialog {
                 return;
             }
         }
-        if matches!(self.kind, Kind::SketchModify(_)) && crate::sketch_modify_ui::from_other_sketch(s, &sel) {
+        if matches!(&self.kind, Kind::SketchModify(k) if crate::sketch_modify_ui::leaves_out(s, k, &sel)) {
             return;
         }
         // Move/Copy moves one kind at a time (`dialogs_move::admit`).
@@ -3976,7 +3977,7 @@ impl Dialog {
             }
             // A marquee over members in Trim/Extend's To takes the members, not each edge's line.
             Kind::FrameTrim(_) if self.active == 1 => crate::dialogs_frame::trim_window(s, sels),
-            Kind::SketchModify(_) => sels.into_iter().filter(|x| !crate::sketch_modify_ui::from_other_sketch(s, x)).collect(),
+            Kind::SketchModify(k) => sels.into_iter().filter(|x| !crate::sketch_modify_ui::leaves_out(s, k, x)).collect(),
             _ => sels,
         };
         // A marquee that takes nothing leaves the picks as they are (#27315): a click whose
@@ -7109,10 +7110,14 @@ fn missing_pick(error: &str) -> bool {
 }
 
 /// A refusal that is guidance, not a failure of the design, so the dialog offers nothing to
-/// report (#10181): the command is not available here, the pick is in the sketch already, or
-/// Frame Member took back a pick that would make it fail.
+/// report (#10181): the command is not available here, the pick is in the sketch already,
+/// Frame Member took back a pick that would make it fail, or Rebuild Spline refuses its values or its spline.
 fn context_refusal(app: &SolveApp, d: &Dialog, error: &str) -> bool {
-    already_linked(error) || command_disabled(app, d, error) || crate::dialogs_frame::refused_pick(error) || feature_pick_refusal(error)
+    crate::sketch_modify_ui::rebuild_guidance(app, d, error)
+        || already_linked(error)
+        || command_disabled(app, d, error)
+        || crate::dialogs_frame::refused_pick(error)
+        || feature_pick_refusal(error)
 }
 
 /// A body-or-feature input's refusal of a feature that produces no bodies or comes at or after the
@@ -7172,6 +7177,14 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
     let shown_id = egui::Id::unique("sc_dialog_refusal_shown");
     if d.error.is_none() && app.preview.error.is_none() {
         ui.data_mut(|m| m.remove::<String>(shown_id));
+    }
+    // A Rebuild Spline says how far the curve moves, before OK.
+    if let Some(note) = crate::sketch_modify_ui::rebuild_note(app, d) {
+        render_region(ui, [Field::status("rebuild_spline_within", &note)]);
+    }
+    // And what goes with the old points.
+    if let Some(note) = crate::sketch_modify_ui::rebuild_loss(app, d) {
+        render_region(ui, [Field::status("rebuild_spline_removes", &note)]);
     }
     // A click the waiting pick field does not take: what that field is for, plainly (#10428).
     // Under the fold in a short window, a new note scrolls into view once, as a refusal does.
