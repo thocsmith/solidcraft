@@ -1,5 +1,0 @@
-core-new|sc|cargo test -p solidcore-kernel --lib -- eval::own_surface eval::pcurve curve::from_parameters
-core-ops|sc|cargo test -p solidcore-ops --test ops -- face_cvs::
-schema-int|root|cargo test -p solidcraft-engine --test integration -- unit::schema unit::split_face
-clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-kernel-api -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
-clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
