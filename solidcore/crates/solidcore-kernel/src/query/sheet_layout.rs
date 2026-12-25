@@ -221,7 +221,7 @@ fn follow(
     runs: &mut [Run],
 ) -> Result<()> {
     let points: Vec<bool> = runs.iter().map(Run::is_point).collect();
-    let after = |i: usize| points.get(i + 1).or(points.first()).copied();
+    let after = |i: usize| points.get(i + 1).or_else(|| points.first()).copied();
     let mut last = from;
     let (mut started, mut parted) = (false, false);
     for (i, run) in runs.iter_mut().enumerate() {
@@ -282,11 +282,11 @@ fn follow(
     }
     let ends: Vec<[Option<Point2>; 2]> = runs
         .iter()
-        .map(|r| [r.on.first(), r.on.last()].map(|uv| uv.copied()))
+        .map(|r| [r.on.first(), r.on.last()].map(Option::copied))
         .collect();
     for (i, run) in runs.iter_mut().enumerate().filter(|(_, r)| r.is_point()) {
-        let before = i.checked_sub(1).map_or(ends.last(), |j| ends.get(j));
-        let next = ends.get(i + 1).or(ends.first());
+        let before = i.checked_sub(1).map_or_else(|| ends.last(), |j| ends.get(j));
+        let next = ends.get(i + 1).or_else(|| ends.first());
         if let (Some([_, Some(a)]), Some([Some(b), _])) = (before, next) {
             run.on = vec![*a, *b];
         }
@@ -867,7 +867,7 @@ impl Own {
             Some(p) => foot(k, &self.surface, &self.over, p)?,
             None => None,
         };
-        let centre = found.map_or(self.over.mid(), |(uv, _)| uv);
+        let centre = found.map_or_else(|| self.over.mid(), |(uv, _)| uv);
         let mut loops = std::mem::take(&mut self.loops);
         for r in loops.iter_mut().flatten() {
             r.on = vec![centre; r.line.len()];
@@ -1538,7 +1538,7 @@ pub fn point_at(
     }
     let on = found.iter().find(|(_, (_, there))| *there);
     let (own, (uv, _)) = on
-        .or(found.first())
+        .or_else(|| found.first())
         .ok_or_else(|| missing("a place on a shared curve"))?;
     own.surface.evaluate_point(k, *uv)
 }
