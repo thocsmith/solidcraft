@@ -215,6 +215,56 @@ fn a_stopped_look_for_a_crossing_is_a_stop() {
     }
 }
 
+/// A loft stopped while its walls are made, or at any later step, says it was stopped, not that it
+/// can't be made: the walls alone too, which Surface Loft makes the same way.
+#[test]
+fn a_loft_stopped_at_any_step_is_a_stop() {
+    let sections = [quad(10.0, 0.0, 2.0, 0, false), quad(10.0, 30.0, 2.0, 0, false)];
+    let walls = || crate::surfaces::lofted_sheet_space(&sections, None, &[], crate::RailFit::Scale, true, false).map(|_| ());
+    let (answer, spent) = solidcraft_smlib::stop::within_polls(1, walls);
+    assert!(spent && matches!(answer, Err(KernelError::Stopped(_))), "the walls: {answer:?}");
+    let mut stops = 0;
+    for polls in [1, 2, 5, 20, 100, 500, 2_000] {
+        let (answer, spent) = solidcraft_smlib::stop::within_polls(polls, || loft(&sections).map(|_| ()));
+        assert!(!spent || matches!(answer, Ok(()) | Err(KernelError::Stopped(_))), "at {polls}: {answer:?}");
+        assert!(spent || answer.is_ok(), "at {polls}: {answer:?}");
+        stops += u32::from(answer.is_err());
+    }
+    assert!(stops > 0);
+}
+
+/// Each end of a loft is proved to run along its loop between sample points too: a curved end of
+/// bent squares and one of arcs hold their edges. With one edge raised by 1e-3 at its middle only,
+/// over a hundredth of its length, where a look at twenty places along it sees nothing, the end does
+/// not hold it.
+#[test]
+fn a_curved_end_is_proved_to_run_along_its_whole_loop() {
+    use solidcore_record::brep::Curve;
+    for (what, section, above) in
+        [("lines", quad(10.0, 0.0, 2.0, 0, false), quad(10.0, 30.0, 2.0, 0, false)), ("arcs", arched(20.0, 0.0, 8.0), arched(20.0, 30.0, 8.0))]
+    {
+        let (b, _) = loft(&[section, above]).unwrap();
+        let [start, _] = caps(&b);
+        let around: Vec<usize> = (0..b.record().edges.len()).filter(|e| b.record().edges[*e].uses.iter().any(|u| u.face as usize == start)).collect();
+        assert_eq!(around.len(), 4, "{what}");
+        let end = crate::fill::patch_edge_loop(&b, &around).unwrap();
+        let faces = end.smlib().unwrap();
+        let mut record = end.record().clone();
+        assert!(crate::loft_space_solid::holds_its_edges(&record, &faces).unwrap(), "{what}");
+        if what == "arcs" {
+            continue;
+        }
+        let edge = &mut record.edges[0];
+        let [a, z] = [edge.vertices[0], edge.vertices[1]].map(|v| record.vertices[v as usize].point);
+        let [t0, t1] = edge.interval;
+        let at = |s: f64, up: f64| [a[0] + s * (z[0] - a[0]), a[1] + s * (z[1] - a[1]), a[2] + s * (z[2] - a[2]) + up];
+        let t = |s: f64| t0 + s * (t1 - t0);
+        let points = vec![at(0.0, 0.0), at(0.505, 0.0), at(0.51, 1e-3), at(0.515, 0.0), at(1.0, 0.0)];
+        (edge.curve, edge.nurbs) = (Curve::Spline { knots: vec![t0, t0, t(0.505), t(0.51), t(0.515), t1, t1], points }, None);
+        assert!(!crate::loft_space_solid::holds_its_edges(&record, &faces).unwrap(), "{what}: raised at its middle");
+    }
+}
+
 /// Sixty-four walls through ten sections 10 apart: a flat ring of 64 sides at each end and eight
 /// between whose corners go 1 up and 1 down in turn. The walls are upright, so the volume is the
 /// ring's area, ½ · 64 · 40² · sin(2π/64), times 90. It prints what the loft takes and what the

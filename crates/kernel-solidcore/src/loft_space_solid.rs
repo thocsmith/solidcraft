@@ -4,11 +4,13 @@
 //! The walls are Surface Loft's through the same sections (`surfaces::lofted_sheet_space`): the
 //! sections' own exact curves, paired by the one matcher closed sections have. Each end is closed
 //! over the walls' own free edges, as Patch closes a loop of a body's edges (`fill`): the exact
-//! plane where the loop is flat, else the smooth surface through it. Walls and caps are sewn along
-//! the edges they share. Nothing here computes geometry: it puts those steps in order, and checks
-//! what they made as a solid before it hands it on.
+//! plane where the loop is flat, else the smooth surface through it, proved to run along the loop
+//! within its edges' tolerance. Walls and caps are sewn along the edges they share.
+//! Nothing here computes geometry: it puts those steps in order, and checks what they made as a
+//! solid before it hands it on.
 
 use cad_geom::space_section::section_frame;
+use solidcore_record::brep::{Brep, Surface};
 use solidcore_record::{Plane, Vec3};
 use solidcraft_geom::prelude::*;
 
@@ -43,8 +45,19 @@ const INSTEAD: &str = "make that loop flat, or end the loft on a flat section th
 /// [`KernelError::Invalid`] for fewer than 2 or more than 50 sections, one that is open, has no
 /// curves or encloses no area, and ends that meet or pass through each other;
 /// [`KernelError::Failed`] where an end cannot be closed (the section is named) or the solid
-/// would pass through itself; else the walls' own refusals ([`crate::loft_sheet_space_with_rails`]).
+/// would pass through itself; [`KernelError::Stopped`] where the work was stopped, whichever step it
+/// was at; else the walls' own refusals ([`crate::loft_sheet_space_with_rails`]).
 pub fn loft_space_solid(sections: &[SpaceLoftSection], joins: &[Vec<bool>], homogeneous_spacing: bool) -> Result<(Body, Vec<Vec<usize>>)> {
+    solid_through(sections, joins, homogeneous_spacing).map_err(|e| match e {
+        e @ KernelError::Stopped(_) => e,
+        // a step that was stopped may say only that it failed, which is no answer about the loft
+        _ if crate::watch::stopped() => KernelError::Stopped("loft: cancelled".into()),
+        e => e,
+    })
+}
+
+/// [`loft_space_solid`], step by step.
+fn solid_through(sections: &[SpaceLoftSection], joins: &[Vec<bool>], homogeneous_spacing: bool) -> Result<(Body, Vec<Vec<usize>>)> {
     if let Some(k) = sections.iter().position(|s| !space_loft_section_closed(s)) {
         return Err(KernelError::Invalid(format!("loft section {} is not closed: a solid loft takes closed loops", k + 1)));
     }
@@ -102,14 +115,48 @@ fn start_of(section: &SpaceLoftSection) -> Result<Option<Vec3>> {
 
 /// The face over the free edges `edges` of `walls`, the end at section `section` (from 1).
 fn closed_end(walls: &Body, edges: &[usize], section: usize) -> Result<Body> {
-    crate::fill::patch_edge_loop(walls, edges).map_err(|e| match e {
+    let unclosed = |why: &str| {
+        KernelError::Failed(format!("the loft's end over section {section} could not be closed, whose loop is not flat ({why}): {INSTEAD}"))
+    };
+    let cap = crate::fill::patch_edge_loop(walls, edges).map_err(|e| match e {
         // work that was stopped, or a fault of the kernel's own, says nothing about the loop
         e @ (KernelError::Stopped(_) | KernelError::Internal(_)) => e,
-        e => {
-            let why = e.failed_words().unwrap_or_else(|| e.to_string());
-            KernelError::Failed(format!("the loft's end over section {section} could not be closed, whose loop is not flat ({why}): {INSTEAD}"))
+        e => unclosed(&e.failed_words().unwrap_or_else(|| e.to_string())),
+    })?;
+    if !holds_its_edges(cap.record(), &cap.smlib()?)? {
+        return Err(unclosed("the surface fitted through it is not proved to run along it all the way"));
+    }
+    Ok(cap)
+}
+
+/// Whether each edge of `record`, whose body `faces` is, is proved to lie within the edge's own
+/// tolerance of every curved face beside it, over its whole length. The fit accepts an end by its
+/// distance from the loop at sample points, and the kernel's check of a body measures an edge at
+/// sample points too; this bound is enclosed, so it holds between them
+/// ([`solidcraft_smlib::Brep::curve_face_gap_bound`]). A plane is made only for a loop that is
+/// certainly flat.
+pub(crate) fn holds_its_edges(record: &Brep, faces: &solidcraft_smlib::Brep) -> Result<bool> {
+    let fail = |e| crate::smlib_error("the gap between a loft's end and its edges", e);
+    for edge in &record.edges {
+        let curved = |f: u32| !matches!(record.faces.get(f as usize).map(|f| &f.surface), Some(Surface::Plane { .. }));
+        let beside: Vec<usize> = edge.uses.iter().filter(|u| curved(u.face)).map(|u| u.face as usize).collect();
+        if beside.is_empty() {
+            continue;
         }
-    })
+        let Some(curve) = crate::boundary_network::as_spline(edge.parameters().clone(), edge.interval) else { return Ok(false) };
+        let (within, floor) = (edge.tolerance, 0.01 * edge.tolerance);
+        let held = |gap: Option<f64>| gap.is_some_and(|gap| gap <= within);
+        for f in beside {
+            // A face that turns back over its own side draws the nearest points off that side: the
+            // edge is then measured along the side itself.
+            if !held(faces.curve_face_gap_bound(&curve, edge.interval, f, floor).map_err(fail)?)
+                && !held(faces.curve_face_side_gap_bound(&curve, edge.interval, f, floor).map_err(fail)?)
+            {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
 }
 
 /// Whether the two caps touch or pass through each other.

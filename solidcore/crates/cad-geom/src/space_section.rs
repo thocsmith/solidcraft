@@ -510,12 +510,14 @@ pub fn points_on_one_line(points: &[Vec3]) -> bool {
         .all(|p| p.dist(a + along * (*p - a).dot(along)) <= 1e-9 * len)
 }
 
-/// Which of `curves` make closed loops inside the closed loop `outline`, as holes in it would, each
-/// loop as its curves' places in `curves`, end to end; every curve and the outline by points along
-/// it, in order. Two ends within `join` meet; where more than two do, none of them is in a loop.
-/// `outline` need not be flat: a loop is inside when all its points are, seen square to the
-/// outline's vector area, and its heights there come within the outline's own range of heights of
-/// it (a loop far over the outline is another outline, not a hole).
+/// Which of `curves` close round something inside the closed loop `outline`, as holes in it would:
+/// each a closed loop, or several that share a corner, as its curves' places in `curves`; every
+/// curve and the outline by points along it, in order. Two ends within `join` meet. A curve with an
+/// end that meets no other, a tail on a loop or a line across the outline, closes nothing and is
+/// left out, whatever order the curves come in. `outline` need not be flat: a loop is inside when
+/// all its points are, seen square to the outline's vector area, and its heights there come within
+/// the outline's own range of heights of it (a loop far over the outline is another outline, not a
+/// hole).
 #[must_use]
 pub fn loops_inside(outline: &[Vec3], curves: &[Vec<Vec3>], join: f64) -> Vec<Vec<usize>> {
     let ring: Ring<Vec3> = outline.iter().copied().collect();
@@ -532,7 +534,7 @@ pub fn loops_inside(outline: &[Vec3], curves: &[Vec<Vec3>], join: f64) -> Vec<Ve
         .map(height)
         .fold((0.0, 0.0), |(l, h): (f64, f64), z| (l.min(z), h.max(z)));
     let margin = high - low + join;
-    let mut out = closed_loops(curves, join);
+    let mut out = closed_groups(curves, join);
     out.retain(|of| {
         let points = || of.iter().filter_map(|k| curves.get(*k)).flatten();
         points().all(|p| around.contains(flat(p)))
@@ -541,56 +543,69 @@ pub fn loops_inside(outline: &[Vec3], curves: &[Vec<Vec3>], join: f64) -> Vec<Ve
     out
 }
 
-/// The closed loops `curves` make end to end ([`loops_inside`]), in the order of their first
-/// curves.
-fn closed_loops(curves: &[Vec<Vec3>], join: f64) -> Vec<Vec<usize>> {
-    let ends: Vec<Option<(Vec3, Vec3)>> = curves
+/// The curves among `curves` that close round something ([`loops_inside`]), those that meet one
+/// another together, each group and the groups in the order of `curves`.
+fn closed_groups(curves: &[Vec<Vec3>], join: f64) -> Vec<Vec<usize>> {
+    // Both ends of each curve, in turn: end e is of curve e / 2, and its other end is e ^ 1.
+    let ends: Vec<Option<Vec3>> = curves
         .iter()
-        .map(|c| {
+        .flat_map(|c| {
             let whole = c.len() > 1 && c.iter().all(|p| p.is_finite());
-            c.first().copied().zip(c.last().copied()).filter(|_| whole)
+            [c.first(), c.last()].map(|p| p.copied().filter(|_| whole))
         })
         .collect();
-    let meets = |a: Vec3, b: Vec3| a.dist(b) <= join;
-    // The one end of another curve than `k` at `p`: that curve, and its other end.
-    let next = |k: usize, p: Vec3| {
-        let mut found = ends.iter().enumerate().filter_map(|(i, e)| {
-            let (a, b) = (*e).filter(|_| i != k)?;
-            match (meets(a, p), meets(b, p)) {
-                (true, false) => Some((i, b)),
-                (false, true) => Some((i, a)),
-                _ => None,
-            }
-        });
-        found.next().filter(|_| found.next().is_none())
-    };
-    let mut seen = vec![false; curves.len()];
-    let mut out = Vec::new();
-    for (first, e) in ends.iter().enumerate() {
-        let (Some((start, mut at)), Some(false)) = (*e, seen.get(first)) else {
-            continue;
+    let meeting = |e: usize| -> Vec<usize> {
+        let Some(p) = ends.get(e).copied().flatten() else {
+            return Vec::new();
         };
-        let mut of = vec![first];
-        let mut closed = meets(start, at);
-        // Each step takes a curve not in the loop yet, so there are no more than the curves.
-        while !closed {
-            let Some((k, beyond)) = of.last().and_then(|k| next(*k, at)) else {
-                break;
-            };
-            if of.contains(&k) {
-                break;
-            }
-            of.push(k);
-            at = beyond;
-            closed = meets(start, at);
+        let others = ends.iter().enumerate().filter(|(o, _)| *o != e);
+        let near = others.filter(|(_, q)| q.is_some_and(|q| p.dist(q) <= join));
+        near.map(|(o, _)| o).collect()
+    };
+    let meets: Vec<Vec<usize>> = (0..ends.len()).map(meeting).collect();
+    // A curve with a loose end closes nothing, nor does what only it held: taken off until every
+    // end left meets another one (its curve's own other end, for a closed curve).
+    let mut held: Vec<usize> = meets.iter().map(Vec::len).collect();
+    let mut left = vec![true; curves.len()];
+    let mut loose: Vec<usize> = (0..ends.len())
+        .filter(|e| held.get(*e) == Some(&0))
+        .collect();
+    while let Some(e) = loose.pop() {
+        match left.get_mut(e / 2) {
+            Some(here) if *here => *here = false,
+            _ => continue,
         }
-        for k in &of {
-            if let Some(s) = seen.get_mut(*k) {
-                *s = true;
+        for o in [e, e ^ 1].iter().filter_map(|e| meets.get(*e)).flatten() {
+            if let Some(n) = held.get_mut(*o) {
+                *n = n.saturating_sub(1);
+                if *n == 0 {
+                    loose.push(*o);
+                }
             }
         }
-        if closed {
-            out.push(of);
+    }
+    let mut out = Vec::new();
+    for first in 0..curves.len() {
+        let mut group = Vec::new();
+        let mut next = vec![first];
+        while let Some(k) = next.pop() {
+            match left.get_mut(k) {
+                Some(here) if *here => *here = false,
+                _ => continue,
+            }
+            group.push(k);
+            let beside = [2 * k, 2 * k + 1];
+            next.extend(
+                beside
+                    .iter()
+                    .filter_map(|e| meets.get(*e))
+                    .flatten()
+                    .map(|o| o / 2),
+            );
+        }
+        if !group.is_empty() {
+            group.sort_unstable();
+            out.push(group);
         }
     }
     out

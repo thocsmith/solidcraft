@@ -475,11 +475,11 @@ fn a_loft_goes_through_a_bent_loop_of_a_moved_part_where_it_is_shown() {
 }
 
 /// Two flat square loops with a round hole in each, 30 apart, lofted: 400 · 30 less 25π · 30. A
-/// parameter then bends both outlines: a loop that is not flat takes no holes, so the loft is full,
-/// 400 · 30 (both ends rise alike), and warns of the curves it leaves out in each section. Flat
-/// again, it has its hole back and no warning.
+/// parameter then bends both outlines: a loop that is not flat takes no holes, so the loft is
+/// refused, naming the curves of the hole, and no solid without the hole takes its place. Flat
+/// again, it is back as it was. Reopened while bent, it is refused too.
 #[test]
-fn a_loft_warns_of_the_holes_a_bent_loop_leaves_out() {
+fn a_loft_is_refused_when_an_edit_bends_a_loop_with_a_hole() {
     let mut s = crate::session();
     run(&mut s, "parameters.change", json!({ "name": "b", "expression": "0 mm" }));
     let mut sections = Vec::new();
@@ -494,19 +494,46 @@ fn a_loft_warns_of_the_holes_a_bent_loop_leaves_out() {
     near_to(body_volume(&mut s, "B"), holed, 1e-6, "flat, with the hole");
     assert_eq!(last_says(&s), (None, None));
 
+    let refused = |s: &Session, when: &str| {
+        let error = last_says(s).0.unwrap_or_default();
+        assert!(error.contains("loft section 1 is a loop of `Lo` that is not flat with closed curves inside it (`w5`, `w6`)"), "{when}: {error}");
+        assert!(s.model.state().body("B").is_none(), "{when}: a solid without the hole");
+    };
     run(&mut s, "parameters.change", json!({ "name": "b", "expression": "2 mm" }));
-    near_to(body_volume(&mut s, "B"), 12_000.0, 1e-6, "bent, without it");
-    let (error, warning) = last_says(&s);
-    let warning = warning.unwrap_or_default();
-    assert_eq!(error, None);
-    for said in ["loft section 1 is a loop of `Lo`", "loft section 2 is a loop of `Hi`"] {
-        assert!(warning.contains(said), "{said}: {warning}");
-    }
-    assert_eq!(warning.matches("(`w5`, `w6`) make no hole").count(), 2, "{warning}");
+    refused(&s, "bent");
+    refused(&Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap()), "reopened");
 
     run(&mut s, "parameters.change", json!({ "name": "b", "expression": "0 mm" }));
     near_to(body_volume(&mut s, "B"), holed, 1e-6, "flat again");
     assert_eq!(last_says(&s), (None, None));
+}
+
+/// A sketch with a square of 3D lines that is not flat and, in its own plane, a circle inside the
+/// square and a rectangle beside it. A loft from the loop to that rectangle's profile is refused for
+/// the circle, which is no part of the profile; without the circle nothing is said of a hole.
+#[test]
+fn a_profile_of_the_same_sketch_does_not_hide_a_hole_in_a_bent_loop() {
+    for round in [true, false] {
+        let mut s = crate::session();
+        run(&mut s, "sketch.create", json!({ "plane": "XY", "name": "S" }));
+        run(&mut s, "sketch.rectangle.two_point", json!({ "p0": [30.0, -5.0], "p1": [40.0, 5.0] }));
+        let side = run(&mut s, "sketch.inspect", json!({ "sketch": "S" }))["profiles"].as_array().unwrap().len();
+        assert_eq!(side, 1);
+        if round {
+            run(&mut s, "sketch.circle.center", json!({ "center": [0.0, 0.0], "radius": 3.0 }));
+        }
+        run(&mut s, "sketch.options", json!({ "sketch": "S", "sketch_3d": true }));
+        let bent = bent_square(0.0, 2.0);
+        for k in 0..4 {
+            run(&mut s, "sketch.line3d", json!({ "points": [bent[k], bent[(k + 1) % 4]] }));
+        }
+        run(&mut s, "sketch.finish", json!({}));
+        let profile = json!({ "sketch": "S", "profiles": [{ "curves": ["l1", "l2", "l3", "l4"] }] });
+        let loop_3d = json!({ "sketch": "S", "curves": ["w1", "w2", "w3", "w4"] });
+        let made = s.execute("solid.loft", &json!({ "sections": [loop_3d, profile], "operation": "new" }));
+        let said = made.err().map(|e| e.to_string()).unwrap_or_default();
+        assert_eq!(said.contains("closed curves inside it (`c"), round, "{round}: {said}");
+    }
 }
 
 /// The curves of a 3D sketch in the plane at height z: a line through two points, a spline through

@@ -5870,7 +5870,11 @@ mod imp {
         homogeneous_spacing: bool,
     ) -> Result<(Brep, Option<Vec<Vec<usize>>>)> {
         let (curves, degree) = sheet_skin(sections);
-        let ops = |e: solidcore_ops::Error| failed(format!("surface loft: {e}"));
+        // (stopped work is passed on as a stop, not read as a loft that can't be made)
+        let ops = |e: solidcore_ops::Error| match e {
+            e if crate::body::ops_stopped(&e) => crate::body::ops_failure("surface loft", e),
+            e => failed(format!("surface loft: {e}")),
+        };
         let (body, sources) = crate::watch::under_stop(|| solidcore_ops::sweep::loft_sheet_leaving(&curves, degree, leaves, homogeneous_spacing))
             .map_err(|e| crate::loft_shape::leave_refused(&e, reversed).unwrap_or_else(|| ops(e)))?;
         let (r, _) = body.to_record().map_err(ops)?;

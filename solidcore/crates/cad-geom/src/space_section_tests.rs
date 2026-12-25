@@ -1525,6 +1525,10 @@ fn a_short_line_a_joint_draws_to_nothing_is_found() {
 /// in no order, a line across it, a ring beside it, a square 30 above it (the next section of a
 /// loft) and three lines from one point. Only the ring and the triangle are loops inside it, also
 /// when the outline is raised at one corner only, seen from below, and turned far from the origin.
+///
+/// A line from a corner of the triangle that ends loose inside it or out is no part of it, and the
+/// triangle is a loop still, whichever of them comes first; so is a closed curve with a line from
+/// its end. Two triangles that share a corner, or a side, are one thing in the outline.
 #[test]
 fn the_loops_inside_a_bent_outline_are_told_from_what_else_a_sketch_holds() {
     let v = |x: f64, y: f64, z: f64| Vec3::new(x, y, z);
@@ -1561,7 +1565,7 @@ fn the_loops_inside_a_bent_outline_are_told_from_what_else_a_sketch_holds() {
         vec![o, o + v(0.0, 1.0, 0.0)],
         vec![o, o + v(-1.0, 0.0, 0.0)],
     ];
-    let want = vec![vec![0, 3], vec![1, 8, 4]];
+    let want = vec![vec![0, 3], vec![1, 4, 8]];
     for up in [[2.0, -2.0, 2.0, -2.0], [0.0, 0.0, 0.5, 0.0]] {
         let outline = square(10.0, 0.0, up);
         assert_eq!(loops_inside(&outline, &curves, 1e-3), want, "{up:?}");
@@ -1577,4 +1581,35 @@ fn the_loops_inside_a_bent_outline_are_told_from_what_else_a_sketch_holds() {
         assert_eq!(loops_inside(&outline, &curves, 1e-3), want, "{up:?} moved");
     }
     assert!(loops_inside(&[a, b], &curves, 1e-3).is_empty());
+
+    let outline = square(10.0, 0.0, [2.0, -2.0, 2.0, -2.0]);
+    let triangle = [vec![a, b], vec![b, c], vec![c, a]];
+    let far = v(5.0, 5.0, 0.0) + v(-2.0, -2.0, 0.0);
+    let ring: Vec<Vec3> = half(0.0, 0.0).into_iter().chain(half(0.0, PI)).collect();
+    let on_ring = v(3.0, 0.0, 0.0);
+    let closed = |curves: Vec<Vec<Vec3>>| loops_inside(&outline, &curves, 1e-3);
+    for turn in 0..3 {
+        let mut curves = triangle.to_vec();
+        curves.rotate_left(turn);
+        assert_eq!(closed(curves.clone()), [[0, 1, 2]], "{turn}");
+        curves.push(vec![a, far]);
+        curves.push(vec![far, v(-20.0, 0.0, 0.0)]);
+        assert_eq!(closed(curves.clone()), [[0, 1, 2]], "{turn}: tail last");
+        curves.rotate_right(2);
+        assert_eq!(closed(curves), [[2, 3, 4]], "{turn}: tail first");
+    }
+    assert_eq!(closed(vec![ring.clone()]), [[0]]);
+    assert_eq!(closed(vec![vec![v(0.0, 0.0, 0.0), on_ring], ring]), [[1]]);
+    let d = v(8.0, 8.0, 0.0);
+    let beside = [vec![b, d], vec![d, c]];
+    assert_eq!(closed([&triangle[..], &beside].concat()), [[0, 1, 2, 3, 4]]);
+    let corner = [
+        vec![a, far],
+        vec![far, v(5.0, 3.0, 0.0)],
+        vec![v(5.0, 3.0, 0.0), a],
+    ];
+    assert_eq!(
+        closed([&triangle[..], &corner].concat()),
+        [[0, 1, 2, 3, 4, 5]]
+    );
 }
