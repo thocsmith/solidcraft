@@ -4695,6 +4695,12 @@ impl Standing<'_> {
             contacts.push(if sheets.is_empty() { Vec::new() } else { self.contacts(i)? });
         }
         for (i, contacts) in contacts.iter().enumerate().filter(|(_, c)| !c.is_empty()) {
+            for c in contacts {
+                eprintln!(
+                    "DBG contact pair {i} wall {} edge {} face {} ends {:?} line {:?} {:?}",
+                    c.wall, c.edge, c.face, c.ends, c.line.point, c.line.direction
+                );
+            }
             for n in sheets_of.get(i).into_iter().flatten().copied() {
                 if let (Some(before), Some((_, sheet))) = (cut.get_mut(n), built.get_mut(n)) {
                     self.sheet([i, n], contacts, before, sheet)?;
@@ -4960,6 +4966,13 @@ fn join_flat(
         }
     }
     let uncut = original.clone();
+    let dbg = |what: &str, built: &[(usize, Sheet)]| {
+        for (n, (i, s)) in built.iter().enumerate() {
+            eprintln!("DBG {what} sheet {n} pair {i} faces {:?} corners {:?}", pairs.get(*i).map(|p| p.faces), s.corners);
+        }
+    };
+    eprintln!("DBG apart {:?} groups {:?} walls {:?}", split.apart, split.groups, split.walls);
+    dbg("before", built);
     let mut standing = Standing {
         body,
         q,
@@ -4974,6 +4987,8 @@ fn join_flat(
         left: Vec::new(),
     };
     standing.all(&mut original, built)?;
+    eprintln!("DBG on {:?} left {:?}", standing.on, standing.left);
+    dbg("standing", built);
     let Standing { on: stands, left, .. } = standing;
     let mut short: Vec<(usize, usize, usize, usize)> = Vec::with_capacity(left.len());
     for (side @ (owner, other, ..), why) in left {
@@ -5079,6 +5094,7 @@ fn join_flat(
                 }
             }
         }
+        eprintln!("DBG edge {e} faces {fa} {fb} on {on_edge:?} meeting {meeting:?}");
         for (ia, ib, pieces_only) in meeting {
             if ia == ib {
                 continue;
@@ -5125,6 +5141,7 @@ fn join_flat(
                         continue;
                     }
                     for k in sides_of(n).iter().copied() {
+                        eprintln!("DBG join sheet {n} side {k} with {other} joint {:?} {:?}", joint.point, joint.direction);
                         match join_side(sheet, before, k, (&joint, Target::Joint), matching, by_joint.get(n).copied().unwrap_or(false)) {
                             Ok(Side::Moved) => {
                                 joined = true;
@@ -5310,6 +5327,9 @@ fn join_flat(
                 _ => {}
             }
         }
+    }
+    for (n, (i, s)) in built.iter().enumerate() {
+        eprintln!("DBG end sheet {n} pair {i} corners {:?} notes {:?}", s.corners, s.notes);
     }
     Ok(FlatPass { original: start, joining: out, by_joint })
 }
