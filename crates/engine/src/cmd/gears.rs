@@ -365,7 +365,7 @@ fn check_tooth_picks(s: &Session, profile: u64, solid: u64, cmd: &str) -> Result
         }) || held.any(|plane| reads(&plane.source) || plane.face_name.iter().any(named))
     };
     for f in &s.doc.features {
-        let picks = f.kind.input_sketches().contains(&profile) || f.face_names.iter().chain(&f.edge_names).any(|n| n.contains(&side));
+        let picks = f.kind.input_sketches().contains(&profile) || f.face_names.iter().chain(f.edge_names_followed()).any(|n| n.contains(&side));
         // A construction, a plane, an axis or a To object picked on the outline keeps the same
         // ids and names inside its definition.
         if f.id != solid && (picks || projected(&f.kind) || f.kind.picks_named(profile, &side)) {

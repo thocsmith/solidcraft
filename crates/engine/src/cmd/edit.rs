@@ -2948,21 +2948,23 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
         nf.edge_names = solidcraft_doc::edge_names_for(&before, body, &solidcraft_doc::plain(a));
     }
     // New edges for a path along a body's edges (or edges re-sent at the same coordinates): the names
-    // of the edges there now, so the path follows them when an earlier feature moves them (#35212).
+    // of the edges there now, so the path follows them when an earlier feature moves them (#35212),
+    // and where they are (#37158).
     if let Some(path) = nf.kind.edge_path() {
         if f.kind.edge_path() != Some(path) || sets_path(set, "path_edges") {
             // Past the history marker the edges cannot be named: the points alone are read, as before.
-            if unbuilt_before {
-                nf.edge_names.clear();
+            (nf.edge_refs, nf.edge_names) = if unbuilt_before {
+                Default::default()
             } else {
                 s.flush_deferred_edits();
-                nf.edge_names = solidcraft_doc::edge_path_names(&s.doc, &s.model.state_before(id), nf.component, &nf.kind);
-            }
+                solidcraft_doc::surface_edge_picks(&s.doc, &s.model.state_before(id), nf.component, &nf.kind)
+            };
         }
     } else if f.kind.edge_path().is_some() {
+        nf.edge_refs.clear();
         nf.edge_names.clear();
     }
-    // A patch's or a boundary surface's edges picked anew: their names now (#33103). An edit of
+    // A surface feature's edges picked anew: their names now (#33103). An edit of
     // anything else leaves the names alone, the picks being where the edges were, not where they are.
     // Picks sent again at the same coordinates are named anew too, as a blend's are. A pick the
     // edit leaves as it was keeps the name it has: its point may be where the edge was, where no
@@ -2977,7 +2979,12 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
             let (su, sv) = (sets_path(set, "u"), sets_path(set, "v"));
             u.iter().map(|_| su).chain(v.iter().map(|_| sv)).collect()
         }
-        FeatureKind::SurfaceExtend { .. } => vec![sets_path(set, "body") || sets_path(set, "edges")],
+        FeatureKind::SurfaceExtend { .. } | FeatureKind::SurfaceRuled { .. } | FeatureKind::Unstitch { .. } => {
+            vec![sets_path(set, "body") || sets_path(set, "edges")]
+        }
+        FeatureKind::SurfaceBlend { .. } => vec![sets_path(set, "from"), sets_path(set, "to")],
+        FeatureKind::SurfaceMatch { .. } => vec![sets_path(set, "target") || sets_path(set, "edges")],
+        FeatureKind::SurfaceUntrim { .. } => vec![sets_path(set, "face") || sets_path(set, "holes")],
         _ => Vec::new(),
     };
     let resent = sent_lists.iter().any(|sent| *sent);
@@ -3018,7 +3025,9 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
             .enumerate()
             .map(|(k, (sent, pick))| {
                 let new = fresh.get(k).filter(|pick| named(pick)).cloned();
-                let old = kept(pick);
+                // Of a feature that takes the edge at the point, picked again where nothing is kept, the
+                // old name would only say it is another edge than it was before.
+                let old = if *sent && nf.kind.takes_edges_by_point() { None } else { kept(pick) };
                 // A pick of a list the caller sent is named where it is now, if an edge is there;
                 // a pick of a list left alone keeps its name, wherever its point is now.
                 let (first, second) = if *sent { (new, old) } else { (old, new) };
@@ -4902,9 +4911,9 @@ fn with_ahead(mut broken: Vec<(String, String)>, ahead: &[(String, Vec<String>)]
     broken
 }
 
-/// The edges a patch on edges, a boundary surface or an extension picks, each list with the body it is given
-/// on, in the order their names are kept (`solidcraft_doc::surface_edge_picks`), after whether
-/// they are picked where the bodies are shown. `None` for every other kind.
+/// The edges a surface feature picks, each list with the body it is given on, in the order their
+/// names are kept (`solidcraft_doc::surface_edge_picks`), after whether they are picked where the
+/// bodies are shown. `None` for every other kind; a path along edges is named as a whole.
 type SurfaceEdgePicks = (bool, Vec<(Option<String>, Vec<cad_values::Vec3>)>);
 
 fn surface_edge_picks(kind: &FeatureKind) -> Option<SurfaceEdgePicks> {
@@ -4916,7 +4925,18 @@ fn surface_edge_picks(kind: &FeatureKind) -> Option<SurfaceEdgePicks> {
         FeatureKind::SurfaceNetwork { u, v, .. } => {
             Some((false, u.iter().chain(v).map(|c| (c.body.as_ref().map(|b| b.0.clone()), solidcraft_doc::plain(&c.edges))).collect()))
         }
-        FeatureKind::SurfaceExtend { body, edges, .. } => Some((false, vec![(Some(body.to_string()), solidcraft_doc::plain(edges))])),
+        FeatureKind::SurfaceExtend { body, edges, .. }
+        | FeatureKind::SurfaceMatch { target: body, edges, .. }
+        | FeatureKind::Unstitch { body, edges, .. } => Some((false, vec![(Some(body.to_string()), solidcraft_doc::plain(edges))])),
+        FeatureKind::SurfaceRuled { body, edges, shown_pick, .. } => {
+            Some((*shown_pick, vec![(Some(body.to_string()), solidcraft_doc::plain(edges))]))
+        }
+        FeatureKind::SurfaceBlend { from, to, .. } => {
+            Some((true, [from, to].iter().map(|side| (Some(side.body.to_string()), solidcraft_doc::plain(&side.edges))).collect()))
+        }
+        FeatureKind::SurfaceUntrim { face, holes, shown_pick, .. } => {
+            Some((*shown_pick, vec![(Some(face.body.to_string()), holes.as_deref().map(solidcraft_doc::plain).unwrap_or_default())]))
+        }
         _ => None,
     }
 }

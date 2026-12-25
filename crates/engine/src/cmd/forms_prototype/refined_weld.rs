@@ -109,7 +109,7 @@ pub(super) fn remove(s: &mut Session, p: &Value) -> Result<Value> {
             || next
                 .face_names
                 .iter()
-                .chain(&next.edge_names)
+                .chain(next.edge_names_followed())
                 .any(|name| crate::doc::persistent_name::made_by(name).is_some_and(|made| made == feature.id || ids.contains(&FeatureId(made))))
     }) {
         return Err(invalid(format!("remove the refined Weld dependency in `{}` first", dependent.name)));

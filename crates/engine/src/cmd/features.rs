@@ -1628,8 +1628,6 @@ pub(super) fn add_feature_in(s: &mut Session, p: &Value, kind: FeatureKind, worl
                 solidcraft_doc::edge_names_for(&st, body, &solidcraft_doc::plain(edges)),
             )
         }
-        // A path along a body's edges follows each edge by name, as a blend does (#35212).
-        kind if kind.edge_path().is_some() => (Vec::new(), solidcraft_doc::edge_path_names(&s.doc, &s.model.state(), s.active_component, kind)),
         // Sheet metal edges are named by the sheet model.
         FeatureKind::SheetFlange { edges, body, .. } => {
             let points: Vec<_> = edges.iter().map(|e| e.point).collect();
@@ -1659,13 +1657,11 @@ pub(super) fn add_feature_in(s: &mut Session, p: &Value, kind: FeatureKind, worl
         {
             (Vec::new(), solidcraft_doc::sheet::bend_edge_names(&s.model.state(), body, &solidcraft_doc::plain(bends)))
         }
-        // A patch on edges, a boundary surface through edges and an extension find them again by
-        // name when a change before them moves them (#33103, #37145), and tell by where the edge was
-        // whether it is the one picked (#37158).
-        FeatureKind::Patch { .. } | FeatureKind::SurfaceNetwork { .. } | FeatureKind::SurfaceExtend { .. } => {
-            solidcraft_doc::surface_edge_picks(&s.doc, &s.model.state(), s.active_component, &kind)
-        }
-        _ => (Vec::new(), Vec::new()),
+        // A patch on edges, a boundary surface through edges, an extension and a path along edges
+        // find them again by name when a change before them moves them (#33103, #37145, #35212). They,
+        // and the surface features that take their edges by the points, tell by the name and by where
+        // the edge was whether it is still the one picked (#37158). Nothing for any other kind.
+        kind => solidcraft_doc::surface_edge_picks(&s.doc, &s.model.state(), s.active_component, kind),
     };
     let face_names = {
         let pts = kind.face_points();
