@@ -1,0 +1,42 @@
+gate-c-chk-sc|sc|cargo check -p solidcore-kernel -p solidcore-ops --all-targets
+gate-c-chk|root|cargo check -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --tests
+sck|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- eval::tests eval::pcurve
+scops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- surface_cvs
+scint|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- face_cvs:: relief:: analytic_cv_edit plane_cv_edit
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- nets:: net_edit
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- named_face_lookup_tests edit_face net_edit feature_walk name_lookup naming feature_geometry
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- net_edits edit_face control_net forms_prototype face_name
+schema|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema unit::cmd::control_net
+cli|root|cargo build -p solidcraft-cli
+kc|root|cargo xtask kernel-cases --coverage --cli target/debug/solidcraft-cli
+i18n|root|cargo xtask i18n --check --cli target/debug/solidcraft-cli
+vfy|root|python3 -B ~/lane-knotfix/verify.py run target/debug/solidcraft-cli ~/lane-knotfix/cases.json --vary all --jobs 4
+next|root|python3 -B ~/lane-knotfix/next.py target/debug/solidcraft-cli ~/lane-knotfix/out
+repro|root|target/debug/solidcraft-cli run ~/lane-knotfix/followup-periodic-wall.json
+step|root|target/debug/solidcraft-cli run ~/lane-knotfix/step-cap.json --in ~/lane-knotfix/cap.step
+clippy-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clippy|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt -- --check
+stubx|root|cargo xtask kernel-stub
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+panic|sc|bash ~/drafts-panic-sites.sh
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh

@@ -1,0 +1,159 @@
+{
+ "cases": [
+  {
+   "name": "0.71.0 saved: tilted square",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/lane-34059-m1224/saved/00.sc"
+     }
+    }
+   ],
+   "want": {
+    "area": 151.7893276880822,
+    "faces": 1,
+    "edges": 4,
+    "how": "12*sqrt(12^2+4^2)",
+    "warning": false
+   },
+   "tol": 1e-09
+  },
+  {
+   "name": "0.71.0 saved: tilted square beside a saddle",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/lane-34059-m1224/saved/01.sc"
+     }
+    }
+   ],
+   "want": {
+    "area": 151.7893276880822,
+    "faces": 1,
+    "edges": 4,
+    "warning": false
+   },
+   "tol": 1e-09
+  },
+  {
+   "name": "0.71.0 saved: half disc of an arc and a line",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/lane-34059-m1224/saved/02.sc"
+     }
+    }
+   ],
+   "want": {
+    "area": 157.07963267948966,
+    "edges": 2,
+    "warning": false
+   },
+   "tol": 1e-09
+  },
+  {
+   "name": "0.71.0 saved: plate with an arc hole",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/lane-34059-m1224/saved/03.sc"
+     }
+    }
+   ],
+   "want": {
+    "area": 1521.460183660255,
+    "edges": 6,
+    "warning": false
+   },
+   "tol": 1e-09
+  },
+  {
+   "name": "0.71.0 saved: plate and plug in one patch",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/lane-34059-m1224/saved/04.sc"
+     }
+    }
+   ],
+   "want": {
+    "area": 1600.0,
+    "bodies": 2,
+    "warning": false
+   },
+   "tol": 1e-09
+  },
+  {
+   "name": "0.71.0 saved: two flat loops picked second first",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/lane-34059-m1224/saved/05.sc"
+     }
+    }
+   ],
+   "want": {
+    "area": 201.7893276880822,
+    "bodies": 2,
+    "warning": false
+   },
+   "tol": 1e-09
+  },
+  {
+   "name": "0.71.0 saved: a sketch profile and a flat 3D loop",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/lane-34059-m1224/saved/06.sc"
+     }
+    }
+   ],
+   "want": {
+    "area": 128.53981633974485,
+    "bodies": 2,
+    "warning": false
+   },
+   "tol": 1e-09
+  },
+  {
+   "name": "0.71.0 saved: slot of lines and arcs",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/lane-34059-m1224/saved/07.sc"
+     }
+    }
+   ],
+   "want": {
+    "area": 478.53981633974485,
+    "edges": 4,
+    "warning": false
+   },
+   "tol": 1e-09
+  },
+  {
+   "name": "0.71.0 saved: tilted square thickened",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/lane-34059-m1224/saved/08.sc"
+     }
+    }
+   ],
+   "want": {
+    "volume": 303.5786553761644,
+    "warning": false
+   },
+   "tol": 1e-09
+  }
+ ]
+}
