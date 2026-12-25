@@ -5679,6 +5679,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         .chain(super::surface_morph::COMMANDS)
         .chain(super::surface_match::COMMANDS)
         .chain(super::net_edits::COMMANDS)
+        .chain(super::split_at_knot::COMMANDS)
         .any(|candidate| candidate.id == spec.id)
         || matches!(
             spec.id,
