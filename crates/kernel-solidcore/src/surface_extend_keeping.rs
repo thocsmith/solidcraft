@@ -20,6 +20,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use cad_geom::vector::{cross, direction_cosine, directions_aligned, length_and_unit};
 use solidcore_record::Vec3;
 use solidcore_record::brep::Brep;
 use solidcraft_geom::prelude::*;
@@ -40,6 +41,10 @@ const START_POINTS: usize = 63;
 
 /// The most edges one side goes on by that are read for what is said of it.
 const MAX_FOLLOWED: usize = 256;
+
+/// The cosine of the largest angle a side turns by where it goes on (84 degrees): the one the walk
+/// that carries it on follows (`LEAST_TURN_COS` of solidcore's `trim_extend/beside.rs`).
+const LEAST_TURN_COS: f64 = 0.1;
 
 /// How far a side is followed to tell which of two bodies carries it further, in sizes of the largest
 /// body: past that they carry it as far.
@@ -113,7 +118,7 @@ fn crosses(body: &Body, f: usize, side: usize, corner: Vec3, sheet: &Body, tol: 
     let Some(n) = body.face_normal_at(f, *p)? else { return Ok(false) };
     for (g, _) in sheet.faces_within(*p, tol)? {
         if let Some(m) = sheet.face_normal_at(g, *p)?
-            && n.dot(m).abs() < CROSSING_COS
+            && !directions_aligned(n.into(), m.into(), CROSSING_COS, true)
         {
             return Ok(true);
         }
@@ -500,11 +505,10 @@ impl Past<'_> {
 
     /// Whether a side running `along` at `p`, on the body, crosses it there by more than a degree.
     fn runs_across(&self, p: Vec3, along: Vec3) -> Result<bool> {
-        let Some(along) = along.normalized() else { return Ok(false) };
         let least = (1.0 - CROSSING_COS * CROSSING_COS).sqrt();
         for (f, _) in self.sheet.faces_within(p, 2.0 * self.s.within)? {
             if let Some(n) = self.sheet.face_normal_at(f, p)?
-                && n.dot(along).abs() > least
+                && direction_cosine(n.into(), along.into(), 0.0).is_some_and(|cos| cos.abs() > least)
             {
                 return Ok(true);
             }
@@ -529,8 +533,8 @@ impl Past<'_> {
         // a point of the extended sheet beside the side there
         let Some(f) = self.after.record().edges.get(edge).and_then(|e| e.uses.first()).map(|u| u.face as usize) else { return Ok(true) };
         let deep = (INWARD * self.after.size().min(self.sheet.size())).max(100.0 * within);
-        let across = self.after.face_normal_at(f, at)?.and_then(|n| n.cross(at - *came_by).normalized());
-        let Some(across) = across else { return Ok(true) };
+        let across = self.after.face_normal_at(f, at)?.and_then(|n| length_and_unit(cross(n.into(), (at - *came_by).into())));
+        let Some(across) = across.map(|(_, unit)| Vec3::from(unit)) else { return Ok(true) };
         let mut inside: Option<(f64, Vec3)> = None;
         for p in [at + across * deep, at - across * deep] {
             if let Some(foot) = point_closest(p, self.after, Members::Faces(&[f]))?
@@ -580,7 +584,9 @@ fn all_faces(b: &Body) -> Vec<usize> {
 /// Points along the new stretch of side `s`, from `before`'s corner to `after`'s new edge, in that
 /// order, each with its edge of `after`: along the edge that leaves the corner ([`new_sides`]), and from
 /// its end along each further edge that starts on `sheet`, as long as the side is on it (it
-/// turned with the sheet there).
+/// turned with the sheet there). The extension's new edge is none of them, though it can start on
+/// the sheet too (it was extended up to a wall that stands on it): it ends where another side does,
+/// or turns by more than a side follows.
 fn new_stretch(before: &Body, after: &Body, s: &Side, sheet: &Body) -> Result<Vec<(usize, Vec3)>> {
     let mut out: Vec<(usize, Vec3)> = Vec::new();
     let mut read = BTreeSet::new();
@@ -592,6 +598,7 @@ fn new_stretch(before: &Body, after: &Body, s: &Side, sheet: &Body) -> Result<Ve
         end = Some(far);
     }
     let r = after.record();
+    let others = other_ends(before, after, &read, s.within)?;
     while let Some(at) = end.take() {
         if read.len() > MAX_FOLLOWED || out.iter().any(|(_, p)| sheet.face_at(*p, s.within).is_none()) {
             break;
@@ -608,14 +615,37 @@ fn new_stretch(before: &Body, after: &Body, s: &Side, sheet: &Body) -> Result<Ve
             if read.contains(&i) || before.face_at(far, s.within).is_some() {
                 continue;
             }
+            if others.iter().any(|p| p.dist(far) <= s.within) {
+                continue;
+            }
             let along = toward(after, i, far)?;
             if along.first().is_none_or(|p| sheet.face_at(*p, s.within).is_none()) {
+                continue;
+            }
+            let came = out.iter().rev().map(|(_, p)| *p).find(|p| p.dist(at) > s.within);
+            let goes = along.iter().copied().find(|p| p.dist(at) > s.within);
+            let turn = came.zip(goes).and_then(|(came, goes)| direction_cosine((at - came).into(), (goes - at).into(), 0.0));
+            if turn.is_some_and(|cos| cos <= LEAST_TURN_COS) {
                 continue;
             }
             read.insert(i);
             out.extend(along.into_iter().map(|p| (i, p)));
             end = Some(far);
             break;
+        }
+    }
+    Ok(out)
+}
+
+/// Where the sides of `after` that start on `before` end off it, but for the edges in `read`.
+fn other_ends(before: &Body, after: &Body, read: &BTreeSet<usize>, tol: f64) -> Result<Vec<Vec3>> {
+    let mut out = Vec::new();
+    for (_, e) in after.record().edges.iter().enumerate().filter(|(i, _)| !read.contains(i)) {
+        let [a, z] = [vertex(after, e.vertices[0])?, vertex(after, e.vertices[1])?];
+        match (before.face_at(a, tol), before.face_at(z, tol)) {
+            (None, Some(_)) => out.push(a),
+            (Some(_), None) => out.push(z),
+            _ => {}
         }
     }
     Ok(out)

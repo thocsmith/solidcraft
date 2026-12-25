@@ -243,7 +243,7 @@ fn a_kept_foot_lies_on_both_sheets_and_sews_to_the_base_with_no_gap() {
         let line = |a: Vec2, b: Vec2| Seg2::Line { a, b };
         let outer = Loop2 { segs: vec![foot, line(z, up(z)), line(up(z), up(a)), line(up(a), a)] };
         let s = patch_region(&FRONT, &Region2 { outer, holes: vec![] }).unwrap();
-        let whole = extrude_sheet(&FRONT, &[vec![base.clone()]], -80.0, 80.0).unwrap();
+        let whole = extrude_sheet(&FRONT, &[vec![base]], -80.0, 80.0).unwrap();
         let front = extrude_sheet(&FRONT, &[vec![base]], 0.0, 80.0).unwrap();
         for on in [&whole, &front] {
             let (out, notes) = kept(&s, ExtendMode::Natural, ExtendLimit::Distance(30.0), &[on]).unwrap();
