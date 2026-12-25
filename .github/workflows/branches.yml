@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"rui1","sha":"0d8ea7ea87201efa1e84ab70f0fb9bae51991202","rows":["check","doc","ui","clippy","clippy-doc","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]},{"run":"rui4","sha":"65048cef407889deac9d4a3c86d938800ab1e330","rows":["check","ui","ui-all","clippy","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]},{"run":"rui1r","sha":"a5c2e239d5ddb4fa7c6e295fd8e37b3c4c2b68a1","rows":["doc","ui"]},{"run":"rui4r","sha":"de64c73b2e451647c29ca16ff4d53b115d2939f7","rows":["ui"]}]
+        include: [{"run":"rc35543","sha":"48ab797ce713b7d3528c5d63485e542c6337aafe","rows":["x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","chk-sc","chk","eng"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -141,14 +141,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[22] }}
         working-directory: src
         run: $ROW 22
-      - name: ${{ matrix.rows[23] }}
-        if: ${{ !cancelled() && matrix.rows[23] }}
-        working-directory: src
-        run: $ROW 23
-      - name: ${{ matrix.rows[24] }}
-        if: ${{ !cancelled() && matrix.rows[24] }}
-        working-directory: src
-        run: $ROW 24
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end

@@ -1,2 +1,0 @@
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- a_pick_on_a_shared_edge one_face_at named_face
-ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- rebuild_surface_says_when a_saved_point_that_picks

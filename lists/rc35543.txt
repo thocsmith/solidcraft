@@ -1,8 +1,3 @@
-check|root|cargo check -p solidcraft-ui-egui --all-targets
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- a_pick_on_a_shared_edge one_face_at named_face
-ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- rebuild_surface surface_rebuild a_saved_point_that_picks edit_surface_picks missing
-clippy|root|cargo clippy -p solidcraft-ui-egui --all-targets -- -D warnings
-clippy-doc|root|cargo clippy -p solidcraft-doc --all-targets -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
@@ -23,3 +18,6 @@ x-ui-text-ids|root|cargo xtask ui-text-ids
 x-skills|root|cargo xtask skills
 x-format-pending|root|bash scripts/test-format-pending.sh
 x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- untrim
