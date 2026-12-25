@@ -615,7 +615,7 @@ fn an_arc_beside_a_polynomial_row_keeps_only_the_end_knots() {
     assert_eq!((p[0].w, p[7].w), (1.0, 1.0));
     for i in 0..=40 {
         let [x, y, z, w] = homogeneous(&made.curves[0], f64::from(i) / 40.0);
-        assert!((x.hypot(y) / w - 10.0).abs() <= 1e-9 && z.abs() <= 1e-9);
+        assert!(((x * x + y * y).sqrt() / w - 10.0).abs() <= 1e-9 && z.abs() <= 1e-9);
     }
     assert!(made.curves[1].cpts().iter().all(|p| p.w == NOW));
     let off = certified_distance(&made.curves[1], &arc()).unwrap();
