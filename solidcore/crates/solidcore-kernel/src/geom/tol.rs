@@ -404,7 +404,8 @@ pub const GAP_REMEASURE_ULPS: f64 = 2048.0;
 /// The vertex tolerance that covers a 3D gap `gap` of the vertex at `at`, as the body check
 /// measures it again: twice (the check passes a vertex gap up to half the vertex tolerance)
 /// the gap padded by [`GAP_REMEASURE_ULPS`] units in the last place of the vertex's largest
-/// coordinate. Twice the gap alone failed the check by a rounding error about half the time
+/// coordinate. The check takes that rounding itself too (`checked_half`), for a vertex another way
+/// left at exactly twice its gap; before it did, that failed by a rounding about half the time
 /// (T-5008: a gap of `8.48852828326681e-6` re-measured `8.8e-16` larger at coordinates of 143,
 /// against half its tolerance `8.4885282823895e-6`).
 #[must_use]

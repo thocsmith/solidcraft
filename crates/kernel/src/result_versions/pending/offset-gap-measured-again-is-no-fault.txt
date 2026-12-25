@@ -1,0 +1,1 @@
+offset: the body check takes the rounding of a vertex's gap measured again, so a body it refused by that alone is kept where a second way was taken (#40637)

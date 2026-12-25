@@ -34,6 +34,7 @@ use super::super::PointerCheck;
 use super::{base, brep_object, class, edge, face, loops, seams, shell, vertex, Cx, Rep, Test};
 use crate::curve::curve::CurveKind;
 use crate::error::{EntityRef, Result};
+use crate::geom::certified::next_up;
 use crate::geom::extent2d::Extent2d;
 use crate::geom::tol;
 use crate::kernel::Kernel;
@@ -295,13 +296,15 @@ pub(super) fn edge_tolerances(
 /// The update leaves a vertex at exactly twice the gap it measured, so nothing is left between
 /// the two. The same gap comes out some roundings of a coordinate wider once the body has moved,
 /// or an edge has been split and its end is evaluated on another curve, and that is no fault of
-/// the body. The rounding is the one [`crate::topology::vertex::cover_ends_and_faces`] gives a
-/// vertex it grows, 64 roundings of the coordinates' size (here with 1 added, for a vertex near
-/// the origin whose curves are not). It is never more than the other half, so no gap past the
-/// whole tolerance, upstream's own limit, is taken however far out the vertex lies.
+/// the body. The rounding is [`tol::GAP_REMEASURE_ULPS`] units in the last place of the vertex's largest
+/// coordinate, the bound [`tol::vertex_tol_covering_gap`] pads a gap by. The
+/// coordinate is taken as 1 at least: near the origin the edge's end is still computed from the
+/// far larger numbers of its curve. It is never more than the other half, so no gap past the whole
+/// tolerance, upstream's own limit, is taken however far out the vertex lies.
 fn checked_half(tolerance: f64, p: Point3) -> f64 {
     let half = tolerance / 2.0;
-    half + (crate::nurbs::math::gamma(64) * (1.0 + p.max_dimension())).min(half)
+    let size = p.max_dimension().max(1.0);
+    half + (tol::GAP_REMEASURE_ULPS * (next_up(size) - size)).min(half)
 }
 
 /// The outputs of `SmBrep::ValidateAndUpdateTolerances` (see
@@ -1338,20 +1341,20 @@ mod tests {
     /// 2⁻⁵², the spacing of the numbers from 1 to 2.
     const STEP: f64 = f64::EPSILON;
 
-    /// By hand, for a vertex whose largest coordinate is 1 and a tolerance of 2⁻¹⁶: half is
-    /// 2⁻¹⁷, and 64 roundings (2⁻⁵³ each) of 1 + 1 are 64 steps of 2⁻⁵² and 5e-13 of a step
-    /// more. So a gap 64 steps past the half is taken and one 65 steps past it is not. The half
-    /// is a whole number of steps, so both gaps are exact.
+    /// By hand, for a tolerance of 2⁻¹⁶, half of it 2⁻¹⁷: at a vertex whose largest coordinate is
+    /// 1 a check takes exactly 2048 steps of 2⁻⁵² (4.5e-13) more, and as many at the origin. From
+    /// 32 to 64 the numbers are 32 times as far apart, and so is what it takes (1.5e-11). The half
+    /// is a whole number of steps, so all are exact.
     #[test]
-    fn a_check_takes_64_roundings_past_half_the_tolerance() {
+    fn a_check_takes_the_rounding_of_a_gap_measured_again() {
         let half = 1.0 / 131_072.0;
-        let taken = checked_half(2.0 * half, Point3::new(-1.0, 0.5, 0.0));
-        assert!(half + 64.0 * STEP <= taken);
-        assert!(half + 65.0 * STEP > taken);
+        for (x, steps) in [(-1.0, 2048.0), (0.0, 2048.0), (60.0, 32.0 * 2048.0)] {
+            let taken = checked_half(2.0 * half, Point3::new(x, 0.5, 0.0));
+            assert_eq!(taken, half + steps * STEP, "{x}");
+        }
     }
 
-    /// Where 64 roundings of the coordinates are more than half the tolerance (at 1e12 they
-    /// are 7e-3, over 5e-6), the whole tolerance is the most a check takes. No tolerance takes
+    /// Where that rounding is more than half the tolerance (at 1e12 it is 0.25, over 5e-6), the whole tolerance is the most a check takes. No tolerance takes
     /// no gap.
     #[test]
     fn a_check_never_takes_a_gap_past_the_whole_tolerance() {

@@ -3,7 +3,7 @@ use solidcraft_derive::json;
 
 /// A sheet stitched twice, whose first stitch leaves a vertex at exactly twice the gap it covers.
 /// In the second the edge there is made again: the gap is one rounding of a coordinate wider,
-/// 1.3619082e-5 both as measured and as allowed, and the full check of the body refused it.
+/// 1.3619082e-5 both as measured and as allowed. The full check of the finished body passes it.
 ///
 /// By hand: the floor is the 90 × 90 square at z = 2, 8100. The wavy wall's middle is y = 30 +
 /// 18t² − 12t³ over x = 90t (a Bézier curve with the points' x evenly spaced), so at x = 30, where

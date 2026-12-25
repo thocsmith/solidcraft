@@ -1443,8 +1443,8 @@ mod tests {
 
     /// The gap is 2⁻¹⁷ + `past` steps of 2⁻⁵² (the spacing of the numbers from 1 to 2, so the
     /// corner's x and the gap are exact) and the tolerance is 2⁻¹⁶. At a vertex whose largest
-    /// coordinate is 1 + 2⁻¹⁷ a check takes 64 steps past the half
-    /// (`a_check_takes_64_roundings_past_half_the_tolerance`): one step is no fault, and 4096
+    /// coordinate is 1 + 2⁻¹⁷ a check takes 2048 steps past the half
+    /// (`a_check_takes_the_rounding_of_a_gap_measured_again`): one step is no fault, and 4096
     /// steps (9e-13) are one. The update, which takes the half as it is, still grows the vertex
     /// for one step, to twice the gap.
     #[test]
@@ -1464,8 +1464,8 @@ mod tests {
     /// A body whose vertex has twice its gap, as the update leaves it, is still valid once it has
     /// moved. The corner's x is 1 + 2⁻¹⁷ + 40·2⁻⁵². Moved by 63 it is 64 + 2⁻¹⁷ + 40·2⁻⁵², and
     /// from 64 to 128 the numbers are 2⁻⁴⁶ = 64·2⁻⁵² apart, so it rounds up to 64 + 2⁻¹⁷ + 2⁻⁴⁶:
-    /// the gap is 24·2⁻⁵² = 5e-15 wider and the tolerance is what it was. A check takes 64
-    /// roundings of 1 + 64 there, 4.6e-13.
+    /// the gap is 24·2⁻⁵² = 5e-15 wider and the tolerance is what it was. A check takes 2048·2⁻⁴⁶
+    /// = 2.9e-11 there.
     #[test]
     fn a_body_whose_vertex_has_twice_its_gap_can_be_moved() {
         let mut k = Kernel::default();
