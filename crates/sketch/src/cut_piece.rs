@@ -296,6 +296,18 @@ impl Sketch {
         matches!(curve.kind, CurveKind::Spline { .. }).then(|| self.curve_index(from)).flatten().filter(|s| *s != ci)
     }
 
+    /// Whether curves `a` and `b` run on one and the same linked spline, ellipse or conic: pieces of
+    /// it, or it projected a second time. Where they cross says nothing then, only where they end.
+    pub fn on_same_linked_curve(&self, a: usize, b: usize) -> bool {
+        let root = |c: usize| self.cut_spline_source(c).unwrap_or(c);
+        let (a, b) = (root(a), root(b));
+        if a == b {
+            return true;
+        }
+        let from = |c: usize| self.curves.get(c).and_then(|c| self.link(c.link.as_deref()?)).map(|l| &l.source);
+        from(a).is_some_and(|s| from(b) == Some(s)) && Source::of(self, a).zip(Source::of(self, b)).is_some_and(|(a, b)| a.same(&b))
+    }
+
     /// Every piece of a spline, ellipse or conic, with its source.
     pub fn cut_splines(&self) -> Vec<(usize, usize)> {
         (0..self.curves.len()).filter_map(|ci| Some((ci, self.cut_spline_source(ci)?))).collect()

@@ -24,9 +24,9 @@ use crate::params::{
 use crate::schema::sketch_modify::{
     BreakParams, BreakResult, ChamferDistanceAngleParams, ChamferEqualParams, ChamferResult, ChamferTwoParams, CircularPatternParams, ExtendParams,
     ExtendResult, FilletParams, FilletResult, MAX_BREAK_POINTS, MAX_COPIES, MAX_INSTANCES, MAX_PATH_POINTS, MirrorParams, MirrorResult, MoveParams,
-    MoveResult, OffsetBreakParams, OffsetBreakResult, OffsetParams, OffsetResult, OffsetSide, PatternResult, RectangularPatternParams, ScaleParams,
-    ScaleResult, SpatialMoveParams, TransformParams, TransformResult, TrimOutcome, TrimParams, TrimPathParams, TrimPathResult, TrimResult,
-    UsedUpLine,
+    MoveResult, OffsetBreakParams, OffsetBreakResult, OffsetParams, OffsetResult, OffsetSide, PatternResult, PieceEnd, RectangularPatternParams,
+    ScaleParams, ScaleResult, SpatialMoveParams, TransformParams, TransformResult, TrimOutcome, TrimParams, TrimPathParams, TrimPathResult,
+    TrimResult, UsedUpLine,
 };
 use crate::schema::{TypedContract, output_schema_for};
 use crate::{Result, Session};
@@ -228,8 +228,8 @@ fn live_curve_arg(sk: &Sketch, p: &Value, cmd: &str) -> Result<usize> {
     curve_by_id_with(sk, id, cmd, true)
 }
 
-/// Why a linked curve cannot be cut live: its link is lost, it is text or a free-form curve
-/// (`split_at` cannot cut those yet), or it is the hidden source of pieces already cut from it.
+/// Why a linked curve cannot be cut live: its link is lost, it is text, or it is the hidden source
+/// of pieces already cut from it.
 fn refuse_unlive(sk: &Sketch, ci: usize, cmd: &str) -> Result<()> {
     let Some(curve) = sk.curves.get(ci) else { return Ok(()) };
     let id = &curve.id;
@@ -239,14 +239,54 @@ fn refuse_unlive(sk: &Sketch, ci: usize, cmd: &str) -> Result<()> {
     if curve.link.as_deref().and_then(|l| sk.link(l)).is_some_and(|l| l.lost) {
         return Err(bad(cmd, format!("`{id}` is projected from a link that is lost: use Repair Link or Break Link on it first")));
     }
-    if curve.kind.is_freeform() || matches!(curve.kind, CurveKind::Conic { .. }) {
-        return Err(bad(cmd, format!("`{id}` is a projected spline, ellipse or conic, which cannot be cut live yet: use Break Link on it first")));
-    }
     if sk.cut_source_of(ci) {
         let pieces: Vec<&str> = sk.curves.iter().filter(|c| c.cut_from.as_deref() == Some(id.as_str())).map(|c| c.id.as_str()).collect();
         return Err(bad(cmd, format!("`{id}` is projected from the model and already cut into {}: edit those pieces", pieces.join(", "))));
     }
     Ok(())
+}
+
+/// Refuse a piece cut from a projected spline, ellipse or conic (#40069), which is computed from
+/// that curve: a command that shapes it another way needs it as a curve of its own. `instead`: what
+/// to do, for a command that has a better answer than Break Link.
+pub(super) fn refuse_cut_spline(sk: &Sketch, ci: usize, cmd: &str, instead: Option<&str>) -> Result<()> {
+    let Some(id) = sk.cut_spline_source(ci).and_then(|_| sk.curves.get(ci)).map(|c| &c.id) else { return Ok(()) };
+    Err(bad(cmd, format!("`{id}` follows a projected curve: {}", instead.unwrap_or("use Break Link on it first"))))
+}
+
+/// What a piece of a projected spline has instead of Extend.
+const DRAG_ITS_END: &str = "drag its end along the projected curve instead";
+
+/// Refuse a point inside such a piece: it is computed, so nothing may hold, move or delete it.
+pub(super) fn refuse_cut_spline_point(sk: &Sketch, p: usize, cmd: &str) -> Result<()> {
+    let Some(piece) = sk.cut_piece_of_inner_point(p) else { return Ok(()) };
+    let id = sk.points.get(p).map(|q| q.id.as_str()).unwrap_or_default();
+    Err(bad(cmd, format!("`{id}` is inside `{piece}`, which follows a projected curve: use an end of `{piece}`, or Break Link on it first")))
+}
+
+/// The ends of the pieces `ids` of a projected spline, ellipse or conic, and what holds each one.
+fn piece_ends(sk: &Sketch, ids: &[String]) -> Vec<PieceEnd> {
+    let mut out: Vec<PieceEnd> = Vec::new();
+    for ci in ids.iter().filter_map(|id| sk.curve_index(id)) {
+        let (Some(source), Some((a, b))) = (sk.cut_spline_source(ci), sk.curves.get(ci).and_then(|c| c.kind.ends())) else { continue };
+        for p in [a, b] {
+            let Some(point) = sk.points.get(p).map(|q| q.id.clone()).filter(|id| out.iter().all(|e| e.point != *id)) else { continue };
+            let mut held: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+            for k in sk.constraints.iter().filter(|k| !k.driven) {
+                match k.kind {
+                    ConstraintKind::PointOnCurve { p: x, c } if x == p && c != source => {
+                        held.insert(c);
+                    }
+                    ConstraintKind::Coincident { p: x, q } | ConstraintKind::Coincident { p: q, q: x } if x == p => {
+                        held.extend((0..sk.curves.len()).filter(|c| sk.curves.get(*c).is_some_and(|c| c.kind.uses(q))));
+                    }
+                    _ => {}
+                }
+            }
+            out.push(PieceEnd { point, held_on: ids_of(sk, &held.into_iter().collect::<Vec<_>>()) });
+        }
+    }
+    out
 }
 
 fn curve_by_id_with(sk: &Sketch, id: &str, cmd: &str, live: bool) -> Result<usize> {
@@ -305,12 +345,16 @@ fn cut_pieces(sk: &Sketch, curve: &str, before: &std::collections::BTreeSet<Stri
 /// construction, and a sketch-owned copy of it takes its place, tied to it by ordinary
 /// constraints, so Trim, Extend and Break run on the copy as on any curve and the pieces follow
 /// the link when it rebuilds. Returns the copy's index, or `ci` itself for a curve that is not
-/// linked. A curve already cut once has pieces of its own, which are edited directly.
+/// linked. A curve already cut once has pieces of its own, which are edited directly. A spline,
+/// ellipse or conic is cut as it is: its pieces are computed from it ([`super::sketch_freeform`]).
 fn detach_linked(sk: &mut Sketch, ci: usize, cmd: &str) -> Result<usize> {
     if !sk.is_linked_curve(ci) {
         return Ok(ci);
     }
     refuse_unlive(sk, ci, cmd)?;
+    if sk.curves.get(ci).is_some_and(|c| c.kind.is_freeform()) {
+        return Ok(ci);
+    }
     let src = sk.curves.get(ci).cloned().ok_or_else(|| bad(cmd, "curve"))?;
     let here = |sk: &Sketch, p: usize| sk.point(p).ok_or_else(|| bad(cmd, "the projected curve's point is missing"));
     let (kind, prefix, joins, equal) = match src.kind {
@@ -456,9 +500,11 @@ pub(super) fn pin(sk: &mut Sketch, p: usize, cutter: usize) -> Result<()> {
 /// Points `p` and `q` were just made coincident: a Point On Curve holding either one on a curve
 /// the other ends is implied by that and goes. Two crossing lines trimmed back to a corner kept
 /// the first trim's end-on-line beside the second trim's end-to-end, a constraint that held
-/// nothing (#15619).
+/// nothing (#15619). What holds the end of a piece on the projected spline it was cut from stays:
+/// without it the piece would come off that curve.
 fn drop_implied_point_on_curve(sk: &mut Sketch, p: usize, q: usize) {
-    let ends_at = |c: usize, x: usize| sk.curves.get(c).and_then(|c| c.kind.ends()).is_some_and(|(a, b)| a == x || b == x);
+    let sources: std::collections::BTreeSet<usize> = sk.cut_splines().into_iter().map(|(_, source)| source).collect();
+    let ends_at = |c: usize, x: usize| !sources.contains(&c) && sk.curves.get(c).and_then(|c| c.kind.ends()).is_some_and(|(a, b)| a == x || b == x);
     let implied: Vec<bool> = sk
         .constraints
         .iter()
@@ -951,6 +997,7 @@ fn trim(s: &mut Session, p: &Value) -> Result<Value> {
     })?;
     let follows = match &out {
         TrimOutcome::Trimmed { trimmed, .. } => source_of(s, p, cmd, trimmed),
+        TrimOutcome::Freeform { pieces: Some(pieces), .. } => pieces.iter().find_map(|id| source_of(s, p, cmd, id)),
         _ => None,
     };
     reply(cmd, TrimResult { result: out.following(follows), sketch: info, created: None, param_warnings: Vec::new() })
@@ -967,8 +1014,11 @@ fn trim_whole_projection(s: &mut Session, p: &Value, at: Vec2, cmd: &str) -> Res
     if !sk.is_linked_curve(ci) || refuse_unlive(sk, ci, cmd).is_err() || sk.curves.get(ci).is_some_and(|c| c.infinite) {
         return Ok(None);
     }
-    let Some(sh) = sk.shape(ci) else { return Ok(None) };
-    if !trim_cuts(sk, ci, cmd)?.around(sh.param(sh.project(at))).0.is_empty() {
+    let cut = match sk.shape(ci) {
+        Some(sh) => !trim_cuts(sk, ci, cmd)?.around(sh.param(sh.project(at))).0.is_empty(),
+        None => !super::sketch_freeform::uncut(sk, ci, cmd)?,
+    };
+    if cut {
         return Ok(None);
     }
     let mut delete = p.clone();
@@ -1534,7 +1584,10 @@ fn hold_cut(sk: &mut Sketch, before: Option<&Sketch>, midpoints: &[usize], pi: u
 /// side, including points held on the curve, or the whole curve without boundaries. Returns what `sketch.trim` reports and the
 /// removed piece as a polyline.
 fn remove_piece(sk: &mut Sketch, ci: usize, at: Vec2, cmd: &str) -> Result<(TrimOutcome, Vec<Vec2>)> {
-    loosen_along(sk, ci);
+    // A projected spline stays whole, and so do the shares of its length.
+    if !sk.is_linked_curve(ci) {
+        loosen_along(sk, ci);
+    }
     let id = sk.curves.get(ci).map(|c| c.id.clone()).unwrap_or_default();
     if sk.curves.get(ci).is_some_and(|c| c.infinite) {
         return Err(bad(cmd, "an infinite line has no ends to trim back to: make it a normal line first"));
@@ -1547,7 +1600,8 @@ fn remove_piece(sk: &mut Sketch, ci: usize, at: Vec2, cmd: &str) -> Result<(Trim
             None => whole,
         };
         let pieces = r.get("curves").and_then(strings);
-        return Ok((TrimOutcome::Freeform { trimmed: id, pieces, offset_released: Vec::new() }, removed));
+        let ends = piece_ends(sk, pieces.as_deref().unwrap_or_default());
+        return Ok((TrimOutcome::Freeform { trimmed: id, pieces, follows: None, ends, offset_released: Vec::new() }, removed));
     }
     let sh = sk.shape(ci).ok_or_else(|| bad(cmd, "curve"))?;
     let tq = sh.param(sh.project(at));
@@ -1778,7 +1832,7 @@ fn trim_along(sk: &mut Sketch, doc: &mut TrimDoc<'_>, cuts: &mut Vec<(String, Ve
         let id: Vec<String> = sk.curves.get(ci).map(|c| c.id.clone()).into_iter().collect();
         let cut = super::sketch_group::refuse_members(sk, &id, cmd).and_then(|()| release_trim_offsets(sk, doc, ci, q, cmd)).and_then(|released| {
             let ci = detach_linked(sk, ci, cmd)?;
-            let follows = sk.curves.get(ci).and_then(|c| c.cut_from.clone());
+            let follows = sk.curves.get(ci).and_then(|c| if c.link.is_some() { Some(c.id.clone()) } else { c.cut_from.clone() });
             let cut = sk.curves.get(ci).map(|c| c.id.clone()).unwrap_or_default();
             let before_ids = curve_ids(sk);
             let (out, gone) = remove_piece(sk, ci, q, cmd)?;
@@ -1898,7 +1952,7 @@ fn break_cmd(s: &mut Session, p: &Value) -> Result<Value> {
             None => vec![req_vec2(cmd, p, "at")?],
         };
         let (out, info) = super::sketch_3d::break_drawn(s, p, cmd, wire, &at)?;
-        return reply(cmd, BreakResult { curves: out, sketch: info, created: None, follows: None, param_warnings: Vec::new() });
+        return reply(cmd, BreakResult { curves: out, sketch: info, created: None, follows: None, ends: Vec::new(), param_warnings: Vec::new() });
     }
     let sketch = if model_edit { Some(sketch_store::target(s, p, cmd)?) } else { None };
     let (out, info) = edit(s, p, cmd, false, |sk, doc| {
@@ -1907,7 +1961,9 @@ fn break_cmd(s: &mut Session, p: &Value) -> Result<Value> {
         let watch = connector_watch(sk, doc, sketch);
         let cut = sk.curves.get(ci).map(|c| c.id.clone()).unwrap_or_default();
         let before_ids = curve_ids(sk);
+        let linked = sk.is_linked_curve(ci);
         if points.is_none()
+            && !linked
             && let Some(end) = break_shared_end(sk, ci, req_vec2(cmd, p, "at")?)
         {
             separate_end(sk, ci, end)?;
@@ -1918,7 +1974,8 @@ fn break_cmd(s: &mut Session, p: &Value) -> Result<Value> {
                 let mut rest = Vec::new();
                 let mut separated = false;
                 for q in list {
-                    match break_shared_end(sk, ci, *q) {
+                    // The ends of a projected curve are its link's: only its pieces have ends to part.
+                    match if linked { None } else { break_shared_end(sk, ci, *q) } {
                         Some(end) => {
                             separate_end(sk, ci, end)?;
                             separated = true;
@@ -1933,7 +1990,9 @@ fn break_cmd(s: &mut Session, p: &Value) -> Result<Value> {
             }
             None => None,
         };
-        loosen_along(sk, ci);
+        if !linked {
+            loosen_along(sk, ci);
+        }
         if sk.curves.get(ci).is_some_and(|c| c.kind.is_freeform()) {
             let r = if let Some(points) = &points {
                 super::sketch_freeform::break_at_points(sk, ci, points, cmd)?
@@ -2080,7 +2139,8 @@ fn break_cmd(s: &mut Session, p: &Value) -> Result<Value> {
         Ok(ids_of(sk, &pieces))
     })?;
     let follows = out.iter().find_map(|id| source_of(s, p, cmd, id));
-    reply(cmd, BreakResult { curves: out, sketch: info, created: None, follows, param_warnings: Vec::new() })
+    let ends = sketch_store::target(s, p, cmd).and_then(|id| Ok(piece_ends(sketch_store::read(&s.doc, id)?, &out))).unwrap_or_default();
+    reply(cmd, BreakResult { curves: out, sketch: info, created: None, follows, ends, param_warnings: Vec::new() })
 }
 
 /// The end of curve `ci` at `at` that another curve also ends at or passes through: Break there
@@ -2106,6 +2166,8 @@ fn separate_end(sk: &mut Sketch, ci: usize, end: usize) -> Result<()> {
     if let Some(c) = sk.curves.get_mut(ci) {
         c.kind.map_points(&|q| if q == end { own } else { q });
     }
+    // A piece of a projected spline is held on it by its own end.
+    sk.tie_cut_ends(ci)?;
     Ok(())
 }
 
@@ -2582,6 +2644,14 @@ fn extend(s: &mut Session, p: &Value) -> Result<Value> {
         }
         let ci = live_curve_arg(sk, p, cmd)?;
         let ci = detach_linked(sk, ci, cmd)?;
+        refuse_cut_spline(sk, ci, cmd, Some(DRAG_ITS_END))?;
+        if sk.is_linked_curve(ci) {
+            let id = sk.curves.get(ci).map(|c| c.id.as_str()).unwrap_or_default();
+            return Err(bad(
+                cmd,
+                format!("`{id}` is a projected spline, ellipse or conic, which cannot be extended live yet: use Break Link on it first"),
+            ));
+        }
         refuse_offset_ends(sk, ci, "extend", cmd)?;
         // An infinite line already reaches across the view: moving one of its two points would
         // move the whole line instead of extending it.
@@ -3009,6 +3079,7 @@ fn extend_pair(sk: &mut Sketch, ids: &[String], ats: Option<[Vec2; 2]>, cmd: &st
         return Err(bad(cmd, "`curves` names the same curve twice: give two different curves"));
     }
     for c in cs {
+        refuse_cut_spline(sk, c, cmd, Some(DRAG_ITS_END))?;
         refuse_offset_ends(sk, c, "extend", cmd)?;
     }
     let sup = [support(sk, cs[0], cmd)?, support(sk, cs[1], cmd)?];
@@ -3175,6 +3246,14 @@ fn corner_sides(sk: &Sketch, q: usize) -> Vec<usize> {
 /// corner does not refuse it: the corner is the two ordinary lines' (#23688). No side of the corner
 /// may be infinite, however many curves meet there.
 fn refuse_infinite_corner(sk: &Sketch, p: &Value, cmd: &str) -> Result<()> {
+    // Nor can a corner shorten a piece of a projected spline, whose ends lie on that curve.
+    let sides = match str_(p, "point").and_then(|r| sk.resolve_point(r)) {
+        Some(q) => corner_sides(sk, q),
+        None => ["a", "b"].iter().filter_map(|k| str_(p, k).and_then(|i| sk.curve_index(i))).collect(),
+    };
+    for side in sides {
+        refuse_cut_spline(sk, side, cmd, None)?;
+    }
     let infinite = |c: usize| sk.curves.get(c).is_some_and(|c| c.infinite);
     let at_corner = match str_(p, "point").and_then(|r| sk.resolve_point(r)) {
         Some(q) => corner_sides(sk, q).into_iter().any(infinite),
@@ -6766,6 +6845,41 @@ fn entities(sk: &Sketch, p: &Value, cmd: &str) -> Result<(Vec<usize>, Vec<usize>
     Ok((cs, ps))
 }
 
+/// Refuse, for a copy that follows its original, a piece of a projected spline among `cs` and a
+/// point inside one among `ps`.
+fn refuse_cut_splines(sk: &Sketch, cs: &[usize], ps: &[usize], cmd: &str) -> Result<()> {
+    cs.iter().try_for_each(|c| refuse_cut_spline(sk, *c, cmd, None))?;
+    ps.iter().try_for_each(|q| refuse_cut_spline_point(sk, *q, cmd))
+}
+
+/// Pieces of projected splines among `cs`, which a move, turn or scale takes off their curve: each
+/// becomes an ordinary spline first, with ends of its own where another piece goes on. Returns the
+/// constraints that held them, as [`release_broken`] does. An end picked alone stays on its curve.
+fn let_go_of_projected(sk: &mut Sketch, cs: &[usize], ps: &[usize], cmd: &str) -> Result<Vec<Value>> {
+    ps.iter().try_for_each(|q| refuse_cut_spline_point(sk, *q, cmd))?;
+    let moved: Vec<usize> = cs.iter().copied().filter(|c| sk.cut_spline_source(*c).is_some()).collect();
+    if moved.is_empty() {
+        return Ok(Vec::new());
+    }
+    let before: Vec<(String, &'static str)> = sk.constraints.iter().map(|c| (c.id.clone(), c.kind.name())).collect();
+    for &ci in &moved {
+        let Some((a, b)) = sk.curves.get(ci).and_then(|c| c.kind.ends()) else { continue };
+        for end in [a, b] {
+            let stays = |(other, _): &(usize, usize)| {
+                !moved.contains(other) && sk.curves.get(*other).and_then(|c| c.kind.ends()).is_some_and(|(p, q)| p == end || q == end)
+            };
+            if sk.cut_splines().iter().any(stays) {
+                separate_end(sk, ci, end)?;
+            }
+        }
+    }
+    for &ci in &moved {
+        sk.release_cut_piece(ci);
+    }
+    let gone = |id: &String| !sk.constraints.iter().any(|c| c.id == *id);
+    Ok(before.iter().filter(|(id, _)| gone(id)).map(|(id, kind)| json!({"id": id, "kind": kind})).collect())
+}
+
 /// `cs` with every curve of each closed group a curve of `cs` or a point of `ps` belongs to: its
 /// members, and its axis with `axes`. Returns those groups' ids. The curves of a group open for
 /// editing its contents move on their own.
@@ -7019,6 +7133,7 @@ fn mirror(s: &mut Session, p: &Value) -> Result<Value> {
         p.get("line").filter(|line| line.is_object()).map(|line| super::sketch_project::origin_axis_line(s, p, line, cmd)).transpose()?;
     let (out, info) = edit(s, p, cmd, false, |sk, _| {
         let (cs, ps) = entities(sk, p, cmd)?;
+        refuse_cut_splines(sk, &cs, &ps, cmd)?;
         let l = if let Some((source, geom)) = origin_axis {
             let link =
                 sk.links.iter().find(|link| link.kind == solidcraft_sketch::LinkKind::Project && link.source == source).map(|link| link.id.clone());
@@ -7459,12 +7574,14 @@ fn move_copy_in_plane(s: &mut Session, p: &Value) -> Result<Value> {
         for link in links {
             text_curves.extend(super::sketch_create::move_text(sk, &link, t, ang, c)?);
         }
+        let let_go = let_go_of_projected(sk, &cs, &ps, cmd)?;
         let riding = riders(sk, &involved_points(sk, &cs, &ps));
         ps.extend(riding);
         let held = holding(sk, &involved_points(sk, &cs, &ps), false);
         transform_in_place(sk, &cs, &ps, &f, 1.0, cmd)?;
         // Broken external holds must not make the rectangle's replacement relations look redundant.
         released = release_broken(sk, &held);
+        released.extend(let_go);
         if !sk.sync_group_texts() {
             return Err(bad(cmd, "group text pose or size would be out of range"));
         }
@@ -7567,6 +7684,7 @@ fn transform(s: &mut Session, p: &Value) -> Result<Value> {
         let mut groups = with_groups(sk, &mut cs, &ps, true);
         with_ellipse_axes(sk, &mut cs);
         groups.extend(with_groups(sk, &mut cs, &ps, true));
+        released.extend(let_go_of_projected(sk, &cs, &ps, cmd)?);
         let riding = riders(sk, &involved_points(sk, &cs, &ps));
         ps.extend(riding);
         let (mut ellipses, mut centres) = (Vec::new(), Vec::new());
@@ -7855,11 +7973,19 @@ fn holding(sk: &Sketch, moved: &[usize], inside: bool) -> Vec<(String, &'static 
 /// constraint of `held` the move let go, these and the origin holds the move itself dropped
 /// (#5034), as `{id, kind}` for the status line to name them.
 fn release_broken(sk: &mut Sketch, held: &[(String, &'static str)]) -> Vec<Value> {
+    // An end of a piece of a projected spline goes back onto that curve.
+    let pieces: Vec<(usize, usize)> = sk
+        .cut_splines()
+        .into_iter()
+        .filter_map(|(ci, source)| Some((sk.curves.get(ci)?.kind.ends()?, source)))
+        .flat_map(|((a, b), source)| [(a, source), (b, source)])
+        .collect();
     let broken: Vec<String> = sk
         .constraints
         .iter()
         .enumerate()
         .filter(|(_, c)| held.iter().any(|(id, _)| *id == c.id))
+        .filter(|(_, k)| !matches!(k.kind, ConstraintKind::PointOnCurve { p, c } if pieces.contains(&(p, c))))
         .filter(|(ci, c)| solidcraft_sketch::constraint_residual(sk, *ci).is_some_and(|r| r > broken_at(sk, &c.kind)))
         .map(|(_, c)| c.id.clone())
         .collect();
@@ -7896,6 +8022,7 @@ fn scale(s: &mut Session, p: &Value) -> Result<Value> {
         let mut groups = with_groups(sk, &mut cs, &ps, true);
         with_ellipse_axes(sk, &mut cs);
         groups.extend(with_groups(sk, &mut cs, &ps, true));
+        let_go_of_projected(sk, &cs, &ps, cmd)?;
         // A constraint tying the selection to a point that stays (a fillet's virtual corner on
         // the curves' extensions, the sketch origin) is let go when the scale moves the selection
         // away from it, else the solve bends the profile back toward it (#16611).
