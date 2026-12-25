@@ -221,6 +221,7 @@ impl<'a> Past<'a> {
             }
             Err(e) if halted(&e) => Err(e),
             Err(e) => {
+                eprintln!("PAST refused {at:?}: {e}");
                 self.take(&at);
                 self.refused.push(at);
                 self.why.get_or_insert(e);
@@ -269,6 +270,7 @@ impl<'a> Past<'a> {
         let mut open = true;
         for _ in 0..ROUNDS {
             let stops = self.stops(&set, &at)?;
+            eprintln!("PAST stops {:?} goes on {}", stops.at, stops.goes_on);
             if stops.at.iter().all(Vec::is_empty) {
                 open = false;
                 break;
@@ -287,6 +289,7 @@ impl<'a> Past<'a> {
                 }
             }
         }
+        eprintln!("PAST run_on at {at:?} open {open} whole {whole}");
         self.cut_short |= open || !whole;
         self.take(&at);
         for (grown, at) in self.grown.iter_mut().zip(&at) {
@@ -311,6 +314,9 @@ impl<'a> Past<'a> {
             let set = met(&sa.body, None, &sb.body, None)?;
             let mut lines = 0usize;
             for met in &set {
+                let r = met.cut.record();
+                let ends = |e: &usize| r.edges.get(*e).map(|e| e.vertices.map(|v| r.vertices.get(v as usize).map(|v| v.point)));
+                eprintln!("PAST length {length} met {:?} far {:?}", met.edges.iter().map(ends).collect::<Vec<_>>(), shown.map(|s| s.far.clone()));
                 for shown in shown {
                     if touches_far_edge(met, shown)? {
                         return Ok(Common::TooShort);
@@ -328,6 +334,7 @@ impl<'a> Past<'a> {
             if lines == 0 {
                 return Ok(Common::TooShort);
             }
+            eprintln!("PAST lines {lines} past {:?} {:?}", runs_past(sa, &sb.body), runs_past(sb, &sa.body));
             if !(runs_past(sa, &sb.body)? && runs_past(sb, &sa.body)?) {
                 if part.as_ref().is_none_or(|(least, count, _)| if length > *least { lines <= *count } else { lines < *count }) {
                     part = Some((length, lines, set));
@@ -337,6 +344,7 @@ impl<'a> Past<'a> {
             Ok(if lines == 1 { Common::Once(set) } else { Common::More(set) })
         });
         self.looked.set(looked);
+        eprintln!("PAST search {at_a:?} {at_b:?} within {within}: {:?}", found.as_ref().map(|f| f.is_some()));
         match found {
             Ok(Some(set)) => Ok(Some(Reached { set, whole: true })),
             Err(e) if halted(&e) => Err(e),
