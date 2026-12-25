@@ -24,6 +24,7 @@
 //! other, the nearest pair and how far a further side is looked at. Not its first choice, by the distance
 //! of the sides' middles alone: with the sides chosen here, it would build saved trims otherwise.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use solidcore_ops::eval_curve::ExactCurve;
@@ -84,6 +85,7 @@ pub fn meeting_edges_past(a: &Body, a_face: Option<&[usize]>, b: &Body, b_face: 
     let facing = [past.facing(0)?, past.facing(1)?];
     for (x, sides) in facing.iter().enumerate() {
         for side in sides {
+            let side = &past.that_reach(x, side, within)?;
             let all = side.concat();
             if past.taken(x, &all) || past.extended_at(alone(x, all), within)? || side.len() == 1 {
                 continue;
@@ -162,7 +164,7 @@ struct Past<'a> {
     refused: Vec<[Vec<Vec3>; 2]>,
     why: Option<KernelError>,
     /// The longest continuation tried.
-    looked: f64,
+    looked: Cell<f64>,
 }
 
 impl<'a> Past<'a> {
@@ -179,7 +181,7 @@ impl<'a> Past<'a> {
             none_faces: false,
             refused: Vec::new(),
             why: None,
-            looked: 0.0,
+            looked: Cell::new(0.0),
         })
     }
 
@@ -225,6 +227,30 @@ impl<'a> Past<'a> {
                 Ok(false)
             }
         }
+    }
+
+    /// The runs of `side` of surface `x` to continue together. On a surface of several faces, runs that
+    /// share a corner may face different ones: a floor short of a box heads toward the box's front, and
+    /// its other two sides toward the box's sides, which they pass beside. So only those that reach the
+    /// other alone, where some do; one that can't be continued is kept, to be told.
+    fn that_reach(&self, x: usize, side: &[Vec<Vec3>], within: f64) -> Result<Vec<Vec<Vec3>>> {
+        if side.len() > 1 && !self.one[Self::other(x)] {
+            let (mut reach, mut any) = (Vec::with_capacity(side.len()), false);
+            for run in side {
+                match self.search(&alone(x, run.clone()), within, &[]) {
+                    Ok(None) => {}
+                    Err(e) if halted(&e) => return Err(e),
+                    met => {
+                        any |= met.is_ok();
+                        reach.push(run.clone());
+                    }
+                }
+            }
+            if any {
+                return Ok(reach);
+            }
+        }
+        Ok(side.to_vec())
     }
 
     fn take(&mut self, at: &[Vec<Vec3>; 2]) {
@@ -274,10 +300,10 @@ impl<'a> Past<'a> {
     /// all of it ([`runs_past`]): what they then meet along. Where no length shows all of it, what one
     /// does show whose ends lie off the far edges of what was continued, as not whole: the longest with
     /// no more lines than the shortest has, as another line may be a second crossing.
-    fn search(&mut self, at: &[Vec<Vec3>; 2], within: f64, known: &[Met]) -> Result<Option<Reached>> {
+    fn search(&self, at: &[Vec<Vec3>; 2], within: f64, known: &[Met]) -> Result<Option<Reached>> {
         let ([a, b], [at_a, at_b]) = (self.bodies, at);
         let tol = on_tolerance(a, b).max(on_tolerance(b, a));
-        let mut looked = self.looked;
+        let mut looked = self.looked.get();
         let mut part: Option<(f64, usize, Vec<Met>)> = None;
         let found = continued_until([&Facing { body: a, at: at_a }, &Facing { body: b, at: at_b }], within, |length, shown| {
             looked = looked.max(length);
@@ -310,7 +336,7 @@ impl<'a> Past<'a> {
             }
             Ok(if lines == 1 { Common::Once(set) } else { Common::More(set) })
         });
-        self.looked = looked;
+        self.looked.set(looked);
         match found {
             Ok(Some(set)) => Ok(Some(Reached { set, whole: true })),
             Err(e) if halted(&e) => Err(e),
@@ -425,7 +451,7 @@ impl<'a> Past<'a> {
             let why = self.why.map(|e| format!(" ({})", said(&e))).unwrap_or_default();
             return Err(KernelError::Invalid(format!(
                 "the two don't meet, and neither do they when continued past the edges that face each other, up to {:.3} mm{why}: {TO_DO}",
-                self.looked
+                self.looked.get()
             )));
         }
         let left = |at: &[Vec<Vec3>; 2]| at.iter().zip(&self.grown).any(|(side, grown)| side.iter().any(|p| !grown.contains(p)));
