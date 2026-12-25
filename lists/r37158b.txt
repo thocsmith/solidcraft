@@ -1,1 +1,0 @@
-eng-edit|root|cargo test -p solidcraft-engine --lib -- cmd::edit timeline_edit cmd::script component_extract component_clone clipboard gears refined_weld --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
