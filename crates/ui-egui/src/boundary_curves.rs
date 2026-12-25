@@ -172,6 +172,7 @@ pub(crate) fn input_rows(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBod
     for i in 0..d.inputs.len() {
         picks_range(host, d, &app.session, i..i + 1, PickLayout::Inline);
         enter |= rows(app, d, host, i);
+        crate::boundary_sides::rows(app, d, host, i);
     }
     // A pick that joins a curve takes the setting the curve reads, so the curve keeps it when
     // the pick it was read from is taken out. Then a pick that is gone takes what was set on it
@@ -342,6 +343,7 @@ fn describe(s: &Session, chain: &Chain) -> String {
             let name = s.doc.feature(*sketch).map(|f| f.name.clone()).unwrap_or_default();
             format!("{name} {}", ids.join(" "))
         }
+        Chain::Point(at) => tr!("ui.boundary_curve_point", at = &crate::snap_wake::label(*at)),
     }
 }
 
@@ -411,7 +413,7 @@ pub(crate) fn middle(s: &Session, picks: &[&Sel]) -> Option<Vec3> {
                     None => pieces.push(ss.sketch.wire_index(id).and_then(|wi| ss.sketch.wires.get(wi))?.pts.clone()),
                 }
             }
-            _ => {}
+            _ => pieces.extend(crate::boundary_sides::point_of(s, x).map(|at| vec![at])),
         }
     }
     let line = joined(pieces);

@@ -135,6 +135,8 @@ pub(crate) fn listed(s: &Session, kind: &Kind, picks: &[Sel]) -> Vec<Listed> {
                 let what = match &section {
                     SurfaceSection::Stored(own) => profiles(&sketch_name(own.sketch), own.picks.len()),
                     SurfaceSection::Profile { sketch, .. } => profiles(&sketch_name(*sketch), 1),
+                    // A loft's point sections are not chains.
+                    SurfaceSection::Chain(Chain::Point(_)) => String::new(),
                     SurfaceSection::Chain(Chain::Sketch { sketch, ids }) => {
                         let (source, count) = (sketch_name(*sketch), ids.len().to_string());
                         if ids.len() == 1 {

@@ -1,0 +1,34 @@
+{
+  "en": {
+    "ui.boundary_curve_point": "Point {at}",
+    "ui.boundary_curves_tip": "Sketch curves or edges. A corner or a sketch point can stand for one side: the curves across then meet in it."
+  },
+  "ar": {
+    "ui.boundary_curve_point": "نقطة {at}",
+    "ui.boundary_curves_tip": "منحنيات رسم أو حواف. يمكن لزاوية أو نقطة رسم أن تحل محل جانب واحد: عندئذٍ تلتقي المنحنيات المقابلة عندها."
+  },
+  "de": {
+    "ui.boundary_curve_point": "Punkt {at}",
+    "ui.boundary_curves_tip": "Skizzenkurven oder Kanten. Eine Ecke oder ein Skizzenpunkt kann für eine Seite stehen: Die Querkurven treffen sich dann dort."
+  },
+  "he": {
+    "ui.boundary_curve_point": "נקודה {at}",
+    "ui.boundary_curves_tip": "עקומות סקיצה או קצוות. פינה או נקודת סקיצה יכולה לעמוד במקום צד אחד: העקומות החוצות נפגשות בה."
+  },
+  "ja": {
+    "ui.boundary_curve_point": "点 {at}",
+    "ui.boundary_curves_tip": "スケッチ曲線またはエッジ。角またはスケッチ点を1つの辺の代わりにでき、交差する曲線はその点に集まります。"
+  },
+  "ko": {
+    "ui.boundary_curve_point": "점 {at}",
+    "ui.boundary_curves_tip": "스케치 곡선 또는 모서리입니다. 꼭짓점이나 스케치 점이 한 변을 대신할 수 있으며, 이때 가로지르는 곡선이 그 점에서 만납니다."
+  },
+  "vi": {
+    "ui.boundary_curve_point": "Điểm {at}",
+    "ui.boundary_curves_tip": "Đường cong phác thảo hoặc cạnh. Một góc hoặc một điểm phác thảo có thể thay cho một phía: khi đó các đường cong cắt ngang gặp nhau tại đó."
+  },
+  "zh": {
+    "ui.boundary_curve_point": "点 {at}",
+    "ui.boundary_curves_tip": "草图曲线或边。角点或草图点可以代替一条边界：此时横向曲线在该点相交。"
+  }
+}

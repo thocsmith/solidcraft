@@ -2366,6 +2366,11 @@ impl Dialog {
                     && (feature_body_ok || i.accept & BODIES == 0 || i.accept & selection::FEATURES == 0)
                     && !i.rejects(sel)
             };
+            // A box over a sketch selects its points with its curves: a boundary starts with the
+            // curves, and a point that stands for a side is picked in the window.
+            if matches!(d.kind, Kind::Surface(crate::dialogs_surface::Surf::Boundary { .. })) && selection::is_point(sel) {
+                continue;
+            }
             if let Some(inp) = d.inputs.iter_mut().find(|i| takes(i)) {
                 if matches!(d.kind, Kind::Split { trim: false, .. }) && inp.label == split_trim::SPLITTING_TOOL {
                     if !inp.items.is_empty() && !matches!(sel, Sel::Plane { .. }) {
@@ -3279,10 +3284,10 @@ impl Dialog {
             return Some(Sel::Plane { name: name.clone(), feature: *feature });
         }
         // Finished sketches do not draw their origin. Do not let that invisible
-        // hit steal a loft section pick from the face or profile behind it.
-        // Explicit sketch points (including circle centres) remain apex picks.
-        if self.active == 0
-            && matches!(self.kind, Kind::Loft { .. })
+        // hit steal a loft section pick from the face or profile behind it, or a boundary's
+        // curve pick. Explicit sketch points (including circle centres) remain apex picks.
+        if ((self.active == 0 && matches!(self.kind, Kind::Loft { .. }))
+            || matches!(self.kind, Kind::Surface(crate::dialogs_surface::Surf::Boundary { .. })))
             && let Hit::SketchPoint { sketch, id, .. } = h
             && id == "origin"
             && s.active_sketch != Some(*sketch)
@@ -6516,6 +6521,7 @@ fn apply_pick_events(d: &mut Dialog, s: &Session, events: PickEvents) -> bool {
         h.as_ref().is_some_and(|(i, _)| {
             drawn.contains(i)
                 && !crate::boundary_curves::lists_curves(&d.boundary_groups, s, &d.kind, &d.inputs, *i)
+                && !crate::boundary_sides::lists_sides(s, &d.kind, &d.inputs, &d.extra, *i)
                 && !crate::dialogs_surface::split_tool_cards(s, &d.kind, &d.inputs, *i)
         })
     };
@@ -6616,6 +6622,7 @@ pub(crate) fn input_rows_range(d: &mut Dialog, ui: &mut egui::Ui, s: &Session, n
             && d.listed == Some(i)
             && (!inp.items.is_empty() || !missing.is_empty())
             && !crate::boundary_curves::lists_curves(&d.boundary_groups, s, &d.kind, &d.inputs, i)
+            && !crate::boundary_sides::lists_sides(s, &d.kind, &d.inputs, &d.extra, i)
             && !crate::dialogs_surface::split_tool_cards(s, &d.kind, &d.inputs, i);
         let faces = if i == 0 && show_list { shell.as_deref() } else { None };
         let listing = (show_list && faces.is_none()).then(|| pick_list::Listing::get(d, s, i, inp));
@@ -9543,12 +9550,15 @@ fn recall(app: &SolveApp, dialog: &mut Dialog) {
         // curve, so a new Offset Curve adds one of its own.
         (Kind::Surface(crate::dialogs_surface::Surf::OffsetCurve(o)), _) => o.link = None,
         (Kind::Surface(crate::dialogs_surface::Surf::Helix(o)), _) => o.link = None,
-        // The Continuity row and Join come back; each curve's own continuity and strength were
-        // kept on that dialog's picks, so a new one starts with its own (#24168 review).
+        // The Continuity row and Join come back; each curve's or side's own continuity and strength
+        // were kept on that dialog's picks, so a new one starts with its own (#24168 review).
         (
-            Kind::Surface(crate::dialogs_surface::Surf::Boundary { curves, .. }),
-            Kind::Surface(crate::dialogs_surface::Surf::Boundary { curves: fresh, .. }),
-        ) => curves.clone_from(fresh),
+            Kind::Surface(crate::dialogs_surface::Surf::Boundary { curves, sides, .. }),
+            Kind::Surface(crate::dialogs_surface::Surf::Boundary { curves: fresh, sides: fresh_sides, .. }),
+        ) => {
+            curves.clone_from(fresh);
+            sides.clone_from(fresh_sides);
+        }
         (
             Kind::Surface(crate::dialogs_surface::Surf::Trim { direction, face_normal, .. }),
             Kind::Surface(crate::dialogs_surface::Surf::Trim { direction: fresh, face_normal: fresh_normal, .. }),
