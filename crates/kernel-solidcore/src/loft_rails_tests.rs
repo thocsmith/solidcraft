@@ -1664,7 +1664,7 @@ fn a_loft_between_sections_in_one_plane_shows_connectors_only_where_it_is_made()
     use crate::{LoftPoint, LoftShape, loft_paired_points, loft_shown};
     let sections = |outer: Loop2| vec![(at(5.0), square(10.0).segs), (at(5.0), outer.segs)];
     let beside = Loop2::polygon(&[Vec2::new(5.0, -10.0), Vec2::new(25.0, -10.0), Vec2::new(25.0, 10.0), Vec2::new(5.0, 10.0)]);
-    let rail = vec![vec![Vec3::new(10.0, 0.0, 5.0), Vec3::new(20.0, 0.0, 5.0)]];
+    let rail = [vec![Vec3::new(10.0, 0.0, 5.0), Vec3::new(20.0, 0.0, 5.0)]];
     let (joins, shape) = (vec![vec![false; 4]; 2], LoftShape::default());
     let corner = LoftPoint { piece: 0, fraction: 0.0 };
     let level = "no volume between them";
