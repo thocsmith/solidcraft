@@ -368,9 +368,12 @@ pub(crate) fn fields<'a>(doc: &Document, kind: &'a mut crate::dialogs::Kind) -> 
         D::Primitive { fields, .. } => fields.iter_mut().filter(|(key, _)| *key != "revolutions").map(|(_, value)| value).collect(),
         D::Surface(k) => match k {
             Surf::Extrude { distance, distance2, to_offset, start, .. } => vec![distance, distance2, to_offset, start],
-            Surf::Offset { distance, tolerance, .. } => {
+            Surf::Offset { distance, end, own, saved, tolerance, .. } => {
+                // An empty size at the end stands for the main row's and stays so.
                 // The tolerance once one is typed: its box is folded away, empty for the default.
                 let mut values = vec![distance];
+                values.extend(Some(end).filter(|end| !end.trim().is_empty()));
+                values.extend(crate::pick_values::lengths(own, saved));
                 if !tolerance.trim().is_empty() {
                     values.push(tolerance);
                 }
@@ -382,7 +385,12 @@ pub(crate) fn fields<'a>(doc: &Document, kind: &'a mut crate::dialogs::Kind) -> 
                 values.extend(crate::pick_values::lengths(own, saved));
                 values
             }
-            Surf::Thicken { thickness, .. } => vec![thickness],
+            Surf::Thicken { thickness, end, saved, .. } => {
+                let mut values = vec![thickness];
+                values.extend(Some(end).filter(|end| !end.trim().is_empty()));
+                values.extend(crate::pick_values::lengths(&mut [], saved));
+                values
+            }
             Surf::Stitch { tolerance, .. } | Surf::Fair { tolerance, .. } => vec![tolerance],
             Surf::Fillet { radius, .. } => vec![radius],
             // The chamfer's angle is not a length.

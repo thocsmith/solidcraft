@@ -2757,9 +2757,10 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
             if d.legacy_closed_sheet {
                 keep_as_surface_row(host, &mut d.extra);
             }
-            // Last, so no row moves when Extend's Options show.
+            // Last, so no row moves when Extend's Options or the rows of a size that varies show.
             if let Kind::Surface(k) = &mut d.kind {
                 crate::dialogs_surface::extend_options(app, host, k, &d.inputs);
+                enter |= crate::varying_places::rows(app, host, k, &mut d.inputs, &mut d.active, &mut d.mode_drafts, &d.sheet_lines);
             }
         }
         Kind::Sheet(k) => enter |= crate::dialogs_sheet::rows(app, host, k, &mut d.inputs, &d.extra),

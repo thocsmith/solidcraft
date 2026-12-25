@@ -267,6 +267,46 @@ pub enum OffsetCorners {
     Apart,
 }
 
+/// How far Surface Offset moves one picked face along its normal (tangency-labs/solidcraft#34045).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FaceDistance {
+    /// The same signed distance everywhere on the face.
+    Constant(f64),
+    /// `from_distance` at `from` changing at a constant rate to `to_distance` at `to`, along the
+    /// line through them, and on at that rate past them.
+    Varying {
+        /// The first place.
+        from: Vec3,
+        /// The signed distance there.
+        from_distance: f64,
+        /// The second place.
+        to: Vec3,
+        /// The signed distance there.
+        to_distance: f64,
+    },
+}
+
+impl FaceDistance {
+    /// The distances it is given by: one, or the two at its places.
+    #[must_use]
+    pub fn sizes(&self) -> [f64; 2] {
+        match *self {
+            FaceDistance::Constant(d) => [d, d],
+            FaceDistance::Varying { from_distance, to_distance, .. } => [from_distance, to_distance],
+        }
+    }
+}
+
+impl std::fmt::Display for FaceDistance {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mm = crate::fit::trimmed_mm;
+        match *self {
+            FaceDistance::Constant(d) => write!(f, "{} mm", mm(d)),
+            FaceDistance::Varying { from_distance, to_distance, .. } => write!(f, "{} mm to {} mm", mm(from_distance), mm(to_distance)),
+        }
+    }
+}
+
 /// A wall Shell left thicker than asked: a feature of the body whose faces cannot be offset by
 /// the wall stays solid, and is wider than two walls (tangency-labs/solidcraft#36479). Said with
 /// the result, never silently.
@@ -352,6 +392,10 @@ impl OffsetKeptApart {
     /// [`Self::defect`] for a joined offset that stopped on an error of its own, not a stop or a
     /// cancel: [`Self::cause`] holds the error's words.
     pub const JOIN_FAILED: &'static str = "JoinFailed";
+    /// [`Self::defect`] for faces given distances of their own (tangency-labs/solidcraft#34044)
+    /// that do not all move them to one side: a face at zero beside moved ones, or faces moved
+    /// out and in. The joined construction offsets every face of a sheet to one side.
+    pub const SIDES_DIFFER: &'static str = "SidesDiffer";
 }
 
 impl std::fmt::Display for OffsetKeptApart {
@@ -379,6 +423,13 @@ impl std::fmt::Display for OffsetKeptApart {
                 );
             }
             Self::NOTHING_LEFT => return write!(f, "joined, every face's offset would be trimmed away by its neighbours'"),
+            Self::SIDES_DIFFER => {
+                return write!(
+                    f,
+                    "their distances do not all move them to one side (one is 0, or some are negative and some positive), \
+                     and faces are joined only when every one moves to the same side"
+                );
+            }
             Self::JOIN_FAILED => {
                 return match &self.cause {
                     Some(words) => write!(f, "the joined offset could not be made ({words})"),

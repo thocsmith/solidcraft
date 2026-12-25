@@ -393,6 +393,11 @@ pub(super) fn fixtures() -> Vec<(&'static str, Value)> {
         ("patch", json!({"type": "patch"})),
         ("stitch", json!({"type": "stitch", "bodies": ["B"], "tolerance": "stitch.tolerance"})),
         ("thicken", json!({"type": "thicken", "bodies": ["B"], "thickness": "thicken.thickness", "operation": "new_body"})),
+        (
+            "thicken_varying",
+            json!({"type": "thicken", "bodies": ["B"], "thickness": "thicken_varying.thickness", "operation": "new_body",
+                "varying": {"at": [1, 1.5, 1.25], "then": [{"at": [2, 2.5, 2.25], "size": "thicken_varying.next"}]}}),
+        ),
         ("surface_extrude", json!({"type": "surface_extrude", "sketch": 1, "extent": extent("surface_extrude")})),
         (
             "surface_revolve",
@@ -410,6 +415,15 @@ pub(super) fn fixtures() -> Vec<(&'static str, Value)> {
             json!({"type": "surface_blend", "from": {"body": "B", "edges": [o]}, "to": {"body": "C", "edges": [o]}, "align": [o, o], "seam": [o, o]}),
         ),
         ("surface_offset", json!({"type": "surface_offset", "faces": [o], "distance": "soff.distance", "tolerance": "soff.tolerance"})),
+        (
+            "surface_offset_each",
+            json!({"type": "surface_offset", "faces": [o, o], "distance": "soff.distance", "face_distances": ["soff.d1", "soff.d2"]}),
+        ),
+        (
+            "surface_offset_varying",
+            json!({"type": "surface_offset", "faces": [o], "distance": "soff.distance",
+                   "varying": [{"face": 0, "places": {"at": o, "then": [{"at": o, "size": "soff.next"}]}}]}),
+        ),
         (
             "surface_midsurface",
             json!({"type": "surface_midsurface", "faces": [o, o], "max_thickness": "smid.max_thickness", "min_thickness": "smid.min_thickness",
@@ -561,9 +575,33 @@ pub(super) fn with_refs(name: &str, mut v: Value) -> Value {
         }
         "thicken" => json!({"body_features": [7], "targets": ["B"], "target_features": [8]}),
         "living_hinge" => json!({"targets": ["B"], "target_features": [7]}),
-        "fillet_constant" | "fillet_chord" | "fillet_curvature" | "fillet_variable" | "fillet_spline" | "chamfer" | "vertex_chamfer" | "shell"
-        | "dome" | "draft" | "offset_face" | "delete_face" | "replace_face" | "sheet_flange" | "sheet_hem" | "sheet_perforate" | "sheet_path"
-        | "sheet_tab" | "sheet_unfold" | "boss" | "lip" | "snap_fit" | "rest" | "surface_offset" | "surface_midsurface" => {
+        "fillet_constant"
+        | "fillet_chord"
+        | "fillet_curvature"
+        | "fillet_variable"
+        | "fillet_spline"
+        | "chamfer"
+        | "vertex_chamfer"
+        | "shell"
+        | "dome"
+        | "draft"
+        | "offset_face"
+        | "delete_face"
+        | "replace_face"
+        | "sheet_flange"
+        | "sheet_hem"
+        | "sheet_perforate"
+        | "sheet_path"
+        | "sheet_tab"
+        | "sheet_unfold"
+        | "boss"
+        | "lip"
+        | "snap_fit"
+        | "rest"
+        | "surface_offset"
+        | "surface_offset_each"
+        | "surface_offset_varying"
+        | "surface_midsurface" => {
             json!({"body": "B"})
         }
         "sheet_bead" => json!({"body": "B"}),

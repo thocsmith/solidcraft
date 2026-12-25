@@ -570,6 +570,7 @@ pub mod update;
 #[cfg(feature = "usage-stats")]
 pub mod usage_stats;
 mod value_step;
+pub(crate) mod varying_places;
 pub(crate) mod view_angles;
 pub use solidcraft_ui_kit::view_compass;
 mod view_confirm;

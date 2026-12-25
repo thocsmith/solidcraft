@@ -32,9 +32,17 @@ crate::dialog_descriptor::dialog_descriptors! {
     /// A surface tool dialog's values.
     #[derive(Clone, Debug, PartialEq)]
     pub enum Surf {
+        // `own`: the picked faces with a distance of their own (Distance per Face). `varies`: the
+        // Distance changes evenly from the start point to `end` at the end point, two pick boxes of
+        // their own ([`crate::varying_places`]). `saved`: the distances an edited feature was opened
+        // with. `for_feature` fills them in and `commands` sends what they make.
         Offset("surface.offset", "OFFSET SURFACE", [("Faces", FACES, true)],
             FeatureKind::SurfaceOffset { distance, chain, corners, tolerance, .. }) {
             distance: String = "2 mm".into() => distance.to_string(),
+            varies: bool = false => false,
+            end: String = String::new() => String::new(),
+            own: Vec<PickValue> = Vec::new() => Vec::new(),
+            saved: Option<Box<SavedValues>> = None => None,
             chain: bool = false => *chain,
             // Saved before the choice (#32027): each face moves on its own.
             apart: bool = false => corners.is_none_or(|c| c == solidcraft_engine::kernel::OffsetCorners::Apart),
@@ -48,9 +56,13 @@ crate::dialog_descriptor::dialog_descriptors! {
             allow_open: bool = false => *allow_open,
             stays_surface: bool = false => *stays_surface,
         } => json!({"allow_open": allow_open, "stays_surface": stays_surface});
+        // `varies`, `end` and `saved`: as Offset's, for a thickness that changes across the sheet.
         Thicken("surface.thicken", "THICKEN", [("Surfaces", crate::selection::BODY_OR_FEATURE, true)],
             FeatureKind::Thicken { thickness, symmetric, operation, .. }) {
             thickness: String = "2 mm".into() => thickness.to_string(),
+            varies: bool = false => false,
+            end: String = String::new() => String::new(),
+            saved: Option<Box<SavedValues>> = None => None,
             symmetric: bool = false => *symmetric,
             operation: usize = 0 => op_index(operation),
         } => json!({"thickness": thickness, "symmetric": symmetric, "operation": OPS.get(*operation).copied().unwrap_or("new")});
@@ -865,12 +877,7 @@ const EXTEND_CORNER: &str = "saved_extend_corner";
 /// follows; any other place (a middle, a centre, a sketch's or a construction point) as the point
 /// where it is now.
 fn extend_point(s: &solidcraft_engine::Session, x: &Sel) -> Option<Value> {
-    let at = match x {
-        Sel::Vertex { point, .. } => *point,
-        Sel::ConstructionPoint { name, feature } => crate::dialogs::point_of_pick(s, name, *feature)?,
-        Sel::ExternalSketchPoint { sketch, id } => crate::dialogs::sketch_point_of_pick(s, *sketch, id)?,
-        _ => return None,
-    };
+    let at = crate::varying_places::point_of(s, x)?;
     if let Sel::Vertex { body, .. } = x
         && crate::open_meshing::session_world(s).body(body).is_some_and(|b| solidcraft_engine::doc::VertexAt::picked(b, at).is_some())
     {
@@ -1226,7 +1233,7 @@ pub(crate) fn rows(
                 )],
             );
         }
-        Surf::Thicken { thickness, symmetric, operation } => {
+        Surf::Thicken { thickness, symmetric, operation, .. } => {
             enter |= render(host, [Field::expr("thickness", "Thickness", thickness, "")]);
             let mut dir = usize::from(*symmetric);
             render(host, [Field::segments("symmetric", "Direction", &mut dir, &["One Side", "Symmetric"], &[])]);
@@ -1256,20 +1263,23 @@ pub(crate) fn rows(
             // Back to Bounds: the face goes as far as its surface does.
             if extent == 0 {
                 // Greyed while every edge has a distance of its own: there is none it would move.
-                let moves = crate::pick_values::uses_main(own, items(inputs, 0));
+                let main = crate::pick_values::Main::plain(distance);
+                let moves = crate::pick_values::uses_main(main, own, items(inputs, 0));
                 enter |= render(host, [Field::expr("distance", "Distance", distance, "").enabled(moves)]);
                 let words = crate::pick_values::Words {
                     id: "extend_edges",
                     title: "ui.distance_per_edge",
                     value: "ui.edge_distance",
                     value_tip: tr!("ui.edge_distance_tip"),
+                    end_tip: tr!("ui.edge_distance_tip"),
                     noun: ["edge", "Edge"],
                     icon: "surface_extend",
+                    varies: ["ui.varies_along_edge", tr!("ui.varies_along_edge_tip")],
                 };
                 // Only a sheet that goes on as it is, its neighbouring edges with it, takes a
                 // distance that varies along an edge.
                 let varies = *mode == 0;
-                enter |= crate::pick_values::rows(host, cards, &words, distance, own, items(inputs, 0), varies);
+                enter |= crate::pick_values::rows(host, cards, &words, crate::pick_values::Main::plain(distance), own, items(inputs, 0), varies);
             }
             // Back to Bounds is the surface itself: no Type or Continuity to choose.
             if *bounds {
@@ -1321,8 +1331,24 @@ pub(crate) fn rows(
                 enter |= render(host, [Field::expr("angle2", "Angle 2", angle2, REVOLVE_ANGLE_2)]);
             }
         }
-        Surf::Offset { distance, chain, apart, tolerance, show_advanced } => {
-            enter |= render(host, [Field::expr("distance", "Distance", distance, "")]);
+        Surf::Offset { distance, varies, end, own, saved, chain, apart, tolerance, show_advanced } => {
+            // Greyed while every face has a distance of its own: there is none it would move.
+            let main = crate::pick_values::Main::varying(distance, *varies, end, None);
+            let moves = crate::pick_values::uses_main(main, own, items(inputs, 0));
+            enter |= render(host, [Field::expr("distance", "Distance", distance, "").enabled(moves)]);
+            let words = crate::pick_values::Words {
+                id: "offset_faces",
+                title: "ui.distance_per_face",
+                value: "ui.face_distance",
+                value_tip: tr!("ui.face_distance_tip"),
+                end_tip: tr!("ui.face_distance_at_end_tip"),
+                noun: ["face", "Face"],
+                icon: "surface_offset",
+                varies: ["ui.varies_across_face", tr!("ui.varies_across_face_tip")],
+            };
+            cards.across(*varies, inputs, saved.as_deref());
+            let main = crate::pick_values::Main::varying(distance, *varies, end, None);
+            enter |= crate::pick_values::rows(host, cards, &words, main, own, items(inputs, 0), false);
             // Corners and the tolerance are about faces that share an edge: one face alone has none.
             let several = *chain || items(inputs, 0).len() > 1;
             let mut corners = usize::from(*apart);
@@ -2675,13 +2701,16 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             }
             ("surface.patch", p)
         }
-        Surf::Offset { chain, tolerance, .. } => {
+        Surf::Offset { distance, varies, end, own, saved, chain, tolerance, .. } => {
             need(0, "the faces to offset")?;
             let (body, faces) = body_and_faces(items(inputs, 0))?;
             if faces.is_empty() {
                 return Err("pick faces to offset".into());
             }
+            let used = crate::pick_values::uses_end(own, items(inputs, 0));
+            let main = crate::varying_places::main_row(app, distance, *varies, end, inputs, used)?;
             let mut p = json!({"body": body, "faces": faces});
+            p["distance"] = crate::pick_values::sent(main, own, saved.as_deref(), items(inputs, 0));
             if *chain {
                 p["chain"] = json!(true);
             }
@@ -2851,9 +2880,10 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             }
             ("form.refined_weld", json!({"features":features}))
         }
-        Surf::Thicken { .. } => {
+        Surf::Thicken { thickness, varies, end, saved, .. } => {
             need(0, "the surfaces to thicken")?;
-            let mut p = json!({});
+            let main = crate::varying_places::main_row(app, thickness, *varies, end, inputs, true)?;
+            let mut p = json!({"thickness": crate::varying_places::thickness_sent(&app.session.doc, main, saved.as_deref())});
             crate::dialogs::put_bodies_and_features(&mut p, items(inputs, 0), "bodies", "body_features", None);
             ("surface.thicken", p)
         }
@@ -2864,7 +2894,7 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             let edges: Vec<Value> = items(inputs, 0).edge_points().into_iter().map(pt).collect();
             let mut p = json!({"body": body, "edges": edges});
             if !(*to_object || *each_other || *bounds) {
-                p["distance"] = crate::pick_values::sent(distance, own, saved.as_deref(), items(inputs, 0));
+                p["distance"] = crate::pick_values::sent(crate::pick_values::Main::plain(distance), own, saved.as_deref(), items(inputs, 0));
             }
             let pick_of = |label: &str| inputs.iter().find(|i| i.label == label).and_then(|i| i.items.first());
             let picked = pick_of(EXTEND_TO);
@@ -3574,13 +3604,43 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             }
             return Some((Kind::Surface(k), ins, extra));
         }
-        FeatureKind::SurfaceOffset { faces, body, tolerance, .. } => {
+        FeatureKind::SurfaceOffset { faces, body, tolerance, shown_pick, distance, face_distances, varying, .. } => {
             // The box emptied goes back to the default: named, or the edit keeps the saved value.
             if tolerance.is_some() {
                 kept.insert("tolerance".into(), Value::Null);
             }
             let on = body.as_ref().map(|b| b.as_ref());
-            (Surf::simple_restore(kind)?, vec![faces.iter().filter_map(|p| crate::dialogs::saved_face_sel(s, on, p.0)).collect()])
+            let pick = |p: Vec3| {
+                if *shown_pick {
+                    crate::dialogs::shown_face_sel(s, on, solidcraft_engine::doc::apply_point(frame, p))
+                } else {
+                    crate::dialogs::saved_face_sel(s, on, p)
+                }
+            };
+            let mut k = Surf::simple_restore(kind)?;
+            let mut ins = inputs(&k);
+            let picked: Vec<Option<Sel>> = faces.iter().map(|p| pick(p.0)).collect();
+            // The places a distance varies between are saved where the picks are.
+            let at = match on {
+                Some(name) if !*shown_pick => body_frame(s, name, frame),
+                _ => *frame,
+            };
+            let sizes = crate::pick_values::saved_offset(faces.len(), distance, face_distances, varying, &at);
+            if let Surf::Offset { distance: main, varies, end, own, saved: opened, .. } = &mut k
+                && let Some((shown, cards, as_saved)) = crate::pick_values::restored(&picked, &sizes, true)
+            {
+                *main = shown.size;
+                *own = cards;
+                *opened = Some(Box::new(as_saved));
+                if let Some((places, last)) = shown.varies {
+                    (*varies, *end) = (true, last);
+                    ins.extend(crate::varying_places::filled_inputs(places));
+                }
+            }
+            if let Some(inp) = ins.first_mut() {
+                inp.items = picked.into_iter().flatten().collect();
+            }
+            return Some((Kind::Surface(k), ins, kept));
         }
         FeatureKind::SurfaceRuled { body, edges, distance, mode, angle, direction, flip, corners, face, .. } => {
             let k = Surf::Ruled {
@@ -3737,12 +3797,26 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
         FeatureKind::Stitch { bodies, body_features, form_seam: None, .. } => {
             (Surf::simple_restore(kind)?, vec![crate::dialogs::body_and_feature_sels(bodies, body_features)])
         }
-        FeatureKind::Thicken { bodies, body_features, targets, target_features, .. } => {
+        FeatureKind::Thicken { bodies, body_features, targets, target_features, thickness, varying, .. } => {
             // An edit keeps the bodies the Thicken was told to change, as Pipe's does.
-            let k = Surf::simple_restore(kind)?;
+            let mut k = Surf::simple_restore(kind)?;
             let mut ins = inputs(&k);
             if let Some(inp) = ins.first_mut() {
                 inp.items = crate::dialogs::body_and_feature_sels(bodies, body_features);
+            }
+            let size = crate::varying_places::saved_size(thickness, varying.as_ref(), frame);
+            if let Surf::Thicken { varies, end, saved: opened, .. } = &mut k
+                && let Some((places, last)) = &size.varies
+            {
+                (*varies, *end) = (true, last.clone());
+                ins.extend(crate::varying_places::filled_inputs(*places));
+                *opened = Some(Box::new(SavedValues {
+                    first: size.size.clone(),
+                    main: size.size,
+                    across: size.varies,
+                    own: Vec::new(),
+                    picks: Vec::new(),
+                }));
             }
             let mut extra = Map::new();
             if !targets.is_empty() {
@@ -3881,8 +3955,8 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                 let sizes = crate::pick_values::saved_extend(edges.len(), distance, edge_distances, varying, |at| {
                     solidcraft_engine::doc::apply_point(&frame, at)
                 });
-                if let Some((shown, cards, as_saved)) = crate::pick_values::restored(&picked, &sizes) {
-                    *main = shown;
+                if let Some((shown, cards, as_saved)) = crate::pick_values::restored(&picked, &sizes, false) {
+                    *main = shown.size;
                     *own = cards;
                     *opened = Some(Box::new(as_saved));
                 }

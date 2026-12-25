@@ -2786,7 +2786,7 @@ impl Dialog {
             // The spatial canvas box reads its own world-axis fields.
             return None;
         }
-        // With a distance of its own on every edge, Extend's Distance has no edge to move.
+        // With a distance of its own on every pick, Extend's or Offset's Distance has none to move.
         if !crate::pick_values::main_moves(&self.kind, crate::selection::items(&self.inputs, 0)) {
             return None;
         }
@@ -9629,10 +9629,6 @@ fn recall(app: &SolveApp, dialog: &mut Dialog) {
         (Kind::Surface(crate::dialogs_surface::Surf::Sweep(opts)), Kind::Surface(crate::dialogs_surface::Surf::Sweep(fresh))) => {
             opts.direction = fresh.direction;
         }
-        // A tolerance that comes back opens the section it is in.
-        (Kind::Surface(crate::dialogs_surface::Surf::Offset { tolerance, show_advanced, .. }), _) => {
-            *show_advanced = !tolerance.trim().is_empty();
-        }
         // The distance, tolerance and Flip come back; the link an Edit changed belonged to that
         // curve, so a new Offset Curve adds one of its own.
         (Kind::Surface(crate::dialogs_surface::Surf::OffsetCurve(o)), _) => o.link = None,
@@ -9665,6 +9661,20 @@ fn recall(app: &SolveApp, dialog: &mut Dialog) {
             *saved = None;
             *by_direction = false;
             *direction_flip = false;
+        }
+        // The Distance or Thickness comes back. What was set on single faces, and the places a
+        // size varied between, were that dialog's picks. A tolerance that comes back opens the section it is in.
+        (Kind::Surface(crate::dialogs_surface::Surf::Offset { varies, end, own, saved, tolerance, show_advanced, .. }), _) => {
+            *show_advanced = !tolerance.trim().is_empty();
+            *varies = false;
+            end.clear();
+            own.clear();
+            *saved = None;
+        }
+        (Kind::Surface(crate::dialogs_surface::Surf::Thicken { varies, end, saved, .. }), _) => {
+            *varies = false;
+            end.clear();
+            *saved = None;
         }
         (
             Kind::Surface(crate::dialogs_surface::Surf::Trim { project, direction, .. }),
@@ -11499,7 +11509,7 @@ fn same_cut(a: (Vec3, Vec3), b: (Vec3, Vec3)) -> bool {
 
 /// Placement used to edit a definition in the selected authoring occurrence.
 pub(crate) fn feature_frame(s: &Session, component: u64) -> solidcraft_engine::doc::Mat {
-    if component == s.active_component { s.active_component_frame() } else { s.placed_document().component_transform(component) }
+    solidcraft_engine::frames::component_frame(s, component)
 }
 
 /// The dialog and command receive world geometry, while a saved rectangular or circular pattern
@@ -14723,6 +14733,13 @@ pub(crate) fn saved_face_sel(s: &Session, body: Option<&str>, p: Vec3) -> Option
         Some(own) if !matches!(&hit, Some(Sel::Face { body, .. }) if body == own) => face_sel_on(s, Some(own), p),
         _ => hit,
     }
+}
+
+/// [`saved_face_sel`] for a pick the feature keeps where the body is shown (`shown_pick`), given in
+/// the world: the refill must not place it again.
+pub(crate) fn shown_face_sel(s: &Session, body: Option<&str>, world: Vec3) -> Option<Sel> {
+    let _world = WorldRefill::start();
+    saved_face_sel(s, body, world)
 }
 
 fn emboss_face_sel(s: &Session, component: u64, face: &solidcraft_engine::doc::EmbossFace, persistent: &str) -> Option<Sel> {
