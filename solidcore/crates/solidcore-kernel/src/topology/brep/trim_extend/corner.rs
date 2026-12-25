@@ -125,16 +125,35 @@ pub fn corner_distances(
     distance: f64,
     how: Continuity,
 ) -> Result<Vec<f64>> {
-    if !(distance.is_finite() && distance > 0.0) {
+    let distances: Vec<f64> = picks.iter().map(|_| distance).collect();
+    corner_distances_each(k, b, picks, trimmed, &distances, how)
+}
+
+/// [`corner_distances`] with a distance of its own for each pick: each face moves by its own, or
+/// farther to meet a corner. The most a face moves on is [`STRETCH`] times the longer of the two
+/// distances asked at that corner.
+///
+/// # Errors
+///
+/// Those of [`corner_distances`]; `InvalidInput` also for not as many distances as picks.
+pub fn corner_distances_each(
+    k: &mut Kernel,
+    b: &Brep,
+    picks: &[(FaceId, EdgeId)],
+    trimmed: &[bool],
+    distances: &[f64],
+    how: Continuity,
+) -> Result<Vec<f64>> {
+    if !distances.iter().all(|d| d.is_finite() && *d > 0.0) {
         return Err(SolidError::invalid_input(
             OP,
             "a distance not finite and positive",
         ));
     }
-    if picks.is_empty() || trimmed.len() != picks.len() {
+    if picks.is_empty() || trimmed.len() != picks.len() || distances.len() != picks.len() {
         return Err(SolidError::invalid_input(
             OP,
-            "no edge picked, or not as many trimmed flags as picks",
+            "no edge picked, or not as many trimmed flags or distances as picks",
         ));
     }
     let tol = b.tolerance();
@@ -153,7 +172,8 @@ pub fn corner_distances(
             ));
         }
     }
-    let mut moved: Vec<f64> = picks.iter().map(|_| distance).collect();
+    let mut moved = distances.to_vec();
+    let asked = |i: usize| distances.get(i).copied().unwrap_or(0.0);
     // nothing trimmed, nothing to solve (an untrimmed face's trim is not read: its extension is
     // the box route's, unchanged)
     if !trimmed.contains(&true) {
@@ -178,13 +198,13 @@ pub fn corner_distances(
     }
     // each face at a corner grown by the distance, then moved on where it falls short of one
     let meet = 0.5 * tol;
-    let near = kept_within(distance, tol);
+    let near = kept_within(distances.iter().copied().fold(f64::INFINITY, f64::min), tol);
     let mut made: Vec<Option<TrimExtension>> = picks.iter().map(|_| None).collect();
     for c in &corners {
         for i in [c.a, c.b] {
             let p = pick_of(&found, i)?;
             if made.get(i).is_some_and(Option::is_none) {
-                let g = grow(k, b, p.face, p.edge, distance, how)?;
+                let g = grow(k, b, p.face, p.edge, asked(i), how)?;
                 if let Some(slot) = made.get_mut(i) {
                     *slot = Some(g);
                 }
@@ -219,7 +239,17 @@ pub fn corner_distances(
             let now = *moved
                 .get(short)
                 .ok_or_else(|| SolidError::invalid_input(OP, "a pick"))?;
-            let (d, m) = reach(k, b, p, how, c, (now, from), target, distance, meet)?;
+            let (d, m) = reach(
+                k,
+                b,
+                p,
+                how,
+                c,
+                (now, from),
+                target,
+                (STRETCH * asked(c.a).max(asked(c.b)), near),
+                meet,
+            )?;
             // a face that must move no farther to meet the farther point carries the side
             // elsewhere: the faces part
             if d <= now {
@@ -441,7 +471,7 @@ fn corner_on(made: &TrimExtension, c: &Corner, near: f64) -> Result<Point3> {
 /// corner is `target` (farther along the side), within `meet`: the distance and the grown trim
 /// there. A straight edge of a plane by its exact distance from the target
 /// ([`through_distance`]); any other by the secant rule on how far along the side its corner
-/// lies. `distance` is the one asked.
+/// lies. `within` holds the most it moves, and how near a side is told kept from lengthened.
 #[allow(clippy::too_many_arguments)]
 fn reach(
     k: &mut Kernel,
@@ -451,17 +481,18 @@ fn reach(
     c: &Corner,
     from: (f64, Point3),
     target: Point3,
-    distance: f64,
+    within: (f64, f64),
     meet: f64,
 ) -> Result<(f64, TrimExtension)> {
     let tol = b.tolerance();
+    let (most, near) = within;
     let at_target = |made: &TrimExtension| -> Result<(Point3, f64)> {
-        let w = corner_on(made, c, kept_within(distance, tol))?;
+        let w = corner_on(made, c, near)?;
         Ok((w, (w - target).length()))
     };
     if p.straight && is_plane(b, p.face)? {
         let d = through_distance(k, b, p.face, p.edge, target)?;
-        if d.is_nan() || d > STRETCH * distance {
+        if d.is_nan() || d > most {
             return Err(unsupported(SHALLOW));
         }
         let made = grow(k, b, p.face, p.edge, d, how)?;
@@ -486,7 +517,7 @@ fn reach(
     // the corner's distance along the side in proportion to the face's: exact where linear
     let mut d1 = d0 * want / r0;
     for _ in 0..STEPS {
-        if !(d1.is_finite() && d1 > 0.0 && d1 <= STRETCH * distance) {
+        if !(d1.is_finite() && d1 > 0.0 && d1 <= most) {
             return Err(unsupported(SHALLOW));
         }
         let made = grow(k, b, p.face, p.edge, d1, how)?;
@@ -720,6 +751,27 @@ mod tests {
             }
             let left = corner_distances(&mut k, &b, &[a, bb], &[false, false], 5.0, how).unwrap();
             assert_eq!(left, vec![5.0, 5.0], "{how:?}");
+        }
+    }
+
+    /// The same corner, a distance for each wall: B, asked 8, carries the shared edge up by
+    /// 8 sqrt 1.04, farther than A by its own 5 or 1. A moves on to 8 sqrt(1.04 / 1.09) across
+    /// it, more than four times the 1 it was asked: the limit is by the longer of the two.
+    #[test]
+    fn each_wall_of_a_corner_takes_its_own_distance() {
+        for own in [5.0, 1.0] {
+            let mut k = Kernel::default();
+            let b = flat_corner(&mut k);
+            let a = face_at(&k, &b, p(0.0, 10.0, 5.0));
+            let bb = face_at(&k, &b, p(10.0, 0.0, 6.0));
+            let (picks, flags, how) = ([a, bb], [true, true], Continuity::Natural);
+            let d = corner_distances_each(&mut k, &b, &picks, &flags, &[own, 8.0], how).unwrap();
+            assert!(
+                (d[0] - 8.0 * (1.04f64 / 1.09).sqrt()).abs() < 1e-12,
+                "{d:?}"
+            );
+            assert!((d[1] - 8.0).abs() < 1e-12, "{d:?}");
+            assert!(corner_distances_each(&mut k, &b, &picks, &flags, &[own], how).is_err());
         }
     }
 

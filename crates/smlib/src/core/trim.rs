@@ -160,19 +160,19 @@ pub(crate) fn extend_sheet_measured(
 
 /// How far each edge of `sheet` nearest one of `points` (within `tol`, each the nearest by the
 /// kernel's closest point, the first of equal ones in the body's order) moves across its face
-/// when they are extended `distance` together as `how` says, in the order of the points, so that
+/// when they are extended together as `how` says, each by its own of `distances`, in the order of the points, so that
 /// faces whose edges meet at a side they share end on one point of it: solidcore-ops'
 /// [`solidcore_ops::extend::extend_distances_at_corners`]. A point near no edge is
 /// [`Error::NoMatch`] (its index); a corner ops cannot solve is [`Error::Unported`] with ops'
 /// reason; a corner it cannot meet to the kernel's stop is [`Error::NotExact`].
-pub(crate) fn extend_distances_at_corners(sheet: &Body, points: &[[f64; 3]], tol: f64, distance: f64, how: Continuation) -> Result<Vec<f64>> {
+pub(crate) fn extend_distances_at_corners(sheet: &Body, points: &[[f64; 3]], tol: f64, distances: &[f64], how: Continuation) -> Result<Vec<f64>> {
     const CALL: &str = "smlib_extend_distances_at_corners";
     if points.is_empty()
         || !points.iter().flatten().all(|x| x.is_finite())
         || !tol.is_finite()
         || !(tol > 0.0)
-        || !distance.is_finite()
-        || !(distance > 0.0)
+        || distances.len() != points.len()
+        || !distances.iter().all(|d| d.is_finite() && *d > 0.0)
     {
         return Err(Error::Argument);
     }
@@ -192,7 +192,7 @@ pub(crate) fn extend_distances_at_corners(sheet: &Body, points: &[[f64; 3]], tol
         Continuation::Curvature => solidcore_ops::extend::Continuation::Curvature,
         Continuation::Ruled => solidcore_ops::extend::Continuation::Ruled,
     };
-    ops_as(CALL, &[("sheet", sheet)], corner_error, || solidcore_ops::extend::extend_distances_at_corners(sheet, &order, &edges, distance, how))
+    ops_as(CALL, &[("sheet", sheet)], corner_error, || solidcore_ops::extend::extend_distances_at_corners(sheet, &order, &edges, distances, how))
 }
 
 /// solidcore-ops' refusal of a corner Extend as this crate words it: a sheet it cannot extend so
@@ -248,4 +248,18 @@ fn finished(body: &Body) -> Result<()> {
 fn points_inside(body: &Body, order: &solidcore_ops::Order) -> Result<Vec<[f64; 3]>> {
     // A query on a body itself is not stopped by a cancelled token (as before with `with_body`).
     crate::stop::unstoppable(|| ops_on("smlib_brep_face_points", &[("brep", body)], || body.face_internal_points(order)))
+}
+
+/// How the sheets `listed` meet: solidcore-ops' [`solidcore_ops::sheets_meeting::sheets_meeting`].
+pub(crate) fn sheets_meeting(
+    listed: &[crate::trim::Listed<'_>],
+    extend: bool,
+    among: Option<&[[usize; 2]]>,
+) -> Result<solidcore_ops::sheets_meeting::Meeting> {
+    let given: Vec<_> = listed
+        .iter()
+        .map(|s| solidcore_ops::sheets_meeting::Listed { body: s.body.core(), keep: s.keep, near: s.near, one: s.one, straight: s.straight })
+        .collect();
+    let inputs: Vec<(&'static str, &Body)> = given.iter().map(|s| ("sheet", s.body)).collect();
+    ops_as("sheets_meeting", &inputs, refused, || solidcore_ops::sheets_meeting::sheets_meeting(&given, extend, among))
 }

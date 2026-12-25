@@ -577,9 +577,6 @@ pub fn split_body_by_sheet(
 /// Why a face tool's side can't be continued ([`Reached::Refused`]).
 pub use solidcore::surface::reach::NotContinued;
 
-/// The most times [`face_tool`] adds the sides a continuation runs along: a box has four.
-const MAX_SIDE_ROUNDS: usize = 4;
-
 /// A face tool as a split takes it ([`face_tool`]): the face's own surface over its own box,
 /// continued straight past the sides where a cut by it ends inside what it cuts.
 #[derive(Clone, Debug, PartialEq)]
@@ -619,11 +616,7 @@ pub enum Reached {
 /// `tool` (a face's surface over its own box) as a split of record faces `faces` of `target`
 /// takes it (every face where `faces` is empty), with `solid` a solid whose inside counts:
 /// continued straight past each side of its box whose iso-curve meets the target's inside,
-/// until that side has left the target's box ([`solidcore::query::tool_reach`] for the sides,
-/// [`solidcore::surface::reach`] for the kernel's one Ruled extension). After a side is
-/// continued, the sides beside it run along the new strip: they are asked again on the
-/// continued surface, and the run is made again from the face's own surface with every side
-/// that needs it, [`MAX_SIDE_ROUNDS`] times at most. Only a
+/// until that side has left the target's box ([`solidcore::query::tool_reach::reached`]). Only a
 /// spline, whose box is bounded, is asked; any other kind is [`Reached::AsItIs`], and so is a
 /// spline the kernel can't make (the split refuses it as before).
 /// `target` is unchanged: the questions are asked of a copy.
@@ -637,9 +630,7 @@ pub fn face_tool(
     faces: &[usize],
     solid: bool,
 ) -> Result<Reached> {
-    use solidcore::query::tool_reach::{faces_box, sides_meeting, Target};
-    use solidcore::surface::reach::continued_across;
-    use solidcore::surface::side::BoxSide;
+    use solidcore::query::tool_reach::{self, faces_box, reached, Target};
     // A placed revolution is made from its face's form, not from its record alone, so it is
     // taken as it reaches (a follow-up: continue it on its face's NURBS form).
     if !matches!(
@@ -682,49 +673,16 @@ pub fn face_tool(
             Ok(None) => return Ok(Ok(Reached::AsItIs)),
             Err(e) => return Ok(Err(status(e))),
         };
-        let mut sides = sides_meeting(
-            k,
-            &m.surface,
-            &mut Target {
-                brep: &mut a,
-                faces: &picked,
-                solid,
-            },
-            tol,
-        )?;
-        if sides.is_empty() {
-            return Ok(Ok(Reached::AsItIs));
-        }
-        let mut rounds = 0;
-        let c = loop {
-            let c = match continued_across(k, &m.surface, &sides, &region, tol)? {
-                Ok(c) => c,
-                Err(why) => return Ok(Ok(Reached::Refused(why))),
-            };
-            rounds += 1;
-            // the sides of the continued surface that still meet the target's inside: a side
-            // beside a strip runs along it now
-            let more = sides_meeting(
-                k,
-                &c.surface,
-                &mut Target {
-                    brep: &mut a,
-                    faces: &picked,
-                    solid,
-                },
-                tol,
-            )?;
-            let new: Vec<BoxSide> = more.into_iter().filter(|s| !sides.contains(s)).collect();
-            if new.is_empty() || rounds >= MAX_SIDE_ROUNDS {
-                break c;
-            }
-            sides.extend(new);
+        let mut into = Target {
+            brep: &mut a,
+            faces: &picked,
+            solid,
         };
-        // every side asked was left (closed in its direction, a seam, or unbounded): nothing
-        // was continued, so the tool is as it is, not "continued" past no side
-        if c.reach.iter().all(Option::is_none) {
-            return Ok(Ok(Reached::AsItIs));
-        }
+        let c = match reached(k, &m.surface, &mut into, &region, tol)? {
+            tool_reach::Reached::AsItIs => return Ok(Ok(Reached::AsItIs)),
+            tool_reach::Reached::Refused(why) => return Ok(Ok(Reached::Refused(why))),
+            tool_reach::Reached::Continued(c) => *c,
+        };
         let record = |k: &Kernel, s: &Surface| -> solidcore::Result<Result<Tool>> {
             let dom = s.natural_uv_domain_with_nurb(k)?;
             let rf = solidcore::surface::face_surface::record_face(k, s, &dom)?;

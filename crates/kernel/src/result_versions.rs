@@ -373,5 +373,15 @@ mod tests {
         let _ = take_used();
         crate::mutual_trim(&floor, &short, keep_floor, keep_wall, true).unwrap();
         assert!(take_used().has(Family::Split));
+        // The two steps of a list trimmed by one another: which meet, continued, and each cut.
+        let (at_floor, at_wall) = ([Vec3::new(5.0, 5.0, 0.0)], [Vec3::new(0.0, 5.0, 5.0)]);
+        let listed =
+            [crate::ListedSheet { name: "Floor", body: &floor, keep: &at_floor }, crate::ListedSheet { name: "Wall", body: &short, keep: &at_wall }];
+        let met = crate::sheets_meeting(&listed, true).unwrap();
+        assert!(take_used().has(Family::Split));
+        assert_eq!(met.cut_by, [[1], [0]]);
+        let cut = crate::trim_by_met_sheet(&floor, &floor, met.grown[1].as_ref().unwrap(), keep_floor).unwrap();
+        assert!(matches!(cut, crate::MetCut::Cut(_)));
+        assert!(take_used().has(Family::Split));
     }
 }

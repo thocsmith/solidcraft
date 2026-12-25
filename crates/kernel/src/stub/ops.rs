@@ -11,7 +11,9 @@ use solidcraft_kernel_api::op_values::{
 };
 use solidcraft_kernel_api::picks::EdgeSought;
 use solidcraft_kernel_api::record::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
-use solidcraft_kernel_api::{BoolOp, ChamferSide, Continuity, DomeShape, DraftCorner, FilletTurn, FirstFace, Mesh, RailFit, TrimKeep};
+use solidcraft_kernel_api::{
+    BoolOp, ChamferSide, Continuity, DomeShape, DraftCorner, FilletTurn, FirstFace, FurtherSide, Mesh, RailFit, ShortSides, TrimKeep,
+};
 
 use super::body::{Body, SplitTool, refused};
 use super::unanswered;
@@ -1546,6 +1548,49 @@ pub fn mutual_trim(_a: &Body, _b: &Body, _keep_a: TrimKeep, _keep_b: TrimKeep, _
     refused("mutual trim")
 }
 
+/// [`mutual_trim`] with a surface that stops short extended at `sides`, and what came of its
+/// further sides, and what else is left free.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn mutual_trim_noted(
+    _a: &Body,
+    _b: &Body,
+    _keep_a: TrimKeep,
+    _keep_b: TrimKeep,
+    _extend: bool,
+    _sides: ShortSides,
+    _onto_solid: bool,
+) -> Result<(Body, Body, Vec<FurtherSide>, Vec<String>)> {
+    refused("mutual trim")
+}
+
+/// One sheet of a list trimmed by one another, over the stub body.
+pub type ListedSheet<'a> = solidcraft_kernel_api::op_values::ListedSheet<'a, Body>;
+/// How the sheets of a list meet ([`sheets_meeting`]), over the stub body.
+pub type SheetsMeeting = solidcraft_kernel_api::op_values::SheetsMeeting<Body>;
+
+/// How the sheets of a list trimmed by one another meet: the pairs that do, and each sheet
+/// continued, with `extend`, where it stops short of another it would meet close by.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn sheets_meeting(_listed: &[ListedSheet<'_>], _extend: bool) -> Result<SheetsMeeting> {
+    refused("mutual trim")
+}
+
+/// What a cut of one of a list of sheets comes to ([`trim_by_met_sheet`]), over the stub body.
+pub type MetCut = solidcraft_kernel_api::op_values::MetCut<Body>;
+
+/// What is left of the sheet `whole` of a list, cut by one of those it meets ([`sheets_meeting`]),
+/// keeping what `keep` says.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn trim_by_met_sheet(_x: &Body, _whole: &Body, _other: &Body, _keep: TrimKeep) -> Result<MetCut> {
+    refused("mutual trim")
+}
+
 /// Why Split Body by a face leaves the body whole where the face's surface can't be continued:
 /// never asked in the stub build.
 ///
@@ -2771,7 +2816,14 @@ pub fn sewn_along_whole_edges(_sewn: &Body) -> Result<bool> {
 ///
 /// # Errors
 /// Always, in the stub build.
-pub fn faces_crossed_from(_solid: &Body, _sheet: &Body, _at: Vec3, _kept: Vec3, _extend: bool) -> Result<Option<Body>> {
+pub fn faces_crossed_from(
+    _solid: &Body,
+    _sheet: &Body,
+    _at: Vec3,
+    _kept: Vec3,
+    _extend: bool,
+    _sides: ShortSides,
+) -> Result<Option<(Body, Option<FurtherSide>)>> {
     refused("the faces a seam crosses")
 }
 

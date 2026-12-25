@@ -209,6 +209,50 @@ pub struct LoftArrowsGiven<'a> {
     pub lengths: &'a [f64],
 }
 
+/// One sheet of a list trimmed by one another (`sheets_meeting`), over a build's body `B`: what a
+/// refusal calls it, the sheet, and the points to keep of it.
+#[derive(Debug)]
+pub struct ListedSheet<'a, B> {
+    pub name: &'a str,
+    pub body: &'a B,
+    pub keep: &'a [Vec3],
+}
+
+/// How the sheets of a list trimmed by one another meet (`sheets_meeting`), over a build's body
+/// `B`.
+#[derive(Debug)]
+pub struct SheetsMeeting<B> {
+    /// Each sheet, in order, continued past the others it stops short of; `None` where it is
+    /// not.
+    pub grown: Vec<Option<B>>,
+    /// The sheets that cut each, by their places in the list.
+    pub cut_by: Vec<Vec<usize>>,
+    /// Whether each sheet lies on one surface, and so cuts the others by all of it. One that
+    /// doesn't cuts by itself as it is, and must cut through what it is given.
+    pub one_surface: Vec<bool>,
+    /// Of `cut_by`, those along which what stays of each ends: a cut by another only takes away
+    /// what these do.
+    pub ends_at: Vec<Vec<usize>>,
+    /// Whether each sheet meets none of the others.
+    pub alone: Vec<bool>,
+    /// What is left short or open, for the feature's warning.
+    pub notes: Vec<String>,
+}
+
+/// What a cut of one of a list of sheets by one it meets (`trim_by_met_sheet`) comes to, over a
+/// build's body `B`. A cut that fails, or is refused for another reason than these, is an error.
+#[derive(Debug)]
+pub enum MetCut<B> {
+    /// What stays of it.
+    Cut(B),
+    /// It ends on the other there: nothing is to be cut.
+    Ends,
+    /// The other isn't found to cut what is left of it, and all of that stays.
+    Missed,
+    /// The other ends inside what is left of it, in words. It may cut what another cut leaves.
+    Inside(String),
+}
+
 /// How far an extension goes, over a build's body `B`.
 #[derive(Debug)]
 pub enum ExtendLimit<'a, B> {

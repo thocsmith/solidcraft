@@ -241,6 +241,7 @@ mod seam_ends_tests;
 mod seam_faces_tests;
 pub mod services;
 mod sew;
+mod sheet_list;
 mod smlib_boolean;
 mod smlib_sweeps;
 #[cfg(test)]
@@ -701,8 +702,10 @@ pub use solidcraft_smlib::write_kernel_profiles;
 pub use kernel_case::traced_case;
 pub use rigor::with_rigor;
 pub use seam_ends::{SeamEndsSetApart, seam_ends_rejoined, seam_ends_set_apart};
+pub use sheet_list::{ListedSheet, SheetsMeeting, sheets_meeting};
 pub use solidcraft_kernel_api::OffsetCorners;
 pub use solidcraft_kernel_api::OffsetKeptApart;
+pub use solidcraft_kernel_api::{FurtherSide, ShortSides};
 /// [`solidcraft_smlib::profiled`]: each solidcore-ops call's kernel profile, scoped per call
 /// (feature `solidcore-profile`).
 #[cfg(feature = "solidcore-profile")]
@@ -861,13 +864,16 @@ pub use surface_ruled::RuledMode;
 pub use surface_ruled::ruled_far_handles;
 pub use surface_ruled::ruled_surface;
 pub use surface_ruled::ruled_surface_with;
+pub use surface_trim::MetCut;
 pub use surface_trim::ToNextEnd;
 pub use surface_trim::TrimKeep;
 pub use surface_trim::extrude_to_next;
 pub use surface_trim::mutual_trim;
+pub use surface_trim::mutual_trim_noted;
 pub use surface_trim::split_sheet_where_it_cuts;
 pub use surface_trim::stop_at_bodies;
 pub use surface_trim::trim;
+pub use surface_trim::trim_by_met_sheet;
 pub use surface_trim::trim_dropped_keep;
 pub use surface_trim::trim_sheet_keep;
 pub use surface_untrim::UntrimHoles;

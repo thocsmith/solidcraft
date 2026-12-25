@@ -80,6 +80,57 @@ pub enum ChamferSide {
     Angle(f64),
 }
 
+/// Which sides of a surface that stops short of another it is extended at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShortSides {
+    /// Every one the other is cut along.
+    Every,
+    /// The one nearest the other alone.
+    Nearest,
+}
+
+/// A side of a surface besides the one nearest another ([`ShortSides::Nearest`]) that stops short
+/// of a line the other is cut along, or of a side of the other that stops short too: what a trim
+/// that extends every side made of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FurtherSide {
+    /// Which of the two surfaces it is a side of, as the trim's messages name it (`first`,
+    /// `second`).
+    pub surface: &'static str,
+    /// The middle of the side (of the first, where there are several); `None` where they couldn't
+    /// be told.
+    pub at: Option<Vec3>,
+    /// Why the surface is not extended there; `None` where it is.
+    pub left_short: Option<String>,
+    /// Whether the surface is not extended at its side nearest the other: that side would come
+    /// down beside the other and meet nothing, so extended there alone the two don't meet.
+    pub nearest_let_go: bool,
+    /// Whether the other is cut along a line there; where not, the other stops short at this side
+    /// as well, and both are extended until they meet.
+    pub other_cut: bool,
+}
+
+impl FurtherSide {
+    /// What a feature says where the surface is left short at this side: which side, why, and that
+    /// the two don't meet there. `None` where it is extended.
+    #[must_use]
+    pub fn note(&self) -> Option<String> {
+        let why = self.left_short.as_ref()?;
+        let at = self.at.map_or_else(|| "another side".to_string(), |p| format!("its side at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z));
+        if !self.other_cut {
+            return Some(format!(
+                "the {} surface is extended at one side only: {at} stops short of the other too, as the other does there, but both are left short: {why}",
+                self.surface
+            ));
+        }
+        Some(format!(
+            "the {} surface is extended at one side only: {at} stops short of the other too, where the other is cut, but is left short: {why}; \
+             the other's cut there has no edge to meet",
+            self.surface
+        ))
+    }
+}
+
 /// Which of an edge's two faces an unequal chamfer's first size is along: the one whose outward
 /// normal, at the middle of the edge, leans most along a direction.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -474,6 +525,15 @@ pub enum SplitTool<'a, F> {
         /// The face, in that body's face order.
         face: usize,
     },
+    /// The surface of a one-face surface body, as [`SplitTool::Face`], but always continued for a cut
+    /// of all of the surface body `into`: what is cut may be what other cuts left of that, and the
+    /// surface that cuts is the same whichever were made before it.
+    SheetInto {
+        /// The body whose surface cuts.
+        body: &'a F,
+        /// What it is continued for.
+        into: &'a F,
+    },
     /// Sketch curves (chains of segments in `plane`) swept along `along` (none: the plane's
     /// normal); each curve splits on its own, an open one extended past its ends.
     Curves {
@@ -549,6 +609,7 @@ impl<F> Clone for SplitTool<'_, F> {
         match self {
             SplitTool::Plane(p) => SplitTool::Plane(*p),
             SplitTool::Face { body, face } => SplitTool::Face { body, face: *face },
+            SplitTool::SheetInto { body, into } => SplitTool::SheetInto { body, into },
             SplitTool::Curves { plane, curves, along, one_curve } => {
                 SplitTool::Curves { plane: *plane, curves: curves.clone(), along: *along, one_curve: one_curve.clone() }
             }
@@ -562,6 +623,7 @@ impl<F: std::fmt::Debug> std::fmt::Debug for SplitTool<'_, F> {
         match self {
             SplitTool::Plane(p) => f.debug_tuple("Plane").field(p).finish(),
             SplitTool::Face { body, face } => f.debug_struct("Face").field("body", body).field("face", face).finish(),
+            SplitTool::SheetInto { body, into } => f.debug_struct("SheetInto").field("body", body).field("into", into).finish(),
             SplitTool::Curves { plane, curves, along, one_curve } => {
                 f.debug_struct("Curves").field("plane", plane).field("curves", curves).field("along", along).field("one_curve", one_curve).finish()
             }

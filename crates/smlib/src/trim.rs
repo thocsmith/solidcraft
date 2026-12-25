@@ -161,7 +161,7 @@ impl Brep {
     }
 
     /// How far each edge of `self` nearest one of `points` (within `tolerance`) moves across its
-    /// face when they are extended `distance` together as `how` says, in the order of the points:
+    /// face when they are extended together as `how` says, each by its own of `distances`, in the order of the points:
     /// the distance, or farther for a face whose trimmed edge moves on to meet its neighbour's at
     /// a side they share, so both end on one point of it (solidcore's `trim_extend::corner`).
     /// Each face is then extended alone by its distance ([`Brep::extend_sheet`]). A corner the
@@ -171,8 +171,8 @@ impl Brep {
     /// [`crate::Error::NotExact`]; a distance too far for a face's surface is
     /// [`crate::Error::ExtendTooFar`]; bad picks are [`crate::Error::NoMatch`] or
     /// [`crate::Error::Argument`].
-    pub fn extend_distances_at_corners(&self, points: &[[f64; 3]], tolerance: f64, distance: f64, how: Continuation) -> Result<Vec<f64>> {
-        core::trim::extend_distances_at_corners(self.core(), points, tolerance, distance, how)
+    pub fn extend_distances_at_corners(&self, points: &[[f64; 3]], tolerance: f64, distances: &[f64], how: Continuation) -> Result<Vec<f64>> {
+        core::trim::extend_distances_at_corners(self.core(), points, tolerance, distances, how)
     }
 
     /// A point inside each face, in SMLib's face order: on the face's surface, inside its trims
@@ -244,4 +244,24 @@ fn ops_curve(c: &Curve) -> solidcore_ops::sweep::Curve {
         }
         Curve::Nurbs { degree, points, knots } => Ops::Nurbs { degree: *degree, points: points.clone(), knots: knots.clone() },
     }
+}
+
+/// A sheet of a list trimmed by one another ([`sheets_meeting`]), the points to keep, the length
+/// under which two of its places are one, whether it cuts as one surface, past its edges, and
+/// whether that is a surface with a box of its own, continued straight past it where a cut needs it.
+#[derive(Clone, Copy)]
+pub struct Listed<'a> {
+    pub body: &'a Brep,
+    pub keep: &'a [[f64; 3]],
+    pub near: f64,
+    pub one: bool,
+    pub straight: bool,
+}
+
+pub use solidcore_ops::sheets_meeting::{Kind, Meeting, Meets, Note};
+
+/// How the sheets of a list trimmed by one another meet, and how far each is continued first
+/// (`extend`), with only the cuts `among` where it is given: solidcore's `sheets_meeting`.
+pub fn sheets_meeting(listed: &[Listed<'_>], extend: bool, among: Option<&[[usize; 2]]>) -> Result<Meeting> {
+    core::trim::sheets_meeting(listed, extend, among)
 }

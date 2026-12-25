@@ -75,11 +75,11 @@ pub struct TrimExtension {
 /// One use of an edge in a loop, as the loop runs: its edge, a copy of its curve over the edge's
 /// interval, and whether it runs along the curve.
 #[derive(Clone)]
-struct Use {
-    edge: EdgeId,
-    curve: Curve,
-    same: bool,
-    interval: Extent1d,
+pub(crate) struct Use {
+    pub(crate) edge: EdgeId,
+    pub(crate) curve: Curve,
+    pub(crate) same: bool,
+    pub(crate) interval: Extent1d,
 }
 
 impl Use {
@@ -176,7 +176,7 @@ fn segment(a: Point3, b: Point3) -> Result<NewCurve> {
 }
 
 /// The loops of face `f` as its upward use runs them, the outer loops first.
-fn loops_of(k: &Kernel, b: &Brep, f: FaceId) -> Result<Vec<Vec<Use>>> {
+pub(crate) fn loops_of(k: &Kernel, b: &Brep, f: FaceId) -> Result<Vec<Vec<Use>>> {
     let fu = fp2::upward_faceuse(b, f)?
         .ok_or_else(|| SolidError::invalid_input(OP, "a face without its upward use"))?;
     let outer = fp2::outer_loops(b, f)?;

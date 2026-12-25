@@ -195,6 +195,8 @@ pub fn split_tool<'a>(tool: &'a SplitTool, sheet: Option<&'a dyn HeldBody>, kern
     Some(match tool {
         SplitTool::Plane(p) => HeldSplitTool::Plane(*p),
         SplitTool::Face { body, face } => HeldSplitTool::Face { body: sheet?, face: body.held_face_ids(kernel, &[*face])?.first().copied()? },
+        // Only the steps of a list trim take one, which no kernel is asked for.
+        SplitTool::SheetInto { .. } => return None,
         SplitTool::Curves { plane, curves, along, one_curve } => HeldSplitTool::Curves { plane: *plane, curves, along: *along, one_curve },
         SplitTool::Curves3d { wires } => HeldSplitTool::Curves3d { wires },
     })
