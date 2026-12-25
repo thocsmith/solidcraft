@@ -6597,6 +6597,81 @@
      "measure": "straight"
     }
    }
+  ],
+  "ui10-walls": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Path"
+    }
+   },
+   {
+    "command": "sketch.line",
+    "params": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       40,
+       0
+      ],
+      [
+       40,
+       40
+      ]
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Path",
+     "curves": [
+      "l1",
+      "l2"
+     ],
+     "distance": "25 mm",
+     "body_name": "Walls"
+    }
+   }
+  ],
+  "ui10-sheet": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Outline"
+    }
+   },
+   {
+    "command": "sketch.rectangle.two_point",
+    "params": {
+     "p0": [
+      0,
+      0
+     ],
+     "p1": [
+      60,
+      40
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.patch",
+    "params": {
+     "sketch": "Outline",
+     "body_name": "Sheet"
+    }
+   }
   ]
  },
  "flows": [
@@ -13555,6 +13630,379 @@
     }
    ],
    "note": "The model needs measure (#35450), so it can't run on main."
+  },
+  {
+   "name": "offset-per-face",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "ui10-walls",
+   "view": "iso",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "face",
+       "body": "Walls",
+       "point": [
+        20,
+        0,
+        12
+       ]
+      },
+      {
+       "type": "face",
+       "body": "Walls",
+       "point": [
+        40,
+        20,
+        12
+       ]
+      }
+     ]
+    },
+    {
+     "start": "surface.offset"
+    },
+    {
+     "set": {
+      "Distance": "3 mm"
+     }
+    },
+    {
+     "shot": "offset-faces-01-open"
+    },
+    {
+     "fold": "ui.distance_per_face",
+     "when": "after"
+    },
+    {
+     "shot": "offset-faces-02-cards",
+     "when": "after"
+    },
+    {
+     "click": {
+      "handle": "dialog:offset_faces:2"
+     },
+     "when": "after"
+    },
+    {
+     "set": {
+      "Face 2 size": "8 mm"
+     },
+     "when": "after"
+    },
+    {
+     "move": {
+      "handle": "dialog:offset_faces:1"
+     },
+     "when": "after"
+    },
+    {
+     "shot": "offset-faces-03-own-distance",
+     "when": "after"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "offset-faces-04-result"
+    }
+   ]
+  },
+  {
+   "name": "offset-saved",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "ui10-walls",
+   "view": "iso",
+   "steps": [
+    {
+     "call": "engine.execute",
+     "params": {
+      "command": "surface.offset",
+      "params": {
+       "body": "Walls",
+       "faces": [
+        [
+         20,
+         0,
+         12
+        ],
+        [
+         40,
+         20,
+         12
+        ]
+       ],
+       "distance": [
+        "3 mm",
+        "8 mm"
+       ],
+       "name": "Saved"
+      }
+     }
+    },
+    {
+     "edit": "Saved"
+    },
+    {
+     "fold": "ui.distance_per_face"
+    },
+    {
+     "shot": "offset-faces-05-saved-edited"
+    },
+    {
+     "set": {
+      "Distance": "6 mm"
+     }
+    },
+    {
+     "shot": "offset-faces-06-distance-moves-the-other"
+    },
+    {
+     "key": "Escape"
+    }
+   ]
+  },
+  {
+   "name": "offset-varying",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "ui10-sheet",
+   "view": "iso",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "face",
+       "body": "Sheet",
+       "point": [
+        30,
+        20,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "start": "surface.offset"
+    },
+    {
+     "set": {
+      "Distance": "5 mm"
+     }
+    },
+    {
+     "click": {
+      "handle": "dialog:ui.varies_across_faces"
+     }
+    },
+    {
+     "shot": "offset-varies-01-switch-on"
+    },
+    {
+     "click": {
+      "world": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "click": {
+      "world": [
+       60,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "set": {
+      "ui.distance_at_end": "20 mm"
+     }
+    },
+    {
+     "shot": "offset-varies-02-points-picked"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "offset-varies-03-result"
+    },
+    {
+     "edit": "OffsetSurface1"
+    },
+    {
+     "shot": "offset-varies-04-edited"
+    },
+    {
+     "key": "Escape"
+    }
+   ]
+  },
+  {
+   "name": "thicken-varying",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "ui10-sheet",
+   "view": "iso",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "body",
+       "name": "Sheet"
+      }
+     ]
+    },
+    {
+     "start": "surface.thicken"
+    },
+    {
+     "set": {
+      "Thickness": "3 mm"
+     }
+    },
+    {
+     "shot": "thicken-varies-01-open"
+    },
+    {
+     "click": {
+      "handle": "dialog:ui.varies_across_sheet"
+     },
+     "when": "after"
+    },
+    {
+     "shot": "thicken-varies-02-switch-on",
+     "when": "after"
+    },
+    {
+     "click": {
+      "world": [
+       15,
+       5,
+       0
+      ]
+     },
+     "when": "after"
+    },
+    {
+     "click": {
+      "world": [
+       60,
+       0,
+       0
+      ]
+     },
+     "when": "after"
+    },
+    {
+     "set": {
+      "ui.thickness_at_end": "8 mm"
+     },
+     "when": "after"
+    },
+    {
+     "shot": "thicken-varies-03-points-picked",
+     "when": "after"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "thicken-varies-04-result"
+    },
+    {
+     "edit": "Thicken1",
+     "when": "after"
+    },
+    {
+     "shot": "thicken-varies-05-edited",
+     "when": "after"
+    },
+    {
+     "click": {
+      "handle": "dialog:ui.varies_across_sheet"
+     },
+     "when": "after"
+    },
+    {
+     "shot": "thicken-varies-06-off",
+     "when": "after"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     },
+     "when": "after"
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     },
+     "when": "after"
+    },
+    {
+     "shot": "thicken-varies-07-one-thickness-again",
+     "when": "after"
+    }
+   ]
   }
  ]
 }
