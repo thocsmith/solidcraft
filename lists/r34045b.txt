@@ -1,2 +1,0 @@
-kern-new|root|cargo test -p solidcraft-kernel-solidcore --lib -- surface_offset::
-clip|root|cargo clippy -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
