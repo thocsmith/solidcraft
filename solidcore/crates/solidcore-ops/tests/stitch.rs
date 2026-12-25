@@ -1,5 +1,5 @@
 //! The stitch and merge family on boxes.
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)] // test
 
 use solidcore_ops::boolean::union_all;
 use solidcore_ops::cancel::{self, CancelToken};
@@ -236,6 +236,10 @@ fn feet_of(sheets: &[&Body]) -> (Vec<Vec<[f64; 2]>>, usize) {
     (lines.collect(), faces.len())
 }
 
+/// What stands on the floor in a case: its name, each wall's foot and height over the floor, and the
+/// points of the line listed, if one is.
+type FootCase<'a> = (&'a str, &'a [([[f64; 2]; 2], f64)], Option<Vec<[f64; 2]>>);
+
 /// Walls on a floor 100 x 60 (#24356). One line is listed, on the floor: the foot of a wall from
 /// x 20 to 80 at y 30; of a wall across the whole floor; of two walls on both sides of the floor
 /// over one line, once; of two walls round a corner, end to end; and of three that meet at
@@ -249,8 +253,7 @@ fn the_foot_of_a_wall_inside_a_floor_is_listed_once() {
     let side = [[80.0, 30.0], [80.0, 50.0]];
     let on = [[80.0, 30.0], [100.0, 30.0]];
     let full = [[0.0, 30.0], [100.0, 30.0]];
-    type Walls<'a> = &'a [([[f64; 2]; 2], f64)];
-    let cases: [(&str, Walls, Option<Vec<[f64; 2]>>); 9] = [
+    let cases: [FootCase; 9] = [
         ("one", &[(main, 0.0)], Some(main.to_vec())),
         ("across", &[(full, 0.0)], Some(full.to_vec())),
         (
@@ -412,8 +415,7 @@ fn a_lifted_cube_lid_sews_only_within_the_requested_tolerance() {
         let refs: Vec<&Body> = faces.iter().collect();
         for tolerance in [1e-4, 1e-6, 1e-9] {
             let gathered = gather(&refs).unwrap();
-            let (body, closed) =
-                solidcore_ops::stitch::stitch_at_requested_tolerance(gathered, tolerance).unwrap();
+            let (body, closed) = stitch_at_requested_tolerance(gathered, tolerance).unwrap();
             let sewn = solidcore_ops::stitch::Sewn {
                 open_edges: open_edges(&body).unwrap(),
                 body,
