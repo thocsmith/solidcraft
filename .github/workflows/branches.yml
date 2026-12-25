@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"knotfixc","sha":"e14f11ab17b27f55c5d7599d63b06da249a218b1","rows":["scops","clippy"]}]
+        include: [{"run":"r35277b","sha":"147c7757e6e4d3935dc18fdd26678a0cfb740171","rows":["eng-int","doc-sheet","eng-sheet","contact","clippy","fmt","red-co","red-eng-MUST-FAIL","red-back","mrg","mrg-chk-sc","mrg-chk"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -57,6 +57,46 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[1] }}
         working-directory: src
         run: $ROW 1
+      - name: ${{ matrix.rows[2] }}
+        if: ${{ !cancelled() && matrix.rows[2] }}
+        working-directory: src
+        run: $ROW 2
+      - name: ${{ matrix.rows[3] }}
+        if: ${{ !cancelled() && matrix.rows[3] }}
+        working-directory: src
+        run: $ROW 3
+      - name: ${{ matrix.rows[4] }}
+        if: ${{ !cancelled() && matrix.rows[4] }}
+        working-directory: src
+        run: $ROW 4
+      - name: ${{ matrix.rows[5] }}
+        if: ${{ !cancelled() && matrix.rows[5] }}
+        working-directory: src
+        run: $ROW 5
+      - name: ${{ matrix.rows[6] }}
+        if: ${{ !cancelled() && matrix.rows[6] }}
+        working-directory: src
+        run: $ROW 6
+      - name: ${{ matrix.rows[7] }}
+        if: ${{ !cancelled() && matrix.rows[7] }}
+        working-directory: src
+        run: $ROW 7
+      - name: ${{ matrix.rows[8] }}
+        if: ${{ !cancelled() && matrix.rows[8] }}
+        working-directory: src
+        run: $ROW 8
+      - name: ${{ matrix.rows[9] }}
+        if: ${{ !cancelled() && matrix.rows[9] }}
+        working-directory: src
+        run: $ROW 9
+      - name: ${{ matrix.rows[10] }}
+        if: ${{ !cancelled() && matrix.rows[10] }}
+        working-directory: src
+        run: $ROW 10
+      - name: ${{ matrix.rows[11] }}
+        if: ${{ !cancelled() && matrix.rows[11] }}
+        working-directory: src
+        run: $ROW 11
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end

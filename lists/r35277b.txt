@@ -1,0 +1,12 @@
+eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- knots_tests
+doc-sheet|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- sheet_surface
+eng-sheet|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::sheet_tests
+contact|root|cargo test -p solidcraft-feature-contact --lib --no-fail-fast -- curves
+clippy|root|cargo clippy --workspace --all-targets --keep-going -- -D warnings
+fmt|root|cargo fmt --all --check
+red-co|root|git restore --source=dec206d00a -- crates/sketch/src/nurbs.rs crates/sketch/src/link_rebuild.rs
+red-eng-MUST-FAIL|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- a_closed_weighted_span_cuts
+red-back|root|git restore --source=147c7757e6e4d3935dc18fdd26678a0cfb740171 -- crates/sketch/src/nurbs.rs crates/sketch/src/link_rebuild.rs
+mrg|root|bash ~/mrg.sh
+mrg-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+mrg-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
