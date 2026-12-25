@@ -1,0 +1,2 @@
+cli|root|cargo build -p solidcraft-cli
+cases|root|python3 ~/stitch-order/cases.py target/debug/solidcraft-cli check
