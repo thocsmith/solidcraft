@@ -1,0 +1,2 @@
+cli|root|cargo build -p solidcraft-cli
+probe|root|python3 ~/match36211/way.py target/debug/solidcraft-cli probe
