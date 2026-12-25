@@ -10960,8 +10960,10 @@ fn stored_placement_digest(doc: &Document, f: &Feature, st: Option<&ModelState>,
         // component, and a plane the design names is found there: each is taken into the frame of
         // its body, so moving a body that lies outside that component, relative to it, extends it
         // again (one in it is read in its own frame, wherever the component goes).
-        FeatureKind::SurfaceExtend { body, up_to, picks_on_bodies, .. } => {
-            let targets = up_to.as_ref().map(crate::ExtendTo::bodies).unwrap_or_default();
+        FeatureKind::SurfaceExtend { body, up_to, keep_sides, picks_on_bodies, .. } => {
+            // The bodies its sides are kept on are read as those it extends up to are.
+            let mut targets = up_to.as_ref().map(crate::ExtendTo::bodies).unwrap_or_default();
+            targets.extend(keep_sides.iter().flatten().map(crate::ExtendTarget::body));
             let named_plane = matches!(up_to, Some(crate::ExtendTo::Plane(p)) if p.found_in_component());
             if !*picks_on_bodies || named_plane {
                 // A body outside the feature's component (or moved into it with an offset), or
@@ -34629,6 +34631,7 @@ pub use shaft_spline::{shaft_radius_at, spline_start_at};
 #[path = "eval_surface.rs"]
 mod surface;
 pub use surface::refined_symmetric_uses_half_walls;
+pub use surface::sheets_a_side_lies_on;
 pub use surface::surface_edge_names;
 #[path = "eval_tab_slot.rs"]
 pub(crate) mod tab_slot;

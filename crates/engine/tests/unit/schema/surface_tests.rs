@@ -391,6 +391,7 @@ fn surface_extend_and_trim_contracts_and_replies() {
             "distance",
             "edges",
             "extend_target",
+            "keep_sides",
             "mode",
             "name",
             "neighbours",
@@ -421,6 +422,17 @@ fn surface_extend_and_trim_contracts_and_replies() {
         (json!([{"body": "A"}, {"origin": [0, 0, 0], "normal": [0, 0, 1]}]), false),
     ] {
         let params = json!({"body": "Sheet", "edges": [[22, 20, 1]], "up_to": list});
+        assert_eq!(conforms(extend_schema, extend_schema, &params), fits, "{params}");
+    }
+    // The sides kept: whether, or a list of `{body}` and `{body, point}`, empty too.
+    for (sides, fits) in [
+        (json!(true), true),
+        (json!([]), true),
+        (json!([{"body": "A"}, {"body": "B", "point": [1, 2, 3]}]), true),
+        (json!("A"), false),
+        (json!([{"point": [1, 2, 3]}]), false),
+    ] {
+        let params = json!({"body": "Sheet", "edges": [[22, 20, 1]], "distance": 5, "keep_sides": sides});
         assert_eq!(conforms(extend_schema, extend_schema, &params), fits, "{params}");
     }
     // `conforms` reads no `const`, so the words `up_to` takes are read from the schema itself:
@@ -458,6 +470,8 @@ fn surface_extend_and_trim_contracts_and_replies() {
             json!({"body": "Sheet", "edges": [[10, 5, 0]], "distance": 5, "mode": "wavy"}),
             json!({"body": "Sheet", "edges": [[10, 5, 0]], "up_to": {"body": 3}}),
             json!({"body": "Sheet", "edges": [[10, 5, 0]], "up_to": [{"body": 3}]}),
+            json!({"body": "Sheet", "edges": [[10, 5, 0]], "distance": 5, "keep_sides": [{"body": 3}]}),
+            json!({"body": "Sheet", "edges": [[10, 5, 0]], "distance": 5, "keep_sides": true, "mode": "law"}),
             json!({"body": "Sheet", "edges": [[10, 5, 0]], "up_to": "bounds", "mode": "tangent"}),
             json!({"body": "Sheet", "edges": [[10, 5, 0]], "up_to": "each_other"}),
             json!({"body": "Sheet", "edges": [[10, 5, 0], [5, 10, 0]], "up_to": "each_other", "mode": "law"}),

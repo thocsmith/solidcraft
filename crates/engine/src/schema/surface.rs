@@ -603,6 +603,26 @@ fn up_to_schema(generator: &mut SchemaGenerator) -> Schema {
     })
 }
 
+fn keep_sides_schema(generator: &mut SchemaGenerator) -> Schema {
+    let face = face_on_body(generator);
+    json_schema!({
+        "description": "Keep the sides beside the extended edges on what they lie on, instead of carrying each on along its own line (natural, tangent or curvature mode; by `distance` or `up_to`, not `bounds` or `each_other`, nor with `extend_target`): a side that lies on another body, crossing it, goes on along that body, a side shared with a face of the surface that doesn't grow along that face, and a curved side cut by a plane in that plane. True finds the visible surface bodies of the same component that a side lies on, and saves them; a list names them (a solid, or one in another component, must be named), and an empty one keeps only sides of the last two kinds. Past the end of a body its side goes on over that body's surface continued, with a warning. Refused where two sides meet before the distance or the target, where no side lies on a body named, or where the body turns away more sharply than a side follows. Default: false.",
+        "anyOf": [
+            {"type": "boolean"},
+            {
+                "type": "array",
+                "items": {"anyOf": [face, {
+                    "type": "object",
+                    "properties": {"body": {"type": "string", "description": "The body, by name."}},
+                    "required": ["body"],
+                    "additionalProperties": false
+                }]},
+                "maxItems": solidcraft_kernel::MAX_SIDE_SHEETS
+            }
+        ]
+    })
+}
+
 fn extend_required(schema: &mut Schema) {
     require(schema, "edges");
     schema.insert("anyOf".into(), json!([{"required": ["distance"]}, {"required": ["up_to"]}]));
@@ -648,6 +668,10 @@ pub struct SurfaceExtendParams {
     /// faces only). Default: false, the body left as it is.
     #[serde(default)]
     pub extend_target: Option<bool>,
+    // Kept as given: the handler reads its forms, with its messages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "keep_sides_schema")]
+    pub keep_sides: Option<Value>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
 }

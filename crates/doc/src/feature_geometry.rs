@@ -117,7 +117,7 @@ impl FeatureKind {
             FeatureKind::EditFace { .. } => &["face"],
             FeatureKind::Revolve { .. } => &["to"],
             FeatureKind::Extrude { .. } | FeatureKind::SurfaceExtrude { .. } => &["extent.to", "extent.from", "extent.to2"],
-            FeatureKind::SurfaceExtend { .. } => &["up_to"],
+            FeatureKind::SurfaceExtend { .. } => &["up_to", "keep_sides"],
             _ => &[],
         }
     }

@@ -558,7 +558,19 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             }
             Ok(())
         }
-        FeatureKind::SurfaceExtend { body, edges, distance, mode, angle, up_to, neighbours, stays_surface, extend_target, picks_on_bodies } => {
+        FeatureKind::SurfaceExtend {
+            body,
+            edges,
+            distance,
+            mode,
+            angle,
+            up_to,
+            neighbours,
+            stays_surface,
+            extend_target,
+            keep_sides,
+            picks_on_bodies,
+        } => {
             let i = st.bodies.iter().position(|b| &b.name == body).ok_or_else(|| DocError::Unknown(format!("body `{body}`")))?;
             let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
             let mode = match mode {
@@ -573,6 +585,12 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                 None => 0.0,
             };
             let at = |limit| kernel::ExtendOptions { mode, limit, neighbours: *neighbours, angle };
+            if *extend_target && keep_sides.is_some() {
+                return Err(DocError::Invalid(
+                    "not supported yet: growing the body it extends up to (`extend_target`) with the sides kept on what they lie on (`keep_sides`)"
+                        .into(),
+                ));
+            }
             if *extend_target && !matches!(up_to, Some(crate::ExtendTo::Body(_))) {
                 return Err(DocError::Invalid("only an extension up to a whole body grows the body it extends up to".into()));
             }
@@ -629,17 +647,56 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                 crate::appearance::face_index_at(shown, point)
                     .ok_or_else(|| DocError::Invalid(format!("no face of `{}` at the target point", t.body)))
             };
+            // What the sides beside the edges are kept on, where they are to be (#37159), each as it is
+            // shown from the sheet: one that no side lies on, since it or the sheet has moved, is
+            // refused by its name.
+            let kept: Option<Vec<(ModelBody, Option<usize>)>> = match keep_sides {
+                None => None,
+                Some(sides) => {
+                    let mut taken = Vec::with_capacity(sides.len());
+                    for t in sides {
+                        if t.body() == body {
+                            return Err(DocError::Invalid(
+                                "a side is kept on a face of the surface itself without naming it: leave it out of `keep_sides`".into(),
+                            ));
+                        }
+                        let (own, shown, placed) = target(t.body())?;
+                        let face = match t {
+                            crate::ExtendTarget::Body(_) => None,
+                            crate::ExtendTarget::Face(t) => Some(target_face(t, &own, &shown, placed)?),
+                        };
+                        if !kernel::side_lies_on(sheet, &edges, &shown.body, face)? {
+                            return Err(DocError::Invalid(format!(
+                                "no side beside the extended edges of `{body}` lies on `{}` and crosses it: trim or move the two together, or leave it out of `keep_sides`",
+                                t.body()
+                            )));
+                        }
+                        taken.push((shown, face));
+                    }
+                    Some(taken)
+                }
+            };
+            let extended = |limit: kernel::ExtendLimit<'_>| -> Result<(Body, Vec<kernel::ExtendNote>)> {
+                let opts = kernel::ExtendOptions { mode, limit, neighbours: *neighbours, angle };
+                Ok(match &kept {
+                    None => kernel::extend_surface_noted(sheet, &edges, &opts)?,
+                    Some(kept) => {
+                        let sheets: Vec<(&Body, Option<usize>)> = kept.iter().map(|(b, f)| (&b.body, *f)).collect();
+                        kernel::extend_surface_keeping(sheet, &edges, &opts, &sheets)?
+                    }
+                })
+            };
             let (out, notes) = match up_to {
                 None => {
                     let d = val(vals, distance, Kind::Length)?;
-                    let (out, notes) = kernel::extend_surface_noted(sheet, &edges, &at(kernel::ExtendLimit::Distance(d)))?;
+                    let (out, notes) = extended(kernel::ExtendLimit::Distance(d))?;
                     // Never silent: an edge whose distance is met at its side's middle only, an
                     // extension that could not be checked for running back through its face.
                     say_distance_notes(&notes, d, &f.name, warning);
                     (out, notes)
                 }
-                Some(crate::ExtendTo::Bounds) => (kernel::extend_surface(sheet, &edges, &at(kernel::ExtendLimit::Bounds))?, Vec::new()),
-                Some(crate::ExtendTo::EachOther) => (kernel::extend_surface(sheet, &edges, &at(kernel::ExtendLimit::EachOther))?, Vec::new()),
+                Some(crate::ExtendTo::Bounds) => extended(kernel::ExtendLimit::Bounds)?,
+                Some(crate::ExtendTo::EachOther) => extended(kernel::ExtendLimit::EachOther)?,
                 Some(crate::ExtendTo::Plane(plane)) => {
                     // A plane given by its place is kept in the sheet's frame; one the design
                     // names (a construction plane, an origin plane, a datum: [`crate::PlaneRef::found_in_component`])
@@ -656,7 +713,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                         None => plane,
                     };
                     let tool = kernel::SplitTool::Plane(plane);
-                    kernel::extend_surface_noted(sheet, &edges, &at(kernel::ExtendLimit::UpTo(&tool)))?
+                    extended(kernel::ExtendLimit::UpTo(&tool))?
                 }
                 Some(crate::ExtendTo::Body(name)) => {
                     if name == body {
@@ -685,7 +742,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                         }
                         (out, Vec::new())
                     } else {
-                        (kernel::extend_surface(sheet, &edges, &at(kernel::ExtendLimit::UpToBody(&shown.body)))?, Vec::new())
+                        extended(kernel::ExtendLimit::UpToBody(&shown.body))?
                     }
                 }
                 Some(crate::ExtendTo::Several(targets)) => {
@@ -714,7 +771,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     }
                     let faces: Vec<(&Body, Option<usize>)> = taken.iter().map(|(b, f)| (&b.body, *f)).collect();
                     let all = kernel::extend_targets(&faces)?;
-                    let out = kernel::extend_surface(sheet, &edges, &at(kernel::ExtendLimit::UpToBody(&all)))?;
+                    let (out, notes) = extended(kernel::ExtendLimit::UpToBody(&all))?;
                     // One that covers only part of an edge would be passed, a slit cut where it
                     // stands, where another stops the rest of the edge behind it.
                     if let Some((passed, _)) = kernel::target_run_through(&out, &faces)?.and_then(|k| taken.get(k)) {
@@ -724,13 +781,13 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                             passed.name, passed.name
                         )));
                     }
-                    (out, Vec::new())
+                    (out, notes)
                 }
                 Some(crate::ExtendTo::Face(t)) => {
                     let (own, shown, placed) = target(&t.body)?;
                     let face = target_face(t, &own, &shown, placed)?;
                     let tool = kernel::SplitTool::Face { body: &shown.body, face };
-                    let (out, notes) = kernel::extend_surface_noted(sheet, &edges, &at(kernel::ExtendLimit::UpTo(&tool)))?;
+                    let (out, notes) = extended(kernel::ExtendLimit::UpTo(&tool))?;
                     // Up to a face of the sheet itself the two are joined where they meet edge to
                     // edge: what stays open is said (#38615). Up to another body it always is.
                     if t.body == *body {
@@ -743,6 +800,10 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             };
             // Never silent: a tangent extension that bends with the surface says so.
             for said in notes.iter().filter_map(tangent_bends) {
+                append_warning(warning, said);
+            }
+            // Nor a kept side that has run on past the end of what it lies on.
+            for said in notes.iter().filter_map(|n| side_past(n, body, kept.as_deref().unwrap_or_default())) {
                 append_warning(warning, said);
             }
             // Nor a sheet that a side of this one lay on and no longer does (#37159).
@@ -3511,11 +3572,45 @@ fn side_comes_away(part: &kernel::SidePart, sheet: &str, beside: &str) -> String
     let at = part.at;
     format!(
         "`{sheet}` no longer meets `{beside}` along its extended side: at [{}, {}, {}] it is {gap} mm away. \
-         To keep them together, extend `{sheet}` before it is trimmed to `{beside}`",
+         To keep them together, give `surface.extend` `keep_sides`, or extend `{sheet}` before it is trimmed to `{beside}`",
         mm(at.x),
         mm(at.y),
         mm(at.z)
     )
+}
+
+/// What Surface Extend says of a side of `sheet` kept on one of `kept` that runs on past where it ends
+/// ([`kernel::ExtendNote::SidePastItsSheet`], #37159); nothing of another note.
+fn side_past(n: &kernel::ExtendNote, sheet: &str, kept: &[(ModelBody, Option<usize>)]) -> Option<String> {
+    let mm = |v: f64| super::show_mm((v * 1000.0).round() / 1000.0 + 0.0);
+    let kernel::ExtendNote::SidePastItsSheet { sheet: on, at, by } = n else { return None };
+    let (on, face) = kept.get(*on)?;
+    let part = if face.is_some() { "the face of " } else { "" };
+    let past = if *by < 0.001 { "less than 0.001".to_string() } else { mm(*by) };
+    Some(format!(
+        "a side of `{sheet}` runs on past the end of {part}`{}`, over its surface continued: at [{}, {}, {}] it is {past} mm past it",
+        on.name,
+        mm(at.x),
+        mm(at.y),
+        mm(at.z)
+    ))
+}
+
+/// The sheets of its component that a side of `body`, extended past its edges at `edges` (points in
+/// the body's own frame), lies on: what `surface.extend` keeps the sides on where it is asked to find
+/// that itself.
+///
+/// # Errors
+/// No such body, or the kernel can't read the two.
+pub fn sheets_a_side_lies_on(doc: &Document, st: &ModelState, body: &str, edges: &[Vec3]) -> Result<Vec<String>> {
+    let of = st.body(body).ok_or_else(|| DocError::Unknown(format!("body `{body}`")))?;
+    let mut found = Vec::new();
+    for beside in sheets_beside(doc, st, of) {
+        if kernel::side_lies_on(&of.body, edges, &beside.body, None)? {
+            found.push(beside.name.to_string());
+        }
+    }
+    Ok(found)
 }
 
 /// What Surface Extend says of an end that stays open where the sheet is extended up to a face of its

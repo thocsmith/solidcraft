@@ -314,6 +314,8 @@ surface_extend_to_face
   moves: edges[0][0], edges[0][1], edges[0][2], up_to.face.point[0], up_to.face.point[1], up_to.face.point[2]
 surface_extend_to_several
   moves: edges[0][0], edges[0][1], edges[0][2], up_to.several[0].face.point[0], up_to.several[0].face.point[1], up_to.several[0].face.point[2]
+surface_extend_keep_sides
+  moves: edges[0][0], edges[0][1], edges[0][2], keep_sides[0].face.point[0], keep_sides[0].face.point[1], keep_sides[0].face.point[2]
 surface_extend_law
   moves: edges[0][0], edges[0][1], edges[0][2]
 surface_ruled

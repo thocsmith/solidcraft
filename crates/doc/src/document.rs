@@ -4523,6 +4523,7 @@ pub enum FeatureKind {
     /// are lengthened to meet it (else the extension's sides run square to the edge).
     /// `extend_target`: up to a whole body smaller than the extension, the faces of that body it
     /// stops on grow to meet it too (#31077; else only their surfaces are extended for the cut).
+    /// `keep_sides`: the edges next to an extended edge go on along the bodies and faces they lie on.
     SurfaceExtend {
         body: BodyName,
         edges: Vec<Position>,
@@ -4546,6 +4547,12 @@ pub enum FeatureKind {
         /// (#31077). Saved only when set; designs saved before it leave the target as it is.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         extend_target: bool,
+        /// The sides beside the extended edges stay on what they lie on (#37159): the bodies and
+        /// faces listed, a face of the sheet beside one that doesn't grow, and the plane that cut
+        /// one. Saved only when asked for, empty for the last two alone; designs saved before
+        /// it carry their sides on along the sheet, as they always did.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        keep_sides: Option<Vec<ExtendTarget>>,
         /// Where its points are kept (#32918): set, each in the frame of the body it lies on (the
         /// edges and a plane in the sheet's, a face's point in the target's); unset, as designs
         /// saved before it keep them, all in the frame of the feature's component, from where the
@@ -5410,7 +5417,7 @@ pub enum ExtendTo {
     Several(Vec<ExtendTarget>),
 }
 
-/// One of the several things Extend extends up to ([`ExtendTo::Several`]).
+/// One of the several things Extend extends up to ([`ExtendTo::Several`]), or keeps a side on.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
 #[serde(rename_all = "snake_case")]
 pub enum ExtendTarget {

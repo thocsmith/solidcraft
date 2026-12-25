@@ -750,6 +750,10 @@ surface_extend_to_several
   inputs:
     Distance = extend.distance (Length)
   expressions: extend.distance
+surface_extend_keep_sides
+  inputs:
+    Distance = extend.distance (Length)
+  expressions: extend.distance
 surface_extend_law
   inputs:
     Distance = extend.distance (Length)

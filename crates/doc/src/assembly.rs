@@ -836,13 +836,20 @@ impl FeatureKind {
             }
             return;
         }
-        let FeatureKind::SurfaceExtend { body, edges, up_to, picks_on_bodies: true, .. } = self else {
+        let FeatureKind::SurfaceExtend { body, edges, up_to, keep_sides, picks_on_bodies: true, .. } = self else {
             return self.transform_geometry(m);
         };
         let sheet = moved(body);
         if let Some(d) = sheet {
             for e in edges.iter_mut() {
                 e.0 = apply_point(&d, e.0);
+            }
+        }
+        for side in keep_sides.iter_mut().flatten() {
+            if let crate::ExtendTarget::Face(t) = side
+                && let Some(d) = moved(&t.body)
+            {
+                t.point.0 = apply_point(&d, t.point.0);
             }
         }
         match up_to {

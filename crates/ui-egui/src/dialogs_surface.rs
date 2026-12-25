@@ -1849,7 +1849,7 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             crate::dialogs::put_bodies_and_features(&mut p, items(inputs, 0), "bodies", "body_features", None);
             ("surface.thicken", p)
         }
-        Surf::Extend { to_object, each_other, .. } => {
+        Surf::Extend { to_object, each_other, mode, .. } => {
             need(0, "the edges to extend")?;
             let body =
                 items(inputs, 0).iter().find_map(|x| if let Sel::Edge { body, .. } = x { Some(body.clone()) } else { None }).unwrap_or_default();
@@ -1872,6 +1872,11 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                 // A distance replaces the kept target, or the stored Each Other.
                 (_, false, _) if dropped => p["up_to"] = Value::Null,
                 (_, false, _) => {}
+            }
+            // The sides a feature keeps on other bodies are kept as stored (no row shows them), but
+            // for an extension that has no such sides.
+            if (*each_other || matches!(*mode, EXTEND_LAW | EXTEND_PERPENDICULAR)) && extra.contains_key("keep_sides") {
+                p["keep_sides"] = Value::Null;
             }
             ("surface.extend", p)
         }
@@ -2521,7 +2526,7 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             }
             return Some((Kind::Surface(k), ins, extra));
         }
-        FeatureKind::SurfaceExtend { body, edges, up_to, neighbours, picks_on_bodies, .. } => {
+        FeatureKind::SurfaceExtend { body, edges, up_to, neighbours, keep_sides, picks_on_bodies, .. } => {
             // The dialog edits the edges, the distance or the plane, face or body they go up to, the
             // continuity, and a law extension with its angle; the rest is kept as it was.
             let mut extra = Map::new();
@@ -2530,6 +2535,20 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             let saved = |name: &str| if *picks_on_bodies { body_frame(s, name, frame) } else { *frame };
             if !*neighbours {
                 extra.insert("neighbours".into(), json!(false));
+            }
+            // Bodies and faces kept as stored, a point where it is shown.
+            let stored = |targets: &[ExtendTarget]| -> Value {
+                let each = targets.iter().map(|t| match t {
+                    ExtendTarget::Face(t) => {
+                        let at = solidcraft_engine::doc::apply_point(&saved(t.body.as_ref()), t.point.0);
+                        json!({"body": t.body, "point": pt(at)})
+                    }
+                    ExtendTarget::Body(name) => json!({"body": name}),
+                });
+                each.collect()
+            };
+            if let Some(sides) = keep_sides {
+                extra.insert("keep_sides".into(), stored(sides));
             }
             // The plane, face or body shows in the To Object input; one that can't be picked here is
             // kept as stored.
@@ -2557,17 +2576,7 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                 }
                 // Several bodies and faces are kept as stored: the input picks one.
                 Some(ExtendTo::Several(targets)) => {
-                    let targets: Vec<Value> = targets
-                        .iter()
-                        .map(|t| match t {
-                            ExtendTarget::Face(t) => {
-                                let at = solidcraft_engine::doc::apply_point(&saved(t.body.as_ref()), t.point.0);
-                                json!({"body": t.body, "point": pt(at)})
-                            }
-                            ExtendTarget::Body(name) => json!({"body": name}),
-                        })
-                        .collect();
-                    extra.insert("up_to".into(), json!(targets));
+                    extra.insert("up_to".into(), stored(targets));
                 }
                 Some(ExtendTo::Plane(PlaneRef::Custom { plane })) => {
                     // `surface.extend` takes world coordinates as a new Extend does, and puts the
