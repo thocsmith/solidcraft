@@ -185,7 +185,7 @@ const OVER_SAMPLES: usize = 32;
 pub(crate) fn swept_over(body: &Body, faces: &[usize], sheet: &[usize], segs: &[PathSeg], on: f64) -> Result<(Over, Vec<Vec3>)> {
     use solidcore_ops::curve_sweep as cs;
     let each = OVER_SAMPLES.div_ceil(segs.len().max(1));
-    let points: Vec<Vec3> = segs.iter().flat_map(|s| (0..=each).filter_map(|i| s.along(i as f64 / each as f64)).map(|(p, _)| p)).collect();
+    let points: Vec<Vec3> = segs.iter().flat_map(|s| (0..=each).filter_map(move |i| s.along(i as f64 / each as f64)).map(|(p, _)| p)).collect();
     let mut no_normal = None;
     let samples = direction_samples(body, faces, &points, reach_of(body).diagonal().max(1.0), &mut no_normal);
     let (mut over, mut beside) = (Vec::new(), Vec::new());
