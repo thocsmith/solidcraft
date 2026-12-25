@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"r35144d","sha":"2d92024b37118e9bfc147ebe2c345ba1961e5787","rows":["clippy-sc"]}]
+        include: [{"run":"r36722","sha":"dee75e8ecd5579e0a7380f488b0abec51ed341e1","rows":["clip-sc"]},{"run":"r35415","sha":"98df6f120c3209ad1ba49050797f8fbe88aa64af","rows":["clip-sc"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
