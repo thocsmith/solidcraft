@@ -3546,7 +3546,7 @@ fn sheet_matched(
     }
     let (matched, reversed) = if all_closed {
         // Sections in one plane bound a flat ring where nothing draws the sheet off it (#33031).
-        let ring = rails.is_empty() && shape.leaves_default() && shape.free_ends();
+        let ring = loft_shape::makes_ring(rails, shape);
         closed_sections(sections, joins, rails, &shape.connectors, ring)?
     } else {
         (open_sections(sections, joins, &shape.connectors)?, false)
@@ -3638,7 +3638,7 @@ fn refuse_no_area(lofted: &[Vec<solidcraft_geom::bspline::CurveN<4>>]) -> Result
 /// The flat sheet between closed sections `matched` in one plane (#33031), facing the way the
 /// first section's plane does when `faced`; refused where it lies over itself.
 ///
-/// The outlines are nested ([`crate::build::refuse_unless_nested`]), so what can fold is the
+/// The outlines are nested ([`crate::build::closed_loft_reversed`]), so what can fold is the
 /// pairing: a stretch of one outline joined to a stretch of the other it does not face. The
 /// skin's area, counted negative where it is turned over, is the difference of the areas the
 /// outlines enclose. Its faces' area is that only where no part is turned over, provided no face
@@ -3669,6 +3669,13 @@ fn flat_ring(sheet: Body, matched: &[crate::loft_rails::Section], faced: bool) -
 fn folded_ring() -> KernelError {
     invalid(
         "the closed loft sections lie in one plane and the sheet between them would lie over itself: a part of one section is joined to points of the next that it does not face (connectors choose those)",
+    )
+}
+
+/// The refusal of a band between loops about one mean plane that runs through itself.
+fn crossed_band() -> KernelError {
+    invalid(
+        "the closed loft sections lie about one plane and the sheet between them would pass through itself: a part of one section is joined to points of the next that it does not face",
     )
 }
 
@@ -3741,7 +3748,16 @@ fn lofted_sheet_space(
         let skin = crate::smlib_sweeps::skin_sections(&matched)?;
         return all_new(Body::from_record(crate::smlib_sweeps::railed_skin(&skin, rails, fit, false, homogeneous_spacing)?)?, &[]);
     }
-    let lofted = crate::loft_rails::railed(&matched, all_closed, rails, fit)?;
+    let mut lofted = crate::loft_rails::railed(&matched, all_closed, rails, fit)?;
+    let ring = all_closed && in_one_plane(&matched);
+    let flat = ring && all_flat(sections)?;
+    // Loops flat to FLAT_LOOP are taken as flat, as a solid loft takes them: their curves are moved
+    // onto the one plane, so the ring is flat and [`flat_ring`] can tell a fold by its area.
+    if let Some(plane) = matched.first().and_then(|s| s.plane).filter(|_| flat) {
+        for curve in lofted.iter_mut().flatten() {
+            cad_geom::space_section::onto_plane(&mut curve.ctrl, &plane);
+        }
+    }
     let curves: usize = lofted.iter().map(Vec::len).sum();
     if curves > solidcore_ops::sweep::MAX_CURVES {
         return Err(KernelError::TooLarge(format!(
@@ -3758,21 +3774,23 @@ fn lofted_sheet_space(
     }
     // The rows run as the sections were matched: last section first when `reversed`.
     let (r, sources) = imp::lofted(&lofted, [Default::default(); 2], reversed, homogeneous_spacing)?;
-    if all_closed && in_one_plane(&matched) {
-        if all_flat(sections)? {
-            return flat_ring(named_sheet(r, sources, &matched, all_closed, false)?, &matched, faced);
-        }
+    if flat {
+        return flat_ring(named_sheet(r, sources, &matched, all_closed, false)?, &matched, faced);
+    }
+    if ring {
         // Loops about one mean plane that are not flat, one inside the next seen square to it: a
-        // band that may run up and down, through itself only where its pairing folds.
+        // band that may run up and down, through itself only where its pairing folds. What is looked
+        // for is an edge of one face through another; faces that cross clear of every edge, or a
+        // face through itself, are not found.
         let band = named_sheet(r, sources, &matched, all_closed, faced)?;
-        let crossed = crate::watch::under_stop(|| crate::validity::crossing(&band));
+        let crossed = crate::watch::under_stop(|| crate::validity::sheet_crossing(&band));
         // (a stop comes back as the check's own error, in words)
         if crossed.is_err() && crate::watch::stopped() {
             return Err(KernelError::Stopped("surface loft: cancelled".into()));
         }
         return match crossed {
-            Ok(None) => Ok(band),
-            Ok(Some(_)) => Err(folded_ring()),
+            Ok(false) => Ok(band),
+            Ok(true) => Err(crossed_band()),
             Err(why) => Err(failed(format!("surface loft: the sheet could not be checked for passing through itself: {why}"))),
         };
     }
@@ -4054,8 +4072,7 @@ fn closed_space_sections(sections: &[SpaceLoftSection], joins: Option<&[Vec<bool
         Some((k, g.checked_sub(*starts.get(k)?)?))
     };
     let unpaired = || failed("surface loft: the closed sections could not be paired");
-    crate::build::refuse_unless_nested(&loops)?;
-    let reversed = crate::build::sheet_loft_reversed(&mut loops)?;
+    let reversed = crate::build::closed_loft_reversed(&mut loops, true)?;
     // The spans' projections as the matcher gets them.
     for (f, (_, l)) in framed.iter_mut().zip(&loops) {
         if let Some(f) = f {
@@ -4188,12 +4205,7 @@ fn closed_sections(
     ring: bool,
 ) -> Result<(Vec<crate::loft_rails::Section>, bool)> {
     let mut loops: Vec<(Plane, solidcore_record::Loop2)> = sections.iter().map(|(p, c)| (*p, solidcore_record::Loop2 { segs: c.clone() })).collect();
-    let reversed = if ring {
-        crate::build::refuse_unless_nested(&loops)?;
-        crate::build::sheet_loft_reversed(&mut loops)?
-    } else {
-        crate::build::loft_reversed(&loops)?
-    };
+    let reversed = crate::build::closed_loft_reversed(&mut loops, ring)?;
     let Some(joins) = joins else {
         if !connectors.is_empty() {
             return Err(invalid("a loft's connectors need its sections' runs of one curve"));
@@ -4268,13 +4280,21 @@ fn flat_joins(sections: &[(Plane, Vec<Seg2>)], joins: &[Vec<bool>]) -> Vec<bool>
 }
 
 /// The connectors a loft through `sections` (closed or open, in the order given) shows
-/// ([`crate::loft_shown`]).
-pub fn loft_shown(sections: &[(Plane, Vec<Seg2>)], joins: &[Vec<bool>], rails: &[Vec<Vec3>], shape: &LoftShape) -> Result<Vec<LoftShown>> {
+/// ([`crate::loft_shown`]). `ring`: it is a surface loft with both ends g0, which takes closed
+/// sections in one plane (#33031) where it has no `rails` and no end angle; they are refused here as
+/// the loft itself refuses them.
+pub fn loft_shown(
+    sections: &[(Plane, Vec<Seg2>)],
+    joins: &[Vec<bool>],
+    rails: &[Vec<Vec3>],
+    shape: &LoftShape,
+    ring: bool,
+) -> Result<Vec<LoftShown>> {
     if !sheet_sections_closed(sections)? {
         return open_shown(sections, joins, &shape.connectors);
     }
     let mut loops: Vec<(Plane, solidcore_record::Loop2)> = sections.iter().map(|(p, c)| (*p, solidcore_record::Loop2 { segs: c.clone() })).collect();
-    let reversed = crate::build::sheet_loft_reversed(&mut loops)?;
+    let reversed = crate::build::closed_loft_reversed(&mut loops, ring && loft_shape::makes_ring(rails, shape))?;
     let numbered = loops.iter().map(|(p, _)| *p).zip(crate::numbered::number_loops(loops.iter().map(|(_, l)| l))).collect::<Vec<_>>();
     let flat = flat_joins(sections, joins);
     let guides = crate::build::rail_guides(&loops, rails);

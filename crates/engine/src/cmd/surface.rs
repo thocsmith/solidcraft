@@ -7494,7 +7494,14 @@ mod tests {
         refused(&mut s, "solid.loft", json!({"sections": two}), "no volume between them");
         refused(&mut s, "surface.loft", json!({"sections": two, "continuity": ["g1", "g0"]}), "closed sections in one plane");
         let beside = json!({"sections": [{"sketch": "In"}, {"sketch": "Beside"}]});
-        refused(&mut s, "surface.loft", beside, "sections 1 and 2 cross, touch or lie beside each other");
+        refused(&mut s, "surface.loft", beside.clone(), "sections 1 and 2 cross, touch or lie beside each other");
+        // The handles say what the loft itself does.
+        let problems = |s: &mut Session, cmd: &str, params: Value| run(s, cmd, json!({"params": params}))["problems"].to_string();
+        assert_eq!(problems(&mut s, "surface.loft.handles", json!({"sections": two})), "[]");
+        let why = problems(&mut s, "surface.loft.handles", beside);
+        assert!(why.contains("sections 1 and 2 cross, touch or lie beside each other"), "{why}");
+        let why = problems(&mut s, "solid.loft.handles", json!({"sections": two}));
+        assert!(why.contains("no volume between them"), "{why}");
     }
 
     #[cfg(feature = "solidcore")]

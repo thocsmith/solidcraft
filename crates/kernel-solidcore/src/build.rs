@@ -1698,7 +1698,7 @@ pub(crate) fn loft_reversed(sections: &[(Plane, Loop2)]) -> Result<bool> {
 /// given. The matcher winds each section as the one before by the step between them, which says
 /// nothing there, so the `sections` are given in the first one's axes, the same curves piece for
 /// piece. Two neighbours in one plane with another section off it are refused, as for a solid.
-pub(crate) fn sheet_loft_reversed(sections: &mut [(Plane, Loop2)]) -> Result<bool> {
+fn sheet_loft_reversed(sections: &mut [(Plane, Loop2)]) -> Result<bool> {
     if !all_in_one_plane(sections) {
         return loft_reversed(sections);
     }
@@ -1710,6 +1710,19 @@ pub(crate) fn sheet_loft_reversed(sections: &mut [(Plane, Loop2)]) -> Result<boo
         }
     }
     Ok(false)
+}
+
+/// Whether a loft takes its closed `sections` last first. With `ring` (a sheet with free ends and no
+/// rails, [`crate::loft_shape::makes_ring`]) sections all in one plane are taken as given, once each
+/// is known to lie inside the next or to hold it ([`refuse_unless_nested`], [`sheet_loft_reversed`]);
+/// else two neighbours in one plane are refused ([`loft_reversed`]). What the loft is built by, and
+/// what its handles are shown by.
+pub(crate) fn closed_loft_reversed(sections: &mut [(Plane, Loop2)], ring: bool) -> Result<bool> {
+    if !ring {
+        return loft_reversed(sections);
+    }
+    refuse_unless_nested(sections)?;
+    sheet_loft_reversed(sections)
 }
 
 /// The loop `l` drawn on `own`, in the coordinates of `to`, the same plane.
@@ -1728,7 +1741,7 @@ const RING_GAP: f64 = 1e-5;
 /// ([`solidcore_ops::prism::loop_nesting`]). The rings between nested outlines lie side by side,
 /// so a sheet can cover them once; between outlines that cross, touch, lie beside each other or
 /// grow and then shrink it lies over itself or has no width somewhere.
-pub(crate) fn refuse_unless_nested(sections: &[(Plane, Loop2)]) -> Result<()> {
+fn refuse_unless_nested(sections: &[(Plane, Loop2)]) -> Result<()> {
     use solidcore_ops::prism::Nesting;
     let Some((first, _)) = sections.first().filter(|_| all_in_one_plane(sections)) else { return Ok(()) };
     let loops: Vec<Loop2> = sections.iter().map(|(plane, l)| placed_in(l, plane, first)).collect();

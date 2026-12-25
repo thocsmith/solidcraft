@@ -1598,6 +1598,86 @@ fn a_sheet_loft_between_bent_loops_about_one_plane_is_the_band_between_them() {
     assert!(e.contains("sections 1 and 2 cross, touch or lie beside each other"), "{e}");
 }
 
+/// A band whose faces cross is refused (CodeRabbit on #40389). A flat C, 60 by 80, open to the left
+/// (its arms and its back 20 wide), and in its lower arm a quad 10 wide about (−10, −30), corners
+/// alternately 8 up and 8 down: one mean plane, the quad inside the C. The straight edges from the
+/// quad to the C's far corners leave the arm: the one from (−15, −31.25, 2) to (20, −20, 0) runs
+/// through the face between the quad's right side and the C's back. A check of faces that bound a
+/// solid says nothing here, and the band was built.
+#[test]
+fn a_sheet_loft_between_bent_loops_whose_band_crosses_itself_is_refused() {
+    use crate::{PointPath, PointPiece, SpaceLoftSection, loft_sheet_space_with_rails};
+    let path = |c: &[[f64; 3]]| {
+        let c: Vec<Vec3> = c.iter().map(|p| Vec3::from(*p)).collect();
+        SpaceLoftSection::Space(PointPath { pieces: (0..c.len()).map(|k| PointPiece::Polyline(vec![c[k], c[(k + 1) % c.len()]])).collect() })
+    };
+    let quad = path(&[[-15.0, -35.0, 8.0], [-5.0, -35.0, -8.0], [-5.0, -25.0, 8.0], [-15.0, -25.0, -8.0]]);
+    let c = path(&[
+        [-20.0, -20.0, 0.0],
+        [20.0, -20.0, 0.0],
+        [20.0, 20.0, 0.0],
+        [-20.0, 20.0, 0.0],
+        [-20.0, 40.0, 0.0],
+        [40.0, 40.0, 0.0],
+        [40.0, -40.0, 0.0],
+        [-20.0, -40.0, 0.0],
+    ]);
+    let e = loft_sheet_space_with_rails(&[quad, c], &[], RailFit::Scale).unwrap_err();
+    assert!(matches!(&e, KernelError::Invalid(m) if m.contains("would pass through itself")), "{e:?}");
+}
+
+/// Loops flat to 1e-5 are flat, and make the flat ring however narrow it is (CodeRabbit on
+/// #40389): squares 0.2 and 0.2006 wide, their corners 9e-6 off the plane, alternately up and down
+/// and the outer one's the other way. The ring is 4 (0.1003² − 0.1²) = 2.4036e-4. Between the
+/// loops as drawn each strip rises up to 1.8e-5 over 3e-4, which adds about 0.06² / 6 of it, 1.4e-7,
+/// more than the 1e-6 of the outer square, 4e-8, that a fold is told by.
+#[test]
+fn a_sheet_loft_between_nearly_flat_loops_in_one_plane_is_the_flat_ring() {
+    use crate::{PointPath, PointPiece, SpaceLoftSection, loft_sheet_space_with_rails};
+    let quad = |h: f64, up: f64| {
+        let c = [Vec3::new(-h, -h, up), Vec3::new(h, -h, -up), Vec3::new(h, h, up), Vec3::new(-h, h, -up)];
+        SpaceLoftSection::Space(PointPath { pieces: (0..4).map(|k| PointPiece::Polyline(vec![c[k], c[(k + 1) % 4]])).collect() })
+    };
+    let b = loft_sheet_space_with_rails(&[quad(0.1, 9e-6), quad(0.1003, -9e-6)], &[], RailFit::Scale).unwrap();
+    let m = measure(&b).unwrap();
+    assert!(close(m.area, 4.0 * (0.1003 * 0.1003 - 0.01), 1e-6), "area {}", m.area);
+    assert!(m.bbox.min.z.abs() < 1e-9 && m.bbox.max.z.abs() < 1e-9, "{:?}", m.bbox);
+}
+
+/// The connectors a loft shows, and the points it pairs, are refused where the loft is (CodeRabbit
+/// on #40389): between sections in one plane they are a surface loft's, with free ends and no
+/// rails, of one square inside the other. Not of a solid loft, nor along a rail, nor of squares
+/// over each other in part.
+#[test]
+fn a_loft_between_sections_in_one_plane_shows_connectors_only_where_it_is_made() {
+    use crate::{LoftPoint, LoftShape, loft_paired_points, loft_shown};
+    let sections = |outer: Loop2| vec![(at(5.0), square(10.0).segs), (at(5.0), outer.segs)];
+    let beside = Loop2::polygon(&[Vec2::new(5.0, -10.0), Vec2::new(25.0, -10.0), Vec2::new(25.0, 10.0), Vec2::new(5.0, 10.0)]);
+    let rail = vec![vec![Vec3::new(10.0, 0.0, 5.0), Vec3::new(20.0, 0.0, 5.0)]];
+    let (joins, shape) = (vec![vec![false; 4]; 2], LoftShape::default());
+    let corner = LoftPoint { piece: 0, fraction: 0.0 };
+    let level = "no volume between them";
+    for (what, outer, rails, ring, want) in [
+        ("nested", square(20.0), &[][..], true, None),
+        ("a solid loft", square(20.0), &[][..], false, Some(level)),
+        ("along a rail", square(20.0), &rail[..], true, Some(level)),
+        ("over each other", beside, &[][..], true, Some("sections 1 and 2 cross, touch or lie beside each other")),
+    ] {
+        let sections = sections(outer);
+        let shown = loft_shown(&sections, &joins, rails, &shape, ring).map(|s| s.len());
+        let paired = loft_paired_points(&sections, &joins, rails, &shape, ring, 0, corner).map(|p| p.map_or(0, |p| p.len()));
+        match want {
+            // a connector at each corner, and a point on each section
+            None => assert_eq!((shown.unwrap(), paired.unwrap()), (4, 2), "{what}"),
+            Some(why) => {
+                for e in [shown.unwrap_err(), paired.unwrap_err()] {
+                    assert!(e.to_string().contains(why), "{what}: {e}");
+                }
+            }
+        }
+    }
+}
+
 /// A curve known only as points (a linked curve of a mesh body) is one drawn curve of a closed
 /// section: where its points run straight on, the loft's wall does too (from the review of
 /// #33026). The quad of the test above, its corners alternately 4 up, with two points more on
