@@ -1,4 +1,0 @@
-sc-loops|sc|cargo test -p solidcore-offset --lib -- construction
-sc-new|sc|cargo test -p solidcore --test offset -- a_sheet_leaves_out faces_with_no_place corners_round_a_lost a_spline_face_beside a_refused_offset
-sc-2350|sc|cargo test -p solidcore --test offset -- issue_2350_shell_offset_construction::
-sc-ops|sc|timeout 2400 cargo test -p solidcore-ops --lib -- offset

@@ -1,0 +1,3 @@
+kern|root|cargo test -p solidcraft-kernel-solidcore --lib -- offset_curve inset
+eng-int|root|cargo test -p solidcraft-engine --test integration -- offset_curve unit::schema
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-sketch -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
