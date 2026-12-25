@@ -337,6 +337,10 @@ pub struct LoftShape {
     /// points, as before #38055, so a loft made then keeps the shape it had, creased at the arcs'
     /// ends. Off, it leaves by the distances between the circles' points: round about one axis.
     pub control_point_ends: bool,
+    /// A Surface Loft is skinned on the exact union of its sections' knots, as before #34057, so
+    /// what was made on the net of a loft made then (an Edit Face) still finds it. Off, on the
+    /// knots its sections need. No effect on a solid loft.
+    pub united_knots: bool,
 }
 
 impl Default for LoftShape {
@@ -348,15 +352,16 @@ impl Default for LoftShape {
             draft: [0.0; 2],
             homogeneous_spacing: false,
             control_point_ends: false,
+            united_knots: false,
         }
     }
 }
 
 impl LoftShape {
     /// Whether it changes nothing: no connector, both ends at their default and at `g0`, the
-    /// sections spaced as a new loft's.
+    /// sections spaced, and their knots put together, as a new loft's.
     pub fn is_plain(&self) -> bool {
-        self.connectors.is_empty() && self.leaves_default() && self.free_ends() && !self.homogeneous_spacing
+        self.connectors.is_empty() && self.leaves_default() && self.free_ends() && !self.homogeneous_spacing && !self.united_knots
     }
 
     /// Whether both ends only pass through their sections (`g0`).

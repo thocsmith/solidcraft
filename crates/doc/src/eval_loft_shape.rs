@@ -772,7 +772,7 @@ pub fn loft_handles(doc: &Document, st: &ModelState, kind: &FeatureKind, compone
             };
             handles_of(&sections, &joins, &rails, connectors, leave, frames, &refused, at)
         }
-        FeatureKind::SurfaceLoft { sections, rails, rail_fit, centerline, connectors, leave, continuity, measured_spacing, .. } => {
+        FeatureKind::SurfaceLoft { sections, rails, rail_fit, centerline, connectors, leave, continuity, measured_spacing, union_knots, .. } => {
             if centerline.is_some() {
                 return Err(DocError::Invalid("not supported yet: connectors and end arrows on a surface loft along a centerline".into()));
             }
@@ -809,12 +809,13 @@ pub fn loft_handles(doc: &Document, st: &ModelState, kind: &FeatureKind, compone
                 Some(start) if !rails.is_empty() => super::rail_polylines(doc, st, rails, component, start)?,
                 _ => Vec::new(),
             };
-            // The frames of the sheet as it is built, through the same sections and rails.
+            // The frames of the sheet as it is built, through the same sections and rails, on the
+            // same knots.
             let fit = super::kernel_rail_fit(*rail_fit);
             let (frame_joins, frame_rails) = (joins.clone(), rails.clone());
-            let homogeneous_spacing = !*measured_spacing;
+            let (homogeneous_spacing, united_knots) = (!*measured_spacing, *union_knots);
             let frames: EndFrames = Box::new(move |shape: &kernel::LoftShape, secs: &[(Plane, Vec<Seg2>)]| {
-                let shape = kernel::LoftShape { homogeneous_spacing, ..shape.clone() };
+                let shape = kernel::LoftShape { homogeneous_spacing, united_knots, ..shape.clone() };
                 kernel::loft_sheet_end_frames(secs, &frame_joins, &frame_rails, fit, &shape).ok()
             });
             let refused = if !rails.is_empty() {

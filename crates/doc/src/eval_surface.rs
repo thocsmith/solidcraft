@@ -118,16 +118,6 @@ pub(super) fn eval_refined_weld(
 }
 
 pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, st: &mut ModelState, warning: &mut Option<String>) -> Result<()> {
-    // A Surface Loft a design saved before #34057 keeps the exact union of its sections' knots
-    // (`union_knots`), so an Edit Face made on its net still finds it.
-    if matches!(f.kind, FeatureKind::SurfaceLoft { union_knots: true, .. }) {
-        return kernel::loft_on_united_knots(|| eval_kind(doc, vals, f, st, warning));
-    }
-    eval_kind(doc, vals, f, st, warning)
-}
-
-/// [`eval`] of `f`, whatever setting it runs under.
-fn eval_kind(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, st: &mut ModelState, warning: &mut Option<String>) -> Result<()> {
     match &f.kind {
         FeatureKind::Patch { sketch, profiles, profiles_3d, loops_3d, body, edges, crown, continuity, points, shown_pick } => {
             let mut made = Vec::new();
@@ -1275,11 +1265,14 @@ fn eval_kind(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, st: &m
             sampled_sections,
             rails_leaning,
             measured_spacing,
-            union_knots: _,
+            union_knots,
             measured_ends,
         } => {
             // How its sections are spaced (#33625): a loft saved before keeps the spacing it had.
             let homogeneous_spacing = !*measured_spacing;
+            // A loft saved before #34057 keeps the exact union of its sections' knots, so an Edit
+            // Face made on its net still finds it.
+            let united_knots = *union_knots;
             use kernel::Continuity::{G0, G1};
             let in_space = sections.iter().any(|s| section_in_space(st, s));
             let sketch_only = sections.iter().all(|s| s.body.is_none());
@@ -1326,8 +1319,8 @@ fn eval_kind(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, st: &m
             if space_connected && !connectors.is_empty() {
                 let (secs, joins) = space_loft_sections(doc, st, f, sections)?;
                 let points = space_connector_points(doc, st, f, sections, connectors)?;
-                let body =
-                    kernel::loft_sheet_space_connected(&secs, &joins, &points, *faced, homogeneous_spacing).map_err(space_connected_failure)?;
+                let body = kernel::loft_sheet_space_connected(&secs, &joins, &points, *faced, homogeneous_spacing, united_knots)
+                    .map_err(space_connected_failure)?;
                 let name = new_name(st, f, 0);
                 st.bodies.push(ModelBody::new(name, body, f.id));
                 stays_a_surface(st, *stays_surface);
@@ -1350,7 +1343,16 @@ fn eval_kind(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, st: &m
                     sketches.push(ss);
                 }
                 if secs.iter().all(|(_, chain)| kernel::loft_section_spans_plane(chain)) {
-                    let body = kernel::loft_sheet_square_ends(&secs, &joins, *faced, *continuity, *crown, homogeneous_spacing, !*measured_ends)?;
+                    let body = kernel::loft_sheet_square_ends(
+                        &secs,
+                        &joins,
+                        *faced,
+                        *continuity,
+                        *crown,
+                        homogeneous_spacing,
+                        united_knots,
+                        !*measured_ends,
+                    )?;
                     let loops: Vec<cad_values::Loop2> = secs.iter().map(|(_, c)| cad_values::Loop2 { segs: c.clone() }).collect();
                     let traced = crate::lineage::SectionRoles {
                         sections: sketches.iter().zip(&loops).map(|(s, lp)| (crate::lineage::SectionCurves::Sketch(s), vec![lp])).collect(),
@@ -1397,9 +1399,9 @@ fn eval_kind(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, st: &m
                     let fit = crate::eval::loft_rail_fit(*rail_fit, *rails_leaning, rails.len());
                     // The pieces of one drawn curve are one curve for the loft (#17014).
                     Ok(if *faced {
-                        kernel::loft_sheet_space_with_rails_joined(&secs, &joins, &rails, fit, homogeneous_spacing)?
+                        kernel::loft_sheet_space_with_rails_joined(&secs, &joins, &rails, fit, homogeneous_spacing, united_knots)?
                     } else {
-                        kernel::loft_sheet_space_with_rails_legacy_sides(&secs, &joins, &rails, fit, homogeneous_spacing)?
+                        kernel::loft_sheet_space_with_rails_legacy_sides(&secs, &joins, &rails, fit, homogeneous_spacing, united_knots)?
                     })
                 })();
                 let body = match made {
@@ -1464,7 +1466,7 @@ fn eval_kind(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, st: &m
                 let fit = crate::eval::loft_rail_fit(*rail_fit, *rails_leaning, rails.len());
                 let shaped: Vec<super::loft_shape::ShapeSection> =
                     sketches.iter().zip(&secs).map(|(ss, (_, chain))| super::loft_shape::ShapeSection { ss, segs: chain.as_slice() }).collect();
-                let shape = kernel::LoftShape { homogeneous_spacing, ..super::loft_shape::kernel_shape(connectors, leave, &shaped)? };
+                let shape = kernel::LoftShape { homogeneous_spacing, united_knots, ..super::loft_shape::kernel_shape(connectors, leave, &shaped)? };
                 // The pieces of one drawn curve are one curve for the loft (#17014); with `faced`
                 // off, each wall along its skinned surface's normal, as designs saved before it.
                 kernel::loft_sheet_shaped(&secs, &joins, &rails, fit, *faced, &shape)?

@@ -1652,6 +1652,7 @@ pub fn loft_sheet_square_ends(
     _continuity: [Continuity; 2],
     _crown: [f64; 2],
     _homogeneous_spacing: bool,
+    _united_knots: bool,
     _control_point_ends: bool,
 ) -> Result<Body> {
     refused("loft sheet square ends")
@@ -1969,11 +1970,6 @@ pub fn loft_shown(_sections: &[(Plane, Vec<Seg2>)], _joins: &[Vec<bool>], _rails
     refused("loft shown")
 }
 
-/// `crate::loft_on_united_knots`: `f`, whose lofts the stub build refuses anyway.
-pub fn loft_on_united_knots<R>(f: impl FnOnce() -> R) -> R {
-    f()
-}
-
 /// `crate::fillet` of `radius`, each edge whose round is too large for its faces tapered to
 /// fit instead, with the taper each edge took (`None`: the constant round).
 ///
@@ -2173,6 +2169,7 @@ pub fn loft_sheet_space_with_rails_joined(
     _rails: &[Vec<Vec3>],
     _fit: RailFit,
     _homogeneous_spacing: bool,
+    _united_knots: bool,
 ) -> Result<Body> {
     refused("loft sheet space with rails joined")
 }
@@ -2187,6 +2184,7 @@ pub fn loft_sheet_space_connected(
     _connectors: &[Vec<SpaceLoftPoint>],
     _faced: bool,
     _homogeneous_spacing: bool,
+    _united_knots: bool,
 ) -> Result<Body> {
     refused("loft sheet space connected")
 }
@@ -2234,6 +2232,7 @@ pub fn loft_sheet_space_with_rails_legacy_sides(
     _rails: &[Vec<Vec3>],
     _fit: RailFit,
     _homogeneous_spacing: bool,
+    _united_knots: bool,
 ) -> Result<Body> {
     refused("loft sheet space with rails legacy sides")
 }
