@@ -2291,8 +2291,7 @@ fn divided_along_feet(bodies: &[&Body], tol: f64) -> Result<(Vec<Option<Divided>
                 if forward {
                     line.extend(segs);
                 } else {
-                    let back = segs.iter().rev().map(crate::PathSeg::reversed).collect::<Option<Vec<_>>>();
-                    line.extend(back.ok_or_else(|| failed("stitch: an edge that does not run backwards"))?);
+                    line.extend(segs.iter().rev().map(crate::PathSeg::reversed));
                 }
             }
             cuts.get_mut(k).ok_or_else(|| failed("stitch: a body reference"))?.push((face, line));
