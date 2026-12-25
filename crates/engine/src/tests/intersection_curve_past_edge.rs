@@ -54,6 +54,32 @@ fn two_sheets_short_of_each_other_give_the_line_they_would_meet_along() {
     }
 }
 
+/// A level sheet of a component moved by (0, 5, 3), so at z = 3 over x = -30…-5, y = -15…25, and an upright
+/// one of the root on x = 0 over y = -20…20 from z = 5 up: they are continued where they stand, to the line
+/// x = 0, z = 3 over y = -15…20, in a sketch whose plane is square to neither.
+#[test]
+fn sheets_are_continued_where_their_components_stand() {
+    let mut s = Session::default();
+    run(&mut s, "component.create", json!({"name": "Part", "grounded": false}));
+    run(&mut s, "sketch.create", json!({"plane": "XZ", "name": "F"}));
+    run(&mut s, "sketch.line", json!({"points": [[-30, 0], [-5, 0]]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.extrude", json!({"sketch": "F", "curves": ["l1"], "distance": 40, "body_name": "Floor", "direction": "symmetric"}));
+    run(&mut s, "occurrence.move", json!({"occurrence": "Part:1", "translate": [0, 5, 3]}));
+    run(&mut s, "component.activate", json!({"component": "root"}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "W"}));
+    run(&mut s, "sketch.line", json!({"points": [[0, -20], [0, 20]]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.extrude", json!({"sketch": "W", "curves": ["l1"], "distance": 20, "start_offset": 5, "body_name": "Wall"}));
+    run(&mut s, "sketch.create", json!({"plane": {"origin": [3, 4, 5], "x_dir": [0.6, 0, 0.8], "y_dir": [0, 1, 0]}, "name": "Curve"}));
+    run(&mut s, "sketch.intersection_curve", json!({"a": {"body": "Floor"}, "b": {"body": "Wall"}, "past_edge": true}));
+    let st = s.model.state();
+    let [wire] = st.sketch(s.active_sketch.unwrap()).unwrap().sketch.wires.as_slice() else { panic!("one curve") };
+    assert!(wire.pts.iter().all(|p| p.x.abs().max((p.z - 3.0).abs()) < 1e-5), "{:?}", wire.pts);
+    let (p, q) = (wire.pts.first().unwrap().y, wire.pts.last().unwrap().y);
+    assert!((p.min(q) + 15.0).abs().max((p.max(q) - 20.0).abs()) < 1e-5, "y from {p} to {q}");
+}
+
 /// The curve follows a parameter: 40 wide, then 30, then with the wall crossing the floor's level
 /// rather than short of it. It keeps its id throughout, through Undo and Redo, and saved and opened.
 /// Without the option the link saves no `past_edge`.

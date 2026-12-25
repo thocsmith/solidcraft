@@ -23,6 +23,12 @@ fn level(lo: [f64; 2], hi: [f64; 2]) -> Body {
     floor(&[lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]])
 }
 
+/// The upright sheet on x = 0 with the outline `corners`, each a (y, z).
+fn upright(corners: &[[f64; 2]]) -> Body {
+    let outer = Loop2::polygon(&corners.iter().map(|c| Vec2::new(c[0], c[1])).collect::<Vec<_>>());
+    crate::patch_region(&Plane::YZ, &Region2 { outer, holes: Vec::new() }).unwrap()
+}
+
 /// The upright sheet on x = 0 over y from `y[0]` to `y[1]` and z from `z[0]` to `z[1]`.
 fn wall(y: [f64; 2], z: [f64; 2]) -> Body {
     let foot = Seg2::Line { a: Vec2::new(0.0, y[0]), b: Vec2::new(0.0, y[1]) };
@@ -57,11 +63,24 @@ fn spans(edges: &[MeetingEdge]) -> Vec<[Vec3; 2]> {
     out
 }
 
+/// `spans`, those that go on from each other as one: a line may come in several edges that meet end to
+/// end, with no gap and none of it twice.
+fn joined(spans: Vec<[Vec3; 2]>) -> Vec<[Vec3; 2]> {
+    let mut out: Vec<[Vec3; 2]> = Vec::new();
+    for [p, q] in spans {
+        match out.last_mut() {
+            Some(last) if last[1].dist(p) < OFF && (last[0].dist(q) - last[0].dist(p) - p.dist(q)).abs() < OFF => last[1] = q,
+            _ => out.push([p, q]),
+        }
+    }
+    out
+}
+
 /// That `a` and `b` past their edges meet along the straight lines `lines` and nothing else, in either
 /// order. Each of `lines` from its lower end, in order.
 fn meets_along(what: &str, a: &Body, b: &Body, lines: &[[Vec3; 2]]) {
     for (order, edges) in past(what, a, b).iter().enumerate() {
-        let found = spans(edges);
+        let found = joined(spans(edges));
         assert_eq!(found.len(), lines.len(), "{what}, order {order}: {found:?}");
         for (f, l) in found.iter().zip(lines) {
             assert!(f[0].dist(l[0]).max(f[1].dist(l[1])) < OFF, "{what}, order {order}: {f:?}, not {l:?}");
@@ -92,19 +111,143 @@ fn flat_sheets_short_of_each_other_meet_as_far_as_the_narrower_goes() {
     meets_along("a short wall", &long, &wall([-20.0, 20.0], [4.0, 24.0]), &[along_y(-20.0, 20.0)]);
 }
 
-/// The curve is the line Mutual Trim's extend trims the same two sheets at: each trimmed sheet meets the
-/// other along it.
+/// The free edges of `x` on the line x = 0, z = 0, or with `up` on x = 0, y = 0: their ends, those that go
+/// on from each other as one.
+fn free_on_the_line(x: &Body, up: bool) -> Vec<[Vec3; 2]> {
+    let on = |p: &Vec3| p.x.abs().max(if up { p.y.abs() } else { p.z.abs() }) < 2.0 * OFF;
+    let record = x.record();
+    let free = |i: usize| record.edges[i].uses.len() == 1;
+    let edges = x.edges(1e-3).unwrap().into_iter().filter(|e| free(e.index) && e.points.iter().chain([&e.mid]).all(on));
+    let mut out: Vec<[Vec3; 2]> = edges.map(|e| [*e.points.first().unwrap(), *e.points.last().unwrap()]).collect();
+    for ends in &mut out {
+        if ends[0].y + ends[0].z > ends[1].y + ends[1].z {
+            ends.swap(0, 1);
+        }
+    }
+    out.sort_by(|p, q| (p[0].y + p[0].z).total_cmp(&(q[0].y + q[0].z)));
+    joined(out)
+}
+
+/// The curve is where Mutual Trim's extend leaves the same two sheets, each asked with either first: both
+/// trimmed end on it. An imprint of the trimmed ones shows nothing, as the line is then an edge of
+/// each, so it is read off those edges: where one is wider, the curve is as long as the narrower's.
+/// Flat sheets both short; a wall whose foot leans 50 degrees over a narrower floor; two spline sheets.
 #[test]
 fn the_curve_is_where_mutual_trim_with_extend_leaves_the_two() {
-    let (a, b) = (level([-30.0, -20.0], [-5.0, 20.0]), wall([-20.0, 20.0], [4.0, 24.0]));
-    let keep = [Vec3::new(-20.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 14.0)].map(TrimKeep::Side);
-    let (ta, tb) = crate::mutual_trim(&a, &b, keep[0], keep[1], true).unwrap();
-    let trimmed = spans(&meeting_edges(&ta, None, &tb, None, 1e-3).unwrap());
-    for edges in past("trimmed", &a, &b) {
-        let found = spans(&edges);
-        assert_eq!((found.len(), trimmed.len()), (1, 1));
-        assert!(found[0][0].dist(trimmed[0][0]).max(found[0][1].dist(trimmed[0][1])) < OFF, "{found:?}, not {trimmed:?}");
+    let leaning = upright(&[[-40.0, 1.0], [40.0, 1.0 + 80.0 * LEAN_50], [40.0, 120.0], [-40.0, 120.0]]);
+    for (what, a, b, keep, up) in [
+        (
+            "flat",
+            level([-30.0, -20.0], [-5.0, 20.0]),
+            wall([-20.0, 20.0], [4.0, 24.0]),
+            [Vec3::new(-20.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 14.0)],
+            false,
+        ),
+        ("leaning", level([-30.0, -30.0], [30.0, 30.0]), leaning, [Vec3::new(-20.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 110.0)], false),
+        ("spline", bowed(false, 0.0), bowed(true, 0.0), [Vec3::new(10.0, 0.5, 5.0), Vec3::new(0.5, 10.0, 5.0)], true),
+    ] {
+        let curves = past(what, &a, &b).map(|edges| joined(spans(&edges)));
+        for first in [true, false] {
+            let (x, y, kx, ky) = if first { (&a, &b, keep[0], keep[1]) } else { (&b, &a, keep[1], keep[0]) };
+            let (tx, ty) = crate::mutual_trim(x, y, TrimKeep::Side(kx), TrimKeep::Side(ky), true).unwrap();
+            let (on_x, on_y) = (free_on_the_line(&tx, up), free_on_the_line(&ty, up));
+            assert_eq!((on_x.len(), on_y.len()), (1, 1), "{what}: {on_x:?}, {on_y:?}");
+            let shorter = if on_x[0][0].dist(on_x[0][1]) < on_y[0][0].dist(on_y[0][1]) { on_x[0] } else { on_y[0] };
+            for found in &curves {
+                assert_eq!(found.len(), 1, "{what}: {found:?}");
+                assert!(found[0][0].dist(shorter[0]).max(found[0][1].dist(shorter[1])) < 2.0 * OFF, "{what}: {found:?}, not {shorter:?}");
+            }
+        }
     }
+}
+
+/// tan 50°.
+const LEAN_50: f64 = 1.191_753_592_594_21;
+
+/// A wall over y = -40…40 whose foot leans, from z = 1 up, over a floor over y = -30…30: whatever the
+/// lean, its foot comes down to the line x = 0, z = 0 all along the floor. The floor, which crosses the
+/// wall's plane, isn't short of it: it is not made wider.
+#[test]
+fn a_leaning_foot_comes_down_as_far_as_the_floor_goes() {
+    let across = level([-30.0, -30.0], [30.0, 30.0]);
+    // tan 10°, 40°, 45°, 50°, 80°.
+    for slope in [0.176_326_980_708_465, 0.839_099_631_177_28, 1.0, LEAN_50, 5.671_281_819_617_71] {
+        let high = 1.0 + 80.0 * slope;
+        let leaning = upright(&[[-40.0, 1.0], [40.0, high], [40.0, high + 20.0], [-40.0, high + 20.0]]);
+        meets_along(&format!("slope {slope}"), &across, &leaning, &[along_y(-30.0, 30.0)]);
+    }
+}
+
+/// The floor under the diagonal from (20, -20) to (-20, 20) meets a wall on x = 0 over y = -20…20 from y = -20 to
+/// 0, where that side, at 45 degrees to the line, ends it; past that side, all along: 40. The same turned
+/// about a skew axis by any angle and moved far off, where the angle reads a rounding more or less than 45.
+#[test]
+fn a_side_at_45_degrees_is_continued_wherever_the_sheets_lie() {
+    let (half, across) = (floor(&[[-20.0, -20.0], [20.0, -20.0], [-20.0, 20.0]]), wall([-20.0, 20.0], [-6.0, 24.0]));
+    for turn in 0..24 {
+        let by = |x: &Body| {
+            let away = Vec3::new(37.0 * f64::from(turn), -81.0, 5.5 * f64::from(turn));
+            crate::transform(x, away, Vec3::new(3.0, 1.0, 2.0), Vec3::new(1.0, 2.0, 0.7), 0.37 * f64::from(turn)).unwrap()
+        };
+        for edges in past(&format!("turn {turn}"), &by(&half), &by(&across)) {
+            let long: f64 = spans(&edges).iter().map(|[p, q]| p.dist(*q)).sum();
+            assert!((long - 40.0).abs() < 1e-4, "turn {turn}: {long}");
+        }
+    }
+}
+
+/// A floor over x = -30…10, y = -20…20 and a wall on x = 0 whose foot rises from z = 1 at y = -20 to 9 at 20.
+/// The first length tried, 6.25, brings the foot down as far as y = 6.9 only. With a hole of radius 2 about
+/// (0, 7) just there the line looks complete, as it ends at the hole, and is not: it goes on from y = 9 to
+/// 20.
+#[test]
+fn a_hole_does_not_hide_the_rest_of_the_line() {
+    let foot = upright(&[[-20.0, 1.0], [20.0, 9.0], [20.0, 24.0], [-20.0, 24.0]]);
+    let holed = |hole: Loop2| {
+        let outer = Loop2::polygon(&[Vec2::new(-30.0, -20.0), Vec2::new(10.0, -20.0), Vec2::new(10.0, 20.0), Vec2::new(-30.0, 20.0)]);
+        crate::patch_region(&Plane::XY, &Region2 { outer, holes: vec![hole] }).unwrap()
+    };
+    let rest = [along_y(-20.0, 5.0), along_y(9.0, 20.0)];
+    meets_along("a hole", &holed(Loop2::circle(Vec2::new(0.0, 7.0), 2.0)), &foot, &rest);
+
+    // A hole of radius 3.2 about (3, 0) cuts the line at y = ±sqrt(3.2² - 3²), 20 degrees off its edge: an
+    // edge of a hole isn't continued, however it lies, and nothing is missing.
+    let half = (3.2f64 * 3.2 - 9.0).sqrt();
+    let shallow = holed(Loop2::circle(Vec2::new(3.0, 0.0), 3.2));
+    meets_along("a hole beside the line", &shallow, &wall([-20.0, 20.0], [-6.0, 24.0]), &[along_y(-20.0, -half), along_y(half, 20.0)]);
+}
+
+/// A notch that opens across the line has an end of its own that faces the wall: it is filled up to the
+/// line, whether the wall crosses the floor's level or is itself short of it. So is a step.
+#[test]
+fn a_notch_and_a_step_are_continued_too() {
+    let notch = floor(&[[-30.0, -20.0], [10.0, -20.0], [10.0, 5.0], [-10.0, 5.0], [-10.0, 9.0], [10.0, 9.0], [10.0, 20.0], [-30.0, 20.0]]);
+    let step = floor(&[[-30.0, -20.0], [5.0, -20.0], [5.0, 0.0], [-5.0, 0.0], [-5.0, 20.0], [-30.0, 20.0]]);
+    for (what, sheet) in [("notch", notch), ("step", step)] {
+        for foot in [-6.0, 4.0] {
+            meets_along(&format!("{what}, foot {foot}"), &sheet, &wall([-20.0, 20.0], [foot, 24.0]), &[along_y(-20.0, 20.0)]);
+        }
+    }
+}
+
+/// Two sides that face the other and share a corner go on together: a foot in two halves that meet at
+/// (y, z) = (0, 1) comes down over all of y = -20…20, where each half alone leaves a gap of 4.4 about y = 0.
+/// A floor that points a corner at the wall goes on between the lines of its other two sides, y = ±(x + 45):
+/// from -45 to 45 at x = 0.
+#[test]
+fn sides_that_share_a_corner_go_on_together() {
+    let foot = upright(&[[-20.0, 10.0], [0.0, 1.0], [20.0, 10.0], [20.0, 24.0], [-20.0, 24.0]]);
+    meets_along("a foot in two halves", &level([-30.0, -30.0], [30.0, 30.0]), &foot, &[along_y(-20.0, 20.0)]);
+    let pointing = floor(&[[-5.0, 0.0], [-25.0, 20.0], [-45.0, 0.0], [-25.0, -20.0]]);
+    meets_along("a corner", &pointing, &wall([-60.0, 60.0], [-6.0, 24.0]), &[along_y(-45.0, 45.0)]);
+}
+
+/// The slanted floor of [`a_curve_a_slanted_side_cuts_short_runs_on`] and a wall that ends at y = 0, where the
+/// slanted side crosses it: the line from -20 to 0 is all there is, and is not told as cut short.
+#[test]
+fn a_curve_that_ends_where_the_other_does_is_not_cut_short() {
+    let slanted = floor(&[[-30.0, -20.0], [2.0, -20.0], [-2.0, 20.0], [-30.0, 20.0]]);
+    meets_along("a shared end", &slanted, &wall([-20.0, 0.0], [-6.0, 24.0]), &[along_y(-20.0, 0.0)]);
 }
 
 /// Two sheets that meet as they are give the curve they give without the option, whether they cross
@@ -137,10 +280,10 @@ fn a_curve_a_slanted_side_cuts_short_runs_on() {
     }
 }
 
-/// y = x/10 - x²/200 over x = 5…15 from z = 0 to 10, one B-spline face, or with `mirrored` the same with
+/// y = x/10 - x²/200 over x = 5…15 from z = `foot` to 10, one B-spline face, or with `mirrored` the same with
 /// x and y swapped. As a cubic Bézier whose x is even in its parameter the parabola is exact, so
 /// continued on its own surface it stays on it.
-fn bowed(mirrored: bool) -> Body {
+fn bowed(mirrored: bool, foot: f64) -> Body {
     let (y, slope) = (|x: f64| 0.1 * x - 0.005 * x * x, |x: f64| 0.1 - 0.01 * x);
     let at = |x: f64, y: f64| if mirrored { Vec2::new(y, x) } else { Vec2::new(x, y) };
     let third = 10.0 / 3.0;
@@ -150,13 +293,27 @@ fn bowed(mirrored: bool) -> Body {
         p2: at(15.0 - third, y(15.0) - third * slope(15.0)),
         p3: at(15.0, y(15.0)),
     };
-    crate::extrude_sheet(&Plane::XY, &[vec![curve]], 0.0, 10.0).unwrap()
+    crate::extrude_sheet(&Plane::XY, &[vec![curve]], foot, 10.0).unwrap()
+}
+
+/// A spline sheet that starts at z = 4 comes down to a floor at z = 0 along its own parabola, from (5, 0.375)
+/// to (15, 0.375).
+#[test]
+fn a_spline_sheet_comes_down_to_a_flat_one_along_its_own_curve() {
+    let y = |x: f64| 0.1 * x - 0.005 * x * x;
+    for edges in past("a spline over a floor", &bowed(false, 4.0), &level([0.0, -10.0], [20.0, 10.0])) {
+        for p in edges.iter().flat_map(|e| &e.points) {
+            assert!((p.y - y(p.x)).abs().max(p.z.abs()) < OFF, "{p:?}");
+        }
+        let found = joined(spans(&edges));
+        assert!(found[0][0].dist(Vec3::new(5.0, 0.375, 0.0)) < OFF && found[found.len() - 1][1].dist(Vec3::new(15.0, 0.375, 0.0)) < OFF, "{found:?}");
+    }
 }
 
 /// Two spline sheets that bow toward the z axis and stop 5 short of it meet along it, at y(0) = 0.
 #[test]
 fn spline_sheets_continue_on_their_own_surfaces() {
-    meets_along("bowed", &bowed(false), &bowed(true), &[[Vec3::ZERO, Vec3::new(0.0, 0.0, 10.0)]]);
+    meets_along("bowed", &bowed(false, 0.0), &bowed(true, 0.0), &[[Vec3::ZERO, Vec3::new(0.0, 0.0, 10.0)]]);
 }
 
 /// An arch, the part of the cylinder of radius 10 about y above z = 5, over a floor at z = 0: both its
@@ -168,6 +325,32 @@ fn an_arch_short_at_both_feet_meets_the_floor_twice() {
     let arch = crate::extrude_sheet(&Plane::XZ, &[vec![round]], -20.0, 20.0).unwrap();
     let line = |x: f64| [Vec3::new(x, -20.0, 0.0), Vec3::new(x, 20.0, 0.0)];
     meets_along("arch", &arch, &level([-30.0, -30.0], [30.0, 30.0]), &[line(-10.0), line(10.0)]);
+}
+
+/// The part of the cylinder of `radius` about y through (0, 0, `z`), from `from` degrees up from +x over `sweep`
+/// more, `half` long either way.
+fn round_about_y(radius: f64, z: f64, [from, sweep]: [f64; 2], half: f64) -> Body {
+    let plane = Plane { origin: Vec3::new(0.0, 0.0, z), x: Vec3::X, y: Vec3::Z };
+    let round = Seg2::Arc { center: Vec2::new(0.0, 0.0), radius, start: from.to_radians(), sweep: sweep.to_radians() };
+    crate::extrude_sheet(&plane, &[vec![round]], -half, half).unwrap()
+}
+
+/// Half a tunnel of radius 2, 200 long, that starts at z = 1: the first length tried, a tenth of its size,
+/// is more than a full turn. It still meets the floor once under each foot, along x = -2 and x = 2.
+#[test]
+fn a_long_thin_tunnel_meets_the_floor_under_each_foot() {
+    let line = |x: f64| [Vec3::new(x, -100.0, 0.0), Vec3::new(x, 100.0, 0.0)];
+    let ground = level([-30.0, -150.0], [30.0, 150.0]);
+    meets_along("tunnel", &round_about_y(2.0, 0.0, [30.0, 120.0], 100.0), &ground, &[line(-2.0), line(2.0)]);
+}
+
+/// The cylinder of radius 10 about the line x = 0, z = 8 crosses the floor at x = ±6. A sheet on it from 60
+/// degrees above its middle round to 40 below reaches x = 6 first, 2.3 on, and x = -6 with 15.2, less than the
+/// first length tried: only the nearer is where it comes down. Its upper side runs away from the floor.
+#[test]
+fn a_side_that_would_cross_twice_ends_at_the_nearer() {
+    let ground = level([-30.0, -150.0], [30.0, 150.0]);
+    meets_along("hook", &round_about_y(10.0, 8.0, [-40.0, 100.0], 100.0), &ground, &[[Vec3::new(6.0, -100.0, 0.0), Vec3::new(6.0, 100.0, 0.0)]]);
 }
 
 /// A tube of radius 10 that starts at z = 5 meets the floor z = 0 in a circle: closed, of radius 10,
@@ -222,7 +405,10 @@ fn parallel_sheets_are_refused() {
     for (what, a, b) in [("level", square(0.0), square(10.0)), ("tubes", tube(5.0), tube(10.0))] {
         for (x, y) in [(&a, &b), (&b, &a)] {
             match meeting_edges_past(x, None, y, None, 1e-3) {
-                Err(KernelError::Invalid(why)) => assert!(why.starts_with("the two don't meet"), "{what}: {why}"),
+                // Nothing to look for, and what to do about it.
+                Err(KernelError::Invalid(why)) => {
+                    assert!(why.contains("no edge of either heads toward the other") && why.contains("pick other faces"), "{what}: {why}")
+                }
                 other => panic!("{what}: {other:?}"),
             }
         }
@@ -243,11 +429,26 @@ fn sheets_of_several_faces_run_on_past_their_near_faces() {
 }
 
 /// A floor over y = 0…10 and a wall over y = 20…30 pass beside each other: past the edges that face the
-/// other they come to the same line, x = 0, z = 0, but to no point of it both have. Refused.
+/// other they come to the same line, x = 0, z = 0, but to no point of it both have. Refused, with how far
+/// was looked. So is a wall beside a floor that crosses its plane, whichever corner the floor's outline
+/// starts from: no side of the floor heads toward the wall, so none is continued to it.
 #[test]
 fn sheets_that_pass_beside_each_other_are_refused() {
-    let (a, b) = (level([-30.0, 0.0], [-5.0, 10.0]), wall([20.0, 30.0], [4.0, 24.0]));
-    for (x, y) in [(&a, &b), (&b, &a)] {
-        assert!(matches!(meeting_edges_past(x, None, y, None, 1e-3), Err(KernelError::Invalid(_))));
+    let corners = [[-30.0, -30.0], [30.0, -30.0], [30.0, 30.0], [-30.0, 30.0]];
+    let mut pairs = vec![(level([-30.0, 0.0], [-5.0, 10.0]), wall([20.0, 30.0], [4.0, 24.0]))];
+    for first in 0..4 {
+        let mut from = corners;
+        from.rotate_left(first);
+        pairs.push((floor(&from), wall([40.0, 60.0], [4.0, 24.0])));
+    }
+    for (i, (a, b)) in pairs.iter().enumerate() {
+        for (x, y) in [(a, b), (b, a)] {
+            match meeting_edges_past(x, None, y, None, 1e-3) {
+                Err(KernelError::Invalid(why)) => {
+                    assert!(why.contains("up to ") && why.contains(" mm") && why.contains("pick other faces"), "{i}: {why}")
+                }
+                other => panic!("{i}: {other:?}"),
+            }
+        }
     }
 }
