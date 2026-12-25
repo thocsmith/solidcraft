@@ -2056,13 +2056,19 @@ fn divided_along(body: &Body, cuts: Vec<(usize, Vec<crate::PathSeg>)>) -> Result
 }
 
 /// `body` with its face `face` divided along `line`, which lies on it, as Split Face divides one by
-/// a 3D curve with no direction given: a closed line along itself only, or swept through where that
-/// divides nothing. With the face of `body` each face is a piece of.
+/// a 3D curve with no direction given, but along the line only where that divides it (Split Face
+/// sweeps an open line through the far side of a tube too). With the face of `body` each face is a
+/// piece of. Refused where the line carried on would divide the face away from the line as well,
+/// across a gap (the other leg of a U) or on its far side: nothing stands there.
 fn divided_face(body: &Body, face: usize, line: Vec<crate::PathSeg>) -> Result<(Body, Vec<usize>)> {
+    /// Points of each segment looked for on each piece.
+    const POINTS: u32 = 16;
     let at = line.first().map(crate::PathSeg::start).unwrap_or_default();
+    let points: Vec<Vec3> =
+        line.iter().flat_map(|s| (0..=POINTS).filter_map(|i| s.along(f64::from(i) / f64::from(POINTS)).map(|(p, _)| p))).collect();
     let divided = || {
         let swept = crate::splitface::curves3d_tool(body, &[face], vec![line], None)?;
-        if let Some(near) = crate::splitface::curves3d_on_faces(body, &[face], &swept)? {
+        if let Some(near) = crate::splitface::open_curves3d_on_faces(body, &[face], &swept)? {
             match crate::splitface::split_faces_with_map(body, &[face], &near) {
                 Err(e) if !matches!(e, KernelError::Stopped(_)) => {}
                 made => return made,
@@ -2070,18 +2076,37 @@ fn divided_face(body: &Body, face: usize, line: Vec<crate::PathSeg>) -> Result<(
         }
         crate::splitface::split_faces_with_map(body, &[face], &swept)
     };
-    divided().map_err(|e| match e {
+    let mm = crate::blend::trimmed_mm;
+    let made = divided().map_err(|e| match e {
         KernelError::Stopped(_) => e,
-        why => {
-            let mm = crate::blend::trimmed_mm;
-            invalid(format!(
-                "the edge that starts at ({}, {}, {}) mm stands inside a face that can't be divided along it: {why}",
+        why => invalid(format!(
+            "the edge that starts at ({}, {}, {}) mm stands inside a face that can't be divided along it: {why}",
+            mm(at.x),
+            mm(at.y),
+            mm(at.z)
+        )),
+    })?;
+    let (cut, pieces) = &made;
+    let lies = (body.size() * 1e-4).max(1e-6);
+    for (piece, _) in pieces.iter().enumerate().filter(|(_, from)| **from == face) {
+        let mut beside = false;
+        for p in &points {
+            if cut.point_lies_on_face(piece, *p, lies)?.is_some() {
+                beside = true;
+                break;
+            }
+        }
+        if !beside {
+            return Err(invalid(format!(
+                "the edge that starts at ({}, {}, {}) mm stands inside a face that its line, carried on to the face's sides, would divide in \
+                 another place too, where nothing stands: split the face along the edge first (Split Face), then stitch",
                 mm(at.x),
                 mm(at.y),
                 mm(at.z)
-            ))
+            )));
         }
-    })
+    }
+    Ok(made)
 }
 
 /// The lines free edges of `body` stand on inside its faces, one for each such face

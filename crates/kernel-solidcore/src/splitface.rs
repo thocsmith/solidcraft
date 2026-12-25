@@ -166,11 +166,21 @@ const MAX_SPAN_SAMPLES: usize = 128;
 /// that changes no curve, and for any other tool. Where the tool this gives cuts nothing, `tool`
 /// as it was is the one to split with.
 pub fn curves3d_on_faces(body: &Body, faces: &[usize], tool: &SplitTool<'static>) -> Result<Option<SplitTool<'static>>> {
+    spanned_on_faces(body, faces, tool, false)
+}
+
+/// [`curves3d_on_faces`], an open 3D curve cutting along itself only too, with its ends carried on:
+/// for a line on one side of a tube, which is divided there and along its seam.
+pub(crate) fn open_curves3d_on_faces(body: &Body, faces: &[usize], tool: &SplitTool<'static>) -> Result<Option<SplitTool<'static>>> {
+    spanned_on_faces(body, faces, tool, true)
+}
+
+fn spanned_on_faces(body: &Body, faces: &[usize], tool: &SplitTool<'static>, open: bool) -> Result<Option<SplitTool<'static>>> {
     let SplitTool::Curves3d { wires } = tool else { return Ok(None) };
     let mut wires = wires.clone();
     let mut changed = false;
     for w in &mut wires {
-        w.span = span_on_faces(body, faces, w)?;
+        w.span = span_on_faces(body, faces, w, open)?;
         changed |= w.span.is_some();
     }
     Ok(changed.then_some(SplitTool::Curves3d { wires }))
@@ -222,14 +232,15 @@ fn line_lies_on_faces(body: &Body, faces: &[usize], [a, b]: [Vec3; 2], lies: f64
 }
 
 /// The span of the sheet of `w` that meets the faces `faces` of `body` along the curve alone
-/// ([`curves3d_on_faces`]); `None` where it keeps its whole sweep, also where the kernel can't
+/// ([`curves3d_on_faces`]); `None` where it keeps its whole sweep, as an open curve does but for
+/// `open`, also where the kernel can't
 /// say what the sweep meets. Work that stopped is an error.
-fn span_on_faces(body: &Body, faces: &[usize], w: &SweptCurve) -> Result<Option<[f64; 2]>> {
+fn span_on_faces(body: &Body, faces: &[usize], w: &SweptCurve, open: bool) -> Result<Option<[f64; 2]>> {
     use solidcore_ops::curve_sweep as cs;
     let segs = path_segs(w)?;
     let pts = chain_points(&segs, (body.size() * 1e-3).max(1e-6));
     let (Some(first), Some(last)) = (pts.first(), pts.last()) else { return Ok(None) };
-    if !cs::closes(a3(*first), a3(*last)) {
+    if !open && !cs::closes(a3(*first), a3(*last)) {
         return Ok(None);
     }
     let lies = (body.size() * 1e-4).max(1e-6);

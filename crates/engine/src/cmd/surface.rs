@@ -5883,6 +5883,35 @@ mod tests {
         assert!((area(&s, "Tube") - want).abs() < 1e-3, "{} for {want}", area(&s, "Tube"));
     }
 
+    /// A fin on a tube of radius 10 a quarter turn from its seam divides it there and not on its far
+    /// side: 2 pieces, which meet along the seam too, and the fin, in one shell. On a U-shaped floor
+    /// (100 x 60 less 20 x 40 between its legs) the line of a wall on one leg runs on across the
+    /// other, where nothing stands: refused, and nothing changes.
+    #[test]
+    fn a_stitch_divides_a_face_only_where_the_wall_stands() {
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"name": "Ring", "plane": "XY"}));
+        run(&mut s, "sketch.circle.center", json!({"center": [0, 0], "radius": 10}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.extrude", json!({"sketch": "Ring", "distance": 100, "body_name": "Tube"}));
+        rectangle(&mut s, "Fin", [[0.0, 10.0, 20.0], Y, Z], 20.0, 60.0);
+        run(&mut s, "surface.stitch", json!({"bodies": ["Tube", "Fin"], "divide_faces": true}));
+        let [faces, _, _, shells, _] = topology(&s, "Tube");
+        assert_eq!((faces, shells), (3, 1));
+
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"name": "U", "plane": "XY"}));
+        let u = json!([[0, 0], [100, 0], [100, 60], [60, 60], [60, 20], [40, 20], [40, 60], [0, 60]]);
+        run(&mut s, "sketch.line", json!({"points": u, "closed": true}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.patch", json!({"sketch": "U", "body_name": "Floor"}));
+        standing(&mut s, "Wall", [10.0, 40.0, 0.0], X, 20.0);
+        let before = s.doc.to_json();
+        let e = s.execute("surface.stitch", &json!({"bodies": ["Floor", "Wall"], "divide_faces": true})).unwrap_err().to_string();
+        assert!(e.contains("would divide in another place too, where nothing stands"), "{e}");
+        assert_eq!(s.doc.to_json(), before);
+    }
+
     /// The floor and wall already in one body, left apart by a Stitch without the option, are
     /// joined by one with it, which says what it divided, told to stay open or not. A wall below on the same line, sewn on later, is the fourth face
     /// there: the two walls' feet are one edge beside the floor's, so 13 + 3 edges, 10 + 2
