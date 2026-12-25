@@ -6264,6 +6264,7 @@ mod chain_adjacency {
             spline_handle_of: None,
             spline_control_polygon_of: None,
             cut_from: None,
+            cut_span: None,
         });
         sk.curves.len() - 1
     }

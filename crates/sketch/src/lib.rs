@@ -19,6 +19,7 @@
 pub mod cancel;
 mod construct;
 mod curves;
+mod cut_piece;
 mod decompose;
 mod dims;
 mod ends;
@@ -85,6 +86,7 @@ pub use curves::spline_point_with_handles;
 pub use curves::spline_polyline;
 pub use curves::spline_polyline_mode;
 pub use curves::spline_polyline_with_handles;
+pub use cut_piece::CutRepair;
 pub use decompose::Budget;
 pub use dims::DimFrame;
 pub use dims::DimLayout;

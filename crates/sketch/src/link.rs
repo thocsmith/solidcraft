@@ -1568,6 +1568,9 @@ pub struct LinkUpdate {
     pub rebuilt: bool,
     /// Constraints on geometry the rebuild took away (their ids); they were removed.
     pub dropped: Vec<String>,
+    /// Pieces cut from a spline, ellipse or conic of the link that it no longer has (their ids);
+    /// they are ordinary curves now.
+    pub released: Vec<String>,
 }
 
 impl Sketch {
@@ -1913,6 +1916,7 @@ impl Sketch {
                 spline_handle_of: None,
                 spline_control_polygon_of: None,
                 cut_from: None,
+                cut_span: None,
             });
         }
         for li in &lay.lone {
@@ -2372,7 +2376,7 @@ impl Sketch {
         self.rebuild_link(id, &lay, &points, &curves, None, &[], rebuild::PairedBy::Edge, None)?;
         self.set_link_curve_edges(id, geom, names);
         self.set_link_lost(id, false);
-        Ok(LinkUpdate { rebuilt: true, dropped: Vec::new() })
+        Ok(LinkUpdate { rebuilt: true, dropped: Vec::new(), released: Vec::new() })
     }
 
     /// When a link's `curve_edges` has unique persistent names for some edges and empty names for
@@ -2600,8 +2604,10 @@ impl Sketch {
         // A closed group's replacement outline and captured frame are one edit, including
         // same-shape updates that keep their IDs and bypass rebuild_link's transaction.
         let saved = self.is_closed_group_text_link(id).then(|| self.clone());
+        let pieces = self.cut_places(id);
         let result = self.update_link_read(id, geom, in_name_order, identities, by_face, precomputed_lay, picked);
-        let result = result.and_then(|updated| {
+        let result = result.and_then(|mut updated| {
+            updated.0.released = self.place_cut_pieces(pieces);
             if saved.is_some() && !updated.0.rebuilt && !self.try_recapture_group_text(id) {
                 return Err(SketchError::Invalid("updated text cannot be captured by its group".into()));
             }
@@ -2815,7 +2821,10 @@ impl Sketch {
                         }
                     }
                 }
-                return Ok((LinkUpdate { rebuilt: false, dropped: Vec::new() }, if same { in_order() } else { geometric.clone().and_then(read) }));
+                return Ok((
+                    LinkUpdate { rebuilt: false, dropped: Vec::new(), released: Vec::new() },
+                    if same { in_order() } else { geometric.clone().and_then(read) },
+                ));
             }
         }
         // A resized face can enumerate the same boundary in another order. Match the
@@ -2913,7 +2922,7 @@ impl Sketch {
                         nurbs.clone_from(value);
                     }
                 }
-                return Ok((LinkUpdate { rebuilt: false, dropped: Vec::new() }, in_order()));
+                return Ok((LinkUpdate { rebuilt: false, dropped: Vec::new(), released: Vec::new() }, in_order()));
             } else if !ambiguous {
                 let (a, b) = match &loop_roles {
                     Some(roles) => (roles.old_normal.clone(), roles.fresh_normal.clone()),
@@ -3044,7 +3053,7 @@ impl Sketch {
                             nurbs.clone_from(value);
                         }
                     }
-                    return Ok((LinkUpdate { rebuilt: false, dropped: Vec::new() }, read(kept)));
+                    return Ok((LinkUpdate { rebuilt: false, dropped: Vec::new(), released: Vec::new() }, read(kept)));
                 }
                 // A face resized by more than the match above allows (#9001: an angle's wall made
                 // thicker moves the inner corner by more than a tenth of the face) is still the
@@ -3107,7 +3116,7 @@ impl Sketch {
                     nurbs.clone_from(k);
                 }
             }
-            return Ok((LinkUpdate { rebuilt: false, dropped: Vec::new() }, in_order()));
+            return Ok((LinkUpdate { rebuilt: false, dropped: Vec::new(), released: Vec::new() }, in_order()));
         }
         // A face seen edge-on was once saved as two lines on the same two points, one each way;
         // it is one line now. Keep the first line (an offset or a constraint may name it) and
@@ -3131,7 +3140,7 @@ impl Sketch {
             // Constraints on the dropped line go with it, and are reported as a rebuild's are.
             let dropped = before.into_iter().filter(|c| !self.constraints.iter().any(|k| &k.id == c)).collect();
             self.release_cut_pieces();
-            return Ok((LinkUpdate { rebuilt: true, dropped }, None));
+            return Ok((LinkUpdate { rebuilt: true, dropped, released: Vec::new() }, None));
         }
         // Rebuild: new entities, and what the sketch held on the old ones moves to them. A curve
         // that was switched to construction stays construction: a curve that takes an old one's
@@ -3198,7 +3207,7 @@ impl Sketch {
             }
         }
         self.release_cut_pieces();
-        Ok((LinkUpdate { rebuilt: true, dropped }, in_order()))
+        Ok((LinkUpdate { rebuilt: true, dropped, released: Vec::new() }, in_order()))
     }
 
     /// Where this sketch's points were in `stored`, the same sketch before its links were
@@ -3424,11 +3433,7 @@ impl Sketch {
             .collect();
         if !sources.is_empty() {
             let gone: Vec<String> = sources.iter().filter_map(|&i| self.curves.get(i).map(|c| c.id.clone())).collect();
-            for c in &mut self.curves {
-                if c.cut_from.as_ref().is_some_and(|f| gone.contains(f)) {
-                    c.cut_from = None;
-                }
-            }
+            self.release_pieces_where(|from| gone.iter().any(|id| id == from));
             self.remove_curves(&sources);
         }
         for c in &mut self.curves {
@@ -3461,9 +3466,15 @@ impl Sketch {
     /// the sketch where they lie: they no longer name a source.
     pub(crate) fn release_cut_pieces(&mut self) {
         let linked: std::collections::BTreeSet<String> = self.curves.iter().filter(|c| c.link.is_some()).map(|c| c.id.clone()).collect();
-        for c in &mut self.curves {
-            if c.cut_from.as_ref().is_some_and(|f| !linked.contains(f)) {
-                c.cut_from = None;
+        self.release_pieces_where(|from| !linked.contains(from));
+    }
+
+    /// Release the pieces cut from the curves `source` names: a line, arc or circle names no source
+    /// any more, a spline also gets its points and ends back ([`Sketch::release_cut_piece`]).
+    fn release_pieces_where(&mut self, source: impl Fn(&str) -> bool) {
+        for ci in 0..self.curves.len() {
+            if self.curves.get(ci).and_then(|c| c.cut_from.as_deref()).is_some_and(&source) {
+                self.release_cut_piece(ci);
             }
         }
     }

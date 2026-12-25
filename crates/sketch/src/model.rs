@@ -387,6 +387,12 @@ pub struct Curve {
     /// by constraints and follows it when the link rebuilds; the source is hidden.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cut_from: Option<String>,
+    /// Of a piece cut from a linked spline, ellipse or conic (#40069), where on it the piece runs
+    /// from and to, as shares of its length: `[0.2, 0.6]`, backwards where the second is less, and
+    /// past 1 where it runs over the start of a closed curve. The piece's end points say where it
+    /// ends; this only tells which pass, turn or side of the source is meant ([`crate::cut_piece`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut_span: Option<[f64; 2]>,
 }
 
 impl Curve {
@@ -1577,6 +1583,7 @@ impl Sketch {
             spline_handle_of: None,
             spline_control_polygon_of: None,
             cut_from: None,
+            cut_span: None,
         });
         Ok(self.curves.len() - 1)
     }
@@ -1632,6 +1639,7 @@ impl Sketch {
             spline_handle_of: None,
             spline_control_polygon_of: None,
             cut_from: None,
+            cut_span: None,
         });
         Ok(self.curves.len() - 1)
     }
@@ -1670,6 +1678,7 @@ impl Sketch {
             spline_handle_of: None,
             spline_control_polygon_of: None,
             cut_from: None,
+            cut_span: None,
         });
         Ok(self.curves.len() - 1)
     }
@@ -2922,6 +2931,7 @@ impl Sketch {
             spline_handle_of: None,
             spline_control_polygon_of: None,
             cut_from: None,
+            cut_span: None,
         });
         Ok(self.curves.len() - 1)
     }

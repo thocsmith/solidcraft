@@ -561,6 +561,11 @@ impl Sketch {
     /// Once the sketch is edited its new curve is the saved one, which later points then keep.
     /// Only ids this sketch doesn't have are listed, so one that a curve of it has is that curve's.
     pub(super) fn new_ids_named(&self, id: &str, lay: &Layout, points: &[usize], curves: &[usize], cur: Option<&[LCurve]>) -> bool {
+        // Pieces cut from the curve would lose it. A release that couldn't cut a spline made none of
+        // what names the new id in a design with pieces, but for what it added to a newer design.
+        if curves.iter().any(|ci| self.cut_source_of(*ci)) {
+            return false;
+        }
         let named = &self.named_outside.0;
         let held = |sk: &Sketch, id: &str| sk.curve_index(id).is_some() || sk.point_index(id).is_some();
         if !named.iter().any(|n| !held(self, n)) {

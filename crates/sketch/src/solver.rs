@@ -201,6 +201,8 @@ struct Layout {
     /// (a symmetry constraint's axis). Such a line is a reference for the mirrored geometry
     /// and must not drift to satisfy an edit made to that geometry: it is made expensive to move.
     heavy: Vec<bool>,
+    /// Per curve: the one a constraint on it reads ([`State::read`]). Empty when each reads itself.
+    reads: Vec<usize>,
 }
 
 impl Layout {
@@ -300,7 +302,14 @@ fn layout(sk: &Sketch, hold: &Hold) -> Layout {
             }
         }
     }
-    Layout { pvar, rvar, n, points, slide, heavy }
+    let pieces = sk.cut_splines();
+    let mut reads: Vec<usize> = if pieces.is_empty() { Vec::new() } else { (0..sk.curves.len()).collect() };
+    for (piece, source) in pieces {
+        if let Some(read) = reads.get_mut(piece) {
+            *read = source;
+        }
+    }
+    Layout { pvar, rvar, n, points, slide, heavy, reads }
 }
 
 /// Spline shapes (pieces, polylines, rational records) built within one evaluation of a system:
@@ -505,8 +514,15 @@ impl State<'_> {
             .collect();
         spline_memo::shape((std::ptr::from_ref(self.sk).addr(), c, bits), map, size, build)
     }
+    /// The curve a constraint on curve `c` reads: for a piece cut from a linked spline, ellipse or
+    /// conic its source ([`Sketch::cut_spline_source`]), which has the piece's tangent and
+    /// curvature wherever the piece runs, and doesn't change while its ends are sought.
+    fn read(&self, c: usize) -> usize {
+        self.lay.reads.get(c).copied().unwrap_or(c)
+    }
     /// Polyline of a free-form curve with trial values.
     fn poly(&self, c: usize) -> Vec<Vec2> {
+        let c = self.read(c);
         self.memoized(c, |m| &mut m.poly, Vec::len, || self.built_poly(c))
     }
     fn built_poly(&self, c: usize) -> Vec<Vec2> {
@@ -546,6 +562,7 @@ impl State<'_> {
         points
     }
     fn freeform_dist(&self, c: usize, q: Vec2) -> f64 {
+        let c = self.read(c);
         let segs: Vec<Seg2> = match self.sk.curves.get(c).map(|c| &c.kind) {
             Some(CurveKind::Ellipse { c: ci, m, .. }) => {
                 let center = self.p(*ci);
@@ -631,6 +648,7 @@ impl State<'_> {
     /// and an ellipse from its major-axis end, both counter-clockwise, an ellipse as four exact
     /// conic quarters.
     fn segs(&self, c: usize) -> Vec<Seg2> {
+        let c = self.read(c);
         self.memoized(c, |m| &mut m.segs, Vec::len, || self.built_segs(c))
     }
     fn built_segs(&self, c: usize) -> Vec<Seg2> {
@@ -773,6 +791,9 @@ impl State<'_> {
     }
     /// Curvature vector of a curve at its point `p` (towards the centre of curvature).
     fn curvature_at(&self, c: usize, p: usize) -> Vec2 {
+        if self.read(c) != c {
+            return self.curvature_nearest(self.read(c), self.p(p)).unwrap_or(Vec2::ZERO);
+        }
         let Some(kind) = self.sk.curves.get(c).map(|c| &c.kind) else { return Vec2::ZERO };
         match kind {
             CurveKind::Line { .. } | CurveKind::Ellipse { .. } => Vec2::ZERO,
@@ -796,10 +817,32 @@ impl State<'_> {
             }
         }
     }
+    /// Curvature vector of free-form curve `c` where it passes nearest `q`, from the exact pieces
+    /// [`State::direction_nearest`] reads.
+    fn curvature_nearest(&self, c: usize, q: Vec2) -> Option<Vec2> {
+        let plane = solidcraft_kernel::api::record::Plane::XY;
+        let nearest = self
+            .segs(c)
+            .into_iter()
+            .map(|seg| (q.dist(seg.point_at(seg.closest_param(q))), seg))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .and_then(|(_, seg)| solidcraft_kernel::curves::seg_curve(&seg, &plane).ok().flatten());
+        let record = match (nearest, self.sk.curves.get(c).map(|c| &c.kind)) {
+            (Some(record), _) => record,
+            (None, Some(CurveKind::Spline { pts, degree, nurbs: Some(n), .. })) => n.rational_record(&self.spline_points(pts, false), *degree)?,
+            _ => return None,
+        };
+        let hit = solidcraft_kernel::curves::closest_point(&record, [q.x, q.y, 0.0], 1e-9).ok().flatten()?;
+        let CurveAt::Jet { curvature, .. } = solidcraft_kernel::curves::curve_at(&record, hit.parameter, CurveOrder::Jet).ok().flatten()? else {
+            return None;
+        };
+        Some(Vec2::new(curvature.x, curvature.y))
+    }
     /// Direction of curve `c` where it passes nearest `q` (not of unit length), read from its
     /// exact pieces, or for a general weighted spline (no `Seg2` form) from its rational curve,
     /// as [`State::freeform_dist`] reads it.
     fn direction_nearest(&self, c: usize, q: Vec2) -> Option<Vec2> {
+        let c = self.read(c);
         if let Some(CurveKind::Spline { pts, control, periodic, degree, nurbs: Some(n), .. }) = self.sk.curves.get(c).map(|c| &c.kind) {
             let p = self.spline_points(pts, *periodic && !*control);
             if let Some(record) = self.memoized(c, |m| &mut m.records, spline_memo::record_size, || n.rational_record(&p, *degree)) {
@@ -826,6 +869,7 @@ impl State<'_> {
     /// where its exact pieces pass nearest `p` (a point held on it, or the end of another curve
     /// joined to it by Coincident).
     fn tangent_at(&self, c: usize, p: usize) -> Option<Vec2> {
+        let c = self.read(c);
         match self.sk.curves.get(c).map(|c| &c.kind)? {
             CurveKind::Line { a, b } => cad_geom::sketch::line_direction(self.p(*a), self.p(*b)),
             CurveKind::Circle { .. } | CurveKind::Arc { .. } => (self.p(p) - self.round(c).0).perp().normalized(),
@@ -1249,7 +1293,15 @@ fn measure(s: &State, k: &ConstraintKind) -> Option<f64> {
 /// What a dimension measures on the sketch as it stands (mm, radians for angles); `None` for a
 /// constraint that is not a dimension.
 pub fn measure_dimension(sk: &Sketch, k: &ConstraintKind) -> Option<f64> {
-    let lay = Layout { pvar: vec![None; sk.points.len()], rvar: vec![None; sk.curves.len()], n: 0, points: 0, slide: Vec::new(), heavy: Vec::new() };
+    let lay = Layout {
+        pvar: vec![None; sk.points.len()],
+        rvar: vec![None; sk.curves.len()],
+        n: 0,
+        points: 0,
+        slide: Vec::new(),
+        heavy: Vec::new(),
+        reads: Vec::new(),
+    };
     measure(&State { sk, lay: &lay, x: &[] }, k).filter(|v| v.is_finite())
 }
 
@@ -1260,7 +1312,15 @@ pub fn point_along(sk: &Sketch, c: usize, at: f64) -> Option<Vec2> {
     if !(at.is_finite() && (0.0..=1.0).contains(&at)) {
         return None;
     }
-    let lay = Layout { pvar: vec![None; sk.points.len()], rvar: vec![None; sk.curves.len()], n: 0, points: 0, slide: Vec::new(), heavy: Vec::new() };
+    let lay = Layout {
+        pvar: vec![None; sk.points.len()],
+        rvar: vec![None; sk.curves.len()],
+        n: 0,
+        points: 0,
+        slide: Vec::new(),
+        heavy: Vec::new(),
+        reads: Vec::new(),
+    };
     crate::curves::point_along(&State { sk, lay: &lay, x: &[] }.segs(c), at).filter(|p| p.x.is_finite() && p.y.is_finite())
 }
 
@@ -1825,7 +1885,7 @@ fn distance_opening_slope(s: &State, b: &Block, v: usize) -> Option<f64> {
 /// other curve types so callers fall back to central finite differences.
 fn point_on_bspline_gradient(s: &State<'_>, b: &Block<'_>) -> Option<(f64, Vec<(usize, f64)>)> {
     let Block::User(_, ConstraintKind::PointOnCurve { p, c }) = b else { return None };
-    let CurveKind::Spline { pts, control: true, periodic, degree, nurbs, .. } = &s.sk.curves.get(*c)?.kind else {
+    let CurveKind::Spline { pts, control: true, periodic, degree, nurbs, .. } = &s.sk.curves.get(s.read(*c))?.kind else {
         return None;
     };
     let ctrl = s.spline_points(pts, false);
@@ -5894,8 +5954,15 @@ fn solve_inner(
 /// Geometry can also be finalized by feasible cursor motion, without another solve.
 /// Both paths must measure reference dimensions from the pose they publish.
 fn refresh_driven_dimensions(sk: &mut Sketch) {
-    let fixed_lay =
-        Layout { pvar: vec![None; sk.points.len()], rvar: vec![None; sk.curves.len()], n: 0, points: 0, slide: Vec::new(), heavy: Vec::new() };
+    let fixed_lay = Layout {
+        pvar: vec![None; sk.points.len()],
+        rvar: vec![None; sk.curves.len()],
+        n: 0,
+        points: 0,
+        slide: Vec::new(),
+        heavy: Vec::new(),
+        reads: Vec::new(),
+    };
     let measured: Vec<Option<f64>> =
         sk.constraints.iter().map(|c| if c.driven { measure(&State { sk, lay: &fixed_lay, x: &[] }, &c.kind) } else { None }).collect();
     for (c, m) in sk.constraints.iter_mut().zip(measured) {
@@ -5951,8 +6018,15 @@ mod continuation_unit_tests {
         let a = sk.add_point(Vec2::new(0.0, 0.0), None).unwrap();
         let b = sk.add_point(Vec2::new(40.0, 0.0), None).unwrap();
         let c = sk.add_point(Vec2::new(20.0, 1e-6), None).unwrap();
-        let lay =
-            Layout { pvar: vec![None; sk.points.len()], rvar: vec![None; sk.curves.len()], n: 0, points: 0, slide: Vec::new(), heavy: Vec::new() };
+        let lay = Layout {
+            pvar: vec![None; sk.points.len()],
+            rvar: vec![None; sk.curves.len()],
+            n: 0,
+            points: 0,
+            slide: Vec::new(),
+            heavy: Vec::new(),
+            reads: Vec::new(),
+        };
         let turn = Orient::Turn([a, b, c]);
         let state =
             |sk: &Sketch| (orientation(&State { sk, lay: &lay, x: &[] }, turn), reference_orientation(&State { sk, lay: &lay, x: &[] }, turn));
@@ -5972,8 +6046,15 @@ mod continuation_unit_tests {
         let q = sk.add_point(Vec2::new(10.0, 5.0), None).unwrap();
         let r = sk.add_point(Vec2::new(0.0, 10.0), None).unwrap();
         let l = sk.add_line(Vec2::new(-5.0, -5.0), Vec2::new(5.0, -5.0), None, None, None).unwrap();
-        let lay =
-            Layout { pvar: vec![None; sk.points.len()], rvar: vec![None; sk.curves.len()], n: 0, points: 0, slide: Vec::new(), heavy: Vec::new() };
+        let lay = Layout {
+            pvar: vec![None; sk.points.len()],
+            rvar: vec![None; sk.curves.len()],
+            n: 0,
+            points: 0,
+            slide: Vec::new(),
+            heavy: Vec::new(),
+            reads: Vec::new(),
+        };
         let sign = |sk: &Sketch, o: Orient| orientation(&State { sk, lay: &lay, x: &[] }, o);
         let checks = [Orient::SideX(p, q, 10.0), Orient::SideY(p, q, 5.0), Orient::OfLine(q, l, 10.0), Orient::Turn([p, q, r])];
         let before: Vec<_> = checks.iter().map(|o| sign(&sk, *o)).collect();
