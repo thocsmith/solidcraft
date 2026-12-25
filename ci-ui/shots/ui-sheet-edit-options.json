@@ -1,0 +1,1183 @@
+{
+ "models": {
+  "block": [
+   {
+    "command": "solid.box",
+    "params": {
+     "length": 40,
+     "width": 30,
+     "height": 20,
+     "corner": [
+      0,
+      0,
+      0
+     ],
+     "body_name": "Block"
+    }
+   }
+  ],
+  "offset-saved": [
+   {
+    "command": "solid.box",
+    "params": {
+     "length": 40,
+     "width": 30,
+     "height": 20,
+     "corner": [
+      0,
+      0,
+      0
+     ],
+     "body_name": "Block"
+    }
+   },
+   {
+    "command": "surface.offset",
+    "params": {
+     "body": "Block",
+     "faces": [
+      [
+       20,
+       15,
+       20
+      ],
+      [
+       40,
+       15,
+       10
+      ]
+     ],
+     "distance": "6 mm",
+     "name": "Offset1",
+     "body_name": "Shifted",
+     "corners": "apart",
+     "tolerance": "0.02 mm"
+    }
+   }
+  ],
+  "corner-gap": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Left"
+    }
+   },
+   {
+    "command": "sketch.line",
+    "params": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       30,
+       0
+      ]
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Left",
+     "curves": [
+      "l1"
+     ],
+     "distance": 20,
+     "body_name": "Left"
+    }
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Right"
+    }
+   },
+   {
+    "command": "sketch.line",
+    "params": {
+     "points": [
+      [
+       30.004,
+       0
+      ],
+      [
+       30.004,
+       30
+      ]
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Right",
+     "curves": [
+      "l1"
+     ],
+     "distance": 20,
+     "body_name": "Right"
+    }
+   }
+  ],
+  "wide-gap": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Left"
+    }
+   },
+   {
+    "command": "sketch.rectangle.two_point",
+    "params": {
+     "p0": [
+      0,
+      0
+     ],
+     "p1": [
+      30,
+      30
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.patch",
+    "params": {
+     "sketch": "Left",
+     "body_name": "Left"
+    }
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Right"
+    }
+   },
+   {
+    "command": "sketch.rectangle.two_point",
+    "params": {
+     "p0": [
+      31,
+      0
+     ],
+     "p1": [
+      60,
+      30
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.patch",
+    "params": {
+     "sketch": "Right",
+     "body_name": "Right"
+    }
+   }
+  ],
+  "open-box": [
+   {
+    "command": "solid.box",
+    "params": {
+     "length": 40,
+     "width": 30,
+     "height": 20,
+     "corner": [
+      0,
+      0,
+      0
+     ],
+     "body_name": "Block"
+    }
+   },
+   {
+    "command": "surface.unstitch",
+    "params": {
+     "body": "Block",
+     "faces": [
+      [
+       20,
+       15,
+       20
+      ]
+     ]
+    }
+   }
+  ],
+  "stitch-saved": [
+   {
+    "command": "solid.box",
+    "params": {
+     "length": 40,
+     "width": 30,
+     "height": 20,
+     "corner": [
+      0,
+      0,
+      0
+     ],
+     "body_name": "Block"
+    }
+   },
+   {
+    "command": "surface.unstitch",
+    "params": {
+     "body": "Block",
+     "faces": [
+      [
+       20,
+       15,
+       20
+      ]
+     ]
+    }
+   },
+   {
+    "command": "surface.stitch",
+    "params": {
+     "bodies": [
+      "Block",
+      "Body1"
+     ],
+     "stays_surface": true,
+     "allow_open": true,
+     "name": "Stitch1"
+    }
+   }
+  ],
+  "tube": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Square"
+    }
+   },
+   {
+    "command": "sketch.rectangle.two_point",
+    "params": {
+     "p0": [
+      0,
+      0
+     ],
+     "p1": [
+      20,
+      20
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Square",
+     "distance": 20,
+     "body_name": "Tube"
+    }
+   }
+  ],
+  "tube-opened": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Square"
+    }
+   },
+   {
+    "command": "sketch.rectangle.two_point",
+    "params": {
+     "p0": [
+      0,
+      0
+     ],
+     "p1": [
+      20,
+      20
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Square",
+     "distance": 20,
+     "body_name": "Tube"
+    }
+   },
+   {
+    "command": "surface.unstitch",
+    "params": {
+     "body": "Tube",
+     "edges": [
+      [
+       0,
+       0,
+       10
+      ]
+     ],
+     "name": "Unstitch1"
+    }
+   }
+  ],
+  "quarter": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Arc"
+    }
+   },
+   {
+    "command": "sketch.arc.center_point",
+    "params": {
+     "center": [
+      0,
+      0
+     ],
+     "start": [
+      10,
+      0
+     ],
+     "end": [
+      0,
+      10
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Arc",
+     "curves": [
+      "a1"
+     ],
+     "distance": 20,
+     "body_name": "Quarter"
+    }
+   }
+  ],
+  "quarter-full": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Arc"
+    }
+   },
+   {
+    "command": "sketch.arc.center_point",
+    "params": {
+     "center": [
+      0,
+      0
+     ],
+     "start": [
+      10,
+      0
+     ],
+     "end": [
+      0,
+      10
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Arc",
+     "curves": [
+      "a1"
+     ],
+     "distance": 20,
+     "body_name": "Quarter"
+    }
+   },
+   {
+    "command": "surface.untrim",
+    "params": {
+     "face": {
+      "body": "Quarter",
+      "point": [
+       7.0710678,
+       7.0710678,
+       10
+      ]
+     },
+     "outer": "full",
+     "name": "Untrim1",
+     "body_name": "Round"
+    }
+   }
+  ],
+  "plate": [
+   {
+    "command": "solid.box",
+    "params": {
+     "length": 40,
+     "width": 20,
+     "height": 2,
+     "corner": [
+      0,
+      0,
+      0
+     ],
+     "body_name": "Plate"
+    }
+   },
+   {
+    "command": "solid.cylinder",
+    "params": {
+     "radius": 3,
+     "height": 4,
+     "base": [
+      12,
+      10,
+      -1
+     ],
+     "operation": "cut",
+     "targets": [
+      "Plate"
+     ]
+    }
+   },
+   {
+    "command": "solid.cylinder",
+    "params": {
+     "radius": 3,
+     "height": 4,
+     "base": [
+      28,
+      10,
+      -1
+     ],
+     "operation": "cut",
+     "targets": [
+      "Plate"
+     ]
+    }
+   }
+  ]
+ },
+ "flows": [
+  {
+   "name": "offset-one",
+   "when": "both",
+   "model": "block",
+   "note": "One face: no Corners, no Advanced.",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "face",
+       "body": "Block",
+       "point": [
+        20,
+        15,
+        20
+       ]
+      }
+     ]
+    },
+    {
+     "start": "surface.offset"
+    },
+    {
+     "shot": "offset-1-one-face"
+    }
+   ]
+  },
+  {
+   "name": "offset-two",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "block",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "face",
+       "body": "Block",
+       "point": [
+        20,
+        15,
+        20
+       ]
+      },
+      {
+       "type": "face",
+       "body": "Block",
+       "point": [
+        40,
+        15,
+        10
+       ]
+      }
+     ]
+    },
+    {
+     "start": "surface.offset"
+    },
+    {
+     "set": {
+      "Distance": "6 mm"
+     }
+    },
+    {
+     "shot": "offset-2-two-faces"
+    },
+    {
+     "set": {
+      "Corners": "ui.offset_apart"
+     },
+     "when": "after"
+    },
+    {
+     "shot": "offset-3-apart",
+     "when": "after"
+    },
+    {
+     "fold": "Advanced",
+     "when": "after"
+    },
+    {
+     "shot": "offset-4-tolerance",
+     "when": "after"
+    },
+    {
+     "set": {
+      "Corners": "ui.offset_joined"
+     },
+     "when": "after"
+    },
+    {
+     "shot": "offset-5-joined",
+     "when": "after"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "offset-6-result"
+    }
+   ]
+  },
+  {
+   "name": "offset-help",
+   "when": "after",
+   "model": "block",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "face",
+       "body": "Block",
+       "point": [
+        20,
+        15,
+        20
+       ]
+      },
+      {
+       "type": "face",
+       "body": "Block",
+       "point": [
+        40,
+        15,
+        10
+       ]
+      }
+     ]
+    },
+    {
+     "start": "surface.offset"
+    },
+    {
+     "move": {
+      "handle": "dialog:row:Corners"
+     }
+    },
+    {
+     "wait": 1.5
+    },
+    {
+     "shot": "offset-7-corners-help"
+    }
+   ]
+  },
+  {
+   "name": "offset-edit",
+   "when": "both",
+   "model": "offset-saved",
+   "steps": [
+    {
+     "edit": "Offset1"
+    },
+    {
+     "shot": "offset-8-edit-saved"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "offset-9-edit-ok"
+    }
+   ]
+  },
+  {
+   "name": "stitch",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "corner-gap",
+   "note": "Two walls 0.004 mm apart at the corner.",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "body",
+       "name": "Left"
+      },
+      {
+       "type": "body",
+       "name": "Right"
+      }
+     ]
+    },
+    {
+     "start": "surface.stitch"
+    },
+    {
+     "shot": "stitch-1-stays-open"
+    },
+    {
+     "set": {
+      "Tolerance": "0.005 mm"
+     }
+    },
+    {
+     "shot": "stitch-2-tolerance-raised"
+    },
+    {
+     "set": {
+      "ui.stitch_allow_open": true
+     },
+     "when": "after"
+    },
+    {
+     "shot": "stitch-3-open-intended",
+     "when": "after"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "stitch-4-result"
+    }
+   ]
+  },
+  {
+   "name": "stitch-wide",
+   "when": "both",
+   "model": "wide-gap",
+   "note": "A gap too wide for any tolerance: the refusal the hint speaks of.",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "body",
+       "name": "Left"
+      },
+      {
+       "type": "body",
+       "name": "Right"
+      }
+     ]
+    },
+    {
+     "start": "surface.stitch"
+    },
+    {
+     "shot": "stitch-5-wide-gap"
+    },
+    {
+     "set": {
+      "Tolerance": "1.1 mm"
+     }
+    },
+    {
+     "shot": "stitch-6-wide-gap-refused"
+    }
+   ]
+  },
+  {
+   "name": "stitch-help",
+   "when": "after",
+   "model": "corner-gap",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "body",
+       "name": "Left"
+      },
+      {
+       "type": "body",
+       "name": "Right"
+      }
+     ]
+    },
+    {
+     "start": "surface.stitch"
+    },
+    {
+     "move": {
+      "handle": "dialog:row:Tolerance"
+     }
+    },
+    {
+     "wait": 1.5
+    },
+    {
+     "shot": "stitch-7-tolerance-help"
+    }
+   ]
+  },
+  {
+   "name": "stitch-keep",
+   "when": "after",
+   "model": "open-box",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "body",
+       "name": "Block"
+      },
+      {
+       "type": "body",
+       "name": "Body1"
+      }
+     ]
+    },
+    {
+     "start": "surface.stitch"
+    },
+    {
+     "shot": "stitch-8-closed-solid"
+    },
+    {
+     "set": {
+      "ui.keep_as_surface": true
+     }
+    },
+    {
+     "shot": "stitch-9-keep-as-surface"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "stitch-10-surface-result"
+    }
+   ]
+  },
+  {
+   "name": "stitch-edit",
+   "when": "both",
+   "model": "stitch-saved",
+   "steps": [
+    {
+     "edit": "Stitch1"
+    },
+    {
+     "shot": "stitch-11-edit-saved"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "unstitch-start",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "tube",
+   "steps": [
+    {
+     "start": "surface.unstitch"
+    },
+    {
+     "shot": "unstitch-1-empty"
+    }
+   ]
+  },
+  {
+   "name": "unstitch-edges",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "tube",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "edge",
+       "body": "Tube",
+       "point": [
+        0,
+        0,
+        10
+       ]
+      }
+     ]
+    },
+    {
+     "start": "surface.unstitch"
+    },
+    {
+     "shot": "unstitch-2-edge-picked"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "unstitch-3-result"
+    }
+   ]
+  },
+  {
+   "name": "unstitch-refused",
+   "when": "after",
+   "model": "tube",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "edge",
+       "body": "Tube",
+       "point": [
+        20,
+        0,
+        10
+       ]
+      },
+      {
+       "type": "face",
+       "body": "Tube",
+       "point": [
+        10,
+        0,
+        10
+       ]
+      }
+     ]
+    },
+    {
+     "start": "surface.unstitch"
+    },
+    {
+     "expect": {
+      "ok": false
+     }
+    },
+    {
+     "shot": "unstitch-4-face-and-edge"
+    }
+   ]
+  },
+  {
+   "name": "unstitch-edit",
+   "when": "both",
+   "model": "tube-opened",
+   "steps": [
+    {
+     "edit": "Unstitch1"
+    },
+    {
+     "shot": "unstitch-5-edit-saved"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "untrim-flat",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "plate",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "face",
+       "body": "Plate",
+       "point": [
+        5,
+        5,
+        2
+       ]
+      }
+     ]
+    },
+    {
+     "start": "surface.untrim"
+    },
+    {
+     "shot": "untrim-1-flat"
+    },
+    {
+     "open_list": "ui.untrim_outer",
+     "when": "after"
+    },
+    {
+     "shot": "untrim-2-flat-choices",
+     "when": "after"
+    }
+   ]
+  },
+  {
+   "name": "untrim-round",
+   "when": "both",
+   "model": "quarter",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "face",
+       "body": "Quarter",
+       "point": [
+        7.0710678,
+        7.0710678,
+        10
+       ]
+      }
+     ]
+    },
+    {
+     "start": "surface.untrim"
+    },
+    {
+     "shot": "untrim-3-round"
+    },
+    {
+     "set": {
+      "ui.untrim_outer": "ui.untrim_outer_restore"
+     },
+     "when": "after"
+    },
+    {
+     "shot": "untrim-5-restore",
+     "when": "after"
+    },
+    {
+     "set": {
+      "ui.untrim_outer": "ui.untrim_outer_full"
+     },
+     "when": "after"
+    },
+    {
+     "shot": "untrim-6-full-turn",
+     "when": "after"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     },
+     "when": "after"
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     },
+     "when": "after"
+    },
+    {
+     "shot": "untrim-7-result",
+     "when": "after"
+    }
+   ]
+  },
+  {
+   "name": "untrim-round-list",
+   "when": "after",
+   "model": "quarter",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "face",
+       "body": "Quarter",
+       "point": [
+        7.0710678,
+        7.0710678,
+        10
+       ]
+      }
+     ]
+    },
+    {
+     "start": "surface.untrim"
+    },
+    {
+     "open_list": "ui.untrim_outer"
+    },
+    {
+     "shot": "untrim-4-round-choices"
+    }
+   ]
+  },
+  {
+   "name": "untrim-edit",
+   "when": "both",
+   "model": "quarter-full",
+   "steps": [
+    {
+     "edit": "Untrim1"
+    },
+    {
+     "shot": "untrim-8-edit-saved"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    }
+   ]
+  }
+ ]
+}
