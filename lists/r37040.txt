@@ -1,7 +1,0 @@
-eng-new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- list_trim_
-clippy|root|cargo clippy -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-smlib -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
-cli|root|cargo build -p solidcraft-cli
-rv2|root|CARGO_TARGET_DIR=$PWD/target python3 -I ~/l37040/rv2.py ~/l37040/rv2.json
-rv3|root|CARGO_TARGET_DIR=$PWD/target python3 -I ~/l37040/rv3.py ~/l37040/rv3.json
-lists|root|CARGO_TARGET_DIR=$PWD/target python3 -I ~/l37040/all.py ~/l37040/bundle.json
-panic-sites|sc|bash ~/drafts-panic-sites.sh
