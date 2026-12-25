@@ -41,7 +41,7 @@ fn assert_area(b: &Body, want: f64) {
 /// What [`upright`] on [`bending`] grows by over 30: 30 × 20 above z = 0, and below it
 /// ∫(50 − √(50² − x²)) = 1500 − (30 · 40 + 50² asin 0.6) / 2.
 fn grown_by_30() -> f64 {
-    600.0 + 1500.0 - 0.5 * (1200.0 + 2500.0 * 0.6_f64.asin())
+    600.0 + 1500.0 - 0.5 * (1200.0 + 2500.0 * cad_geom::det::asin(0.6))
 }
 
 /// The foot follows the base down its bend, in every mode, to (30, 0, √(50² − 30²) − 50 = −10),
@@ -101,7 +101,7 @@ fn the_foot_of_a_curved_sheet_follows_a_floor_that_turns() {
     let floor = sheet(&[[-60.0, 0.0], [0.0, 0.0], [60.0, -30.0]]);
     let opts = ExtendOptions { mode: ExtendMode::Natural, limit: ExtendLimit::Distance(30.0), neighbours: true, angle: 0.0 };
     let (out, notes) = extend_surface_keeping(&pipe, &[Vec3::new(0.0, 50.0, 10.0)], &opts, &[(&floor, None)]).unwrap();
-    assert_area(&out, 500.0 * PI + 600.0 + 1250.0 * (1.0 - 0.6_f64.cos()));
+    assert_area(&out, 500.0 * PI + 600.0 + 1250.0 * (1.0 - cad_geom::det::cos(0.6)));
     assert_eq!(notes, vec![]);
 }
 
@@ -206,7 +206,7 @@ fn standing() -> [Standing; 3] {
     };
     // a cubic's mean height is the mean of its control heights
     let over = |z: [f64; 4]| 30.0 * (20.0 - z.iter().sum::<f64>() / 4.0);
-    let back = 0.6_f64.asin();
+    let back = cad_geom::det::asin(0.6);
     let arc = |start: f64, sweep: f64| Seg2::Arc { center: v(0.0, -50.0), radius: 50.0, start, sweep };
     [
         Standing {

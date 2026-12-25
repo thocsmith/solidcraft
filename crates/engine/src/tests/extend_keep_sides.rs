@@ -39,7 +39,7 @@ fn area(s: &mut Session, name: &str) -> f64 {
 /// `Fin`'s area over x 0 … `x` on either side of the arch's top: 40 x above z = 0, and
 /// ∫(R − √(R² − x²)) below it.
 fn over(x: f64) -> f64 {
-    (40.0 + R) * x - 0.5 * (x * (R * R - x * x).sqrt() + R * R * (x / R).asin())
+    (40.0 + R) * x - 0.5 * (x * (R * R - x * x).sqrt() + R * R * cad_geom::det::asin(x / R))
 }
 
 /// Extended by 30 the fin's foot follows the arch, found by itself or named, to
@@ -118,7 +118,7 @@ fn a_side_cut_by_a_plane_stays_in_it() {
     run(&mut s, "surface.extrude", json!({"sketch": "P", "curves": ["a1"], "distance": 40, "body_name": "Pipe"}));
     run(&mut s, "surface.trim", json!({"body": "Pipe", "plane": {"origin": [0, 0, 10], "normal": [0.2, 0, 1]}, "keep": [-half, half, 38]}));
     run(&mut s, "surface.extend", json!({"body": "Pipe", "edges": [[0, 50, 25]], "distance": 30, "keep_sides": []}));
-    let want = 50.0 * (15.0 * std::f64::consts::PI - 10.0) + 900.0 + 500.0 * (1.0 - 0.6_f64.cos());
+    let want = 50.0 * (15.0 * std::f64::consts::PI - 10.0) + 900.0 + 500.0 * (1.0 - cad_geom::det::cos(0.6));
     assert!((area(&mut s, "Pipe") - want).abs() < 1e-3, "{}, not {want}", area(&mut s, "Pipe"));
 }
 
@@ -169,7 +169,7 @@ fn a_foot_crosses_a_hole_in_the_pipe_it_stands_on() {
         let said = r["warning"].as_str().unwrap_or_default();
         let from = format!("runs on past the end of `Pipe` at [{}, 0, -1.461]", 12 * side);
         assert!(said.contains(&from) && said.contains("That was a gap"), "{side}: {r}");
-        let half = 600.0 + 1500.0 - 0.5 * (1200.0 + 2500.0 * 0.6_f64.asin());
+        let half = 600.0 + 1500.0 - 0.5 * (1200.0 + 2500.0 * cad_geom::det::asin(0.6));
         assert!((area(&mut s, "Fin") - 2.0 * half).abs() < 1e-3, "{side}: {}, not {}", area(&mut s, "Fin"), 2.0 * half);
     }
 }
