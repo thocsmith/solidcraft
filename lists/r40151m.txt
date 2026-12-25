@@ -1,0 +1,5 @@
+mrg|root|bash ~/mrg.sh
+mrg-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+mrg-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+fmt|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
