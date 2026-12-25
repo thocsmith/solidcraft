@@ -2995,10 +2995,10 @@ fn rebuild_spline_takes_only_splines_from_a_selection_box() {
     d.take_box(&h.app.session, vec![line.clone()], false);
     assert!(d.inputs[0].items.is_empty(), "a line is no spline: {:?}", d.inputs[0].items);
     d.take_box(&h.app.session, vec![line.clone(), spline.clone()], false);
-    assert_eq!(d.inputs[0].items, [spline.clone()]);
+    assert_eq!(d.inputs[0].items, std::slice::from_ref(&spline));
     for add in [false, true] {
         d.take_box(&h.app.session, vec![line.clone()], add);
-        assert_eq!(d.inputs[0].items, [spline.clone()], "add: {add}");
+        assert_eq!(d.inputs[0].items, std::slice::from_ref(&spline), "add: {add}");
     }
 }
 
