@@ -99,6 +99,29 @@ impl ThicknessRamp {
             normal - in_plane * c,
         )
     }
+
+    /// The affine map that carries a flat sheet (the plane through `origin` with unit normal
+    /// `normal`) onto its skin at `c = 1` ([`ThicknessRamp::skin_plane`]), each point `p` of the
+    /// sheet to `p + t(p)·normal`: `x ↦ x + (t(origin) + g_P·(x − origin))·normal`, `g_P` the
+    /// gradient's part in the plane. A shear along the normal and a move, of determinant
+    /// `1 + g_P·normal = 1`: it keeps handedness and volume, lines stay lines and a conic a conic.
+    /// The matrix is in the row-vector convention (`p' = p·A + b`): rows 0-2 the images of x, y
+    /// and z, row 3 the move.
+    #[must_use]
+    pub fn skin_shear(&self, origin: Vec3, normal: Vec3) -> [[f64; 4]; 4] {
+        let in_plane = self.gradient - normal * self.gradient.dot(normal);
+        let row = |axis: Vec3| {
+            let image = axis + normal * in_plane.dot(axis);
+            [image.x, image.y, image.z, 0.0]
+        };
+        let by = normal * (self.at(origin) - in_plane.dot(origin));
+        [
+            row(Vec3::new(1.0, 0.0, 0.0)),
+            row(Vec3::new(0.0, 1.0, 0.0)),
+            row(Vec3::new(0.0, 0.0, 1.0)),
+            [by.x, by.y, by.z, 1.0],
+        ]
+    }
 }
 
 #[cfg(test)]
@@ -201,5 +224,37 @@ mod tests {
         let (o, m) = slant.skin_plane(v(0.0, 0.0, 0.0), v(0.0, 0.0, 1.0), 1.0);
         assert_eq!(m, v(-0.1, 0.0, 1.0));
         assert!((v(20.0, 0.0, 3.0) - o).dot(m).abs() < 1e-15);
+    }
+
+    /// The shear carries the sheet's points onto the skin plane. On XY with the ramp 3 at x = 40
+    /// falling to 1.5 at x = 80 (−1.5/40 = −0.0375 per unit), (40, 0, 0) goes to z = 3,
+    /// (60, 7, 0) to 3 − 20·0.0375 = 2.25 and (80, 20, 0) to 1.5, x and y as they were. On the
+    /// slanted plane through (1, 2, 3) with normal (0, 0.6, 0.8) and a ramp not along it, each
+    /// point `p` lands on `p + t(p)·n` and on `skin_plane`'s plane.
+    #[test]
+    fn the_shear_carries_a_flat_sheet_onto_its_skin() {
+        let under = |m: &[[f64; 4]; 4], p: Vec3| {
+            let c = |j: usize| p.x * m[0][j] + p.y * m[1][j] + p.z * m[2][j] + m[3][j];
+            v(c(0), c(1), c(2))
+        };
+        let r = ThicknessRamp::new(v(40.0, 0.0, 0.0), 3.0, v(80.0, 0.0, 0.0), 1.5).unwrap();
+        let m = r.skin_shear(v(10.0, 5.0, 0.0), v(0.0, 0.0, 1.0));
+        for (p, z) in [
+            (v(40.0, 0.0, 0.0), 3.0),
+            (v(60.0, 7.0, 0.0), 2.25),
+            (v(80.0, 20.0, 0.0), 1.5),
+        ] {
+            assert!((under(&m, p) - v(p.x, p.y, z)).len() < 1e-14, "{p}");
+        }
+        let (o, n) = (v(1.0, 2.0, 3.0), v(0.0, 0.6, 0.8));
+        let r = ThicknessRamp::new(v(0.0, 0.0, 0.0), -1.0, v(10.0, 5.0, -4.0), 2.0).unwrap();
+        let (m, (so, sn)) = (r.skin_shear(o, n), r.skin_plane(o, n, 1.0));
+        // Two directions in the plane: X, and (0, 0.8, −0.6).
+        for (a, b) in [(0.0, 0.0), (3.0, 0.0), (0.0, 5.0), (-7.0, 2.0)] {
+            let p = o + v(1.0, 0.0, 0.0) * a + v(0.0, 0.8, -0.6) * b;
+            let q = under(&m, p);
+            assert!((q - (p + n * r.at(p))).len() < 1e-14, "{p}");
+            assert!((q - so).dot(sn).abs() < 1e-14, "{p}");
+        }
     }
 }

@@ -2351,6 +2351,21 @@ pub fn offset_surface_each(
     refused("offset")
 }
 
+/// Faces `faces` of `body` each offset by its own of `distances`, which may change across a flat
+/// face, their shared edges as `corners` says.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn offset_surface_varying(
+    _body: &Body,
+    _faces: &[usize],
+    _distances: &[solidcraft_kernel_api::FaceDistance],
+    _tolerance: f64,
+    _corners: solidcraft_kernel_api::OffsetCorners,
+) -> Result<(Body, Vec<solidcraft_kernel_api::OffsetKeptApart>)> {
+    refused("offset")
+}
+
 /// The sheet `body` thickened.
 ///
 /// # Errors

@@ -696,6 +696,7 @@ pub use solidcraft_smlib::write_kernel_profiles;
 pub use kernel_case::traced_case;
 pub use rigor::with_rigor;
 pub use seam_ends::{SeamEndsSetApart, seam_ends_rejoined, seam_ends_set_apart};
+pub use solidcraft_kernel_api::FaceDistance;
 pub use solidcraft_kernel_api::OffsetCorners;
 pub use solidcraft_kernel_api::OffsetKeptApart;
 /// [`solidcraft_smlib::profiled`]: each solidcore-ops call's kernel profile, scoped per call
@@ -847,7 +848,7 @@ pub use surface_kind::terminals;
 pub use surface_kind::turns_about;
 pub use surface_kind::walls_draft_to;
 pub use surface_kind::weld_section_ends;
-pub use surface_offset::{offset_surface, offset_surface_each, offset_surface_with};
+pub use surface_offset::{offset_surface, offset_surface_each, offset_surface_varying, offset_surface_with};
 pub use surface_replace::replace_matched_face;
 pub use surface_ruled::Ruled;
 pub use surface_ruled::RuledCorners;

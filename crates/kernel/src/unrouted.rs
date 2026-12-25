@@ -409,6 +409,20 @@ pub fn offset_surface_each(
     solidcraft_kernel_solidcore::offset_surface_each(body, faces, distances, tolerance, corners)
 }
 
+/// [`solidcraft_kernel_solidcore::offset_surface_varying`], marking the OffsetFaces operation's
+/// family used, as [`offset_surface`] does: faces each by its own distance, which may change at a
+/// constant rate across a flat one (tangency-labs/solidcraft#34045).
+pub fn offset_surface_varying(
+    body: &Body,
+    faces: &[usize],
+    distances: &[FaceDistance],
+    tolerance: f64,
+    corners: OffsetCorners,
+) -> Result<(Body, Vec<OffsetKeptApart>)> {
+    let _ = which(OpKind::OffsetFaces);
+    solidcraft_kernel_solidcore::offset_surface_varying(body, faces, distances, tolerance, corners)
+}
+
 /// [`solidcraft_kernel_solidcore::offset_tool`], marking the OffsetFaces operation's family used.
 /// Asked first of the kernel holding the body, adopted over `[b]`; else solidcore's.
 #[allow(clippy::too_many_arguments)]

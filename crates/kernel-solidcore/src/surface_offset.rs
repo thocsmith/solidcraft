@@ -7,10 +7,15 @@
 //! they cross (tangency-labs/solidcraft#32027, [`crate::surfaces::offset_faces_joined`]); with
 //! [`OffsetCorners::Apart`] ([`offset_surface`]) they come apart. Faces that
 //! close up make a solid. An offset SMLib cannot make (one that would fold a face over) is its
-//! error, never a fitted surface.
+//! error, never a fitted surface. A distance that changes across a face
+//! ([`offset_surface_varying`], tangency-labs/solidcraft#34045) is taken on flat faces, whose
+//! offset by it is a plane too, so that is exact as well.
+
+use cad_geom::thickness_ramp::ThicknessRamp;
 
 use crate::body::Body;
-use crate::{KernelError, OffsetCorners, OffsetKeptApart, Result};
+use crate::surfaces::FaceMove;
+use crate::{FaceDistance, KernelError, OffsetCorners, OffsetKeptApart, Result};
 
 /// The picked faces of `body` (indices in its face order) offset by `distance` along their
 /// outward normals (negative: against them) into one surface body, each on its own: across a
@@ -24,7 +29,7 @@ use crate::{KernelError, OffsetCorners, OffsetKeptApart, Result};
 /// share no edge apart instead (#34218).
 pub fn offset_surface(body: &Body, faces: &[usize], distance: f64, tolerance: f64) -> Result<Body> {
     // one distance for every face, so what `picked` gives back is that distance for each
-    let (picked, _) = picked(body, faces, &vec![distance; faces.len()], tolerance)?;
+    let (picked, _) = picked_at(body, faces, &vec![distance; faces.len()], tolerance)?;
     crate::surfaces::offset_faces_as_stitched(body, &picked, distance, tolerance)
 }
 
@@ -63,30 +68,125 @@ pub fn offset_surface_each(
     tolerance: f64,
     corners: OffsetCorners,
 ) -> Result<(Body, Vec<OffsetKeptApart>)> {
-    let (picked, distances) = picked(body, faces, distances, tolerance)?;
+    let (picked, distances) = picked_at(body, faces, distances, tolerance)?;
     match corners {
         OffsetCorners::Apart => Ok((crate::surfaces::offset_faces_each(body, &picked, &distances, tolerance)?, Vec::new())),
         OffsetCorners::Extended => crate::surfaces::offset_faces_joined_each(body, &picked, &distances, tolerance),
     }
 }
 
+/// Below this change (mm) across a face a distance is the same everywhere on it, and below this
+/// magnitude it is none: the kernel's floor for a thickness ([`crate::thicken`]).
+const NO_CHANGE: f64 = 1e-9;
+
+/// [`offset_surface_each`] with distances that may each change at a constant rate across their
+/// face (tangency-labs/solidcraft#34045): face `faces[k]` goes to its points `p + t(p)·n`, `t` the
+/// distance at `p` ([`ThicknessRamp`]) and `n` its outward normal. On a flat face those points
+/// lie on a plane, onto which the face is carried by an affine map: nothing is fitted, and `t` may
+/// be zero or change sign on the face. A distance the same everywhere on its face is that
+/// distance, and with no other in the list this is [`offset_surface_each`], call for call.
+///
+/// Neighbours whose distances agree along the edge they share, and which meet smoothly there,
+/// stay joined. With [`OffsetCorners::Extended`] every edge shared in a group of joined faces of
+/// which one varies must stay so, or the offset is refused; with [`OffsetCorners::Apart`] the
+/// others come apart.
+///
+/// # Errors
+/// [`offset_surface_each`]'s; two places that are one point; (not supported yet) a distance that
+/// changes across a curved face, and with [`OffsetCorners::Extended`] a sharp edge in a group of
+/// joined faces of which one varies; with it, smooth neighbours at different distances.
+pub fn offset_surface_varying(
+    body: &Body,
+    faces: &[usize],
+    distances: &[FaceDistance],
+    tolerance: f64,
+    corners: OffsetCorners,
+) -> Result<(Body, Vec<OffsetKeptApart>)> {
+    let (picked, distances) = picked(body, faces, distances, tolerance)?;
+    let moves = picked.iter().zip(&distances).map(|(&face, distance)| face_move(body, face, distance)).collect::<Result<Vec<_>>>()?;
+    let constant: Option<Vec<f64>> = moves
+        .iter()
+        .map(|m| match m {
+            FaceMove::By(d) => Some(*d),
+            FaceMove::Ramp(_) => None,
+        })
+        .collect();
+    match (constant, corners) {
+        (Some(constant), _) => offset_surface_each(body, &picked, &constant, tolerance, corners),
+        (None, OffsetCorners::Apart) => Ok((crate::surfaces::offset_faces_sewn(body, &picked, &moves, tolerance, true, true)?, Vec::new())),
+        (None, OffsetCorners::Extended) => crate::surfaces::offset_faces_ramped(body, &picked, &moves, tolerance),
+    }
+}
+
+/// How `distance` moves face `face` of `body`: by one distance where it is the same all over the
+/// face, else a flat face by its ramp. Refused on a curved face.
+fn face_move(body: &Body, face: usize, distance: &FaceDistance) -> Result<FaceMove> {
+    let (from, from_distance, to, to_distance) = match *distance {
+        FaceDistance::Constant(d) => return Ok(FaceMove::By(d)),
+        FaceDistance::Varying { from, from_distance, to, to_distance } => (from, from_distance, to, to_distance),
+    };
+    let ramp = ThicknessRamp::new(from, from_distance, to, to_distance)
+        .ok_or_else(|| KernelError::Invalid("Offset: a distance that varies needs two different points and finite distances".into()))?;
+    let Some((along, _)) = ramp.slope() else { return Ok(FaceMove::By(from_distance)) };
+    let alone = crate::surfaces::taken(body, body.record(), &[(face, false)])?;
+    let [low, high] = ramp.range(crate::measure::levels_along_direction(&alone, ramp.from(), along)?);
+    if !(fits(low) && fits(high)) {
+        return Err(not_finite());
+    }
+    if high - low <= NO_CHANGE {
+        let steady = if low.abs() > high.abs() { low } else { high };
+        return Ok(FaceMove::By(if steady.abs() <= NO_CHANGE { 0.0 } else { steady }));
+    }
+    if body.planar_face(face).is_none() {
+        return Err(KernelError::Invalid(format!(
+            "not supported yet: a distance that varies across a curved face (face {face}, {} mm to {} mm); give it one distance",
+            crate::blend::trimmed_mm(low),
+            crate::blend::trimmed_mm(high)
+        )));
+    }
+    Ok(FaceMove::Ramp(ramp))
+}
+
+/// Whether an offset takes the distance `d`.
+fn fits(d: f64) -> bool {
+    d.is_finite() && d.abs() < 1e6
+}
+
+/// The refusal of a distance [`fits`] does not take.
+fn not_finite() -> KernelError {
+    KernelError::Invalid("the offset distance must be finite".into())
+}
+
+/// The distance `distance` is given by first.
+fn first_size(distance: &FaceDistance) -> f64 {
+    let [first, _] = distance.sizes();
+    first
+}
+
+/// [`picked`] for faces each at one distance.
+fn picked_at(body: &Body, faces: &[usize], distances: &[f64], tolerance: f64) -> Result<(Vec<usize>, Vec<f64>)> {
+    let constant: Vec<FaceDistance> = distances.iter().map(|d| FaceDistance::Constant(*d)).collect();
+    let (picked, at) = picked(body, faces, &constant, tolerance)?;
+    Ok((picked, at.into_iter().map(|d| first_size(&d)).collect()))
+}
+
 /// The faces `faces` of `body` each once, in the order given, each with its distance, and the
-/// distances and tolerance checked: [`offset_surface_each`]'s arguments.
-fn picked(body: &Body, faces: &[usize], distances: &[f64], tolerance: f64) -> Result<(Vec<usize>, Vec<f64>)> {
+/// distances and tolerance checked: [`offset_surface_varying`]'s arguments.
+fn picked(body: &Body, faces: &[usize], distances: &[FaceDistance], tolerance: f64) -> Result<(Vec<usize>, Vec<FaceDistance>)> {
     body.require_brep("offset")?;
     if distances.len() != faces.len() {
         return Err(KernelError::Invalid("the offset takes one distance for each picked face".into()));
     }
-    if !distances.iter().all(|d| d.is_finite() && d.abs() < 1e6) {
-        return Err(KernelError::Invalid("the offset distance must be finite".into()));
+    if !distances.iter().flat_map(FaceDistance::sizes).all(fits) {
+        return Err(not_finite());
     }
     if !(tolerance.is_finite() && (1e-6..=10.0).contains(&tolerance)) {
         return Err(KernelError::Invalid("the offset tolerance must be 0.000001…10 mm".into()));
     }
     let count = body.face_count();
     let mut picked: Vec<usize> = Vec::new();
-    let mut at: Vec<f64> = Vec::new();
-    let mut given_at: std::collections::BTreeMap<usize, f64> = std::collections::BTreeMap::new();
+    let mut at: Vec<FaceDistance> = Vec::new();
+    let mut given_at: std::collections::BTreeMap<usize, FaceDistance> = std::collections::BTreeMap::new();
     for (&i, &d) in faces.iter().zip(distances) {
         if i >= count {
             return Err(KernelError::Invalid("no such face".into()));
@@ -99,11 +199,7 @@ fn picked(body: &Body, faces: &[usize], distances: &[f64], tolerance: f64) -> Re
             }
             Some(given) if given == d => {}
             Some(given) => {
-                return Err(KernelError::Invalid(format!(
-                    "face {i} is picked twice, at {} mm and at {} mm: give each face one distance",
-                    crate::blend::trimmed_mm(given),
-                    crate::blend::trimmed_mm(d)
-                )));
+                return Err(KernelError::Invalid(format!("face {i} is picked twice, at {given} and at {d}: give each face one distance")));
             }
         }
     }
@@ -112,6 +208,10 @@ fn picked(body: &Body, faces: &[usize], distances: &[f64], tolerance: f64) -> Re
     }
     Ok((picked, at))
 }
+
+#[cfg(test)]
+#[path = "surface_offset_varying_tests.rs"]
+mod varying_tests;
 
 #[cfg(test)]
 mod tests {

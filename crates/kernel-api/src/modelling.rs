@@ -267,6 +267,46 @@ pub enum OffsetCorners {
     Apart,
 }
 
+/// How far Surface Offset moves one picked face along its normal (tangency-labs/solidcraft#34045).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FaceDistance {
+    /// The same signed distance everywhere on the face.
+    Constant(f64),
+    /// `from_distance` at `from` changing at a constant rate to `to_distance` at `to`, along the
+    /// line through them, and on at that rate past them.
+    Varying {
+        /// The first place.
+        from: Vec3,
+        /// The signed distance there.
+        from_distance: f64,
+        /// The second place.
+        to: Vec3,
+        /// The signed distance there.
+        to_distance: f64,
+    },
+}
+
+impl FaceDistance {
+    /// The distances it is given by: one, or the two at its places.
+    #[must_use]
+    pub fn sizes(&self) -> [f64; 2] {
+        match *self {
+            FaceDistance::Constant(d) => [d, d],
+            FaceDistance::Varying { from_distance, to_distance, .. } => [from_distance, to_distance],
+        }
+    }
+}
+
+impl std::fmt::Display for FaceDistance {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mm = crate::fit::trimmed_mm;
+        match *self {
+            FaceDistance::Constant(d) => write!(f, "{} mm", mm(d)),
+            FaceDistance::Varying { from_distance, to_distance, .. } => write!(f, "{} mm to {} mm", mm(from_distance), mm(to_distance)),
+        }
+    }
+}
+
 /// A wall Shell left thicker than asked: a feature of the body whose faces cannot be offset by
 /// the wall stays solid, and is wider than two walls (tangency-labs/solidcraft#36479). Said with
 /// the result, never silently.
