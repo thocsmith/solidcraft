@@ -1,0 +1,9 @@
+gate-chk|root|cargo check -p solidcraft-engine --all-targets --keep-going
+eng-new|root|cargo test -p solidcraft-engine --lib --test integration --no-fail-fast -- saved_by_0_ across_smooth_edges_is_an_option of_a_drawn_line_is_cut added_to_the_timeline_is_read a_copied_offset_curve_is_cut paste_new_keeps_the_ids
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- offset_curve offset_curves spline_is_reversed spline_reverse offset_rings repair_link sketch_3d inset an_offset saved_by_0_72_0
+clippy|root|cargo clippy -p solidcraft-engine --all-targets -- -D warnings
+fmt|root|cargo fmt --all --check
+mrg-fetch|root|git fetch -q upstream main
+mrg|root|bash ~/mrg.sh
+mrg-head|root|git log -1 --format=%H:%P
+mchk|root|cargo check -p solidcraft-sketch -p solidcraft-engine -p solidcraft-ui-egui --all-targets

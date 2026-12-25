@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"r35277j","sha":"0e67e551326cbad08cfc75498f15c5a203df3b0d","rows":["chk-sc","chk","fmt","clippy","rv","fp"]},{"run":"r35277k","sha":"0e67e551326cbad08cfc75498f15c5a203df3b0d","rows":["eng-new","sketch"]}]
+        include: [{"run":"r35320g1","sha":"30bb8ef485486895fb524d7d5bc210bb4f4e3c91","rows":["gate-chk","eng-new","integ","clippy","fmt","mrg-fetch","mrg","mrg-head","mchk"]},{"run":"r35320g2","sha":"30bb8ef485486895fb524d7d5bc210bb4f4e3c91","rows":["gate-chk","red-field-MUST-FAIL"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -73,6 +73,18 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[5] }}
         working-directory: src
         run: $ROW 5
+      - name: ${{ matrix.rows[6] }}
+        if: ${{ !cancelled() && matrix.rows[6] }}
+        working-directory: src
+        run: $ROW 6
+      - name: ${{ matrix.rows[7] }}
+        if: ${{ !cancelled() && matrix.rows[7] }}
+        working-directory: src
+        run: $ROW 7
+      - name: ${{ matrix.rows[8] }}
+        if: ${{ !cancelled() && matrix.rows[8] }}
+        working-directory: src
+        run: $ROW 8
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end

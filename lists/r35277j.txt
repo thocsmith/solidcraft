@@ -1,6 +1,0 @@
-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-fmt|root|cargo fmt --all --check
-clippy|root|cargo clippy -p solidcraft-sketch -p solidcraft-doc -p solidcraft-feature-sheet-metal -p solidcraft-kernel-solidcore --all-targets -- -D warnings
-rv|root|scripts/test-result-versions-pending.sh
-fp|root|scripts/test-format-pending.sh
