@@ -7,6 +7,10 @@
 //! the job's own stop ([`job_stopped`]), so nothing that built before is refused: the rows as
 //! given are main's, and what is built on them is main's result.
 //!
+//! The common-knot rows are skinned at the parameters the rows as given would have
+//! ([`params_as_given`]): the skin's own are averages over control points, which other knots
+//! move, and with three sections or more the face between the sections would move with them.
+//!
 //! A design saved before this keeps the exact union (`united_knots`, which the application
 //! passes for a loft it marked): what was made on its net (an Edit Face's field) still finds it.
 //!
@@ -21,6 +25,7 @@ use solidcore::kernel::{CancelToken, Kernel};
 use solidcore::nurbs::crv_basic::Curve as NurbCurve;
 use solidcore::nurbs::crv_common_knots::common_knots_within;
 use solidcore::nurbs::math::{CPoint, NOW};
+use solidcore::sweep::skin_ends::chord_length_section_params;
 use solidcore::SolidError;
 
 use super::{flat_len, nurbs, Curve, Out, CURVE_MAX_POINTS, FLAT_MAX_LEN, MAX_CURVES};
@@ -32,6 +37,9 @@ const OP: &str = "solidcore_ops::sweep::common_knots";
 /// each column put on common knots ([`on_common_knots`]); where that changed a column and the
 /// attempt fails for any reason but the job's own stop ([`job_stopped`]), `attempt` again on
 /// `all` as given: the loft as it was built before, with main's answer, a refusal included.
+/// An attempt on changed columns is given the parameters the sections have as given
+/// ([`params_as_given`], spaced as `homogeneous_spacing` says), so the loft between the sections
+/// moves with its rows alone; one on `all` as given is given none.
 /// Without a column changed, or with `united_knots` (a loft a design saved before
 /// tangency-labs/solidcraft#34057), the one attempt on `all` as given.
 /// The curves are copied only once a column of them changes.
@@ -43,7 +51,8 @@ pub(super) fn with_common_knots<T>(
     all: &[Curve],
     columns: usize,
     united_knots: bool,
-    mut attempt: impl FnMut(&mut Kernel, &[Curve]) -> solidcore::Result<Out<T>>,
+    homogeneous_spacing: bool,
+    mut attempt: impl FnMut(&mut Kernel, &[Curve], Option<&[f64]>) -> solidcore::Result<Out<T>>,
 ) -> solidcore::Result<Out<T>> {
     let common = if united_knots {
         None
@@ -51,7 +60,12 @@ pub(super) fn with_common_knots<T>(
         on_common_knots(k, all, columns)?
     };
     if let Some(common) = common {
-        match attempt(k, &common) {
+        let made = match params_as_given(k, all, columns, homogeneous_spacing) {
+            Ok(Ok(params)) => attempt(k, &common, params.as_deref()),
+            Ok(Err(e)) => Ok(Err(e)),
+            Err(e) => Err(e),
+        };
+        match made {
             Ok(Ok(made)) => return Ok(Ok(made)),
             Ok(Err(e))
                 if job_stopped(
@@ -76,7 +90,32 @@ pub(super) fn with_common_knots<T>(
             Ok(Err(_)) | Err(_) => {}
         }
     }
-    attempt(k, all)
+    attempt(k, all, None)
+}
+
+/// The parameters the skin through `all` as given spaces its sections at, for the skin through
+/// the same sections on other knots ([`SkinStarts::section_params`](solidcore::sweep::skin_ends::SkinStarts)):
+/// chord lengths are averaged over the sections' control points or over points placed by their
+/// knots, so the common-knot rows' own would be others, and the skin between the sections would
+/// move by far more than its rows did. `None` for two sections, at 0 and 1 on any knots.
+///
+/// # Errors
+/// The parse's, inside; the kernel's, the job's stops included.
+fn params_as_given(
+    k: &Kernel,
+    all: &[Curve],
+    columns: usize,
+    homogeneous_spacing: bool,
+) -> solidcore::Result<Out<Option<Vec<f64>>>> {
+    if all.len() <= columns.saturating_mul(2) {
+        return Ok(Ok(None));
+    }
+    let made = match super::parse(k, all) {
+        Ok(made) => made,
+        Err(e) => return Ok(Err(e)),
+    };
+    chord_length_section_params(k, columns, &made.curves, homogeneous_spacing)
+        .map(|params| Ok(Some(params)))
 }
 
 /// Whether an error, `cancelled` or `out_of_fuel`, is the job's own stop, which no retry may
@@ -274,7 +313,8 @@ mod tests {
                 &rows,
                 1,
                 false,
-                |_, all| -> solidcore::Result<Out<usize>> {
+                false,
+                |_, all, _| -> solidcore::Result<Out<usize>> {
                     given.push(all.to_vec());
                     if given.len() == 1 {
                         return Err(e.clone());
@@ -294,7 +334,8 @@ mod tests {
             &rows,
             1,
             false,
-            |_, all| -> solidcore::Result<Out<()>> {
+            false,
+            |_, all, _| -> solidcore::Result<Out<()>> {
                 given.push(all.to_vec());
                 Ok(Err(Error::Argument))
             },
@@ -308,7 +349,8 @@ mod tests {
             &rows,
             1,
             false,
-            |_, _| -> solidcore::Result<Out<()>> {
+            false,
+            |_, _, _| -> solidcore::Result<Out<()>> {
                 calls += 1;
                 Err(SolidError::cancelled("t"))
             },
@@ -319,7 +361,8 @@ mod tests {
             &rows,
             1,
             false,
-            |_, _| -> solidcore::Result<Out<()>> {
+            false,
+            |_, _, _| -> solidcore::Result<Out<()>> {
                 calls += 1;
                 Ok(Err(Error::Cancelled))
             },
@@ -336,7 +379,8 @@ mod tests {
             &rows,
             1,
             false,
-            |k, _| -> solidcore::Result<Out<()>> {
+            false,
+            |k, _, _| -> solidcore::Result<Out<()>> {
                 calls += 1;
                 k.check_cancelled("t")?;
                 Ok(Ok(()))
@@ -359,7 +403,8 @@ mod tests {
                 &rows,
                 1,
                 united_knots,
-                |_, all| -> solidcore::Result<Out<()>> {
+                false,
+                |_, all, _| -> solidcore::Result<Out<()>> {
                     given.push(all.to_vec());
                     Ok(Ok(()))
                 },
@@ -370,6 +415,102 @@ mod tests {
         };
         assert_eq!(skinned_on(true), rows);
         assert_ne!(skinned_on(false), rows, "the common-knot rows");
+    }
+
+    /// Three sections, each one cubic with knots of its own cut in (sevenths, elevenths and
+    /// thirteenths): the common knots are no interior knot at all, 4 points a row. In the powers
+    /// of t the rows are (30t, 4t², 0), (30t, 12t², 20) and (90t, 20t³, 60), so the mean chord
+    /// ratio that places the middle row is 0.28543 over the 32 points of the exact union and
+    /// 0.28343 over the 4: the skin at its own parameters would lie up to 0.18 between the rows
+    /// from the one before. At the parameters of the rows as given it lies within the rows' own
+    /// movement (at most the approximation tolerance) times the most the quadratic across the
+    /// rows makes of it, the largest sum of the absolute values of its three weights: 1.9 for a
+    /// middle row at 0.285. The rows given on 4 points move no knots and are the skin at the
+    /// parameters of 4 points: the 0.18 is seen.
+    #[test]
+    fn fewer_knots_leave_the_loft_between_three_sections_where_it_was() {
+        use crate::eval_surface::ExactSurface;
+        use solidcore::sweep::skin_ends::{SkinEnd, SkinStarts};
+        use solidcore_record::Vec3;
+        let beziers = [
+            [
+                [0.0, 0.0, 0.0],
+                [10.0, 0.0, 0.0],
+                [20.0, 4.0 / 3.0, 0.0],
+                [30.0, 4.0, 0.0],
+            ],
+            [
+                [0.0, 0.0, 20.0],
+                [10.0, 0.0, 20.0],
+                [20.0, 4.0, 20.0],
+                [30.0, 12.0, 20.0],
+            ],
+            [
+                [0.0, 0.0, 60.0],
+                [30.0, 0.0, 60.0],
+                [60.0, 0.0, 60.0],
+                [90.0, 20.0, 60.0],
+            ],
+        ];
+        let cut = |b: [[f64; 3]; 4], n: u32| {
+            let cuts: Vec<f64> = (1..n).map(|i| f64::from(i) / f64::from(n)).collect();
+            cut_cubic(b, &cuts)
+        };
+        let [a, b, c] = beziers;
+        let rows = vec![cut(a, 7), cut(b, 11), cut(c, 13)];
+        let k = Kernel::default();
+        let common = on_common_knots(&k, &rows, 1).unwrap().unwrap();
+        for row in &common {
+            assert!(matches!(row, Curve::Nurbs { points, .. } if points.len() == 4));
+        }
+        let points = |rows: &[Curve], united_knots: bool| {
+            let sections: Vec<Vec<Curve>> = rows.iter().map(|r| vec![r.clone()]).collect();
+            let (body, _) = super::super::skinned_sheet(
+                &sections,
+                2,
+                [SkinEnd::Free; 2],
+                SkinStarts::default(),
+                united_knots,
+            )
+            .unwrap();
+            let (record, _) = body.to_record().unwrap();
+            assert_eq!(record.faces.len(), 1);
+            let face = &record.faces[0];
+            let surface = ExactSurface::new(&face.surface).unwrap();
+            let [[u0, u1], [v0, v1]] = face.domain;
+            let mut out = Vec::new();
+            for i in 0..=20 {
+                for j in 0..=8 {
+                    let u = u0 + (u1 - u0) * f64::from(i) / 20.0;
+                    let v = v0 + (v1 - v0) * f64::from(j) / 8.0;
+                    out.push(surface.point([u, v]).unwrap());
+                }
+            }
+            out
+        };
+        let apart = |a: &[Vec3], b: &[Vec3]| {
+            assert_eq!(a.len(), b.len());
+            a.iter()
+                .zip(b)
+                .map(|(p, q)| (p.x - q.x).hypot(p.y - q.y).hypot(p.z - q.z))
+                .fold(0.0, f64::max)
+        };
+        let united = points(&rows, true);
+        let made = apart(&united, &points(&rows, false));
+        let tol = context_approx_tol_3d(&k, None, SmallTopoType::NormalSize);
+        assert!(made <= 1.9 * tol, "{made}");
+        let own = apart(&united, &points(&common, true));
+        assert!((0.1..0.2).contains(&own), "{own}");
+    }
+
+    /// Two sections are at 0 and 1 on any knots: no parameters are worked out for them.
+    #[test]
+    fn two_sections_are_given_no_parameters() {
+        let k = Kernel::default();
+        assert!(matches!(
+            params_as_given(&k, &cut_apart(), 1, false),
+            Ok(Ok(None))
+        ));
     }
 
     /// A cancelled kernel stops before the first column (`CodeRabbit` on #35144): the
@@ -408,7 +549,8 @@ mod tests {
             &rows,
             1,
             false,
-            |_, _| -> solidcore::Result<Out<()>> {
+            false,
+            |_, _, _| -> solidcore::Result<Out<()>> {
                 calls += 1;
                 Ok(Ok(()))
             },
