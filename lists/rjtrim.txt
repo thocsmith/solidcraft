@@ -1,0 +1,36 @@
+gate-sc|sc|cargo check -p solidcore-kernel -p solidcore-ops --tests
+gate-chk|root|cargo check -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc --tests
+gate-eng|root|cargo check -p solidcraft-engine --tests
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub
+sc-new|sc|cargo test -p solidcore-kernel --lib -- sheet_ --skip the_plane_sphere_sheet_area
+ks-new|root|cargo test -p solidcraft-kernel-solidcore --lib -- pair_left_open:: sheet_list::
+ks-surf|root|cargo test -p solidcraft-kernel-solidcore --lib -- surface_trim:: surface_extend
+eng-new|root|cargo test -p solidcraft-engine --lib -- mutual_trim
+eng-surf|root|cargo test -p solidcraft-engine --lib -- list_trim extend_beside cmd::surface:: surface_fillet
+rv|root|cargo test -p solidcraft-kernel --lib -- result_versions
+doc|root|cargo test -p solidcraft-doc --lib -- model_cache eval_cost
+cli|root|cargo build -p solidcraft-cli
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+clip-sc|sc|cargo clippy -p solidcore-kernel --all-targets -- -D warnings
+int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema midsurface delete_face offset_face_sheet mutual_trim
+panic|sc|bash ~/drafts-panic-sites.sh
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
