@@ -327,12 +327,20 @@ surface_untrim
   remap_bodies: face.body
 surface_extend
   remap_bodies: body
+surface_extend_each
+  remap_bodies: body
 surface_extend_to_plane
   remap_refs: up_to.plane.base.base.feature
   remap_bodies: body
 surface_extend_to_face
   remap_bodies: body, up_to.face.body
+surface_extend_to_point
+  remap_bodies: body
+surface_extend_to_vertex
+  remap_bodies: body, up_to.vertex.body
 surface_extend_law
+  remap_bodies: body
+surface_extend_law_direction
   remap_bodies: body
 surface_ruled
   remap_bodies: body

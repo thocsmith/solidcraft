@@ -4743,6 +4743,70 @@ fn extend_dialog_builds_a_law_extension_at_an_angle_and_reopens_it() {
     assert_eq!(crate::timeline::icon_of(&h.app.session.doc.features.last().unwrap().kind), "surface_extend");
 }
 
+/// Round corners and a fixed direction (#34043) that a script saved: OK on the unchanged window
+/// rebuilds the same feature with either. A direction opens with Set by on Direction and no Angle
+/// row; Set by Angle, 30° or 0°, takes its place. Continue drops the corners.
+#[test]
+fn the_extend_window_keeps_a_law_extensions_corners_and_direction() {
+    let mut h = law_sheet();
+    let ok = |h: &mut crate::scenario::Harness| {
+        h.step(&json!({"widget":"OK"})).unwrap();
+        assert!(h.app.dialog.is_none(), "{:?}", h.app.session.log);
+    };
+    let edit = |h: &mut crate::scenario::Harness| {
+        let name = h.app.session.doc.features.last().unwrap().name.clone();
+        h.step(&json!({"call":"ui.editFeature","params":{"feature": name}})).unwrap();
+        h.frames(4);
+    };
+    let law = |extra: serde_json::Value| {
+        let mut p = json!({"body":"Sheet","edges":[[10,5,0]],"distance":"5 mm","mode":"law"});
+        for (k, v) in extra.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        p
+    };
+    h.app.run("surface.extend", law(json!({"direction":[0.0,0.0,1.0]}))).unwrap();
+    h.frames(4);
+    let made = last_extend(&h);
+    assert_eq!(made["direction"], json!([0.0, 0.0, 1.0]));
+    edit(&mut h);
+    ok(&mut h);
+    assert_eq!(last_extend(&h), made);
+    for angle in ["30 deg", "0 deg"] {
+        edit(&mut h);
+        assert!(!row_shown("Angle"), "a direction stands instead");
+        choose_in(&mut h, "ui.extend_set_by", "ui.angle");
+        assert!(row_shown("Angle"));
+        assert_eq!(extend_values(&h).3, "0 deg", "the angle a new strip starts with");
+        type_extend(&mut h, "5 mm", angle);
+        ok(&mut h);
+        let saved = last_extend(&h);
+        assert_eq!(saved["angle"], angle);
+        assert!(saved.get("direction").is_none(), "{saved}");
+        h.app.run("edit.undo", json!({})).unwrap();
+        assert_eq!(last_extend(&h), made);
+    }
+    // The unchanged OK was a step of its own: undone, then the extension, so that the edge is the
+    // sheet's boundary again.
+    for _ in 0..2 {
+        h.app.run("edit.undo", json!({})).unwrap();
+    }
+    assert!((sheet_measure(&h).area - 100.0).abs() < 1e-9, "the square again: {}", sheet_measure(&h).area);
+
+    h.app.run("surface.extend", law(json!({"corners":"round","angle":"30 deg"}))).unwrap();
+    h.frames(4);
+    let made = last_extend(&h);
+    assert_eq!(made["corners"], "round");
+    edit(&mut h);
+    ok(&mut h);
+    assert_eq!(last_extend(&h), made);
+    edit(&mut h);
+    choose_in(&mut h, "Type", "ui.extend_continue");
+    ok(&mut h);
+    let saved = last_extend(&h);
+    assert!(saved.get("corners").is_none(), "{saved}");
+}
+
 /// Two faces extended at each other (#31078) show that limit in their Extend window: Extent
 /// Type Each Other, no Distance field, `up_to: "each_other"` sent with no distance, and OK on the
 /// unchanged window rebuilds the same feature. Choosing Distance shows its field and clears the
@@ -5417,6 +5481,818 @@ fn extend_dialog_keeps_neighbours_turned_off_by_a_script() {
     edit_last(&mut h);
     choose_in(&mut h, "Extent Type", "ui.distance");
     assert_eq!(extend_sent(&h)["neighbours"], false);
+}
+
+/// The Extend window opened on the edges of `Sheet` through `edges`, at `distance`.
+fn open_extend_at(h: &mut crate::scenario::Harness, edges: &[[f64; 3]], distance: &str) {
+    h.app.session.selection = edges.iter().map(|&[x, y, z]| crate::dialogs::edge_sel(&h.app.session, Vec3::new(x, y, z)).expect("an edge")).collect();
+    h.app.start("surface.extend");
+    h.frames(2);
+    type_extend(h, distance, "0 deg");
+}
+
+/// What Distance per Edge holds in the open Extend window: a card for each edge that doesn't
+/// follow the Distance.
+fn extend_cards(h: &mut crate::scenario::Harness) -> &mut Vec<crate::pick_values::PickValue> {
+    match &mut h.app.dialog {
+        Some(Dialog { kind: Kind::Surface(crate::dialogs_surface::Surf::Extend { own, .. }), .. }) => own,
+        _ => panic!("the Extend window is open"),
+    }
+}
+
+/// Types `value` in the card of the picked edge `n` (from 0), as its box does; "" empties it.
+fn type_card(h: &mut crate::scenario::Harness, n: usize, value: &str) {
+    let Some(Sel::Edge { body, point, .. }) = h.app.dialog.as_ref().unwrap().inputs[0].items.get(n).cloned() else { panic!("edge {n}") };
+    let own = extend_cards(h);
+    own.retain(|card| card.point != point);
+    own.push(crate::pick_values::PickValue { body, point, value: value.into(), ends: None, end: String::new() });
+    h.frames(2);
+}
+
+fn section_shown() -> bool {
+    crate::scenario::rect_of("dialog:section:ui.distance_per_edge").is_some()
+}
+
+/// OK on an extension opened for editing and left alone keeps it exactly as it was saved.
+fn ok_changes_nothing(h: &mut crate::scenario::Harness) {
+    let saved = last_extend(h);
+    edit_last(h);
+    press_ok(h);
+    assert_eq!(last_extend(h), saved, "OK without a change keeps the feature");
+}
+
+const X20: [f64; 3] = [20.0, 10.0, 0.0];
+const Y20: [f64; 3] = [10.0, 20.0, 0.0];
+const X0: [f64; 3] = [0.0, 10.0, 0.0];
+
+/// An edge follows the Distance until its card has a distance of its own. The 20 × 20 sheet, its
+/// edges x = 20 and y = 20 picked: at 5 both, 25 × 25; with 10 typed for y = 20, 25 × 30 = 750 mm².
+/// Edited, the Distance made 7 moves the first edge alone (27 × 30 = 810); the card emptied, both
+/// follow it (27 × 27 = 729) and the feature has one distance again, also when it is opened anew.
+#[test]
+fn extend_dialog_gives_an_edge_a_distance_of_its_own() {
+    let mut h = sheet_and_wall();
+    open_extend_at(&mut h, &[X20, Y20], "5 mm");
+    assert!(section_shown());
+    assert_picks_placed();
+    assert_eq!(extend_sent(&h)["distance"], "5 mm", "one distance while both follow it");
+    type_card(&mut h, 1, "10 mm");
+    assert_eq!(extend_sent(&h)["distance"], json!(["5 mm", "10 mm"]));
+    press_ok(&mut h);
+    assert!((area_of(&h, "Sheet") - 750.0).abs() < 1e-6);
+    ok_changes_nothing(&mut h);
+    assert!((area_of(&h, "Sheet") - 750.0).abs() < 1e-6);
+
+    edit_last(&mut h);
+    assert_eq!(extend_values(&h).0, "5 mm");
+    assert_eq!(extend_cards(&mut h).iter().map(|c| c.value.clone()).collect::<Vec<_>>(), ["10 mm"]);
+    type_extend(&mut h, "7 mm", "0 deg");
+    assert_eq!(extend_sent(&h)["distance"], json!(["7 mm", "10 mm"]), "only the edge that follows moves");
+    press_ok(&mut h);
+    assert!((area_of(&h, "Sheet") - 810.0).abs() < 1e-6);
+
+    edit_last(&mut h);
+    type_card(&mut h, 1, "");
+    assert_eq!(extend_sent(&h)["distance"], json!(["7 mm", "7 mm"]), "said for each, or the saved 10 would come back");
+    press_ok(&mut h);
+    assert!((area_of(&h, "Sheet") - 729.0).abs() < 1e-6);
+    assert!(last_extend(&h).get("edge_distances").is_none());
+    edit_last(&mut h);
+    assert!(extend_cards(&mut h).is_empty(), "turned off, it stays off");
+    assert_eq!(extend_sent(&h)["distance"], "7 mm");
+}
+
+/// The Distance shows what most edges have, so the first edge's card is still its own when the
+/// feature is opened: x = 20 by 10, y = 20 and x = 0 by 5, 35 × 25 = 875 mm². The distances stay
+/// with their edges whichever pick is taken away or added, in any order.
+#[test]
+fn extend_dialog_keeps_each_distance_on_its_edge() {
+    let mut h = sheet_and_wall();
+    open_extend_at(&mut h, &[X20, Y20, X0], "5 mm");
+    type_card(&mut h, 0, "10 mm");
+    press_ok(&mut h);
+    assert!((area_of(&h, "Sheet") - 875.0).abs() < 1e-6);
+    ok_changes_nothing(&mut h);
+
+    edit_last(&mut h);
+    assert_eq!(extend_values(&h).0, "5 mm", "the distance two of the three have");
+    assert_eq!(extend_cards(&mut h).len(), 1);
+    let picks = h.app.dialog.as_ref().unwrap().inputs[0].items.clone();
+    let mut pick = |order: &[usize], sent: serde_json::Value| {
+        h.app.dialog.as_mut().unwrap().inputs[0].items = order.iter().map(|&i| picks[i].clone()).collect();
+        h.frames(2);
+        assert_eq!(extend_sent(&h)["distance"], sent, "{order:?}");
+    };
+    pick(&[2, 1, 0], json!(["5 mm", "5 mm", "10 mm"]));
+    pick(&[0, 2], json!(["10 mm", "5 mm"]));
+    pick(&[0, 2, 1], json!(["10 mm", "5 mm", "5 mm"]));
+    // The edge taken away takes its card with it: picked again, it follows the Distance.
+    pick(&[1, 2], json!(["5 mm", "5 mm"]));
+    pick(&[0, 1, 2], json!(["5 mm", "5 mm", "5 mm"]));
+}
+
+/// Distance per Edge shows with a Distance and two edges, or one whose distance can vary along it:
+/// a flat sheet's, extended as it is. Not one edge of a curved sheet, nor with another extent.
+#[test]
+fn extend_dialog_shows_distance_per_edge_where_it_applies() {
+    let mut h = sheet_and_wall();
+    open_extend_at(&mut h, &[X20], "5 mm");
+    assert!(section_shown(), "a flat sheet's edge can vary");
+    choose_in(&mut h, "Continuity", "Tangent (G1)");
+    assert!(!section_shown(), "a tangent extension takes no varying distance");
+    h.app.dialog = None;
+
+    open_extend_at(&mut h, &[X20, Y20], "5 mm");
+    choose_in(&mut h, "Continuity", "Tangent (G1)");
+    assert!(section_shown(), "two edges can each have one");
+    for extent in ["ui.to_object", "ui.extend_each_other", "ui.extend_bounds"] {
+        choose_in(&mut h, "Extent Type", extent);
+        assert!(!section_shown(), "{extent}");
+        assert_picks_placed();
+    }
+    choose_in(&mut h, "Extent Type", "ui.distance");
+    assert!(section_shown());
+
+    let mut curved = half_cylinder_cut();
+    open_extend_on(&mut curved, Vec3::new(0.0, 10.0, 10.0));
+    assert!(!section_shown(), "one edge of a curved sheet");
+}
+
+/// The switch in an edge's card: from 0 at one end of x = 20 to 10 at the other, the 20 × 20 sheet
+/// gains half of 20 × 10: 500 mm². OK keeps it as saved. Turned off, the edge goes by the Distance
+/// (6: 20 × 26 = 520) and opens so again.
+#[test]
+fn extend_dialog_varies_a_distance_along_an_edge() {
+    let mut h = sheet_and_wall();
+    open_extend_at(&mut h, &[X20], "6 mm");
+    h.step(&json!({"click": {"handle": "dialog:section:ui.distance_per_edge"}})).unwrap();
+    h.frames(2);
+    assert!(crate::scenario::handle_at("dialog:Edge 1 size").is_some(), "one card is open");
+    assert!(crate::scenario::handle_at("dialog:Edge 1 end").is_none());
+    h.step(&json!({"click": {"handle": "dialog:Edge 1 varies"}})).unwrap();
+    h.frames(2);
+    assert!(crate::scenario::handle_at("dialog:Edge 1 end").is_some(), "the switch adds the end");
+    assert!(crate::scenario::rect_of("viewport:edge_1:start").is_some() && crate::scenario::rect_of("viewport:edge_1:end").is_some());
+    let sizes = |h: &crate::scenario::Harness| -> Vec<String> {
+        let sent = extend_sent(h);
+        sent["distance"][0]["sizes"].as_array().expect("two places").iter().map(|p| p["size"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(sizes(&h), ["6 mm", "6 mm"], "both ends follow the Distance");
+    {
+        let card = &mut extend_cards(&mut h)[0];
+        card.value = "0 mm".into();
+        card.end = "10 mm".into();
+    }
+    h.frames(2);
+    assert_eq!(sizes(&h), ["0 mm", "10 mm"]);
+    press_ok(&mut h);
+    assert!((area_of(&h, "Sheet") - 500.0).abs() < 1e-6);
+    ok_changes_nothing(&mut h);
+    assert!((area_of(&h, "Sheet") - 500.0).abs() < 1e-6);
+
+    edit_last(&mut h);
+    type_extend(&mut h, "6 mm", "0 deg");
+    assert_eq!(extend_sent(&h)["distance"], "0 mm", "no end follows the Distance: unchanged, the saved distances are kept");
+    {
+        let card = &mut extend_cards(&mut h)[0];
+        card.value.clear();
+        card.ends = None;
+    }
+    h.frames(2);
+    assert_eq!(extend_sent(&h)["distance"], json!(["6 mm"]));
+    press_ok(&mut h);
+    assert!((area_of(&h, "Sheet") - 520.0).abs() < 1e-6);
+    assert!(last_extend(&h).get("varying").is_none());
+    edit_last(&mut h);
+    assert!(extend_cards(&mut h).is_empty(), "turned off, it stays off");
+}
+
+/// Twelve edges, the seventh with a distance of its own: a list of twelve goes out, in the order
+/// picked, and an edit that changes nothing keeps it.
+#[test]
+fn extend_dialog_holds_a_card_for_each_of_twelve_edges() {
+    let corners: [[i32; 2]; 12] = [[0, 10], [4, 4], [10, 0], [20, 0], [26, 4], [30, 10], [30, 20], [26, 26], [20, 30], [10, 30], [4, 26], [0, 20]];
+    let mut h = crate::scenario::Harness::new();
+    h.app.home.open = false;
+    for (command, params) in [
+        ("sketch.create", json!({"plane":"XY","name":"F"})),
+        ("sketch.line", json!({"points": corners, "closed": true})),
+        ("sketch.finish", json!({})),
+        ("surface.patch", json!({"sketch":"F","body_name":"Sheet"})),
+    ] {
+        h.app.run(command, params).unwrap();
+    }
+    h.frames(4);
+    let middles: Vec<[f64; 3]> =
+        corners.iter().zip(corners.iter().cycle().skip(1)).map(|(a, b)| [f64::from(a[0] + b[0]) / 2.0, f64::from(a[1] + b[1]) / 2.0, 0.0]).collect();
+    open_extend_at(&mut h, &middles, "1 mm");
+    h.step(&json!({"click": {"handle": "dialog:section:ui.distance_per_edge"}})).unwrap();
+    type_card(&mut h, 6, "2 mm");
+    let want: Vec<&str> = (0..12).map(|i| if i == 6 { "2 mm" } else { "1 mm" }).collect();
+    assert_eq!(extend_sent(&h)["distance"], json!(want));
+    press_ok(&mut h);
+    assert_eq!(last_extend(&h)["edge_distances"].as_array().map(Vec::len), Some(11));
+    ok_changes_nothing(&mut h);
+}
+
+/// Every distance the window holds is read and written in the design's unit, the saved copies it
+/// compares with too; an empty box is no length.
+#[test]
+fn extend_dialog_cards_are_lengths_and_empty_ones_are_not() {
+    let mut h = sheet_and_wall();
+    h.app.run("surface.extend", json!({"body":"Sheet","edges":[X20, Y20],"distance":[5, 10]})).unwrap();
+    h.frames(4);
+    edit_last(&mut h);
+    let mut kind = h.app.dialog.as_ref().unwrap().kind.clone();
+    // The Distance and one card, each with its saved copy, and the first edge's saved distance.
+    assert_eq!(crate::length_input::fields(&h.app.session.doc, &mut kind).len(), 5);
+    press_ok(&mut h);
+    ok_changes_nothing(&mut h);
+}
+
+/// A feature with distances per edge made Back to Bounds sends none, and is saved with none; the
+/// command takes no list beside `"bounds"`, so no saved feature has both.
+#[test]
+fn extend_dialog_sends_no_distances_per_edge_with_another_extent() {
+    let mut h = sheet_and_wall();
+    let both = json!({"body":"Sheet","edges":[X20, Y20],"distance":["5 mm", "10 mm"],"up_to":"bounds"});
+    assert!(h.app.run("surface.extend", both).is_err());
+    h.app.run("surface.extend", json!({"body":"Sheet","edges":[X20, Y20],"distance":["5 mm", "10 mm"]})).unwrap();
+    h.frames(4);
+    edit_last(&mut h);
+    choose_in(&mut h, "Extent Type", "ui.extend_bounds");
+    let sent = extend_sent(&h);
+    assert!(sent["up_to"] == "bounds" && sent.get("distance").is_none(), "{sent}");
+    choose_in(&mut h, "Extent Type", "ui.to_object");
+    extend_to(&mut h, Sel::Vertex { body: "Block".into(), point: Vec3::new(40.0, -5.0, -5.0) });
+    assert!(extend_sent(&h).get("distance").is_none());
+    // Distance again: the cards are as they were.
+    choose_in(&mut h, "Extent Type", "ui.distance");
+    assert_eq!(extend_cards(&mut h).len(), 1);
+    assert_eq!(extend_sent(&h)["distance"], "5 mm", "unchanged, the saved distances are kept");
+}
+
+/// Another Extend with remembered values has the last one's Distance, and none of its cards.
+#[test]
+fn extend_dialog_does_not_remember_distances_of_single_edges() {
+    let mut h = sheet_and_wall();
+    h.app.preferences.remember_dialog_values = true;
+    open_extend_at(&mut h, &[X20, Y20], "5 mm");
+    type_card(&mut h, 1, "10 mm");
+    press_ok(&mut h);
+    open_extend_on(&mut h, Vec3::new(0.0, 10.0, 0.0));
+    assert_eq!(extend_values(&h).0, "5 mm");
+    assert!(extend_cards(&mut h).is_empty());
+}
+
+/// To Object takes a point: a corner of a body goes out as that vertex, any other place (the
+/// middle of an edge, a point of no body, a construction point, a sketch's point) as the point. The sheet's edge
+/// x = 20 goes on to x = 40 (20 × 40 = 800 mm²) or x = 33 (660). Edited, the pick is in the box, OK
+/// keeps the feature as saved, and Distance drops the target for good.
+#[test]
+fn extend_dialog_goes_up_to_a_point() {
+    let vertex = |body: &str, x: f64, y: f64, z: f64| Sel::Vertex { body: body.into(), point: Vec3::new(x, y, z) };
+    for (target, up_to, area) in [
+        (vertex("Block", 40.0, -5.0, -5.0), json!({"body": "Block", "vertex": [40.0, -5.0, -5.0]}), 800.0),
+        (vertex("Block", 40.0, 10.0, 5.0), json!({"point": [40.0, 10.0, 5.0]}), 800.0),
+        (vertex("", 33.0, 4.0, 7.0), json!({"point": [33.0, 4.0, 7.0]}), 660.0),
+        (Sel::ConstructionPoint { name: "Peg".into(), feature: None }, json!({"point": [40.0, 25.0, 5.0]}), 800.0),
+        (Sel::ExternalSketchPoint { sketch: 0, id: "pt".into() }, json!({"point": [33.0, 4.0, 0.0]}), 660.0),
+    ] {
+        let mut h = sheet_and_wall();
+        for (command, params) in [
+            ("sketch.create", json!({"plane":"XY","name":"Marks"})),
+            ("sketch.point", json!({"point":[33, 4], "id":"pt"})),
+            ("sketch.finish", json!({})),
+        ] {
+            h.app.run(command, params).unwrap();
+        }
+        let target = match target {
+            Sel::ExternalSketchPoint { id, .. } => Sel::ExternalSketchPoint { sketch: h.app.session.doc.features.last().unwrap().id, id },
+            other => other,
+        };
+        h.app.run("construct.point.vertex", json!({"point": {"vertex": [40, 25, 5]}, "name": "Peg"})).unwrap();
+        open_extend_at(&mut h, &[X20], "5 mm");
+        choose_in(&mut h, "Extent Type", "ui.to_object");
+        let to_object = h.app.dialog.as_ref().unwrap().inputs.iter().find(|i| i.label == "To Object").expect("the To Object box");
+        assert!(to_object.accept & crate::selection::EXTERNAL_POINTS != 0, "a sketch's point can be picked");
+        extend_to(&mut h, target);
+        assert_picks_placed();
+        let sent = extend_sent(&h);
+        assert_eq!(sent["up_to"], up_to, "{sent}");
+        assert!(sent.get("distance").is_none() && sent.get("extend_target").is_none(), "{sent}");
+        press_ok(&mut h);
+        assert!((area_of(&h, "Sheet") - area).abs() < 1e-6, "{up_to}: {}", area_of(&h, "Sheet"));
+
+        edit_last(&mut h);
+        let shown = h.app.dialog.as_ref().unwrap().inputs.iter().find(|i| i.label == "To Object").expect("the To Object box").items.clone();
+        assert!(matches!(shown.as_slice(), [Sel::Vertex { .. }]), "{shown:?}");
+        assert_eq!(extend_sent(&h)["up_to"], up_to);
+        press_ok(&mut h);
+        ok_changes_nothing(&mut h);
+
+        edit_last(&mut h);
+        choose_in(&mut h, "Extent Type", "ui.distance");
+        type_extend(&mut h, "5 mm", "0 deg");
+        press_ok(&mut h);
+        assert!((area_of(&h, "Sheet") - 500.0).abs() < 1e-6);
+        edit_last(&mut h);
+        assert!(!extend_values(&h).1, "it stays a distance");
+    }
+}
+
+/// A corner that has moved since the extension was saved shows where it is now: the block pushed
+/// from x = 40 to x = 45 takes the sheet along (20 × 45 = 900 mm²). OK keeps the feature as saved, and
+/// another corner picked instead goes out as that one.
+#[test]
+fn extend_dialog_shows_a_corner_where_it_has_moved_to() {
+    let mut h = sheet_and_wall();
+    h.app.run("surface.extend", json!({"body":"Sheet","edges":[X20],"up_to":{"body":"Block","vertex":[40, -5, -5]},"name":"Reach"})).unwrap();
+    let block = h.app.session.doc.features.iter().find(|f| matches!(f.kind, solidcraft_engine::doc::FeatureKind::Box { .. })).unwrap().name.clone();
+    let moved = json!({"corner":[45,-5,-5],"length":5,"width":30,"height":10,"body_name":"Block"});
+    h.app.run("timeline.redefine", json!({"feature": block, "command":"solid.box", "params": moved})).unwrap();
+    h.frames(4);
+    assert!((area_of(&h, "Sheet") - 900.0).abs() < 1e-6);
+    ok_changes_nothing(&mut h);
+
+    edit_last(&mut h);
+    let to_object = |h: &crate::scenario::Harness| {
+        h.app.dialog.as_ref().unwrap().inputs.iter().find(|i| i.label == "To Object").expect("the To Object box").items.clone()
+    };
+    let shown = to_object(&h);
+    assert!(
+        matches!(shown.as_slice(), [Sel::Vertex { body, point }] if body == "Block" && point.dist(Vec3::new(45.0, -5.0, -5.0)) < 1e-9),
+        "{shown:?}"
+    );
+    assert_eq!(extend_sent(&h)["up_to"], json!({"body": "Block", "vertex": [40.0, -5.0, -5.0]}), "as it was saved");
+    extend_to(&mut h, Sel::Vertex { body: "Block".into(), point: Vec3::new(50.0, -5.0, -5.0) });
+    let sent = extend_sent(&h);
+    assert_eq!(sent["up_to"], json!({"body": "Block", "vertex": [50.0, -5.0, -5.0]}));
+    assert!(sent.get("saved_extend_corner").is_none(), "{sent}");
+}
+
+/// In a part moved and turned, the sheet's edges are picked, and their ends sent, where they are shown.
+/// One edge by 5 and the other by 10: 25 × 30 = 750 mm², and 27 × 30 = 810 with the Distance made 7. One
+/// edge by 0 at one end and 10 at the other: 500. OK without a change keeps each as saved.
+#[test]
+fn extend_dialog_has_distances_per_edge_in_a_moved_and_turned_part() {
+    // The part's (x, y, z) is shown at (z + 20, y + 30, 40 - x).
+    let (x20, y20) = ([20.0, 40.0, 20.0], [20.0, 50.0, 30.0]);
+    let part = || {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        for (command, params) in [
+            ("component.create", json!({"name":"Part","grounded":false})),
+            ("sketch.create", json!({"plane":"XY","name":"F"})),
+            ("sketch.rectangle.two_point", json!({"p0":[0,0],"p1":[20,20]})),
+            ("sketch.finish", json!({})),
+            ("surface.patch", json!({"sketch":"F","body_name":"Sheet"})),
+            ("occurrence.move", json!({"occurrence":"Part:1","translate":[20,30,40],"axis":[0,1,0],"angle":"90 deg"})),
+        ] {
+            h.app.run(command, params).unwrap();
+        }
+        h.frames(4);
+        h
+    };
+    let mut h = part();
+    open_extend_at(&mut h, &[x20, y20], "5 mm");
+    type_card(&mut h, 1, "10 mm");
+    press_ok(&mut h);
+    assert!((area_of(&h, "Sheet") - 750.0).abs() < 1e-6);
+    ok_changes_nothing(&mut h);
+    edit_last(&mut h);
+    assert_eq!(extend_cards(&mut h).len(), 1);
+    type_extend(&mut h, "7 mm", "0 deg");
+    press_ok(&mut h);
+    assert!((area_of(&h, "Sheet") - 810.0).abs() < 1e-6);
+
+    let mut h = part();
+    open_extend_at(&mut h, &[x20], "6 mm");
+    for handle in ["dialog:section:ui.distance_per_edge", "dialog:Edge 1 varies"] {
+        h.step(&json!({"click": {"handle": handle}})).unwrap();
+        h.frames(2);
+    }
+    let card = &mut extend_cards(&mut h)[0];
+    card.value = "0 mm".into();
+    card.end = "10 mm".into();
+    let ends = card.ends.expect("the switch is on");
+    for corner in [Vec3::new(20.0, 30.0, 20.0), Vec3::new(20.0, 50.0, 20.0)] {
+        assert!(ends.iter().any(|end| end.dist(corner) < 1e-6), "{corner:?}: {ends:?}");
+    }
+    h.frames(2);
+    press_ok(&mut h);
+    assert!((area_of(&h, "Sheet") - 500.0).abs() < 1e-6);
+    ok_changes_nothing(&mut h);
+}
+
+/// The Distance and its arrow go while every picked edge has a distance of its own, and come back
+/// when one follows again: another picked, a card emptied, or an end that varies left empty.
+#[test]
+fn extend_dialog_greys_a_distance_that_moves_no_edge() {
+    let mut h = sheet_and_wall();
+    open_extend_at(&mut h, &[X20], "5 mm");
+    let moves = |h: &mut crate::scenario::Harness| h.app.dialog.as_mut().unwrap().primary().is_some();
+    assert!(moves(&mut h));
+    type_card(&mut h, 0, "10 mm");
+    assert!(!moves(&mut h), "its one edge has its own");
+    assert!(row_shown("Distance"), "greyed, not gone: nothing below it moves");
+    let picks = h.app.dialog.as_ref().unwrap().inputs[0].items.clone();
+    let other = crate::dialogs::edge_sel(&h.app.session, Vec3::new(10.0, 20.0, 0.0)).unwrap();
+    h.app.dialog.as_mut().unwrap().inputs[0].items.push(other);
+    h.frames(2);
+    assert!(moves(&mut h), "the edge added follows it");
+    h.app.dialog.as_mut().unwrap().inputs[0].items = picks;
+    h.frames(2);
+    assert!(!moves(&mut h));
+    let card = &mut extend_cards(&mut h)[0];
+    card.ends = Some([Vec3::new(20.0, 0.0, 0.0), Vec3::new(20.0, 20.0, 0.0)]);
+    h.frames(2);
+    assert!(moves(&mut h), "its end is empty, so it has the Distance");
+    type_card(&mut h, 0, "");
+    assert!(moves(&mut h));
+}
+
+/// A saved vertex the body no longer has is not turned into a point: the window keeps it as saved
+/// until something else is picked.
+#[test]
+fn extend_dialog_keeps_a_vertex_that_is_gone() {
+    let mut h = sheet_and_wall();
+    h.app.run("surface.extend", json!({"body":"Sheet","edges":[X20],"up_to":{"body":"Block","vertex":[40, -5, -5]},"name":"Reach"})).unwrap();
+    h.app.run("solid.fillet", json!({"body":"Block","edges":[[40, -5, 0]],"radius":1,"name":"Round"})).unwrap();
+    h.app.run("timeline.reorder", json!({"feature":"Round","before":"Reach","allow_errors":true})).unwrap();
+    h.frames(4);
+    h.step(&json!({"call":"ui.editFeature","params":{"feature": "Reach"}})).unwrap();
+    h.frames(4);
+    assert_eq!(extend_sent(&h)["up_to"], json!({"body": "Block", "vertex": [40.0, -5.0, -5.0]}));
+}
+
+/// Makes the open window's `label` box the active one and picks `pick` into it, as a click on the
+/// box and one in the view do.
+fn pick_into(h: &mut crate::scenario::Harness, label: &str, pick: Sel) {
+    let app = &mut *h.app;
+    let d = app.dialog.as_mut().unwrap();
+    d.active = d.inputs.iter().position(|i| i.label == label).unwrap_or_else(|| panic!("the {label} box"));
+    d.pick(&app.session, pick);
+    h.frames(2);
+}
+
+/// Clears the open window's `label` box, as its × does.
+fn clear_box(h: &mut crate::scenario::Harness, label: &str) {
+    let d = h.app.dialog.as_mut().unwrap();
+    let at = d.inputs.iter().position(|i| i.label == label).unwrap_or_else(|| panic!("the {label} box"));
+    crate::dialogs::clear_input(d, at);
+    h.frames(2);
+}
+
+fn origin_axis(name: &str) -> Sel {
+    Sel::Axis { name: name.into(), feature: None }
+}
+
+const SET_BY: &str = "ui.extend_set_by";
+const MEASURE_FROM: &str = "ui.extend_measure_from";
+
+/// Type Angle set by a direction (#34043). Set by shows with Type Angle only; Direction swaps the
+/// Angle row for a pick and Flip, needs a pick, and sends `direction` and no `angle`. 5 mm straight
+/// down off the 10 mm square's edge: 100 + 50 = 150 mm², z = -5 at the lowest. Edited, it opens on
+/// Direction with the saved one in its box and OK changes nothing; another pick replaces the saved
+/// direction, and clearing the box leaves none. Set by Angle drops it for good.
+#[test]
+fn extend_dialog_sets_an_angle_strip_by_a_direction() {
+    let mut h = law_sheet();
+    open_extend_on(&mut h, Vec3::new(10.0, 5.0, 0.0));
+    for kind in ["ui.extend_continue", "ui.extend_perpendicular"] {
+        choose_in(&mut h, "Type", kind);
+        assert!(!row_shown(SET_BY) && !row_shown("Direction"), "{kind}");
+    }
+    choose_in(&mut h, "Type", "ui.angle");
+    assert!(row_shown(SET_BY) && row_shown("Angle"));
+    for row in ["Direction", "Flip", MEASURE_FROM, "Corners"] {
+        assert!(!row_shown(row), "one boundary edge at an angle has no {row}");
+    }
+    choose_in(&mut h, SET_BY, "ui.direction");
+    assert!(row_shown("Direction") && row_shown("Flip") && !row_shown("Angle"));
+    assert_picks_placed();
+    let d = h.app.dialog.as_ref().unwrap();
+    assert_eq!(d.inputs[d.active].label, "Direction", "the next click picks the direction");
+    assert!(apply_commands(&h.app, d).is_err(), "a direction is needed");
+    pick_into(&mut h, "Direction", origin_axis("Z"));
+    let sent = extend_sent(&h);
+    assert_eq!((&sent["mode"], &sent["direction"]), (&json!("law"), &json!([0.0, 0.0, 1.0])), "{sent}");
+    assert!(sent.get("angle").is_none(), "{sent}");
+    h.step(&json!({"click": {"handle": "dialog:Flip"}})).unwrap();
+    h.frames(2);
+    assert_eq!(extend_sent(&h)["direction"], json!([0.0, 0.0, -1.0]));
+    // Another Type leaves the direction out, and it is there again with Angle.
+    choose_in(&mut h, "Type", "ui.extend_perpendicular");
+    let sent = extend_sent(&h);
+    assert!(sent.get("direction").is_none() && sent["angle"] == "90 deg", "{sent}");
+    choose_in(&mut h, "Type", "ui.angle");
+    assert_eq!(extend_sent(&h)["direction"], json!([0.0, 0.0, -1.0]));
+    type_extend(&mut h, "5 mm", "30 deg");
+    press_ok(&mut h);
+    let m = sheet_measure(&h);
+    assert!((m.area - 150.0).abs() < 1e-6 && (m.bbox.min.z + 5.0).abs() < 1e-9 && m.bbox.max.z.abs() < 1e-9, "{} {:?}", m.area, m.bbox);
+    let saved = last_extend(&h);
+    assert_eq!(saved["direction"], json!([0.0, 0.0, -1.0]), "{saved}");
+    assert!(saved.get("angle").is_none(), "{saved}");
+
+    edit_last(&mut h);
+    assert!(row_shown("Direction") && !row_shown("Angle"));
+    assert_eq!(h.app.dialog.as_ref().unwrap().active, 0, "the edges take the next pick");
+    assert_picks_placed();
+    assert_eq!(extend_sent(&h)["direction"], json!([0.0, 0.0, -1.0]), "it opens as saved");
+    press_ok(&mut h);
+    assert_eq!(last_extend(&h), saved, "OK without a change keeps the feature");
+
+    edit_last(&mut h);
+    pick_into(&mut h, "Direction", origin_axis("X"));
+    assert_eq!(extend_sent(&h)["direction"], json!([1.0, 0.0, 0.0]), "a pick replaces the saved direction");
+    clear_box(&mut h, "Direction");
+    assert!(apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).is_err(), "and clearing it does not bring the saved one back");
+    choose_in(&mut h, SET_BY, "ui.angle");
+    type_extend(&mut h, "5 mm", "30 deg");
+    press_ok(&mut h);
+    let changed = last_extend(&h);
+    assert!(changed.get("direction").is_none() && changed["angle"] == "30 deg", "{changed}");
+    edit_last(&mut h);
+    assert!(row_shown("Angle") && !row_shown("Direction"), "and it stays an angle");
+}
+
+/// The 20 mm box with the Extend window open on its top back edge (y = z = 20).
+fn extend_on_a_box_edge() -> crate::scenario::Harness {
+    let mut h = crate::scenario::Harness::new();
+    h.app.home.open = false;
+    h.app.run("solid.box", json!({"length": 20, "width": 20, "height": 20, "body_name": "Box"})).unwrap();
+    h.frames(4);
+    open_extend_on(&mut h, Vec3::new(10.0, 20.0, 20.0));
+    h
+}
+
+/// Measure from (#35407) shows for a strip off an edge between two faces and nowhere else, reads
+/// Automatic while empty, and never takes the next click by itself. 10 mm at 30° off the box's top
+/// back edge: from the top, the strip reaches y = 20 + 10 cos 30°, z = 25; from the back, the two
+/// swapped. Edited, the box holds the saved face and OK changes nothing; cleared, no face is saved.
+#[test]
+fn extend_dialog_measures_a_strips_angle_from_the_picked_face() {
+    let mut h = extend_on_a_box_edge();
+    assert!(!row_shown(MEASURE_FROM), "not with Continue");
+    for kind in ["ui.extend_perpendicular", "ui.angle"] {
+        choose_in(&mut h, "Type", kind);
+        assert!(row_shown(MEASURE_FROM), "{kind}");
+        assert_picks_placed();
+        assert_eq!(h.app.dialog.as_ref().unwrap().active, 0, "{kind}: the edges keep the next pick");
+        assert!(extend_sent(&h).get("face").is_none(), "{kind}: nothing sent while it is empty");
+    }
+    type_extend(&mut h, "10 mm", "30 deg");
+    let face = |h: &crate::scenario::Harness, at: Vec3| crate::dialogs::face_sel_on(&h.app.session, Some("Box"), at).expect("a face of the box");
+    let (top, back) = (Vec3::new(10.0, 10.0, 20.0), Vec3::new(10.0, 20.0, 10.0));
+    let pick = face(&h, top);
+    pick_into(&mut h, MEASURE_FROM, pick);
+    assert_eq!(extend_sent(&h)["face"], json!([10.0, 10.0, 20.0]));
+    // A direction takes nothing from the face; the pick is there again with Angle.
+    choose_in(&mut h, SET_BY, "ui.direction");
+    assert!(!row_shown(MEASURE_FROM));
+    pick_into(&mut h, "Direction", origin_axis("Z"));
+    assert!(extend_sent(&h).get("face").is_none());
+    choose_in(&mut h, SET_BY, "ui.angle");
+    assert_eq!(extend_sent(&h)["face"], json!([10.0, 10.0, 20.0]));
+    press_ok(&mut h);
+    let reach = |h: &crate::scenario::Harness| {
+        let world = h.app.session.world_state().unwrap();
+        let strip = world.bodies.iter().find(|b| b.name != "Box").expect("the strip, a body of its own");
+        let m = solidcraft_engine::kernel::measure(&strip.body).unwrap();
+        assert!((m.area - 200.0).abs() < 1e-6, "{}", m.area);
+        (m.bbox.max.y, m.bbox.max.z)
+    };
+    let far = 20.0 + 10.0 * 30f64.to_radians().det_cos();
+    let (y, z) = reach(&h);
+    assert!((y - far).abs() < 1e-6 && (z - 25.0).abs() < 1e-6, "from the top: {y} {z}");
+    let saved = last_extend(&h);
+
+    edit_last(&mut h);
+    let d = h.app.dialog.as_ref().unwrap();
+    assert!(
+        d.inputs.iter().any(|i| i.label == MEASURE_FROM && matches!(i.items.as_slice(), [Sel::Face { point, .. }] if point.dist(top) < 1e-9)),
+        "the saved face is in its box: {:?}",
+        d.inputs
+    );
+    assert_eq!(d.active, 0);
+    assert_picks_placed();
+    press_ok(&mut h);
+    assert_eq!(last_extend(&h), saved, "OK without a change keeps the feature");
+
+    edit_last(&mut h);
+    let pick = face(&h, back);
+    pick_into(&mut h, MEASURE_FROM, pick);
+    press_ok(&mut h);
+    let (y, z) = reach(&h);
+    assert!((y - 25.0).abs() < 1e-6 && (z - far).abs() < 1e-6, "from the back: {y} {z}");
+
+    edit_last(&mut h);
+    clear_box(&mut h, MEASURE_FROM);
+    assert!(row_shown(MEASURE_FROM), "the edge can still take either face");
+    press_ok(&mut h);
+    assert!(last_extend(&h).get("face").is_none(), "cleared, it stays cleared");
+}
+
+/// Two strips off neighbouring edges can have a round corner (#34043). Corners shows with two edges
+/// or more at an angle, not along a direction, and Round waits there unsent. 5 mm at 30° off two
+/// edges of the 10 mm square: 100 + 2 · 50, and a quarter of a cone between them, slant 5 and
+/// radius 5 cos 30°: π · 25 cos 30° / 4. OK on the unchanged window keeps it; Mitre stays Mitre.
+#[test]
+fn extend_dialog_rounds_a_strips_corner() {
+    let mut h = law_sheet();
+    open_extend_on(&mut h, Vec3::new(10.0, 5.0, 0.0));
+    choose_in(&mut h, "Type", "ui.angle");
+    assert!(!row_shown("Corners"), "one edge has no corner");
+    let next = crate::dialogs::edge_sel(&h.app.session, Vec3::new(5.0, 10.0, 0.0)).expect("the sheet's next edge");
+    pick_into(&mut h, "Edges", next);
+    assert!(row_shown("Corners"));
+    assert!(extend_sent(&h).get("corners").is_none(), "mitred, as the command does by itself");
+    h.step(&json!({"click": {"handle": "dialog:Corners:Round"}})).unwrap();
+    h.frames(2);
+    assert_eq!(extend_sent(&h)["corners"], "round");
+    choose_in(&mut h, "Type", "ui.extend_perpendicular");
+    assert!(row_shown("Corners"));
+    assert_eq!(extend_sent(&h)["corners"], "round");
+    choose_in(&mut h, "Type", "ui.extend_continue");
+    assert!(!row_shown("Corners"));
+    assert!(extend_sent(&h).get("corners").is_none());
+    choose_in(&mut h, "Type", "ui.angle");
+    choose_in(&mut h, SET_BY, "ui.direction");
+    pick_into(&mut h, "Direction", origin_axis("Z"));
+    assert!(!row_shown("Corners"), "strips along one direction meet at every corner");
+    assert!(extend_sent(&h).get("corners").is_none());
+    choose_in(&mut h, SET_BY, "ui.angle");
+    type_extend(&mut h, "5 mm", "30 deg");
+    press_ok(&mut h);
+    let want = 200.0 + std::f64::consts::PI * 25.0 * 30f64.to_radians().det_cos() / 4.0;
+    let area = sheet_measure(&h).area;
+    assert!((area - want).abs() < 1e-3, "{area} vs {want}");
+    let saved = last_extend(&h);
+    assert_eq!(saved["corners"], "round", "{saved}");
+
+    edit_last(&mut h);
+    assert!(row_shown("Corners"));
+    press_ok(&mut h);
+    assert_eq!(last_extend(&h), saved, "OK without a change keeps the feature");
+    edit_last(&mut h);
+    h.step(&json!({"click": {"handle": "dialog:Corners:Mitre"}})).unwrap();
+    h.frames(2);
+    press_ok(&mut h);
+    assert!(last_extend(&h).get("corners").is_none());
+    edit_last(&mut h);
+    assert!(row_shown("Corners"));
+    assert!(extend_sent(&h).get("corners").is_none(), "and it stays mitred");
+}
+
+/// A script can save a face to measure from beside a direction, which has no use for it: Edit
+/// Feature shows it as saved, and OK keeps both. Cleared, it goes.
+#[test]
+fn extend_dialog_keeps_a_face_saved_with_a_direction() {
+    let mut h = crate::scenario::Harness::new();
+    h.app.home.open = false;
+    h.app.run("solid.box", json!({"length": 20, "width": 20, "height": 20, "body_name": "Box"})).unwrap();
+    h.app
+        .run(
+            "surface.extend",
+            json!({"body": "Box", "edges": [[10, 20, 20]], "distance": 10, "mode": "law", "direction": [0, 1, 1], "face": [10, 10, 20]}),
+        )
+        .unwrap();
+    h.frames(4);
+    let saved = last_extend(&h);
+    edit_last(&mut h);
+    assert!(row_shown("Direction") && row_shown(MEASURE_FROM));
+    assert_picks_placed();
+    press_ok(&mut h);
+    assert_eq!(last_extend(&h), saved);
+    edit_last(&mut h);
+    clear_box(&mut h, MEASURE_FROM);
+    let sent = extend_sent(&h);
+    assert!(sent.get("face").is_none() && sent.get("direction").is_some(), "{sent}");
+    assert!(!row_shown(MEASURE_FROM));
+    h.app.dialog = None;
+    // With Direction the active box, Set by Angle hands the next click to the edges, not to the
+    // face to measure from.
+    edit_last(&mut h);
+    let d = h.app.dialog.as_mut().unwrap();
+    d.active = d.inputs.iter().position(|i| i.label == "Direction").expect("the Direction box");
+    choose_in(&mut h, SET_BY, "ui.angle");
+    assert!(row_shown(MEASURE_FROM));
+    let d = h.app.dialog.as_ref().unwrap();
+    assert_eq!(d.inputs[d.active].label, "Edges");
+}
+
+/// A strip's saved direction fills its box: editing one, a right-click runs OK instead of stopping
+/// at Direction, and a pick in another box does not hand the next click to it.
+#[test]
+fn extend_dialog_counts_a_saved_direction_as_picked() {
+    let mut h = law_sheet();
+    h.app.run("surface.extend", json!({"body": "Sheet", "edges": [[10, 5, 0]], "distance": "5 mm", "mode": "law", "direction": [0, 0, 1]})).unwrap();
+    h.frames(4);
+    edit_last(&mut h);
+    crate::dialogs::right_click(&mut h.app);
+    let d = h.app.dialog.as_ref().unwrap();
+    assert!(d.confirm && d.inputs[d.active].label == "Edges", "the right-click goes straight to OK");
+    h.app.dialog = None;
+    edit_last(&mut h);
+    choose_in(&mut h, "Extent Type", "ui.to_object");
+    pick_into(&mut h, "To Object", Sel::Plane { name: "XZ".into(), feature: None });
+    let d = h.app.dialog.as_ref().unwrap();
+    assert!(d.inputs.iter().any(|i| i.label == "To Object" && !i.items.is_empty()), "the plane is picked: {:?}", d.inputs);
+    assert_ne!(d.inputs[d.active].label, "Direction");
+    assert!(d.extra.contains_key("direction"), "the saved direction stands");
+    clear_box(&mut h, "Direction");
+    crate::dialogs::right_click(&mut h.app);
+    let d = h.app.dialog.as_ref().unwrap();
+    assert!(!d.confirm && d.inputs[d.active].label == "Direction", "cleared, it asks for a pick");
+}
+
+/// With dialog values remembered, a new Extend after one Set by Direction starts at an angle: the
+/// direction was picked for the last one, and an empty Direction box would take the first edge.
+#[test]
+fn a_new_extend_does_not_start_along_the_last_ones_direction() {
+    let mut h = law_sheet();
+    h.app.preferences.remember_dialog_values = true;
+    open_extend_on(&mut h, Vec3::new(10.0, 5.0, 0.0));
+    choose_in(&mut h, "Type", "ui.angle");
+    choose_in(&mut h, SET_BY, "ui.direction");
+    pick_into(&mut h, "Direction", origin_axis("Z"));
+    press_ok(&mut h);
+    h.app.session.selection.clear();
+    h.app.start("surface.extend");
+    h.frames(2);
+    assert!(row_shown("Angle") && !row_shown("Direction"), "Type Angle comes back, without the direction");
+    assert_eq!(h.app.dialog.as_ref().unwrap().active, 0, "the first click picks an edge");
+}
+
+/// In a part turned 90° about Z and moved 50 mm along X, a strip's face and direction are where the
+/// part is shown. The 20 mm box's top back edge is shown at x = 30, its outside toward -X: 10 mm at
+/// 30° from the top reaches x = 30 - 10 cos 30°, z = 25. Edited, the window sends the same face.
+/// Set by Direction, the X axis turned round, it reaches x = 20 at z = 20, saved as the part's own
+/// +Y and opened again as -X.
+#[test]
+fn extend_dialog_places_a_strip_in_a_moved_and_turned_part() {
+    let mut h = crate::scenario::Harness::new();
+    h.app.home.open = false;
+    h.app.run("component.create", json!({"name": "Part", "grounded": false})).unwrap();
+    h.app.run("solid.box", json!({"length": 20, "width": 20, "height": 20, "body_name": "Box"})).unwrap();
+    let occurrence = h.app.session.doc.occurrences.last().map(|o| o.id).unwrap_or_default();
+    h.app.run("component.activate", json!({"component": "root"})).unwrap();
+    h.app.run("occurrence.move", json!({"occurrence": occurrence, "axis": [0, 0, 1], "angle": "90 deg"})).unwrap();
+    h.app.run("occurrence.move", json!({"occurrence": occurrence, "translate": [50, 0, 0]})).unwrap();
+    h.frames(4);
+    let near = |v: &serde_json::Value, want: [f64; 3]| (0..3).all(|i| v[i].as_f64().is_some_and(|x| (x - want[i]).abs() < 1e-9));
+    let reach = |h: &crate::scenario::Harness| {
+        let world = h.app.session.world_state().unwrap();
+        let strip = world.bodies.iter().find(|b| b.name != "Box").expect("the strip, a body of its own");
+        let m = solidcraft_engine::kernel::measure(&strip.body).unwrap();
+        assert!((m.area - 200.0).abs() < 1e-6, "{}", m.area);
+        (m.bbox.min.x, m.bbox.max.z)
+    };
+    open_extend_on(&mut h, Vec3::new(30.0, 10.0, 20.0));
+    choose_in(&mut h, "Type", "ui.angle");
+    let top = crate::dialogs::face_sel(&h.app.session, Vec3::new(40.0, 10.0, 20.0)).expect("the top, where it is shown");
+    pick_into(&mut h, MEASURE_FROM, top);
+    type_extend(&mut h, "10 mm", "30 deg");
+    let sent = extend_sent(&h);
+    assert!(near(&sent["face"], [40.0, 10.0, 20.0]), "{sent}");
+    press_ok(&mut h);
+    let (x, z) = reach(&h);
+    let far = 30.0 - 10.0 * 30f64.to_radians().det_cos();
+    assert!((x - far).abs() < 1e-6 && (z - 25.0).abs() < 1e-6, "{x} {z}");
+
+    edit_last(&mut h);
+    let sent = extend_sent(&h);
+    assert!(near(&sent["face"], [40.0, 10.0, 20.0]), "the saved face, where it is shown: {sent}");
+    choose_in(&mut h, SET_BY, "ui.direction");
+    pick_into(&mut h, "Direction", origin_axis("X"));
+    h.step(&json!({"click": {"handle": "dialog:Flip"}})).unwrap();
+    h.frames(2);
+    press_ok(&mut h);
+    let (x, z) = reach(&h);
+    assert!((x - 20.0).abs() < 1e-6 && (z - 20.0).abs() < 1e-6, "{x} {z}");
+    let saved = last_extend(&h);
+    assert!(near(&saved["direction"], [0.0, 1.0, 0.0]), "kept in the part's own frame: {saved}");
+
+    edit_last(&mut h);
+    let sent = extend_sent(&h);
+    assert!(near(&sent["direction"], [-1.0, 0.0, 0.0]), "and shown where the part is: {sent}");
+    press_ok(&mut h);
+    let (x, z) = reach(&h);
+    assert!((x - 20.0).abs() < 1e-6 && (z - 20.0).abs() < 1e-6, "OK without a change: {x} {z}");
+}
+
+/// The face to measure from goes with the edges' body: one on another body is refused in the window,
+/// with the reason.
+#[test]
+fn extend_dialog_refuses_a_face_to_measure_from_on_another_body() {
+    let mut h = extend_on_a_box_edge();
+    choose_in(&mut h, "Type", "ui.angle");
+    h.app.dialog.as_mut().unwrap().inputs.iter_mut().find(|i| i.label == MEASURE_FROM).expect("the Measure from box").items =
+        vec![Sel::Face { body: "Other".into(), index: 0, point: Vec3::new(0.0, 0.0, 0.0) }];
+    let refused = apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap_err();
+    assert_eq!(refused, crate::tr!("ui.extend_measure_from_body"));
 }
 
 /// A trim whose curves are projected along the surface's normal, made by a script. Edit

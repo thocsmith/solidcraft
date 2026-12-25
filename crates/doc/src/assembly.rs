@@ -836,7 +836,7 @@ impl FeatureKind {
             }
             return;
         }
-        let FeatureKind::SurfaceExtend { body, edges, up_to, picks_on_bodies: true, .. } = self else {
+        let FeatureKind::SurfaceExtend { body, edges, varying, face, direction, up_to, picks_on_bodies: true, .. } = self else {
             return self.transform_geometry(m);
         };
         let sheet = moved(body);
@@ -844,11 +844,34 @@ impl FeatureKind {
             for e in edges.iter_mut() {
                 e.0 = apply_point(&d, e.0);
             }
+            // a varying distance's places lie on the sheet's edge, as the picks do (#34041)
+            for v in varying.iter_mut() {
+                v.places.move_by(&d);
+            }
+            // A law strip's reference face is kept with its edges (#35407).
+            if let Some(p) = face {
+                p.0 = apply_point(&d, p.0);
+            }
+            // So is the direction its strips run along (#34043).
+            if let Some(v) = direction {
+                v.0 = apply_vector(&d, v.0);
+            }
         }
         match up_to {
             Some(crate::ExtendTo::Face(t)) => {
                 if let Some(d) = moved(&t.body) {
                     t.point.0 = apply_point(&d, t.point.0);
+                }
+            }
+            Some(crate::ExtendTo::Vertex(t)) => {
+                if let Some(d) = moved(&t.body) {
+                    t.point.0 = apply_point(&d, t.point.0);
+                }
+            }
+            // A point given by its place is kept in the sheet's frame, as such a plane is.
+            Some(crate::ExtendTo::Point(p)) => {
+                if let Some(d) = sheet {
+                    p.0 = apply_point(&d, p.0);
                 }
             }
             Some(crate::ExtendTo::Plane(p)) if p.found_in_component() => map_plane_ref(m, p),

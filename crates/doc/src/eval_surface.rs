@@ -558,7 +558,24 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             }
             Ok(())
         }
-        FeatureKind::SurfaceExtend { body, edges, distance, mode, angle, up_to, neighbours, stays_surface, extend_target, picks_on_bodies } => {
+        FeatureKind::SurfaceExtend {
+            body,
+            edges,
+            distance,
+            edge_distances,
+            varying,
+            distances_saved_with: _,
+            mode,
+            angle,
+            face,
+            corners,
+            direction,
+            up_to,
+            neighbours,
+            stays_surface,
+            extend_target,
+            picks_on_bodies,
+        } => {
             let i = st.bodies.iter().position(|b| &b.name == body).ok_or_else(|| DocError::Unknown(format!("body `{body}`")))?;
             let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
             let mode = match mode {
@@ -567,12 +584,18 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                 crate::ExtendMode::Curvature => kernel::ExtendMode::Curvature,
                 crate::ExtendMode::Law => kernel::ExtendMode::Law,
             };
+            // A law extension is saved with an angle or a direction. One with both was given its
+            // angle by a release that could not read the direction (0.69.0 and before) and kept it
+            // as it was: the angle is the later one, and what that release showed.
+            let direction = direction.filter(|_| angle.is_none());
             // Law only (0: tangent to the surface); the other modes keep no angle.
             let angle = match angle {
                 Some(a) => val(vals, a, Kind::Angle)?,
                 None => 0.0,
             };
-            let at = |limit| kernel::ExtendOptions { mode, limit, neighbours: *neighbours, angle };
+            if up_to.is_some() && !(edge_distances.is_empty() && varying.is_empty()) {
+                return Err(DocError::Invalid("a distance of each edge's own is for an extension by a distance, not up to a target".into()));
+            }
             if *extend_target && !matches!(up_to, Some(crate::ExtendTo::Body(_))) {
                 return Err(DocError::Invalid("only an extension up to a whole body grows the body it extends up to".into()));
             }
@@ -600,11 +623,33 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             // Saved before #32918, every point is kept in the frame of the feature's component.
             let saved_in = |b: &ModelBody| -> Result<Option<crate::Mat>> { if *picks_on_bodies { Ok(None) } else { from_feature(b) } };
             let into_sheet = saved_in(&mb)?;
+            let in_sheet = |p: Vec3| match into_sheet {
+                Some(m) => crate::apply_point(&m, p),
+                None => p,
+            };
             // The picks where their edges are now (#37145).
             let edges: Vec<Vec3> = match into_sheet {
-                Some(m) => edges.iter().map(|p| crate::apply_point(&m, p.0)).collect(),
+                Some(_) => edges.iter().map(|p| in_sheet(p.0)).collect(),
                 None => followed(&[&mb], &f.edge_names, edges),
             };
+            // A law strip's reference face is kept with its edges, in the sheet's frame.
+            let reference = face.map(|p| match into_sheet {
+                Some(m) => crate::apply_point(&m, p.0),
+                None => p.0,
+            });
+            let direction = direction.map(|d| match into_sheet {
+                Some(m) => crate::assembly::apply_vector(&m, d.0),
+                None => d.0,
+            });
+            let corners = ruled_corners(*corners);
+            if matches!(up_to, Some(crate::ExtendTo::Point(_) | crate::ExtendTo::Vertex(_)))
+                && (reference.is_some() || direction.is_some() || corners != kernel::RuledCorners::Mitre)
+            {
+                return Err(DocError::Invalid(
+                    "not supported yet: an Angle strip up to a point with a face to measure from, a direction or round corners".into(),
+                ));
+            }
+            let at = |limit| kernel::ExtendOptions { mode, limit, neighbours: *neighbours, angle, face: reference, corners, direction };
             let target = |name: &str| -> Result<(ModelBody, ModelBody, Option<crate::Mat>)> {
                 let own = st.body(name).cloned().ok_or_else(|| DocError::Unknown(format!("body `{name}`")))?;
                 let placed = shown_from(doc, &mb, &own, false)?;
@@ -617,11 +662,23 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             let (out, notes) = match up_to {
                 None => {
                     let d = val(vals, distance, Kind::Length)?;
-                    let (out, notes) = kernel::extend_surface_noted(sheet, &edges, &at(kernel::ExtendLimit::Distance(d)))?;
+                    let reaches = edge_reaches(vals, d, edge_distances, varying, edges.len(), &in_sheet)?;
+                    let (out, notes) = match &reaches {
+                        None => {
+                            let (out, notes) = kernel::extend_surface_noted(sheet, &edges, &at(kernel::ExtendLimit::Distance(d)))?;
+                            (out, notes.into_iter().map(|n| (n, d)).collect::<Vec<_>>())
+                        }
+                        Some(reaches) => kernel::extend_surface_each(sheet, &edges, reaches, &at(kernel::ExtendLimit::Distance(d)))?,
+                    };
+                    if reaches.is_some() && notes.iter().any(|(n, _)| *n == kernel::ExtendNote::StandsAlone) {
+                        return Err(DocError::Invalid(
+                            "not supported yet: a distance of each edge's own for an Angle strip off edges between two faces".into(),
+                        ));
+                    }
                     // Never silent: an edge whose distance is met at its side's middle only, an
                     // extension that could not be checked for running back through its face.
-                    say_distance_notes(&notes, d, &f.name, warning);
-                    (out, notes)
+                    say_distance_notes(&notes, &f.name, warning);
+                    (out, notes.into_iter().map(|(n, _)| n).collect::<Vec<_>>())
                 }
                 Some(crate::ExtendTo::Bounds) => (kernel::extend_surface(sheet, &edges, &at(kernel::ExtendLimit::Bounds))?, Vec::new()),
                 Some(crate::ExtendTo::EachOther) => (kernel::extend_surface(sheet, &edges, &at(kernel::ExtendLimit::EachOther))?, Vec::new()),
@@ -692,10 +749,64 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     let tool = kernel::SplitTool::Face { body: &shown.body, face };
                     kernel::extend_surface_noted(sheet, &edges, &at(kernel::ExtendLimit::UpTo(&tool)))?
                 }
+                // Up to a point or a vertex (#34040), by the kernel's up-to path.
+                Some(crate::ExtendTo::Point(p)) => {
+                    // A point given by its place is kept in the sheet's frame, as such a plane is.
+                    let point = match into_sheet {
+                        Some(m) => crate::apply_point(&m, p.0),
+                        None => p.0,
+                    };
+                    kernel::extend_up_to_point(sheet, &edges, point, mode, *neighbours, angle)?
+                }
+                Some(crate::ExtendTo::Vertex(t)) => {
+                    // The vertex is found on the target in its own frame, where its point is kept,
+                    // then taken to where it is shown from the sheet.
+                    let (own, _, placed) = target(&t.body)?;
+                    let point = match saved_in(&own)? {
+                        Some(m) => crate::apply_point(&m, t.point.0),
+                        None => t.point.0,
+                    };
+                    let (vertex, said) = t.find(&own, point)?;
+                    if let Some(said) = said {
+                        append_warning(warning, said);
+                    }
+                    let vertex = match placed {
+                        Some(m) => crate::apply_point(&m, vertex),
+                        None => vertex,
+                    };
+                    kernel::extend_up_to_point(sheet, &edges, vertex, mode, *neighbours, angle)?
+                }
             };
-            // Never silent: a tangent extension that bends with the surface says so.
-            for said in notes.iter().filter_map(tangent_bends) {
+            // Never silent: a tangent extension that bends with the surface says so, and a curved
+            // one that does not pass through the point it goes up to.
+            for said in notes.iter().filter_map(|n| tangent_bends(n).or_else(|| passes_the_point_by(n))) {
                 append_warning(warning, said);
+            }
+            // A law strip off edges between two faces is a new body; the body it leaves is not
+            // changed (#35407). It is built in the sheet's frame, where the new body is kept only
+            // when that is the feature's own.
+            if notes.contains(&kernel::ExtendNote::StandsAlone) {
+                // Placed apart as the evaluation cache sees it: a move too small to change the
+                // cache key keeps the strip as a rebuild from scratch would.
+                // The placement itself, multiplied out and rounded as the key does it.
+                let frame = doc.component_transform(f.component);
+                let inverse =
+                    crate::mat_inverse(&frame).ok_or_else(|| DocError::Invalid(format!("component {}'s frame cannot be inverted", f.component)))?;
+                let component = doc.component_transform(doc.model_body_component(&mb));
+                if !crate::eval::placement_reads_as_identity(&crate::eval::keyed_placement(doc, &inverse, &component, &mb)) {
+                    return Err(DocError::Invalid(
+                        "not supported yet: an Angle strip off edges between two faces of a body placed apart from this feature's component".into(),
+                    ));
+                }
+                // Never silent: which face the strip leaves, where the picks don't settle it.
+                for said in notes.iter().filter_map(|n| face_taken(n, body, f.component != 0)) {
+                    append_warning(warning, said);
+                }
+                let made = Traced::step(out, &[&mb.traced()]);
+                let name = new_name(st, f, 0);
+                st.bodies.push(ModelBody::traced_new(name, made, f.id));
+                stays_a_surface(st, true);
+                return Ok(());
             }
             if let Some(slot) = st.bodies.get_mut(i) {
                 *slot = ModelBody { sheet: mb.sheet || *stays_surface, ..ModelBody::new(mb.name, out, mb.feature) };
@@ -1604,11 +1715,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     direction.map(Vec3::from).ok_or_else(|| DocError::Invalid("a ruled surface along a direction needs `direction`".into()))?,
                 ),
             };
-            let corners = match corners {
-                RuledCorners::Mitre => kernel::RuledCorners::Mitre,
-                RuledCorners::Round => kernel::RuledCorners::Round,
-            };
-            let r = kernel::Ruled { distance: d, mode, flip: *flip, corners, face: face.map(Vec3::from) };
+            let r = kernel::Ruled { distance: d, mode, flip: *flip, corners: ruled_corners(*corners), face: face.map(Vec3::from) };
             let handles: Vec<Option<Vec<Vec3>>> = far.iter().map(|h| h.as_ref().map(|pts| crate::plain(pts))).collect();
             let made = from_shown(doc, st, f, *shown_pick, |st| {
                 let mb = st.body(body).ok_or_else(|| DocError::Unknown(format!("body `{body}`")))?;
@@ -1862,6 +1969,14 @@ fn sheet_to_next(
     Ok(kept)
 }
 
+/// How ruled strips meet at a sharp corner, as the kernel takes it.
+fn ruled_corners(corners: RuledCorners) -> kernel::RuledCorners {
+    match corners {
+        RuledCorners::Mitre => kernel::RuledCorners::Mitre,
+        RuledCorners::Round => kernel::RuledCorners::Round,
+    }
+}
+
 /// A surface builder's body, added to the model with what its faces came from.
 /// The body a surface feature just made is a surface body even where its shells close, when the
 /// feature says so (`stays_surface`, #21969); without it (designs saved before), a result that
@@ -1983,7 +2098,7 @@ fn patch_pick_bodies(st: &ModelState, first: usize) -> Vec<&ModelBody> {
 /// change before the feature has moved it: the pick itself while it still lies on the edge, else
 /// the edge's middle. A pick with no name, or whose name finds no edge of `bodies` now, is the
 /// point it was, and the edge nearest that, as before names were kept.
-fn followed(bodies: &[&ModelBody], names: &[String], picks: &[crate::Position]) -> Vec<Vec3> {
+pub fn followed(bodies: &[&ModelBody], names: &[String], picks: &[crate::Position]) -> Vec<Vec3> {
     let now = |name: &String, at: Vec3| bodies.iter().find_map(|b| crate::naming::find_edge(b, name, at).ok());
     picks.iter().enumerate().map(|(i, p)| names.get(i).filter(|n| !n.is_empty()).and_then(|n| now(n, p.0)).unwrap_or(p.0)).collect()
 }
@@ -3436,6 +3551,46 @@ fn point_frames(pts: &[Vec3], leave: Vec3, stations: usize) -> Result<Vec<kernel
         .collect())
 }
 
+/// A Surface Extend's distance of each picked edge's own (#34041): the first edge's `d`, the
+/// others' `edge_distances` (one per pick after the first), and the `varying` ones, each between
+/// two places on its edge (read into the sheet's frame by `in_sheet`); more are refused by name.
+/// `None` where every edge takes `d` all along it, as features saved before them do.
+fn edge_reaches(
+    vals: &BTreeMap<String, Value>,
+    d: f64,
+    edge_distances: &[crate::Expr],
+    varying: &[crate::VaryingDistance],
+    picks: usize,
+    in_sheet: &dyn Fn(Vec3) -> Vec3,
+) -> Result<Option<Vec<kernel::EdgeReach>>> {
+    if edge_distances.is_empty() && varying.is_empty() {
+        return Ok(None);
+    }
+    let mut reaches = vec![kernel::EdgeReach::constant(d)];
+    if edge_distances.is_empty() {
+        reaches.resize(picks, kernel::EdgeReach::constant(d));
+    } else if edge_distances.len() + 1 != picks {
+        return Err(DocError::Invalid(format!(
+            "Extend: {} distances for {picks} picked edges: give one per edge, in the order of the edges",
+            edge_distances.len() + 1
+        )));
+    } else {
+        for e in edge_distances {
+            reaches.push(kernel::EdgeReach::constant(val(vals, e, Kind::Length)?));
+        }
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for v in varying {
+        let r = reaches.get_mut(v.edge).filter(|_| seen.insert(v.edge)).ok_or_else(|| {
+            DocError::Invalid(format!("Extend: a varying distance names edge {} of {picks}, or names it twice", v.edge.saturating_add(1)))
+        })?;
+        let ([at, next], size) = v.places.two(crate::VaryingDistance::PLACES).map_err(|e| DocError::Invalid(format!("Extend: {e}")))?;
+        r.end = val(vals, size, Kind::Length)?;
+        r.between = Some([in_sheet(at), in_sheet(next)]);
+    }
+    Ok(Some(reaches))
+}
+
 /// What a Surface Extend says of a tangent extension that could not run off flat and follows
 /// the surface instead (#31971); nothing of another note.
 fn tangent_bends(n: &kernel::ExtendNote) -> Option<String> {
@@ -3443,6 +3598,38 @@ fn tangent_bends(n: &kernel::ExtendNote) -> Option<String> {
         kernel::ExtendNote::TangentFollowsSurface => Some(format!("Surface Extend: {}.", kernel::TANGENT_FOLLOWS_THE_SURFACE)),
         _ => None,
     }
+}
+
+/// What a Surface Extend up to a point or a vertex says where its curved extension does not pass
+/// through the point (#34040), how far by to a thousandth of a mm; nothing of another note.
+fn passes_the_point_by(n: &kernel::ExtendNote) -> Option<String> {
+    match n {
+        kernel::ExtendNote::PassesPointBy { distance } => Some(format!(
+            "Surface Extend: the point lies {} mm off the extended surface, so the new edge stops level with it and does not pass through it.",
+            super::show_mm((distance * 1000.0).round() / 1000.0)
+        )),
+        _ => None,
+    }
+}
+
+/// What a Surface Extend says of a law strip off an edge between two faces of `body` with no
+/// reference face given ([`kernel::ExtendNote::ReferenceFaceTaken`]): the face it leaves and how
+/// to use the other, each by a point on it, in the body's own frame: the design's, but for a body
+/// `in_part` (a component other than the root), of which it says so. Nothing of another note.
+fn face_taken(n: &kernel::ExtendNote, body: &str, in_part: bool) -> Option<String> {
+    let kernel::ExtendNote::ReferenceFaceTaken { points } = n else { return None };
+    let lies = format!("Surface Extend: a picked edge lies between two faces of `{body}`, and no `face` says which the strip leaves");
+    let Some((taken, other)) = points else {
+        return Some(format!(
+            "{lies}. It leaves one of them, its angle measured from that face; to choose, set `face` to a point on the one you want."
+        ));
+    };
+    // Not taken into the design's frame here: moving the part doesn't evaluate the feature again,
+    // so points in that frame would go stale.
+    let frame = if in_part { " Both points are in the part's own coordinates; `face` takes the design's." } else { "" };
+    Some(format!(
+        "{lies}. It leaves the one at {taken}, its angle measured from that face. To use the other, set `face` to a point on it, such as {other}.{frame}"
+    ))
 }
 
 /// What Surface Extend says about an edge whose distance `d` is met at the middle of its side
@@ -3479,17 +3666,18 @@ fn self_crossing_unchecked(n: &kernel::ExtendNote) -> Option<String> {
     }
 }
 
-/// Adds to `warning` what the notes of the Surface Extend `feature`, extended a distance `d`,
-/// say: each edge met at its side's middle only ([`middle_only`]), and once, however many faces
-/// it was missed on, that the self-crossing check could not be made ([`self_crossing_unchecked`]).
+/// Adds to `warning` what the notes of the Surface Extend `feature` say, each with the distance of
+/// its extension: each edge met at its side's middle only ([`middle_only`]), and once, however many
+/// faces it was missed on, that the self-crossing check could not be made
+/// ([`self_crossing_unchecked`]).
 /// The kernel's reason for each check not made goes to the log, under the feature's name.
-fn say_distance_notes(notes: &[kernel::ExtendNote], d: f64, feature: &str, warning: &mut Option<String>) {
+fn say_distance_notes(notes: &[(kernel::ExtendNote, f64)], feature: &str, warning: &mut Option<String>) {
     let mut unchecked_said = false;
-    for n in notes {
+    for (n, d) in notes {
         if let kernel::ExtendNote::SelfCrossingUnchecked { why } = n {
             log::warn!("Surface Extend `{feature}`: the check for running back through the extended face could not be made: {why}");
         }
-        let said = match middle_only(n, d) {
+        let said = match middle_only(n, *d) {
             Some(said) => Some(said),
             None if unchecked_said => None,
             None => self_crossing_unchecked(n).inspect(|_| unchecked_said = true),
@@ -3513,7 +3701,7 @@ mod tests {
         let why = "SMLib split face: SMLib's check refuses the result: 2 failed tests: SmTrimmingTools::Test #1 UVEdge/UVEdge Gap";
         let n = kernel::ExtendNote::SelfCrossingUnchecked { why: why.into() };
         let mut warning = Some("earlier".to_string());
-        say_distance_notes(&[n.clone(), n.clone()], 20.0, "Extend1", &mut warning);
+        say_distance_notes(&[(n.clone(), 20.0), (n.clone(), 20.0)], "Extend1", &mut warning);
         let said = warning.unwrap_or_default();
         assert!(!said.contains("SmTrimmingTools") && !said.contains("SMLib"), "the kernel's reason is shown: {said}");
         let sentence = "the extension was not checked for running back through the face it extends (the check could not be made on this surface): \
@@ -3524,8 +3712,12 @@ mod tests {
         let other = kernel::ExtendNote::MiddleOnly { at: Vec3::new(0.0, 0.0, 0.0), uniform_up_to: None, why: String::new() };
         assert_eq!(self_crossing_unchecked(&other), None);
         let mut alone = None;
-        say_distance_notes(&[other.clone(), n], 20.0, "Extend1", &mut alone);
+        say_distance_notes(&[(other.clone(), 20.0), (n, 20.0)], "Extend1", &mut alone);
         assert_eq!(alone, Some(format!("{}; {sentence}", middle_only(&other, 20.0).unwrap_or_default())));
+        // each at the distance of its own extension
+        let mut two = None;
+        say_distance_notes(&[(other.clone(), 5.0), (other.clone(), 8.0)], "Extend1", &mut two);
+        assert_eq!(two, Some(format!("{}; {}", middle_only(&other, 5.0).unwrap_or_default(), middle_only(&other, 8.0).unwrap_or_default())));
     }
 
     /// #32916: an edge whose distance is met at its side's middle only is said, with how far

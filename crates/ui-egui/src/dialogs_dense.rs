@@ -2727,10 +2727,15 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
         }
         Kind::Surface(k) => {
             crate::dialogs_surface::sync_blend_start_points(&app.session, k, &mut d.inputs, d.active);
+            // Lengthen neighbouring edges, kept from the feature where it is off.
+            let neighbours = d.extra.get("neighbours").and_then(Value::as_bool).unwrap_or(true);
+            let mut cards = crate::pick_values::Cards::new(&app.session, &d.sheet_lines, neighbours);
             enter |= match k {
                 crate::dialogs_surface::Surf::Untrim { .. } => crate::dialogs_surface::untrim_rows(app, host, k, &d.inputs),
-                _ => crate::dialogs_surface::rows(host, k, &mut d.inputs, &mut d.active, &mut d.mode_drafts),
+                _ => crate::dialogs_surface::rows(host, k, &mut d.inputs, &mut d.active, &mut d.mode_drafts, &mut cards),
             };
+            let pointed = cards.pointed;
+            enter |= crate::dialogs_surface::extend_strip_rows(app, host, k, &mut d.inputs, &mut d.active, &mut d.mode_drafts, &d.extra);
             if matches!(k, crate::dialogs_surface::Surf::Stitch { .. }) {
                 crate::dialogs_surface::stitch_warning(app, host);
             }
@@ -2742,6 +2747,7 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
             {
                 d.extra.insert("up_to".into(), Value::Null);
             }
+            crate::pick_values::apply(d, &app.session, host, pointed);
             if matches!(d.kind, Kind::Surface(crate::dialogs_surface::Surf::Thicken { .. })) {
                 enter |= crate::dialogs_new_component::name_row(d, host);
             }

@@ -23,10 +23,11 @@ use super::check::{truncate, whole};
 use super::config::NameList;
 use super::features::FeatureResult;
 use super::motion::require;
+use super::sizes::{sizes, sizes_schema};
 use super::surface_boundary::message;
 use super::types::{
-    AngleExpr, FeatureCommon, IdOrName, LengthExpr, OperationParam, PlaneParam, Point3, ProfilesParam, RailFitParam, SketchRef, TouchingParam,
-    feature_common, guide_rails_problem, present,
+    AngleExpr, Direction3, FeatureCommon, IdOrName, LengthExpr, OperationParam, PlaneParam, Point3, ProfilesParam, RailFitParam, RuledCornersParam,
+    SketchRef, TouchingParam, feature_common, guide_rails_problem, present,
 };
 use crate::params::{self, MAX_STRING_LIST};
 
@@ -542,7 +543,7 @@ fn extend_edges<'de, D: Deserializer<'de>>(d: D) -> Result<Option<FacePoints>, D
 
 fn extend_edges_schema(generator: &mut SchemaGenerator) -> Schema {
     json_schema!({
-        "description": "Points on the boundary edges to push out: 1 to 10 000.",
+        "description": "Points on the boundary edges to push out (Angle, mode `law`: or on edges between two faces): 1 to 10 000.",
         "type": "array",
         "items": point_schema(generator),
         "minItems": 1,
@@ -563,7 +564,7 @@ fn extend_mode<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Err
 
 fn extend_mode_schema(_: &mut SchemaGenerator) -> Schema {
     json_schema!({
-        "description": "How the surface continues: natural, the surface itself continued; tangent, tangent to it across the edge (G1); curvature, keeping its curvature across the edge too (G2) (natural, tangent and curvature extend a trimmed edge of a curved face too, growing its trim across the surface); law, a ruled strip built from the picked edges themselves (one chain; trimmed edges too) leaving them at `angle` to the surface. Default: natural.",
+        "description": "How the surface continues: natural, the surface itself continued; tangent, tangent to it across the edge (G1); curvature, keeping its curvature across the edge too (G2) (natural, tangent and curvature extend a trimmed edge of a curved face too, growing its trim across the surface); law, a ruled strip built from the picked edges themselves (one for each chain they form; trimmed edges too) leaving them at `angle` to the surface, or along `direction`. Default: natural.",
         "type": "string",
         "enum": ["natural", "tangent", "curvature", "law"]
     })
@@ -590,10 +591,25 @@ fn up_to_schema(generator: &mut SchemaGenerator) -> Schema {
         "required": ["body"],
         "additionalProperties": false
     });
+    let point = json_schema!({
+        "type": "object",
+        "properties": {"point": point_schema(generator)},
+        "required": ["point"],
+        "additionalProperties": false
+    });
+    let vertex = json_schema!({
+        "type": "object",
+        "properties": {
+            "body": {"type": "string", "description": "The body, by name."},
+            "vertex": point_schema(generator)
+        },
+        "required": ["body", "vertex"],
+        "additionalProperties": false
+    });
     let plane = generator.subschema_for::<PlaneParam>();
     json_schema!({
-        "description": "Extend up to this instead of by `distance`: `bounds`, back to the surface's own bounds (natural mode only); `each_other`, two faces extended at each other (`edges` picks exactly two edges, the end edge of each of two faces at a corner they share, such as two law strips off a base's two edges at its corner: each face is continued in its own surface past its edge until it reaches the other's surface, both are cut where they meet and sewn, the joint running from the corner up to the shorter face's top and the taller keeping its part above it; natural, tangent or curvature mode, not law; refused with the reason when they don't meet past their end edges); a face, its surface extended; a whole body, where the surface first runs into any of its faces (natural or law mode: a law strip stops there; where the body is smaller than the extension, the surfaces of the faces it meets first are extended for the cut); or a plane.",
-        "anyOf": [{"const": "bounds"}, {"const": "each_other"}, face, whole, plane]
+        "description": "Extend up to this instead of by `distance`: `bounds`, back to the surface's own bounds (natural mode only); `each_other`, two faces extended at each other (`edges` picks exactly two edges, the end edge of each of two faces at a corner they share, such as two Angle strips off a base's two edges at its corner: each face is continued in its own surface past its edge until it reaches the other's surface, both are cut where they meet and sewn, the joint running from the corner up to the shorter face's top and the taller keeping its part above it; natural, tangent or curvature mode, not Angle mode, `law`; refused with the reason when they don't meet past their end edges); a face, its surface extended; a whole body, where the surface first runs into any of its faces (natural or Angle mode, `law`: an Angle strip stops there; where the body is smaller than the extension, the surfaces of the faces it meets first are extended for the cut); a plane; or a point, `{point}`, or a vertex of a body, `{body, vertex}` (any mode: up to the plane through it square to the direction the extension leaves the picked edge nearest it in; the new edge passes through it, or stops level with it where it lies off the extension; refused when it lies behind the edge or on it, or more than a quarter turn round a cylinder, cone, sphere or torus from the edge; the extension follows a vertex as its body changes).",
+        "anyOf": [{"const": "bounds"}, {"const": "each_other"}, face, whole, point, vertex, plane]
     })
 }
 
@@ -602,11 +618,12 @@ fn extend_required(schema: &mut Schema) {
     schema.insert("anyOf".into(), json!([{"required": ["distance"]}, {"required": ["up_to"]}]));
 }
 
-/// Push boundary edges of a surface body out. One undo step.
+/// Push boundary edges of a surface body out, or (Angle, mode `law`) build a strip off edges
+/// between two faces of any body as a new surface body. One undo step.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields, transform = extend_required)]
 pub struct SurfaceExtendParams {
-    /// The surface body, by name.
+    /// The surface body, by name (Angle, mode `law`, off edges between two faces: any body).
     #[serde(deserialize_with = "body_name")]
     pub body: String,
     // Optional in the type, required in the schema: left out, the handler refuses the call with
@@ -614,9 +631,11 @@ pub struct SurfaceExtendParams {
     #[serde(default, deserialize_with = "extend_edges", skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "extend_edges_schema")]
     pub edges: Option<FacePoints>,
-    /// How far the edges move.
-    #[serde(default)]
-    pub distance: Option<LengthExpr>,
+    // Kept as given: the handler reads its forms (one length, one that varies along its edge, or a
+    // list of them, one per edge), with its messages.
+    #[serde(default, deserialize_with = "extend_distance", skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "extend_distance_schema")]
+    pub distance: Option<Value>,
     #[serde(default, deserialize_with = "extend_mode", skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "extend_mode_schema")]
     pub mode: Option<String>,
@@ -625,6 +644,15 @@ pub struct SurfaceExtendParams {
     /// to. Default: 0 deg.
     #[serde(default)]
     pub angle: Option<AngleExpr>,
+    #[serde(default)]
+    pub face: Option<ExtendFace>,
+    /// Angle (mode `law`) only: how the strips meet at a sharp corner of a chain: mitre (the
+    /// default; miter is an alias) or round. Inside corners are always cut back. Round is refused with
+    /// `direction`: strips along one direction meet at every corner. Matching ignores case.
+    #[serde(default)]
+    pub corners: Option<RuledCornersParam>,
+    #[serde(default)]
+    pub direction: Option<ExtendDirection>,
     // Kept as given: the handler reads its forms, with its messages.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "up_to_schema")]
@@ -644,6 +672,109 @@ pub struct SurfaceExtendParams {
     pub extend_target: Option<bool>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
+}
+
+/// One entry of Surface Extend's `distance` (#34041), `at` its name in messages: a length, or one
+/// that varies along its edge ([`sizes`]).
+fn extend_distance_entry(v: &Value, at: &str) -> Result<(), String> {
+    match v {
+        Value::Object(o) => sizes(o, solidcraft_doc::VaryingDistance::PLACES).map(|_| ()).map_err(|m| format!("`{at}`: {m}")),
+        v => LengthExpr::deserialize(v.clone()).map(|_| ()).map_err(|_| format!("`{at}` must be a number or an expression")),
+    }
+}
+
+/// Surface Extend's `distance`, as the handler reads it: one entry ([`extend_distance_entry`]), or
+/// a list of them, one per point of `edges` (the handler counts them). `null` reads as left out.
+fn extend_distance<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    let v = Value::deserialize(d)?;
+    match &v {
+        Value::Null => return Ok(None),
+        Value::Array(list) if list.is_empty() || list.len() > MAX_PICKS => {
+            return Err(D::Error::custom(whole("a list in `distance` gives one distance per point of `edges`, in its order")));
+        }
+        Value::Array(list) => {
+            for (i, entry) in list.iter().enumerate() {
+                extend_distance_entry(entry, &format!("distance[{i}]")).map_err(|m| D::Error::custom(whole(m)))?;
+            }
+        }
+        entry => extend_distance_entry(entry, "distance").map_err(|m| D::Error::custom(whole(m)))?,
+    }
+    Ok(Some(v))
+}
+
+fn extend_distance_schema(generator: &mut SchemaGenerator) -> Schema {
+    let one = generator.subschema_for::<LengthExpr>();
+    let varying = sizes_schema(
+        generator,
+        "A distance that varies along one edge: a size at each of the edge's two ends, changing evenly along the edge between them (flat sheets of one face with straight edges, natural mode, neighbours on).",
+    );
+    json_schema!({
+        "description": "How far the edges move: one length for every edge, or a list with one entry per point of `edges`, in its order. An entry, or the whole where one edge is picked, can be a distance that varies along the edge.",
+        "anyOf": [
+            one.clone(),
+            varying.clone(),
+            {"type": "array", "items": {"anyOf": [one, varying]}, "minItems": 1, "maxItems": MAX_PICKS}
+        ]
+    })
+}
+
+/// Angle (mode `law`) only: a point on the face beside the edges that the strip leaves (#35407). The
+/// handler says when it is given in another mode.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExtendFace(pub solidcraft_kernel::api::record::Vec3);
+
+impl<'de> Deserialize<'de> for ExtendFace {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        params::vec3(&Value::deserialize(d)?)
+            .map(ExtendFace)
+            .ok_or_else(|| D::Error::custom(whole("`face` must be [x, y, z] on a face beside the edges")))
+    }
+}
+
+impl JsonSchema for ExtendFace {
+    fn schema_name() -> Cow<'static, str> {
+        "ExtendFace".into()
+    }
+    fn inline_schema() -> bool {
+        true
+    }
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        let mut schema = generator.subschema_for::<Point3>();
+        schema.insert(
+            "description".into(),
+            "Angle (mode `law`) only: a point in mm on the face beside the edges that the strip leaves, away from it, and whose surface the angle is measured from. It matters for edges between two faces (a solid's edges, a sheet's seams), whose strip is a new body. Default: the face beside the most picked edges; where two tie, as a single edge's two faces do, one of them is taken and the feature's warning says which, with a point on the other.".into(),
+        );
+        schema
+    }
+}
+
+/// Angle (mode `law`) only: the direction the strips run along instead of at `angle` (#34043). The handler
+/// says when it is given in another mode, or with `angle`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExtendDirection(pub solidcraft_kernel::api::record::Vec3);
+
+impl<'de> Deserialize<'de> for ExtendDirection {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        // As Ruled Surface's direction is read: the same message, the same shortest length.
+        super::surface_ruled::RuledDirection::deserialize(d).map(|v| ExtendDirection(v.0))
+    }
+}
+
+impl JsonSchema for ExtendDirection {
+    fn schema_name() -> Cow<'static, str> {
+        "ExtendDirection".into()
+    }
+    fn inline_schema() -> bool {
+        true
+    }
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        let mut schema = generator.subschema_for::<Direction3>();
+        schema.insert(
+            "description".into(),
+            "Angle (mode `law`) only, instead of `angle`: the strips run along this fixed direction from every edge, `distance` long (or up to `up_to`). Not zero. Refused where a strip would lie on the surface or, off its boundary, cross it or another strip.".into(),
+        );
+        schema
+    }
 }
 
 /// A point or a list of points, as the handler's `keep_points` reads `key`, with its message.

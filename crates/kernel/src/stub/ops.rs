@@ -1852,6 +1852,19 @@ pub fn extend_surface_noted(_body: &Body, _at: &[Vec3], _opts: &ExtendOptions) -
     refused("extend surface")
 }
 
+/// [`extend_surface_noted`] by a distance of each picked edge's own, each note with its distance.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn extend_surface_each(
+    _body: &Body,
+    _at: &[Vec3],
+    _reaches: &[crate::EdgeReach],
+    _opts: &ExtendOptions,
+) -> Result<(Body, Vec<(crate::ExtendNote, f64)>)> {
+    refused("extend surface")
+}
+
 /// [`extend_surface`] up to a whole body, with the target body's faces grown to meet it: the
 /// extended surface and the grown target.
 ///
@@ -1859,6 +1872,21 @@ pub fn extend_surface_noted(_body: &Body, _at: &[Vec3], _opts: &ExtendOptions) -
 /// Always, in the stub build.
 pub fn extend_surface_growing_target(_body: &Body, _at: &[Vec3], _opts: &ExtendOptions) -> Result<(Body, Option<Body>)> {
     refused("extend surface growing its target")
+}
+
+/// The faces at `at` extended up to a point.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn extend_up_to_point(
+    _body: &Body,
+    _at: &[Vec3],
+    _point: Vec3,
+    _mode: crate::ExtendMode,
+    _neighbours: bool,
+    _angle: f64,
+) -> Result<(Body, Vec<crate::ExtendNote>)> {
+    refused("extend surface up to a point")
 }
 
 /// Face `face` with its holes `holes` (and its outer trim, as `outer` says) removed.

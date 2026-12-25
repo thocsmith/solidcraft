@@ -4523,17 +4523,49 @@ pub enum FeatureKind {
     /// are lengthened to meet it (else the extension's sides run square to the edge).
     /// `extend_target`: up to a whole body smaller than the extension, the faces of that body it
     /// stops on grow to meet it too (#31077; else only their surfaces are extended for the cut).
+    /// Law off edges between two faces (a solid's edges, a sheet's seams) makes the strip alone a
+    /// new body and leaves `body` as it is (#35407); `face` picks the face it leaves.
+    /// Law takes several chains of edges, a strip for each; sharp corners of a chain as `corners`
+    /// says, the rulings along `direction` where it is set (#34043).
     SurfaceExtend {
         body: BodyName,
         edges: Vec<Position>,
+        /// The first picked edge's distance (with `edge_distances` empty, every edge's).
         #[walk(length = "Distance")]
         distance: Expr,
+        /// The distances of the picked edges after the first (#34041), one per point of `edges`
+        /// past the first, in its order. Empty, every edge moves by `distance`, as features saved
+        /// before it do (`format/pending/surface-extend-edge-distances.rs`).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[walk(length = |_i: usize, _n: usize| "Edge distance")]
+        edge_distances: Vec<Expr>,
+        /// Picked edges whose distance varies along them (#34041), each between places on it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        varying: Vec<VaryingDistance>,
+        /// What those distances go with, in the file only ([`crate::SavedWith`]): `None` in an open
+        /// design.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        distances_saved_with: Option<crate::SavedWith>,
         #[serde(default, skip_serializing_if = "ExtendMode::is_natural")]
         mode: ExtendMode,
         /// The law extension's angle to the surface at the edge (0: tangent), law mode only.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[walk(angle = "Angle")]
         angle: Option<Expr>,
+        /// Law mode only: a point on the face beside the edges the strip leaves and its angle is
+        /// measured from (#35407), named as the edges are, so it follows its face as they follow
+        /// theirs. Unset: the face beside the most picked edges, as Ruled Surface takes it; a
+        /// boundary edge has only the one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        face: Option<FacePick>,
+        /// Law mode only: how the strips meet at a sharp corner of their chain (#34043). Saved
+        /// only when round; designs saved before it are mitred.
+        #[serde(default, skip_serializing_if = "RuledCorners::is_mitre")]
+        corners: RuledCorners,
+        /// Law mode only: the direction the strips run along instead of at `angle` to the surface
+        /// (#34043), kept in the frame the edges are.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        direction: Option<Dir>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         up_to: Option<ExtendTo>,
         #[serde(default = "yes", skip_serializing_if = "is_yes")]
@@ -5407,6 +5439,13 @@ pub enum ExtendTo {
     /// each face continued until it reaches the other's surface, both cut where they meet and
     /// sewn there (saved as `"each_other"`; natural, tangent or curvature).
     EachOther,
+    /// A point (#34040): the plane through it square to the direction the extension leaves the
+    /// picked edge nearest it in, so the new edge passes through it. Kept in the sheet's frame, as
+    /// a plane given by its place is.
+    Point(Position),
+    /// A vertex of a body (#34040), found again by its name as the body is now, where it is shown
+    /// from the sheet; then as [`ExtendTo::Point`].
+    Vertex(VertexAt),
 }
 
 /// How a fillet's size is given.
@@ -5548,6 +5587,73 @@ impl SplitSheet {
 pub struct FaceAt {
     pub body: BodyName,
     pub point: Position,
+}
+
+/// A Surface Extend edge whose distance varies along it (#34041): pick `edge` (an index into the
+/// feature's `edges`) moves by its own distance at `places.at` and by the others at theirs,
+/// changing evenly along the edge between them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+pub struct VaryingDistance {
+    pub edge: usize,
+    pub places: crate::SizePlaces,
+}
+
+impl VaryingDistance {
+    /// Where the two places a distance is built between go, for a message.
+    pub const PLACES: &str = "one at each end of the edge";
+}
+
+/// A vertex picked by a point at it, on a named body: the one named `name` (after the faces that
+/// meet at it, [`crate::naming::vertex_names`]), so it is that vertex however the body changes;
+/// where that names several (the corners of a one-face sheet) or the body's faces have no names,
+/// the one still at the point. Never the nearest: a vertex that is gone is refused, not swapped
+/// for another.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+pub struct VertexAt {
+    pub body: BodyName,
+    /// Where the vertex lay when it was picked, in the body's own frame.
+    pub point: Position,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+impl VertexAt {
+    /// The vertex of the body `b` at `point`, within a vertex pick's reach, saved at its own point.
+    /// `None` where there is none.
+    pub fn picked(b: &crate::ModelBody, point: cad_values::Vec3) -> Option<Self> {
+        let i = crate::naming::vertex_index_at(b, point)?;
+        let name = crate::naming::vertex_names(b).into_iter().nth(i).filter(|n| !n.is_empty());
+        Some(Self { body: BodyName(b.name.clone()), point: Position(b.body.vertex_point(i)?), name })
+    }
+
+    /// Where the vertex is on `b`, the body this names, as it is now, in the body's own frame,
+    /// with what to say when it was found by geometry rather than by exact history; `point` is
+    /// its saved point there.
+    ///
+    /// # Errors
+    /// The vertex is gone, or is no longer one vertex.
+    pub fn find(&self, b: &crate::ModelBody, point: cad_values::Vec3) -> crate::Result<(cad_values::Vec3, Option<String>)> {
+        let gone = |why: String| crate::DocError::Invalid(format!("the vertex of `{}` to extend up to: {why}: pick it again", self.body));
+        match &self.name {
+            Some(name) => {
+                // A name with a number is one of several vertices between the same faces, told
+                // apart by where they lay: as the body changes the numbers can pass from one to
+                // another, so this vertex is the one of them still at its point, whatever its
+                // number is now.
+                if crate::piece_names::strip_edge_number(name).len() != name.len() {
+                    return crate::name_lookup::numbered_vertex_in_place(b, name, point)
+                        .map(|at| (at, None))
+                        .ok_or_else(|| gone("it was one of several between the same faces and has moved, so which it is now is not known".into()));
+                }
+                let hit = crate::naming::locate_vertex(b, name, point).map_err(gone)?;
+                Ok((hit.point, hit.note(name)))
+            }
+            None => crate::naming::vertex_index_at(b, point)
+                .and_then(|i| b.body.vertex_point(i))
+                .map(|at| (at, None))
+                .ok_or_else(|| gone("no vertex is at its saved point any more".into())),
+        }
+    }
 }
 
 /// One end of a blend: a body and the points that pick the edges of its boundary chain. With two
@@ -8318,7 +8424,7 @@ pub struct Document {
         deserialize_with = "crate::params::deserialize_user_parameter_groups"
     )]
     pub user_parameter_groups: crate::params::UserParameterGroups,
-    #[serde(deserialize_with = "crate::format::deserialize_features")]
+    #[serde(deserialize_with = "crate::format::deserialize_features", serialize_with = "crate::pick_distances::serialize_features")]
     pub features: Vec<Feature>,
     /// Timeline marker: features at or after this index are rolled back (not evaluated).
     #[serde(default, skip_serializing_if = "Option::is_none")]

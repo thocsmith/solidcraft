@@ -465,6 +465,11 @@ pub(super) fn fixtures() -> Vec<(&'static str, Value)> {
         ("surface_untrim", json!({"type": "surface_untrim", "face": {"body": "B", "point": o}, "holes": [o], "outer": true})),
         ("surface_extend", json!({"type": "surface_extend", "body": "B", "edges": [o], "distance": "extend.distance"})),
         (
+            "surface_extend_each",
+            json!({"type": "surface_extend", "body": "B", "edges": [o, o], "distance": "extend.distance", "edge_distances": ["extend.d2"],
+                   "varying": [{"edge": 1, "places": {"at": o, "then": [{"at": o, "size": "extend.next"}]}}]}),
+        ),
+        (
             "surface_extend_to_plane",
             json!({"type": "surface_extend", "body": "B", "edges": [o], "distance": "extend.distance", "mode": "curvature", "up_to": {"plane": plane("extend")}}),
         ),
@@ -473,8 +478,22 @@ pub(super) fn fixtures() -> Vec<(&'static str, Value)> {
             json!({"type": "surface_extend", "body": "B", "edges": [o], "distance": "extend.distance", "up_to": {"face": {"body": "B", "point": o}}, "neighbours": false}),
         ),
         (
+            "surface_extend_to_point",
+            json!({"type": "surface_extend", "body": "B", "edges": [o], "distance": "extend.distance", "up_to": {"point": o}}),
+        ),
+        (
+            "surface_extend_to_vertex",
+            json!({"type": "surface_extend", "body": "B", "edges": [o], "distance": "extend.distance", "up_to": {"vertex": {"body": "B", "point": o, "name": "F1:+x|F1:-y|F1:-z"}}}),
+        ),
+        (
             "surface_extend_law",
-            json!({"type": "surface_extend", "body": "B", "edges": [o], "distance": "extend.distance", "mode": "law", "angle": "extend.law_angle"}),
+            json!({"type": "surface_extend", "body": "B", "edges": [o], "distance": "extend.distance", "mode": "law", "angle": "extend.law_angle",
+                "face": [1, 0, 0]}),
+        ),
+        (
+            "surface_extend_law_direction",
+            json!({"type": "surface_extend", "body": "B", "edges": [o], "distance": "extend.distance", "mode": "law",
+                "direction": [0, 0, 1]}),
         ),
         (
             "surface_ruled",
