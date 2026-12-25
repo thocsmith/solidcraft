@@ -356,6 +356,21 @@ fn plain_planar(record: &brep::Brep) -> bool {
         && edges.iter().all(|u| record.edges.get(u.edge as usize).is_some_and(|e| matches!(e.curve, brep::Curve::Line { .. })))
 }
 
+/// The outline of `body`, one flat face with straight edges ([`plain_planar`]), in its plane.
+fn flat_outline(body: &Body) -> Option<solidcore_record::Loop2> {
+    let (record, plane) = (body.record(), body.face_plane(0)?);
+    let brep::Loop::Edges { edges } = record.faces.first()?.loops.first()? else { return None };
+    let corners: Option<Vec<_>> = edges
+        .iter()
+        .map(|u| {
+            let [start, end] = record.edges.get(u.edge as usize)?.vertices;
+            let vertex = record.vertices.get(if u.forward { start } else { end } as usize)?;
+            Some(plane.to_local(Vec3::from(vertex.point)))
+        })
+        .collect();
+    Some(solidcore_record::Loop2::polygon(&corners?))
+}
+
 /// The record edge nearest `p` by samples along each edge (`curves`, one per edge), and its
 /// distance: the first of equals.
 fn nearest_edge(record: &brep::Brep, curves: &[ExactCurve], p: Vec3) -> Option<(f64, usize)> {
@@ -3101,6 +3116,26 @@ impl Facing<'_> {
         }
     }
 
+    /// A flat sheet with straight edges and its picked ones moved out `length`, as an extension by a
+    /// distance moves them ([`crate::surfaces::extend`]): the end of a notch, or of a step, whose
+    /// sides already run on past it and so aren't carried on by [`Facing::continued`]. `None` for any
+    /// other surface, and where the edges can't be moved that far or the outline would cross itself.
+    fn pushed_out(&self, length: f64) -> Attempted<Option<Longer>> {
+        if !plain_planar(&crate::native::brep_record(self.body)?) {
+            return Ok(None);
+        }
+        let body = match crate::surfaces::extend(self.body, self.at, length) {
+            Ok(body) => body,
+            Err(e) if halts(&e) => return Err(e.into()),
+            Err(_) => return Ok(None),
+        };
+        let crosses = flat_outline(&body).map(|lp| solidcore_ops::prism::loop_crosses_itself(&lp, far_tolerance(self.body.size(), length)));
+        if crosses != Some(Some(false)) {
+            return Ok(None);
+        }
+        Ok(Some(Longer { body, length, grown: vec![0], free: BTreeSet::new(), sides: self.at.len() }))
+    }
+
     /// `long`, this surface continued, cut back where `other` (the other one, continued) meets it,
     /// as an extension up to it is: by one face's surface ([`cut_back`]), or by a sheet of
     /// several as it stands, or else by the faces of it met first ([`up_to_body`]'s two ways).
@@ -3470,7 +3505,10 @@ pub(crate) fn continued_until<T>(
         if picked.is_empty() {
             return Ok(Shown { body: x.body.clone(), far: Vec::new() });
         }
-        let long = x.continued(builds, picked, length)?;
+        let long = match x.continued(builds, picked, length) {
+            Err(refused) if !refused.halts() => x.pushed_out(length)?.ok_or(refused)?,
+            long => long?,
+        };
         let tol = far_tolerance(x.body.size(), long.length);
         let edges = edges_of_grown(&long.body, &grown_in(&long.body, &long.grown)?);
         let mut far = Vec::new();
