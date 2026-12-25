@@ -1700,17 +1700,155 @@ fn a_wall_steps_along_the_plates_own_end() {
     let side = json!({"origin": [0, 90, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]});
     let bevelled = (side, json!([[0, 0], [90, 0], [90, 4], [4, 4]]), 90, -10.0, 88.0 * 90.0 + 100.0 * 20.0 + (86.0 + 88.0) / 2.0 * 2.0);
     for (plane, points, distance, from, want) in [slanted, bevelled] {
+        let mut s = drawn_plate_with_a_wall(&plane, &points, distance, from);
+        assert_joined_whole(&mut s, &points.to_string(), json!({}), want);
+    }
+}
+
+/// A plate extruded `distance` from the outline through `points` on `plane`, its top at z = 4, and
+/// a wall 4 thick on y = 30, 20 high from there, from x = `from` to 90.
+fn drawn_plate_with_a_wall(plane: &Value, points: &Value, distance: i32, from: f64) -> Session {
+    let wall = json!({"corner": [from, 28, 4], "length": 90.0 - from, "width": 4, "height": 20, "operation": "join", "targets": ["Part"]});
+    design(&[
+        ("sketch.create", json!({"name": "SPlate", "plane": plane})),
+        ("sketch.line", json!({"points": points, "closed": true})),
+        ("sketch.finish", json!({})),
+        ("solid.extrude", json!({"sketch": "SPlate", "distance": distance, "operation": "new", "body_name": "Part"})),
+        ("solid.box", wall),
+    ])
+}
+
+/// A plate 4 thick and 90 deep, flat for 90 from x = 0 and bent down by `bend` degrees there, 60
+/// long down the slope (both along its top), and a wall on the flat part from x = -10 to 90.
+fn bent_plate_with_a_wall(bend: f64) -> Session {
+    let bend = bend.to_radians();
+    let (sin, cos, inner) = (bend.det_sin(), bend.det_cos(), 4.0 * (bend / 2.0).det_tan());
+    let (x, z) = (-60.0 * cos, 4.0 - 60.0 * sin);
+    let points = json!([[90, 4], [0, 4], [x, z], [x + 4.0 * sin, z - 4.0 * cos], [inner, 0], [90, 0]]);
+    drawn_plate_with_a_wall(&json!({"origin": [0, 90, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}), &points, 90, -10.0)
+}
+
+/// Where the plate bends down under the wall, its flat sheet ends where the two halfway planes
+/// meet, at x = m = 2 tan(bend / 2), and the wall's sheet steps down square to the plate there: at
+/// every bend the flat sheet is 90 (90 - m), the sloping one 90 (60 - m) and the wall's 100 x 20
+/// and 2 (90 - m). At 10 degrees that is 15648.154.
+#[test]
+fn a_wall_past_a_bend_steps_down_where_the_flat_sheet_ends() {
+    for bend in [10.0_f64, 5.0, 1.0] {
+        let m = 2.0 * (bend.to_radians() / 2.0).det_tan();
+        let want = 90.0 * (90.0 - m) + 90.0 * (60.0 - m) + 2_000.0 + 2.0 * (90.0 - m);
+        assert_joined_whole(&mut bent_plate_with_a_wall(bend), &format!("bent by {bend}"), json!({}), want);
+    }
+}
+
+/// A plate bent by less than the angular tolerance has no line its two sheets meet in, so nothing
+/// says where the wall's sheet should step: its side stays whole, and the warning gives that
+/// reason. The plate's sheets are what their faces share, 90 x (90 - 2 m) and 90 x (60 - 2 m).
+#[test]
+fn a_wall_past_a_very_slight_bend_is_left_whole_and_says_why() {
+    let m = 2.0 * (0.3_f64.to_radians() / 2.0).det_tan();
+    let (area, warning) = midsurface_area(&mut bent_plate_with_a_wall(0.3), "Part", json!({}));
+    let want = 90.0 * (150.0 - 4.0 * m) + 2_000.0;
+    assert!((area - want).abs() < 1e-6, "{area}, not {want}: {warning}");
+    assert!(warning.contains("so slight an angle to it"), "{warning}");
+}
+
+/// The face a wall stands on can run on past the sheet of the pair it is in, and then there is no
+/// sheet for the wall to come down to: its side stays whole and both sheets say the joint was not
+/// made. A block 30 thick with a pocket 40 x 70 under a skin 4 thick, the wall 50 long on it, away
+/// from the pocket and past the block's end: 40 x 70 + 50 x 20. A plate 60 x 90 flush with a block
+/// beside it, the wall 70 long on the block and past it: 60 x 90 + 70 x 20.
+#[test]
+fn a_wall_on_a_face_with_no_sheet_under_it_stays_as_high_as_it_was() {
+    let block = |corner: [f64; 3], [l, w, h]: [f64; 3], operation: &str| {
+        ("solid.box", json!({"corner": corner, "length": l, "width": w, "height": h, "operation": operation, "targets": ["Part"]}))
+    };
+    let first = |l: f64, h: f64| ("solid.box", json!({"corner": [0, 0, 0], "length": l, "width": 90, "height": h, "body_name": "Part"}));
+    let pocketed = [first(90.0, 30.0), block([10.0, 10.0, -1.0], [40.0, 70.0, 27.0], "cut"), block([60.0, 40.0, 30.0], [50.0, 4.0, 20.0], "join")];
+    let beside = [first(60.0, 4.0), block([60.0, 0.0, -26.0], [60.0, 90.0, 30.0], "join"), block([70.0, 28.0, 4.0], [70.0, 4.0, 20.0], "join")];
+    for (what, commands, want) in [("over a pocket", pocketed, 3_800.0), ("beside a block", beside, 6_800.0)] {
+        let (area, warning) = midsurface_area(&mut design(&commands), "Part", json!({}));
+        assert!((area - want).abs() < 1e-6, "{what}: {area}, not {want}: {warning}");
+        assert_eq!(warning.matches("was not made").count(), 2, "{what}: {warning}");
+    }
+}
+
+/// With two of the plate's corners rounded (radius 10), its sheets have curved outlines, which
+/// joints do not move (#38546), so the wall past the plate's straight end does not come down to
+/// them alone: the plate without the rounds' corners and the strip under the wall, and the wall
+/// 100 x 20: 9697.08, as in 0.72.0.
+#[test]
+fn a_wall_past_a_plate_with_rounded_corners_stays_as_it_was() {
+    let mut s = plate_with_walls([90.0, 90.0], &[], &[]);
+    let fillet = json!({"edges": [[90, 90, 2], [90, 0, 2]], "radius": 10, "body": "Part"});
+    s.execute("solid.fillet", &fillet).unwrap_or_else(|e| panic!("{e}"));
+    let wall = json!({"corner": [-10, 28, 4], "length": 100, "width": 4, "height": 20, "operation": "join", "targets": ["Part"]});
+    s.execute("solid.box", &wall).unwrap_or_else(|e| panic!("{e}"));
+    let (area, warning) = midsurface_area(&mut s, "Part", json!({}));
+    let want = 90.0 * 86.0 - 2.0 * (100.0 - 25.0 * PI) + 2_000.0;
+    assert!((area - want).abs() < 1e-3, "{area}, not {want}: {warning}");
+    assert!(warning.contains("curved outlines"), "{warning}");
+}
+
+/// The other way round, the plate's side meets a wall narrower than it: the wall 40 wide at the
+/// end of the plate 90 deep takes the plate's sheet 2 further over its width (90 x 90 + 40 x 2),
+/// and its own is 40 x 22. And a cap 70 x 20 on a web 90 long: the web's sheet, 90 x 24 up to the
+/// cap, goes 2 further over 70.
+#[test]
+fn a_wall_narrower_than_the_side_it_meets_is_joined_over_its_width() {
+    let narrow = [([90.0, 20.0, 0.0], [4.0, 40.0, 24.0])];
+    assert_joined_whole(&mut plate_with_walls([90.0, 90.0], &[], &narrow), "at the plate's end", json!({}), 8_180.0 + 40.0 * 22.0);
+    let mut capped = design(&[
+        ("solid.box", json!({"corner": [0, 28, 0], "length": 90, "width": 4, "height": 24, "body_name": "Part"})),
+        ("solid.box", json!({"corner": [10, 20, 24], "length": 70, "width": 20, "height": 4, "operation": "join", "targets": ["Part"]})),
+    ]);
+    assert_joined_whole(&mut capped, "a cap on a web", json!({}), 90.0 * 24.0 + 70.0 * 2.0 + 70.0 * 20.0);
+}
+
+/// Two walls of different thickness go down from the plate's end x = 0, 4 thick from y = 60 on and
+/// 3 up to y = 20, with nothing under the plate between them. The plate's sheet is moved to the
+/// halfway plane of one of them there, x = 2 or 1.5 (which one is the order of the pairs), and a
+/// wall on y = 30 past that end steps down at the same x, so no edge is left over between them.
+#[test]
+fn a_wall_steps_down_where_the_plates_sheet_ends_between_two_end_walls() {
+    let walls = [([0.0, 60.0, -20.0], [4.0, 30.0, 20.0]), ([0.0, 0.0, -20.0], [3.0, 20.0, 20.0]), ([-10.0, 28.0, 4.0], [110.0, 4.0, 20.0])];
+    let (area, warning) = midsurface_area(&mut plate_with_walls([90.0, 90.0], &[], &walls), "Part", json!({}));
+    // The plate from x = 2 over 30, 1.5 over 20 and `end` over the 40 between; the two end walls
+    // 22 high; the wall 110 x 20 and 2 more from `end` to 90.
+    let want = |end: f64| 8_100.0 - 30.0 * 2.0 - 20.0 * 1.5 - 40.0 * end + 50.0 * 22.0 + 110.0 * 20.0 + 2.0 * (90.0 - end);
+    assert!((area - want(2.0)).abs() < 1e-6 || (area - want(1.5)).abs() < 1e-6, "{area}, not {} or {}: {warning}", want(2.0), want(1.5));
+}
+
+/// The wall past both ends of its plate (10480 mm²) comes out the same turned and far from the
+/// origin, a hundred times smaller and larger, and with its pairs given in either order.
+#[test]
+fn a_wall_past_its_plate_is_joined_wherever_it_is_and_at_any_size() {
+    let plate = || plate_with_walls([90.0, 90.0], &[], &[([-10.0, 28.0, 4.0], [110.0, 4.0, 20.0])]);
+    let mut turned = plate();
+    for params in [
+        json!({"bodies": ["Part"], "axis": [1, 2, 3], "angle": "37 deg", "origin": [0, 0, 0]}),
+        json!({"bodies": ["Part"], "translate": [1000, -2000, 500]}),
+    ] {
+        turned.execute("solid.move", &params).unwrap_or_else(|e| panic!("{e}"));
+    }
+    assert_joined_whole(&mut turned, "turned and far off", json!({}), 10_480.0);
+    for by in [0.01, 100.0] {
         let mut s = design(&[
-            ("sketch.create", json!({"name": "SPlate", "plane": plane})),
-            ("sketch.line", json!({"points": points, "closed": true})),
-            ("sketch.finish", json!({})),
-            ("solid.extrude", json!({"sketch": "SPlate", "distance": distance, "operation": "new", "body_name": "Part"})),
+            ("solid.box", json!({"corner": [0, 0, 0], "length": 90.0 * by, "width": 90.0 * by, "height": 4.0 * by, "body_name": "Part"})),
             (
                 "solid.box",
-                json!({"corner": [from, 28, 4], "length": 90.0 - from, "width": 4, "height": 20, "operation": "join", "targets": ["Part"]}),
+                json!({"corner": [-10.0 * by, 28.0 * by, 4.0 * by], "length": 110.0 * by, "width": 4.0 * by, "height": 20.0 * by, "operation": "join", "targets": ["Part"]}),
             ),
         ]);
-        assert_joined_whole(&mut s, &points.to_string(), json!({}), want);
+        assert_joined_whole(&mut s, &format!("{by} times the size"), json!({"max_thickness": 5.0 * by}), 10_480.0 * by * by);
+    }
+    let analysis = plate().execute("surface.midsurface_analyze", &json!({"body": "Part", "max_thickness": "5 mm"})).unwrap_or_else(|e| panic!("{e}"));
+    let mut pairs: Vec<Value> =
+        analysis.get("pairs").and_then(Value::as_array).into_iter().flatten().filter_map(|p| p.get("points").cloned()).collect();
+    assert_eq!(pairs.len(), 3, "{analysis}");
+    for order in ["as listed", "the last first"] {
+        assert_joined_whole(&mut plate(), order, json!({"pairs": pairs}), 10_480.0);
+        pairs.reverse();
     }
 }
 

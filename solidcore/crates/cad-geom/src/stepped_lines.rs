@@ -45,7 +45,13 @@ pub fn offset_from_line(point: [f64; 3], origin: [f64; 3], along: [f64; 3]) -> [
 /// The point of the line through `origin` in the unit direction `along` nearest `point`.
 #[must_use]
 pub fn nearest_on_line(point: [f64; 3], origin: [f64; 3], along: [f64; 3]) -> [f64; 3] {
-    add(origin, scaled(along, distance_along(point, origin, along)))
+    point_on_line(origin, along, distance_along(point, origin, along))
+}
+
+/// The point `distance` along the unit direction `along` from `origin`.
+#[must_use]
+pub fn point_on_line(origin: [f64; 3], along: [f64; 3], distance: f64) -> [f64; 3] {
+    add(origin, scaled(along, distance))
 }
 
 /// Whether a point moved along a line from `from` to `to` starts on one of `cuts` or passes one,
@@ -301,6 +307,14 @@ mod tests {
         };
         assert_eq!(corners, vec![box_of(-6.0, 4.0), box_of(4.0, 14.0)]);
         assert!(cut_strips(Vec2::new(0.0, 0.0), Vec2::new(1.0, 0.0), &[], 10.0).is_empty());
+    }
+
+    #[test]
+    fn a_point_on_a_line_is_its_distance_along_it() {
+        let (origin, along) = ([1.0, 2.0, 3.0], [0.0, -1.0, 0.0]);
+        let at = point_on_line(origin, along, 5.0);
+        assert_eq!(at, [1.0, -3.0, 3.0]);
+        assert_eq!(nearest_on_line([9.0, -3.0, 4.0], origin, along), at);
     }
 
     #[test]
