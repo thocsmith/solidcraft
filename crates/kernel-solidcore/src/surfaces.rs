@@ -3254,7 +3254,7 @@ pub use solidcraft_kernel_api::op_values::{SpaceLoftPoint, SpaceLoftSection};
 /// with rails, and a closed 3D section with a curve square to its mean plane or a rational
 /// curve of degree 3 or more.
 pub fn loft_sheet_space_with_rails(sections: &[SpaceLoftSection], rails: &[Vec<Vec3>], fit: crate::RailFit) -> Result<Body> {
-    lofted_sheet_space(sections, None, rails, fit, true, false, false)
+    lofted_sheet_space(sections, None, rails, fit, true, false, UnitedKnots::No)
 }
 
 /// [`loft_sheet_space_with_rails`] where the pieces of one drawn curve are one curve for the loft,
@@ -6814,7 +6814,7 @@ mod tests {
             let matched = [section(0.0, 0), section(height, 1)];
             let rows: Vec<_> = matched.iter().map(|s| s.curves.clone()).collect();
             let build = |faced: bool| {
-                let (r, sources) = imp::lofted(&rows, [Default::default(); 2], false, false, false).unwrap();
+                let (r, sources) = imp::lofted(&rows, [Default::default(); 2], false, false, UnitedKnots::No).unwrap();
                 named_sheet(r, sources, &matched, false, faced).unwrap()
             };
             // each face's wall (by its place in `walls`) and its normal there
