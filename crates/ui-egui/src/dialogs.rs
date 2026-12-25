@@ -9556,6 +9556,14 @@ fn recall(app: &SolveApp, dialog: &mut Dialog) {
             *direction = *fresh;
             *face_normal = *fresh_normal;
         }
+        // Morph's direction was picked on that model, so a new one starts square to the base.
+        (
+            Kind::Surface(crate::dialogs_surface::Surf::Morph { projection, direction, .. }),
+            Kind::Surface(crate::dialogs_surface::Surf::Morph { projection: fresh, direction: fresh_direction, .. }),
+        ) => {
+            *projection = *fresh;
+            *direction = *fresh_direction;
+        }
         (Kind::Sheet(crate::dialogs_sheet::Sm::Flange { own, .. }), Kind::Sheet(crate::dialogs_sheet::Sm::Flange { own: fresh, .. })) => {
             *own = fresh.clone();
         }

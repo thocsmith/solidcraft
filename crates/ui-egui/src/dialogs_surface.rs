@@ -87,7 +87,7 @@ crate::dialog_descriptor::dialog_descriptors! {
             order: Continuity = Continuity::G2 => *order,
         } => json!({"order": order.as_str()});
         Morph("surface.morph", "ui.morph_surface_title", [("Surface or faces", BODIES | FACES, true), ("ui.morph_base_surface", BODIES | FACES, false), ("ui.morph_target_surface", BODIES | FACES, false)],
-            FeatureKind::SurfaceMorph { map_mode, scale, tolerance, flip_u, flip_v, swap_uv, keep_original, .. }) {
+            FeatureKind::SurfaceMorph { map_mode, scale, tolerance, flip_u, flip_v, swap_uv, keep_original, projection, .. }) {
             map_mode: usize = 0 => usize::from(matches!(map_mode, solidcraft_engine::doc::MorphMapMode::Translate)),
             scale: String = "1".into() => scale.to_string(),
             tolerance: String = "0.01 mm".into() => tolerance.to_string(),
@@ -95,6 +95,10 @@ crate::dialog_descriptor::dialog_descriptors! {
             flip_v: bool = false => *flip_v,
             swap_uv: bool = false => *swap_uv,
             keep_original: bool = false => *keep_original,
+            // An index into [`MORPH_PROJECTIONS`]. `direction`: the direction of the morph being
+            // edited, in world axes, where no pick stands for it (`for_feature` fills it in).
+            projection: usize = 0 => usize::from(matches!(projection, solidcraft_engine::doc::MorphProjection::Direction { .. })),
+            direction: Option<Vec3> = None => None,
         } => json!({
             "map_mode": if *map_mode == 1 { "translate" } else { "normal_to_normal" },
             "flip_u": flip_u,
@@ -604,6 +608,16 @@ fn extend_mode_index(mode: solidcraft_engine::doc::ExtendMode, angle: Option<&st
 /// Extend's pick input for what the edges go up to: Extrude's To Object label, taking what
 /// `surface.extend`'s `up_to` takes.
 const EXTEND_TO: &str = "To Object";
+
+/// Morph's Projection row: each point meets the base surface square to it, or along a direction.
+const MORPH_PROJECTIONS: [&str; 2] = ["ui.morph_projection_normal", "ui.morph_projection_direction"];
+
+/// The pick box Morph's Projection row shows for a direction.
+const MORPH_DIRECTION: &str = "Direction";
+
+fn morph_direction_input() -> SelInput {
+    SelInput::new(MORPH_DIRECTION, AXES | EDGES, false).tip("ui.morph_direction_tip").follows_control()
+}
 const EXTEND_TARGETS: crate::selection::Accept = PLANES | FACES | BODIES;
 
 /// How far a surface extrude goes: a distance, to a picked face or point, or to the first body
@@ -772,25 +786,31 @@ pub(crate) fn rows(
             }
             enter |= fillet_trim_rows(host, trim, extend);
         }
-        Surf::Morph { map_mode, scale, tolerance, flip_u, flip_v, swap_uv, keep_original } => {
+        Surf::Morph { map_mode, scale, tolerance, flip_u, flip_v, swap_uv, keep_original, projection, direction } => {
             enter |=
                 render(host, [Field::choice("morph_map_mode", "ui.morph_map_mode", map_mode, &["ui.morph_normal_to_normal", "ui.morph_translate"])]);
             enter |= render(host, [Field::expr("scale", "ui.morph_scale", scale, "")]);
             enter |= render(host, [Field::expr("tolerance", "Tolerance", tolerance, "")]);
-            render(
-                host,
-                [Field::section(
-                    "morph_options",
-                    "Options",
-                    true,
-                    vec![
-                        Field::toggle("flip_u", "ui.morph_flip_u", flip_u),
-                        Field::toggle("flip_v", "ui.morph_flip_v", flip_v),
-                        Field::toggle("swap_uv", "ui.morph_swap_uv", swap_uv),
-                        Field::toggle("keep_original", "ui.morph_keep_original", keep_original),
-                    ],
-                )],
-            );
+            // A saved direction no pick stands for (Edit Feature): used while no direction is
+            // picked. Shown whatever the Direction box holds, so a pick moves no row.
+            let saved = direction.filter(|_| *projection == 1).map(|d| format!("{}, {}, {}", d.x, d.y, d.z));
+            let mut options = vec![
+                Field::toggle("flip_u", "ui.morph_flip_u", flip_u),
+                Field::toggle("flip_v", "ui.morph_flip_v", flip_v),
+                Field::toggle("swap_uv", "ui.morph_swap_uv", swap_uv),
+                Field::toggle("keep_original", "ui.morph_keep_original", keep_original),
+                Field::choice("morph_projection", "ui.morph_projection", projection, &MORPH_PROJECTIONS)
+                    .with_help(solidcraft_ui_text::tr_by_id("ui.morph_projection_tip"))
+                    .reveals(&[MORPH_DIRECTION]),
+            ];
+            if let Some(saved) = &saved {
+                options.push(
+                    Field::value("morph_saved_direction", "ui.split_face_saved_direction", saved)
+                        .with_help(solidcraft_ui_text::tr_by_id("ui.morph_saved_direction_tip")),
+                );
+            }
+            render(host, [Field::section("morph_options", "Options", true, options)]);
+            drafts.pick_as(inputs, active, MORPH_DIRECTION, morph_direction_input, *projection == 1);
         }
         Surf::Stitch { tolerance } => {
             enter |= render(host, [Field::expr("tolerance", "Tolerance", tolerance, tr!("ui.stitch_tolerance_hint"))]);
@@ -1776,7 +1796,7 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             }
             ("surface.match", json!({"body": body, "faces": faces, "target": target, "edges": edges}))
         }
-        Surf::Morph { scale, tolerance, .. } => {
+        Surf::Morph { scale, tolerance, projection, direction, .. } => {
             let (body, faces) = body_and_faces(items(inputs, 0))?;
             if items(inputs, 1).len() != 1 {
                 return Err("select the base reference surface".into());
@@ -1794,6 +1814,16 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                 p["control_face"] = json!(pt);
             }
             put(&mut p, &[("scale", scale), ("tolerance", tolerance)]);
+            // The direction picked, else the saved one (Edit Feature).
+            if *projection == 1 {
+                let picked = inputs.iter().find(|i| i.label == MORPH_DIRECTION).and_then(|i| i.items.first());
+                let along = match picked {
+                    Some(x) => Some(crate::dialogs::picked_axis(app, x).ok_or_else(|| app.tr("ui.split_face_direction_pick").to_string())?.1),
+                    None => *direction,
+                };
+                p["projection"] = json!("direction");
+                p["direction"] = pt(along.ok_or_else(|| app.tr("ui.split_face_direction_pick").to_string())?);
+            }
             ("surface.morph", p)
         }
         Surf::Unstitch | Surf::ReverseNormal => {
@@ -2145,6 +2175,12 @@ fn tool_sel(app: &SolveApp, plane: &PlaneRef, tool: Option<&FaceAt>) -> Option<S
 fn body_frame(s: &solidcraft_engine::Session, name: &str, frame: &Mat) -> Mat {
     let st = s.model.state();
     s.placed_document().body_frames(&st).into_iter().find(|(world, ..)| world == name).map_or(*frame, |(.., m)| m)
+}
+
+/// The world origin axis that points exactly along `d`, as the pick that stands for it.
+fn origin_axis_along(d: Vec3) -> Option<Sel> {
+    let (name, _) = [("X", Vec3::X), ("Y", Vec3::Y), ("Z", Vec3::Z)].into_iter().find(|(_, axis)| *axis == d)?;
+    Some(Sel::Axis { name: name.into(), feature: None })
 }
 
 /// The dialog for editing a surface feature.
@@ -2508,17 +2544,23 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                 Some(p) => vec![crate::dialogs::face_sel_on(s, Some(control.as_ref()), p.0)?],
                 None => vec![Sel::Body { name: control.to_string() }],
             };
-            let k = Surf::simple_restore(kind)?;
+            let mut k = Surf::simple_restore(kind)?;
             let mut ins = inputs(&k);
             for (inp, items) in ins.iter_mut().zip([source, base_sel, control_sel]) {
                 inp.items = items;
             }
-            let mut extra = Map::new();
-            if let solidcraft_engine::doc::MorphProjection::Direction { dir } = projection {
-                extra.insert("projection".into(), json!("direction"));
-                extra.insert("direction".into(), pt(solidcraft_engine::doc::apply_vector(frame, dir.0)));
+            // The saved direction in world axes, as a picked direction is. One that points along
+            // a world origin axis is that axis picked; any other stays as saved.
+            if let (solidcraft_engine::doc::MorphProjection::Direction { dir }, Surf::Morph { direction, .. }) = (projection, &mut k) {
+                let world = solidcraft_engine::doc::apply_vector(frame, dir.0);
+                let axis = origin_axis_along(world);
+                *direction = axis.is_none().then_some(world);
+                ins.push(morph_direction_input());
+                if let Some(inp) = ins.last_mut() {
+                    inp.items = axis.into_iter().collect();
+                }
             }
-            return Some((Kind::Surface(k), ins, extra));
+            return Some((Kind::Surface(k), ins, Map::new()));
         }
         FeatureKind::Unstitch { body, faces, .. } | FeatureKind::ReverseNormal { body, faces } => {
             // Edges an Unstitch opens have no box: they are kept where they are shown on their
@@ -2799,10 +2841,10 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             // direction on OK. One that points along a world origin axis is that axis picked; any
             // other stays as saved.
             let world = direction.map(|d| solidcraft_engine::doc::apply_vector(frame, d.0));
-            let axis = world.and_then(|d| [("X", Vec3::X), ("Y", Vec3::Y), ("Z", Vec3::Z)].into_iter().find(|(_, a)| *a == d));
+            let axis = world.and_then(origin_axis_along);
             let saved = world.filter(|_| axis.is_none());
             let k = Surf::SplitFace { direction: saved, keep_direction: saved.is_some() };
-            let along: Vec<Sel> = axis.map(|(name, _)| Sel::Axis { name: name.into(), feature: None }).into_iter().collect();
+            let along: Vec<Sel> = axis.into_iter().collect();
             let face_items = if face_bodies.is_empty() {
                 let on = body.as_ref().map(|b| b.as_ref());
                 faces.iter().filter_map(|p| crate::dialogs::saved_face_sel(s, on, p.0)).collect()
