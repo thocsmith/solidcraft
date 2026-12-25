@@ -10085,7 +10085,7 @@ mod tests {
     /// `rise` along it: it leans, 40 · √(run² + rise²).
     #[cfg(feature = "solidcore")]
     fn leaning(run: f64, rise: f64) -> f64 {
-        40.0 * run.hypot(rise)
+        40.0 * cad_geom::det::hypot(run, rise)
     }
 
     /// The issue's halfway sheet (#34045): `long_wall` moved by 3 up to x = 40, by 3 falling to 1.5
