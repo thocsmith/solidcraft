@@ -542,7 +542,8 @@ mod tests {
             h(0.0, 4.0, 1.0),
             h(0.0, 0.0, 2.0),
         ];
-        let Ok((uk, uc)) = unrolled(1, &k, &c, 2) else {
+        let one = (k.clone(), c.clone());
+        let Ok((uk, uc)) = joined(1, &[one.clone(), one]) else {
             panic!("unrolls")
         };
         assert_eq!(uk.len(), uc.len() + 2);

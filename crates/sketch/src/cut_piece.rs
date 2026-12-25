@@ -14,6 +14,7 @@
 //! - A piece whose end has lost its tie is no longer on its source by anything: it is released
 //!   ([`Sketch::settle_cut_pieces`]) and stays as an ordinary spline where it is.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use cad_values::{Seg2, Vec2, Vec3};
@@ -28,9 +29,10 @@ use crate::solver::{Analysis, DrivingValues, Hold, SolveReport, solve_after_edit
 /// How far from the source an end the solver holds on it may lie (it takes places about 1e-6 apart
 /// as one). An end farther off is not solved yet, and its piece is left as it is.
 const HELD: f64 = 1e-5;
-/// Places of the source this much farther from an end than the nearest are as near to it.
+/// Places of the source this much farther from an end than the nearest are as near to it, and ends
+/// no farther apart along it have met: the solver puts two points at one place this far apart.
 const AS_NEAR: f64 = 1e-6;
-/// Two shares of a length that are one place.
+/// Two shares of a length, or two parameters of one turn, that are one place.
 const SAME_SHARE: f64 = 1e-9;
 
 /// Why a piece could not be computed.
@@ -59,16 +61,47 @@ struct Source {
     rational: bool,
     closed: bool,
     record: RecordCurve,
-    length: f64,
+    /// Measured when it is first asked for ([`Source::length`]).
+    length: OnceCell<Option<f64>>,
 }
 
-/// A piece as it is stored.
+/// A place on a source: its parameter in one turn, how many turns further on it is (of a closed
+/// curve), and its share of the length of one turn, where that was measured.
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    u: f64,
+    turn: f64,
+    share: Option<f64>,
+}
+
+impl Place {
+    /// The parameter, on any turn.
+    fn at(&self) -> f64 {
+        self.u + self.turn
+    }
+}
+
+/// A piece as it is stored, and the places of its ends, of which the first is in the first turn.
 #[derive(Clone, Debug)]
 struct Piece {
     degree: u8,
     points: Vec<Vec2>,
     nurbs: Nurbs,
-    span: [f64; 2],
+    ends: [Place; 2],
+}
+
+/// How many lengths were measured on this thread: most of what a refresh of pieces of a long
+/// spline costs.
+#[cfg(test)]
+pub(crate) mod measured {
+    thread_local!(static LENGTHS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+    pub(super) fn one() {
+        LENGTHS.with(|n| n.set(n.get() + 1));
+    }
+    /// The number since the last call.
+    pub(crate) fn taken() -> usize {
+        LENGTHS.with(|n| n.replace(0))
+    }
 }
 
 fn flat(q: &HPoint) -> Option<Vec2> {
@@ -155,9 +188,24 @@ impl Source {
         let knots: Vec<f64> = knots.iter().map(|k| if *k >= hi { 1.0 } else { (k - lo) / (hi - lo) }).collect();
         let rational = ctrl.windows(2).any(|w| matches!(w, [a, b] if a.w != b.w));
         let closed = flat(ctrl.first()?)?.dist(flat(ctrl.last()?)?) < 1e-9;
+        let start = flat(ctrl.first()?)?;
+        if ctrl.iter().all(|q| flat(q) == Some(start)) {
+            return None;
+        }
         let record = RecordCurve::RationalSpline { knots: knots.clone(), homogeneous: ctrl.iter().map(|q| [q.x, q.y, 0.0, q.w]).collect() };
-        let length = solidcraft_kernel::curves::arc_length(&record, None).ok().filter(|l| l.is_finite() && *l > 0.0)?;
-        Some(Source { degree, knots, ctrl, rational, closed, record, length })
+        Some(Source { degree, knots, ctrl, rational, closed, record, length: OnceCell::new() })
+    }
+
+    /// The length up to the parameter `to`, or of one whole turn.
+    fn arc_length(&self, to: Option<f64>) -> Option<f64> {
+        #[cfg(test)]
+        measured::one();
+        solidcraft_kernel::curves::arc_length(&self.record, to.map(|u| [0.0, u])).ok()
+    }
+
+    /// The length of one turn.
+    fn length(&self) -> Option<f64> {
+        *self.length.get_or_init(|| self.arc_length(None).filter(|l| l.is_finite() && *l > 0.0))
     }
 
     /// The same curve, point for point and knot for knot.
@@ -179,8 +227,7 @@ impl Source {
         if u >= 1.0 {
             return Some(1.0);
         }
-        let before = solidcraft_kernel::curves::arc_length(&self.record, Some([0.0, u])).ok()?;
-        Some((before / self.length).clamp(0.0, 1.0))
+        Some((self.arc_length(Some(u))? / self.length()?).clamp(0.0, 1.0))
     }
 
     /// The parameter at a share of the length of one turn.
@@ -191,7 +238,7 @@ impl Source {
         if share >= 1.0 - SAME_SHARE {
             return Some(1.0);
         }
-        let at = solidcraft_kernel::curves::point_at_arc_length(&self.record, None, false, share * self.length).ok()?;
+        let at = solidcraft_kernel::curves::point_at_arc_length(&self.record, None, false, share * self.length()?).ok()?;
         Some(at.parameter.clamp(0.0, 1.0))
     }
 
@@ -204,54 +251,77 @@ impl Source {
         self.point(self.at_share(if self.closed { share.rem_euclid(1.0) } else { share })?)
     }
 
-    /// The parameter and the share of every place of the source `p` is at. Lifted onto the turn
-    /// nearest the share `by`, where one is given and the source is closed.
-    fn places(&self, p: Vec2, by: Option<f64>) -> std::result::Result<Vec<(f64, f64)>, Why> {
+    /// The parameter of every place of the source `p` is at, in one turn.
+    fn places(&self, p: Vec2) -> std::result::Result<Vec<f64>, Why> {
         let found = bspline::nearest_places(self.degree, &self.knots, &self.ctrl, lifted(p), AS_NEAR).map_err(refused)?;
-        let mut out = Vec::new();
-        for u in found {
-            if !self.point(u).is_some_and(|q| q.dist(p) <= HELD) {
-                return Err(Why::Off);
-            }
-            let share = self.share_at(u).ok_or_else(|| refused("the curve has no length"))?;
-            let turns = by.filter(|_| self.closed).map_or(0.0, |by| (by - share).round());
-            out.push((u + turns, share + turns));
+        let held = |u: &f64| self.point(*u).is_some_and(|q| q.dist(p) <= HELD);
+        if found.is_empty() || !found.iter().all(held) {
+            return Err(Why::Off);
         }
-        Ok(out)
+        Ok(found)
     }
 
-    /// The place `p` is at, of several the one nearest the share `by`.
-    fn place(&self, p: Vec2, by: f64) -> std::result::Result<(f64, f64), Why> {
-        self.places(p, Some(by))?.into_iter().min_by(|a, b| (a.1 - by).abs().total_cmp(&(b.1 - by).abs())).ok_or(Why::Off)
+    /// The place `p` is at, of several the one nearest the share `by`, and of a closed curve on
+    /// the turn nearest it.
+    fn place(&self, p: Vec2, by: f64) -> std::result::Result<Place, Why> {
+        let found = self.places(p)?;
+        if let [u] = found.as_slice()
+            && !self.closed
+        {
+            return Ok(Place { u: *u, turn: 0.0, share: None });
+        }
+        let mut best: Option<(f64, Place)> = None;
+        for u in found {
+            let share = self.share_at(u).ok_or_else(|| refused("the curve has no length"))?;
+            let turn = if self.closed { (by - share).round() } else { 0.0 };
+            let off = (share + turn - by).abs();
+            if best.is_none_or(|(least, _)| off < least) {
+                best = Some((off, Place { u, turn, share: Some(share) }));
+            }
+        }
+        best.map(|(_, place)| place).ok_or(Why::Off)
     }
 
-    /// The piece between two places, each a parameter and a share.
-    fn between(&self, a: (f64, f64), b: (f64, f64)) -> std::result::Result<Piece, Why> {
-        let along = b.1 - a.1;
-        if along.abs() <= SAME_SHARE || (self.closed && along.abs() > 1.0 + SAME_SHARE) {
+    /// The piece between two places.
+    fn between(&self, a: Place, b: Place) -> std::result::Result<Piece, Why> {
+        let along = (b.at() - a.at()).abs();
+        if along <= SAME_SHARE || (self.closed && along > 1.0 + SAME_SHARE) {
             return Err(Why::Met);
         }
         // A closed curve's piece starts in its first turn and ends in the second at the latest.
-        let turn = if self.closed { a.0.min(b.0).floor() } else { 0.0 };
-        let (from, to) = (a.0 - turn, b.0 - turn);
+        let first = if self.closed { a.at().min(b.at()).floor() } else { 0.0 };
+        let ends = [a, b].map(|place| Place { turn: place.turn - first, ..place });
+        let [from, to] = ends.map(|place| place.at());
         let one = (self.knots.clone(), self.ctrl.clone());
         let (knots, ctrl) = if from.max(to) > 1.0 { bspline::joined(self.degree, &[one.clone(), one]).map_err(refused)? } else { one };
         let end = if from.max(to) > 1.0 { 2.0 } else { 1.0 };
         let (knots, ctrl) = bspline::part(self.degree, &knots, &ctrl, from.clamp(0.0, end), to.clamp(0.0, end), self.count()).map_err(refused)?;
         let points: Vec<Vec2> = ctrl.iter().map(flat).collect::<Option<_>>().ok_or_else(|| refused("a control point has no place"))?;
+        // Its control polygon is at least as long as the piece, and as long where it is this short.
+        let polygon: f64 = points.windows(2).filter_map(|w| if let [a, b] = w { Some(a.dist(*b)) } else { None }).sum();
+        if polygon <= AS_NEAR {
+            return Err(Why::Met);
+        }
         let nurbs = Nurbs { knots, weights: if self.rational { ctrl.iter().map(|q| q.w).collect() } else { Vec::new() } };
         let degree = u8::try_from(self.degree).map_err(refused)?;
         nurbs.check(points.len(), degree).map_err(refused)?;
-        Ok(Piece { degree, points, nurbs, span: [a.1 - turn, b.1 - turn] })
+        Ok(Piece { degree, points, nurbs, ends })
     }
 
     /// The piece between the ends `p` and `q`, on the pass, turn and side `span` names.
     fn piece(&self, p: Vec2, q: Vec2, span: [f64; 2]) -> std::result::Result<Piece, Why> {
         let (a, b) = (self.place(p, span[0])?, self.place(q, span[1])?);
-        if (b.1 - a.1 > 0.0) != (span[1] - span[0] > 0.0) {
+        if (b.at() > a.at()) != (span[1] > span[0]) {
             return Err(Why::Met);
         }
         self.between(a, b)
+    }
+
+    /// The shares of the length `piece` runs between ([`Curve::cut_span`]).
+    fn span(&self, piece: &Piece) -> Option<[f64; 2]> {
+        let share = |place: &Place| Some(place.share.or_else(|| self.share_at(place.u))? + place.turn);
+        let [a, b] = &piece.ends;
+        Some([share(a)?, share(b)?])
     }
 
     /// Which way `new` reads this curve. A spline of another sketch keeps its own start and
@@ -270,12 +340,11 @@ impl Source {
     }
 }
 
-/// Where the pieces of a link's curves were, from before an update of the link.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct CutPlaces {
-    /// Piece, its source and its places as shares of the source's length.
-    pieces: Vec<(String, String, [f64; 2])>,
-    sources: BTreeMap<String, Source>,
+/// A curve that pieces are cut from, before an update of its link and after it.
+struct Updated {
+    old: Source,
+    /// `None` where the update left it as it was, point for point.
+    new: Option<(Source, bspline::Carried)>,
 }
 
 /// What [`Sketch::repair_cut_splines`] did to a design as it was read.
@@ -335,6 +404,28 @@ impl Sketch {
                 if let Some(slot) = out.get_mut(p) {
                     *slot = true;
                 }
+            }
+        }
+    }
+
+    /// Mark the points that show nowhere because of a piece of a spline, ellipse or conic, so that
+    /// nothing new may join, snap or be tied to them for lying there: those inside a piece
+    /// ([`Sketch::mark_cut_piece_points`]), and those of its hidden source, whose ends lie where a
+    /// piece's own ends were cut but don't go along when one of them is dragged.
+    pub fn mark_points_behind_pieces(&self, out: &mut [bool]) {
+        let pieces = self.cut_splines();
+        if pieces.is_empty() {
+            return;
+        }
+        self.mark_cut_piece_points(out);
+        let sources: BTreeSet<usize> = pieces.into_iter().map(|(_, source)| source).collect();
+        let shown: BTreeSet<usize> =
+            self.curves.iter().enumerate().filter(|(ci, _)| !sources.contains(ci)).flat_map(|(_, c)| c.kind.point_ids()).collect();
+        for p in sources.iter().filter_map(|ci| self.curves.get(*ci)).flat_map(|c| c.kind.point_ids()) {
+            if let Some(slot) = out.get_mut(p)
+                && !shown.contains(&p)
+            {
+                *slot = true;
             }
         }
     }
@@ -414,6 +505,7 @@ impl Sketch {
                 Why::Refused(why) => format!("`{}` cannot be cut there: {why}", from.id),
             })
         })?;
+        let span = shape.span(&piece).ok_or_else(|| invalid(format!("`{}` has no length to cut", from.id)))?;
         let mut pts = vec![ends[0]];
         for at in inner(&piece.points) {
             let i = self.add_point(*at, None)?;
@@ -427,7 +519,7 @@ impl Sketch {
         let ci = self.add_curve(kind, None)?;
         if let Some(c) = self.curves.get_mut(ci) {
             c.cut_from = Some(from.id);
-            c.cut_span = Some(piece.span);
+            c.cut_span = Some(span);
         }
         self.tie_cut_ends(ci)?;
         Ok(ci)
@@ -439,9 +531,40 @@ impl Sketch {
         let (a, b) = curve.kind.ends().ok_or(Why::Off)?;
         let (p, q) = self.point(a).zip(self.point(b)).ok_or(Why::Off)?;
         match curve.cut_span.filter(|[a, b]| a.is_finite() && b.is_finite() && a != b) {
-            Some(span) => source.piece(p, q, span),
+            Some(span) => match self.piece_as_stored(ci, source, p, q, span) {
+                Some(piece) => Ok(piece),
+                None => source.piece(p, q, span),
+            },
             None => self.piece_like_drawn(ci, source, p, q),
         }
+    }
+
+    /// The piece of a closed `source` between `p` and `q`, where curve `ci` is stored as that piece
+    /// already. Which turn an end is on takes its share of the length. But each place of an end
+    /// makes one piece each way round, and where that is the stored one, nothing has moved and
+    /// nothing needs measuring. (An open source has no turns, and [`Source::place`] measures
+    /// nothing where an end is at one place.)
+    fn piece_as_stored(&self, ci: usize, source: &Source, p: Vec2, q: Vec2, span: [f64; 2]) -> Option<Piece> {
+        if !source.closed {
+            return None;
+        }
+        let (a, b) = (source.places(p).ok()?, source.places(q).ok()?);
+        let ([a], [b]) = (a.as_slice(), b.as_slice()) else { return None };
+        let onward = span[1] > span[0];
+        let turned = |passed: bool| if passed { 1.0 } else { 0.0 };
+        let from = Place { u: *a, turn: turned(!onward && a <= b), share: None };
+        let to = Place { u: *b, turn: turned(onward && b <= a), share: None };
+        source.between(from, to).ok().filter(|piece| self.stores(ci, piece))
+    }
+
+    /// Whether curve `ci` is stored as `piece` between its ends, to the last bit.
+    fn stores(&self, ci: usize, piece: &Piece) -> bool {
+        let Some(CurveKind::Spline { pts, degree, nurbs: Some(nurbs), .. }) = self.curves.get(ci).map(|c| &c.kind) else { return false };
+        let same = |(i, at): (&usize, &Vec2)| self.points.get(*i).is_some_and(|point| point.fixed && point.pos == *at);
+        *degree == piece.degree
+            && *nurbs == piece.nurbs
+            && pts.len() == piece.points.len()
+            && self.inner_points(ci).iter().zip(inner(&piece.points)).all(same)
     }
 
     /// The piece of `source` between `p` and `q` that runs most nearly as curve `ci` is drawn, for
@@ -456,10 +579,11 @@ impl Sketch {
         };
         let turns: &[f64] = if source.closed { &[-1.0, 0.0, 1.0] } else { &[0.0] };
         let mut best: Option<(f64, Piece)> = None;
-        for a in source.places(p, None)? {
-            for b in source.places(q, None)? {
+        for a in source.places(p)? {
+            for b in source.places(q)? {
                 for turn in turns {
-                    let Ok(piece) = source.between(a, (b.0 + turn, b.1 + turn)) else { continue };
+                    let (from, to) = (Place { u: a, turn: 0.0, share: None }, Place { u: b, turn: *turn, share: None });
+                    let Ok(piece) = source.between(from, to) else { continue };
                     if let Some(miss) = miss(&piece)
                         && best.as_ref().is_none_or(|(least, _)| miss < *least)
                     {
@@ -471,15 +595,17 @@ impl Sketch {
         best.map(|(_, piece)| piece).ok_or(Why::Met)
     }
 
-    /// Store `piece` as curve `ci`, whose ends stay. Without `resize` one of another count is not
-    /// stored: whoever solves and drags refers to the points by index. False when it is not stored.
-    fn put_piece(&mut self, ci: usize, piece: Piece, resize: bool) -> bool {
+    /// Store `piece` of `source` as curve `ci`, whose ends stay. Without `resize` one of another
+    /// count is not stored: whoever solves and drags refers to the points by index. False when it
+    /// is not stored.
+    fn put_piece(&mut self, ci: usize, source: &Source, piece: Piece, resize: bool) -> bool {
         let Some(CurveKind::Spline { pts, .. }) = self.curves.get(ci).map(|c| &c.kind) else { return false };
         let (Some(first), Some(last), have) = (pts.first().copied(), pts.last().copied(), self.inner_points(ci)) else { return false };
         let want: Vec<Vec2> = inner(&piece.points).to_vec();
         if have.len() != want.len() && !resize {
             return false;
         }
+        let Some(span) = source.span(&piece) else { return false };
         let mut kept: Vec<usize> = have.iter().copied().take(want.len()).collect();
         for at in want.iter().skip(kept.len()) {
             let Ok(i) = self.add_point(*at, None) else { return false };
@@ -495,7 +621,7 @@ impl Sketch {
             let all = std::iter::once(first).chain(kept).chain(std::iter::once(last)).collect();
             c.kind =
                 CurveKind::Spline { pts: all, degree: piece.degree, control: true, periodic: false, handles: Vec::new(), nurbs: Some(piece.nurbs) };
-            c.cut_span = Some(piece.span);
+            c.cut_span = Some(span);
         }
         let surplus: Vec<usize> = have.into_iter().skip(want.len()).collect();
         self.remove_points(&surplus);
@@ -517,7 +643,9 @@ impl Sketch {
             // By id: storing a piece of another count renumbers points, never curves.
             let Some(shape) = sources.entry(source).or_insert_with(|| Source::of(self, source)) else { continue };
             let stored = match self.piece_now(ci, shape) {
-                Ok(piece) => self.put_piece(ci, piece, resize),
+                // As most are at each step of a drag. Only one that changed is measured, for its span.
+                Ok(piece) if self.stores(ci, &piece) && self.curves.get(ci).is_some_and(|c| c.cut_span.is_some()) => true,
+                Ok(piece) => self.put_piece(ci, shape, piece, resize),
                 Err(Why::Off) => true,
                 Err(_) => false,
             };
@@ -645,54 +773,58 @@ impl Sketch {
         (gone, parted)
     }
 
-    /// Where the pieces cut from link `id`'s curves are, before the link is updated.
-    pub(crate) fn cut_places(&self, id: &str) -> CutPlaces {
-        let mut out = CutPlaces::default();
-        for (ci, source) in self.cut_splines() {
-            let (Some(piece), Some(from)) = (self.curves.get(ci), self.curves.get(source)) else { continue };
+    /// This sketch as [`Sketch::place_cut_pieces`] needs it after an update of link `id`: `None`
+    /// where no piece of a spline, ellipse or conic is cut from the link.
+    pub(crate) fn before_cut_update(&self, id: &str) -> Option<Sketch> {
+        let of_link = |(_, source): &(usize, usize)| self.curves.get(*source).is_some_and(|c| c.link.as_deref() == Some(id));
+        self.cut_splines().iter().any(of_link).then(|| self.clone())
+    }
+
+    /// After an update of link `id`: every piece's ends go to the shares of the new source's length
+    /// they had of the old one's, and the piece is computed there. `before`: the sketch before the
+    /// update ([`Sketch::before_cut_update`]), whose shares are those of its positions, as a stored
+    /// span may be older. A piece whose source is gone, is no spline, ellipse or conic any more, or
+    /// no longer has that stretch (a closed curve opened inside it) is released. Returns those, by
+    /// id. Where the update changed nothing, nothing is measured.
+    pub(crate) fn place_cut_pieces(&mut self, id: &str, before: Option<Sketch>) -> Vec<String> {
+        let Some(before) = before else { return self.settle_cut_pieces() };
+        let mut read: BTreeMap<usize, Option<Updated>> = BTreeMap::new();
+        let mut pieces = Vec::new();
+        for (was, source) in before.cut_splines() {
+            let (Some(piece), Some(from)) = (before.curves.get(was), before.curves.get(source)) else { continue };
             if from.link.as_deref() != Some(id) {
                 continue;
             }
-            if !out.sources.contains_key(&from.id) {
-                let Some(shape) = Source::of(self, source) else { continue };
-                out.sources.insert(from.id.clone(), shape);
-            }
-            let Some(shape) = out.sources.get(&from.id) else { continue };
-            // The share is that of the stored positions. The stored one may be older.
-            let span = self.piece_now(ci, shape).map(|piece| piece.span).ok().or(piece.cut_span);
-            if let Some(span) = span {
-                out.pieces.push((piece.id.clone(), from.id.clone(), span));
-            }
-        }
-        out
-    }
-
-    /// After an update of a link: every piece's ends go to the shares of the new source's length
-    /// they had of the old one's, and the piece is computed there. A piece whose source is gone, is
-    /// no spline, ellipse or conic any more, or no longer has that stretch (a closed curve opened
-    /// inside it) is released. Returns those, by id.
-    pub(crate) fn place_cut_pieces(&mut self, places: CutPlaces) -> Vec<String> {
-        let mut read: BTreeMap<String, Option<(Source, bspline::Carried)>> = BTreeMap::new();
-        for (piece, from, span) in &places.pieces {
-            let Some(old) = places.sources.get(from) else { continue };
-            let new = read.entry(from.clone()).or_insert_with(|| {
-                let source = self.curve_index(from)?;
-                let new = Source::of(self, source)?;
-                let curve = self.curves.get(source)?;
+            pieces.push(piece.id.clone());
+            let Some(ci) = self.curve_index(&piece.id) else { continue };
+            let updated = read.entry(source).or_insert_with(|| {
+                let old = Source::of(&before, source)?;
+                let now = self.curve_index(&from.id)?;
+                let new = Source::of(self, now)?;
+                if old.same(&new) {
+                    return Some(Updated { old, new: None });
+                }
+                let curve = self.curves.get(now)?;
                 let sketch_curve = self.link(curve.link.as_deref()?).is_some_and(|l| matches!(l.source, LinkSource::SketchCurve { .. }));
                 let own_direction = sketch_curve && !matches!(curve.kind, CurveKind::Ellipse { .. });
-                let reading = if old.same(&new) { bspline::Carried::default() } else { old.read_as(&new, own_direction)? };
-                Some((new, reading))
+                let reading = old.read_as(&new, own_direction)?;
+                Some(Updated { old, new: Some((new, reading)) })
             });
-            let Some(ci) = self.curve_index(piece) else { continue };
-            let placed = new.as_ref().is_some_and(|(new, reading)| old.same(new) || self.place_cut_piece(ci, new, *reading, *span));
+            let placed = match updated {
+                None => false,
+                Some(Updated { new: None, .. }) => true,
+                Some(Updated { old, new: Some((new, reading)) }) => {
+                    let span = before.piece_now(was, old).ok().and_then(|piece| old.span(&piece)).or(piece.cut_span);
+                    span.is_some_and(|span| self.place_cut_piece(ci, new, *reading, span))
+                }
+            };
             if !placed {
                 self.release_cut_piece(ci);
             }
         }
         self.settle_cut_pieces();
-        let live: BTreeSet<&str> = self.curves.iter().filter(|c| c.cut_from.is_some()).map(|c| c.id.as_str()).collect();
-        places.pieces.iter().map(|(id, ..)| id).filter(|id| !live.contains(id.as_str()) && self.curve_index(id).is_some()).cloned().collect()
+        pieces.retain(|id| self.curve_index(id).and_then(|c| self.curves.get(c)).is_some_and(|c| c.cut_from.is_none()));
+        pieces
     }
 
     fn place_cut_piece(&mut self, ci: usize, new: &Source, reading: bspline::Carried, span: [f64; 2]) -> bool {
@@ -706,21 +838,21 @@ impl Sketch {
         }
         let place = |s: f64| {
             let turn = if new.closed { s.floor() } else { 0.0 };
-            Some((new.at_share(s - turn)? + turn, s))
+            Some(Place { u: new.at_share(s - turn)?, turn, share: Some(s - turn) })
         };
         let Some((a, b)) = place(span[0]).zip(place(span[1])) else { return false };
         let Ok(piece) = new.between(a, b) else { return false };
         let Some((p, q)) = self.curves.get(ci).and_then(|c| c.kind.ends()) else { return false };
         // From the source itself, so that two pieces that share an end put it at one place.
-        for (i, s) in [(p, span[0]), (q, span[1])] {
+        for (i, place) in [(p, a), (q, b)] {
             if !self.point_locked(i)
-                && let Some(at) = new.point_at_share(s)
+                && let Some(at) = new.point(place.u)
                 && let Some(point) = self.points.get_mut(i)
             {
                 point.pos = at;
             }
         }
-        self.put_piece(ci, piece, true)
+        self.put_piece(ci, new, piece, true)
     }
 
     /// After a solve that failed: every piece as it is in `solved`, ends, inside and all, so that

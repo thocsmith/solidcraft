@@ -2604,10 +2604,10 @@ impl Sketch {
         // A closed group's replacement outline and captured frame are one edit, including
         // same-shape updates that keep their IDs and bypass rebuild_link's transaction.
         let saved = self.is_closed_group_text_link(id).then(|| self.clone());
-        let pieces = self.cut_places(id);
+        let before_cut = self.before_cut_update(id);
         let result = self.update_link_read(id, geom, in_name_order, identities, by_face, precomputed_lay, picked);
         let result = result.and_then(|mut updated| {
-            updated.0.released = self.place_cut_pieces(pieces);
+            updated.0.released = self.place_cut_pieces(id, before_cut);
             if saved.is_some() && !updated.0.rebuilt && !self.try_recapture_group_text(id) {
                 return Err(SketchError::Invalid("updated text cannot be captured by its group".into()));
             }
