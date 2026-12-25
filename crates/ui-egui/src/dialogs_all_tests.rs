@@ -503,7 +503,7 @@ fn combine_recall_keeps_place_tool_but_not_its_rules() {
 }
 
 /// A remembered Boundary Surface brings back its Continuity row and Join, not the continuity and
-/// strength set on its curves: those were kept on that dialog's picks (#24168 review).
+/// strength set on its curves or its sides: those were kept on that dialog's picks (#24168 review).
 #[test]
 fn boundary_recall_keeps_the_rows_but_not_the_curves_settings() {
     use crate::boundary_curves::CurveSetting;
@@ -512,15 +512,17 @@ fn boundary_recall_keeps_the_rows_but_not_the_curves_settings() {
     let mut h = Harness::new();
     h.app.preferences.remember_dialog_values = true;
     let mut boundary = Dialog::for_command(&h.app, "surface.boundary").unwrap();
-    let Kind::Surface(Surf::Boundary { continuity, join, curves }) = &mut boundary.kind else { panic!("boundary") };
+    let Kind::Surface(Surf::Boundary { continuity, join, curves, sides }) = &mut boundary.kind else { panic!("boundary") };
     *continuity = Continuity::G2;
     *join = true;
     curves.push(CurveSetting { input: 0, body: "Sheet".into(), point: Vec3::new(5.0, 0.0, 0.0), continuity: None, strength: "2".into() });
+    crate::boundary_sides::set(sides, Continuity::G2, &Sel::SketchCurve { id: "a".into(), sketch: None }, Continuity::G0);
+    assert_eq!(sides.len(), 1);
     remember(&mut h.app, &boundary);
     let recalled = Dialog::for_command(&h.app, "surface.boundary").unwrap();
-    let Kind::Surface(Surf::Boundary { continuity, join, curves }) = &recalled.kind else { panic!("boundary") };
+    let Kind::Surface(Surf::Boundary { continuity, join, curves, sides }) = &recalled.kind else { panic!("boundary") };
     assert!(*continuity == Continuity::G2 && *join, "the rows come back");
-    assert!(curves.is_empty(), "{curves:?}");
+    assert!(curves.is_empty() && sides.is_empty(), "{curves:?} {sides:?}");
 }
 
 #[test]
