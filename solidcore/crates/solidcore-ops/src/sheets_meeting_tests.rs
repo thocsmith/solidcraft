@@ -68,7 +68,7 @@ fn check(met: &Meeting, want: &[(&[usize], &[Length])]) {
             let found = lengths.iter().find(|(p, _)| near(p));
             let (_, long) = found.unwrap_or_else(|| panic!("sheet {i} continued at {at:?}"));
             // And the room a sheet closed by its cuts is given: 5 % and 1 % of a wall's size.
-            let long = long * 1.05 + 0.01 * ((25.0 - long).powi(2) + 900.0).sqrt();
+            let long = long * 1.05 + 0.01 * ((25.0 - long) * (25.0 - long) + 900.0).sqrt();
             assert!((by - long).abs() < 1e-5, "sheet {i} at {at:?}: {by}");
         }
     }
