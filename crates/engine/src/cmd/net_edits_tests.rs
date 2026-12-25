@@ -1314,8 +1314,8 @@ fn hostile_conversions_are_refused_and_change_nothing() {
     assert_eq!(s.doc.features.len(), features);
 }
 
-/// A mesh body has no exact faces to convert, rebuild or edit: each command given one says so, with the
-/// kernel's code `no_record`, before it looks a pick up (a pick on the mesh, one on nothing and a
+/// A mesh body has no exact faces to convert, rebuild or edit: each command given one says so and
+/// names Convert Mesh, before it looks a pick up (a pick on the mesh, one on nothing and a
 /// name no face has all get that answer), and so does a pick on the mesh with no body named. A solid
 /// whose face holds the pick is still the one taken where the mesh touches it, and a pick on nothing
 /// still says there is no face there. Nothing is added by a refusal.
@@ -1358,7 +1358,8 @@ fn a_mesh_body_is_refused_as_one_before_its_picks_are_looked_up() {
                 p["body"] = json!(body);
             }
             let why = s.execute(c, &p).expect_err("refused").to_string();
-            let says = if mesh { "`Scan` is a mesh body: the body has no exact faces (no_record)" } else { "no face of a shown body" };
+            let says =
+                if mesh { "`Scan` is a mesh body, which has no faces to edit; use Convert Mesh on it first" } else { "no face of a shown body" };
             assert!(why.contains(says), "{c} {p}: {why}");
             assert_eq!(s.doc.features.len(), features, "{c} {p}");
         }
