@@ -11059,7 +11059,12 @@ mod tests {
     #[cfg(feature = "solidcore")]
     fn bowed(s: &mut Session, name: &str, turned: bool, z: [f64; 2]) {
         let points = [[-50.0, -10.0], [-85.0 / 3.0, -8.0], [-20.0 / 3.0, -8.0], [15.0, -10.0]];
-        let points = points.map(|[x, y]| if turned { [y, x] } else { [x, y] });
+        splined(s, name, &points.map(|[x, y]| if turned { [y, x] } else { [x, y] }), z);
+    }
+
+    /// An upright sheet, `z` low to high, over the spline with the control points `points` on plan.
+    #[cfg(feature = "solidcore")]
+    fn splined(s: &mut Session, name: &str, points: &[[f64; 2]], z: [f64; 2]) {
         let sk = format!("{name} sketch");
         run(s, "sketch.create", json!({"plane": {"origin": [0, 0, z[0]], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": sk}));
         let id = run(s, "sketch.spline.control_point", json!({"points": points}))["created"]["curves"][0].clone();
@@ -11071,6 +11076,14 @@ mod tests {
     /// every order of the list: the area of each.
     #[cfg(feature = "solidcore")]
     fn cuts_as_drawn(what: &str, draw: impl Fn(&mut Session), at: &[(&str, [f64; 3])], areas: &[f64]) {
+        cuts_in_every_order(what, draw, at, areas, false, |_| 1e-3);
+    }
+
+    /// [`cuts_as_drawn`], with Extend where `extend`, each area as near as `near` says of it. No order
+    /// has a warning, or all have.
+    #[cfg(feature = "solidcore")]
+    fn cuts_in_every_order(what: &str, draw: impl Fn(&mut Session), at: &[(&str, [f64; 3])], areas: &[f64], extend: bool, near: impl Fn(f64) -> f64) {
+        let mut warned = None;
         let mut orders: Vec<Vec<usize>> = vec![Vec::new()];
         for _ in at {
             let longer =
@@ -11082,11 +11095,13 @@ mod tests {
             let what = format!("{what}, {:?}", order.iter().map(|o| o.0).collect::<Vec<_>>());
             let mut s = Session::default();
             draw(&mut s);
-            let mut trim = list_trim(&order, false);
+            let mut trim = list_trim(&order, extend);
             trim["stitch"] = json!(false);
-            s.execute("surface.trim", &trim).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let made = s.execute("surface.trim", &trim).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let says = !made["warning"].is_null();
+            assert_eq!(*warned.get_or_insert(says), says, "{what}: {made}");
             for ((name, _), want) in at.iter().zip(areas) {
-                assert!((area(&s, name) - want).abs() < 1e-3, "{what}: {name} {} against {want}", area(&s, name));
+                assert!((area(&s, name) - want).abs() < near(*want), "{what}: {name} {} against {want}", area(&s, name));
             }
         }
     }
@@ -11165,6 +11180,87 @@ mod tests {
         cuts_as_drawn("two on one line", halves(true), &[base, above, below, wall], &areas);
         let at = [("Base", [-30.0, -30.0, 0.0]), above, below];
         cuts_as_drawn("two on one line alone", halves(false), &at, &[2_432.011_834, 650.921_901, 650.921_901]);
+    }
+
+    /// A base x and y -40…40 at z = 0 and two sheets z -10…10 over cubics from 6 to 60, y = c(x) =
+    /// 9 t (1 - t), t = (x - 6) / 54, and the same turned about x = y. They stop short of each other, and
+    /// each goes on as the cubic it is: they cross at p = c(p) = -1.402978. Above both, the base keeps
+    /// (40 - p)² less twice the integral of c - p over p…40, 1496.206229, and each sheet its length from p
+    /// to 60, 61.784328, by 10. Straight on from their ends they cross elsewhere, at -1.2, and
+    /// the trim was refused. The same in every order, at a hundredth and a hundred times the
+    /// size, with the second sheet in a part drawn 7 away and moved back, and stitched: 2731.892784.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_continues_curved_sheets_over_a_gap_to_their_corner() {
+        let drawn = |k: f64, moved: bool| {
+            move |s: &mut Session| {
+                let points = [[6.0, 0.0], [24.0, 3.0], [42.0, 3.0], [60.0, 0.0]].map(|p| p.map(|x| k * x));
+                let up = [-10.0 * k, 10.0 * k];
+                sheet(s, "XY", "Base", [-40.0 * k, -40.0 * k], [40.0 * k, 40.0 * k]);
+                splined(s, "A", &points, up);
+                let turned = points.map(|[x, y]| [if moved { y - 7.0 * k } else { y }, x]);
+                if !moved {
+                    return splined(s, "B", &turned, up);
+                }
+                run(s, "component.create", json!({"name": "Part", "grounded": false}));
+                splined(s, "B", &turned, up);
+                run(s, "component.activate", json!({"component": "root"}));
+                run(s, "occurrence.move", json!({"occurrence": "Part:1", "space": "world", "translate": [7.0 * k, 0, 0]}));
+            }
+        };
+        let at = |k: f64| [("Base", [20.0, 20.0, 0.0]), ("A", [49.2, 1.44, 5.0]), ("B", [1.44, 49.2, 5.0])].map(|(n, p)| (n, p.map(|x| k * x)));
+        for (k, moved) in [(1.0, false), (0.01, false), (100.0, false), (1.0, true)] {
+            let areas = [1_496.206_229, 617.843_277, 617.843_277].map(|a| k * k * a);
+            cuts_in_every_order(&format!("times {k}, moved {moved}"), drawn(k, moved), &at(k), &areas, true, |a| 1e-5 * a);
+        }
+        let mut s = Session::default();
+        drawn(1.0, false)(&mut s);
+        let made = run(&mut s, "surface.trim", list_trim(&at(1.0), true));
+        assert!(made["warning"].is_null(), "{made}");
+        assert_eq!(s.world_state().unwrap().bodies.len(), 1);
+        assert!((area(&s, "Base") - 2_731.892_784).abs() < 1e-3, "{}", area(&s, "Base"));
+    }
+
+    /// Sheets that end within what another of the list takes away, trimmed as they are drawn. Each cuts as
+    /// it would cut the whole base, so the first to cut takes nothing of the next one's way:
+    ///
+    /// - One over y = 3/2 t (1 - t), x = 15 + 45 t, and one over x = 10 + 3/2 t (1 - t), y = 5 + 55 t,
+    ///   and the base keeps its corner at (-40, -40). Straight on from their ends the two run along
+    ///   y = (x - 15) / 30 and x = 10 + 3 (y - 5) / 110, which cross at (9.858963, -0.171368): the base
+    ///   keeps the four-sided piece to there, 1922.750710, and each sheet all of its upper half. It was
+    ///   3156.142 or 3982.004 by the order of the list.
+    /// - One that comes in along y = -10, turns and ends at (10, 20) on its way back, and one on x = 0,
+    ///   which takes that end away. Straight on, the first closes what the base keeps at y = 20 too:
+    ///   800 less the integral of the spline over -40…0, 1193.970043. It was that or 800 more.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_cuts_by_sheets_that_end_in_what_another_takes_away() {
+        for k in [1.0, 0.01, 100.0] {
+            let up = [-10.0 * k, 10.0 * k];
+            let near = |a: f64| 1e-5 * a;
+            let base = |s: &mut Session| sheet(s, "XY", "Base", [-40.0 * k, -40.0 * k], [40.0 * k, 40.0 * k]);
+            let over = |s: &mut Session, name: &str, points: &[[f64; 2]]| {
+                let points: Vec<[f64; 2]> = points.iter().map(|p| p.map(|x| k * x)).collect();
+                splined(s, name, &points, up);
+            };
+            let apart = |s: &mut Session| {
+                base(s);
+                over(s, "A", &[[15.0, 0.0], [30.0, 0.5], [45.0, 0.5], [60.0, 0.0]]);
+                over(s, "B", &[[10.0, 5.0], [10.5, 70.0 / 3.0], [10.5, 125.0 / 3.0], [10.0, 60.0]]);
+            };
+            let of = |at: [(&'static str, [f64; 3]); 3]| at.map(|(n, p)| (n, p.map(|x| k * x)));
+            let at = of([("Base", [-20.0, -20.0, 0.0]), ("A", [51.0, 0.24, 5.0]), ("B", [10.24, 49.0, 5.0])]);
+            let areas = [1_922.750_710, 450.083_319, 550.068_174].map(|a| k * k * a);
+            cuts_in_every_order(&format!("a corner left out, times {k}"), apart, &at, &areas, false, near);
+            let hooked = |s: &mut Session| {
+                base(s);
+                over(s, "Hook", &[[-60.0, -10.0], [0.0, -10.0], [35.0, -10.0], [35.0, 20.0], [20.0, 20.0], [10.0, 20.0]]);
+                upright(s, "Wall", [0.0, -60.0 * k], [0.0, 60.0 * k], up);
+            };
+            let at = of([("Base", [-30.0, 0.0, 0.0]), ("Hook", [-59.9, -10.0, 5.0]), ("Wall", [0.0, 0.0, 5.0])]);
+            let areas = [1_193.970_043, 600.054_938, 294.784_410].map(|a| k * k * a);
+            cuts_in_every_order(&format!("a hook, times {k}"), hooked, &at, &areas, false, near);
+        }
     }
 
     /// The base has a round hole of radius 4 about (15, -10), where the [`bowed`] sheet ends: a cut by

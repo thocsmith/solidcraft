@@ -795,3 +795,45 @@ fn two_sheets_that_end_past_each_other_close_a_corner() {
         }
     }
 }
+
+/// A floor x and y -100..100, and an upright sheet over y = x² / 40 from x = 0 to 20, which ends within
+/// it. As drawn it cuts straight on from x = 0, along y = 0. Where it may be continued it goes on as
+/// the parabola it is, y = 2.5 at x = -10, to where that has turned 45 degrees, at x = -20, and straight
+/// on from there to the floor's edge.
+#[test]
+fn a_sheet_that_may_be_continued_cuts_on_as_itself_and_then_straight() {
+    let floor = || level(0.0, [-100.0, 100.0], [-100.0, 100.0], [50.0, -50.0, 0.0]);
+    let bent = || {
+        let mut k = Kernel::default();
+        let at = |x: f64, y: f64| [-5.0, 5.0].map(|z| CPoint::new(x, y, z, NOW)).to_vec();
+        let rows = vec![at(0.0, 0.0), at(10.0, 0.0), at(20.0, 10.0)];
+        let knots = |d: usize| [vec![0.0; d + 1], vec![1.0; d + 1]].concat();
+        let n = Net::new(rows, 2, 1, knots(2), knots(1)).unwrap();
+        let s = Surface::from(BSplineSurface::from_gw_nurb(&n));
+        let (b, _) = sheet_on(&mut k, s, 1e-6).unwrap();
+        let keep = point([10.0, 2.5, 3.0]);
+        let mut read = Drawn::read(&k, &b, &[keep], 1e-6).unwrap();
+        (read.laid.one, read.straight) = (true, true);
+        read
+    };
+    let k = Kernel::default();
+    for (carried, at_10) in [(false, 0.0), (true, 2.5)] {
+        let met = meet_as(vec![floor(), bent()], carried);
+        let mut on: Vec<Point3> = Vec::new();
+        for s in &met.curves {
+            let own = &met.sheets[0].owns[s.charts[0]];
+            let of = |p: &[Place; 2]| own.surface.evaluate_point(&k, own.params(p[0])).unwrap();
+            on.extend(s.line.iter().map(of));
+        }
+        on.sort_by(|a, b| a.x.total_cmp(&b.x));
+        assert!(
+            on[0].x < -100.0 + 1e-6 || on[0].y > 80.0,
+            "{carried}: {:?}",
+            on[0]
+        );
+        let i = on.iter().position(|p| p.x >= -10.0).unwrap();
+        let (a, b) = (on[i - 1], on[i]);
+        let y = a.y + (b.y - a.y) * (-10.0 - a.x) / (b.x - a.x);
+        assert!((y - at_10).abs() < 1e-2, "{carried}: {y} at x = -10");
+    }
+}
