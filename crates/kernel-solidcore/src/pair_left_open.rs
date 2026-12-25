@@ -3,14 +3,14 @@
 //!
 //! - A sheet of several surfaces that the other cuts on one of them may stop short of it on another
 //!   ([`pair_left_open`]). Which sides are to be continued, and how far, is then the decision for a list
-//!   of sheets ([`crate::sheets_meeting`]), asked for the two.
+//!   of sheets ([`crate::sheets_meeting`]), asked for the two, which closes it.
 //! - A sheet continued to the other's surface may end where the other has nothing, in a notch of its
-//!   side ([`notch_sides_left`]). The notch is closed up to it ([`notch_filled`]). A list can't decide
-//!   that: the middle of a notch is as far beyond one side of it as beyond the other.
+//!   side ([`notch_sides_left`]). That is only told: nothing says whether the notch is there on purpose.
 //!
-//! Only a hole is told: a sheet that comes to the other on each of its surfaces, and is met where it
-//! was continued, is as its sketch has it, notches and windows with it.
+//! A sheet that comes to the other on each of its surfaces, and is met where it was continued, is as
+//! its sketch has it, notches and windows with it.
 
+use solidcore_ops::stitch::NARROW;
 use solidcore_record::Vec3;
 use solidcraft_kernel_api::op_values::SideLeft;
 
@@ -18,15 +18,12 @@ use crate::body::Body;
 use crate::distance::{Members, faces_closest, point_closest};
 use crate::sheet_list::{ListedSheet, SheetsMeeting, all_faces, on_surface_of, sheets_meeting};
 use crate::splitface::{SplitTool, ToolSide};
-use crate::surface_extend::{extend_each, failed, nearest_boundary_edge};
+use crate::surface_extend::{failed, nearest_boundary_edge};
 use crate::surface_extend_beside::{points, touching};
-use crate::surface_trim::{MetCut, distance_to, on_one_surface, trim_by_met_sheet};
+use crate::surface_trim::{distance_to, on_one_surface};
 use crate::surface_untrim::face_points;
-use crate::{KernelError, Result, TrimKeep};
+use crate::{KernelError, Result};
 
-/// The widest gap beside a side, in its length, that is taken for one to close: the share at which
-/// solidcore's `query::open_slots` calls a gap narrow (the tangent of 22.5 degrees).
-const NARROW: f64 = std::f64::consts::SQRT_2 - 1.0;
 /// Points read along a side to find what is free of it.
 const SIDE_POINTS: usize = 11;
 /// Points read along the end of a continued sheet to tell whether the other sheet is there.
@@ -37,9 +34,6 @@ const FACING: f64 = 0.5;
 /// Where on the way from a side to the sheet it faces to look for more of its own sheet: next to the side,
 /// where one that runs along the way still has it, and half way.
 const BETWEEN: [f64; 2] = [0.05, 0.5];
-/// How much farther than to the sheet that ends in it the side of a notch is continued, the rest to be
-/// cut away: of the way there, of the sheet's size, and at most of the way there.
-const ROOM: [f64; 3] = [0.05, 0.01, 0.25];
 /// The accuracy a side's length is read to.
 const LENGTH_ACCURACY: f64 = 1e-6;
 
@@ -60,7 +54,8 @@ pub fn pair_left_open(listed: &[ListedSheet<'_>], kept: &[&Body]) -> Result<Opti
 
 /// The sides of the sheets `listed` that are to be continued to another (`met`), and are still free in
 /// what is `kept` of them, short of it. Of these only those on a surface of the sheet that comes nowhere
-/// to what is kept of the other, where the gap is narrow against the side ([`NARROW`]): they leave a hole.
+/// to what is kept of the other, where the gap is narrow against the side ([`NARROW`], as in the list's
+/// own decision): they leave a hole. A wider gap is as drawn.
 ///
 /// # Errors
 /// A piece that can't be measured; a stop.
@@ -95,15 +90,16 @@ pub fn sides_left_short(listed: &[ListedSheet<'_>], met: &SheetsMeeting, kept: &
 }
 
 /// The sides of the notches in the sheets `listed` that another was continued into, to end there on
-/// nothing ([`ends_on_nothing`]), by what a mutual trim `kept` of each. Such a side is free, and faces that
-/// end all along ([`gap_to_end`]).
+/// nothing ([`ends_on_nothing`]), by what a mutual trim `kept` of each and where it `extended` each: one it
+/// didn't extend is where it was drawn. Such a side is free, and faces that end all along
+/// ([`gap_to_end`]).
 ///
 /// # Errors
 /// A piece that can't be measured; a stop.
-pub fn notch_sides_left(listed: &[ListedSheet<'_>], kept: &[&Body]) -> Result<Vec<SideLeft>> {
+pub fn notch_sides_left(listed: &[ListedSheet<'_>], kept: &[&Body], extended: &[Vec<Vec3>]) -> Result<Vec<SideLeft>> {
     let mut left = Vec::new();
     for (l, end) in kept.iter().enumerate() {
-        if !ends_on_nothing(listed, kept, l)? {
+        if extended.get(l).is_none_or(Vec::is_empty) || !on_one_surface(end) || !ends_on_nothing(listed, kept, l)? {
             continue;
         }
         for (k, (sheet, piece)) in listed.iter().zip(kept).enumerate().filter(|(k, _)| *k != l) {
@@ -114,42 +110,24 @@ pub fn notch_sides_left(listed: &[ListedSheet<'_>], kept: &[&Body]) -> Result<Ve
     Ok(left)
 }
 
-/// `sheet` with the sides of its notch that `end` ends in ([`notch_sides_left`]) continued to it, `None`
-/// where what `keep` keeps has no such side; and what is kept of that, cut by `end`, which must lie on
-/// one surface. The first's history is over `[sheet]`, the second's over the first, or the sheet.
-///
-/// # Errors
-/// [`KernelError::Invalid`] where a side can't be continued that far, or `end` doesn't cut the sheet;
-/// those of [`trim_by_met_sheet`]; a stop.
-pub fn notch_filled(sheet: &Body, end: &Body, keep: TrimKeep) -> Result<(Option<Body>, Body)> {
-    let cut = |x: &Body| match trim_by_met_sheet(x, x, end, keep)? {
-        MetCut::Cut(cut) => Ok(cut),
-        _ => Err(KernelError::Invalid("the notch can't be closed: the sheet that ends in it doesn't cut the other through".into())),
-    };
-    if !on_one_surface(end) {
-        return Err(KernelError::Invalid("the notch can't be closed up to a sheet of several surfaces".into()));
-    }
-    let piece = cut(sheet)?;
-    let sides: Vec<(Vec3, f64)> = sides_facing(sheet, &piece, end)?
-        .into_iter()
-        .map(|(at, gap)| (at, gap + (ROOM[0] * gap + ROOM[1] * sheet.size()).min(ROOM[2] * gap)))
-        .collect();
-    if sides.is_empty() {
-        return Ok((None, piece));
-    }
-    let long = extend_each(sheet, &sides)?;
-    let filled = cut(&long)?;
-    Ok((Some(long), filled))
-}
-
-/// The boundary edges of `sheet` that are free in `piece`, what is kept of it, and face `end` all along
-/// ([`gap_to_end`]): a point on each, and how far `end` is from it.
+/// The boundary edges of `sheet` that are free in `piece`, what is kept of it, and face `end`, on one
+/// surface, all along ([`gap_to_end`]): a point on each, and how far `end` is from it. What is free is
+/// looked for only of an edge that faces `end` somewhere.
 fn sides_facing(sheet: &Body, piece: &Body, end: &Body) -> Result<Vec<(Vec3, f64)>> {
+    let facing =
+        Facing { surface: ToolSide::of(&SplitTool::Face { body: end, face: 0 }, piece)?, end, faces: all_faces(end), near: touching(piece, end) };
     let mut sides = Vec::new();
     for (edge, _) in sheet.record().edges.iter().enumerate().filter(|(_, e)| e.uses.len() == 1) {
+        let mut faces = false;
+        for p in points(sheet, edge, SIDE_POINTS)? {
+            faces = faces || facing.faced_from(p)?.is_some();
+        }
+        if !faces {
+            continue;
+        }
         let free = still_free(sheet, edge, piece)?;
         if let Some(at) = free.get(free.len() / 2)
-            && let Some(gap) = gap_to_end(&free, piece, end)?
+            && let Some(gap) = gap_to_end(&free, piece, &facing)?
         {
             sides.push((*at, gap));
         }
@@ -157,34 +135,49 @@ fn sides_facing(sheet: &Body, piece: &Body, end: &Body) -> Result<Vec<(Vec3, f64
     Ok(sides)
 }
 
-/// How far the points `free` of a side of `piece` are from `end` at most, where the side faces it all
-/// along: each is as near to `end` as to all of its surface, on one side of it, none much nearer than
-/// another ([`FACING`]), and there is nothing of `piece` between. A sheet narrower than the notch it ends
-/// in was drawn apart from it: its end faces only some of the side.
-fn gap_to_end(free: &[Vec3], piece: &Body, end: &Body) -> Result<Option<f64>> {
-    let near = touching(piece, end);
-    let surface = ToolSide::of(&SplitTool::Face { body: end, face: 0 }, piece)?;
-    let (mine, theirs) = (all_faces(piece), all_faces(end));
+/// A sheet on one surface that points of another may face.
+struct Facing<'a> {
+    surface: ToolSide,
+    end: &'a Body,
+    faces: Vec<usize>,
+    near: f64,
+}
+
+impl Facing<'_> {
+    /// The place of the sheet that `p` faces, as near to it as to all of its surface; with the offset of
+    /// `p` from that and its distance.
+    fn faced_from(&self, p: Vec3) -> Result<Option<(f64, f64, Vec3)>> {
+        let off = self.surface.at(p);
+        // One whose side can't be told (not a number) faces nothing.
+        if !off.is_finite() || off.abs() <= self.near {
+            return Ok(None);
+        }
+        let to = point_closest(p, self.end, Members::Faces(&self.faces))?;
+        Ok(to.filter(|to| to.distance <= off.abs() + self.near).map(|to| (off, to.distance, to.to)))
+    }
+}
+
+/// How far the points `free` of a side of `piece` are from the sheet `facing` at most, where the side
+/// faces it all along ([`Facing::faced_from`]): on one side of it, none much nearer than another ([`FACING`]),
+/// and with nothing of `piece` between. A sheet narrower than the notch it ends in was drawn apart from
+/// it: its end faces only some of the side.
+fn gap_to_end(free: &[Vec3], piece: &Body, facing: &Facing<'_>) -> Result<Option<f64>> {
+    let mine = all_faces(piece);
     let (mut least, mut most) = (f64::INFINITY, 0.0_f64);
     let mut before = 0.0_f64;
     for p in free {
-        let off = surface.at(*p);
-        // One whose side can't be told (not a number) faces nothing.
-        if !off.is_finite() || off.abs() <= near || off * before < 0.0 {
+        let Some((off, distance, to)) = facing.faced_from(*p)? else { return Ok(None) };
+        if off * before < 0.0 {
             return Ok(None);
         }
         before = off;
-        let Some(to) = point_closest(*p, end, Members::Faces(&theirs))? else { return Ok(None) };
-        if to.distance > off.abs() + near {
-            return Ok(None);
-        }
         for t in BETWEEN {
-            let way = Vec3::new(p.x + t * (to.to.x - p.x), p.y + t * (to.to.y - p.y), p.z + t * (to.to.z - p.z));
-            if distance_to(way, piece, Members::Faces(&mine))? <= near {
+            let way = Vec3::new(p.x + t * (to.x - p.x), p.y + t * (to.y - p.y), p.z + t * (to.z - p.z));
+            if distance_to(way, piece, Members::Faces(&mine))? <= facing.near {
                 return Ok(None);
             }
         }
-        (least, most) = (least.min(to.distance), most.max(to.distance));
+        (least, most) = (least.min(distance), most.max(distance));
     }
     Ok((least >= FACING * most && least.is_finite()).then_some(most))
 }
@@ -257,7 +250,7 @@ mod tests {
     use solidcraft_geom::PlaneGeom;
 
     use super::*;
-    use crate::{ShortSides, measure, mutual_trim_noted, stitch, without_added_pieces};
+    use crate::{MetCut, ShortSides, TrimKeep, measure, mutual_trim_extended, stitch, trim_by_met_sheet, without_added_pieces};
 
     const UP: Vec3 = Vec3::new(0.0, 0.0, 1.0);
 
@@ -286,10 +279,11 @@ mod tests {
     /// What the trim of two keeps, how the two meet where a joined sheet stops short, and the sides of a
     /// notch one of them ends in.
     fn left(a: (&Body, &[Vec3]), b: (&Body, &[Vec3])) -> (Vec<Body>, Option<(SheetsMeeting, Vec<SideLeft>)>, Vec<SideLeft>) {
-        let (ta, tb, ..) = mutual_trim_noted(a.0, b.0, TrimKeep::Regions(a.1), TrimKeep::Regions(b.1), true, ShortSides::Every, false).unwrap();
+        let ((ta, tb, ..), extended) =
+            mutual_trim_extended(a.0, b.0, TrimKeep::Regions(a.1), TrimKeep::Regions(b.1), true, ShortSides::Every, false).unwrap();
         let listed = [ListedSheet { name: "A", body: a.0, keep: a.1 }, ListedSheet { name: "B", body: b.0, keep: b.1 }];
         let found = pair_left_open(&listed, &[&ta, &tb]).unwrap();
-        let notch = notch_sides_left(&listed, &[&ta, &tb]).unwrap();
+        let notch = notch_sides_left(&listed, &[&ta, &tb], &extended).unwrap();
         (vec![ta, tb], found, notch)
     }
 
@@ -326,33 +320,36 @@ mod tests {
 
     /// A sheet y = 30, x 0..25, z 7..18, continued to x = 30, where the other sheet, y 0..60 and z 7..24, has a
     /// notch y 25..35, z 7..18 in its lower side: it ends there on nothing, 30 - 25 and 35 - 30 = 5 from the
-    /// notch's sides. Each half of the other, closed up to it, is 30 by 17; so it is with the notch from 24
-    /// to 37, not the same on both sides. With the notch y 25..35, z 7..14 the end meets the other over
-    /// 14..18: a passage, left alone. So is the notch under a sheet over z 9..16 only, narrower than it.
+    /// notch's sides; with the notch from 24 to 37, 6 and 7. So it does under a cut-out with straight sides
+    /// as high as itself and a roof over them. Drawn to x = 30 it isn't continued, and nothing is told.
+    /// With the notch y 25..35, z 7..14 the end meets the other over 14..18: a passage. The notch over a
+    /// sheet z 9..16 is taller than it: drawn apart.
     #[test]
-    fn a_notch_a_sheet_ends_in_is_closed_and_a_passage_is_not() {
-        let notched = |[from, to]: [f64; 2], top: f64| {
-            flat(&across_x(30.0), &[[0.0, 7.0], [from, 7.0], [from, top], [to, top], [to, 7.0], [60.0, 7.0], [60.0, 24.0], [0.0, 24.0]])
+    fn a_notch_a_sheet_ends_in_is_told_and_a_passage_is_not() {
+        let across = |low_side: &[[f64; 2]]| {
+            let mut corners = vec![[0.0, 7.0]];
+            corners.extend(low_side);
+            corners.extend([[60.0, 7.0], [60.0, 24.0], [0.0, 24.0]]);
+            flat(&across_x(30.0), &corners)
         };
+        let notched = |from: f64, to: f64, top: f64| across(&[[from, 7.0], [from, top], [to, top], [to, 7.0]]);
+        let roofed = across(&[[25.0, 7.0], [25.0, 18.0], [28.0, 21.0], [32.0, 21.0], [35.0, 18.0], [35.0, 7.0]]);
         let keep = [Vec3::new(5.0, 30.0, 12.0)];
         let keep_other = [Vec3::new(30.0, 5.0, 12.0), Vec3::new(30.0, 55.0, 12.0)];
-        let sheet = |low: f64, high: f64| rect(&across_y(30.0), [0.0, low], [25.0, high]);
-        for [from, to] in [[25.0, 35.0], [24.0, 37.0]] {
-            let plate = notched([from, to], 18.0);
-            let (kept, _, notch) = left((&sheet(7.0, 18.0), &keep), (&plate, &keep_other));
-            let mut gaps: Vec<f64> = notch.iter().map(|s| s.gap).collect();
-            gaps.sort_by(f64::total_cmp);
+        let gaps = |sheet: &Body, plate: &Body| {
+            let (_, _, notch) = left((sheet, &keep), (plate, &keep_other));
             assert!(notch.iter().all(|s| (s.sheet, s.other) == (1, 0)), "{notch:?}");
-            assert!(gaps.len() == 2 && (gaps[0] - (30.0 - from)).abs() < 1e-6 && (gaps[1] - (to - 30.0)).abs() < 1e-6, "{notch:?}");
-            for p in keep_other {
-                let (long, half) = notch_filled(&plate, &kept[0], TrimKeep::Side(p)).unwrap();
-                assert!(long.is_some() && (area(&half) - 510.0).abs() < 1e-6, "{from} {to}: {}", area(&half));
-            }
-        }
-        for (low, high, top) in [(7.0, 18.0, 14.0), (9.0, 16.0, 18.0)] {
-            let (_, _, notch) = left((&sheet(low, high), &keep), (&notched([25.0, 35.0], top), &keep_other));
-            assert!(notch.is_empty(), "{low} {high} {top}: {notch:?}");
-        }
+            let mut gaps: Vec<f64> = notch.iter().map(|s| (s.gap * 1e6).round() / 1e6).collect();
+            gaps.sort_by(f64::total_cmp);
+            gaps
+        };
+        let sheet = |to: f64, low: f64, high: f64| rect(&across_y(30.0), [0.0, low], [to, high]);
+        assert_eq!(gaps(&sheet(25.0, 7.0, 18.0), &notched(25.0, 35.0, 18.0)), [5.0, 5.0]);
+        assert_eq!(gaps(&sheet(25.0, 7.0, 18.0), &notched(24.0, 37.0, 18.0)), [6.0, 7.0]);
+        assert_eq!(gaps(&sheet(25.0, 7.0, 18.0), &roofed), [5.0, 5.0]);
+        assert_eq!(gaps(&sheet(30.0, 7.0, 18.0), &notched(25.0, 35.0, 18.0)), [0.0; 0]);
+        assert_eq!(gaps(&sheet(25.0, 7.0, 18.0), &notched(25.0, 35.0, 14.0)), [0.0; 0]);
+        assert_eq!(gaps(&sheet(25.0, 9.0, 16.0), &notched(25.0, 35.0, 18.0)), [0.0; 0]);
     }
 
     /// Two sheets of one surface each that meet once continued: nothing is asked and nothing told.

@@ -98,30 +98,23 @@ pub(crate) fn points(b: &Body, e: usize, count: usize) -> Result<Vec<Vec3>> {
     Ok(ops.edge_points(order, e, count).map_err(|err| failed("beside", err.to_string()))?.into_iter().map(Vec3::from).collect())
 }
 
-/// The sides at which `before` was continued to become `after`: a point half way along each boundary
-/// edge of `before` that is inside `after` now. `after` may have been trimmed since; a side cut off
-/// is none. Only read to say something of a result already made, so whatever can't be read is none.
+/// Of the points `at` on the sides at which `before` was continued, half way along each, those that are
+/// inside `after` now: `after` may have been trimmed since, and a side cut off again is none. Only read
+/// to say something of a result already made, so one that can't be read is none.
 ///
 /// # Errors
 /// The work on this thread was stopped.
-pub fn sides_run_on(before: &Body, after: &Body) -> Result<Vec<Vec3>> {
-    match run_on(before, after) {
-        Err(e) if was_stopped(&e) => Err(e),
-        found => Ok(found.unwrap_or_default()),
-    }
-}
-
-fn run_on(before: &Body, after: &Body) -> Result<Vec<Vec3>> {
-    if before.is_mesh() || after.is_mesh() {
+pub fn sides_run_on(at: &[Vec3], before: &Body, after: &Body) -> Result<Vec<Vec3>> {
+    if at.is_empty() || before.is_mesh() || after.is_mesh() {
         return Ok(Vec::new());
     }
     let tol = touching(before, after);
-    let r = before.record();
     let mut out = Vec::new();
-    for (i, _) in r.edges.iter().enumerate().filter(|(_, e)| e.uses.len() == 1) {
-        let middle = edge_middle(r, i)?;
-        if after.face_at(middle, tol).is_some() && nearest_boundary_edge(after, middle)?.is_none_or(|(_, d)| d > tol) {
-            out.push(middle);
+    for p in at.iter().filter(|p| after.face_at(**p, tol).is_some()) {
+        match nearest_boundary_edge(after, *p) {
+            Ok(found) if found.is_none_or(|(_, d)| d > tol) => out.push(*p),
+            Err(e) if was_stopped(&e) => return Err(e),
+            Ok(_) | Err(_) => {}
         }
     }
     Ok(out)

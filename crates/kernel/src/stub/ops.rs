@@ -1573,6 +1573,22 @@ pub fn mutual_trim_noted(
     refused("mutual trim")
 }
 
+/// [`mutual_trim_noted`], and where it extended each of the two.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn mutual_trim_extended(
+    _a: &Body,
+    _b: &Body,
+    _keep_a: TrimKeep,
+    _keep_b: TrimKeep,
+    _extend: bool,
+    _sides: ShortSides,
+    _onto_solid: bool,
+) -> Result<((Body, Body, Vec<FurtherSide>, Vec<String>), [Vec<Vec3>; 2])> {
+    refused("mutual trim")
+}
+
 /// One sheet of a list trimmed by one another, over the stub body.
 pub type ListedSheet<'a> = solidcraft_kernel_api::op_values::ListedSheet<'a, Body>;
 /// How the sheets of a list meet ([`sheets_meeting`]), over the stub body.
@@ -1591,15 +1607,7 @@ pub fn sheets_meeting(_listed: &[ListedSheet<'_>], _extend: bool) -> Result<Shee
 ///
 /// # Errors
 /// Always, in the stub build.
-pub fn notch_sides_left(_listed: &[ListedSheet<'_>], _kept: &[&Body]) -> Result<Vec<crate::SideLeft>> {
-    refused("mutual trim")
-}
-
-/// A sheet with its notch closed up to the sheet that ends in it, and what is kept of it.
-///
-/// # Errors
-/// Always, in the stub build.
-pub fn notch_filled(_sheet: &Body, _end: &Body, _keep: TrimKeep) -> Result<(Option<Body>, Body)> {
+pub fn notch_sides_left(_listed: &[ListedSheet<'_>], _kept: &[&Body], _extended: &[Vec<Vec3>]) -> Result<Vec<crate::SideLeft>> {
     refused("mutual trim")
 }
 
@@ -1980,11 +1988,11 @@ pub fn side_parted(_before: &Body, _at: &[Vec3], _after: &Body, _beside: &Body) 
     refused("measuring beside an extended surface")
 }
 
-/// The sides at which a surface was continued.
+/// Of the sides at which a surface was continued, those not cut off again.
 ///
 /// # Errors
 /// Always, in the stub build.
-pub fn sides_run_on(_before: &Body, _after: &Body) -> Result<Vec<Vec3>> {
+pub fn sides_run_on(_at: &[Vec3], _before: &Body, _after: &Body) -> Result<Vec<Vec3>> {
     refused("measuring beside an extended surface")
 }
 

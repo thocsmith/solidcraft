@@ -3006,8 +3006,8 @@ fn filled_where_still_closed(b: &ModelBody, made: Traced) -> Result<Traced> {
 /// Mutual Trim: the body at `i` and `other` trimmed by each other (each keeping its picks), the
 /// kept pieces sewn into the first when `stitch`; their faces named after the faces they are
 /// pieces of. One that stops short is extended (`extend`) at `sides`, which is told what came of
-/// those besides the nearest. With `close`, a hole left where the two should meet is closed, or told
-/// of ([`closed_together`]), and so is a sheet beside them that one no longer lies on
+/// those besides the nearest. With `close`, a hole left where the two should meet is told of, or closed
+/// ([`closed_together`]), and so is a sheet beside them that one no longer lies on
 /// ([`sheets_left_behind`]): a Surface Trim asks for it, a Fillet or Chamfer doesn't. Gives what it
 /// keeps, where it is shown from the first: the one body
 /// sewn, or both pieces in order.
@@ -3039,22 +3039,23 @@ fn mutual_trim(
         None => b.traced(),
     };
     let (first, shown) = (trimmed_as_a_surface(&a, a.traced())?, trimmed_as_a_surface(&b, shown)?);
-    let (ta, tb, further, free) = kernel::mutual_trim_noted(&first.body, &shown.body, keep_of(keep), keep_of(keep_with), extend, sides.take, false)?;
+    let ((ta, tb, further, free), extended) =
+        kernel::mutual_trim_extended(&first.body, &shown.body, keep_of(keep), keep_of(keep_with), extend, sides.take, false)?;
     let members = [(i, a.clone(), None, first.clone(), keep), (j, b.clone(), placed, shown.clone(), keep_with)];
-    let (closed, left) = if close { closed_together(&members, &[&ta, &tb])? } else { (None, Vec::new()) };
-    let (ta, tb) = match closed {
-        // Nothing the first trim left short or free is there any more.
-        Some([ta, tb]) => {
+    let (closed, left) = if close { closed_together(&members, &[&ta, &tb], &extended)? } else { (None, Vec::new()) };
+    let (ta, tb, extended) = match closed {
+        // What the first trim said of its sides is of another result.
+        Some(([ta, tb], extended)) => {
             sides.told(Vec::new(), Vec::new());
-            (ta, tb)
+            (ta, tb, extended)
         }
         None => {
             sides.told(further, free);
-            (Traced::step(ta, &[&first]), Traced::step(tb, &[&shown]))
+            (Traced::step(ta, &[&first]), Traced::step(tb, &[&shown]), extended.to_vec())
         }
     };
     let (ta, tb) = (filled_where_still_closed(&a, ta)?, filled_where_still_closed(&b, tb)?);
-    let parted = if close { sheets_left_behind(doc, st, &members, &[&ta.body, &tb.body])? } else { Vec::new() };
+    let parted = if close { sheets_left_behind(doc, st, &members, &extended, &[&ta.body, &tb.body])? } else { Vec::new() };
     let names = vec![a.name.to_string(), b.name.to_string()];
     let mut kept = Kept { names, pieces: vec![ta.body.clone(), tb.body.clone()], sewn: None, left, parted };
     if stitch {
@@ -3109,64 +3110,47 @@ fn keep_of(picks: &[Vec3]) -> kernel::TrimKeep<'_> {
 /// shown from the first (none: in place), the body as shown, and its points to keep.
 type Member<'a> = (usize, ModelBody, Option<crate::Mat>, Traced, &'a [Vec3]);
 
-/// The two surfaces `members`, of which a mutual trim that extends them has kept the pieces `kept`, with
-/// the holes closed that it leaves where they should meet:
-/// - one was extended into a notch of the other and ends there on nothing: the notch is closed up to it
-///   ([`kernel::notch_filled`]), and nothing else changes;
-/// - a joined sheet is cut on one of its surfaces and stops short on another: the two are trimmed as a
-///   list of two is ([`cut_where_they_meet`]).
+/// The two surfaces `members`, of which a mutual trim has kept the pieces `kept` and `extended` each at
+/// these sides, trimmed as a list of two is ([`cut_where_they_meet`]) where that closes a hole they were
+/// left with, a joined sheet that is cut on one of its surfaces and stops short on another
+/// ([`kernel::pair_left_open`]); with the sides each is extended at so. `None` where there is no such
+/// hole, so a trim that closes stays as it is; and where it can't be closed all round.
 ///
-/// `None` where there is no such hole, so a trim that closes stays as it is; and where one can't be
-/// closed all round: then with the sides that stay short, to tell of.
+/// And the sides that still stop short: those, and the sides of a notch that one was extended into, to
+/// end there on nothing ([`kernel::notch_sides_left`]). A notch may be there on purpose, so it is only
+/// told; a result in which one is gone or new is not taken.
 ///
 /// # Errors
-/// Only work that was stopped.
-fn closed_together(members: &[Member<'_>; 2], kept: &[&Body; 2]) -> Result<(Option<[Traced; 2]>, Vec<kernel::SideLeft>)> {
+/// Only work that was stopped, or a failure inside the kernel.
+fn closed_together(
+    members: &[Member<'_>; 2],
+    kept: &[&Body; 2],
+    extended: &[Vec<Vec3>; 2],
+) -> Result<(Option<([Traced; 2], Vec<Vec<Vec3>>)>, Vec<kernel::SideLeft>)> {
+    // A trim that extended nothing may still leave a joined sheet short.
     let listed = listed(members);
-    let notch = unless_stopped(kernel::notch_sides_left(&listed, kept).map_err(DocError::from))?.unwrap_or_default();
-    let (closed, left) = if notch.is_empty() {
-        let Some((met, left)) = unless_stopped(kernel::pair_left_open(&listed, kept).map_err(DocError::from))?.flatten() else {
-            return Ok((None, Vec::new()));
-        };
-        if !met.notes.is_empty() {
-            return Ok((None, left));
-        }
-        let made = unless_stopped(cut_where_they_meet(members, met.clone()))?.filter(|(_, notes)| notes.is_empty());
-        let Some((closed, _)) = made else { return Ok((None, left)) };
+    let notches = |kept: &[&Body], extended: &[Vec<Vec3>]| unless_halted(kernel::notch_sides_left(&listed, kept, extended).map_err(DocError::from));
+    let notch = notches(kept, extended)?.unwrap_or_default();
+    let found = unless_halted(kernel::pair_left_open(&listed, kept).map_err(DocError::from))?.flatten();
+    let Some((met, mut left)) = found else { return Ok((None, notch)) };
+    let same = |a: &kernel::SideLeft, b: &kernel::SideLeft| (a.sheet, a.other, a.at) == (b.sheet, b.other, b.at);
+    let extended = met.sides.clone();
+    let made = if met.notes.is_empty() { unless_halted(cut_where_they_meet(members, met.clone()))? } else { None };
+    if let Some((closed, _)) = made.filter(|(_, notes)| notes.is_empty()) {
         let pieces: Vec<&Body> = closed.iter().map(|t| &t.body).collect();
-        let still = unless_stopped(kernel::sides_left_short(&listed, &met, &pieces).map_err(DocError::from))?;
-        (still.is_some_and(|still| still.is_empty()).then_some(closed), left)
-    } else {
-        (unless_stopped(notches_filled(members, kept, &notch))?, notch)
-    };
-    let Some(closed) = closed else { return Ok((None, left)) };
-    // Neither may end on nothing now.
-    let pieces: Vec<&Body> = closed.iter().map(|t| &t.body).collect();
-    let open = unless_stopped(kernel::notch_sides_left(&listed, &pieces).map_err(DocError::from))?;
-    if open.is_none_or(|open| !open.is_empty()) {
-        return Ok((None, left));
+        let still = unless_halted(kernel::sides_left_short(&listed, &met, &pieces).map_err(DocError::from))?;
+        let now = notches(&pieces, &extended)?;
+        let as_before = now.is_some_and(|now| now.len() == notch.len() && notch.iter().all(|side| now.iter().any(|x| same(side, x))));
+        if as_before
+            && still.is_some_and(|still| still.is_empty())
+            && let Ok(closed) = <[Traced; 2]>::try_from(closed)
+        {
+            return Ok((Some((closed, extended)), notch));
+        }
     }
-    Ok(<[Traced; 2]>::try_from(closed).map_or((None, left), |closed| (Some(closed), Vec::new())))
-}
-
-/// The pieces `kept` of `members`, each that has a side in `notch` with that notch closed up to the
-/// other's piece ([`kernel::notch_filled`]), keeping its points.
-fn notches_filled(members: &[Member<'_>; 2], kept: &[&Body; 2], notch: &[kernel::SideLeft]) -> Result<Vec<Traced>> {
-    let mut pieces = Vec::with_capacity(members.len());
-    for (k, ((_, _, _, shown, picks), piece)) in members.iter().zip(kept).enumerate() {
-        let end = notch.iter().find(|side| side.sheet == k).and_then(|side| kept.get(side.other));
-        pieces.push(match end {
-            None => Traced::step((*piece).clone(), &[shown]),
-            Some(end) => kept_cells(shown, picks, |keep| {
-                let (long, cut) = kernel::notch_filled(&shown.body, end, keep)?;
-                Ok(match long {
-                    Some(long) => Traced::step(cut, &[&Traced::step(long, &[shown])]),
-                    None => Traced::step(cut, &[shown]),
-                })
-            })?,
-        });
-    }
-    Ok(pieces)
+    left.retain(|side| !notch.iter().any(|x| same(side, x)));
+    left.extend(notch);
+    Ok((None, left))
 }
 
 /// `members` as the kernel is asked how they meet.
@@ -3174,33 +3158,37 @@ fn listed<'a>(members: &'a [Member<'_>]) -> Vec<kernel::ListedSheet<'a>> {
     members.iter().map(|(_, b, _, shown, picks)| kernel::ListedSheet { name: &b.name, body: &shown.body, keep: picks }).collect()
 }
 
-/// What to say where one of `members` was extended to be trimmed (what is kept of each: `pieces`) and
-/// a side of it has come away from a sheet it lay on that is not one of them, a curved base they
-/// stand on ([`side_comes_away`]): Surface Extend says the same (#37159). Read in the frame of each.
+/// What to say where one of `members` was `extended` at these sides to be trimmed (what is kept of each:
+/// `pieces`) and a side of it has come away from a sheet it lay on that is not one of them, a curved
+/// base they stand on ([`side_comes_away`]): Surface Extend says the same (#37159). Read in the frame of
+/// each, and told in the first one's, as the gaps of a trim are.
 ///
 /// # Errors
 /// Only work that was stopped.
-fn sheets_left_behind(doc: &Document, st: &ModelState, members: &[Member<'_>], pieces: &[&Body]) -> Result<Vec<String>> {
+fn sheets_left_behind(doc: &Document, st: &ModelState, members: &[Member<'_>], extended: &[Vec<Vec3>], pieces: &[&Body]) -> Result<Vec<String>> {
     let mut said = Vec::new();
-    for ((_, b, placed, _, _), piece) in members.iter().zip(pieces) {
-        let piece = match placed {
-            None => (*piece).clone(),
+    for (((_, b, placed, shown, _), at), piece) in members.iter().zip(extended).zip(pieces) {
+        let at = unless_stopped(kernel::sides_run_on(at, &shown.body, piece).map_err(DocError::from))?.unwrap_or_default();
+        if at.is_empty() {
+            continue;
+        }
+        let (at, piece) = match placed {
+            None => (at, (*piece).clone()),
             Some(m) => {
                 let Some(back) = crate::mat_inverse(m) else { continue };
                 let Some(piece) = unless_stopped(kernel::transform_matrix(piece, back).map_err(DocError::from))? else { continue };
-                piece
+                (at.into_iter().map(|p| crate::apply_point(&back, p)).collect(), piece)
             }
         };
-        let extended = unless_stopped(kernel::sides_run_on(&b.body, &piece).map_err(DocError::from))?.unwrap_or_default();
-        if extended.is_empty() {
-            continue;
-        }
         for beside in sheets_beside(doc, st, b) {
             if members.iter().any(|(_, m, ..)| m.name == beside.name) {
                 continue;
             }
-            let part = kernel::side_parted(&b.body, &extended, &piece, &beside.body).map_err(DocError::from);
-            if let Some(part) = unless_stopped(part)?.flatten() {
+            let part = kernel::side_parted(&b.body, &at, &piece, &beside.body).map_err(DocError::from);
+            if let Some(mut part) = unless_stopped(part)?.flatten() {
+                if let Some(m) = placed {
+                    part.at = crate::apply_point(m, part.at);
+                }
                 said.push(side_comes_away(&part, &b.name, &beside.name));
             }
         }
@@ -3298,11 +3286,11 @@ fn several_trim(
         members.push((j, b, placed, shown, *picks));
     }
     let met = kernel::sheets_meeting(&listed(&members), extend)?;
-    let alone = met.alone.clone();
+    let (alone, extended) = (met.alone.clone(), met.sides.clone());
     let (trimmed, notes) = cut_where_they_meet(&members, met)?;
     sides.told(Vec::new(), notes);
     let pieces: Vec<&Body> = trimmed.iter().map(|t| &t.body).collect();
-    let parted = if extend { sheets_left_behind(doc, st, &members, &pieces)? } else { Vec::new() };
+    let parted = if extend { sheets_left_behind(doc, st, &members, &extended, &pieces)? } else { Vec::new() };
     // One that meets none of the others is no piece of what they make together: no gap to tell of.
     let met_others = || members.iter().zip(&trimmed).zip(alone.iter().copied().chain(std::iter::repeat(false))).filter(|(_, lone)| !lone);
     let mut kept = Kept {
@@ -3497,8 +3485,7 @@ struct Kept {
 }
 
 /// Adds to a Trim's warning the narrow gaps left open between what it `kept` of its surfaces, the
-/// sides it knows to stop short where no such gap is found between the same two, and the sheets one
-/// has come away from. Only where the Trim extends its surfaces, which asks for them to meet: one
+/// sides it knows to stop short that none of those gaps is at, and the sheets one has come away from. Only where the Trim extends its surfaces, which asks for them to meet: one
 /// without Extend leaves a surface short by the user's choice. Pieces it left apart are sewn here to
 /// look, so that a Trim says the same whether it stitches or not; a sew that fails finds no gap.
 fn note_gaps_after_trim(kept: &Kept, extend: bool, warning: &mut Option<String>) -> Result<()> {
@@ -3515,10 +3502,22 @@ fn note_gaps_after_trim(kept: &Kept, extend: bool, warning: &mut Option<String>)
         Some(sewn) => open_gaps(&sewn, kernel::stitch_distance(&pieces, 0.0), &names)?,
         None => Vec::new(),
     };
+    let found = gaps.len();
     for side in &kept.left {
-        let (Some(body), Some(other)) = (names.get(side.sheet), names.get(side.other)) else { continue };
-        let told = |gap: &crate::slot_text::Gap<'_>| [gap.body, gap.other] == [*body, *other] || [gap.other, gap.body] == [*body, *other];
-        if !gaps.iter().any(told) {
+        let (Some(body), Some(other), Some(piece)) = (names.get(side.sheet), names.get(side.other), pieces.get(side.sheet)) else { continue };
+        // The same gap is one between the same two, at the same side.
+        let mut told = false;
+        for gap in gaps.iter().take(found) {
+            let at = match (gap.body == *body, gap.other == *body) {
+                (true, false) if gap.other == *other => Some(gap.at),
+                (false, true) if gap.body == *other => gap.other_at,
+                _ => None,
+            };
+            if let Some(at) = at {
+                told = told || same_side(piece, at, side.at)?;
+            }
+        }
+        if !told {
             gaps.push(crate::slot_text::Gap { body, at: side.at, other, other_at: None, width: side.gap });
         }
     }
@@ -3529,6 +3528,17 @@ fn note_gaps_after_trim(kept: &Kept, extend: bool, warning: &mut Option<String>)
         append_warning(warning, said.clone());
     }
     Ok(())
+}
+
+/// Whether the points `a` and `b` are on the same edge of `piece`; not, where the kernel can't tell. An
+/// error only for work that was stopped.
+fn same_side(piece: &Body, a: Vec3, b: Vec3) -> Result<bool> {
+    let tolerance = 1e-4 * piece.size();
+    let at = |p: Vec3| unless_stopped(piece.nearest_edge(p, tolerance).map_err(DocError::from));
+    Ok(match (at(a)?.flatten(), at(b)?.flatten()) {
+        (Some((a, _)), Some((b, _))) => a == b,
+        _ => false,
+    })
 }
 
 /// The middle of the edge where two of the surfaces sewn into `sewn`, their edges paired at
@@ -3545,6 +3555,16 @@ fn unless_stopped<T>(answer: Result<T>) -> Result<Option<T>> {
     match answer {
         Ok(answer) => Ok(Some(answer)),
         Err(e) if stopped(&e) => Err(e),
+        Err(_) => Ok(None),
+    }
+}
+
+/// `answer`, or `None` for a refusal; work that was stopped, and a failure inside the kernel
+/// ([`halted`]), are passed on.
+fn unless_halted<T>(answer: Result<T>) -> Result<Option<T>> {
+    match answer {
+        Ok(answer) => Ok(Some(answer)),
+        Err(e) if halted(&e) => Err(e),
         Err(_) => Ok(None),
     }
 }

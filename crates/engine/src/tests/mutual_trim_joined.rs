@@ -1,5 +1,5 @@
-//! Mutual Trim with Extend leaves no hole beside a sheet of several surfaces or in a notch, and says
-//! where a side it extends comes away from a sheet it lay on (#37038, #37041).
+//! Mutual Trim with Extend leaves no narrow gap beside a sheet of several surfaces, and says where it
+//! leaves one in a notch and where a side it extends comes away from a sheet it lay on (#37038, #37041).
 
 use super::*;
 
@@ -80,23 +80,117 @@ fn a_corner_trimmed_and_sewn_one_sheet_at_a_time_closes() {
     assert!(rel(whole_area(&mut s), 3200.0) < 1e-9, "{}", whole_area(&mut s));
 }
 
-/// `Plate` on x = 30, y 0…60 and z 7…24, with a notch y 25…35 up from its lower side to z = `top`, and
-/// `Rib` on y = 30, x 0…25, z 7…18. `Rib` is extended by 5 to `Plate`. With `top` 18 that is into the
-/// notch, exactly as high, where 0.72.0 left it on nothing: the notch is closed on both sides of it, and
-/// `Plate` is 60 × 17 whole. With `top` 14 `Rib` ends on `Plate` over the notch, a passage under it that
-/// stays: 60 × 17 − 10 × 7. `Rib` is 30 × 11 in both.
+/// `Floor` 60 × 30 sewn to `Lip`, upright on y = 0, x 0…25, 20 high; `B` on x = `at`, y 5…30, and with
+/// `list` also `C` on y = 20 from x = 0 to `B`, all 20 high. Trimmed with one another.
+fn beside_a_lip(at: i32, list: bool) -> (f64, Value) {
+    let mut s = Session::default();
+    flat(&mut s, "Floor", LEVEL, &box_of([0, 0], [60, 30]));
+    flat(&mut s, "Lip", FRONT, &box_of([0, 0], [25, 20]));
+    run(&mut s, "surface.stitch", json!({"bodies": ["Floor", "Lip"], "allow_open": true}));
+    flat(&mut s, "B", across(at), &box_of([5, 0], [30, 20]));
+    let keep = json!([[5, 10, 0], [at + 5, 15, 0], [5, 25, 0], [5, 0, 10]]);
+    let on_b = json!([[at, 10, 10], [at, 25, 10]]);
+    let (with, keep_with) = if list {
+        flat(&mut s, "C", [[0, 20, 0], [1, 0, 0], [0, 0, 1]], &box_of([0, 0], [at, 20]));
+        (json!(["B", "C"]), json!([on_b, [[10, 20, 10]]]))
+    } else {
+        (json!("B"), on_b)
+    };
+    let trim = json!({"body": "Floor", "with": with, "keep": keep, "keep_with": keep_with, "extend": true, "stitch": false});
+    let made = run(&mut s, "surface.trim", trim);
+    (whole_area(&mut s), made["warning"].clone())
+}
+
+/// `Lip` ends 20 short of `B` on x = 45, as far as it is high: that is as drawn, in a trim of two (60 × 30
+/// + 25 × 20 + 25 × 20 = 2800) and in one of three, where `C` (45 × 20) also takes the floor's corner
+/// 15 × 10 beyond both: 2800 + 900 − 150 = 3550, as on 0.72.0. With `B` on x = 32 the gap is 7, less
+/// than 0.414 of 20, and both close it: `Lip` gains 7 × 20 and `B` 5 × 20. Of two that is 2800 + 240; of
+/// three, less the corner 28 × 10 and with `C` 32 × 20, 2800 + 240 − 280 + 640 = 3400.
 #[test]
-fn a_notch_a_sheet_is_extended_into_is_closed_and_a_passage_under_one_is_not() {
-    for (top, plate) in [(18, 1020.0), (14, 950.0)] {
-        for first in ["Rib", "Plate"] {
-            let mut s = Session::default();
-            let notched = [[0, 7], [25, 7], [25, top], [35, top], [35, 7], [60, 7], [60, 24], [0, 24]];
-            flat(&mut s, "Plate", across(30), &notched);
-            flat(&mut s, "Rib", [[0, 30, 0], [1, 0, 0], [0, 0, 1]], &box_of([0, 7], [25, 18]));
-            let (rib, plates) = (json!([5, 30, 12]), json!([[30, 5, 12], [30, 55, 12]]));
-            let (keep, other, keep_with) = if first == "Rib" { (&rib, "Plate", &plates) } else { (&plates, "Rib", &rib) };
-            run(&mut s, "surface.trim", json!({"body": first, "with": other, "keep": keep, "keep_with": keep_with, "extend": true, "stitch": false}));
-            assert!(rel(whole_area(&mut s), plate + 330.0) < 1e-9, "{top}, {first} first: {}", whole_area(&mut s));
+fn a_joined_sheet_is_extended_over_a_narrow_gap_only_in_a_pair_and_in_a_list() {
+    for (at, list, want) in [(45, false, 2800.0), (45, true, 3550.0), (32, false, 3040.0), (32, true, 3400.0)] {
+        let (area, warning) = beside_a_lip(at, list);
+        assert!(rel(area, want) < 1e-9, "x = {at}, list {list}: {area}, not {want}");
+        assert!(warning.is_null(), "x = {at}, list {list}: {warning}");
+    }
+}
+
+/// `F`, 40 × 30, sewn to a quarter of a cylinder of radius 20 about y = −20, z = 0, over x 0…25, whose side
+/// stops 7 short of `B` on x = 32, y −20…30, z 0…20. It goes on to `B`, 32 · 10π, and `B` loses the
+/// quarter disc under it: 1200 + 320π + 1000 − 100π. 0.72.0 left 1200 + 250π + 1000, without a word.
+#[test]
+fn a_joined_curved_sheet_is_extended_beside_the_surface_that_is_cut() {
+    let half = 20.0 * std::f64::consts::FRAC_1_SQRT_2;
+    let mut s = Session::default();
+    flat(&mut s, "F", LEVEL, &box_of([0, 0], [40, 30]));
+    run(&mut s, "sketch.create", json!({"name": "SA", "plane": {"origin": [0, 0, 0], "x_dir": [0, 1, 0], "y_dir": [0, 0, 1]}}));
+    let made = run(&mut s, "sketch.arc.three_point", json!({"start": [0, 0], "through": [half - 20.0, half], "end": [-20, 20]}));
+    run(&mut s, "sketch.finish", json!({}));
+    let curve = made["created"]["curves"][0].clone();
+    run(&mut s, "surface.extrude", json!({"sketch": "SA", "curves": [curve], "distance": 25, "body_name": "A"}));
+    run(&mut s, "surface.stitch", json!({"bodies": ["F", "A"], "allow_open": true}));
+    flat(&mut s, "B", across(32), &box_of([-20, 0], [30, 20]));
+    let keep = json!([[5, 15, 0], [38, 15, 0], [10, half - 20.0, half]]);
+    let made =
+        run(&mut s, "surface.trim", json!({"body": "F", "with": "B", "keep": keep, "keep_with": [32, 15, 10], "extend": true, "stitch": false}));
+    assert!(made["warning"].is_null(), "{made}");
+    let want = 2200.0 + 220.0 * std::f64::consts::PI;
+    assert!(rel(whole_area(&mut s), want) < 1e-6, "{}, not {want}", whole_area(&mut s));
+}
+
+/// [`joined`] with `B` drawn 50 lower, in a component moved up by 50: closed as if drawn there, 2440.
+#[test]
+fn a_joined_sheet_is_extended_to_one_in_a_moved_component() {
+    for first in ["F", "B"] {
+        let mut s = Session::default();
+        flat(&mut s, "F", LEVEL, &box_of([0, 0], [40, 30]));
+        flat(&mut s, "A", FRONT, &box_of([0, 0], [25, 20]));
+        run(&mut s, "surface.stitch", json!({"bodies": ["F", "A"], "allow_open": true}));
+        run(&mut s, "component.create", json!({"name": "Part", "grounded": false}));
+        flat(&mut s, "B", [[32, 0, -50], [0, 1, 0], [0, 0, 1]], &box_of([5, 0], [30, 20]));
+        run(&mut s, "occurrence.move", json!({"occurrence": "Part:1", "translate": [0, 0, 50]}));
+        run(&mut s, "component.activate", json!({"component": "root"}));
+        let (f, b) = (json!([[5, 15, 0], [38, 15, 0], [5, 0, 10]]), json!([32, 25, 15]));
+        let (keep, other, keep_with) = if first == "F" { (&f, "B", &b) } else { (&b, "F", &f) };
+        let trim = json!({"body": first, "with": other, "keep": keep, "keep_with": keep_with, "extend": true, "stitch": false});
+        let made = run(&mut s, "surface.trim", trim);
+        assert!(made["warning"].is_null(), "{first} first: {made}");
+        assert!(rel(whole_area(&mut s), 2440.0) < 1e-9, "{first} first: {}", whole_area(&mut s));
+    }
+}
+
+/// `Plate` on x = 30, y 0…60 and z 7…24, with a notch from y = 25 to `to` up from its lower side to
+/// z = `top`, and `Wall` on y = 30, x 0…`end`, z 7…18, trimmed with each other. The area, and the warning.
+fn into_a_notch(end: i32, to: i32, top: i32, first: &str) -> (f64, String) {
+    let mut s = Session::default();
+    flat(&mut s, "Plate", across(30), &[[0, 7], [25, 7], [25, top], [to, top], [to, 7], [60, 7], [60, 24], [0, 24]]);
+    flat(&mut s, "Wall", [[0, 30, 0], [1, 0, 0], [0, 0, 1]], &box_of([0, 7], [end, 18]));
+    let (wall, plates) = (json!([5, 30, 12]), json!([[30, 5, 12], [30, 55, 12]]));
+    let (keep, other, keep_with) = if first == "Wall" { (&wall, "Plate", &plates) } else { (&plates, "Wall", &wall) };
+    let made =
+        run(&mut s, "surface.trim", json!({"body": first, "with": other, "keep": keep, "keep_with": keep_with, "extend": true, "stitch": false}));
+    (whole_area(&mut s), made["warning"].as_str().unwrap_or_default().to_string())
+}
+
+/// `Wall` stops 5 short of `Plate`, whose notch is as high as it, and is extended into it: it ends there on
+/// nothing. The notch may be meant, so it stays, 60 × 17 − 10 × 11 = 910 beside `Wall`'s 30 × 11, as on
+/// 0.72.0; but each side of it is told, with how far it is from `Wall`: 5 and 5, or 5 and 7 with the notch to
+/// y = 37 (60 × 17 − 12 × 11 = 888). Nothing is told where `Wall` is drawn to x = 30, nor of a passage, a
+/// notch to z = 14 only (60 × 17 − 10 × 7), over which `Wall` ends on `Plate`.
+#[test]
+fn both_sides_of_a_notch_a_sheet_is_extended_into_are_told_and_stay() {
+    for first in ["Wall", "Plate"] {
+        for (to, plate, gap) in [(35, 910.0, "5 mm"), (37, 888.0, "7 mm")] {
+            let (area, said) = into_a_notch(25, to, 18, first);
+            assert!(rel(area, plate + 330.0) < 1e-9, "{first} first, to {to}: {area}");
+            assert_eq!(said.matches("the gap between them is left open").count(), 2, "{first} first, to {to}: {said}");
+            assert!(said.contains("(30.000, 25.000, ") && said.contains(&format!("(30.000, {to}.000, ")), "{first} first: {said}");
+            assert!(said.contains("5 mm short of") && said.contains(gap), "{first} first, to {to}: {said}");
+        }
+        for (end, top, plate) in [(30, 18, 910.0), (25, 14, 950.0)] {
+            let (area, said) = into_a_notch(end, 35, top, first);
+            assert!(rel(area, plate + 330.0) < 1e-9, "{first} first, {end}, {top}: {area}");
+            assert_eq!(said, "", "{first} first, {end}, {top}");
         }
     }
 }

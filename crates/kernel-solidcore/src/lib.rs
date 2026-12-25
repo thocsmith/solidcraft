@@ -712,7 +712,7 @@ pub use solidcraft_smlib::trace as smlib_trace;
 pub use solidcraft_smlib::write_kernel_profiles;
 
 pub use kernel_case::traced_case;
-pub use pair_left_open::{notch_filled, notch_sides_left, pair_left_open, sides_left_short};
+pub use pair_left_open::{notch_sides_left, pair_left_open, sides_left_short};
 pub use rigor::with_rigor;
 pub use seam_ends::{SeamEndsSetApart, seam_ends_rejoined, seam_ends_set_apart};
 pub use sheet_list::{ListedSheet, SheetsMeeting, sheets_meeting, without_added_pieces};
@@ -888,6 +888,7 @@ pub use surface_trim::ToNextEnd;
 pub use surface_trim::TrimKeep;
 pub use surface_trim::extrude_to_next;
 pub use surface_trim::mutual_trim;
+pub use surface_trim::mutual_trim_extended;
 pub use surface_trim::mutual_trim_noted;
 pub use surface_trim::split_sheet_where_it_cuts;
 pub use surface_trim::stop_at_bodies;

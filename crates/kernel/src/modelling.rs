@@ -931,12 +931,30 @@ pub fn mutual_trim_noted(
     sides: ShortSides,
     onto_solid: bool,
 ) -> Result<(Body, Body, Vec<FurtherSide>, Vec<String>)> {
+    mutual_trim_extended(a, b, keep_a, keep_b, extend, sides, onto_solid).map(|(made, _)| made)
+}
+
+/// [`mutual_trim_noted`], and the middles of the boundary edges at which it extended each of the two
+/// (`solidcraft_kernel_solidcore::mutual_trim_extended`).
+///
+/// # Errors
+/// As [`mutual_trim`].
+pub fn mutual_trim_extended(
+    a: &Body,
+    b: &Body,
+    keep_a: TrimKeep,
+    keep_b: TrimKeep,
+    extend: bool,
+    sides: ShortSides,
+    onto_solid: bool,
+) -> Result<((Body, Body, Vec<FurtherSide>, Vec<String>), [Vec<Vec3>; 2])> {
+    // A held kernel extends nothing ([`held_mutual_trim`]).
     if let Some(made) = held_mutual_trim(a, b, keep_a, keep_b, extend) {
-        return made.map(|(ta, tb)| (ta, tb, Vec::new(), Vec::new()));
+        return made.map(|(ta, tb)| ((ta, tb, Vec::new(), Vec::new()), Default::default()));
     }
     match which(OpKind::Split) {
         Which::Solidcore => crate::held_kernel::reran(OpKind::Split.name(), || {
-            solidcraft_kernel_solidcore::mutual_trim_noted(a, b, keep_a, keep_b, extend, sides, onto_solid)
+            solidcraft_kernel_solidcore::mutual_trim_extended(a, b, keep_a, keep_b, extend, sides, onto_solid)
         }),
     }
 }
