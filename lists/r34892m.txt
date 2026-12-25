@@ -1,0 +1,8 @@
+chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+fmt|root|cargo fmt --all --check
+x-fetch|root|git fetch -q upstream main
+x-app-geometry|root|cargo xtask app-geometry
+x-layers|root|cargo xtask layers --base upstream/main
+clippy|root|cargo clippy -p solidcraft-kernel -p solidcraft-kernel-solidcore --all-targets -- -D warnings
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- edit_face net_edits convert knot

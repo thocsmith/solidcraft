@@ -1,0 +1,5 @@
+x-fetch|root|git fetch -q upstream main
+x-app-geometry|root|cargo xtask app-geometry
+x-layers|root|cargo xtask layers --base upstream/main
+x-maths-copies|root|cargo xtask maths-copies
+x-assets|root|cargo xtask assets

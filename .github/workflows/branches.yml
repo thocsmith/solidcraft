@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"rconed","sha":"adfcb5999354589bc645c77a0a0834b44cf42ac1","rows":["k-fix","k-arcs-MUST-FAIL","k-arcs-met","k-plain","e-fix","e-arcs-MUST-FAIL","e-arcs-met","e-plain"]},{"run":"rcone142","sha":"9b7c98468258f4a25fc5abad3e5639401be8837c","rows":["gate-chk-sc","kern","opsx","ksc","eng","clippy-sc","clippy","fmt-sc","fmt","merge","merge-chk"]},{"run":"rcone166","sha":"9ffa775c084222d9f4f73582f6d890a5d879d888","rows":["gate-chk-sc","kern","opsx","ksc","eng","clippy-sc","clippy","fmt-sc","fmt","merge","merge-chk"]}]
+        include: [{"run":"rgeo35277","sha":"0e67e551326cbad08cfc75498f15c5a203df3b0d","rows":["x-fetch","x-app-geometry","x-layers","x-maths-copies","x-assets"]},{"run":"rgeo32957","sha":"8a2d60ceac5483d065121149f311ff8eb1247c01","rows":["x-fetch","x-app-geometry","x-layers","x-maths-copies","x-assets"]},{"run":"r34892m","sha":"5fe8132da4de8ac2a7de0750d8d0d03fd42513b9","rows":["chk-sc","chk","fmt","x-fetch","x-app-geometry","x-layers","clippy","eng"]},{"run":"r35419m","sha":"ce062484a68e83e79ea7e321b6ab6a41e343f38c","rows":["chk-sc","chk","fmt","x-fetch","x-app-geometry","x-layers","clippy","eng"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -81,18 +81,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[7] }}
         working-directory: src
         run: $ROW 7
-      - name: ${{ matrix.rows[8] }}
-        if: ${{ !cancelled() && matrix.rows[8] }}
-        working-directory: src
-        run: $ROW 8
-      - name: ${{ matrix.rows[9] }}
-        if: ${{ !cancelled() && matrix.rows[9] }}
-        working-directory: src
-        run: $ROW 9
-      - name: ${{ matrix.rows[10] }}
-        if: ${{ !cancelled() && matrix.rows[10] }}
-        working-directory: src
-        run: $ROW 10
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
