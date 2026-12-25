@@ -11887,7 +11887,7 @@ mod tests {
     /// they run, so where they meet is the same line. An extension by a distance keeps it square
     /// to the edge all along, so past an edge that isn't straight it can run out over the sheet's
     /// own height, which one up to another surface doesn't: `heights`, where given, are the z the
-    /// result by hand is trimmed to. The one asked to extend, `A` first.
+    /// result by hand is trimmed to where it runs past them. The one asked to extend, `A` first.
     fn met_as_by_hand(
         build: impl Fn(&mut Session),
         edges: [[f64; 3]; 2],
@@ -11907,6 +11907,10 @@ mod tests {
             let out = run(&mut s, "surface.trim", trim);
             assert!(out["warning"].is_null(), "{out}");
             for z in heights.into_iter().flatten().filter(|_| hand) {
+                let reach = s.world_state().unwrap().body(body).unwrap().body.exact_bounds().unwrap();
+                if z <= reach.min.z + 1e-6 || z >= reach.max.z - 1e-6 {
+                    continue;
+                }
                 run(&mut s, "surface.trim", json!({"body": body, "plane": {"origin": [0, 0, z], "normal": [0, 0, 1]}, "keep": keep}));
             }
             assert_eq!(s.world_state().unwrap().body(body).unwrap().body.face_count(), 2);
