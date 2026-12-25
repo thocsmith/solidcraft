@@ -57,8 +57,12 @@ crate::dialog_descriptor::dialog_descriptors! {
         // take the mode chosen for another one sends natural ([`extend_sent_mode`]).
         // `extend_target`: up to a whole surface body, that body grows to meet the extension too
         // (Extend the target too, [`extend_options`]); sent with a whole body only (`commands`).
+        // `by_direction`: Type Angle set by a fixed direction (Set by: Direction, #34043), picked in
+        // its own input or kept from the feature (`commands` sends it), not by `angle`;
+        // `direction_flip` turns it round. `round`: the strips' outside corners are rounded, not
+        // mitred, at an angle only: along one direction the strips meet at every corner.
         Extend("surface.extend", "EXTEND", [("Edges", EDGES, true)],
-            FeatureKind::SurfaceExtend { distance, up_to, mode, angle, extend_target, .. }) {
+            FeatureKind::SurfaceExtend { distance, up_to, mode, angle, corners, direction, extend_target, .. }) {
             distance: String = "10 mm".into() => distance.to_string(),
             to_object: bool = false => matches!(up_to, Some(ExtendTo::Plane(_) | ExtendTo::Face(_) | ExtendTo::Body(_))),
             each_other: bool = false => matches!(up_to, Some(ExtendTo::EachOther)),
@@ -67,17 +71,24 @@ crate::dialog_descriptor::dialog_descriptors! {
             angle: String = EXTEND_ANGLE.into() => angle.as_ref().map_or_else(|| EXTEND_ANGLE.to_string(), ToString::to_string),
             flip: bool = false => angle.as_ref().is_some_and(|a| a.to_string().trim() == EXTEND_RIGHT_ANGLES[1]),
             extend_target: bool = false => *extend_target,
+            by_direction: bool = false => direction.is_some() && angle.is_none(),
+            direction_flip: bool = false => false,
+            round: bool = false => *corners == RuledCorners::Round,
         } => {
             let mut p = if *to_object || *each_other || *bounds { json!({}) } else { json!({"distance": distance}) };
             let mode = extend_sent_mode(*mode, *each_other, *bounds);
             if let Some(word) = EXTEND_MODES.get(mode).filter(|_| mode > 0) {
                 p["mode"] = json!(word);
             }
-            if mode == EXTEND_LAW {
+            let along = extend_along(mode, *by_direction);
+            if mode == EXTEND_LAW && !along {
                 p["angle"] = json!(angle);
             } else if mode == EXTEND_PERPENDICULAR {
                 p["mode"] = json!("law");
                 p["angle"] = json!(EXTEND_RIGHT_ANGLES[usize::from(*flip)]);
+            }
+            if mode >= EXTEND_LAW && !along && *round {
+                p["corners"] = json!("round");
             }
             p
         };
@@ -577,6 +588,104 @@ fn extend_sent_mode(mode: usize, each_other: bool, bounds: bool) -> usize {
     if bounds || (each_other && mode >= EXTEND_LAW) { 0 } else { mode }
 }
 
+/// Whether an extension of `mode` ([`extend_sent_mode`]) runs along a fixed direction: Type Angle,
+/// Set by Direction. A Perpendicular one never does.
+fn extend_along(mode: usize, by_direction: bool) -> bool {
+    mode == EXTEND_LAW && by_direction
+}
+
+/// What sets the strip of Type Angle: its angle to the surface, or one fixed direction (#34043).
+const EXTEND_SET_BY: [&str; 2] = ["ui.angle", "ui.direction"];
+
+/// Extend's pick input for that direction, labelled as Ruled Surface's.
+pub(crate) const EXTEND_DIRECTION: &str = "Direction";
+
+fn extend_direction_input() -> SelInput {
+    SelInput::new(EXTEND_DIRECTION, AXES | EDGES, false).tip("ui.extend_direction_tip").follows_control()
+}
+
+/// Extend's pick input for the face a strip leaves and its angle is measured from (#35407). It is
+/// optional: left empty, the command takes the face beside the most picked edges.
+pub(crate) const EXTEND_FROM: &str = "ui.extend_measure_from";
+
+fn extend_from_input() -> SelInput {
+    SelInput::new(EXTEND_FROM, FACES, false).tip("ui.extend_measure_from_tip").follows_control()
+}
+
+/// Whether a strip off the picked edges has a face to choose: one is picked already, or an edge lies
+/// between two faces (a solid's edge, a sheet's seam), so that the strip can leave either.
+fn measures_from_a_face(app: &SolveApp, inputs: &[SelInput]) -> bool {
+    let picked = inputs.iter().any(|i| i.label == EXTEND_FROM && !i.items.is_empty());
+    picked || {
+        let st = crate::open_meshing::session_world(&app.session);
+        items(inputs, 0).iter().any(|pick| {
+            let Sel::Edge { body, index, .. } = pick else { return false };
+            st.body(body).is_some_and(|b| b.mesh().edge_faces.get(*index).is_some_and(|faces| faces.iter().any(|f| Some(f) != faces.first())))
+        })
+    }
+}
+
+/// The rows of a strip off the edges (Type Perpendicular or Angle), right under the Type row: Flip,
+/// or Set by with the Angle or the Direction; Measure from, with an edge between two faces picked;
+/// and Corners, with two edges or more. A saved value a rule would hide shows all the same, so it
+/// can be changed. True when Enter was pressed in a field.
+pub(crate) fn extend_strip_rows(
+    app: &SolveApp,
+    host: &mut impl ToolBody,
+    k: &mut Surf,
+    inputs: &mut Vec<SelInput>,
+    active: &mut usize,
+    drafts: &mut crate::dialogs::ModeDrafts,
+    extra: &Map<String, Value>,
+) -> bool {
+    let Surf::Extend { each_other, bounds, mode, angle, flip, by_direction, direction_flip, round, .. } = k else { return false };
+    let mode = extend_sent_mode(*mode, *each_other, *bounds);
+    let strip = mode >= EXTEND_LAW;
+    if mode == EXTEND_LAW {
+        let mut by = usize::from(*by_direction);
+        render(
+            host,
+            [Field::choice("sx_by", "ui.extend_set_by", &mut by, &EXTEND_SET_BY).reveals(&[EXTEND_DIRECTION]).with_help(tr!("ui.extend_set_by_tip"))],
+        );
+        *by_direction = by == 1;
+    }
+    let along = extend_along(mode, *by_direction);
+    drafts.pick_as(inputs, active, EXTEND_DIRECTION, extend_direction_input, along);
+    // Along a direction the strip takes nothing from the face, so only a face saved with one shows.
+    let measured = strip && (extra.contains_key("face") || (!along && measures_from_a_face(app, inputs)));
+    // An edge picked can bring this box up. It is optional, so the next click stays with the box
+    // that had it.
+    let was = *active;
+    drafts.pick_as(inputs, active, EXTEND_FROM, extend_from_input, measured);
+    if measured {
+        *active = was;
+    }
+    // A box that has just gone is not drawn once more at the end of the form.
+    if !along {
+        host.hide_picks(&[EXTEND_DIRECTION]);
+    }
+    if !measured {
+        host.hide_picks(&[EXTEND_FROM]);
+    }
+    if !strip {
+        return false;
+    }
+    let set = if along {
+        Field::toggle("sx_direction_flip", "Flip", direction_flip)
+    } else if mode == EXTEND_PERPENDICULAR {
+        Field::toggle("sx_flip", "Flip", flip)
+    } else {
+        Field::expr("angle", "Angle", angle, "")
+    };
+    let enter = render(host, [set.reveals(&[EXTEND_FROM])]);
+    if !along && (*round || items(inputs, 0).len() > 1) {
+        let mut corner = usize::from(*round);
+        render(host, [Field::segments("sx_corners", "Corners", &mut corner, &["Mitre", "Round"], &[]).with_help(tr!("ui.extend_corners_tip"))]);
+        *round = corner == 1;
+    }
+    enter
+}
+
 /// Extend's Options, the last of its rows. Extend the target too shows with a whole surface body in
 /// To Object: a solid's faces can't grow, and a plane or one face has nothing to. Turned on, it
 /// stays shown while a body is picked, so it can be turned off.
@@ -833,7 +942,7 @@ pub(crate) fn rows(
                 [Field::choice("th_op", "Operation", operation, &crate::dialogs_new_component::LABELS).reveals(&[crate::dialogs::targets::TARGETS])],
             );
         }
-        Surf::Extend { distance, to_object, each_other, bounds, mode, angle, flip, .. } => {
+        Surf::Extend { distance, to_object, each_other, bounds, mode, .. } => {
             let mut extent = if *bounds {
                 3
             } else if *each_other {
@@ -859,8 +968,9 @@ pub(crate) fn rows(
                 return enter;
             }
             // Type: the surface goes on, as the Continuity row says, a strip stands square to the
-            // surface (Flip: on the other side), or a law strip leaves the edges at the Angle. Each
-            // shows its own row. Each Other only continues the faces: it has no Type row.
+            // surface, or a strip leaves the edges at an angle or along a direction. A strip's own
+            // rows follow ([`extend_strip_rows`]). Each Other only continues the faces: it has no
+            // Type row.
             let mut kind = match *mode {
                 EXTEND_PERPENDICULAR if !*each_other => 1,
                 EXTEND_LAW if !*each_other => 2,
@@ -871,10 +981,8 @@ pub(crate) fn rows(
             }
             if kind == 1 {
                 *mode = EXTEND_PERPENDICULAR;
-                render(host, [Field::toggle("sx_flip", "Flip", flip)]);
             } else if kind == 2 {
                 *mode = EXTEND_LAW;
-                enter |= render(host, [Field::expr("angle", "Angle", angle, "")]);
             } else {
                 if *mode >= EXTEND_LAW && !*each_other {
                     *mode = 0;
@@ -1898,13 +2006,14 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             crate::dialogs::put_bodies_and_features(&mut p, items(inputs, 0), "bodies", "body_features", None);
             ("surface.thicken", p)
         }
-        Surf::Extend { to_object, each_other, bounds, extend_target, .. } => {
+        Surf::Extend { to_object, each_other, bounds, mode, extend_target, by_direction, direction_flip, .. } => {
             need(0, "the edges to extend")?;
             let body =
                 items(inputs, 0).iter().find_map(|x| if let Sel::Edge { body, .. } = x { Some(body.clone()) } else { None }).unwrap_or_default();
             let edges: Vec<Value> = items(inputs, 0).edge_points().into_iter().map(pt).collect();
             let mut p = json!({"body": body, "edges": edges});
-            let picked = inputs.iter().find(|i| i.label == EXTEND_TO).and_then(|i| i.items.first());
+            let pick_of = |label: &str| inputs.iter().find(|i| i.label == label).and_then(|i| i.items.first());
+            let picked = pick_of(EXTEND_TO);
             // A plane or face kept from the feature (one the dialog can't pick); a null is one
             // Distance dropped. Distance drops a kept target, or a stored Each Other or Back to
             // Bounds.
@@ -1926,6 +2035,30 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                 // A distance replaces the kept target, or the stored Each Other or Back to Bounds.
                 (_, false, _) if dropped => p["up_to"] = Value::Null,
                 (_, false, _) => {}
+            }
+            let mode = extend_sent_mode(*mode, *each_other, *bounds);
+            let along = extend_along(mode, *by_direction);
+            if along {
+                // The direction picked, else the one the feature was made with (Edit Feature).
+                let d = match pick_of(EXTEND_DIRECTION) {
+                    Some(pick) => crate::dialogs::picked_axis(app, pick).map(|(_, d)| d),
+                    None => {
+                        extra.get("direction").and_then(|v| serde_json::from_value::<[f64; 3]>(v.clone()).ok()).map(|[x, y, z]| Vec3::new(x, y, z))
+                    }
+                };
+                let d = d.ok_or_else(|| tr!(app, "ui.split_face_direction_pick").to_owned())?;
+                p["direction"] = pt(if *direction_flip { Vec3::ZERO - d } else { d });
+            }
+            if mode >= EXTEND_LAW {
+                match pick_of(EXTEND_FROM).filter(|_| !along) {
+                    Some(Sel::Face { body: on, point, .. }) if *on == body => p["face"] = pt(*point),
+                    Some(_) => return Err(tr!(app, "ui.extend_measure_from_body").to_owned()),
+                    None => {
+                        if let Some(kept) = extra.get("face") {
+                            p["face"] = kept.clone();
+                        }
+                    }
+                }
             }
             ("surface.extend", p)
         }
@@ -2118,8 +2251,11 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
         // The Component name goes with New Component only (`dialogs_new_component::apply`).
         // A kept plane is sent above, and only while nothing else is picked in its place.
         // An Unstitch's kept edges are sent above, and only on their body with no faces picked.
+        // An extension's kept direction and face to measure from are sent above, where they apply.
         let replaced = |k: &str| {
-            (k == "plane" && matches!(cmd, "solid.split_face" | "surface.trim")) || (matches!(k, "edges" | "edges_body") && cmd == "surface.unstitch")
+            (k == "plane" && matches!(cmd, "solid.split_face" | "surface.trim"))
+                || (matches!(k, "edges" | "edges_body") && cmd == "surface.unstitch")
+                || (matches!(k, "direction" | "face") && cmd == "surface.extend")
         };
         for (k, v) in extra.iter().filter(|(k, _)| {
             !(cmd == "surface.ruled" && k.as_str() == "direction")
@@ -2128,18 +2264,6 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                 && !replaced(k)
         }) {
             m.entry(k.clone()).or_insert_with(|| v.clone());
-        }
-        // An extension's kept reference face goes with the law mode only (#35407).
-        if cmd == "surface.extend" && m.get("mode").and_then(Value::as_str) != Some("law") {
-            m.remove("face");
-            m.remove("corners");
-            m.remove("direction");
-        }
-        // Its kept direction (#34043) stands instead of the angle, whose row is left empty then:
-        // an angle put in, 0° too, drops it.
-        if cmd == "surface.extend" && m.contains_key("direction") {
-            let empty = m.get("angle").and_then(Value::as_str).is_none_or(|a| a.trim().is_empty());
-            m.remove(if empty { "angle" } else { "direction" });
         }
     }
     if matches!(k, Surf::SplitFace { .. }) {
@@ -2623,9 +2747,9 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             }
             return Some((Kind::Surface(k), ins, extra));
         }
-        FeatureKind::SurfaceExtend { body, edges, angle, face, corners, direction, up_to, neighbours, picks_on_bodies, .. } => {
+        FeatureKind::SurfaceExtend { body, edges, angle, face, direction, up_to, neighbours, picks_on_bodies, .. } => {
             // The dialog edits the edges, the distance or the plane, face or body they go up to, the
-            // continuity, and a law extension with its angle; the rest is kept as it was.
+            // continuity, and a strip at an angle or along a direction; the rest is kept as it was.
             let mut extra = Map::new();
             // Where a stored point on `name` is shown: kept in that body's frame (#32918), or in
             // the feature's component frame as designs saved before it keep them.
@@ -2633,24 +2757,26 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             if !*neighbours {
                 extra.insert("neighbours".into(), json!(false));
             }
-            // A law strip's reference face (#35407) has no pick in the window: kept, by a point on
-            // the face where it is now, shown where its edges are; dropped with the law mode
-            // (`commands`).
+            // A strip's fixed direction (#34043) is a vector, not a pick: Direction shows it as saved
+            // until another is picked.
+            let along = direction.filter(|_| angle.is_none());
+            if let Some(d) = along {
+                extra.insert("direction".into(), pt(solidcraft_engine::doc::apply_vector(&saved(body.as_ref()), d.0)));
+            }
+            // The face its angle is measured from (#35407) shows in Measure from, by a point on it
+            // where it is now, shown where the edges are. One that can't be found again is kept as
+            // saved, and so is one saved with a direction, which has no use for it.
+            let mut measured = None;
             if let Some(p) = face {
                 let now = face_names
                     .first()
                     .filter(|n| !n.is_empty())
                     .and_then(|n| solidcraft_engine::doc::naming::face_pick_on_body(&s.model.state(), body.as_ref(), n, p.0));
-                let p = now.map_or(p.0, |(_, on)| on);
-                extra.insert("face".into(), pt(solidcraft_engine::doc::apply_point(&saved(body.as_ref()), p)));
-            }
-            // Round corners and a fixed direction (#34043) have no row in the window either: kept
-            // the same way.
-            if *corners == RuledCorners::Round {
-                extra.insert("corners".into(), json!("round"));
-            }
-            if let Some(d) = direction.filter(|_| angle.is_none()) {
-                extra.insert("direction".into(), pt(solidcraft_engine::doc::apply_vector(&saved(body.as_ref()), d.0)));
+                let at = solidcraft_engine::doc::apply_point(&saved(body.as_ref()), now.map_or(p.0, |(_, on)| on));
+                measured = if along.is_none() { crate::dialogs::face_sel_shown_on(s, body.as_ref(), at) } else { None };
+                if measured.is_none() {
+                    extra.insert("face".into(), pt(at));
+                }
             }
             // The plane, face or body shows in the To Object input; one that can't be picked here is
             // kept as stored.
@@ -2690,11 +2816,7 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                 }
                 _ => {}
             }
-            let mut k = Surf::simple_restore(kind)?;
-            // A kept direction stands instead of an angle: the row is empty until one is put in.
-            if let (true, Surf::Extend { angle, .. }) = (extra.contains_key("direction"), &mut k) {
-                angle.clear();
-            }
+            let k = Surf::simple_restore(kind)?;
             let mut ins = inputs(&k);
             if let Some(inp) = ins.first_mut() {
                 // Each edge on the sheet, in its frame: not an edge of another body that lies at
@@ -2711,6 +2833,14 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                 if let Some(inp) = ins.iter_mut().find(|i| i.label == EXTEND_TO) {
                     inp.items = to_pick.into_iter().collect();
                 }
+            }
+            if along.is_some() {
+                ins.push(extend_direction_input());
+            }
+            if let Some(face) = measured {
+                let mut input = extend_from_input();
+                input.items = vec![face];
+                ins.push(input);
             }
             return Some((Kind::Surface(k), ins, extra));
         }
