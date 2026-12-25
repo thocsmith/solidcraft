@@ -1,0 +1,13 @@
+engine|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- offset_surface a_surface_offset_whose offset_redefine offset_distances_are offset_edit_matches cmd::edit cmd::parameters schema given_picks frames open_saved_model thicken --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+rv|root|scripts/test-result-versions-pending.sh
+fp|root|scripts/test-format-pending.sh
+panic|sc|bash ~/drafts-panic-sites.sh
+clean|root|git diff --exit-code --stat HEAD
+mrg-fetch|root|git fetch -q upstream main
+mrg|root|bash ~/mrg.sh
+mrg-head|root|git log -1 --format=%H:%P
+mrg-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+mrg-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+mrg-sc-off|sc|cargo test -p solidcore-offset --lib --no-fail-fast -- offset
+mrg-ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_offset surfaces::tests
+mrg-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- surface_offset offset_surface surface_thicken
