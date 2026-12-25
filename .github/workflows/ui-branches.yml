@@ -1,0 +1,383 @@
+# Checks, tests and photographs several UI branches together, on a fork's free GitHub runners.
+# For a fork only: it starts on a push to a branch named ci-* that holds this file and ci-ui/, and
+# it is never part of a pull request. The branch says what to do: ci-ui/branches.txt (main and the
+# branches by full commit id), ci-ui/shots/*.json (the pictures) and ci-ui/jobs.txt (which jobs).
+# It needs no secret, repository variable or setting, and its token only reads.
+name: UI branches
+
+on:
+  push:
+    branches: ["ci-*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-branches-${{ github.ref }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # No line tables: smaller and quicker, and a panic still names its file and line.
+  CARGO_PROFILE_DEV_DEBUG: "false"
+  CARGO_PROFILE_CI_DEBUG: "false"
+  RUST_MIN_STACK: "8388608"
+
+jobs:
+  plan:
+    name: Combine the branches
+    if: github.repository_owner != 'tangency-labs'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      checks: ${{ steps.plan.outputs.checks }}
+      jobs: ${{ steps.plan.outputs.jobs }}
+      main: ${{ steps.plan.outputs.main }}
+      main_tree: ${{ steps.plan.outputs.main_tree }}
+      tree: ${{ steps.plan.outputs.tree }}
+      conflicts: ${{ steps.plan.outputs.conflicts }}
+    steps:
+      - &tools
+        name: Get this branch's scripts and lists
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ci
+          sparse-checkout: ci-ui
+          persist-credentials: false
+      - name: Read the shot lists
+        run: python3 -I "$GITHUB_WORKSPACE/ci/ci-ui/shoot.py" check "$GITHUB_WORKSPACE/ci/ci-ui"/shots/*.json
+      - name: Merge the branches onto main
+        id: plan
+        run: mkdir plan && cd plan && python3 -I "$GITHUB_WORKSPACE/ci/ci-ui/combine.py" plan
+
+  check:
+    name: Check ${{ matrix.which }}
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'check')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        which: ${{ fromJSON(needs.plan.outputs.checks) }}
+    env:
+      WRITER: ${{ matrix.which == 'all' && '--writer' || '' }}
+    steps:
+      - *tools
+      - name: Make room
+        run: '"$GITHUB_WORKSPACE/ci/ci-ui/setup.sh"'
+      - name: Get the source
+        run: python3 -I "$GITHUB_WORKSPACE/ci/ci-ui/combine.py" checkout "${{ matrix.which }}" src
+      - name: Restore the last build
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &cached |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src/target
+          key: uici-check-${{ needs.plan.outputs.main }}
+          restore-keys: uici-check-
+      - name: Keep what has not changed
+        run: '"$GITHUB_WORKSPACE/ci/ci-ui/target.sh" use $WRITER'
+      - name: Cargo check with tests
+        working-directory: src
+        run: cargo check --workspace --all-targets --locked
+      - name: Trim the build for the cache
+        if: matrix.which == 'all' && steps.cache.outputs.cache-hit != 'true'
+        run: '"$GITHUB_WORKSPACE/ci/ci-ui/target.sh" trim'
+      - name: Save the build
+        if: matrix.which == 'all' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *cached
+          key: uici-check-${{ needs.plan.outputs.main }}
+
+  lint:
+    name: Clippy, all branches
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'lint')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - *tools
+      - name: Make room
+        run: '"$GITHUB_WORKSPACE/ci/ci-ui/setup.sh"'
+      - name: Get the source
+        run: python3 -I "$GITHUB_WORKSPACE/ci/ci-ui/combine.py" checkout all src
+      - name: Restore the last build
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *cached
+          key: uici-clippy-${{ needs.plan.outputs.main }}
+          restore-keys: uici-clippy-
+      - name: Keep what has not changed
+        run: '"$GITHUB_WORKSPACE/ci/ci-ui/target.sh" use --writer'
+      - name: Clippy
+        working-directory: src
+        run: cargo clippy --workspace --all-targets --profile ci --locked -- -D warnings
+      - name: Trim the build for the cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: '"$GITHUB_WORKSPACE/ci/ci-ui/target.sh" trim'
+      - name: Save the build
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *cached
+          key: uici-clippy-${{ needs.plan.outputs.main }}
+
+  repo:
+    name: Format and repository checks, all branches
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'repo')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - *tools
+      - name: Get the source
+        run: python3 -I "$GITHUB_WORKSPACE/ci/ci-ui/combine.py" checkout all src
+      - name: Every repository check
+        run: '"$GITHUB_WORKSPACE/ci/ci-ui/repo_checks.sh"'
+
+  ui-tests-build:
+    name: Build the UI tests
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'ui-tests')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - *tools
+      - name: Make room
+        run: '"$GITHUB_WORKSPACE/ci/ci-ui/setup.sh"'
+      - name: Get the source
+        run: python3 -I "$GITHUB_WORKSPACE/ci/ci-ui/combine.py" checkout all src
+      - name: Restore the last build
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *cached
+          key: uici-tests-${{ needs.plan.outputs.main }}
+          restore-keys: uici-tests-
+      - name: Keep what has not changed
+        run: '"$GITHUB_WORKSPACE/ci/ci-ui/target.sh" use --writer'
+      - &nextest
+        uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
+        with:
+          tool: cargo-nextest
+      # The UI, its kit, icons and texts, and the desktop app: what a window's change can break.
+      - name: Compile the tests into an archive
+        working-directory: src
+        run: |
+          cargo nextest archive -p solidcraft-ui-egui -p solidcraft-ui-kit -p solidcraft-look -p solidcraft-ui-registry \
+            -p solidcraft-ui-text -p solidcraft-panel-layout -p solidcraft \
+            --lib --bins --tests --cargo-profile ci --locked --archive-file ../tests.tar.zst
+          ls -lh ../tests.tar.zst; df -h / | tail -1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-tests-archive
+          path: tests.tar.zst
+          retention-days: 1
+          compression-level: 0
+      - name: Trim the build for the cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: rm -f tests.tar.zst && "$GITHUB_WORKSPACE/ci/ci-ui/target.sh" trim
+      - name: Save the build
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *cached
+          key: uici-tests-${{ needs.plan.outputs.main }}
+
+  ui-tests:
+    name: UI tests (${{ matrix.shard }}/4)
+    needs: [plan, ui-tests-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      # As ci.yml's tests: the pictures are drawn by software Vulkan, and a test without it fails.
+      SOLIDCRAFT_GPU: software
+      SOLIDCRAFT_REQUIRE_GPU: "1"
+      VIEWPORT_TEST_GPU: software
+      VIEWPORT_TEST_REQUIRE_GPU: "1"
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - *tools
+      - name: Make room, and a software Vulkan driver
+        run: '"$GITHUB_WORKSPACE/ci/ci-ui/setup.sh" gpu'
+      - name: Get the source
+        run: python3 -I "$GITHUB_WORKSPACE/ci/ci-ui/combine.py" checkout all src
+      - *nextest
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ui-tests-archive
+      # Form tests, dialogs, scenarios, icon audit, locale tests and the rest, dealt out in turn.
+      - name: Run one quarter
+        working-directory: src
+        run: |
+          status=0
+          cargo nextest run --archive-file ../tests.tar.zst --workspace-remap . --extract-to . --extract-overwrite \
+            --profile ci --partition "count:$SHARD/4" --no-tests=pass --status-level fail || status=$?
+          python3 -I "$GITHUB_WORKSPACE/ci/ci-ui/tests_report.py" target/nextest/ci/junit.xml tests/KNOWN_FAILING_TESTS "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: junit-ui-${{ matrix.shard }}
+          path: src/target/nextest/ci/junit.xml
+          retention-days: 7
+
+  engine-tests:
+    name: Engine tests for commands and the ribbon
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'engine-tests')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      SOLIDCRAFT_GPU: software
+      SOLIDCRAFT_REQUIRE_GPU: "1"
+    steps:
+      - *tools
+      - name: Make room, and a software Vulkan driver
+        run: '"$GITHUB_WORKSPACE/ci/ci-ui/setup.sh" gpu'
+      - name: Get the source
+        run: python3 -I "$GITHUB_WORKSPACE/ci/ci-ui/combine.py" checkout all src
+      - name: Restore the last build
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *cached
+          key: uici-engine-${{ needs.plan.outputs.main }}
+          restore-keys: |
+            uici-engine-
+            uici-tests-
+      - name: Keep what has not changed
+        run: '"$GITHUB_WORKSPACE/ci/ci-ui/target.sh" use --writer'
+      - *nextest
+      # The engine's own tests need about 16 GB to compile: two compiles at a time, and the swap file.
+      - name: Build and run them
+        working-directory: src
+        env:
+          CARGO_BUILD_JOBS: "3"
+        run: |
+          status=0
+          cargo nextest run -p solidcraft-engine --lib --test integration --cargo-profile ci --locked --profile ci --status-level fail \
+            -E 'default() & test(/ribbon|schema|surface|registry|command_table|labels?_|timeline|redefine|net_edits|agent_docs/)' || status=$?
+          python3 -I "$GITHUB_WORKSPACE/ci/ci-ui/tests_report.py" target/nextest/ci/junit.xml tests/KNOWN_FAILING_TESTS "$status"
+
+  app:
+    name: Build the app (${{ matrix.which == 'main' && 'main' || 'all branches' }})
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'pictures')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        which: [main, all]
+    env:
+      CARGO_PROFILE_CI_STRIP: debuginfo
+      TREE: ${{ matrix.which == 'main' && needs.plan.outputs.main_tree || needs.plan.outputs.tree }}
+    steps:
+      - *tools
+      # The same source gives the same app: a run that only changes the pictures builds nothing.
+      - name: Take the app built from this very source
+        id: app
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app
+          key: uici-app-bin-${{ env.TREE }}
+      - name: Make room
+        if: steps.app.outputs.cache-hit != 'true'
+        run: '"$GITHUB_WORKSPACE/ci/ci-ui/setup.sh"'
+      - name: Get the source
+        if: steps.app.outputs.cache-hit != 'true'
+        run: python3 -I "$GITHUB_WORKSPACE/ci/ci-ui/combine.py" checkout "${{ matrix.which }}" src
+      - name: Restore the last build
+        id: cache
+        if: steps.app.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *cached
+          key: uici-app-${{ needs.plan.outputs.main }}
+          restore-keys: uici-app-
+      - name: Keep what has not changed
+        if: steps.app.outputs.cache-hit != 'true'
+        run: '"$GITHUB_WORKSPACE/ci/ci-ui/target.sh" use --writer'
+      - name: Build the app
+        if: steps.app.outputs.cache-hit != 'true'
+        working-directory: src
+        run: |
+          cargo build -p solidcraft --bin solidcraft --profile ci --locked
+          mkdir -p ../app && cp target/ci/solidcraft ../app/ && ls -lh ../app
+      - name: Keep the app
+        if: steps.app.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app
+          key: uici-app-bin-${{ env.TREE }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-${{ matrix.which }}
+          path: app
+          retention-days: 1
+      - name: Trim the build for the cache
+        if: matrix.which == 'main' && steps.app.outputs.cache-hit != 'true' && steps.cache.outputs.cache-hit != 'true'
+        run: '"$GITHUB_WORKSPACE/ci/ci-ui/target.sh" trim'
+      - name: Save the build
+        if: matrix.which == 'main' && steps.app.outputs.cache-hit != 'true' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *cached
+          key: uici-app-${{ needs.plan.outputs.main }}
+
+  pictures:
+    name: Pictures (${{ matrix.phase }})
+    needs: [plan, app]
+    # Main's app is enough for "before", also when the branches do not compile.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.app.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { phase: before, which: main }
+          - { phase: after, which: all }
+    steps:
+      - *tools
+      - name: A virtual display and a software Vulkan driver
+        run: '"$GITHUB_WORKSPACE/ci/ci-ui/setup.sh" window'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-${{ matrix.which }}
+          path: app
+      - name: Photograph the windows
+        run: chmod +x app/solidcraft && python3 -I "$GITHUB_WORKSPACE/ci/ci-ui/shoot.py" run --app app/solidcraft --phase "${{ matrix.phase }}" --out pictures "$GITHUB_WORKSPACE/ci/ci-ui"/shots/*.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures-${{ matrix.phase }}
+          path: pictures
+          retention-days: 30
+
+  result:
+    name: Result
+    needs: [plan, check, lint, repo, ui-tests-build, ui-tests, engine-tests, app, pictures]
+    if: ${{ always() && needs.plan.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed and every branch went in
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          CONFLICTS: ${{ needs.plan.outputs.conflicts }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$CONFLICTS" != true ] || { echo "::error::A branch was left out: see Combine the branches"; exit 1; }
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$RESULTS" >/dev/null
