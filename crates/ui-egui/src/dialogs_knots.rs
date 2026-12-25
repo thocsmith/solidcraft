@@ -46,9 +46,20 @@ const DRAWN: usize = 200;
 /// How many straight pieces a knot's line is drawn with.
 const PIECES: usize = 48;
 
-/// What to do when the picked face has no knots at all. It starts as the other hints on what is
-/// left to pick do, so the window shows it as one.
+/// What to do when the picked face is flat, so it has no knots at all. It and the next three start
+/// as the other hints on what is left to pick do, so the window shows them as such.
 pub(crate) const NO_KNOTS: &str = "select a spline face, or use Convert to NURBS on this one first: it has no knots yet";
+
+/// What to do for a cylinder, cone, sphere, ring or other turned face: its exact spline form is a
+/// weighted one ([`WEIGHTED`]).
+pub(crate) const ROUND: &str = "select a spline face, or use Convert to NURBS and then Rebuild Surface on this round one first";
+
+/// What to do for a spline face with weights, as Convert to NURBS makes of a round one: the knot
+/// tools take none, and Rebuild Surface gives one without.
+pub(crate) const WEIGHTED: &str = "select another face, or use Rebuild Surface on this one first: the knots of an exactly round face can't be edited";
+
+/// What to do for a blend or a sweep, which Convert to NURBS does not take either.
+pub(crate) const NO_FORM: &str = "select another face: this blend or sweep has no knots, and Convert to NURBS can't give it any";
 
 /// What to do when Position holds no number.
 pub(crate) const NO_POSITION: &str = "select a position first: type a number, such as 0.5";
@@ -101,6 +112,16 @@ thread_local! {
     /// The knots last read, and the lines last drawn on that face by direction and value.
     static READ: RefCell<Option<(Key, Read)>> = const { RefCell::new(None) };
     static LINES: RefCell<Option<(Key, Lines)>> = const { RefCell::new(None) };
+}
+
+/// Why the knot tools can't read a face, as what to do about it.
+fn unread(why: &NetRefused) -> String {
+    match why {
+        NetRefused::NotSpline { kind: "plane" } => NO_KNOTS.into(),
+        NetRefused::NotSpline { kind: "blend" | "sweep" } => NO_FORM.into(),
+        NetRefused::NotSpline { .. } => ROUND.into(),
+        why => why.to_string(),
+    }
 }
 
 /// `value` as the window writes it: at most six decimals, none that are zero.
@@ -175,8 +196,8 @@ pub(crate) fn position(s: &Session, inputs: &[SelInput], direction: usize, typed
         return typed.replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| NO_POSITION.into());
     }
     match read(s, items(inputs, 0).first()) {
-        Some(Err(NetRefused::NotSpline { .. })) => Err(NO_KNOTS.into()),
-        Some(Err(why)) => Err(why.to_string()),
+        Some(Err(why)) => Err(unread(&why)),
+        Some(Ok(knots)) if knots.net.rational => Err(WEIGHTED.into()),
         Some(Ok(knots)) => clicked(&knots, direction).ok_or_else(|| NO_POSITION.into()),
         None => Err(NO_POSITION.into()),
     }
@@ -185,22 +206,37 @@ pub(crate) fn position(s: &Session, inputs: &[SelInput], direction: usize, typed
 /// `surface.remove_knots`'s `knots`: the ones `listed`, or `None` for every knot the tolerance
 /// allows. A face with no knots at all is said here, before the command is tried; one whose saved
 /// knots are listed goes to the command, which says what is wrong with them.
+///
+/// The command takes a knot by its exact number, and an edit before the feature can move one by
+/// rounding: a listed knot goes as the number the face has now.
 pub(crate) fn chosen(s: &Session, inputs: &[SelInput], by_name: bool, listed: &[Chosen]) -> Result<Option<Value>, String> {
+    let face = read(s, items(inputs, 0).first());
     if by_name && !listed.is_empty() {
+        let face = face.and_then(Result::ok);
+        let exact = |k: &Chosen| {
+            let mut all = face.iter().flat_map(|f| f.all().filter(move |(direction, value, _)| f.is(k, *direction, *value)));
+            all.next().map_or(k.value, |(_, value, _)| value)
+        };
         let knot = |k: &Chosen| {
             let direction = DIRECTIONS.get(k.direction).map_or("u", |(_, word)| *word);
-            json!({"direction": direction, "value": k.value, "times": k.times})
+            json!({"direction": direction, "value": exact(k), "times": k.times})
         };
         return Ok(Some(listed.iter().map(knot).collect()));
     }
-    match read(s, items(inputs, 0).first()) {
-        Some(Err(NetRefused::NotSpline { .. })) => Err(NO_KNOTS.into()),
+    match face {
+        Some(Err(why @ NetRefused::NotSpline { .. })) => Err(unread(&why)),
+        Some(Ok(knots)) if knots.net.rational => Err(WEIGHTED.into()),
         _ if by_name => Err(NO_CHOICE.into()),
         _ => Ok(None),
     }
 }
 
 impl FaceKnots {
+    /// Whether the knot tools take the face: not one trimmed on its surface, nor one with weights.
+    pub(crate) fn takes_edits(&self) -> bool {
+        self.net.editable.is_ok() && !self.net.rational
+    }
+
     /// Every knot between the ends, along U and then V: its direction, value and how many times it
     /// is there.
     fn all(&self) -> impl Iterator<Item = (usize, f64, u32)> + '_ {
@@ -365,31 +401,33 @@ fn knots_line(knots: &FaceKnots, direction: usize) -> Option<String> {
 
 /// The rows of a knot tool's window. Whether Enter was pressed in one.
 pub(crate) fn rows(app: &SolveApp, host: &mut impl ToolBody, k: &mut Surf, inputs: &[SelInput]) -> bool {
-    let knots = read(&app.session, items(inputs, 0).first()).and_then(Result::ok);
+    let face = read(&app.session, items(inputs, 0).first());
+    let picked = face.is_some();
+    // Of a face the tool will not take, nothing is offered: the message says what to do.
+    let knots = face.and_then(Result::ok).filter(|f| f.takes_edits());
     match k {
-        Surf::InsertKnot { direction, position, times } => {
+        Surf::InsertKnot { direction, position, times, show_advanced } => {
             let clicked = knots.as_deref().and_then(|f| clicked(f, *direction)).map(shown).unwrap_or_default();
             let line = knots.as_deref().and_then(|f| knots_line(f, *direction));
             let labels = DIRECTIONS.map(|(label, _)| label);
-            // A saved knot put in several times opens with its Times in sight.
-            let several = *times != 1;
+            // Only a number already typed stays in view on a face the tool will not take.
+            let positioned = !picked || knots.is_some() || !position.is_empty();
             let mut fields = vec![
                 Field::segments("knot_direction", "Direction", direction, &labels, &[])
                     .with_help(solidcraft_ui_text::tr_by_id("ui.knot_direction_tip")),
-                Field::text("knot_position", "Position", position, &clicked).with_help(solidcraft_ui_text::tr_by_id("ui.knot_position_tip")),
             ];
+            if positioned {
+                fields.push(
+                    Field::text("knot_position", "Position", position, &clicked).with_help(solidcraft_ui_text::tr_by_id("ui.knot_position_tip")),
+                );
+            }
             if let Some(line) = &line {
                 fields.push(Field::hint("knot_already", line));
             }
-            fields.push(Field::section(
-                "knot_advanced",
-                "Advanced",
-                several,
-                vec![
-                    Field::numeric("knot_times", Numeric::Unsigned("ui.knot_times", times, TIMES, 1.0, ""))
-                        .with_help(solidcraft_ui_text::tr_by_id("ui.knot_times_tip")),
-                ],
-            ));
+            let times = Field::numeric("knot_times", Numeric::Unsigned("ui.knot_times", times, TIMES, 1.0, ""))
+                .with_help(solidcraft_ui_text::tr_by_id("ui.knot_times_tip"));
+            // The window remembers Advanced as it was left: a knot that goes in more than once opens it.
+            fields.push(Field::advanced("knot_advanced", vec![times]).reveal(std::mem::take(show_advanced)));
             render(host, fields)
         }
         Surf::RemoveKnots { which, tolerance, continuity, knots: listed, hover } => {
@@ -459,9 +497,9 @@ pub(crate) fn draw_lines(app: &SolveApp, painter: &egui::Painter, proj: &crate::
     let Kind::Surface(k @ (Surf::InsertKnot { .. } | Surf::RemoveKnots { .. })) = &d.kind else { return };
     let s = &app.session;
     let Some(sel) = items(&d.inputs, 0).first() else { return };
-    // A face the tool will not take (a trimmed one) shows none: its message says why.
+    // A face the tool will not take (a trimmed or a weighted one) shows none: its message says why.
     let Some(Ok(knots)) = read(s, Some(sel)) else { return };
-    if knots.net.editable.is_err() {
+    if !knots.takes_edits() {
         return;
     }
     let t = Tokens::get();
@@ -600,6 +638,36 @@ mod tests {
             editable: Ok(()),
         };
         FaceKnots { ends: net.domain, inside: [vec![(1.0, 1), (2.0, 3)], Vec::new()], at: Some([1.9, 20.0]), net }
+    }
+
+    /// A trimmed face and one with weights are not taken, so nothing is offered of them; each kind of
+    /// face that is no spline says its own way on.
+    #[test]
+    fn a_face_the_tools_refuse_offers_nothing_and_says_the_way_on() {
+        assert!(face().takes_edits());
+        let mut weighted = face();
+        weighted.net.rational = true;
+        let mut trimmed = face();
+        trimmed.net.editable = Err(NetRefused::Trimmed);
+        assert!(!weighted.takes_edits() && !trimmed.takes_edits());
+        for (kind, hint) in
+            [("plane", NO_KNOTS), ("cylinder", ROUND), ("torus", ROUND), ("revolution", ROUND), ("blend", NO_FORM), ("sweep", NO_FORM)]
+        {
+            assert_eq!(unread(&NetRefused::NotSpline { kind }), hint, "{kind}");
+        }
+    }
+
+    /// A net made with U and V the other way round is told as swapped, and the same net is not.
+    #[test]
+    fn a_net_with_u_and_v_the_other_way_round_is_told() {
+        let now = face().net;
+        let made = NetMadeOn::from(&now);
+        assert!(!made.is_swapped_on(&now));
+        let mut turned = made;
+        std::mem::swap(&mut turned.degree.u, &mut turned.degree.v);
+        std::mem::swap(&mut turned.count.u, &mut turned.count.v);
+        std::mem::swap(&mut turned.knots.u, &mut turned.knots.v);
+        assert!(turned.is_swapped_on(&now));
     }
 
     /// Add Knot takes the knot nearest the click that has no card yet, until none is left.

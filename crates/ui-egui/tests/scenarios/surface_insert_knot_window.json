@@ -14,7 +14,7 @@
   {"click": {"handle": "panel:SURFACE:EDIT"}},
   {"frames": 5},
   {"click": {"handle": "toolbar:surface.insert_knot"}},
-  {"until": {"dialog": "Insert Knot"}},
+  {"until": {"dialog": "InsertKnot"}},
   {"frames": 5},
   {"key": "Enter"},
   {"frames": 5},

@@ -106,12 +106,14 @@ crate::dialog_descriptor::dialog_descriptors! {
         });
         // `direction`: an index into [`crate::dialogs_knots::DIRECTIONS`]; `position`: the new knot's
         // value as typed, empty for where the face was clicked ([`crate::dialogs_knots`] draws the
-        // rows, and [`commands`] sends the value).
+        // rows, and [`commands`] sends the value); `show_advanced`: open Advanced, which holds
+        // Times, once when the window is next drawn (the knot goes in more than once).
         InsertKnot("surface.insert_knot", "cmd.surface_insert_knot", [("Face", FACES, false)],
             FeatureKind::SurfaceInsertKnot { direction, value, times, .. }) {
             direction: usize = 0 => usize::from(matches!(direction, KnotDirection::V)),
             position: String = String::new() => value.to_string(),
             times: u32 = 1 => *times,
+            show_advanced: bool = false => *times != 1,
         } => json!({"direction": crate::dialogs_knots::DIRECTIONS.get(*direction).map_or("u", |(_, word)| *word), "times": times});
         // `which`: 0 every knot the tolerance allows, 1 the `knots` listed. `hover`: the listed knot
         // under the pointer, highlighted in the view, never sent. Drawn by

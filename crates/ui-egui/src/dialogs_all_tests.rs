@@ -2476,8 +2476,8 @@ fn surface_insert_knot() {
     check_form_with("surface.insert_knot", &["Direction", "Position"], &["ui.knot_times"], typed_position);
     check_form_with("surface.insert_knot", &["Direction", "Position", "ui.knot_times"], &[], |d| {
         typed_position(d);
-        if let Kind::Surface(crate::dialogs_surface::Surf::InsertKnot { times, .. }) = &mut d.kind {
-            *times = 2;
+        if let Kind::Surface(crate::dialogs_surface::Surf::InsertKnot { times, show_advanced, .. }) = &mut d.kind {
+            (*times, *show_advanced) = (2, true);
         }
     });
 }

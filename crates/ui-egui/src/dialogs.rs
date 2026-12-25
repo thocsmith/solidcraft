@@ -9560,8 +9560,11 @@ fn recall(app: &SolveApp, dialog: &mut Dialog) {
         (Kind::Surface(crate::dialogs_surface::Surf::OffsetCurve(o)), _) => o.link = None,
         (Kind::Surface(crate::dialogs_surface::Surf::Helix(o)), _) => o.link = None,
         // Direction and Times come back; a position belonged to that face, so the next one is where
-        // its own face is clicked.
-        (Kind::Surface(crate::dialogs_surface::Surf::InsertKnot { position, .. }), _) => position.clear(),
+        // its own face is clicked. Times that come back open the section they are in.
+        (Kind::Surface(crate::dialogs_surface::Surf::InsertKnot { position, times, show_advanced, .. }), _) => {
+            position.clear();
+            *show_advanced = *times != 1;
+        }
         // The knots chosen belonged to that face too.
         (Kind::Surface(crate::dialogs_surface::Surf::RemoveKnots { knots, hover, .. }), _) => {
             knots.clear();

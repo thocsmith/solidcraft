@@ -4018,6 +4018,159 @@ fn knot_windows_hide_their_count_until_the_preview_has_the_new_values() {
     assert_eq!(crate::dialogs_knots::note(&h.app, h.app.dialog.as_ref().unwrap()), None, "no knot is chosen yet");
 }
 
+/// The window remembers Advanced as it was left, folded by a plain Insert Knot too: a saved knot that
+/// goes in twice opens it once, leaves it folded after that if the user folds it, and opens it again
+/// the next time it is edited. Times remembered for a new knot open it as well, without the last
+/// knot's position.
+#[test]
+fn insert_knot_opens_advanced_for_a_saved_times_after_a_plain_one_left_it_folded() {
+    use crate::dialogs_surface::Surf;
+    let mut h = crate::scenario::Harness::new();
+    let (app, _) = wavy_sheet();
+    *h.app = app;
+    for (name, value, times) in [("Plain", 0.5, 1), ("Twice", 2.5, 2)] {
+        let params = json!({"body": "Sheet", "face": [30, 5, 20], "direction": "u", "value": value, "times": times, "name": name});
+        h.app.run("surface.insert_knot", params).unwrap();
+    }
+    h.frames(4);
+    let edit = |h: &mut crate::scenario::Harness, feature: &str| {
+        h.step(&json!({"call": "ui.editFeature", "params": {"feature": feature}})).unwrap();
+        h.frames(8);
+    };
+    let shown = |h: &mut crate::scenario::Harness| h.at(&json!({"handle": "dialog:ui.knot_times"})).is_ok();
+    let fold = |h: &mut crate::scenario::Harness| {
+        h.step(&json!({"click": {"handle": "dialog:section:Advanced"}})).unwrap();
+        h.frames(8);
+    };
+    edit(&mut h, "Plain");
+    assert!(!shown(&mut h), "a knot that goes in once leaves Advanced folded");
+    h.step(&json!({"widget": "Cancel"})).unwrap();
+    h.frames(4);
+    for _ in 0..2 {
+        edit(&mut h, "Twice");
+        assert!(shown(&mut h), "the saved Times is in view");
+        fold(&mut h);
+        assert!(!shown(&mut h), "folded by the user, it stays folded");
+        h.step(&json!({"widget": "Cancel"})).unwrap();
+        h.frames(4);
+    }
+
+    h.app.preferences.remember_dialog_values = true;
+    edit(&mut h, "Twice");
+    let twice = h.app.dialog.clone().unwrap();
+    fold(&mut h);
+    h.step(&json!({"widget": "Cancel"})).unwrap();
+    h.frames(4);
+    crate::dialogs::remember(&mut h.app, &twice);
+    h.app.session.selection.clear();
+    h.app.start("surface.insert_knot");
+    h.frames(8);
+    assert!(shown(&mut h), "the remembered Times is in view");
+    let Some(Kind::Surface(Surf::InsertKnot { position, times, .. })) = h.app.dialog.as_ref().map(|d| &d.kind) else {
+        panic!("expected the Insert Knot dialog")
+    };
+    assert_eq!((position.as_str(), *times), ("", 2), "the position belonged to the last face");
+}
+
+/// The knots chosen on the last face do not come back for a new Remove Knots; its other values do.
+#[test]
+fn remove_knots_forgets_the_last_face_s_knots() {
+    use crate::dialogs_surface::Surf;
+    let (mut app, _) = wavy_sheet();
+    app.preferences.remember_dialog_values = true;
+    let face = crate::dialogs::face_sel(&app.session, Vec3::new(30.0, 5.0, 20.0)).unwrap();
+    let mut d = start(&mut app, vec![face], "surface.remove_knots");
+    if let Kind::Surface(Surf::RemoveKnots { which, tolerance, knots, .. }) = &mut d.kind {
+        (*which, *tolerance) = (1, "0.2 mm".into());
+        knots.push(crate::dialogs_knots::Chosen { direction: 0, value: 2.0, times: 1 });
+    }
+    crate::dialogs::remember(&mut app, &d);
+    app.dialog = None;
+    let d = start(&mut app, Vec::new(), "surface.remove_knots");
+    let Kind::Surface(Surf::RemoveKnots { which, tolerance, knots, .. }) = &d.kind else { panic!("expected the Remove Knots dialog") };
+    assert_eq!((*which, tolerance.as_str(), knots.len()), (1, "0.2 mm", 0));
+}
+
+/// A round face: as it is, the knot windows say to convert and then rebuild it. Converted, it is an
+/// exact spline with weights, which the knot tools refuse, so they say to rebuild it and Insert Knot
+/// shows no Position. Rebuilt, it takes the knot where it is clicked.
+#[test]
+fn knot_windows_say_what_a_round_face_needs() {
+    use crate::dialogs_knots::{ROUND, WEIGHTED};
+    let mut h = crate::scenario::Harness::new();
+    *h.app = app_with(json!([
+        {"command": "sketch.create", "params": {"plane": "XY", "name": "Round"}},
+        {"command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 10}},
+        {"command": "sketch.finish", "params": {}},
+        {"command": "surface.extrude", "params": {"sketch": "Round", "distance": 20, "body_name": "Tube"}},
+    ]));
+    let ask = |h: &mut crate::scenario::Harness, id: &str| {
+        h.app.dialog = None;
+        let face = crate::dialogs::face_sel(&h.app.session, Vec3::new(10.0, 0.0, 10.0)).unwrap();
+        let d = start(&mut h.app, vec![face], id);
+        h.frames(4);
+        (apply_commands(&h.app, &d), h.at(&json!({"handle": "dialog:Position"})).is_ok())
+    };
+    assert_eq!(ask(&mut h, "surface.insert_knot"), (Err(ROUND.into()), false));
+    assert_eq!(ask(&mut h, "surface.remove_knots").0, Err(ROUND.into()));
+    h.app.dialog = None;
+    h.app.run("surface.convert_to_nurbs", json!({"body": "Tube", "faces": [[10, 0, 10]]})).unwrap();
+    assert_eq!(ask(&mut h, "surface.insert_knot"), (Err(WEIGHTED.into()), false));
+    assert_eq!(ask(&mut h, "surface.remove_knots").0, Err(WEIGHTED.into()));
+    h.app.dialog = None;
+    let rebuilt = json!({"body": "Tube", "faces": [[10, 0, 10]], "degree": {"u": 3, "v": 3}, "spans": {"u": 32, "v": 32}, "tolerance": 0.05});
+    h.app.run("surface.rebuild", rebuilt).unwrap();
+    let (sent, positioned) = ask(&mut h, "surface.insert_knot");
+    assert!(sent.is_ok() && positioned, "{sent:?}");
+}
+
+/// The click is read where the face is shown: in a part turned and moved, the middle of the wave is
+/// U 1.5 and V 20 all the same.
+#[test]
+fn insert_knot_reads_its_position_in_a_turned_part() {
+    use crate::dialogs_surface::Surf;
+    let mut app = app_with(json!([
+        {"command": "component.create", "params": {"name": "Part", "grounded": false}},
+        {"command": "sketch.create", "params": {"plane": "XY", "name": "Wave"}},
+        {"command": "sketch.spline.fit_point", "params": {"points": [[0, 0], [20, 10], [40, 0], [60, 10]]}},
+        {"command": "sketch.finish", "params": {}},
+    ]));
+    let sketch = app.session.doc.features.iter().find_map(|f| app.session.doc.sketch(f.id)).unwrap();
+    let curve = sketch.curves[0].id.clone();
+    app.session.execute("surface.extrude", &json!({"sketch": "Wave", "curves": [curve], "distance": 40, "body_name": "Sheet"})).unwrap();
+    app.session.execute("component.activate", &json!({"component": "root"})).unwrap();
+    let turned = json!([[0, -1, 0, 10], [0.866_025_403_784_438_6, 0, -0.5, 20], [0.5, 0, 0.866_025_403_784_438_6, 3]]);
+    app.session.execute("occurrence.move", &json!({"occurrence": "Part:1", "matrix": turned})).unwrap();
+    let cos = 0.866_025_403_784_438_6;
+    let at = Vec3::new(10.0 - 5.0, 30.0 * cos - 0.5 * 20.0 + 20.0, 0.5 * 30.0 + 20.0 * cos + 3.0);
+    let face = crate::dialogs::face_sel(&app.session, at).unwrap();
+    let mut d = start(&mut app, vec![face], "surface.insert_knot");
+    assert_eq!(apply_commands(&app, &d).unwrap()[0].1["value"], json!(1.5));
+    let Kind::Surface(Surf::InsertKnot { direction, .. }) = &mut d.kind else { panic!("expected the Insert Knot dialog") };
+    *direction = 1;
+    assert_eq!(apply_commands(&app, &d).unwrap()[0].1["value"], json!(20.0));
+}
+
+/// A saved knot follows a face whose U and V an earlier edit swapped, and only then.
+#[test]
+fn a_saved_knot_s_direction_follows_a_swapped_face() {
+    use solidcraft_engine::doc::{FeatureKind, KnotDirection};
+    let (mut app, _) = wavy_sheet();
+    let face = crate::dialogs::face_sel(&app.session, Vec3::new(30.0, 5.0, 20.0)).unwrap();
+    let params = json!({"body": "Sheet", "face": [30, 5, 20], "direction": "u", "value": 0.5});
+    let id = app.session.execute("surface.insert_knot", &params).unwrap()["feature"].as_u64().unwrap();
+    let FeatureKind::SurfaceInsertKnot { made_on, .. } = app.session.doc.feature(id).unwrap().kind.clone() else { panic!("an Insert Knot") };
+    // Back to the face the knot was put in.
+    app.session.execute("edit.undo", &json!({})).unwrap();
+    let now = |made_on: &_, saved| crate::dialogs_knots::direction_now(&app.session, &face, made_on, saved);
+    assert_eq!((now(&made_on, KnotDirection::U), now(&made_on, KnotDirection::V)), (0, 1));
+    let mut turned = made_on;
+    std::mem::swap(&mut turned.degree.u, &mut turned.degree.v);
+    std::mem::swap(&mut turned.count.u, &mut turned.count.v);
+    std::mem::swap(&mut turned.knots.u, &mut turned.knots.v);
+    assert_eq!((now(&turned, KnotDirection::U), now(&turned, KnotDirection::V)), (1, 0));
+}
+
 /// Insert Knot takes the position from the click: the middle of the wave, (30, 5, 20), is U 1.5 of
 /// 0 to 3 and V 20 of 0 to 40. A typed number, with a point or a comma, takes its place, and each
 /// value changes its own parameter alone. A face with no knots, a position that is no number and a
@@ -4148,6 +4301,13 @@ fn remove_knots_dialog_sends_all_or_the_chosen_knots() {
     let mut expected = all.clone();
     expected["knots"] = json!([{"direction": "u", "value": 2.0, "times": 2}, {"direction": "v", "value": 0.5, "times": 1}]);
     assert_eq!(sent(&app, &chosen), expected);
+    // A knot an earlier edit moved by rounding goes as the number the face has now.
+    let moved = with(&chosen, &|k| {
+        if let Surf::RemoveKnots { knots, .. } = k {
+            knots[0].value = 2.0 + 1e-10;
+        }
+    });
+    assert_eq!(sent(&app, &moved), expected);
     let back = with(&chosen, &|k| {
         if let Surf::RemoveKnots { which, .. } = k {
             *which = 0;
