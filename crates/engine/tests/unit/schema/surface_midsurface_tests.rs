@@ -1668,6 +1668,11 @@ fn a_wall_that_runs_past_its_plate_comes_down_to_the_plates_sheet() {
     for (what, plate, cuts, walls, want) in cases {
         assert_joined_whole(&mut plate_with_walls(plate, cuts, walls), what, json!({}), want);
     }
+    // The analysis lists the joint as the build makes it.
+    let mut s = plate_with_walls(square, &[], &[wall(-10.0, 100.0)]);
+    let analysis = s.execute("surface.midsurface_analyze", &json!({"body": "Part", "max_thickness": "5 mm"})).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(joints_of(&analysis, "t").len(), 1, "{analysis}");
+    assert!(joints_of(&analysis, "not_joined").is_empty(), "{analysis}");
 }
 
 /// A wall on x = 30 ending on the face of a lower one on y = 30 (14 high from z = 0, its sheet up
