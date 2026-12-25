@@ -1898,7 +1898,7 @@ pub(crate) fn edge_middle(r: &brep::Brep, e: usize) -> Result<Vec3> {
 }
 
 /// One of several edges picked together on a face, in its turn ([`in_turn`]).
-struct Turn {
+struct PickInTurn {
     /// Its place among the picks.
     pick: usize,
     /// Where its distance is met.
@@ -1927,7 +1927,7 @@ struct Turn {
 ///
 /// An edge picked twice, or one that is not all of a side of the box (a face trimmed within its
 /// surface), leaves the picks in the order they were made, all along each.
-fn in_turn(body: &Body, sheet: &solidcraft_smlib::Brep, at: &[Vec3], reach: f64, distance: f64, how: Continuation) -> Attempted<Vec<Turn>> {
+fn in_turn(body: &Body, sheet: &solidcraft_smlib::Brep, at: &[Vec3], reach: f64, distance: f64, how: Continuation) -> Attempted<Vec<PickInTurn>> {
     let picked: BTreeSet<usize> = picked_edges(body.record(), body.size(), at)?.into_iter().map(|(e, _)| e).collect();
     let mut uniform = Vec::with_capacity(at.len());
     // a box has four sides
@@ -1937,15 +1937,15 @@ fn in_turn(body: &Body, sheet: &solidcraft_smlib::Brep, at: &[Vec3], reach: f64,
         }
     }
     if uniform.len() != at.len() {
-        return Ok((0..at.len()).map(|pick| Turn { pick, measure: Measure::AllAlong, note: None }).collect());
+        return Ok((0..at.len()).map(|pick| PickInTurn { pick, measure: Measure::AllAlong, note: None }).collect());
     }
     let (mut first, mut last) = (Vec::new(), Vec::new());
     for (pick, uniform) in uniform.into_iter().enumerate() {
         let met = if uniform { HowMet::ByTheSurface } else { met_with_the_others(sheet, at, pick, reach, distance, how)? };
         match met {
-            HowMet::ByTheSurface => first.push(Turn { pick, measure: Measure::AllAlongItsSide, note: None }),
-            HowMet::AtItsMiddle(note) => first.push(Turn { pick, measure: Measure::AtMiddle, note: Some(note) }),
-            HowMet::ByItsOffset => last.push(Turn { pick, measure: Measure::AllAlongItsSide, note: None }),
+            HowMet::ByTheSurface => first.push(PickInTurn { pick, measure: Measure::AllAlongItsSide, note: None }),
+            HowMet::AtItsMiddle(note) => first.push(PickInTurn { pick, measure: Measure::AtMiddle, note: Some(note) }),
+            HowMet::ByItsOffset => last.push(PickInTurn { pick, measure: Measure::AllAlongItsSide, note: None }),
         }
     }
     first.append(&mut last);
@@ -2022,10 +2022,10 @@ fn one_face(body: &Body, at: &[Vec3], kept: &[Vec3], distance: f64, mode: Extend
     let turns = if measure == Measure::AllAlong && at.len() > 1 {
         in_turn(body, &sheet, at, reach, distance, how)?
     } else {
-        (0..at.len()).map(|pick| Turn { pick, measure, note: None }).collect()
+        (0..at.len()).map(|pick| PickInTurn { pick, measure, note: None }).collect()
     };
     let mut ahead = Vec::with_capacity(at.len());
-    for Turn { pick, measure, note: known } in turns {
+    for PickInTurn { pick, measure, note: known } in turns {
         let Some(p) = at.get(pick) else { continue };
         let on = if ahead.is_empty() { *p } else { still_there(body, &sheet, &ahead, *p)? };
         ahead.push(*p);
