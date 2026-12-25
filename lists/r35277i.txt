@@ -1,2 +1,0 @@
-ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- prism:: rebuild_within::
-letter|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- --exact text::tests::turned_copies_of_a_letter_share_one_answer
