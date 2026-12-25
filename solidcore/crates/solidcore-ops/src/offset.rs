@@ -16,8 +16,8 @@
 //! - [`offset_sheet_joined`]: a sheet's faces moved as one sheet, extended or trimmed to meet
 //!   across their sharp edges (the construction's one-sided thicken, #32027);
 //!   [`sheet_turns_sharply`] says whether a sheet has such an edge. [`offset_sheet_joined_dropping`]
-//!   leaves out the faces trimmed away completely, and [`largest_joined_offset`] says how far the
-//!   sheet moves with every face kept.
+//!   leaves out the faces trimmed away completely, and [`offset_sheet_joined_or_closing`] says of
+//!   a refused one where the first edge of a face closes.
 //! - [`offset_solid`]: a closed solid grown or shrunk, its convex edges extended or rounded.
 //! - [`certified_offset_net`]: the certified B-spline that stands in for an implicit offset
 //!   surface where the offset cannot be kept (an export).
