@@ -458,7 +458,7 @@ fn held_corners(r: &Brep) -> BTreeSet<Vec<BTreeSet<usize>>> {
     at.into_values().filter(|fans| fans.len() > 1).map(|fans| disjoint(fans.into_values())).filter(|fans| fans.len() > 1).collect()
 }
 
-/// `sets` with those that share a member made one.
+/// `sets` with those that share a member made one, in order.
 fn disjoint(sets: impl Iterator<Item = BTreeSet<usize>>) -> Vec<BTreeSet<usize>> {
     let mut out: Vec<BTreeSet<usize>> = Vec::new();
     for set in sets {
@@ -469,6 +469,7 @@ fn disjoint(sets: impl Iterator<Item = BTreeSet<usize>>) -> Vec<BTreeSet<usize>>
         }));
         out = rest;
     }
+    out.sort_unstable();
     out
 }
 
@@ -685,12 +686,21 @@ mod tests {
         out
     }
 
+    /// The faces that share an edge with the wall under `on`.
+    fn beside(body: &Body, on: Vec3) -> Vec<usize> {
+        let face = crate::surfaces::nearest_face(body, on).unwrap();
+        let uses = body.record().edges.iter().filter(|e| e.uses.iter().any(|u| u.face as usize == face)).flat_map(|e| &e.uses);
+        uses.map(|u| u.face as usize).filter(|f| *f != face).collect()
+    }
+
     /// Edit Face takes a flat wall that ends on a line two or three bowed walls end on, each held
-    /// to the others by the line's ends. No bowed edge can follow a corner that moves, so the
-    /// bowed walls stay. The free top corner raised by 5 makes the wall (20 + 25) / 2 high on
-    /// average: 40 · 2.5 = 100 mm² more, every vertex still shared. The corner on the line raised
-    /// by 5 does the same to the area and leaves the line's top: one vertex more, the line's foot
-    /// still shared, so still one shell.
+    /// to the others by the line's ends or by an edge there. The free top corner raised by 5 makes the
+    /// wall (20 + 25) / 2 high on average: 40 · 2.5 = 100 mm² more, every vertex still shared. The corner
+    /// on the line raised by 5 does the same to the area and leaves the line's top: one vertex more, the
+    /// line's foot still shared, so still one shell. The bowed walls held by the ends alone stay, as no
+    /// bowed edge runs on to the corner. One that shares its edge on the line with the flat wall (of four
+    /// walls, two and two do) goes with it, as in any two walls stitched along an edge: the first point of
+    /// its cubic top C rises by 5, so it gains the integral of 5 (1 - t)³ |C'(t)|.
     #[test]
     fn an_edited_wall_leaves_bowed_walls_only_where_its_corner_moves() {
         let flat = wall((0.0, 0.0), TIPS[0], 20.0);
@@ -698,29 +708,49 @@ mod tests {
         let pair = stitch(&[&bowed(TIPS[1]), &bowed(TIPS[2])], 0.0).unwrap();
         let three = stitch(&[&pair, &flat], 0.0).unwrap();
         let four = stitch(&[&three, &bowed(TIPS[3])], 0.0).unwrap();
+        // The same for each bowed wall, which are one curve turned: C' = 3 (0.3, 0.1), 3 (0.4, -0.2), 3 (0.3, 0.1) as a
+        // quadratic Bézier, in walls' lengths of 40.
+        let speed = |t: f64| {
+            let [a, b, c] = [(1.0 - t) * (1.0 - t), 2.0 * t * (1.0 - t), t * t];
+            let (along, side) = (0.3 * (a + c) + 0.4 * b, 0.1 * (a + c) - 0.2 * b);
+            120.0 * (along * along + side * side).sqrt()
+        };
+        let raised =
+            (0..4000).map(|i| (f64::from(i) + 0.5) / 4000.0).map(|t| 5.0 * (1.0 - t) * (1.0 - t) * (1.0 - t) * speed(t)).sum::<f64>() / 4000.0;
         for (n, body) in [(3, three), (4, four)] {
             assert_eq!(counts(&body), (1, n, 2 * n + 2), "{n} walls");
             let area = measure(&body).unwrap().area;
             let free = corner_moved(&body, on, Vec3::new(40.0, 0.0, 20.0), [0.0, 0.0, 5.0]);
             holds(&free, (1, n, 2 * n + 2), area + 100.0, &format!("{n} walls, the free corner raised"));
             let line = corner_moved(&body, on, Vec3::new(0.0, 0.0, 20.0), [0.0, 0.0, 5.0]);
-            holds(&line, (1, n, 2 * n + 3), area + 100.0, &format!("{n} walls, the corner on the line raised"));
+            let with_it = beside(&body, on).len();
+            assert!(with_it <= 1, "{n} walls: {with_it} share an edge with the flat one");
+            holds(&line, (1, n, 2 * n + 3), area + 100.0 + with_it as f64 * raised, &format!("{n} walls, the corner on the line raised"));
         }
     }
 
     /// Flat walls follow a corner that stays in their planes and stay where they are when it
-    /// leaves them. The third wall's corner on the line raised by 5 takes the other two along:
-    /// three walls of 40 · (20 + 25) / 2 = 900 mm². Moved 5 back along the third wall alone (3, 4,
-    /// 5), it is in no other wall's plane: that wall is 20 · (40 + 35) / 2 = 750 mm², the other
-    /// two as they were, and the line's top has a second vertex.
+    /// leaves them. A wall's corner on the line raised by 5 takes the other two along: three walls of
+    /// 40 · (20 + 25) / 2 = 900 mm². The one of the three that shares no edge moved 5 back along itself
+    /// alone, its corner is in no other wall's plane: that wall is 20 · (40 + 35) / 2 = 750 mm², the
+    /// other two as they were, and the line's top has a second vertex. One that shares its edge there
+    /// can't be, as in any two walls stitched along an edge.
     #[test]
     fn flat_walls_follow_an_edited_corner_in_their_planes() {
         let s = third_onto_a_corner();
-        let (on, corner) = (Vec3::new(-12.0, -16.0, 10.0), Vec3::new(0.0, 0.0, 20.0));
-        let raised = corner_moved(&s, on, corner, [0.0, 0.0, 5.0]);
-        holds(&raised, (1, 3, 8), 2700.0, "the corner raised");
-        let back = corner_moved(&s, on, corner, [-3.0, -4.0, 0.0]);
-        holds(&back, (1, 3, 9), 2350.0, "the corner moved along its wall");
+        let corner = Vec3::new(0.0, 0.0, 20.0);
+        let mut alone = 0;
+        for tip in TIPS.iter().take(3) {
+            let on = Vec3::new(0.5 * tip.0, 0.5 * tip.1, 10.0);
+            let raised = corner_moved(&s, on, corner, [0.0, 0.0, 5.0]);
+            holds(&raised, (1, 3, 8), 2700.0, "the corner raised");
+            if beside(&s, on).is_empty() {
+                alone += 1;
+                let back = corner_moved(&s, on, corner, [tip.0 / 8.0, tip.1 / 8.0, 0.0]);
+                holds(&back, (1, 3, 9), 2350.0, "the corner moved along its wall");
+            }
+        }
+        assert_eq!(alone, 1, "two of the three share the edge on the line");
     }
 
     /// Untrimmed in place, a wall that is its whole surface comes back as it was, on the corners
