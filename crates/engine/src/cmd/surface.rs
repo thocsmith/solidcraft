@@ -1673,13 +1673,19 @@ fn kept_sides(s: &Session, sheet: &str, edges: &[cad_values::Vec3], given: Optio
         None | Some(Value::Null | Value::Bool(false)) => return Ok(None),
         Some(Value::Bool(true)) => {
             let st = s.model.state();
-            let found: Vec<ExtendTarget> = solidcraft_doc::sheets_a_side_lies_on(&s.doc, &st, sheet, edges)?
-                .into_iter()
-                .filter(|name| s.body_visible(name))
-                .map(|name| ExtendTarget::Body(BodyName(name)))
-                .collect();
-            // Of several faces, one may lie beside another that doesn't grow: that is a side kept.
-            if found.is_empty() && st.body(sheet).is_none_or(|b| b.body.face_count() == 1) {
+            let beside = solidcraft_doc::sheets_a_side_lies_on(&s.doc, &st, sheet, edges)?;
+            let found: Vec<ExtendTarget> =
+                beside.on.into_iter().filter(|name| s.body_visible(name)).map(|name| ExtendTarget::Body(BodyName(name))).collect();
+            // A side shared with a face that doesn't grow is kept on that without naming it.
+            if found.is_empty() && !beside.own {
+                if let Some(along) = beside.along.iter().find(|name| s.body_visible(name)) {
+                    return Err(bad(
+                        cmd,
+                        format!(
+                            "`keep_sides` found only `{along}` on a side beside the extended edges, and the two run on into one another there (within 1°), so they share no one line to keep it on: extend without `keep_sides`, or give [] to keep only a side cut by a plane in that plane"
+                        ),
+                    ));
+                }
                 return Err(bad(
                     cmd,
                     "`keep_sides` found no surface body that a side beside the extended edges lies on: name it ({body}: a solid, or a body of another component), or give [] to keep only a side cut by a plane in that plane",

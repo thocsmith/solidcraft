@@ -665,13 +665,30 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                             crate::ExtendTarget::Body(_) => None,
                             crate::ExtendTarget::Face(t) => Some(target_face(t, &own, &shown, placed)?),
                         };
-                        if !kernel::side_lies_on(sheet, &edges, &shown.body, face)? {
-                            return Err(DocError::Invalid(format!(
-                                "no side beside the extended edges of `{body}` lies on `{}` and crosses it: trim or move the two together, or leave it out of `keep_sides`",
-                                t.body()
-                            )));
+                        match kernel::side_meets(sheet, &edges, &shown.body, face)? {
+                            kernel::SideMeets::Crossing => {}
+                            kernel::SideMeets::Along => {
+                                return Err(DocError::Invalid(side_runs_into(body, t.body())));
+                            }
+                            kernel::SideMeets::Not => {
+                                return Err(DocError::Invalid(format!(
+                                    "no side beside the extended edges of `{body}` lies on `{}`: trim or move the two together, or leave it out of `keep_sides`",
+                                    t.body()
+                                )));
+                            }
                         }
                         taken.push((shown, face));
+                    }
+                    if taken.len() > 1 {
+                        let sheets: Vec<(&Body, Option<usize>)> = taken.iter().map(|(b, f)| (&b.body, *f)).collect();
+                        if let Some((a, b, at)) = kernel::side_between(sheet, &edges, &sheets)?
+                            && let (Some((a, _)), Some((b, _))) = (taken.get(a), taken.get(b))
+                        {
+                            return Err(DocError::Invalid(format!(
+                                "the side of `{body}` that ends at {at} lies on both `{}` and `{}`, and they carry it on as far on different ways: give `keep_sides` only the one to follow",
+                                a.name, b.name
+                            )));
+                        }
                     }
                     Some(taken)
                 }
@@ -806,8 +823,15 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             for said in notes.iter().filter_map(|n| side_past(n, body, kept.as_deref().unwrap_or_default())) {
                 append_warning(warning, said);
             }
-            // Nor a sheet that a side of this one lay on and no longer does (#37159).
-            for beside in sheets_beside(doc, st, &mb) {
+            // Nor a sheet that a side of this one lay on and no longer does (#37159). One the side was
+            // kept on has been told of above.
+            let was_kept = |name: &str| {
+                keep_sides.iter().flatten().any(|t| -> bool {
+                    let of: &str = t.body();
+                    of == name
+                })
+            };
+            for beside in sheets_beside(doc, st, &mb).into_iter().filter(|b| !was_kept(&b.name)) {
                 if let Some(part) = kernel::side_parted(sheet, &edges, &out, &beside.body)? {
                     append_warning(warning, side_comes_away(&part, body, &beside.name));
                 }
@@ -3583,17 +3607,42 @@ fn side_comes_away(part: &kernel::SidePart, sheet: &str, beside: &str) -> String
 /// ([`kernel::ExtendNote::SidePastItsSheet`], #37159); nothing of another note.
 fn side_past(n: &kernel::ExtendNote, sheet: &str, kept: &[(ModelBody, Option<usize>)]) -> Option<String> {
     let mm = |v: f64| super::show_mm((v * 1000.0).round() / 1000.0 + 0.0);
-    let kernel::ExtendNote::SidePastItsSheet { sheet: on, at, by } = n else { return None };
+    let kernel::ExtendNote::SidePastItsSheet { sheet: on, from, turns, gap, at, by } = n else { return None };
     let (on, face) = kept.get(*on)?;
-    let part = if face.is_some() { "the face of " } else { "" };
+    let on = if face.is_some() { format!("the face of `{}`", on.name) } else { format!("`{}`", on.name) };
     let past = if *by < 0.001 { "less than 0.001".to_string() } else { mm(*by) };
-    Some(format!(
-        "a side of `{sheet}` runs on past the end of {part}`{}`, over its surface continued: at [{}, {}, {}] it is {past} mm past it",
-        on.name,
-        mm(at.x),
-        mm(at.y),
-        mm(at.z)
-    ))
+    let place = |p: &Vec3| format!("[{}, {}, {}]", mm(p.x), mm(p.y), mm(p.z));
+    let (from, at) = (place(from), place(at));
+    let mut said = if *turns {
+        format!(
+            "a side of `{sheet}` leaves {on} at {from}, where that turns away more sharply than a side follows, and goes on over the face it came by, continued: at {at} it is {past} mm from it"
+        )
+    } else {
+        format!("a side of `{sheet}` runs on past the end of {on} at {from}, over its surface continued: at {at} it is {past} mm from it")
+    };
+    if *gap {
+        said.push_str(". That was a gap: farther on it meets it again, but stays on that same surface, also where the faces behind the gap turn");
+    }
+    Some(said)
+}
+
+/// Why a side of `sheet` can't be kept on `on`, which it lies along ([`kernel::SideMeets::Along`]).
+fn side_runs_into(sheet: &str, on: &str) -> String {
+    format!(
+        "a side of `{sheet}` lies on `{on}`, but the two run on into one another there (within 1°), so they share no one line to keep it on: leave `{on}` out of `keep_sides`"
+    )
+}
+
+/// What the sides of a surface beside the edges it is extended past lie on ([`sheets_a_side_lies_on`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SideSheets {
+    /// The surface bodies a side can be kept on.
+    pub on: Vec<String>,
+    /// Those a side lies on that run on into the surface there, so that it can't be kept on them.
+    pub along: Vec<String>,
+    /// Whether a side is shared with a face of the surface itself that does not grow: it is kept on
+    /// that without naming it.
+    pub own: bool,
 }
 
 /// The sheets of its component that a side of `body`, extended past its edges at `edges` (points in
@@ -3602,12 +3651,14 @@ fn side_past(n: &kernel::ExtendNote, sheet: &str, kept: &[(ModelBody, Option<usi
 ///
 /// # Errors
 /// No such body, or the kernel can't read the two.
-pub fn sheets_a_side_lies_on(doc: &Document, st: &ModelState, body: &str, edges: &[Vec3]) -> Result<Vec<String>> {
+pub fn sheets_a_side_lies_on(doc: &Document, st: &ModelState, body: &str, edges: &[Vec3]) -> Result<SideSheets> {
     let of = st.body(body).ok_or_else(|| DocError::Unknown(format!("body `{body}`")))?;
-    let mut found = Vec::new();
+    let mut found = SideSheets { own: kernel::side_on_own_face(&of.body, edges)?, ..SideSheets::default() };
     for beside in sheets_beside(doc, st, of) {
-        if kernel::side_lies_on(&of.body, edges, &beside.body, None)? {
-            found.push(beside.name.to_string());
+        match kernel::side_meets(&of.body, edges, &beside.body, None)? {
+            kernel::SideMeets::Crossing => found.on.push(beside.name.to_string()),
+            kernel::SideMeets::Along => found.along.push(beside.name.to_string()),
+            kernel::SideMeets::Not => {}
         }
     }
     Ok(found)

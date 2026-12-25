@@ -47,7 +47,7 @@ fn over(x: f64) -> f64 {
 /// says the same.
 #[test]
 fn a_fin_extended_on_its_arch_stays_on_it() {
-    for sides in [json!(true), json!([{"body": "Base"}]), json!([{"body": "Base", "point": [40, 0, -5.0735]}])] {
+    for sides in [json!(true), json!([{"body": "Base"}]), json!([{"body": "Base", "point": [40, 0, -5.0725]}])] {
         let mut s = fin_on_an_arch();
         let r = run(&mut s, "surface.extend", by_30(sides.clone()));
         assert!(r["warning"].is_null(), "{sides}: {r}");
@@ -143,6 +143,122 @@ fn a_sheet_moved_away_from_the_side_later_is_named() {
     assert!(e.contains("no side beside the extended edges of `Fin` lies on `Base`"), "{e}");
     run(&mut s, "parameters.change", json!({"name": "low", "expression": "0 mm"}));
     assert!((area(&mut s, "Fin") - 500.0).abs() < 1e-6, "{}", area(&mut s, "Fin"));
+}
+
+/// A pipe of radius 50 along y, its top at z = 0 and its seam at x = 50, with a hole of radius 8 down
+/// through its top 20 to one side, and a sheet standing on it that is extended by 30 across the hole.
+/// The curve the foot follows closes on itself: past the hole it goes on along it, back onto the pipe
+/// at 28, and ends there. Each half of the sheet is 600 + ∫(50 − √(50² − x²)); it leaves the pipe at
+/// 12, where that is √(50² − 12²) − 50 = −1.461 high. Both ways round.
+#[test]
+fn a_foot_crosses_a_hole_in_the_pipe_it_stands_on() {
+    for side in [1, -1] {
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"plane": "XZ", "offset": -50, "name": "P"}));
+        run(&mut s, "sketch.circle.center", json!({"center": [0, 50], "radius": 50}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.extrude", json!({"sketch": "P", "distance": 100, "body_name": "Pipe"}));
+        upright(&mut s, "Fin", [[-30 * side, 0], [0, 0]], -20, 40);
+        run(&mut s, "surface.trim", json!({"body": "Fin", "tool": {"body": "Pipe"}, "keep": [-15 * side, 0, 10]}));
+        run(&mut s, "sketch.create", json!({"plane": "XY", "offset": -15, "name": "H"}));
+        run(&mut s, "sketch.circle.center", json!({"center": [20 * side, 0], "radius": 8}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.extrude", json!({"sketch": "H", "distance": 25, "body_name": "Hole"}));
+        run(&mut s, "surface.trim", json!({"body": "Pipe", "tool": {"body": "Hole"}, "keep": [0, 0, -100]}));
+        let r = run(&mut s, "surface.extend", json!({"body": "Fin", "edges": [[0, 0, 10]], "distance": 30, "keep_sides": [{"body": "Pipe"}]}));
+        let said = r["warning"].as_str().unwrap_or_default();
+        let from = format!("runs on past the end of `Pipe` at [{}, 0, -1.461]", 12 * side);
+        assert!(said.contains(&from) && said.contains("That was a gap"), "{side}: {r}");
+        let half = 600.0 + 1500.0 - 0.5 * (1200.0 + 2500.0 * 0.6_f64.asin());
+        assert!((area(&mut s, "Fin") - 2.0 * half).abs() < 1e-3, "{side}: {}, not {}", area(&mut s, "Fin"), 2.0 * half);
+    }
+}
+
+/// `Base`, over the line `points` of the plane y = 0 (x, and z downward), y −50 … 50, and `Fin`, 20
+/// tall on y = 0 over x −30 … 0.
+fn fin_on(points: Value) -> Session {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XZ", "offset": -50, "name": "B"}));
+    run(&mut s, "sketch.line", json!({"points": points, "ids": ["a", "b"]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.extrude", json!({"sketch": "B", "curves": ["a", "b"], "distance": 100, "body_name": "Base"}));
+    upright(&mut s, "Fin", [[-30, 0], [0, 0]], 0, 20);
+    s
+}
+
+/// A plate whose edge at x = 10 turns straight down: the sheet goes on in the plate's plane, 60 × 20,
+/// and one warning says that the plate turned away there. Where a wall stands on that edge instead, the
+/// extension is refused, and says where.
+#[test]
+fn a_plate_that_turns_down_is_left_and_one_that_turns_up_refuses() {
+    let extend = json!({"body": "Fin", "edges": [[0, 0, 10]], "distance": 30, "keep_sides": true});
+    let mut s = fin_on(json!([[-40, 0], [10, 0], [10, 20]]));
+    let r = run(&mut s, "surface.extend", extend.clone());
+    let said = r["warning"].as_str().unwrap_or_default();
+    assert!(said.contains("leaves `Base` at [10, 0, 0], where that turns away") && !said.contains("no longer meets"), "{r}");
+    assert!((area(&mut s, "Fin") - 1200.0).abs() < 1e-6, "{}", area(&mut s, "Fin"));
+    let mut s = fin_on(json!([[-40, 0], [10, 0], [10, -20]]));
+    let e = s.execute("surface.extend", &extend).unwrap_err().to_string();
+    assert!(e.contains("turns toward the extended surface"), "{e}");
+}
+
+/// The fin extended on a plane, an arch and a spline, the base cut along the fin's plane and the two
+/// stitched: the fin has four edges, its foot one of them and shared; the base has three more and
+/// what of its cut edge is not under the foot, two pieces: nine. On the arch without the option the
+/// new foot is not on the base: its half of the fin's lower side stays open, one edge more.
+#[test]
+fn an_extended_sheet_with_its_side_kept_stitches_to_its_base() {
+    let line = ("sketch.line", json!({"points": [[-50, 5], [50, -5]], "ids": ["b"]}), "b");
+    let arc = ("sketch.arc.three_point", json!({"start": [-50, 8], "through": [0, 0], "end": [50, 8]}), "a1");
+    let spline = ("sketch.spline.fit_point", json!({"points": [[-50, 8], [-20, 1], [0, 0], [25, 3], [50, 8]]}), "s1");
+    for ((command, curve, id), keep, edges) in [(line, true, 9), (arc.clone(), true, 9), (spline, true, 9), (arc, false, 10)] {
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"plane": "XZ", "offset": -50, "name": "B"}));
+        run(&mut s, command, curve);
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.extrude", json!({"sketch": "B", "curves": [id], "distance": 100, "body_name": "Base"}));
+        upright(&mut s, "Fin", [[-40, 0], [0, 0]], -15, 55);
+        run(&mut s, "surface.trim", json!({"body": "Fin", "tool": {"body": "Base"}, "keep": [-20, 0, 20]}));
+        run(&mut s, "surface.extend", by_30(json!(keep)));
+        run(&mut s, "surface.trim", json!({"body": "Base", "plane": {"origin": [0, 0, 0], "normal": [0, 1, 0]}, "keep": [0, -25, 0]}));
+        run(&mut s, "surface.stitch", json!({"bodies": ["Base", "Fin"], "allow_open": true}));
+        let m = run(&mut s, "inspect.measure", json!({"bodies": ["Base"]}));
+        let kernel = &m["bodies"][0]["kernel"];
+        assert_eq!(
+            (kernel["shells"].as_u64(), kernel["faces"].as_u64(), kernel["edges"].as_u64()),
+            (Some(1), Some(2), Some(edges)),
+            "{command} {keep}"
+        );
+    }
+}
+
+/// The fin on two bases that part at x = 0, one level and one falling by 3 in 4, each going on for 60:
+/// which one to follow has to be said, whatever their order, and one alone is taken. A sheet in the fin's own plane that
+/// its foot stands on edge to edge is no base, and the message says why.
+#[test]
+fn a_side_on_two_sheets_or_on_none_it_crosses_is_named() {
+    let mut s = Session::default();
+    upright(&mut s, "Fin", [[-30, 0], [0, 0]], 0, 20);
+    for (name, end) in [("Level", [60, 0]), ("Falling", [48, 36])] {
+        run(&mut s, "sketch.create", json!({"plane": "XZ", "offset": -50, "name": name}));
+        run(&mut s, "sketch.line", json!({"points": [[-60, 0], [0, 0], end], "ids": ["a", "b"]}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.extrude", json!({"sketch": name, "curves": ["a", "b"], "distance": 100, "body_name": format!("{name} base")}));
+    }
+    let extend = |keep: Value| json!({"body": "Fin", "edges": [[0, 0, 10]], "distance": 30, "keep_sides": keep});
+    for both in [json!(true), json!([{"body": "Level base"}, {"body": "Falling base"}]), json!([{"body": "Falling base"}, {"body": "Level base"}])] {
+        let e = s.execute("surface.extend", &extend(both.clone())).unwrap_err().to_string();
+        assert!(e.contains("`Level base`") && e.contains("`Falling base`") && e.contains("different ways"), "{both}: {e}");
+    }
+    run(&mut s, "surface.extend", extend(json!([{"body": "Falling base"}])));
+    // 1200, and 30 × 22.5 / 2 below it
+    assert!((area(&mut s, "Fin") - 1537.5).abs() < 1e-6, "{}", area(&mut s, "Fin"));
+
+    let mut s = Session::default();
+    upright(&mut s, "Fin", [[-30, 0], [0, 0]], 0, 20);
+    upright(&mut s, "Below", [[-60, 0], [60, 0]], -20, 20);
+    let e = s.execute("surface.extend", &extend(json!(true))).unwrap_err().to_string();
+    assert!(e.contains("found only `Below`") && e.contains("run on into one another"), "{e}");
 }
 
 /// What has no such sides, or can't keep them yet, is refused before anything is saved.
