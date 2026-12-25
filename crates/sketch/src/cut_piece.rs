@@ -285,6 +285,10 @@ pub struct CutRepair {
     pub released: Vec<String>,
     /// Constraints on a piece's inner points, removed.
     pub dropped: Vec<String>,
+    /// Guide lines of a piece's control points, removed.
+    pub guides: Vec<String>,
+    /// Curves that used a piece's inner point, which have a point of their own there now.
+    pub parted: Vec<String>,
 }
 
 impl Sketch {
@@ -333,6 +337,37 @@ impl Sketch {
                 }
             }
         }
+    }
+
+    /// Why the sketch cannot stay as an edit left it: a constraint that is not among those `known`
+    /// holds an inner point of a piece or its length, or another curve uses such a point. All of
+    /// these are computed from the projected curve.
+    pub fn cut_piece_misuse(&self, known: &[String]) -> Option<String> {
+        let pieces = self.cut_splines();
+        if pieces.is_empty() {
+            return None;
+        }
+        let mut inner = vec![false; self.points.len()];
+        self.mark_cut_piece_points(&mut inner);
+        let is_inner = |p: &usize| inner.get(*p).copied().unwrap_or(false);
+        let inside = |p: usize| {
+            let (point, piece) = (self.points.get(p).map(|q| q.id.as_str())?, self.cut_piece_of_inner_point(p)?);
+            Some(format!("`{point}` is inside `{piece}`, which follows a projected curve: use an end of `{piece}`, or Break Link on it first"))
+        };
+        for k in self.constraints.iter().filter(|k| !known.contains(&k.id)) {
+            if let Some(p) = k.kind.indices().0.into_iter().find(is_inner) {
+                return inside(p);
+            }
+            if let ConstraintKind::ArcLength { c, .. } | ConstraintKind::PointAlong { c, .. } = k.kind
+                && self.cut_spline_source(c).is_some()
+                && let Some(piece) = self.curves.get(c)
+            {
+                return Some(format!("`{}` follows a projected curve, which gives it its length: use Break Link on it first", piece.id));
+            }
+        }
+        let of_a_piece: BTreeSet<usize> = pieces.into_iter().map(|(ci, _)| ci).collect();
+        let user = self.curves.iter().enumerate().filter(|(ci, _)| !of_a_piece.contains(ci));
+        user.flat_map(|(_, c)| c.kind.point_ids()).find(is_inner).and_then(inside)
     }
 
     fn inner_points(&self, ci: usize) -> Vec<usize> {
@@ -556,8 +591,8 @@ impl Sketch {
     }
 
     /// Put a design's pieces right as it is read: an older release takes a piece for a spline with
-    /// fixed points. It can move an end without the rest, free or constrain an inner point, or
-    /// delete what holds an end. Nothing here fails the sketch.
+    /// fixed points. It can move an end without the rest, free or constrain an inner point, draw
+    /// from one, or delete what holds an end. Nothing here fails the sketch.
     pub fn repair_cut_splines(&mut self) -> CutRepair {
         let released = self.settle_cut_pieces();
         let mut inner = vec![false; self.points.len()];
@@ -570,8 +605,44 @@ impl Sketch {
                 point.fixed = true;
             }
         }
+        let (guides, parted) = self.part_from_inner_points(&inner);
         self.refresh_cut_pieces_with(true);
-        CutRepair { released, dropped }
+        CutRepair { released, dropped, guides, parted }
+    }
+
+    /// Take every other curve off the pieces' inner points `inner`: the guide lines between a
+    /// piece's own control points go, any other curve gets a point of its own in the same place.
+    /// Returns both, by id.
+    fn part_from_inner_points(&mut self, inner: &[bool]) -> (Vec<String>, Vec<String>) {
+        let pieces: BTreeSet<usize> = self.cut_splines().into_iter().map(|(ci, _)| ci).collect();
+        let owners: BTreeSet<String> = pieces.iter().filter_map(|ci| self.curves.get(*ci)).map(|c| c.id.clone()).collect();
+        let guides: Vec<usize> = (0..self.curves.len())
+            .filter(|ci| self.curves.get(*ci).and_then(Curve::spline_guide_owner).is_some_and(|owner| owners.contains(owner)))
+            .collect();
+        let gone: Vec<String> = guides.iter().filter_map(|ci| self.curves.get(*ci)).map(|c| c.id.clone()).collect();
+        let is_inner = |p: usize| inner.get(p).copied().unwrap_or(false);
+        let mut parted = Vec::new();
+        for ci in (0..self.curves.len()).filter(|ci| !pieces.contains(ci) && !guides.contains(ci)) {
+            let Some(kind) = self.curves.get(ci).map(|c| c.kind.clone()) else { continue };
+            let mut own: BTreeMap<usize, usize> = BTreeMap::new();
+            for p in kind.point_ids().into_iter().filter(|p| is_inner(*p)) {
+                if !own.contains_key(&p)
+                    && let Some(at) = self.point(p)
+                    && let Ok(new) = self.add_point(at, None)
+                {
+                    own.extend([(p, new)]);
+                }
+            }
+            if let Some(c) = self.curves.get_mut(ci).filter(|_| !own.is_empty()) {
+                c.kind.map_points(&|p| own.get(&p).copied().unwrap_or(p));
+                parted.push(c.id.clone());
+            }
+        }
+        // Last: removing a curve renumbers what follows it. A point the piece uses stays.
+        if !guides.is_empty() {
+            self.remove_curves(&guides);
+        }
+        (gone, parted)
     }
 
     /// Where the pieces cut from link `id`'s curves are, before the link is updated.

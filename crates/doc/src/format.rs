@@ -872,6 +872,15 @@ pub(crate) fn repair_cut_pieces(sketch: &mut solidcraft_sketch::Sketch) -> Vec<S
             repair.dropped.join(", ")
         ));
     }
+    if !repair.guides.is_empty() {
+        notes.push(format!("removed the control polygon of a piece of a projected curve ({})", repair.guides.join(", ")));
+    }
+    if !repair.parted.is_empty() {
+        notes.push(format!(
+            "no longer joined to a point inside a piece of a projected curve, which is computed from that curve: {}",
+            repair.parted.join(", ")
+        ));
+    }
     notes
 }
 

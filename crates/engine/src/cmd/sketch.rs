@@ -720,6 +720,9 @@ impl EditSteps {
         }
         // A piece whose end the edit let off its projected curve is an ordinary spline from here.
         let released = sk.settle_cut_pieces();
+        if let Some(why) = sk.cut_piece_misuse(&pre) {
+            return Err(EngineError::Other(why));
+        }
         let strictness = match before {
             Some(Unedited { points, curves, constraints, groups, wires, wire_constraints, held, was_big }) => Strict {
                 planar: sk.points != points || sk.curves != curves || sk.constraints != constraints || sk.groups != groups,
@@ -3929,6 +3932,7 @@ fn replace_held_point(sk: &mut Sketch, q: usize, at: Vec2, exprs: Option<PointEx
             ),
         ));
     }
+    super::sketch_modify::refuse_cut_spline_point(sk, q, cmd)?;
     let placed = exprs.is_some();
     if let Some(pt) = sk.points.get_mut(q) {
         pt.pos = at;
@@ -5745,6 +5749,8 @@ fn c_fix(s: &mut Session, p: &Value) -> Result<Value> {
                 curves.push(sk.curve_index(r).ok_or_else(|| bad(cmd, format!("unknown entity `{r}`")))?);
             }
         }
+        // The points between a cut piece's ends are computed from its projected curve.
+        pts.iter().try_for_each(|q| super::sketch_modify::refuse_cut_spline_point(sk, *q, cmd))?;
         // Only projections (not text): say why nothing changes rather than nothing at all.
         let projection = |link: Option<&str>| link.and_then(|l| sk.link(l)).is_some_and(|l| l.kind != solidcraft_sketch::LinkKind::Text);
         let only_projected = pts.iter().all(|q| projection(sk.points.get(*q).and_then(|x| x.link.as_deref())))
@@ -7121,6 +7127,9 @@ pub(super) fn sketch_delete(s: &mut Session, p: &Value) -> Result<Value> {
                 return Err(bad(cmd, format!("unknown sketch entity `{id}`")));
             }
         }
+        // A piece deleted whole takes its points along; one of them alone has nothing to delete.
+        let deleted = |q: usize| curves.iter().any(|c| sk.curves.get(*c).is_some_and(|c| c.kind.uses(q)));
+        points.iter().filter(|q| !deleted(**q)).try_for_each(|q| super::sketch_modify::refuse_cut_spline_point(sk, *q, cmd))?;
         super::sketch_group::refuse_open_axis(sk, &curves, &points, cmd)?;
         // A group whose axis goes is ungrouped first, while its axis still gives its size.
         let ungrouping: Vec<String> = sk
@@ -7417,6 +7426,7 @@ fn detach_point(s: &mut Session, p: &Value) -> Result<Value> {
         if sk.is_linked_curve(ci) {
             return Err(bad(cmd, "cannot detach a projected or linked curve; break its link first"));
         }
+        super::sketch_modify::refuse_cut_spline_point(sk, pi, cmd)?;
         super::sketch_group::refuse_members(sk, std::slice::from_ref(&curve_id), cmd)?;
         let in_offset = sk.offsets.iter().any(|o| o.outputs.iter().any(|id| id == &curve_id)) || sk.is_freeform_offset_output(&curve_id);
         if in_offset {

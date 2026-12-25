@@ -3686,6 +3686,7 @@ fn fixed_anchors(sk: &solidcraft_engine::sketch::Sketch) -> Vec<(String, Fixed, 
     }
     let mut offset_pinned = vec![false; sk.points.len()];
     sk.mark_offset_pinned_points(&mut offset_pinned);
+    sk.mark_cut_piece_points(&mut offset_pinned);
     for (pi, pt) in sk.points.iter().enumerate() {
         if pi != 0
             && pt.fixed

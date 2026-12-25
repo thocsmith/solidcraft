@@ -781,8 +781,10 @@ fn snap(s: &mut Session, p: &Value) -> Result<Value> {
     let ss = st.sketch(id).ok_or_else(|| EngineError::Other("the sketch is not evaluated".into()))?;
     let sk = &ss.sketch;
     let mut out: Vec<(f64, Snap)> = Vec::new();
-    // Points (end points, centres, the origin).
-    for q in &sk.points {
+    // Points (end points, centres, the origin), not those computed between the ends of a cut piece.
+    let mut computed = vec![false; sk.points.len()];
+    sk.mark_cut_piece_points(&mut computed);
+    for q in sk.points.iter().zip(&computed).filter(|(_, computed)| !**computed).map(|(q, _)| q) {
         let d = q.pos.dist(at);
         if d <= r {
             out.push((d * 0.5, Snap::Coincident { point: q.id.clone(), at: [q.pos.x, q.pos.y] }));
