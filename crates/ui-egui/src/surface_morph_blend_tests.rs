@@ -157,7 +157,7 @@ fn morph_direction_takes_a_sketch_line() {
     assert!((low(&h).x - 20.0).abs() < 1e-3, "{:?}", low(&h));
     edit(&mut h, "Lift");
     choose(&mut h, PROJECTION, ALONG);
-    set_picks(&mut h, "Direction", vec![Sel::ExternalSketchCurve { sketch: way, id: "w".into() }]);
+    set_picks(&mut h, "Direction", vec![Sel::SketchCurve { id: "w".into(), sketch: Some(way) }]);
     ok(&mut h);
     let along = direction(&h).unwrap();
     let ratio = along.x / along.z;
