@@ -462,3 +462,214 @@ fn rows_of_two_heights_that_cross_sew_in_any_order() {
         .collect();
     sew_alike(&sheets, &orders, [12, 12 + 32, 12 + 16], 32, 1);
 }
+
+/// The sheets joined to each other on the line of [`FOUR_WAYS`], as their numbers there, for each
+/// edge two of them share, from the lowest up.
+fn joined_on_the_line(body: &Body) -> Vec<[usize; 2]> {
+    let (record, _) = body.to_record().unwrap();
+    let at = |v: u32| record.vertices.get(v as usize).unwrap().point;
+    let off = |v: u32| at(v)[0].abs() + at(v)[1].abs() > 1.0;
+    let sheet_of = |face: u32| {
+        let far = record
+            .edges
+            .iter()
+            .filter(|e| e.uses.iter().any(|u| u.face == face))
+            .flat_map(|e| e.vertices)
+            .find(|&v| off(v))
+            .unwrap();
+        FOUR_WAYS
+            .iter()
+            .position(|[x, y]| x * at(far)[0] + y * at(far)[1] > 1.0)
+            .unwrap()
+    };
+    let mut joined: Vec<(f64, [usize; 2])> = record
+        .edges
+        .iter()
+        .filter(|e| e.uses.len() == 2)
+        .map(|e| {
+            let mut sheets = [&e.uses[0], &e.uses[1]].map(|u| sheet_of(u.face));
+            sheets.sort_unstable();
+            (at(e.vertices[0])[2].min(at(e.vertices[1])[2]), sheets)
+        })
+        .collect();
+    joined.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
+    joined.into_iter().map(|(_, sheets)| sheets).collect()
+}
+
+/// An order of the list that 0.72.0 sews right keeps the pairs it has there: up to 11 two pairs,
+/// then one up to 14 and one up to 20. The pairs are read from 0.72.0's STEP files of the four
+/// sheets, 20, 14, 24, and 11 high.
+#[test]
+fn an_order_that_was_right_keeps_its_pairs() {
+    all_fixes();
+    let sheets: Vec<Body> = FOUR_WAYS
+        .into_iter()
+        .zip([20.0, 14.0, 24.0, 11.0])
+        .map(|(way, top)| sheet_on_a_line(way, [0.0, top], 0.0))
+        .collect();
+    for (order, pairs) in [
+        ([0, 2, 3, 1], [[0, 3], [1, 2], [1, 2], [0, 2]]),
+        ([1, 0, 2, 3], [[0, 1], [2, 3], [0, 2], [0, 2]]),
+        ([2, 0, 3, 1], [[0, 1], [2, 3], [0, 1], [0, 2]]),
+        ([1, 2, 0, 3], [[0, 3], [1, 2], [0, 2], [0, 2]]),
+        ([3, 2, 1, 0], [[0, 1], [2, 3], [0, 1], [0, 2]]),
+    ] {
+        let sewn = sew(&order.map(|i| &sheets[i]), 1e-5).unwrap();
+        assert_eq!(joined_on_the_line(&sewn.body), pairs, "{order:?}");
+    }
+}
+
+/// Five and six sheets on a line that start and end at different places, at the angles given in
+/// turns. The numbers of edges on the line are half the sheets on each stretch, rounded up.
+///
+/// - Five: 0 to 1 one sheet, to 2 four, to 4 five, to 6 four: 1 + 2 + 3 + 2 = 8 edges, 2 of them
+///   open. With 3 more a sheet, 23 and 17; 5 + 10 vertices.
+/// - Six: 0 to 2 three sheets, to 5 six, to 6 five, to 9 four, to 11 one: 2 + 3 + 3 + 2 + 1 = 11
+///   edges, 3 open, so 29 and 21; 6 + 12 vertices.
+///
+/// Here a pair that is fine on its own stretch can leave a later one without partners.
+#[test]
+fn more_sheets_on_a_line_are_joined_as_far_as_they_can_be() {
+    all_fixes();
+    let five = [
+        (1.0, 6.0, 0.30),
+        (1.0, 6.0, 0.53),
+        (0.0, 6.0, 0.46),
+        (1.0, 4.0, 0.77),
+        (2.0, 6.0, 0.60),
+    ];
+    let six = [
+        (2.0, 9.0, 0.282),
+        (0.0, 6.0, 0.583),
+        (2.0, 11.0, 0.35),
+        (0.0, 9.0, 0.771),
+        (2.0, 9.0, 0.817),
+        (0.0, 5.0, 0.356),
+    ];
+    let made = |spans: &[(f64, f64, f64)]| -> Vec<Body> {
+        spans
+            .iter()
+            .map(|&(low, high, turns)| {
+                let (s, c) = (turns * std::f64::consts::TAU).sin_cos();
+                sheet_on_a_line([c, s], [low, high], 0.0)
+            })
+            .collect()
+    };
+    sew_alike(&made(&five), &every_order(5), [5, 23, 15], 17, 1);
+    let mut some: Vec<Vec<usize>> = every_order(6).into_iter().step_by(11).collect();
+    some.push(vec![4, 2, 0, 1, 5, 3]);
+    sew_alike(&made(&six), &some, [6, 29, 18], 21, 1);
+}
+
+/// Two walls and two flat rings on one arc of radius 40 that end 100, 120, 70, and 55 degrees
+/// round it: the counts of four sheets of different heights on a straight line. 0.72.0 refused
+/// every order.
+#[test]
+fn sheets_on_an_arc_sew_in_every_order() {
+    all_fixes();
+    let arc = |radius: f64, end: f64| Curve::Arc {
+        center: [0.0; 3],
+        axis: [0.0, 0.0, 1.0],
+        reference: [1.0, 0.0, 0.0],
+        radius,
+        start: 0.0,
+        end: end.to_radians(),
+    };
+    let wall = |end: f64, up: f64| {
+        let along = [0.0, 0.0, up];
+        extrude(
+            &[arc(40.0, end)],
+            along,
+            20.0,
+            0.0,
+            DraftCorner::Curvature,
+            false,
+        )
+        .unwrap()
+    };
+    let ring = |end: f64, other: f64| {
+        let (s, c) = end.to_radians().sin_cos();
+        let (inner, outer) = (other.min(40.0), other.max(40.0));
+        // round the outer arc, in, back along the inner one turned over, and out
+        let back = Curve::Arc {
+            center: [0.0; 3],
+            axis: [0.0, 0.0, -1.0],
+            reference: [c, s, 0.0],
+            radius: inner,
+            start: 0.0,
+            end: end.to_radians(),
+        };
+        planar_faces(&[
+            arc(outer, end),
+            Curve::Line {
+                start: [outer * c, outer * s, 0.0],
+                end: [inner * c, inner * s, 0.0],
+            },
+            back,
+            Curve::Line {
+                start: [inner, 0.0, 0.0],
+                end: [outer, 0.0, 0.0],
+            },
+        ])
+        .unwrap()
+    };
+    let sheets = [
+        wall(100.0, 1.0),
+        ring(120.0, 55.0),
+        wall(70.0, -1.0),
+        ring(55.0, 25.0),
+    ];
+    sew_alike(&sheets, &every_order(4), [4, 18, 13], 14, 1);
+}
+
+/// Two boxes 20 wide that share a wall, as 11 loose sheets, in orders that 0.72.0 sews into one
+/// closed body, without the wall: 10 faces, 28 - 8 = 20 edges, and 12 vertices. In the first four
+/// 0.72.0 refuses the same list without the two far ends (nothing closes then), and only with them
+/// closes both spaces, so the pairs of the first pass alone don't tell whether an order is right.
+#[test]
+fn sheets_round_two_spaces_close_as_before() {
+    all_fixes();
+    let side = |x: f64, [a, b]: [[f64; 2]; 2]| {
+        sheet(&[
+            [x, a[0], a[1]],
+            [x + 20.0, a[0], a[1]],
+            [x + 20.0, b[0], b[1]],
+            [x, b[0], b[1]],
+        ])
+    };
+    let end = |x: f64| {
+        sheet(&[
+            [x, 0.0, 0.0],
+            [x, 20.0, 0.0],
+            [x, 20.0, 20.0],
+            [x, 0.0, 20.0],
+        ])
+    };
+    let round = [
+        [[0.0, 0.0], [20.0, 0.0]],
+        [[0.0, 20.0], [20.0, 20.0]],
+        [[0.0, 0.0], [0.0, 20.0]],
+        [[20.0, 0.0], [20.0, 20.0]],
+    ];
+    let mut sheets: Vec<Body> = round.iter().map(|&s| side(0.0, s)).collect();
+    sheets.extend([end(0.0), end(20.0)]);
+    sheets.extend(round.iter().map(|&s| side(20.0, s)));
+    sheets.push(end(40.0));
+    for order in [
+        [0, 7, 5, 3, 4, 9, 8, 2, 1, 6, 10],
+        [1, 9, 2, 5, 8, 0, 10, 4, 3, 7, 6],
+        [10, 8, 7, 3, 4, 5, 0, 9, 2, 1, 6],
+        [4, 3, 8, 7, 5, 2, 6, 1, 10, 0, 9],
+        [2, 9, 1, 4, 0, 3, 5, 7, 10, 8, 6],
+    ] {
+        let sewn =
+            sew(&order.map(|i| &sheets[i]), 1e-5).unwrap_or_else(|e| panic!("{order:?}: {e}"));
+        assert!(sewn.closed, "{order:?}");
+        assert_eq!(sewn.body.counts().unwrap(), [10, 20, 12], "{order:?}");
+        let check = sewn
+            .body
+            .check(solidcore_ops::check::CheckLevel::All)
+            .unwrap();
+        assert!(check.is_valid(), "{order:?}: {check}");
+    }
+}
