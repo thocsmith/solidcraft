@@ -116,9 +116,13 @@ fn met_as_grown(listed: &[ListedSheet<'_>], one_surface: &[bool], extend: bool) 
         let either = |all: &[[usize; 2]], [i, j]: &[usize; 2]| all.contains(&[*i, *j]) || all.contains(&[*j, *i]);
         let let_go = |p: &[usize; 2]| either(&brought, p) && !touch(p) && !either(&made, p);
         if !among.iter().any(let_go) {
-            // What stays apart, and what ends short, is what could not be brought together.
+            // What stays apart, and what ends short, is what could not be brought together. Nor does a
+            // sheet close an edge by being continued farther than it has to: one that the first
+            // decision leaves open stays so, as long as that cut is made.
             last.notes.retain(|n| n.kind == Kind::Open);
-            last.notes.extend(met.notes.into_iter().filter(|n| n.kind != Kind::Open));
+            let named: Vec<[usize; 2]> = last.notes.iter().map(|n| n.sheets).collect();
+            let still = |n: &Note| n.kind != Kind::Open || made.contains(&n.sheets) && !named.contains(&n.sheets);
+            last.notes.extend(met.notes.into_iter().filter(still));
             // The sheets as continued are asked how they meet, not where they were.
             for (last, met) in last.sheets.iter_mut().zip(met.sheets) {
                 last.lengths = met.lengths;

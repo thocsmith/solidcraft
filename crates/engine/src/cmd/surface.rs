@@ -986,7 +986,10 @@ fn midsurface_input(s: &Session, p: &Value, cmd: &str) -> Result<MidsurfaceInput
     let min = min_given.as_ref().map_or(0.0, |(_, v)| *v);
     let min_aspect = match p.get("min_aspect") {
         None | Some(Value::Null) => 5.0,
-        Some(v) => v.as_f64().filter(|a| a.is_finite() && *a >= 0.0).ok_or_else(|| bad(cmd, "`min_aspect` must be a number, 0 or more"))?,
+        Some(v) => v
+            .as_f64()
+            .filter(|a| a.is_finite() && (0.0..1e9).contains(a))
+            .ok_or_else(|| bad(cmd, "`min_aspect` must be a number, 0 or more and below 1e9"))?,
     };
     let max = match &max_given {
         Some((_, v)) => *v,
@@ -5734,11 +5737,13 @@ mod tests {
     }
 
     /// #37041: a base arched 4 over 50 and two flat sheets 3 short of the corner x 0, y 0, where the
-    /// base is at z 4 - R + sqrt(R^2 - 15^2), R = 641 / 8. A sheet's foot
-    /// runs on from x 3 straight along the arch's slope there, 12 / sqrt(R^2 - 12^2), and so
-    /// misses the arch at x 0 by a little: 0.0578, square to the foot. The gap named is at that corner.
+    /// base is at z0 = 4 - R + sqrt(R^2 - 15^2), R = 641 / 8. Run on straight along the arch's slope
+    /// at x 3, 12 / sqrt(R^2 - 12^2), SheetA's foot would miss the arch at x 0 by 0.0578, square to
+    /// it. The list trim continues each sheet until it meets the others and cuts it on the arch
+    /// itself, so the corner closes and nothing is said: 7 vertices, and the arch from x 0 to 40
+    /// (40 times its length), SheetA over it up to z 20 and SheetB, 40 x (20 - z0).
     #[test]
-    fn a_list_trim_names_a_gap_of_hundredths_at_a_curved_base() {
+    fn a_list_trim_of_sheets_short_at_a_curved_base_closes_the_corner() {
         let mut s = Session::default();
         let arch = ("sketch.arc.three_point", json!({"start": [0, 0], "end": [50, 0], "through": [25, 4]}));
         wall(&mut s, "Base", [[-10.0, 40.0, 0.0], X, Z], arch, 50.0);
@@ -5747,14 +5752,18 @@ mod tests {
         let trim = json!({"body": "Base", "with": ["SheetA", "SheetB"], "keep": [20, 20, 3.84],
             "keep_with": [[20, 0, 14], [0, 20, 14]], "extend": true, "stitch": true});
         let reply = run(&mut s, "surface.trim", trim);
-        let said = reply["warning"].as_str().unwrap_or_else(|| panic!("{reply}"));
-        let (sides, width) = gap_named(said);
+        assert!(reply["warning"].is_null(), "{reply}");
         let r = 641.0_f64 / 8.0;
-        let (at_0, at_3) = ((r * r - 225.0).sqrt(), (r * r - 144.0).sqrt());
-        let missed = (at_3 - 36.0 / at_3 - at_0).abs() * at_3 / r;
-        let corner = [0.0, 0.0, 4.0 - r + at_0];
-        assert!(sides.iter().all(|(_, at)| at.iter().zip(corner).all(|(a, c)| (a - c).abs() < 0.5)), "{said}");
-        assert!((width - missed).abs() < 1e-3, "{said}, {missed} wanted");
+        let turn = |u: f64| (u / r).det_asin();
+        // Under sqrt(R^2 - u^2) from the arch's middle, x 15, to u.
+        let under = |u: f64| (u * (r * r - u * u).sqrt() + r * r * turn(u)) / 2.0;
+        let z0 = 4.0 - r + (r * r - 225.0).sqrt();
+        let base = 40.0 * r * (turn(25.0) - turn(-15.0));
+        let sheet_a = 40.0 * (20.0 - 4.0 + r) - (under(25.0) - under(-15.0));
+        let want = base + sheet_a + 40.0 * (20.0 - z0);
+        let got = area(&s, "Base");
+        assert!((got - want).abs() < 1e-5, "{got} for {want}");
+        assert_eq!(topology(&s, "Base")[2], 7);
     }
 
     /// Trims that leave no gap, or one nobody asked to close, say nothing. The corner of #37038 closed
@@ -6060,9 +6069,11 @@ mod tests {
         }
     }
 
-    /// A round tube of radius 10 on the floor cuts out its disc and nothing else: 3 faces; the
-    /// floor's 4 edges, the disc's circle, and the tube's lower and upper circles and seam, 8;
-    /// vertices 4, and one on each circle, the lower one shared. 6000 + 2 pi 10 x 30. And a wall on
+    /// A round tube of radius 10 on the floor cuts out its disc and nothing else: 3 faces. The rim
+    /// is held as four quarter arcs, and the floor is cut along each, so the disc has 4 edges and
+    /// the tube's lower circle 4 beside them; with the floor's 4 and the tube's upper circle and
+    /// seam 14. Vertices: 4, the 4 shared ones of the rim, and one on the upper circle. Free are the
+    /// floor's 4, the lower circle's 4 and the upper circle. 6000 + 2 pi 10 x 30. And a wall on
     /// top of an arch of radius 50, 100 long, along it from 20 to 80: as on the flat floor.
     #[test]
     fn a_stitch_divides_a_floor_under_a_tube_and_a_curved_one_under_a_wall() {
@@ -6074,7 +6085,7 @@ mod tests {
         run(&mut s, "sketch.finish", json!({}));
         run(&mut s, "surface.extrude", json!({"sketch": "Ring", "distance": 30, "body_name": "Tube"}));
         run(&mut s, "surface.stitch", json!({"bodies": ["Floor", "Tube"], "divide_faces": true}));
-        assert_eq!(topology(&s, "Floor"), [3, 8, 6, 1, 6]);
+        assert_eq!(topology(&s, "Floor"), [3, 14, 9, 1, 9]);
         let want = 6000.0 + 600.0 * pi;
         assert!((area(&s, "Floor") - want).abs() < 1e-3, "{} for {want}", area(&s, "Floor"));
 
@@ -13754,10 +13765,29 @@ mod tests {
         assert!((area(&s, "Base") - 2_731.892_784).abs() < 1e-3, "{}", area(&s, "Base"));
     }
 
+    /// A sheet of two faces, 18 and 15 long and 10 high round the corner at (20, 10), whose one end stops 2
+    /// short of a sheet on x = 0 and whose other end 5 short of one on y = 30. Each end goes by its own
+    /// distance: 330 + 20 + 50. The one on x = 0 is cut in half, 100, and the other keeps its 20 up to
+    /// x = 20, 200. It was refused: the distances were read by the wrong numbers.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_continues_two_ends_of_a_sheet_of_two_faces_each_by_its_own_distance() {
+        let draw = |s: &mut Session| {
+            upright(s, "P", [2.0, 10.0], [20.0, 10.0], [0.0, 10.0]);
+            upright(s, "Q", [20.0, 10.0], [20.0, 25.0], [0.0, 10.0]);
+            run(s, "surface.stitch", json!({"bodies": ["P", "Q"]}));
+            upright(s, "C", [0.0, 0.0], [0.0, 20.0], [0.0, 10.0]);
+            upright(s, "D", [0.0, 30.0], [40.0, 30.0], [0.0, 10.0]);
+        };
+        let at = [("P", [10.0, 10.0, 5.0]), ("C", [0.0, 15.0, 5.0]), ("D", [10.0, 30.0, 5.0])];
+        cuts_in_every_order("two ends of two faces", draw, &at, &[400.0, 100.0, 200.0], true, |_| 1e-6);
+    }
+
     /// Two all but flat sheets that stop 6 short of their corner at 0 / 0, where the base keeps what is below
     /// the one, 80 × 40: they are continued to each other, and the other, which only comes to that corner
     /// from above, doesn't cut the base, though it is continued a little past it. It was a quarter of the
-    /// base, 1600.
+    /// base, 1600. The base with only the quarter that neither comes to, -40…0 each way, ends on both and
+    /// has an open edge along each: that is said, as for flat sheets.
     #[cfg(feature = "solidcore")]
     #[test]
     fn list_trim_leaves_what_a_sheet_only_comes_to_by_the_room_it_is_given() {
@@ -13773,6 +13803,15 @@ mod tests {
                 let at = [("Base", keep), ("A", [49.2, 0.48 * bow, 5.0]), ("B", [0.48 * bow, 49.2, 5.0])];
                 cuts_in_every_order(&format!("bow {bow}, {keep:?} kept"), draw, &at, &[3_200.0, 600.0, 600.0], true, near);
             }
+            let at = [("Base", [-20.0, -20.0, 0.0]), ("A", [49.2, 0.48 * bow, 5.0]), ("B", [0.48 * bow, 49.2, 5.0])];
+            cuts_in_every_order(&format!("bow {bow}, the far quarter kept"), draw, &at, &[1_600.0, 600.0, 600.0], true, near);
+            let mut s = Session::default();
+            draw(&mut s);
+            let mut trim = list_trim(&at, true);
+            trim["stitch"] = json!(false);
+            let made = run(&mut s, "surface.trim", trim);
+            let said = made["warning"].as_str().unwrap_or_default();
+            assert!(["A", "B"].iter().all(|n| said.contains(&format!("where `{n}` does not reach it"))), "bow {bow}: {said}");
         }
     }
 
@@ -14392,7 +14431,7 @@ mod tests {
     /// they run, so where they meet is the same line. An extension by a distance keeps it square
     /// to the edge all along, so past an edge that isn't straight it can run out over the sheet's
     /// own height, which one up to another surface doesn't: `heights`, where given, are the z the
-    /// result by hand is trimmed to. The one asked to extend, `A` first.
+    /// result by hand is trimmed to where it runs past them. The one asked to extend, `A` first.
     fn met_as_by_hand(
         build: impl Fn(&mut Session),
         edges: [[f64; 3]; 2],
@@ -14412,6 +14451,10 @@ mod tests {
             let out = run(&mut s, "surface.trim", trim);
             assert!(out["warning"].is_null(), "{out}");
             for z in heights.into_iter().flatten().filter(|_| hand) {
+                let reach = s.world_state().unwrap().body(body).unwrap().body.exact_bounds().unwrap();
+                if z <= reach.min.z + 1e-6 || z >= reach.max.z - 1e-6 {
+                    continue;
+                }
                 run(&mut s, "surface.trim", json!({"body": body, "plane": {"origin": [0, 0, z], "normal": [0, 0, 1]}, "keep": keep}));
             }
             assert_eq!(s.world_state().unwrap().body(body).unwrap().body.face_count(), 2);
@@ -19008,6 +19051,40 @@ mod tests {
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
         assert_eq!(s.doc.features.len(), before);
+    }
+
+    /// A Surface Extrude past the reach every extrusion has (10 000 000 mm) says it is too long,
+    /// as Extrude does, whether the distance is plain, symmetric, tapered or a start offset moves
+    /// it; before, it said "extrude distance is not finite" of a finite number. A length inside
+    /// the reach still builds.
+    #[test]
+    fn a_surface_extrude_too_long_says_so() {
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"plane": "XY"}));
+        run(&mut s, "sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [10, 10]}));
+        run(&mut s, "sketch.finish", json!({}));
+        let before = s.doc.features.len();
+        let mut wrong = Vec::new();
+        for p in [
+            json!({"distance": 5e8}),
+            json!({"distance": 5e8, "direction": "negative"}),
+            json!({"distance": 5e8, "direction": "symmetric"}),
+            json!({"distance": 1, "start_offset": 5e8}),
+            json!({"distance": 1, "distance2": 5e8}),
+            json!({"distance": 5e8, "taper": 5}),
+            json!({"distance": "1e9 mm"}),
+        ] {
+            match s.execute("surface.extrude", &p) {
+                Ok(_) => wrong.push(format!("{p}: accepted")),
+                Err(e) if !(e.to_string().contains("the extrusion is too long") && e.to_string().contains("10000000 mm")) => {
+                    wrong.push(format!("{p}: {e}"))
+                }
+                Err(_) => {}
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        assert_eq!(s.doc.features.len(), before);
+        run(&mut s, "surface.extrude", json!({"distance": 9.9e6}));
     }
 
     /// A bare thickness limit is in the design's unit, as the feature keeps it: in an inch design a

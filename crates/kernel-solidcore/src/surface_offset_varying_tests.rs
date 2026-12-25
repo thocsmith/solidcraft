@@ -16,13 +16,16 @@ fn v(x: f64, y: f64, z: f64) -> Vec3 {
 }
 
 /// The chain of lines through `points` in the xy plane, 40 along z, a face for each line: its
-/// normal is the line's direction crossed with z, so −Y for a line along +X.
-fn walls(points: &[(f64, f64)]) -> Body {
+/// normal is the line's direction crossed with z, so −Y for a line along +X. With the face of each
+/// line, by place: the body's own order of them is not the lines'.
+fn walls(points: &[(f64, f64)]) -> (Body, Vec<usize>) {
     let plane = Plane { origin: Vec3::ZERO, x: Vec3::X, y: Vec3::Y };
     let line = |w: &[(f64, f64)]| Seg2::Line { a: Vec2::new(w[0].0, w[0].1), b: Vec2::new(w[1].0, w[1].1) };
     let sheet = crate::surfaces::extrude_sheet(&plane, &[points.windows(2).map(line).collect()], 0.0, 40.0).unwrap();
     assert_eq!(sheet.face_count(), points.len() - 1, "a face for each line");
-    sheet
+    let middle = |w: &[(f64, f64)]| v(0.5 * (w[0].0 + w[1].0), 0.5 * (w[0].1 + w[1].1), 20.0);
+    let faces = points.windows(2).map(|w| crate::surfaces::nearest_face(&sheet, middle(w)).unwrap()).collect();
+    (sheet, faces)
 }
 
 /// From `a` at x = `xa` to `b` at x = `xb`.
@@ -68,10 +71,10 @@ fn refusal(b: &Body, faces: &[usize], distances: &[FaceDistance]) -> String {
 /// 40·(40 + √(40² + 1.5²) + 40). The same whichever way sharp corners are to go: there are none.
 #[test]
 fn a_distance_that_falls_between_two_constant_ones_keeps_one_sheet() {
-    let sheet = walls(&[(0.0, 0.0), (40.0, 0.0), (80.0, 0.0), (120.0, 0.0)]);
+    let (sheet, faces) = walls(&[(0.0, 0.0), (40.0, 0.0), (80.0, 0.0), (120.0, 0.0)]);
     let distances = [FaceDistance::Constant(3.0), along_x(40.0, 3.0, 80.0, 1.5), FaceDistance::Constant(1.5)];
     for corners in BOTH {
-        let (out, kept_apart) = offset_surface_varying(&sheet, &[0, 1, 2], &distances, 0.01, corners).unwrap();
+        let (out, kept_apart) = offset_surface_varying(&sheet, &faces, &distances, 0.01, corners).unwrap();
         assert!(kept_apart.is_empty(), "{kept_apart:?}");
         one_sheet(&out, 3, 10);
         near(area(&out), 40.0 * (80.0 + (40.0f64 * 40.0 + 1.5 * 1.5).sqrt()));
@@ -86,9 +89,9 @@ fn a_distance_that_falls_between_two_constant_ones_keeps_one_sheet() {
 /// moved 1000 off, with its places, the same.
 #[test]
 fn one_varying_distance_over_a_flat_sheet_is_one_slanted_sheet() {
-    let sheet = walls(&[(0.0, 0.0), (40.0, 0.0), (80.0, 0.0), (120.0, 0.0)]);
+    let (sheet, faces) = walls(&[(0.0, 0.0), (40.0, 0.0), (80.0, 0.0), (120.0, 0.0)]);
     let want = 40.0 * (120.0f64 * 120.0 + 9.0).sqrt();
-    let (out, _) = offset_surface_varying(&sheet, &[0, 1, 2], &[along_x(0.0, 1.0, 120.0, 4.0); 3], 0.01, OffsetCorners::Extended).unwrap();
+    let (out, _) = offset_surface_varying(&sheet, &faces, &[along_x(0.0, 1.0, 120.0, 4.0); 3], 0.01, OffsetCorners::Extended).unwrap();
     one_sheet(&out, 3, 10);
     near(area(&out), want);
     let (sin, cos) = (0.5, 0.75f64.sqrt());
@@ -100,7 +103,7 @@ fn one_varying_distance_over_a_flat_sheet_is_one_slanted_sheet() {
         to: v(1000.0 + 120.0 * cos, -1000.0 + 120.0 * sin, 1000.0),
         to_distance: 4.0,
     };
-    let (out, _) = offset_surface_varying(&moved, &[0, 1, 2], &[along; 3], 0.01, OffsetCorners::Extended).unwrap();
+    let (out, _) = offset_surface_varying(&moved, &faces, &[along; 3], 0.01, OffsetCorners::Extended).unwrap();
     one_sheet(&out, 3, 10);
     near(area(&out), want);
 }
@@ -110,12 +113,12 @@ fn one_varying_distance_over_a_flat_sheet_is_one_slanted_sheet() {
 /// at y = −10), the record is the one [`offset_surface_each`] makes.
 #[test]
 fn a_distance_the_same_everywhere_is_todays_offset() {
-    let sheet = walls(&[(0.0, 0.0), (40.0, 0.0), (40.0, 30.0)]);
+    let (sheet, faces) = walls(&[(0.0, 0.0), (40.0, 0.0), (40.0, 30.0)]);
     let across = FaceDistance::Varying { from: v(5.0, 0.0, 5.0), from_distance: 1.0, to: v(5.0, -10.0, 5.0), to_distance: 3.0 };
     for corners in BOTH {
-        let (today, _) = offset_surface_each(&sheet, &[0, 1], &[1.0, 2.0], 0.01, corners).unwrap();
+        let (today, _) = offset_surface_each(&sheet, &faces, &[1.0, 2.0], 0.01, corners).unwrap();
         for first in [FaceDistance::Constant(1.0), along_x(0.0, 1.0, 40.0, 1.0), across] {
-            let (out, _) = offset_surface_varying(&sheet, &[0, 1], &[first, FaceDistance::Constant(2.0)], 0.01, corners).unwrap();
+            let (out, _) = offset_surface_varying(&sheet, &faces, &[first, FaceDistance::Constant(2.0)], 0.01, corners).unwrap();
             assert_eq!(out.record(), today.record(), "{first:?}");
         }
     }
@@ -125,8 +128,8 @@ fn a_distance_the_same_everywhere_is_todays_offset() {
 /// y = −1, through the face, 40·√(40² + 2²).
 #[test]
 fn a_distance_may_change_sides_across_a_face() {
-    let sheet = walls(&[(0.0, 0.0), (40.0, 0.0)]);
-    let (out, _) = offset_surface_varying(&sheet, &[0], &[along_x(0.0, -1.0, 40.0, 1.0)], 0.01, OffsetCorners::Extended).unwrap();
+    let (sheet, faces) = walls(&[(0.0, 0.0), (40.0, 0.0)]);
+    let (out, _) = offset_surface_varying(&sheet, &faces, &[along_x(0.0, -1.0, 40.0, 1.0)], 0.01, OffsetCorners::Extended).unwrap();
     one_sheet(&out, 1, 4);
     near(area(&out), 40.0 * 1604.0f64.sqrt());
     let bb = measure(&out).unwrap().bbox;
@@ -157,8 +160,9 @@ fn a_varying_distance_meets_a_round_at_its_own() {
         Seg2::Arc { center: Vec2::new(0.0, -10.0), radius: 10.0, start: std::f64::consts::FRAC_PI_2, sweep: -std::f64::consts::FRAC_PI_2 },
     ];
     let sheet = crate::surfaces::extrude_sheet(&plane, &[segs], 0.0, 40.0).unwrap();
+    let faces = [v(-10.0, 0.0, 20.0), v(7.0, -3.0, 20.0)].map(|p| crate::surfaces::nearest_face(&sheet, p).unwrap());
     let distances = [along_x(-20.0, 4.0, 0.0, 2.0), FaceDistance::Constant(2.0)];
-    let (out, _) = offset_surface_varying(&sheet, &[0, 1], &distances, 0.01, OffsetCorners::Extended).unwrap();
+    let (out, _) = offset_surface_varying(&sheet, &faces, &distances, 0.01, OffsetCorners::Extended).unwrap();
     one_sheet(&out, 2, 7);
     let want = 40.0 * 404.0f64.sqrt() + 160.0 * std::f64::consts::PI;
     assert!((area(&out) - want).abs() < 1e-3 * want, "{}, not {want}", area(&out)); // (a curved face is measured on a mesh)
@@ -168,11 +172,11 @@ fn a_varying_distance_meets_a_round_at_its_own() {
 /// to 1 is refused, 1 mm apart; asked apart they build as two sheets of 40² and 40·√(40² + 1²).
 #[test]
 fn neighbours_whose_distances_differ_along_their_edge_are_refused_or_apart() {
-    let sheet = walls(&[(0.0, 0.0), (40.0, 0.0), (80.0, 0.0)]);
+    let (sheet, faces) = walls(&[(0.0, 0.0), (40.0, 0.0), (80.0, 0.0)]);
     let distances = [FaceDistance::Constant(3.0), along_x(40.0, 2.0, 80.0, 1.0)];
-    let why = refusal(&sheet, &[0, 1], &distances);
+    let why = refusal(&sheet, &faces, &distances);
     assert!(why.contains("faces 0 and 1 meet smoothly") && why.contains("up to 1 mm apart"), "{why}");
-    let (out, _) = offset_surface_varying(&sheet, &[0, 1], &distances, 0.01, OffsetCorners::Apart).unwrap();
+    let (out, _) = offset_surface_varying(&sheet, &faces, &distances, 0.01, OffsetCorners::Apart).unwrap();
     assert_eq!((out.face_count(), out.edge_count()), (2, 8));
     near(area(&out), 40.0 * (40.0 + 1601.0f64.sqrt()));
 }
@@ -183,15 +187,15 @@ fn neighbours_whose_distances_differ_along_their_edge_are_refused_or_apart() {
 /// 40·√(80² + 4²).
 #[test]
 fn a_sharp_corner_is_refused_unless_it_stays_put() {
-    let l = walls(&[(0.0, 50.0), (0.0, 0.0), (80.0, 0.0)]);
+    let (l, faces) = walls(&[(0.0, 50.0), (0.0, 0.0), (80.0, 0.0)]);
     let distances = [FaceDistance::Constant(1.0), along_x(0.0, 1.0, 80.0, 3.0)];
-    let why = refusal(&l, &[0, 1], &distances);
+    let why = refusal(&l, &faces, &distances);
     assert!(why.starts_with("not supported yet: faces 0 and 1 turn"), "{why}");
-    let (out, _) = offset_surface_varying(&l, &[0, 1], &distances, 0.01, OffsetCorners::Apart).unwrap();
+    let (out, _) = offset_surface_varying(&l, &faces, &distances, 0.01, OffsetCorners::Apart).unwrap();
     assert_eq!((out.face_count(), out.edge_count()), (2, 8));
     near(area(&out), 2000.0 + 40.0 * 6404.0f64.sqrt());
     let still = [FaceDistance::Constant(0.0), along_x(0.0, 0.0, 80.0, 4.0)];
-    let (out, _) = offset_surface_varying(&l, &[0, 1], &still, 0.01, OffsetCorners::Extended).unwrap();
+    let (out, _) = offset_surface_varying(&l, &faces, &still, 0.01, OffsetCorners::Extended).unwrap();
     one_sheet(&out, 2, 7);
     near(area(&out), 2000.0 + 40.0 * 6416.0f64.sqrt());
 }
@@ -223,7 +227,7 @@ fn what_a_varying_distance_does_not_take() {
     let side = crate::surfaces::nearest_face(&c, v(d, d, 10.0)).unwrap();
     let why = refusal(&c, &[side], &[along_x(-10.0, 1.0, 10.0, 3.0)]);
     assert!(why.starts_with("not supported yet: a distance that varies across a curved face"), "{why}");
-    let sheet = walls(&[(0.0, 0.0), (40.0, 0.0)]);
+    let (sheet, _) = walls(&[(0.0, 0.0), (40.0, 0.0)]);
     assert!(refusal(&sheet, &[0], &[along_x(5.0, 1.0, 5.0, 3.0)]).contains("two different points"));
     let twice = refusal(&sheet, &[0, 0], &[along_x(0.0, 1.0, 40.0, 3.0), FaceDistance::Constant(1.0)]);
     assert!(twice.contains("at 1 mm to 3 mm and at 1 mm"), "{twice}");

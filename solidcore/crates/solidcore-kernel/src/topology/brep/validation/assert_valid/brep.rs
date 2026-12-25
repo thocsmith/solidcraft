@@ -288,6 +288,14 @@ pub(super) fn edge_tolerances(
     .map(|(ok, _)| ok)
 }
 
+/// (not upstream) How far two measurements of one gap at `p` may differ by rounding: each is the
+/// distance of `p` from a point evaluated on a curve or a surface there, whose coordinates carry a
+/// few roundings of their size. The allowance is the one [`try_certify_vertex_face_gap`]'s nets
+/// give an evaluated point, 32 roundings of one more than the largest coordinate.
+fn measured_rounding(p: Point3) -> f64 {
+    32.0 * f64::EPSILON * (1.0 + p.x.abs().max(p.y.abs()).max(p.z.abs()))
+}
+
 /// The outputs of `SmBrep::ValidateAndUpdateTolerances` (see
 /// [`validate_and_update_tolerances`](super::validate_and_update_tolerances)).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -787,7 +795,20 @@ fn validate_and_update_body(
     // Not upstream (WR-679): a gap is bad past half the vertex tolerance, as the report
     // below checks them; upstream takes the whole tolerance, so it reports gaps between
     // the two as bad and never fixes them.
-    let bad_vertex_gap = |gap: Option<f64>, tol: f64| gap.is_some_and(|g| g > tol / 2.0);
+    // A check allows a gap the rounding of its measurement as well ([`measured_rounding`]): an
+    // update leaves a vertex at twice the gap it measured, exactly, and the same gap measured
+    // again, on a copy or from another start, may come out a rounding wider. The update itself
+    // takes the half as it is, so the tolerances it sets are what they were.
+    let bad_vertex_gap = |gap: Option<f64>, half: f64| gap.is_some_and(|g| g > half);
+    let half_of = |b: &Brep, v: VertexId| -> Result<f64> {
+        let v = b.vertex(v)?;
+        let again = if validate_only {
+            measured_rounding(v.point)
+        } else {
+            0.0
+        };
+        Ok(v.tolerance / 2.0 + again)
+    };
 
     // the marked edge uses (an unlocked mark): flat arena mask + overflow set
     let mut marked = MarkedEdgeuses::new(b);
@@ -964,8 +985,8 @@ fn validate_and_update_body(
                 (start_v, start_edge, start_face),
                 (end_v, end_edge, end_face),
             ] {
-                let tol = b.vertex(v)?.tolerance;
-                if bad_vertex_gap(edge_gap, tol) || bad_vertex_gap(face_gap, tol) {
+                let half = half_of(b, v)?;
+                if bad_vertex_gap(edge_gap, half) || bad_vertex_gap(face_gap, half) {
                     out.violated_or_updated = true;
                     grew_or_violated = true;
                     if !validate_only {
@@ -990,14 +1011,15 @@ fn validate_and_update_body(
             let face_tol = crate::topology::face::p2::tolerance(b, f)?;
             let start_tol = b.vertex(start_v)?.tolerance;
             let end_tol = b.vertex(end_v)?.tolerance;
+            let (start_half, end_half) = (half_of(b, start_v)?, half_of(b, end_v)?);
             let gaps = [
-                (0, start_edge, start_tol),
-                (1, start_face, start_tol),
-                (2, end_edge, end_tol),
-                (3, end_face, end_tol),
+                (0, start_edge, start_tol, start_half),
+                (1, start_face, start_tol, start_half),
+                (2, end_edge, end_tol, end_half),
+                (3, end_face, end_tol, end_half),
             ];
-            for (index, gap, tol) in gaps {
-                let mut ok = !need || gap.is_none_or(|g| g <= tol / 2.0);
+            for (index, gap, tol, half) in gaps {
+                let mut ok = !need || !bad_vertex_gap(gap, half);
                 if !ok && rep.stitched {
                     // the zone it spans: the incident edge's (tests 0, 2) or face's (1, 3)
                     let (v, incident) = match index {

@@ -151,8 +151,9 @@ fn an_end_on_the_middle_of_the_other_wall_is_said() {
     let face = s.face_at(Vec3::new(100.0, 45.0, 20.0), 1e-6).unwrap();
     let tool = SplitTool::Face { body: &s, face };
     let (out, notes) = extend_surface_noted(&s, &[Vec3::new(60.0, 30.0, 20.0)], &natural(ExtendLimit::UpTo(&tool))).unwrap();
-    // 3000 + 2400 + 4000; near 4 edges, `A` 5 (its foot split at y = 30), the wall 4, two shared
-    assert_counted(&out, 9400.0, (3, 11, 9));
+    // 3000 + 2400 + 4000; the floor 4 edges, `A` 6 (sewing splits its foot at the floor's corner
+    // and its top where the wall's comes to it, both at y = 30), the wall 4, two shared
+    assert_counted(&out, 9400.0, (3, 12, 10));
     let [ExtendNote::EndOpen { open, on_face: true, .. }] = notes.as_slice() else { panic!("{notes:?}") };
     assert!((open - 40.0).abs() < 1e-6, "{notes:?}");
 }
