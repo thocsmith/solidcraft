@@ -1,2 +1,0 @@
-cli|root|cargo build -p solidcraft-cli
-mid|root|python3 ~/a.py $PWD/target/debug/solidcraft-cli
