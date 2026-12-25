@@ -1,1 +1,0 @@
-{"commands": [{"command": "surface.rebuild", "params": {"faces": [[60, 0, 10]], "degree": {"u": 3, "v": 1}, "spans": {"u": 4, "v": 1}, "tolerance": 0.05}}, {"command": "inspect.measure", "params": {}}]}
