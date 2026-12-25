@@ -235,6 +235,58 @@ fn boundary_fullness_makes_a_dome_and_goes_back_to_flat() {
     assert!((area - 1200.0).abs() < 1e-3 && (high - low).abs() < 1e-6, "{area} {low} {high}");
 }
 
+/// Two lines of the sketch "Pair" that do not meet: a loop of two curves.
+fn pair() -> Harness {
+    let mut h = Harness::new();
+    h.app.run("sketch.create", json!({"plane":"XY","name":"Pair"})).unwrap();
+    h.app.run("sketch.line", json!({"points":[[0,0],[40,0]],"ids":["a"]})).unwrap();
+    h.app.run("sketch.line", json!({"points":[[5,30],[30,40]],"ids":["b"]})).unwrap();
+    h.app.run("sketch.finish", json!({})).unwrap();
+    h
+}
+
+/// Two curves with the Continuity row at Position and one side Tangent in the list of curves:
+/// Fullness shows and is sent. With that side back at Position it hides.
+#[test]
+fn boundary_fullness_shows_when_one_side_is_tangent() {
+    let mut h = pair();
+    start(&mut h, "surface.boundary");
+    pick(&mut h, 0, curves(&["a", "b"]));
+    choose(&mut h, "Continuity", "Position (G0)");
+    assert!(!shown("ui.fullness"), "both sides at Position");
+    click(&mut h, "dialog:list_toggle:Curves");
+    choose(&mut h, "b continuity", "Tangent (G1)");
+    assert!(shown("ui.fullness"), "one side Tangent");
+    choose(&mut h, "b continuity", "Position (G0)");
+    assert!(!shown("ui.fullness"), "both sides at Position again");
+    choose(&mut h, "b continuity", "Tangent (G1)");
+    type_in(&mut h, "ui.fullness", "1");
+    assert_eq!(sent(&h), json!(1.0));
+    ok(&mut h);
+    assert_eq!(saved(&h), (vec![Continuity::G0, Continuity::G1], vec![1.0]));
+}
+
+/// A boundary a script saved with only its second side Tangent and no fullness shows the row too,
+/// and typing a value changes its shape and leaves its sides alone.
+#[test]
+fn a_saved_boundary_with_one_tangent_side_shows_fullness() {
+    let mut h = pair();
+    h.app.run("surface.boundary", json!({"sketch":"Pair","curves":["a", "b"],"continuity":["g0", "g1"],"name":"Skin"})).unwrap();
+    let plain = size(&h);
+    edit(&mut h);
+    assert!(shown("ui.fullness"));
+    assert_eq!(sent(&h), Value::Null);
+    type_in(&mut h, "ui.fullness", "1");
+    ok(&mut h);
+    assert_eq!(saved(&h), (vec![Continuity::G0, Continuity::G1], vec![1.0]));
+    assert!(!close(size(&h), plain), "{plain:?}");
+    edit(&mut h);
+    type_in(&mut h, "ui.fullness", "0");
+    ok(&mut h);
+    assert_eq!(saved(&h).1, [0.0], "0 clears it");
+    assert!(close(size(&h), plain));
+}
+
 /// Features a script saved with a fullness, also where it shapes nothing, open showing it, and OK
 /// with nothing changed saves the same.
 #[test]
