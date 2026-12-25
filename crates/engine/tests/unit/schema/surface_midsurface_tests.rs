@@ -1807,9 +1807,9 @@ fn a_wall_narrower_than_the_side_it_meets_is_joined_over_its_width() {
 }
 
 /// Two walls of different thickness go down from the plate's end x = 0, 4 thick from y = 60 on and
-/// 3 up to y = 20, with nothing under the plate between them. The plate's sheet is moved to the
-/// halfway plane of one of them there, x = 2 or 1.5 (which one is the order of the pairs), and a
-/// wall on y = 30 past that end steps down at the same x, so no edge is left over between them.
+/// 3 up to y = 20, with nothing under the plate between them. Up to y = 30 the plate's sheet is
+/// moved to the halfway plane of one of them, x = 2 or 1.5 (which one is the order of the pairs), and
+/// a wall on y = 30 past that end steps down at the same x.
 #[test]
 fn a_wall_steps_down_where_the_plates_sheet_ends_between_two_end_walls() {
     let walls = [([0.0, 60.0, -20.0], [4.0, 30.0, 20.0]), ([0.0, 0.0, -20.0], [3.0, 20.0, 20.0]), ([-10.0, 28.0, 4.0], [110.0, 4.0, 20.0])];
