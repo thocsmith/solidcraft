@@ -420,6 +420,11 @@ pub(super) fn fixtures() -> Vec<(&'static str, Value)> {
             json!({"type": "surface_offset", "faces": [o, o], "distance": "soff.distance", "face_distances": ["soff.d1", "soff.d2"]}),
         ),
         (
+            "surface_offset_varying",
+            json!({"type": "surface_offset", "faces": [o], "distance": "soff.distance",
+                   "varying": [{"face": 0, "places": {"at": o, "then": [{"at": o, "size": "soff.next"}]}}]}),
+        ),
+        (
             "surface_midsurface",
             json!({"type": "surface_midsurface", "faces": [o, o], "max_thickness": "smid.max_thickness", "min_thickness": "smid.min_thickness",
                 "suppress_holes_below": "smid.suppress_holes_below"}),
@@ -562,6 +567,7 @@ pub(super) fn with_refs(name: &str, mut v: Value) -> Value {
         | "rest"
         | "surface_offset"
         | "surface_offset_each"
+        | "surface_offset_varying"
         | "surface_midsurface" => {
             json!({"body": "B"})
         }

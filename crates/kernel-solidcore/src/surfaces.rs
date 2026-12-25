@@ -2173,11 +2173,6 @@ impl FaceMove {
             FaceMove::Ramp(ramp) => ramp.at(p),
         }
     }
-
-    /// Whether the distance changes across the face.
-    pub(crate) fn varies(&self) -> bool {
-        matches!(self, FaceMove::Ramp(_))
-    }
 }
 
 /// `distances`, each the same everywhere on its face.

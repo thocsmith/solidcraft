@@ -86,7 +86,9 @@ fn own<'a>(feature: &'a Feature, earlier: &[Feature]) -> Option<Own<'a>> {
                 saved_with: distances_saved_with.as_ref(),
             })
         }
-        FeatureKind::SurfaceOffset { faces, distance, face_distances, distances_saved_with, chain, corners, .. } if !face_distances.is_empty() => {
+        FeatureKind::SurfaceOffset { faces, distance, face_distances, varying, distances_saved_with, chain, corners, .. }
+            if !(face_distances.is_empty() && varying.is_empty()) =>
+        {
             // `corners` is named where it isn't what a new offset has; not saved at all, the faces move apart
             let apart = corners.unwrap_or(OffsetCorners::Apart) == OffsetCorners::Apart;
             let settings = [("chain", chain.then(|| json!(true))), ("corners", apart.then(|| json!(OffsetCorners::Apart)))];
@@ -126,7 +128,25 @@ fn each(kind: &FeatureKind) -> (Vec<String>, usize) {
             let sizes = std::iter::once(first).chain(places.then.iter().map(|next| &next.size));
             (sizes.take(NAMED).map(shown).collect(), places.then.len().saturating_add(1))
         }
-        FeatureKind::SurfaceOffset { face_distances, .. } => (face_distances.iter().take(NAMED).map(shown).collect(), face_distances.len()),
+        FeatureKind::SurfaceOffset { distance, face_distances, varying, distances_saved_with, .. } => {
+            let (first, picks) = distances_saved_with.as_ref().map_or((distance, 0), |was| (&was.distance, was.picks.len()));
+            // one that varies the same way on every pick is one distance
+            let one = face_distances.is_empty() && varying.iter().all(|v| v.face.is_none());
+            let count = if one { 1 } else { picks.max(face_distances.len()) };
+            // each named pick's varying one, in one pass: a file may hold any number, in any order
+            let mut ends: [Option<&Expr>; NAMED] = [None; NAMED];
+            for v in varying {
+                if let Some(end @ None) = ends.get_mut(v.face.unwrap_or(0)) {
+                    *end = v.places.then.last().map(|last| &last.size);
+                }
+            }
+            let starts = face_distances.iter().chain(std::iter::repeat(first));
+            let named = starts.zip(ends).take(count).map(|(start, end)| match end {
+                Some(end) => format!("{} to {}", shown(start), shown(end)),
+                None => shown(start),
+            });
+            (named.collect(), count)
+        }
         _ => (Vec::new(), 0),
     }
 }
@@ -140,10 +160,11 @@ fn take(kind: &mut FeatureKind, all: bool) {
                 *varying = None;
             }
         }
-        FeatureKind::SurfaceOffset { face_distances, distances_saved_with, .. } => {
+        FeatureKind::SurfaceOffset { face_distances, varying, distances_saved_with, .. } => {
             *distances_saved_with = None;
             if all {
                 face_distances.clear();
+                varying.clear();
             }
         }
         _ => {}

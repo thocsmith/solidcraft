@@ -700,6 +700,11 @@ surface_offset_each
     Face distance = soff.d1 (Length)
     Face distance = soff.d2 (Length)
   expressions: soff.distance, soff.d1, soff.d2
+surface_offset_varying
+  inputs:
+    Distance = soff.distance (Length)
+    Size at next place = soff.next (Length)
+  expressions: soff.distance, soff.next
 surface_midsurface
   inputs:
     Max thickness = smid.max_thickness (Length)

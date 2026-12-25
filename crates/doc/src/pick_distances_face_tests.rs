@@ -197,3 +197,39 @@ fn distances_given_on_their_own_are_kept_or_said_to_be_dropped() {
         assert_eq!((face_distances.is_empty(), distances_saved_with.is_none()), (!kept, true), "{what}");
     }
 }
+
+/// `each` with its second face's distance going from 10 at x = 20, y = 0 to 4 at y = 20, or
+/// without distances of its picks' own, one going from 5 to 4 over every face.
+fn varying(of_one_pick: bool) -> Document {
+    let mut d = each();
+    if let FeatureKind::SurfaceOffset { face_distances, varying, .. } = &mut d.features[0].kind {
+        let at = |y: f64| crate::Position(cad_values::Vec3::new(20.0, y, 5.0));
+        let places = crate::SizePlaces { at: at(0.0), then: vec![crate::SizePlace { at: at(20.0), size: "4".into() }] };
+        *varying = vec![crate::VaryingFaceDistance { face: of_one_pick.then_some(1), places }];
+        if !of_one_pick {
+            face_distances.clear();
+        }
+    }
+    d
+}
+
+/// Distances that vary are saved with the same note, open as they were, and go as the others do
+/// where an older build changed what they go with, named from end to end.
+#[test]
+fn distances_that_vary_go_with_their_picks_too() {
+    for (of_one_pick, named) in [(true, "(5 mm, 10 mm to 4 mm)"), (false, "(5 mm to 4 mm)")] {
+        let d = varying(of_one_pick);
+        let mut file = saved(&d);
+        let note = json!({"distance": "5", "picks": [[10.0, 0.0, 5.0], [20.0, 10.0, 5.0]]});
+        assert_eq!(file["features"][0]["distances_saved_with"], note);
+        let opened = Document::from_json(&file.to_string()).unwrap();
+        assert_eq!(opened.features[0].kind, d.features[0].kind);
+        assert!(opened.load_warnings.is_empty(), "{:?}", opened.load_warnings);
+        file["features"][0]["distance"] = json!("7");
+        let opened = Document::from_json(&file.to_string()).unwrap();
+        let FeatureKind::SurfaceOffset { distance, face_distances, varying, .. } = &opened.features[0].kind else { panic!("an offset") };
+        assert_eq!((distance.as_str(), face_distances.len(), varying.len()), ("7", 0, 0));
+        let [said] = opened.load_warnings.as_slice() else { panic!("{:?}", opened.load_warnings) };
+        assert!(said.contains(named), "{said}");
+    }
+}
