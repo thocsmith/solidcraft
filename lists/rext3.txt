@@ -1,6 +1,0 @@
-gate-chk-sc|sc|cargo check -p solidcore-kernel -p solidcore-ops --tests
-gate-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-engine --tests
-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend
-ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend extend_ends
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend extension a_loft_s a_cone_s_edge two_sides mutual_trim surface_trim
-clippy|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings

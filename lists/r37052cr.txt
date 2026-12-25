@@ -1,2 +1,0 @@
-gate-chk|root|cargo check -p solidcraft-kernel-solidcore --tests
-red-MUST-FAIL|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- a_side_cut_back_to_a_thousandth a_side_cut_back_from_both_ends

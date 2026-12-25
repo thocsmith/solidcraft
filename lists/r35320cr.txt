@@ -1,3 +1,0 @@
-gate-chk|root|cargo check -p solidcraft-engine --tests
-red-sketch-MUST-FAIL|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- a_curve_joined_from_several_goes_on_as_the_longest an_edit_gives_an_id_back_to_the_curve
-red-eng-MUST-FAIL|root|cargo test -p solidcraft-engine --lib --test integration --no-fail-fast -- a_repaired_link_drops_what_named_a_piece an_offset_curve_that_is_there_again_at_another_distance

@@ -1,0 +1,23 @@
+gate-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc --tests
+gate-eng|root|cargo check -p solidcraft-engine --tests
+sc-chk|sc|cargo check -p cad-geom -p solidcore-kernel -p solidcore-ops --tests
+sc-cross|sc|cargo test -p solidcore-kernel --lib -- validation::crossing validation::slices
+sc-geom|sc|cargo test -p cad-geom --lib -- space_section
+sc-clip|sc|cargo clippy -p cad-geom -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+sc-fmt|sc|cargo fmt --all --check
+kern-new|root|cargo test -p solidcraft-kernel-solidcore --lib -- a_sheet_loft_between a_loft_between_sections_in_one_plane
+kern-loft|root|cargo test -p solidcraft-kernel-solidcore --lib -- loft build validity
+eng-new|root|cargo test -p solidcraft-engine --lib -- a_surface_loft_between_sections_in_one_plane_is_the_ring loft_handles
+eng-loft|root|cargo test -p solidcraft-engine -- loft
+doc|root|cargo test -p solidcraft-doc --lib -- loft
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+panic|sc|bash ~/drafts-panic-sites.sh
+fmt|root|cargo fmt --all --check
+kstub|root|cargo xtask kernel-stub
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+x-app-geometry|root|cargo xtask app-geometry
+x-maths-copies|root|cargo xtask maths-copies
+x-layers|root|cargo xtask layers --base upstream/main
+red|root|bash ~/red.sh
+mrg|root|bash ~/mrg.sh
+mrg-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --tests
