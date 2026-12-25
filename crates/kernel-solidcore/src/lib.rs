@@ -258,6 +258,13 @@ mod step_in;
 mod step_out;
 mod stitch_split;
 mod surface_extend;
+mod surface_extend_beside;
+#[cfg(test)]
+mod surface_extend_curved_ends_tests;
+#[cfg(test)]
+mod surface_extend_ends_tests;
+#[cfg(test)]
+mod surface_extend_own_face_tests;
 mod surface_kind;
 mod surface_offset;
 mod surface_replace;
@@ -813,10 +820,14 @@ pub use surface_extend::ExtendLimit;
 pub use surface_extend::ExtendMode;
 pub use surface_extend::ExtendOptions;
 pub use surface_extend::LAW_ANGLE_LIMIT;
+pub use surface_extend::MAX_EXTEND_TARGETS;
 pub use surface_extend::TANGENT_FOLLOWS_THE_SURFACE;
 pub use surface_extend::extend_surface;
 pub use surface_extend::extend_surface_growing_target;
 pub use surface_extend::extend_surface_noted;
+pub use surface_extend::extend_targets;
+pub use surface_extend_beside::side_parted;
+pub use surface_extend_beside::target_run_through;
 pub use surface_kind::AxialPiece;
 pub use surface_kind::AxisSpread;
 pub use surface_kind::CommonAxis;

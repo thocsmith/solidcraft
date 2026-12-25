@@ -1897,6 +1897,33 @@ pub fn extend_surface_noted(_body: &Body, _at: &[Vec3], _opts: &ExtendOptions) -
     refused("extend surface")
 }
 
+/// The most bodies and faces one extension goes up to, as the real kernel's.
+pub const MAX_EXTEND_TARGETS: usize = 64;
+
+/// Several bodies and faces to extend up to, as one body.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn extend_targets(_targets: &[(&Body, Option<usize>)]) -> Result<Body> {
+    refused("extend surface")
+}
+
+/// Which of several targets an extension runs on through.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn target_run_through(_out: &Body, _targets: &[(&Body, Option<usize>)]) -> Result<Option<usize>> {
+    refused("extend surface")
+}
+
+/// Where an extended surface has come away from a sheet a side of it lay on.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn side_parted(_before: &Body, _at: &[Vec3], _after: &Body, _beside: &Body) -> Result<Option<crate::SidePart>> {
+    refused("measuring beside an extended surface")
+}
+
 /// [`extend_surface`] up to a whole body, with the target body's faces grown to meet it: the
 /// extended surface and the grown target.
 ///

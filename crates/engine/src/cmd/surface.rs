@@ -3,8 +3,8 @@
 
 use serde_json::Value;
 use solidcraft_doc::{
-    BlendSide, EdgeContinuity, Expr, ExtendMode, ExtendTo, FaceAt, FeatureKind, FilletTrim, PatchContinuity, PlaneRef, ProfileSel, RuledCorners,
-    RuledMode, SurfaceFilletType, TrimCurves, expr::Kind,
+    BlendSide, EdgeContinuity, Expr, ExtendMode, ExtendTarget, ExtendTo, FaceAt, FeatureKind, FilletTrim, PatchContinuity, PlaneRef, ProfileSel,
+    RuledCorners, RuledMode, SurfaceFilletType, TrimCurves, expr::Kind,
 };
 use solidcraft_doc::{BodyName, SketchId};
 use solidcraft_doc::{Dir, FacePick, Position};
@@ -76,7 +76,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("surface_extend")
         .contract(&SURFACE_EXTEND_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params(concat!("body: surface name; edges: [[x,y,z]] (points on boundary edges to push out); distance: expr (unless up_to; ignored with one: a strip's end edge at a base's corner whose next edge carries another strip grows by it alone, its side running on free past the corner, out of the faces round it); mode?: natural (the surface itself continued: a B-spline's end spans continued, which keeps planes and surfaces of revolution on themselves; the default) | tangent (the face continued flat, tangent to its surface across the edge, G1: straight along the tangent there, never bending) | curvature (continued keeping the surface's curvature across the edge too, G2); natural, tangent and curvature extend a trimmed edge of a curved face too: the edge moved across the surface, its neighbours carried on along the surface to meet it (always, whatever neighbours says), the surface continued where the new edge passes its bounds (a cone, sphere or torus as itself in every mode), refused where the moved edge would fold over itself (a distance past its radius of curvature on the surface) or a neighbour meets it at less than 30 deg | law (a ruled strip built from the picked edges themselves, one chain of them, so trimmed edges extend too; it leaves the edge at `angle` to the surface); angle?: expr (law only, default 0 deg: tangent to the surface; positive turns the strip toward the side the face's normal points to; between -90 and 90 deg, both included: 90 deg is perpendicular to the surface, on the side the face's normal points to, -90 deg on the other); up_to?: plane (XY|XZ|YZ|plane name|{origin, normal}) | {body, point} (a face, its surface extended) | {body} (a whole body, where the surface first runs into any of its faces; natural or law: a law strip stops there; where the body is smaller than the extension, the surfaces of the faces it meets first are extended for the cut, as with {body, point}) | \"bounds\" (natural: back to the surface's own bounds, undoing a trim) | \"each_other\" (extend two faces at each other: `edges` picks exactly two edges, the end edge of each of two faces at a corner they share, as two law strips off a base's two edges at its corner; each face is continued in its own surface past its edge (natural, tangent or curvature, not law) until it reaches the other's surface, both are cut where they meet and sewn there: the joint runs from the corner up to the shorter face's top, and the taller keeps its part above that; refused, with the reason, when the two don't meet past their end edges within 4 times the body's size, when the meeting would cut into either face, when a face's side at either end of its end edge would run across or along a face round it, or when a face beside a side would have to grow too; `distance` and `neighbours` are not used); extend_target?: bool (default false; with up_to {body}: the faces of that body the extension stops on grow too, their surfaces continued, so the two meet all along the extension's far end; a surface body's faces only, a solid's are refused); neighbours?: bool (default true: the edges next to an extended edge are lengthened to meet it; false: the extension's sides run square to the edge); stays_surface?: bool (default true: a result whose shells close stays a surface body, which Stitch makes a solid; false: it becomes a solid, as features saved before it keep)", feature_common_doc!())),
+        .params(concat!("body: surface name; edges: [[x,y,z]] (points on boundary edges to push out); distance: expr (unless up_to; ignored with one: a strip's end edge at a base's corner whose next edge carries another strip grows by it alone, its side running on free past the corner, out of the faces round it); mode?: natural (the surface itself continued: a B-spline's end spans continued, which keeps planes and surfaces of revolution on themselves; the default) | tangent (the face continued flat, tangent to its surface across the edge, G1: straight along the tangent there, never bending) | curvature (continued keeping the surface's curvature across the edge too, G2); natural, tangent and curvature extend a trimmed edge of a curved face too: the edge moved across the surface, its neighbours carried on along the surface to meet it (always, whatever neighbours says), the surface continued where the new edge passes its bounds (a cone, sphere or torus as itself in every mode), refused where the moved edge would fold over itself (a distance past its radius of curvature on the surface) or a neighbour meets it at less than 30 deg | law (a ruled strip built from the picked edges themselves, one chain of them, so trimmed edges extend too; it leaves the edge at `angle` to the surface); angle?: expr (law only, default 0 deg: tangent to the surface; positive turns the strip toward the side the face's normal points to; between -90 and 90 deg, both included: 90 deg is perpendicular to the surface, on the side the face's normal points to, -90 deg on the other); up_to?: plane (XY|XZ|YZ|plane name|{origin, normal}) | {body, point} (a face, its surface extended) | [{body} | {body, point}, ...] (several, 1 to 64: each extended edge goes to the first of them it meets, the faces as they are, inside their edges; natural or law; refused, naming it, where one covers only part of an edge that another stops farther on; not a face of the surface itself; a list of one is that one alone) | {body} (a whole body, where the surface first runs into any of its faces; natural or law: a law strip stops there; where the body is smaller than the extension, the surfaces of the faces it meets first are extended for the cut, as with {body, point}) | \"bounds\" (natural: back to the surface's own bounds, undoing a trim) | \"each_other\" (extend two faces at each other: `edges` picks exactly two edges, the end edge of each of two faces at a corner they share, as two law strips off a base's two edges at its corner; each face is continued in its own surface past its edge (natural, tangent or curvature, not law) until it reaches the other's surface, both are cut where they meet and sewn there: the joint runs from the corner up to the shorter face's top, and the taller keeps its part above that; refused, with the reason, when the two don't meet past their end edges within 4 times the body's size, when the meeting would cut into either face, when a face's side at either end of its end edge would run across or along a face round it, or when a face beside a side would have to grow too; `distance` and `neighbours` are not used); extend_target?: bool (default false; with up_to {body}: the faces of that body the extension stops on grow too, their surfaces continued, so the two meet all along the extension's far end; a surface body's faces only, a solid's are refused); neighbours?: bool (default true: the edges next to an extended edge are lengthened to meet it; false: the extension's sides run square to the edge); stays_surface?: bool (default true: a result whose shells close stays a surface body, which Stitch makes a solid; false: it becomes a solid, as features saved before it keep)", feature_common_doc!())),
     CommandSpec::new("surface.trim", "Trim", crate::checked!("surface.trim", trim)).begins_edit()
         .at("SURFACE", "EDIT")
         .icon("surface_trim")
@@ -1614,6 +1614,58 @@ fn thicken_body(s: &mut Session, p: &Value) -> Result<Value> {
     add_feature(s, p, kind)
 }
 
+/// A target of `surface.extend`'s `up_to`, `{body}` or `{body, point}`, for the surface `sheet`.
+fn extend_target_at(s: &Session, sheet: &str, t: &Value, cmd: &str) -> Result<ExtendTarget> {
+    let body = t.get("body").and_then(Value::as_str).ok_or_else(|| bad(cmd, "`up_to.body` must name a body"))?.to_string();
+    if s.model.state().body(&body).is_none() {
+        return Err(bad(cmd, format!("no body `{body}`")));
+    }
+    match t.get("point").filter(|v| !v.is_null()) {
+        None if body == sheet => Err(bad(cmd, "a surface can't extend up to itself")),
+        None => Ok(ExtendTarget::Body(BodyName(body))),
+        Some(point) => {
+            let point = vec3(point).ok_or_else(|| bad(cmd, "`up_to.point` must be [x, y, z] on the target face"))?;
+            Ok(ExtendTarget::Face(FaceAt { body: BodyName(body), point: Position(point) }))
+        }
+    }
+}
+
+/// One target, saved as the extension up to it alone.
+fn alone(target: ExtendTarget) -> ExtendTo {
+    match target {
+        ExtendTarget::Face(face) => ExtendTo::Face(face),
+        ExtendTarget::Body(body) => ExtendTo::Body(body),
+    }
+}
+
+/// `surface.extend`'s `up_to` given as a list: each `{body}` or `{body, point}`, one given twice
+/// taken once, and a list of one that one alone.
+fn extend_targets(s: &Session, sheet: &str, list: &[Value], cmd: &str) -> Result<ExtendTo> {
+    let most = solidcraft_kernel::MAX_EXTEND_TARGETS;
+    if list.len() > most {
+        return Err(bad(cmd, format!("`up_to` lists at most {most} bodies and faces")));
+    }
+    let mut targets: Vec<ExtendTarget> = Vec::with_capacity(list.len());
+    for t in list {
+        if t.get("body").is_none() {
+            return Err(bad(cmd, "a list in `up_to` takes {body} and {body, point} only: a plane, `bounds` and `each_other` go alone"));
+        }
+        let target = extend_target_at(s, sheet, t, cmd)?;
+        if !targets.contains(&target) {
+            targets.push(target);
+        }
+    }
+    if targets.len() == 1
+        && let Some(only) = targets.pop()
+    {
+        return Ok(alone(only));
+    }
+    if targets.iter().any(|t| **t.body() == *sheet) {
+        return Err(bad(cmd, "not supported yet: a face of the surface itself among several to extend up to (extend up to it alone)"));
+    }
+    Ok(ExtendTo::Several(targets))
+}
+
 fn extend(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "surface.extend";
     let body = str_(p, "body").ok_or_else(|| bad(cmd, "`body` is required"))?.to_string();
@@ -1643,22 +1695,13 @@ fn extend(s: &mut Session, p: &Value) -> Result<Value> {
         None => None,
         Some(Value::String(b)) if b.trim() == "bounds" => Some(ExtendTo::Bounds),
         Some(Value::String(b)) if b.trim() == "each_other" => Some(ExtendTo::EachOther),
-        Some(t @ Value::Object(o)) if o.contains_key("body") => {
-            let tb = t.get("body").and_then(Value::as_str).ok_or_else(|| bad(cmd, "`up_to.body` must name a body"))?.to_string();
-            if s.model.state().body(&tb).is_none() {
-                return Err(bad(cmd, format!("no body `{tb}`")));
-            }
-            match t.get("point").filter(|v| !v.is_null()) {
-                None if tb == body => return Err(bad(cmd, "a surface can't extend up to itself")),
-                None => Some(ExtendTo::Body(BodyName(tb))),
-                Some(point) => {
-                    let point = vec3(point).ok_or_else(|| bad(cmd, "`up_to.point` must be [x, y, z] on the target face"))?;
-                    Some(ExtendTo::Face(FaceAt { body: BodyName(tb), point: Position(point) }))
-                }
-            }
-        }
+        Some(t @ Value::Object(o)) if o.contains_key("body") => Some(alone(extend_target_at(s, &body, t, cmd)?)),
+        Some(Value::Array(list)) if list.iter().any(Value::is_object) => Some(extend_targets(s, &body, list, cmd)?),
         Some(v) => Some(ExtendTo::Plane(plane_param(s, Some(v), cmd)?)),
     };
+    if matches!(up_to, Some(ExtendTo::Several(_))) && !matches!(mode, ExtendMode::Natural | ExtendMode::Law) {
+        return Err(bad(cmd, "several bodies and faces in `up_to` take mode natural or `law` (Angle)"));
+    }
     if matches!(up_to, Some(ExtendTo::Body(_))) && !matches!(mode, ExtendMode::Natural | ExtendMode::Law) {
         return Err(bad(cmd, "only a natural or law extension goes up to a whole body (give a `point` on a face of it)"));
     }
@@ -9172,12 +9215,15 @@ mod tests {
     /// every row of the net, past a millionth of those distances.
     ///
     /// Since #32916 the distance is met all along the edge, not only at its middle, where the
-    /// sheet's rows across the edge differ, as here. Up to 12 mm Curvature builds so: every
+    /// sheet's rows across the edge differ, as here. Curvature builds so: every
     /// point of the new edge lies d from the old one across the surface, checked straight (the
     /// chord is no longer than the path across the surface, and short of it by about
     /// `(kappa d)^2 / 24`, the continuation bending by `kappa` up to about 0.024/mm: under 0.4 %
-    /// at 12). At 22 and 30 mm the geodesics across the seam with the continuation don't settle
-    /// (#32916's stated limit), so the extension is the middle one, as before, and says so.
+    /// at 12). At 16, 20, 22 and 30 mm, but not at 18, 0.69.2 fell back to the middle one: the
+    /// geodesics' ends begin to lie across one of the loft's knot lines there, the new edge bends
+    /// less smoothly at that point, and the 1025 even stations it was fitted through at most left
+    /// it a little past the limit (16 mm: 1.07e-6 against 1e-6). Stations are put closer there
+    /// now (#37096).
     ///
     /// The areas, derived: in coordinates along the old edge and across the surface from it
     /// (distance `t`), the new strip's area is `∫₀ᵈ L(t) dt`, with `L(t)` the length of the
@@ -9186,6 +9232,10 @@ mod tests {
     /// old edge and of the far edges of the extensions by `d/2` and `d` give the strip to
     /// within 2e-4 of it. Main's middle extension, 14502.493509956439 at 12 mm, is not that
     /// strip: its far edge lies up to 18.6 mm from the old one, and it is 305 mm² more.
+    ///
+    /// The areas at 16, 20 and 22 mm are worked out apart from the kernel as the pins below are.
+    /// They are held to 2e-4: the new edge is within 1e-6 of its place along up to 170 mm. The
+    /// middle extensions there were 456, 669 and 811 mm² more.
     #[test]
     fn extend_a_lofted_sheet_s_edge_in_curvature_mode_at_any_distance() {
         let lofted = fit_point_loft;
@@ -9195,11 +9245,21 @@ mod tests {
             (s, reply["warning"].as_str().map(str::to_owned))
         };
         let mut last = area(&lofted(), "Sheet");
-        for d in [5, 10, 12, 22, 30] {
+        for d in [5, 10, 12, 16, 20, 22, 30] {
             let (s, said) = extended([30.0, 120.0, 10.0], f64::from(d));
             let got = area(&s, "Sheet");
             assert!(got > last + 100.0, "{d} mm: {got} after {last}");
-            assert_eq!(said.is_some_and(|w| w.contains("at its middle only")), d > 12, "{d} mm");
+            // 30 mm may be more than the sheet's outline takes, as in Natural, but its geodesics
+            // settle
+            if d < 30 {
+                assert!(said.is_none(), "{d} mm: {said:?}");
+            } else {
+                assert!(!said.is_some_and(|w| w.contains("does not settle")), "{d} mm");
+            }
+            let want = [(16, 14760.391806767), (20, 15374.992887814), (22, 15703.812232076)];
+            if let Some((_, want)) = want.into_iter().find(|w| w.0 == d) {
+                assert!((got - want).abs() < 2e-4, "{d} mm: {got}");
+            }
             last = got;
         }
         // the old edge y = 120, its ends and length
@@ -9233,8 +9293,17 @@ mod tests {
             let len = edges.iter().map(|ps| length(ps)).sum::<f64>();
             (area(&s, "Sheet"), edges.concat(), len)
         };
-        // the pins: 12 mm, and the issue's 1 mm on the same edge
-        for (d, want) in [(12.0, 14197.3410881104), (1.0, 12876.066080069)] {
+        // 12 mm, and the issue's 1 mm on the same edge, the sheet's sides carried on
+        // along its borders x = 0 and 100 (#37094). Worked out apart from the kernel: the exact
+        // surface and its curvature continuation, the moved edge by integrating the geodesics
+        // from 4000 and 8000 stations, the area between it, the old edge and the two border lines
+        // by Gauss and Simpson sums, taken to the limit: 14199.053902038 and 12876.066934825.
+        // Built to within a millionth of a millimetre along 110 mm of edge, the area may be
+        // 1.1e-4 off that, and is held to 2e-4 of it. The same
+        // sums with the sides carried on along the geodesics of their tangents, as up to 0.70.0,
+        // give the pins that stood here, 14197.3410896 and 12876.0660770:
+        // the strip then stopped short of the border's own line by 1.71 and 0.00086 mm²
+        for (d, want) in [(12.0, 14199.053902038), (1.0, 12876.066934825)] {
             let (a, far_points, l_d) = far(d);
             let interior: Vec<f64> = far_points
                 .iter()
@@ -9252,9 +9321,11 @@ mod tests {
             let (_, _, l_half) = far(d / 2.0);
             let simpson = d / 6.0 * (l0 + 4.0 * l_half + l_d);
             assert!((a - a0 - simpson).abs() <= 2e-4 * simpson, "{d} mm: the strip {} against {simpson}", a - a0);
-            assert!((a - want).abs() < 1e-6, "{d} mm: {a}");
+            assert!((a - want).abs() < 2e-4, "{d} mm: {a}");
         }
-        // The side edge x = 100 at 30 mm: the middle extension, as before, and said
+        // The side edge x = 100 at 30 mm: the middle extension, as before, and said. From 20 mm on
+        // the continuation bends too sharply for its geodesics (to a radius of 4 mm and less),
+        // and they do not settle or leave it.
         let (s, said) = extended([100.0, 60.0, 0.5], 30.0);
         assert!(said.is_some_and(|w| w.contains("at its middle only")), "side edge");
         assert!((area(&s, "Sheet") - 17105.511247615).abs() < 1e-6, "side edge at 30 mm: {}", area(&s, "Sheet"));
@@ -9319,21 +9390,23 @@ mod tests {
     /// result: opened, it is shown as saved, the rebuild says the sheet came out differently and
     /// keeps it, and Undo shows it rebuilt, as the design built fresh here.
     ///
-    /// The rebuilt area, 14197.3410881104, is the pin of
-    /// [`extend_a_lofted_sheet_s_edge_in_curvature_mode_at_any_distance`], derived there: in
+    /// The rebuilt area, 14199.053902038, is the pin of
+    /// [`extend_a_lofted_sheet_s_edge_in_curvature_mode_at_any_distance`], derived there (it was
+    /// 14197.3410896269 while the sheet's sides were carried on along their tangents, not along the
+    /// sheet's own borders, #37094). In
     /// coordinates along the old edge and across the surface from it (distance `t`), the new
     /// strip's area is `∫₀ᵈ L(t) dt`, with `L(t)` the length of the curve at distance `t`, which
     /// is the new edge of the extension by `t`. Simpson's rule gives
     /// `d/6 (L(0) + 4 L(d/2) + L(d))`, exact for a cubic `L`; the measured lengths of the old edge
     /// and of the far edges of the extensions by `d/2` and `d` give the strip to within 2e-4 of
-    /// it, and that test then pins the area to 1e-6, the tolerance held here.
+    /// it, and that test then holds the area to 2e-4 of its derived value, the tolerance held here.
     #[test]
     fn a_curvature_extension_of_a_lofted_edge_saved_by_0_67_0_says_it_came_out_differently() {
-        let (saved, rebuilt) = (14502.493509956439, 14197.3410881104);
+        let (saved, rebuilt) = (14502.493509956439, 14199.053902038);
         let mut fresh = fit_point_loft();
         run(&mut fresh, "surface.extend", json!({"body": "Sheet", "edges": [[30.0, 120.0, 10.0]], "distance": 12, "mode": "curvature"}));
         let now = area(&fresh, "Sheet");
-        assert!((now - rebuilt).abs() < 1e-6, "built here: {now}");
+        assert!((now - rebuilt).abs() < 2e-4, "built here: {now}");
 
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/extend-lofted-edge-curvature-0.67.0.sc");
         let mut opened = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
@@ -9343,7 +9416,249 @@ mod tests {
         assert!(said.contains("came out differently"), "{said}");
         assert!((area(&opened, "Sheet") - saved).abs() < 1e-6, "kept as saved: {}", area(&opened, "Sheet"));
         run(&mut opened, "edit.undo", json!({}));
-        assert!((area(&opened, "Sheet") - rebuilt).abs() < 1e-6, "rebuilt as built here: {}", area(&opened, "Sheet"));
+        assert!((area(&opened, "Sheet") - now).abs() < 1e-6, "rebuilt as built here: {}", area(&opened, "Sheet"));
+    }
+
+    /// #37096's sheet, SheetA: lofted through three bows, splines through (0, 0), (20, h) and
+    /// (40, 0) with h 3, 2 and 1 on the planes z = 0, 10 and 20.
+    fn bowed_loft() -> Session {
+        let mut s = Session::default();
+        for (i, h) in [3, 2, 1].into_iter().enumerate() {
+            let name = format!("S{}", i + 1);
+            run(&mut s, "sketch.create", json!({"name": name, "plane": {"origin": [0, 0, 10 * i], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}}));
+            run(&mut s, "sketch.spline.fit_point", json!({"points": [[0, 0], [20, h], [40, 0]]}));
+            run(&mut s, "sketch.finish", json!({}));
+        }
+        let sections: Vec<Value> = (1..=3).map(|i| json!({"sketch": format!("S{i}"), "curves": ["s1"]})).collect();
+        run(&mut s, "surface.loft", json!({"sections": sections, "body_name": "SheetA"}));
+        s
+    }
+
+    /// The areas of `sheet` with its sides at `edges` extended by each of `distances`, equally
+    /// spaced, each met all along with nothing to say, as one face of four edges. They are smooth in
+    /// the distance: no third difference as large as 5e-3 mm². (An edge met at its middle only is
+    /// 0.1 mm² or more off its neighbours.)
+    fn smooth_areas(sheet: fn() -> Session, edges: &Value, mode: &str, distances: &[f64]) -> Vec<f64> {
+        let mut areas = Vec::new();
+        for d in distances {
+            let mut s = sheet();
+            let reply = run(&mut s, "surface.extend", json!({"body": "SheetA", "edges": edges, "mode": mode, "distance": d}));
+            assert!(reply["warning"].is_null(), "{edges} {d} mm: {reply}");
+            let st = s.world_state().unwrap();
+            let body = &st.body("SheetA").unwrap().body;
+            assert_eq!((body.face_count(), body.edge_count()), (1, 4), "{edges} {d} mm");
+            areas.push(area(&s, "SheetA"));
+        }
+        for w in areas.windows(4) {
+            let third = w[3] - 3.0 * w[2] + 3.0 * w[1] - w[0];
+            assert!(third.abs() < 5e-3, "{edges} {mode}: {third} in {areas:?}");
+        }
+        areas
+    }
+
+    /// #37096: one side of a loft (x = 0) extended by distances a tenth of a millimetre apart.
+    /// Each is met all along the edge, and their areas are smooth in the distance. 0.69.2 met 6.4
+    /// and 6.7 mm so and 6.1, 6.5 and 6.6 at the middle only (6.5: 0.108 mm² more): the geodesics
+    /// that leave the side's ends start on the old top or bottom's line, or a rounding off it, and
+    /// run along it. With the bottom picked too it refused 6.5.
+    #[test]
+    fn a_loft_s_side_is_extended_all_along_at_every_distance() {
+        let distances = [6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7];
+        let one = smooth_areas(bowed_loft, &json!([[0, 0, 10]]), "natural", &distances);
+        // 0.69.2's where it met it all along, its sides carried on along their tangents: the slivers
+        // between those and the sheet's borders are under a thousandth of the strip's 135 mm²
+        assert!((one[3] - 935.1480520594).abs() < 0.13, "{one:?}");
+        smooth_areas(bowed_loft, &json!([[20, 3, 0], [0, 0, 10]]), "natural", &distances);
+    }
+
+    /// A finer loft than [`bowed_loft`]: nine points a section, on the planes z = 3, 11.5 and 20.
+    fn finer_loft() -> Session {
+        let mut s = Session::default();
+        let rise = [0.0, 0.4375, 0.75, 0.9375, 1.0, 0.9375, 0.75, 0.4375, 0.0];
+        for (i, h) in [3.0, 2.0, 1.0].into_iter().enumerate() {
+            let name = format!("S{}", i + 1);
+            let plane = json!({"origin": [3.0, 0.0, 3.0 + 8.5 * i as f64], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]});
+            run(&mut s, "sketch.create", json!({"name": name, "plane": plane}));
+            let points: Vec<[f64; 2]> = rise.iter().enumerate().map(|(k, r)| [4.625 * k as f64, h * r]).collect();
+            run(&mut s, "sketch.spline.fit_point", json!({"points": points}));
+            run(&mut s, "sketch.finish", json!({}));
+        }
+        let sections: Vec<Value> = (1..=3).map(|i| json!({"sketch": format!("S{i}"), "curves": ["s1"]})).collect();
+        run(&mut s, "surface.loft", json!({"sections": sections, "body_name": "SheetA"}));
+        s
+    }
+
+    /// #37096: two opposite sides of [`finer_loft`] together. By 11 mm 0.69.2 left a stray edge
+    /// 0.0016 mm long at one corner, unsaid: the geodesic that carries a side on ended that far off.
+    /// By 10.25 it met one side at its middle only and by 10.75 it refused.
+    #[test]
+    fn a_loft_s_two_sides_extended_leave_no_stray_edge() {
+        smooth_areas(finer_loft, &json!([[3, 0, 11.5], [40, 0, 11.5]]), "natural", &[10.25, 10.5, 10.75, 11.0, 11.25]);
+    }
+
+    /// Two sides of [`fit_point_loft`] picked together, each met all along alone, are both met all
+    /// along: one face of four edges, nothing to say. Past opposite sides (y = 0 and 120, or x = 0 and
+    /// 100) the sheet grows by the two strips each adds alone. Past the two beside a corner
+    /// it also grows by the corner between them, a rhombus with both heights 5: 25 over the sine of
+    /// the corner's angle, near a right one, but for the sides' bend. In Tangent the side x = 0
+    /// turns where it goes on past y = 0 or 120 already extended, and the new edge with it: 1025
+    /// even stations miss that turn by four times the limit, and only closer ones there hold it.
+    /// In 0.69.2 the first side left the one beside it in two pieces (#37094), or a face Tangent
+    /// would not run off flat from: it refused most of these, or bent Tangent along the surface,
+    /// and built the rest only because the first fell back to its middle (#37096).
+    #[test]
+    fn two_sides_of_a_loft_extend_together_as_each_does_alone() {
+        let (far, near) = ([30.0, 120.0, 10.0], [30.0, 0.0, 0.0]);
+        let (right, left) = ([100.0, 60.0, 0.5], [0.0, 60.0, 0.0]);
+        for mode in ["natural", "tangent"] {
+            let extended = |edges: &[[f64; 3]]| {
+                let mut s = fit_point_loft();
+                let old = area(&s, "Sheet");
+                let reply = run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": edges, "mode": mode, "distance": 5}));
+                assert!(reply["warning"].is_null(), "{mode} {edges:?}: {reply}");
+                let st = s.world_state().unwrap();
+                let body = &st.body("Sheet").unwrap().body;
+                assert_eq!((body.face_count(), body.edge_count()), (1, 4), "{mode} {edges:?}");
+                area(&s, "Sheet") - old
+            };
+            let [f, n, r, l] = [far, near, right, left].map(|e| extended(&[e]));
+            for (both, alone) in [([far, near], f + n), ([near, far], f + n), ([right, left], r + l)] {
+                let got = extended(&both);
+                assert!((got - alone).abs() < 1e-3, "{mode} {both:?}: {got}, not {alone}");
+            }
+            for (a, b, alone) in [(far, right, f + r), (far, left, f + l), (near, right, n + r), (near, left, n + l)] {
+                for both in [[a, b], [b, a]] {
+                    let corner = extended(&both) - alone;
+                    assert!((25.0..26.0).contains(&corner), "{mode} {both:?}: a corner of {corner}");
+                }
+            }
+        }
+    }
+
+    /// A sheet ruled between a wavy spline at z = 0 and a gentler one at z = 2, nearly flat, so the
+    /// wavy side bends within the sheet: moved 6 out it folds over itself, and its distance is met at
+    /// its middle only, which needs the face to be its surface's whole box. The side opposite is met
+    /// all along, which leaves the face trimmed. 0.69.2 built the two together with the wavy one
+    /// picked first, 1765.1309954300457 mm², and refused them picked the other way round. Now the
+    /// wavy one goes first either way, and only it is said to be met at its middle.
+    #[test]
+    fn a_side_met_at_its_middle_goes_before_one_met_all_along() {
+        let (wavy, top) = ([20.0, 5.0, 0.0], [20.0, 32.0, 2.0]);
+        for mode in ["natural", "tangent", "curvature"] {
+            for edges in [[wavy, top], [top, wavy]] {
+                let mut s = Session::default();
+                let sections = [(0, [[0, 0], [10, 0], [20, 5], [30, 0], [40, 0]]), (2, [[0, 30], [10, 31], [20, 32], [30, 33], [40, 36]])];
+                for (z, points) in sections {
+                    let plane = json!({"origin": [0, 0, z], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]});
+                    run(&mut s, "sketch.create", json!({"name": format!("S{z}"), "plane": plane}));
+                    run(&mut s, "sketch.spline.fit_point", json!({"points": points}));
+                    run(&mut s, "sketch.finish", json!({}));
+                }
+                let sections = json!([{"sketch": "S0", "curves": ["s1"]}, {"sketch": "S2", "curves": ["s1"]}]);
+                run(&mut s, "surface.loft", json!({"sections": sections, "body_name": "Sheet"}));
+                let reply = run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": edges, "mode": mode, "distance": 6}));
+                let said = reply["warning"].as_str().unwrap_or_default();
+                assert_eq!(said.matches("at its middle only").count(), 1, "{mode} {edges:?}: {reply}");
+                assert!(said.contains("the edge at [20, 5, 0]") && said.contains("folds over itself"), "{mode} {edges:?}: {said}");
+                let got = area(&s, "Sheet");
+                assert!((got - 1765.1309954300457).abs() < 1e-4, "{mode} {edges:?}: {got}");
+            }
+        }
+    }
+
+    /// Part of a cone's wall about z, radius 30 at z = 0 and 12 at z = 20, its straight side at
+    /// y = 0 and its small rim extended together, the side picked first. The rim's distance is one
+    /// all along it, so the surface grows past it; the side's offset leaves the surface, so the
+    /// surface grows past it too, by the distance at its middle. That middle is nearer the apex once
+    /// the rim has grown: 308° round and 15 mm the side then goes round into the other, and 300° and
+    /// 12 mm the sheet comes out larger (3927.28 mm²). So the two keep the order picked, and both
+    /// come out as 0.69.2 built them.
+    #[test]
+    fn two_sides_that_both_grow_the_surface_keep_the_order_picked() {
+        for (angle, distance, want) in [(308.0_f64, 15.0, 4078.9763906659587), (300.0, 12.0, 3838.0444984563933)] {
+            let mut s = Session::default();
+            run(&mut s, "sketch.create", json!({"name": "S", "plane": {"origin": [0, 0, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}}));
+            run(&mut s, "sketch.line", json!({"points": [[30, 0], [12, 20]]}));
+            run(&mut s, "sketch.finish", json!({}));
+            run(&mut s, "surface.revolve", json!({"sketch": "S", "curves": ["l1"], "axis": "Z", "angle": angle, "body_name": "Sheet"}));
+            let (sin, cos) = (0.5 * angle).to_radians().det_sin_cos();
+            let edges = json!([[21, 0, 10], [12.0 * cos, -12.0 * sin, 20]]);
+            let reply = run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": edges, "mode": "natural", "distance": distance}));
+            let said = reply["warning"].as_str().unwrap_or_default();
+            assert_eq!(said.matches("at its middle only").count(), 1, "{angle}: {reply}");
+            assert!(said.contains("the edge at [21, 0, 10]"), "{angle}: {said}");
+            let got = area(&s, "Sheet");
+            assert!((got - want).abs() < 1e-4, "{angle}: {got}");
+        }
+    }
+
+    /// `extend-loft-side-knot-line-0.69.2.sc` was saved by the SolidCraft 0.69.2 release CLI from
+    /// [`bowed_loft`] with its side x = 0 extended 6.5 mm (#37096's script). 0.69.2 fell back to
+    /// extending it at its middle only, 937.2584522495124 mm², with a warning. This build meets
+    /// the distance all along the edge
+    /// ([`a_loft_s_side_is_extended_all_along_at_every_distance`]), so opened the sheet is shown as
+    /// saved, the rebuild says it came out differently and keeps it, and Undo shows it rebuilt, as
+    /// the design built fresh here.
+    #[test]
+    fn a_loft_side_extension_that_fell_back_saved_by_0_69_2_says_it_came_out_differently() {
+        let saved = 937.2584522495124;
+        let mut fresh = bowed_loft();
+        run(&mut fresh, "surface.extend", json!({"body": "SheetA", "edges": [[0, 0, 10]], "mode": "natural", "distance": 6.5}));
+        let rebuilt = area(&fresh, "SheetA");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/extend-loft-side-knot-line-0.69.2.sc");
+        let mut opened = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
+        run(&mut opened, "doc.open", json!({"path": path}));
+        assert!((area(&opened, "SheetA") - saved).abs() < 1e-6, "shown as 0.69.2 saved it at first: {}", area(&opened, "SheetA"));
+        let said = opened.settle_recheck(true).join(" ");
+        assert!(said.contains("came out differently"), "{said}");
+        assert!((area(&opened, "SheetA") - saved).abs() < 1e-6, "kept as saved: {}", area(&opened, "SheetA"));
+        run(&mut opened, "edit.undo", json!({}));
+        assert!((area(&opened, "SheetA") - rebuilt).abs() < 1e-6, "rebuilt: {}", area(&opened, "SheetA"));
+        let id = opened.doc.features.last().unwrap().id;
+        assert!(opened.model.result(id).unwrap().warning.is_none(), "rebuilt with nothing to say");
+    }
+
+    /// #37079: half a cone about z (radius 25 at z = 0, 15 at z = 40) cut to a trapezium over x
+    /// and z, its lower edge the arc at z = 16 from x = 0 to 10, extended 2 and 0.5 mm. x = 0 is
+    /// the middle of the half cone, where its spline form joins two arcs: 0.69.2 refused this and
+    /// built the mirror image (x = -10 to 0). Both add the same area.
+    ///
+    /// It is a closed form: unrolled, the cone is flat and every geodesic a straight line. With
+    /// `sin a = 0.25 / sqrt(1.0625)` the arc lies at `R = 21 / sin a` from the apex over an angle
+    /// `p = asin(10 / 21) sin a`, and the moved edge at `R + d`: `((R + d)² - R²) p / 2`. The side
+    /// at x = 0 leans out by `u` for each millimetre down (the cut plane 14 x = 3 (z - 16) against
+    /// the cone), and the moved edge is carried on straight to meet it: a triangle, `d² u / 2`. The
+    /// side at x = 10 leans in by the plane x = 10 against the cone, and cuts the moved arc a
+    /// little short. 21.23920713 at 2 mm and 5.23594808 at 0.5. The cut's own edges are traced to
+    /// the tolerance (the two images' areas differ by 2e-5), so held to 1e-4.
+    #[test]
+    fn a_cone_s_edge_that_ends_on_the_joint_of_its_arcs_extends() {
+        for m in [1.0, -1.0] {
+            let mut s = Session::default();
+            run(&mut s, "sketch.create", json!({"name": "A", "plane": {"origin": [0, 0, 0], "x_dir": [-1, 0, 0], "y_dir": [0, 0, 1]}}));
+            run(&mut s, "sketch.line", json!({"points": [[25, 0], [15, 40]]}));
+            run(&mut s, "sketch.finish", json!({}));
+            run(
+                &mut s,
+                "surface.revolve",
+                json!({"sketch": "A", "curves": ["l1"], "axis": {"origin": [0, 0, 0], "dir": [0, 0, 1]}, "angle": "180 deg", "body_name": "S"}),
+            );
+            run(&mut s, "sketch.create", json!({"name": "P", "plane": {"origin": [0, 0, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}}));
+            let cut = [[0.0, 16.0], [10.0 * m, 16.0], [10.0 * m, 30.0], [3.0 * m, 30.0], [0.0, 16.0]];
+            run(&mut s, "sketch.line", json!({"points": cut, "infer": false}));
+            run(&mut s, "sketch.finish", json!({}));
+            run(&mut s, "surface.extrude", json!({"sketch": "P", "distance": -40, "body_name": "T"}));
+            run(&mut s, "surface.trim", json!({"body": "S", "with": "T", "keep": [6.0 * m, 18.553975315, 22], "keep_with": [10.0 * m, 5, 20]}));
+            let before = area(&s, "S");
+            for (d, adds) in [(2.0, 21.23920713), (0.5, 5.23594808)] {
+                let reply =
+                    run(&mut s, "surface.extend", json!({"body": "S", "edges": [[5.0 * m, 20.396078054, 16]], "mode": "natural", "distance": d}));
+                assert!(reply["warning"].is_null(), "{m}, {d} mm: {reply}");
+                let added = area(&s, "S") - before;
+                assert!((added - adds).abs() < 1e-4, "{m}, {d} mm: {added}");
+                run(&mut s, "edit.undo", json!({}));
+            }
+        }
     }
 
     /// Extend a cylinder strip: naturally 5 along its axis (10 · π/2 · 25, one face, still a
@@ -9829,9 +10144,10 @@ mod tests {
     /// knots). That edge extended 20 Natural: every point of the new face lies within 20 of the
     /// old face, so the box grows by at most 20 each way past the old one's (y to 140, z within
     /// -7.1 - 20 and 10.5 + 20); measured at the side's middle only (before #32916) it ran to
-    /// z = 47.1. The extension meets the distance all along, so it says nothing. Tangent is the
-    /// stated limit (part of #32916): the geodesics across the continuation's seam with the
-    /// surface do not converge, so it keeps the middle extension and says so.
+    /// z = 47.1. The extension meets the distance all along, so it says nothing. So does Tangent:
+    /// its geodesics start on the continuation's seam with the surface, where the second
+    /// derivatives jump, and read the continuation they run into, not the last rounding of the
+    /// surface behind the seam (until #37096 they did not settle, and it fell back to the middle).
     #[test]
     fn extend_a_lofted_edge_the_distance_all_along_it() {
         let mut s = Session::default();
@@ -9850,21 +10166,18 @@ mod tests {
         let loft: Vec<_> = (0..4).map(|k| json!({"sketch": format!("S{k}"), "curves": ["s1"]})).collect();
         run(&mut s, "surface.loft", json!({"sections": loft, "name": "Loft", "body_name": "Sheet"}));
         let old = bbox(&s, "Sheet");
-        let reply = run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[30, 120, 10]], "distance": 20, "mode": "natural"}));
-        assert!(reply["warning"].is_null(), "natural: {reply}");
-        let id = s.doc.features.last().unwrap().id;
-        assert!(s.model.result(id).unwrap().warning.is_none(), "natural");
-        let bb = bbox(&s, "Sheet");
-        // within the modelling tolerance a new edge may sit off its surface by
-        let tol = 1e-3;
-        assert!(bb.max.y > 135.0 && bb.max.y <= 140.0 + tol, "natural: {bb:?}");
-        assert!(bb.max.z <= old.max.z + 20.0 + tol && bb.min.z >= old.min.z - 20.0 - tol, "natural: {bb:?} from {old:?}");
-        run(&mut s, "edit.undo", json!({}));
-        let reply = run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[30, 120, 10]], "distance": 20, "mode": "tangent"}));
-        let said = reply["warning"].as_str().unwrap_or_default();
-        assert!(said.contains("at its middle only"), "tangent: {reply}");
-        assert!(bbox(&s, "Sheet").max.y > 135.0, "tangent");
-        run(&mut s, "edit.undo", json!({}));
+        for mode in ["natural", "tangent"] {
+            let reply = run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[30, 120, 10]], "distance": 20, "mode": mode}));
+            assert!(reply["warning"].is_null(), "{mode}: {reply}");
+            let id = s.doc.features.last().unwrap().id;
+            assert!(s.model.result(id).unwrap().warning.is_none(), "{mode}");
+            let bb = bbox(&s, "Sheet");
+            // within the modelling tolerance a new edge may sit off its surface by
+            let tol = 1e-3;
+            assert!(bb.max.y > 135.0 && bb.max.y <= 140.0 + tol, "{mode}: {bb:?}");
+            assert!(bb.max.z <= old.max.z + 20.0 + tol && bb.min.z >= old.min.z - 20.0 - tol, "{mode}: {bb:?} from {old:?}");
+            run(&mut s, "edit.undo", json!({}));
+        }
     }
 
     /// #30989: a trimmed edge of a curved sheet extends up to a target too. The half cylinder

@@ -16,7 +16,11 @@
 //!   Runge-Kutta rule from
 //!   `(u, v)` and the parameter direction of `w`, each step cut where it meets one of the
 //!   surface's knot lines (its seam included) so that every step reads one span, where the
-//!   equation is smooth (a rational circle's second derivatives jump at its quarters). The
+//!   equation is smooth (a rational circle's second derivatives jump at its quarters). A
+//!   parameter within its own rounding of a knot line the geodesic moves towards is on that line
+//!   (a foot dropped on a knot line comes back either side of it): the step from it reads the
+//!   span it runs into, and the line is not met again. Where a step meets a line is searched for
+//!   within that step, so a geodesic running along a line cannot cross it a long way off. The
 //!   step count doubles from 16 until two
 //!   successive end points lie within a tenth of the tolerance of each other (at most
 //!   [`MAX_STEPS`]). A geodesic crosses a periodic surface's seam; one leaving the surface's
@@ -28,11 +32,18 @@
 //! - The offset is the cubic B-spline interpolating the geodesics' end points at the stations'
 //!   own parameters. It is measured at the middle of every span: the geodesic shot from the
 //!   curve there against the spline's point there. While the worst is past the tolerance the
-//!   stations double (from 17, at most [`MAX_STATIONS`]).
+//!   stations double (from 17, at most [`MAX_STATIONS`]). The middles alone do not tell all: where
+//!   the ends begin to lie across a knot line of the surface their curve is less smooth, and the
+//!   spline can cross it near a span's middle and stray four times as far beside it.
+//!   [`geodesic_offset_to_quarters`] reads the quarter points of the spans too, by the same rule,
+//!   and where even stations run out goes on in the spans that are off alone (`closer_where_off`):
+//!   beside such a place, or one where the surface itself is less smooth, the fit gains only by the
+//!   square of the spacing, or by the spacing, and the rest of the curve needs none of it.
 //!
 //! What holds: at every station the offset passes through the end of the geodesic of length
 //! `distance` (to the integration's tolerance); between stations its distance from the shot
-//! geodesics' ends is measured at the span middles and returned ([`GeodesicOffset::worst`]).
+//! geodesics' ends is measured at the span middles (and quarter points, where asked) and returned
+//! ([`GeodesicOffset::worst`]).
 //! Measured, not proved.
 //!
 //! [`geodesic_end`] gives one station's geodesic end and the curve's tangent carried to it (the
@@ -59,16 +70,35 @@ const OP: &str = "curve::geodesic_offset";
 pub const MAX_STEPS: usize = 4096;
 /// The most stations along the curve.
 pub const MAX_STATIONS: usize = 1025;
+/// The most stations once they are put only where the fit is off ([`closer_where_off`]): one more in
+/// every span of the closest even spacing.
+const MOST_STATIONS: usize = 2 * MAX_STATIONS - 1;
+/// The shortest span halved there, in tolerances: a station is known to a tenth of the tolerance
+/// (its geodesic's settling), a thousandth of the span's length, so that its ends still tell which
+/// way the offset runs ([`runs_back`]) and the fit follows the offset, not the stations' errors.
+const SHORTEST_SPAN: f64 = 100.0;
+/// The shortest part of the parameters a span halved there may take, ten halvings past even
+/// spacing's shortest: the ends of a span across a jump of the offset stay apart however short it is.
+const SHORTEST_PART: f64 = 1.0 / 1_048_576.0;
 /// The stations the construction starts from.
 const FIRST_STATIONS: usize = 17;
 /// The steps the integration starts from.
 const FIRST_STEPS: usize = 16;
 /// The most steps, cuts at knot lines included, per step asked.
 const MAX_CUTS: usize = 8;
-/// The Newton corrections of a step's length to land on a knot line.
-const NEWTON_CUTS: usize = 3;
-/// A knot line this small a fraction of a step from either end is not cut at.
+/// The Newton corrections of a step's length to land on a knot line, before it is halved in on.
+const NEWTON_CUTS: usize = 8;
+/// The most tries of a step's length to land on a knot line: the corrections, then a halving for
+/// each bit of an `f64`'s fraction, past which no length lies between the two sides.
+const MOST_CUTS: usize = NEWTON_CUTS + f64::MANTISSA_DIGITS as usize;
+/// A length left this small a fraction of a step is none, and a stage's way past a knot line this
+/// near its start is read past the line, not on it.
 const CUT_MARGIN: f64 = 1e-9;
+/// How many roundings of the largest parameter there is ([`rounding`]) a parameter and a knot
+/// line may lie apart and be the same number: half of one each for the sum the parameter comes
+/// from, for the knot, and for the period, the product and the sum that make a periodic knot's
+/// copy, two and a half; the next power of two, so that the product with it is exact.
+const ROUNDINGS: f64 = 4.0;
 
 /// The most times [`geodesic_from`] runs a geodesic that stopped at a side short of half its
 /// length again, twice as far as it got: each run at most halves the length, and 2^64 is past any
@@ -174,8 +204,9 @@ pub enum Side {
 pub struct GeodesicOffset {
     /// The offset, a cubic B-spline on the curve's own parameters.
     pub curve: Curve,
-    /// The largest distance found, at the middle of each span, between the offset and the end
-    /// of the geodesic shot from the curve there.
+    /// The largest distance found, at the middle of each span (and its quarter points:
+    /// [`geodesic_offset_to_quarters`]), between the offset and the end of the geodesic shot from the
+    /// curve there.
     pub worst: f64,
     /// The stations the offset was built through.
     pub stations: usize,
@@ -204,6 +235,48 @@ pub fn geodesic_offset(
     tolerance: f64,
 ) -> Result<GeodesicOffset> {
     let shoot = Shoot::new(k, surface, domain, Some(curve), distance, side, tolerance)?;
+    offset_by(&shoot, interval, Read::Middles, tolerance)
+}
+
+/// [`geodesic_offset`] measured at the quarter points of every span as well as the middles, and
+/// given stations until both are within `tolerance`, for an offset that has to be held to the
+/// tolerance all along: evenly up to [`MAX_STATIONS`], then only in the spans still off.
+/// `curve` may be smooth over `interval` and its offset not: it bends less
+/// smoothly where the geodesics' ends begin to lie across a knot line of the surface, and turns
+/// where the curve crosses a line the surface's curvature jumps across.
+///
+/// # Errors
+/// As [`geodesic_offset`].
+pub fn geodesic_offset_to_quarters(
+    k: &Kernel,
+    surface: &Surface,
+    domain: &Extent2d,
+    curve: &Curve,
+    interval: &Extent1d,
+    distance: f64,
+    side: Side,
+    tolerance: f64,
+) -> Result<GeodesicOffset> {
+    let shoot = Shoot::new(k, surface, domain, Some(curve), distance, side, tolerance)?;
+    let even = offset_by(&shoot, interval, Read::Quarters, tolerance)?;
+    if even.worst <= tolerance {
+        return Ok(even);
+    }
+    let at = |t: f64| -> Result<Station> {
+        let (end, along) = shoot.end_at(t)?;
+        Ok(Station { t, end, along })
+    };
+    closer_where_off(k, &station_params(interval, even.stations), at, tolerance)
+}
+
+/// The offset `shoot`'s geodesics make of its curve over `interval`, measured at `read`.
+fn offset_by(
+    shoot: &Shoot<'_>,
+    interval: &Extent1d,
+    read: Read,
+    tolerance: f64,
+) -> Result<GeodesicOffset> {
+    let k = shoot.k;
     let ivl = *interval;
     if !(ivl.min().is_finite() && ivl.max().is_finite() && ivl.min() < ivl.max()) {
         return Err(invalid("an interval of the curve finite and increasing"));
@@ -219,19 +292,11 @@ pub fn geodesic_offset(
                 ends.push(end);
                 tangents.push(tangent);
             }
-            // Past the curve's radius of curvature on the surface the geodesics cross and the
-            // ends run back against the curve's direction carried to them: the offset folds
-            // over itself. (Each chord against the carried tangents at its own ends, in the
-            // tangent planes there: on a curved surface the source's tangent can point anywhere
-            // at the far end.)
             let back = ends
                 .windows(2)
                 .zip(tangents.windows(2))
                 .any(|(e, t)| match (e, t) {
-                    ([p, q], [a, b]) => {
-                        let chord = *q - *p;
-                        chord.dot(*a) < 0.0 || chord.dot(*b) < 0.0
-                    }
+                    ([p, q], [a, b]) => runs_back((*p, *a), (*q, *b)),
                     _ => false,
                 });
             if back {
@@ -240,8 +305,141 @@ pub fn geodesic_offset(
             Ok((params, ends))
         },
         |t| Ok(shoot.end_at(t)?.0),
+        read,
         tolerance,
     )
+}
+
+/// Whether the offset runs back against the curve between two neighbouring ends, each with the
+/// curve's direction carried to it: past the curve's radius of curvature on the surface the
+/// geodesics cross, and the offset folds over itself. (The chord against the carried tangents at
+/// its own ends, in the tangent planes there: on a curved surface the source's tangent can point
+/// anywhere at the far end.)
+fn runs_back((p, a): (Point3, Vec3), (q, b): (Point3, Vec3)) -> bool {
+    let chord = q - p;
+    chord.dot(a) < 0.0 || chord.dot(b) < 0.0
+}
+
+/// A point of an offset: its parameter, the end of the geodesic shot there and the curve's unit
+/// direction carried to it.
+#[derive(Clone, Copy, Debug)]
+struct Station {
+    t: f64,
+    end: Point3,
+    along: Vec3,
+}
+
+/// The cubic B-spline through the offset's points (`at`) at the parameters `params`, stations added
+/// only where it is off: each span off by more than `tolerance` at its middle or a quarter point is
+/// halved, and all of them measured again, until none is.
+///
+/// Even spacing ([`fitted`]) resolves an offset that is as smooth everywhere. One that is smooth but
+/// at a few points gains there only by the square of the spacing (its second derivative jumps), or
+/// by the spacing (it turns), and evenly spread stations run out while a span or two are still off.
+/// Halving those alone gives each such point a spacing as fine as it needs for one station a halving
+/// or so, by the same measure and to the same tolerance.
+///
+/// Stops with the worst past the tolerance ([`GeodesicOffset::worst`] says so, for the caller to
+/// refuse) before it would pass [`MOST_STATIONS`], or where every span still off is too short to halve
+/// ([`SHORTEST_SPAN`], [`SHORTEST_PART`]): an offset that turns sharply there, or jumps.
+///
+/// # Errors
+/// [`Overrun::Folds`] where the stations added show the offset to run back between them; those of
+/// `at` and of the fit.
+fn closer_where_off(
+    k: &Kernel,
+    params: &[f64],
+    mut at: impl FnMut(f64) -> Result<Station>,
+    tolerance: f64,
+) -> Result<GeodesicOffset> {
+    let mut stations = Vec::new();
+    for &t in params {
+        stations.push(at(t)?);
+    }
+    let least = match (params.first(), params.last()) {
+        (Some(a), Some(b)) => (b - a) * SHORTEST_PART,
+        _ => return Err(invalid("an offset of no stations")),
+    };
+    // what a span is measured against: the offset at its quarter, middle and other quarter
+    let mut across = |a: Station, b: Station| -> Result<[Station; 3]> {
+        let part = |f: f64| a.t + f * (b.t - a.t);
+        Ok([at(part(0.25))?, at(part(0.5))?, at(part(0.75))?])
+    };
+    let mut spans = Vec::new();
+    for (a, b) in stations.iter().zip(stations.iter().skip(1)) {
+        spans.push(across(*a, *b)?);
+    }
+    loop {
+        let points: Vec<Point3> = stations.iter().map(|s| s.end).collect();
+        let at_params: Vec<f64> = stations.iter().map(|s| s.t).collect();
+        let curve = spline_through(&at_params, &points)?;
+        let mut worst = 0.0_f64;
+        let mut halved = Vec::new();
+        let ends = stations.iter().zip(stations.iter().skip(1));
+        for ((p, q), span) in ends.zip(&spans) {
+            let mut gap = 0.0_f64;
+            for read in span {
+                let on = curve
+                    .evaluate_point(k, read.t)
+                    .map_err(GeodesicError::Kernel)?;
+                gap = gap.max(on.distance(read.end));
+            }
+            worst = worst.max(gap);
+            let long = q.t - p.t > least && p.end.distance(q.end) > SHORTEST_SPAN * tolerance;
+            halved.push(gap > tolerance && long);
+        }
+        let more = halved.iter().filter(|h| **h).count();
+        if worst <= tolerance || more == 0 || stations.len() + more > MOST_STATIONS {
+            return Ok(GeodesicOffset {
+                curve,
+                worst,
+                stations: stations.len(),
+            });
+        }
+        let (mut closer, mut parts) = (Vec::new(), Vec::new());
+        let ends = stations.iter().zip(stations.iter().skip(1));
+        for ((&p, &q), (&span, halved)) in ends.zip(spans.iter().zip(halved)) {
+            closer.push(p);
+            if !halved {
+                parts.push(span);
+                continue;
+            }
+            let [_, middle, _] = span;
+            for (a, b) in [(p, middle), (middle, q)] {
+                if runs_back((a.end, a.along), (b.end, b.along)) {
+                    return Err(GeodesicError::Overrun(Overrun::Folds));
+                }
+                parts.push(across(a, b)?);
+            }
+            closer.push(middle);
+        }
+        closer.extend(stations.last());
+        (stations, spans) = (closer, parts);
+    }
+}
+
+/// The cubic B-spline through `points` at the parameters `params`, one each.
+fn spline_through(params: &[f64], points: &[Point3]) -> Result<Curve> {
+    let made = BSplineCurve::create_interpolating_curve_with_params(
+        ParamMethod::ChordLength,
+        3,
+        3,
+        points,
+        &[],
+        None,
+        false,
+        Some(params),
+    );
+    Ok(Curve::from(made.map_err(GeodesicError::Kernel)?))
+}
+
+/// Where a fit is measured, on each span between its stations ([`fitted`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Read {
+    /// At the middle.
+    Middles,
+    /// At the middle and both quarter points.
+    Quarters,
 }
 
 /// The parameters of `count` stations evenly spread over `ivl`, its ends included: where
@@ -250,31 +448,6 @@ pub fn geodesic_offset(
 fn station_params(ivl: &Extent1d, count: usize) -> Vec<f64> {
     let steps = count.saturating_sub(1) as f64;
     (0..count).map(|i| ivl.evaluate(i as f64 / steps)).collect()
-}
-
-/// The farthest `offset` (what [`geodesic_offset`] made of `curve` over `interval` with these
-/// arguments) lies from the ends of the geodesics shot at the quarter points of its spans
-/// between stations: a second reading between the stations, either side of the middles
-/// [`GeodesicOffset::worst`] reads, which a bulge of the fit away from the middles passes.
-/// Measured, not proved.
-///
-/// # Errors
-/// As [`geodesic_offset`]'s for one station.
-#[allow(clippy::too_many_arguments)]
-pub fn geodesic_offset_between(
-    k: &Kernel,
-    surface: &Surface,
-    domain: &Extent2d,
-    curve: &Curve,
-    interval: &Extent1d,
-    offset: &GeodesicOffset,
-    distance: f64,
-    side: Side,
-    tolerance: f64,
-) -> Result<f64> {
-    let shoot = Shoot::new(k, surface, domain, Some(curve), distance, side, tolerance)?;
-    let params = station_params(interval, offset.stations);
-    gap_at_quarters(k, &offset.curve, &params, |t| Ok(shoot.end_at(t)?.0))
 }
 
 /// The farthest `fit` lies from `truth` at the quarter points of the spans between `params`.
@@ -299,31 +472,21 @@ fn gap_at_quarters(
 }
 
 /// The cubic B-spline through the points `stations(count)` gives at its parameters, measured at
-/// the middle of every span against `truth` there, the stations doubled from
-/// [`FIRST_STATIONS`] while the worst is past `tolerance` (at most [`MAX_STATIONS`]): the one
-/// fit [`geodesic_offset`] and [`geodesic_from`] make.
+/// `read` on every span against `truth` there, the stations doubled from [`FIRST_STATIONS`] while
+/// the worst is past `tolerance` (at most [`MAX_STATIONS`]): the one fit [`geodesic_offset`],
+/// [`geodesic_offset_to_quarters`], [`geodesic_from`] and [`geodesic_arc`] make. (The quarter
+/// points are read once the middles are within it, or no more stations are to come.)
 fn fitted(
     k: &Kernel,
     mut stations: impl FnMut(usize) -> Result<(Vec<f64>, Vec<Point3>)>,
     mut truth: impl FnMut(f64) -> Result<Point3>,
+    read: Read,
     tolerance: f64,
 ) -> Result<GeodesicOffset> {
     let mut count = FIRST_STATIONS;
     loop {
         let (params, points) = stations(count)?;
-        let fit = Curve::from(
-            BSplineCurve::create_interpolating_curve_with_params(
-                ParamMethod::ChordLength,
-                3,
-                3,
-                &points,
-                &[],
-                None,
-                false,
-                Some(&params),
-            )
-            .map_err(GeodesicError::Kernel)?,
-        );
+        let fit = spline_through(&params, &points)?;
         let mut worst = 0.0_f64;
         for (a, b) in params.iter().zip(params.iter().skip(1)) {
             let mid = 0.5 * (a + b);
@@ -332,6 +495,9 @@ fn fitted(
                     .map_err(GeodesicError::Kernel)?
                     .distance(truth(mid)?),
             );
+        }
+        if read == Read::Quarters && (worst <= tolerance || count >= MAX_STATIONS) {
+            worst = worst.max(gap_at_quarters(k, &fit, &params, &mut truth)?);
         }
         if worst <= tolerance || count >= MAX_STATIONS {
             return Ok(GeodesicOffset {
@@ -490,6 +656,7 @@ pub fn geodesic_from(
             Ok((params, points))
         },
         &on,
+        Read::Middles,
         tolerance,
     )
 }
@@ -588,6 +755,7 @@ pub fn geodesic_arc(
             Ok((params, points))
         },
         &end,
+        Read::Middles,
         tolerance,
     )
 }
@@ -598,21 +766,79 @@ pub fn geodesic_arc(
 const MAX_TURNS: f64 = 1_048_576.0;
 
 /// The copies of one knot looked at from `x0` on, the one at or behind `x0` included: the first
-/// past the sliver at `x0` is the knot's first crossing.
+/// ahead of the line `x0` is on is the knot's first crossing.
 const KNOT_COPIES: u32 = 4;
 
-/// The fraction of the way from `x0` to `x1` (up to `reach` times the way, past a sliver at
-/// `x0`) where the first of `knots` lies, and its value there: on a periodic parameter
-/// (`period` more than 0) the knots' copies a whole period on count too, each knot's copies
-/// taken from `x0` on in the direction of travel.
-///
-/// # Errors
-/// `InvalidInput` on a periodic parameter whose way lies more than [`MAX_TURNS`] periods from a
-/// knot (a geodesic winding that often round the surface).
+/// How far apart a parameter at `x` and a knot line of `knots` may lie by rounding alone: the
+/// spacing of the numbers a parameter there is worked out from (as large as `x` or the largest
+/// knot, whichever is larger; not `x`'s own spacing, which vanishes beside a knot at 0),
+/// [`ROUNDINGS`] times. Where a knot is so far off that this is no small part of the spans at the
+/// line nearest `x` (more than [`CUT_MARGIN`] of the shorter), it is that part, or the roundings
+/// of numbers as large as `x` and that line where that is more: a distant knot does not make a
+/// short span a rounding wide, neither one `x` lies in nor one it is on the end of.
+fn rounding(x: f64, knots: &[f64], period: f64) -> f64 {
+    // on a periodic parameter, a knot's copies either side of `from`
+    let copies = |kn: f64, from: f64| {
+        if period > 0.0 {
+            let turns = (from - kn) / period;
+            [kn + turns.floor() * period, kn + turns.ceil() * period]
+        } else {
+            [kn, kn]
+        }
+    };
+    let (mut largest, mut line) = (x.abs(), f64::INFINITY);
+    for &kn in knots {
+        largest = largest.max(kn.abs());
+        for at in copies(kn, x) {
+            if (at - x).abs() < (line - x).abs() {
+                line = at;
+            }
+        }
+    }
+    let whole = ROUNDINGS * f64::EPSILON * largest;
+    if !line.is_finite() {
+        return whole;
+    }
+    let mut span = if period > 0.0 { period } else { f64::INFINITY };
+    for &kn in knots {
+        for at in copies(kn, line) {
+            // rounding leaves a seam's end and its other end's copy apart: they are one line
+            let one = ROUNDINGS * f64::EPSILON * line.abs().max(at.abs()).max(period);
+            let gap = (at - line).abs();
+            if gap > one {
+                span = span.min(gap);
+            }
+        }
+    }
+    let near = (CUT_MARGIN * span).max(ROUNDINGS * f64::EPSILON * x.abs().max(line.abs()));
+    whole.min(near)
+}
+
+/// Where a step's way first meets a knot line ([`knot_ahead`]) that is not the one it starts on:
+/// every line but those within [`rounding`] of `x0`, however small a part of the way off.
 fn knot_on_way(
     x0: f64,
     x1: f64,
     reach: f64,
+    knots: &[f64],
+    period: f64,
+) -> Result<Option<(f64, f64)>> {
+    knot_ahead(x0, x1, reach, 0.0, knots, period)
+}
+
+/// The fraction of the way from `x0` to `x1` (more than `least`, up to `reach` times the way)
+/// where the first of `knots` not within [`rounding`] of `x0` lies, and its value there: on a
+/// periodic parameter (`period` more than 0) the knots' copies a whole period on count too, each
+/// knot's copies taken from `x0` on in the direction of travel.
+///
+/// # Errors
+/// `InvalidInput` on a periodic parameter whose way lies more than [`MAX_TURNS`] periods from a
+/// knot (a geodesic winding that often round the surface).
+fn knot_ahead(
+    x0: f64,
+    x1: f64,
+    reach: f64,
+    least: f64,
     knots: &[f64],
     period: f64,
 ) -> Result<Option<(f64, f64)>> {
@@ -621,13 +847,15 @@ fn knot_on_way(
         return Ok(None);
     }
     let far = x0 + reach * dx;
+    let same = rounding(x0, knots, period);
     let mut best: Option<(f64, f64)> = None;
     let mut take = |at: f64| {
         let f = (at - x0) / dx;
-        if f > CUT_MARGIN && f <= reach && best.is_none_or(|(b, _)| f < b) {
+        let ahead = f > least && (at - x0).abs() > same;
+        if ahead && f <= reach && best.is_none_or(|(b, _)| f < b) {
             best = Some((f, at));
         }
-        f > CUT_MARGIN
+        ahead
     };
     for &kn in knots {
         if period > 0.0 {
@@ -654,6 +882,102 @@ fn knot_on_way(
         }
     }
     Ok(best)
+}
+
+/// `x`, moving at `rate`, put on the knot line it is moving towards where it lies within
+/// [`rounding`] of one (on the farthest on, where rounding leaves two apart: a seam's end and its
+/// other end's copy): the step from there reads the span it runs into, not the last rounding of
+/// the span behind. A parameter moving away from a line, or along it, is past it or beside it
+/// already and is left alone: the steps of a geodesic that leaves a line slowly are not undone.
+fn onto_line(x: f64, rate: f64, knots: &[f64], period: f64) -> f64 {
+    let mut on = x;
+    if !x.is_finite() {
+        return on;
+    }
+    let same = rounding(x, knots, period);
+    for &kn in knots {
+        let at = if period > 0.0 {
+            kn + ((x - kn) / period).round() * period
+        } else {
+            kn
+        };
+        if (at - x).abs() <= same && (at - x) * rate > 0.0 && (at - x).abs() > (on - x).abs() {
+            on = at;
+        }
+    }
+    on
+}
+
+/// A knot line a step may meet: the parameter across it (0: u, 1: v), that parameter's value at
+/// the step's start and on the line, and how far off the line it is still on it ([`rounding`]).
+#[derive(Clone, Copy)]
+struct Line {
+    axis: usize,
+    from: f64,
+    at: f64,
+    same: f64,
+}
+
+/// The length at which a step (`step`: its end state by its length, `None` where a stage runs
+/// out of the box) meets `line`, and its end state there: looked for from `first` on, and only
+/// between the step's start and `far`. Newton's rule on the parameter across the line, its rate
+/// the state's own (du/ds, dv/ds), is kept between the longest length found short of the line and
+/// the shortest found past it, and halves between them where it would leave them (a geodesic
+/// running along the line, whose rate across it is a rounding off zero and can point either way)
+/// or has not landed in [`NEWTON_CUTS`]. `None` where a length tried runs out of the box, or
+/// where the step does not meet the line by `far`: it was looked for past the step's own end
+/// (`beyond`), where only the step's straight way says it goes, and turns back before it. The
+/// step is then taken whole; one that crossed the line uncut differs from the finer steps, and
+/// the doubling goes on.
+fn meets(
+    step: impl Fn(f64) -> Result<Option<[f64; 4]>>,
+    line: Line,
+    first: f64,
+    far: f64,
+    beyond: bool,
+) -> Result<Option<(f64, [f64; 4])>> {
+    // how far the state still has to go, and whether it is short of the line
+    let to_go = |s: &[f64; 4]| line.at - s.get(line.axis).copied().unwrap_or(f64::NAN);
+    let short = |gap: f64| gap * (line.at - line.from) > 0.0;
+    let mut cut = first.min(far);
+    let Some(mut part) = step(cut)? else {
+        return Ok(None);
+    };
+    if beyond && short(to_go(&part)) && to_go(&part).abs() > line.same {
+        let Some(end) = step(far)? else {
+            return Ok(None);
+        };
+        if short(to_go(&end)) && to_go(&end).abs() > line.same {
+            return Ok(None);
+        }
+    }
+    let (mut before, mut past) = (0.0, far);
+    for i in 0..MOST_CUTS {
+        let gap = to_go(&part);
+        if gap.abs() <= line.same {
+            break;
+        }
+        if short(gap) {
+            before = cut;
+        } else {
+            past = cut;
+        }
+        let newton = cut + gap / part.get(line.axis + 2).copied().unwrap_or(f64::NAN);
+        let next = if i < NEWTON_CUTS && newton > before && newton < past {
+            newton
+        } else {
+            0.5 * (before + past)
+        };
+        if !(next > before && next < past) {
+            break;
+        }
+        cut = next;
+        let Some(end) = step(cut)? else {
+            return Ok(None);
+        };
+        part = end;
+    }
+    Ok(Some((cut, part)))
 }
 
 /// One offset's geodesics: what each shot needs.
@@ -924,7 +1248,7 @@ impl Shoot<'_> {
     fn rate(&self, s: [f64; 4], from: [f64; 4]) -> Result<Option<[f64; 4]>> {
         let [u, v, a, b] = s;
         let read = |x: f64, x0: f64, velocity: f64, knots: &[f64], period: f64| -> Result<_> {
-            Ok(knot_on_way(x0, x, 1.0, knots, period)?
+            Ok(knot_ahead(x0, x, 1.0, CUT_MARGIN, knots, period)?
                 .map_or((x, velocity), |(_, at)| (at, x0 - x)))
         };
         let (ue, ua) = read(u, from[0], a, &self.knots.0, self.periods.0)?;
@@ -1029,6 +1353,7 @@ impl Shoot<'_> {
                 break;
             }
             self.poll()?;
+            s = self.on_lines(s);
             // on a side of the box, moving out: a geodesic from a point leaves the surface here
             // (moving out slower, its step holds it on the side: [`Shoot::held`])
             if self.stops_at_sides() && self.leaving(s, left)? {
@@ -1037,7 +1362,7 @@ impl Shoot<'_> {
             let hh = h.min(left);
             // a step one of whose stages runs out of the box: an offset's geodesic leaves the
             // surface (refused); one from a point is cut where the state's own direction meets
-            // the box's side (a knot line), or a knot before it
+            // the box's side (among its knot lines), or a knot before it
             let (next, out) = match step(s, hh)? {
                 Some(next) => (next, false),
                 None if !self.stops_at_sides() => return Err(leaves()),
@@ -1046,36 +1371,22 @@ impl Shoot<'_> {
                     (pin([u + hh * a, v + hh * b, a, b], self.held(s)), true)
                 }
             };
-            let mut knot = self.first_knot(s, next, (left / hh).min(1.5))?;
-            if out {
-                // the side the step runs out across, where it comes before the first knot: one
-                // nearer than the knots' margin (a sliver of a long step) is still cut at, as
-                // only a state on the side moving out ends the geodesic
-                if let Some(side) = self.side_on_way(s, next) {
-                    if knot.is_none_or(|(f, _, _)| side.0 < f) {
-                        knot = Some(side);
-                    }
+            // where the step meets the first knot line on its way: within the step, whose end is
+            // past the line, or up to half of one on
+            let reach = (left / hh).min(1.5);
+            let met = match self.first_knot(s, next, reach)? {
+                Some((f, line)) => {
+                    let beyond = f > 1.0;
+                    let far = if beyond { reach * hh } else { hh };
+                    meets(|cut| step(s, cut), line, f * hh, far, beyond)?
+                        .map(|(cut, part)| (cut, part, line))
                 }
-            }
-            if let Some((f, axis, at)) = knot {
-                // where the step meets the knot: Newton's rule on the parameter along the
-                // geodesic, its rate the state's own (du/ds, dv/ds)
-                let mut cut = (f * hh).min(left);
-                let mut part = step(s, cut)?.ok_or_else(leaves)?;
-                for _ in 0..NEWTON_CUTS {
-                    let (Some(x), Some(rate)) = (part.get(axis), part.get(axis + 2)) else {
-                        break;
-                    };
-                    let fix = (at - x) / rate;
-                    if !fix.is_finite() || fix == 0.0 {
-                        break;
-                    }
-                    cut = (cut + fix).max(0.0).min(left);
-                    part = step(s, cut)?.ok_or_else(leaves)?;
-                }
+                None => None,
+            };
+            if let Some((cut, part, line)) = met {
                 s = part;
-                if let Some(x) = s.get_mut(axis) {
-                    *x = at;
+                if let Some(x) = s.get_mut(line.axis) {
+                    *x = line.at;
                 }
                 left -= cut;
                 ran += cut;
@@ -1109,47 +1420,40 @@ impl Shoot<'_> {
         Ok((end, (a, b), Some(ran)))
     }
 
-    /// The fraction of the way from state `s` to state `next` (by the parameters, linearly, at
-    /// most the whole way, more than 0) where it first meets a side of the box that is not a
-    /// periodic seam, moving out across it, with the side's parameter (0: u, 1: v) and value:
-    /// the side a step whose stage ran out of the box crosses, however near `s` (the knots'
-    /// [`CUT_MARGIN`] not applied).
-    fn side_on_way(&self, s: [f64; 4], next: [f64; 4]) -> Option<(f64, usize, f64)> {
-        let [u0, v0, _, _] = s;
-        let [u1, v1, _, _] = next;
-        let side = |x0: f64, x1: f64, ivl: Extent1d, period: f64| -> Option<(f64, f64)> {
-            let dx = x1 - x0;
-            if period > 0.0 || dx == 0.0 || !dx.is_finite() {
-                return None;
-            }
-            let at = if dx > 0.0 { ivl.max() } else { ivl.min() };
-            let f = (at - x0) / dx;
-            (f > 0.0 && f <= 1.0).then_some((f, at))
-        };
-        let u = side(u0, u1, self.domain.u_interval(), self.periods.0).map(|(f, at)| (f, 0, at));
-        let v = side(v0, v1, self.domain.v_interval(), self.periods.1).map(|(f, at)| (f, 1, at));
-        match (u, v) {
-            (Some(a), Some(b)) => Some(if b.0 < a.0 { b } else { a }),
-            (a, b) => a.or(b),
-        }
+    /// State `s` with each parameter within its own rounding of a knot line it is moving towards
+    /// put on that line ([`onto_line`]).
+    fn on_lines(&self, s: [f64; 4]) -> [f64; 4] {
+        let [u, v, a, b] = s;
+        [
+            onto_line(u, a, &self.knots.0, self.periods.0),
+            onto_line(v, b, &self.knots.1, self.periods.1),
+            a,
+            b,
+        ]
     }
 
     /// The fraction of the way from state `s` to state `next` (by the parameters, linearly, up
-    /// to `reach` times the way) where the first knot line after `s` lies, if any, with its
-    /// parameter (0: u, 1: v) and its value on the way (a periodic surface's knot a whole
-    /// period on as needed); refused as [`knot_on_way`] refuses.
-    fn first_knot(
-        &self,
-        s: [f64; 4],
-        next: [f64; 4],
-        reach: f64,
-    ) -> Result<Option<(f64, usize, f64)>> {
+    /// to `reach` times the way) where the first knot line after `s` lies, if any, and that line
+    /// (a periodic surface's knot a whole period on as needed); refused as [`knot_ahead`]
+    /// refuses.
+    fn first_knot(&self, s: [f64; 4], next: [f64; 4], reach: f64) -> Result<Option<(f64, Line)>> {
         let [u0, v0, _, _] = s;
         let [u1, v1, _, _] = next;
-        let u =
-            knot_on_way(u0, u1, reach, &self.knots.0, self.periods.0)?.map(|(f, at)| (f, 0, at));
-        let v =
-            knot_on_way(v0, v1, reach, &self.knots.1, self.periods.1)?.map(|(f, at)| (f, 1, at));
+        let first = |axis, from, to, knots: &[f64], period| -> Result<Option<(f64, Line)>> {
+            let same = rounding(from, knots, period);
+            let met = knot_on_way(from, to, reach, knots, period)?;
+            Ok(met.map(|(f, at)| {
+                let line = Line {
+                    axis,
+                    from,
+                    at,
+                    same,
+                };
+                (f, line)
+            }))
+        };
+        let u = first(0, u0, u1, &self.knots.0, self.periods.0)?;
+        let v = first(1, v0, v1, &self.knots.1, self.periods.1)?;
         Ok(match (u, v) {
             (Some(a), Some(b)) => Some(if b.0 < a.0 { b } else { a }),
             (a, b) => a.or(b),

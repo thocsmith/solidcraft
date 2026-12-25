@@ -323,6 +323,28 @@ pub enum ExtendNote {
     /// (flat strips off the picked edges would not meet), so the trim grew along the surface
     /// instead and the extension bends with it.
     TangentFollowsSurface,
+    /// The end of an extension of a sheet of several faces, up to a target, stays open. For a target
+    /// that is a face of the same sheet, which the end is joined to where the two meet edge to edge
+    /// (up to another body it is always open).
+    EndOpen {
+        /// The middle of the longest open stretch.
+        at: Vec3,
+        /// How much of the end is open, in mm.
+        open: f64,
+        /// Whether that stretch lies on another face of the sheet without being joined to it (the
+        /// end meets the middle of the face, or a part of the body apart from it); else it runs
+        /// past the edge of the face.
+        on_face: bool,
+    },
+}
+
+/// Where an extended surface has come away from a sheet a side of it lay on (`side_parted`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SidePart {
+    /// The point of the side's new stretch farthest from that sheet.
+    pub at: Vec3,
+    /// How far it is from it, the shortest way (mm).
+    pub gap: f64,
 }
 
 // Copied as references are, whatever `B` is (a derive would ask `B: Copy`).

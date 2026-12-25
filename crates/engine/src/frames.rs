@@ -1219,6 +1219,12 @@ impl Mapper<'_> {
             // A plane the design names stays its name: a copy of where it is now would not follow it.
             Value::String(_) | Value::Number(_) => return None,
             Value::Object(o) if o.contains_key("body") => o,
+            // Several bodies and faces: each as it would be alone.
+            Value::Array(targets) if targets.iter().any(Value::is_object) => {
+                let each: Vec<Option<Value>> = targets.iter().map(|t| self.up_to(t, body)).collect();
+                let changed = each.iter().any(Option::is_some);
+                return changed.then(|| targets.iter().zip(each).map(|(was, now)| now.unwrap_or_else(|| was.clone())).collect());
+            }
             _ => return self.limit(v, body),
         };
         let target = o.get("body").and_then(Value::as_str)?.to_string();

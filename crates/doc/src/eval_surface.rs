@@ -621,6 +621,21 @@ pub(super) fn eval(
                 };
                 Ok((own, shown, placed))
             };
+            // The face of a target picked by a point, on the target as it is cut with, moved into the
+            // sheet's frame, at its point taken there from the target's own frame: a move that builds
+            // the body again (a blend's or sweep's surface turned) may number its faces differently.
+            let target_face = |t: &crate::FaceAt, own: &ModelBody, shown: &ModelBody, placed: Option<crate::Mat>| -> Result<usize> {
+                let point = match saved_in(own)? {
+                    Some(m) => crate::apply_point(&m, t.point.0),
+                    None => t.point.0,
+                };
+                let point = match placed {
+                    Some(m) => crate::apply_point(&m, point),
+                    None => point,
+                };
+                crate::appearance::face_index_at(shown, point)
+                    .ok_or_else(|| DocError::Invalid(format!("no face of `{}` at the target point", t.body)))
+            };
             let (out, notes) = match up_to {
                 None => {
                     let d = val(vals, distance, Kind::Length)?;
@@ -680,29 +695,68 @@ pub(super) fn eval(
                         (kernel::extend_surface(sheet, &edges, &at(kernel::ExtendLimit::UpToBody(&shown.body)))?, Vec::new())
                     }
                 }
+                Some(crate::ExtendTo::Several(targets)) => {
+                    // Each edge to the first of them it meets: their faces, each body as it is shown
+                    // from the sheet, make one body to extend up to (#37159). A face picked twice, or
+                    // on a body given whole, is taken once.
+                    let mut taken: Vec<(ModelBody, Option<usize>)> = Vec::with_capacity(targets.len());
+                    for t in targets {
+                        if t.body() == body {
+                            return Err(DocError::Invalid(
+                                "not supported yet: a face of the surface itself among several to extend up to (extend up to it alone)".into(),
+                            ));
+                        }
+                        let (own, shown, placed) = target(t.body())?;
+                        let face = match t {
+                            crate::ExtendTarget::Body(_) => None,
+                            crate::ExtendTarget::Face(t) => Some(target_face(t, &own, &shown, placed)?),
+                        };
+                        if taken.iter().any(|(b, f)| b.name == shown.name && (f.is_none() || *f == face)) {
+                            continue;
+                        }
+                        if face.is_none() {
+                            taken.retain(|(b, _)| b.name != shown.name);
+                        }
+                        taken.push((shown, face));
+                    }
+                    let faces: Vec<(&Body, Option<usize>)> = taken.iter().map(|(b, f)| (&b.body, *f)).collect();
+                    let all = kernel::extend_targets(&faces)?;
+                    let out = kernel::extend_surface(sheet, &edges, &at(kernel::ExtendLimit::UpToBody(&all)))?;
+                    // One that covers only part of an edge would be passed, a slit cut where it
+                    // stands, where another stops the rest of the edge behind it.
+                    if let Some((passed, _)) = kernel::target_run_through(&out, &faces)?.and_then(|k| taken.get(k)) {
+                        return Err(DocError::Invalid(format!(
+                            "`{}` covers only part of the extended edge, so the surface would run on through it to another of the targets: \
+                             extend up to `{}` alone, or leave it out",
+                            passed.name, passed.name
+                        )));
+                    }
+                    (out, Vec::new())
+                }
                 Some(crate::ExtendTo::Face(t)) => {
                     let (own, shown, placed) = target(&t.body)?;
-                    // The face is picked on the target as it is cut with, moved into the sheet's
-                    // frame, at its point taken there from the target's own frame: a move that
-                    // builds the body again (a blend's or sweep's surface turned) may number its
-                    // faces differently.
-                    let point = match saved_in(&own)? {
-                        Some(m) => crate::apply_point(&m, t.point.0),
-                        None => t.point.0,
-                    };
-                    let point = match placed {
-                        Some(m) => crate::apply_point(&m, point),
-                        None => point,
-                    };
-                    let face = crate::appearance::face_index_at(&shown, point)
-                        .ok_or_else(|| DocError::Invalid(format!("no face of `{}` at the target point", t.body)))?;
+                    let face = target_face(t, &own, &shown, placed)?;
                     let tool = kernel::SplitTool::Face { body: &shown.body, face };
-                    kernel::extend_surface_noted(sheet, &edges, &at(kernel::ExtendLimit::UpTo(&tool)))?
+                    let (out, notes) = kernel::extend_surface_noted(sheet, &edges, &at(kernel::ExtendLimit::UpTo(&tool)))?;
+                    // Up to a face of the sheet itself the two are joined where they meet edge to
+                    // edge: what stays open is said (#38615). Up to another body it always is.
+                    if t.body == *body {
+                        for said in notes.iter().filter_map(end_open) {
+                            append_warning(warning, said);
+                        }
+                    }
+                    (out, notes)
                 }
             };
             // Never silent: a tangent extension that bends with the surface says so.
             for said in notes.iter().filter_map(tangent_bends) {
                 append_warning(warning, said);
+            }
+            // Nor a sheet that a side of this one lay on and no longer does (#37159).
+            for beside in sheets_beside(doc, st, &mb) {
+                if let Some(part) = kernel::side_parted(sheet, &edges, &out, &beside.body)? {
+                    append_warning(warning, side_comes_away(&part, body, &beside.name));
+                }
             }
             if let Some(slot) = st.bodies.get_mut(i) {
                 *slot = ModelBody { sheet: mb.sheet || *stays_surface, ..ModelBody::new(mb.name, out, mb.feature) };
@@ -3681,6 +3735,51 @@ fn point_frames(pts: &[Vec3], leave: Vec3, stations: usize) -> Result<Vec<kernel
         .into_iter()
         .map(|f| kernel::Frame { p: f.p.into(), leave: f.leave.into(), bend: f.bend.into(), bend_change: f.bend_change.into() })
         .collect())
+}
+
+/// The other sheets kept in the frame of the sheet `of` (in its component, moved as it is), which
+/// a side of it may lie on: they are read as they are. The feature's placement key reads the same
+/// ones ([`crate::eval`], `placement_digest`).
+pub(super) fn sheets_beside<'a>(doc: &Document, st: &'a ModelState, of: &ModelBody) -> Vec<&'a ModelBody> {
+    let component = doc.model_body_component(of);
+    st.bodies
+        .iter()
+        .filter(|b| b.name != of.name && doc.model_body_component(b) == component && b.body.is_surface())
+        .filter(|b| matches!(shown_from(doc, of, b, false), Ok(None)))
+        .collect()
+}
+
+/// What Surface Extend says where the extended sheet `sheet` has come away from the sheet
+/// `beside` that a side of it lay on ([`kernel::side_parted`], #37159): where, to a thousandth of a mm, and
+/// what to do if the two should stay together. The extension is built as asked.
+fn side_comes_away(part: &kernel::SidePart, sheet: &str, beside: &str) -> String {
+    let mm = |v: f64| super::show_mm((v * 1000.0).round() / 1000.0 + 0.0);
+    let gap = if part.gap < 0.001 { "less than 0.001".to_string() } else { mm(part.gap) };
+    let at = part.at;
+    format!(
+        "`{sheet}` no longer meets `{beside}` along its extended side: at [{}, {}, {}] it is {gap} mm away. \
+         To keep them together, extend `{sheet}` before it is trimmed to `{beside}`",
+        mm(at.x),
+        mm(at.y),
+        mm(at.z)
+    )
+}
+
+/// What Surface Extend says of an end that stays open where the sheet is extended up to a face of its
+/// own ([`kernel::ExtendNote::EndOpen`], #38615); nothing of another note.
+fn end_open(n: &kernel::ExtendNote) -> Option<String> {
+    let mm = |v: f64| super::show_mm((v * 1000.0).round() / 1000.0 + 0.0);
+    match n {
+        kernel::ExtendNote::EndOpen { at, open, on_face } => {
+            let place = format!("[{}, {}, {}]", mm(at.x), mm(at.y), mm(at.z));
+            Some(if *on_face {
+                format!("{} mm of the extended edge meets a face of the sheet at {place} without being joined to it", mm(*open))
+            } else {
+                format!("{} mm of the extended edge runs past the edge of the face it extends up to, at {place}, and stays open", mm(*open))
+            })
+        }
+        _ => None,
+    }
 }
 
 /// What a Surface Extend says of a tangent extension that could not run off flat and follows

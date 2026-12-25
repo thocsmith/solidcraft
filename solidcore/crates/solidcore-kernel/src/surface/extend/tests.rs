@@ -4503,6 +4503,97 @@ fn a_torus_extended_ruled_turns_round_its_axis_and_runs_straight_along_its_tube(
     }
 }
 
+/// A torus of radii 20 and 10 over 227.5 degrees of its tube leaves 132.5 open. Extended 24 along the
+/// tube (137.5 degrees) with its ends apart, each side runs on for 0.4999 of that, 66.23675 degrees or
+/// 11.560494, and says so; asked 5, for all of the 5. An offset surface of it is extended as its base
+/// is. The sides round the axis are those of [`Surface::extended_sides`]: a quarter of the 270 open
+/// degrees at most, at the middle of the tube (5 degrees, radius 20 + 10 cos 5) 24 long as asked.
+#[test]
+fn a_torus_extended_with_its_ends_apart_runs_on_for_less_than_half_of_the_open_tube() {
+    use crate::surface::offset_surface::{OffsetSurface, SS_UNKNOWN};
+    use crate::surface::torus::{Torus, TorusOptions};
+    let kk = k();
+    let torus = Surface::from(
+        Torus::create_canonical(
+            &kk,
+            &Axis2Placement::new(Vec3::ZERO, Vec3::X, Vec3::Y),
+            20.0,
+            10.0,
+            TorusOptions::default(),
+            Some(&Extent2d::from_bounds(0.0, -108.75, 90.0, 118.75)),
+        )
+        .unwrap(),
+    );
+    let offset = OffsetSurface::new(&kk, 1.0, torus.clone(), true, SS_UNKNOWN).unwrap();
+    for s in [torus, Surface::from(offset)] {
+        for (asked, along) in [(24.0, 11.560_493_733_203_5), (5.0, 5.0)] {
+            let e = s
+                .extended_sides_apart(&kk, &BoxSide::ALL, Continuity::Natural, asked)
+                .unwrap();
+            for (side, done) in BoxSide::ALL.iter().zip(e.sides) {
+                let round = side.is_u();
+                let (a, capped) = match done {
+                    SideExtension::Extended(a) => (a, false),
+                    SideExtension::UpToLimit(a) => (a, true),
+                    other => panic!("{side:?}: {other:?}"),
+                };
+                let want = if round { asked } else { along };
+                assert!((a.enclosure.mid() - want).abs() < 1e-9, "{side:?}: {a:?}");
+                assert_eq!(capped, want < asked, "{side:?} {asked}");
+            }
+        }
+    }
+}
+
+/// A torus of radii 20 and 10 over 10 degrees of its tube, one arc, leaves 350 open. The arc's
+/// parameters run to infinity opposite its middle, 175 degrees past either end, which is half of what
+/// is open too. Asked 40 along the tube (229.2 degrees) with its ends apart, each side runs on for nine
+/// tenths of that, 157.5 degrees or 27.488936, and says so: from -162.5 to 162.5 degrees. Asked 24
+/// (137.5 degrees), for all of the 24.
+#[test]
+fn a_torus_with_a_short_tube_runs_on_well_short_of_where_its_parameters_end() {
+    use crate::surface::torus::{Torus, TorusOptions};
+    let kk = k();
+    let torus = Surface::from(
+        Torus::create_canonical(
+            &kk,
+            &Axis2Placement::new(Vec3::ZERO, Vec3::X, Vec3::Y),
+            20.0,
+            10.0,
+            TorusOptions::default(),
+            Some(&Extent2d::from_bounds(0.0, -5.0, 90.0, 5.0)),
+        )
+        .unwrap(),
+    );
+    for (asked, along) in [(40.0, 27.488_935_718_910_7), (24.0, 24.0)] {
+        let sides = [BoxSide::VMin, BoxSide::VMax];
+        let e = torus
+            .extended_sides_apart(&kk, &sides, Continuity::Natural, asked)
+            .unwrap();
+        for done in [e.sides[2], e.sides[3]] {
+            let (a, capped) = match done {
+                SideExtension::Extended(a) => (a, false),
+                SideExtension::UpToLimit(a) => (a, true),
+                other => panic!("{other:?}"),
+            };
+            assert!((a.enclosure.mid() - along).abs() < 1e-9, "{asked}: {a:?}");
+            assert_eq!(capped, along < asked, "{asked}");
+        }
+        let whole = e.surface.natural_uv_domain_with_nurb(&kk).unwrap();
+        let end = 5.0_f64.to_radians() + along / 10.0;
+        for (v, tube) in [(0.0, -end), (1.0, end)] {
+            let p = e
+                .surface
+                .evaluate_point(&kk, whole.evaluate(0.3, v))
+                .unwrap();
+            let (sin, cos) = det::sin_cos(tube);
+            let out = (p.x * p.x + p.y * p.y).sqrt() - 20.0 - 10.0 * cos;
+            assert!(out.abs() < 1e-9, "{asked}: {p:?}");
+            assert!((p.z - 10.0 * sin).abs() < 1e-9, "{asked}: {p:?}");
+        }
+    }
+}
+
 /// A quarter-round torus extended `Continuity::Natural` past its single quadratic arc's
 /// 3*pi/4 asymptote refuses cleanly with `ExtendRefusal::NotExact` naming a reachable length,
 /// never merging source knots or triggering a port invariant (#32441).

@@ -5407,6 +5407,42 @@ pub enum ExtendTo {
     /// each face continued until it reaches the other's surface, both cut where they meet and
     /// sewn there (saved as `"each_other"`; natural, tangent or curvature).
     EachOther,
+    /// Several bodies or faces, each edge to the first of them it meets (#37159; natural or law).
+    /// Two at least: one is saved as [`Self::Body`] or [`Self::Face`].
+    Several(Vec<ExtendTarget>),
+}
+
+/// One of the several things Extend extends up to ([`ExtendTo::Several`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+#[serde(rename_all = "snake_case")]
+pub enum ExtendTarget {
+    /// A body's face as it is, inside its edges (alone, [`ExtendTo::Face`] takes its surface
+    /// extended).
+    Face(FaceAt),
+    /// A whole body.
+    Body(BodyName),
+}
+
+impl ExtendTarget {
+    /// The body it is, or whose face it is.
+    pub fn body(&self) -> &BodyName {
+        match self {
+            Self::Face(face) => &face.body,
+            Self::Body(body) => body,
+        }
+    }
+}
+
+impl ExtendTo {
+    /// The bodies it names.
+    pub fn bodies(&self) -> Vec<&BodyName> {
+        match self {
+            Self::Body(body) => vec![body],
+            Self::Face(face) => vec![&face.body],
+            Self::Several(targets) => targets.iter().map(ExtendTarget::body).collect(),
+            Self::Plane(_) | Self::Bounds | Self::EachOther => Vec::new(),
+        }
+    }
 }
 
 /// How a fillet's size is given.

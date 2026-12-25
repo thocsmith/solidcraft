@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::expr::Kind as ValueKind;
 use solidcraft_engine::doc::{
-    AxisRef, Direction, ExtendTo, FaceAt, FeatureKind, Mat, PlaneRef, Position, ProfileSel, RuledCorners, RuledMode, SurfaceFilletType,
+    AxisRef, Direction, ExtendTarget, ExtendTo, FaceAt, FeatureKind, Mat, PlaneRef, Position, ProfileSel, RuledCorners, RuledMode, SurfaceFilletType,
 };
 use solidcraft_engine::geom::prelude::*;
 use solidcraft_engine::kernel::{Builds as _, Construction, Continuity};
@@ -57,7 +57,7 @@ crate::dialog_descriptor::dialog_descriptors! {
         Extend("surface.extend", "EXTEND", [("Edges", EDGES, true)],
             FeatureKind::SurfaceExtend { distance, up_to, mode, angle, .. }) {
             distance: String = "10 mm".into() => distance.to_string(),
-            to_object: bool = false => matches!(up_to, Some(ExtendTo::Plane(_) | ExtendTo::Face(_) | ExtendTo::Body(_))),
+            to_object: bool = false => matches!(up_to, Some(ExtendTo::Plane(_) | ExtendTo::Face(_) | ExtendTo::Body(_) | ExtendTo::Several(_))),
             each_other: bool = false => matches!(up_to, Some(ExtendTo::EachOther)),
             mode: usize = 0 => extend_mode_index(*mode, angle.as_ref().map(ToString::to_string).as_deref()),
             angle: String = EXTEND_ANGLE.into() => angle.as_ref().map_or_else(|| EXTEND_ANGLE.to_string(), ToString::to_string),
@@ -551,7 +551,7 @@ const UNTRIM_HOLES: [&str; 3] = ["All", "Picked", "None"];
 const EXTENTS: [&str; 3] = ["ui.distance", "ui.to_object", "ui.extend_each_other"];
 
 /// Whether Extend's kept `up_to` (in the window's `extra`) is a plane, face or body the window
-/// couldn't pick, which To Object keeps: not a null (one already dropped), nor `bounds`, which
+/// couldn't pick, or several of them, which To Object keeps: not a null (one already dropped), nor `bounds`, which
 /// goes with Distance as stored, nor `each_other`, which Each Other shows.
 pub(crate) fn extend_kept_target(v: &Value) -> bool {
     !v.is_null() && v != "bounds" && v != "each_other"
@@ -2591,6 +2591,20 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                 Some(ExtendTo::Face(t)) => {
                     let at = solidcraft_engine::doc::apply_point(&saved(t.body.as_ref()), t.point.0);
                     extra.insert("up_to".into(), json!({"body": t.body, "point": pt(at)}));
+                }
+                // Several bodies and faces are kept as stored: the input picks one.
+                Some(ExtendTo::Several(targets)) => {
+                    let targets: Vec<Value> = targets
+                        .iter()
+                        .map(|t| match t {
+                            ExtendTarget::Face(t) => {
+                                let at = solidcraft_engine::doc::apply_point(&saved(t.body.as_ref()), t.point.0);
+                                json!({"body": t.body, "point": pt(at)})
+                            }
+                            ExtendTarget::Body(name) => json!({"body": name}),
+                        })
+                        .collect();
+                    extra.insert("up_to".into(), json!(targets));
                 }
                 Some(ExtendTo::Plane(PlaneRef::Custom { plane })) => {
                     // `surface.extend` takes world coordinates as a new Extend does, and puts the
