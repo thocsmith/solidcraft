@@ -1,0 +1,2 @@
+sc-clip|sc|cargo clippy -p cad-geom -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- midsurface unit::schema

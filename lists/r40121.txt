@@ -1,3 +1,0 @@
-sc-clip|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
-k-new|root|cargo test -p solidcraft-kernel-solidcore --lib -- surface_extend::curve
-clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
