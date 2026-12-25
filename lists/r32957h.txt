@@ -1,4 +1,0 @@
-ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_offset definition_tests rigor surfaces::tests:: fair nets thicken stitch repair
-sc-off|sc|cargo test -p solidcore-offset --lib --no-fail-fast -- offset_executive
-engine|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- offset_definition_saved offset_face_keeps_bends_saved edit_face control_net net_edits cmd::surface::tests:: inspect open_saved_model schemas_and_the_key_check_agree every_length_and_point_field
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- offset model_cache edit_face
