@@ -4406,6 +4406,9 @@ pub(crate) fn refresh_sketch_links_with(
                         {
                             placement.seen = Some(now);
                         }
+                        if !update.released.is_empty() {
+                            warn.push(crate::format::released_pieces_note(&update.released));
+                        }
                         if update.rebuilt && !update.dropped.is_empty() {
                             warn.push(format!(
                                 "projected {} changed shape; removed {} on geometry that is gone ({})",

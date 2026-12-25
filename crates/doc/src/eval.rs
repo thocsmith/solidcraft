@@ -6635,8 +6635,8 @@ fn feature_json(f: &Feature, steps: &ImportDigests) -> String {
 }
 
 /// Store in `stored` the solution `solved` holds for it: the positions, the circle and ellipse
-/// radii, the arcs' end order and orientation (a signed sweep can swap them) and the
-/// constraints' values. Nothing else: what evaluation derives for its own copy (an offset's
+/// radii, the arcs' end order and orientation (a signed sweep can swap them), the knots of pieces
+/// cut from linked splines and the constraints' values. Nothing else: what evaluation derives for its own copy (an offset's
 /// upgraded topology, refreshed links) stays out of the stored sketch. A `solved` that does not
 /// match `stored` entity for entity is not adopted.
 fn adopt_solution(stored: &mut solidcraft_sketch::Sketch, solved: &solidcraft_sketch::Sketch) -> bool {
@@ -6694,6 +6694,12 @@ fn adopt_solution(stored: &mut solidcraft_sketch::Sketch, solved: &solidcraft_sk
                 c.reversed = d.reversed;
             }
             _ => {}
+        }
+    }
+    // The points of a piece cut from a linked spline are one value with its knots, weights and span.
+    for ci in 0..stored.curves.len() {
+        if let Some(d) = solved.curves.get(ci).filter(|d| d.cut_from.is_some()) {
+            stored.adopt_cut_piece(ci, d);
         }
     }
     for (c, d) in stored.constraints.iter_mut().zip(&solved.constraints) {
@@ -40484,6 +40490,13 @@ fn eval_sketch(
     } else {
         // The solve may have moved the curve a text runs along.
         warns.extend(crate::project::relay_path_texts(&mut sk));
+    }
+    // Of a solved sketch every piece cut from a projected curve is up to date but these.
+    if report.keeps_orientation() {
+        let met = sk.refresh_cut_pieces();
+        if !met.is_empty() {
+            warns.push(format!("the ends of {} met on the projected curve; it keeps its last shape", met.join(", ")));
+        }
     }
     // 3D constraints that fail leave the 3D curves where they were (#10608).
     if let Some(w) = report.wires.as_ref().filter(|w| !w.ok) {

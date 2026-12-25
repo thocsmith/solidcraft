@@ -23,7 +23,7 @@ use solidcraft_kernel::api::record::brep::Curve as RecordCurve;
 use crate::link::LinkSource;
 use crate::model::{ConstraintKind, Curve, CurveKind, Result, Sketch, SketchError};
 use crate::nurbs::Nurbs;
-use crate::solver::{Analysis, Hold, solve_with};
+use crate::solver::{Analysis, DrivingValues, Hold, SolveReport, solve_after_edit_with_analysis, solve_with};
 
 /// How far from the source an end the solver holds on it may lie (it takes places about 1e-6 apart
 /// as one). An end farther off is not solved yet, and its piece is left as it is.
@@ -728,6 +728,33 @@ impl Sketch {
             }
         }
         false
+    }
+
+    /// This solved sketch with the ends of its pieces put at `ends` and solved holding them
+    /// ([`Sketch::solve_holding_cut_ends`]), with the report of the whole sketch after it. `None`,
+    /// and nothing changed, where that doesn't solve.
+    pub fn solved_with_cut_ends_at(
+        &mut self,
+        ends: &[(usize, Vec2)],
+        stored: &DrivingValues,
+        reference: Option<&[Vec2]>,
+        analysis: Analysis,
+    ) -> Option<SolveReport> {
+        let mut trial = self.clone();
+        for (p, at) in ends {
+            if let Some(point) = trial.points.get_mut(*p) {
+                point.pos = *at;
+            }
+        }
+        if !trial.solve_holding_cut_ends(reference) {
+            return None;
+        }
+        let report = solve_after_edit_with_analysis(&mut trial, stored, reference, analysis);
+        if !report.keeps_orientation() {
+            return None;
+        }
+        *self = trial;
+        Some(report)
     }
 }
 

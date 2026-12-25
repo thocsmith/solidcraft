@@ -11764,6 +11764,14 @@ impl Document {
             sk.points.iter().zip(&from.points).any(|(p, q)| (p.fixed || p.link.is_some()) && p.id == q.id && p.pos != q.pos)
                 || sk.curves.iter().zip(&from.curves).any(|(c, s)| c.link.is_some() && c.id == s.id && linked_radius(c) != linked_radius(s))
         });
+        // The ends of pieces cut from linked splines stay at their place on them where the sketch
+        // solves so; the solve after it starts there and gives the report.
+        let cut = !sk.cut_splines().is_empty();
+        let ends: Vec<(usize, Vec2)> =
+            if cut { sk.cut_piece_ends().into_iter().filter_map(|p| Some((p, sk.point(p)?))).collect() } else { Vec::new() };
+        if cut {
+            sk.solve_holding_cut_ends(was(sk).as_deref());
+        }
         let mut report = solidcraft_sketch::solve_after_edit_with_analysis(sk, stored, was(sk).as_deref(), first_analysis);
         // Links that moved far (a large change of a size upstream): when the jump fails, or
         // lands on the mirror image of a side or turn the stored sketch has, or turns a line
@@ -11774,7 +11782,13 @@ impl Document {
             let flips = if report.ok() { solidcraft_sketch::flips_from_stored(sk, from) } else { Vec::new() };
             if !report.keeps_orientation() || !flips.is_empty() {
                 match solidcraft_sketch::solve_after_link_move(sk, from, stored, first_analysis) {
-                    Some(walked) => report = walked,
+                    // The walk started where the links were, and so did the ends of the pieces.
+                    Some(walked) => {
+                        report = walked;
+                        if let Some(held) = cut.then(|| sk.solved_with_cut_ends_at(&ends, stored, was(sk).as_deref(), first_analysis)).flatten() {
+                            report = held;
+                        }
+                    }
                     None => {
                         let sides = if flips.is_empty() { Vec::new() } else { solidcraft_sketch::side_flips_from_stored(sk, from) };
                         for id in sides {
@@ -11804,6 +11818,16 @@ impl Document {
                 && let Some(retried) = sk.solve_after_offset_edit(stored, was(sk).as_deref(), analysis)
             {
                 report = retried;
+            }
+        }
+        // A piece is computed where the solve put its ends. A solve that failed leaves the piece as
+        // the last one that didn't: the shape and the ends of one state.
+        if cut {
+            match moved_from.filter(|_| !report.keeps_orientation()) {
+                Some(from) => sk.restore_cut_pieces(from),
+                None => {
+                    sk.refresh_cut_pieces();
+                }
             }
         }
         // The 3D constraints (#10608), reported apart: the planar report is the planar sketch's,

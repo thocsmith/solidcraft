@@ -563,7 +563,7 @@ impl Sketch {
     pub(super) fn new_ids_named(&self, id: &str, lay: &Layout, points: &[usize], curves: &[usize], cur: Option<&[LCurve]>) -> bool {
         // Pieces cut from the curve would lose it. A release that couldn't cut a spline made none of
         // what names the new id in a design with pieces, but for what it added to a newer design.
-        if curves.iter().any(|ci| self.cut_source_of(*ci)) {
+        if self.cut_splines().iter().any(|(_, source)| curves.contains(source)) {
             return false;
         }
         let named = &self.named_outside.0;
