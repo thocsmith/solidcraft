@@ -96,9 +96,11 @@ crate::dialog_descriptor::dialog_descriptors! {
             swap_uv: bool = false => *swap_uv,
             keep_original: bool = false => *keep_original,
             // An index into [`MORPH_PROJECTIONS`]. `direction`: the direction of the morph being
-            // edited, in world axes, where no pick stands for it (`for_feature` fills it in).
+            // edited, in world axes, where no pick stands for it. `reverse`: the way against it, or
+            // against the pick. `for_feature` fills both in.
             projection: usize = 0 => usize::from(matches!(projection, solidcraft_engine::doc::MorphProjection::Direction { .. })),
             direction: Option<Vec3> = None => None,
+            reverse: bool = false => false,
         } => json!({
             "map_mode": if *map_mode == 1 { "translate" } else { "normal_to_normal" },
             "flip_u": flip_u,
@@ -835,14 +837,15 @@ pub(crate) fn rows(
             }
             enter |= fillet_trim_rows(host, trim, extend);
         }
-        Surf::Morph { map_mode, scale, tolerance, flip_u, flip_v, swap_uv, keep_original, projection, direction } => {
+        Surf::Morph { map_mode, scale, tolerance, flip_u, flip_v, swap_uv, keep_original, projection, direction, reverse } => {
             enter |=
                 render(host, [Field::choice("morph_map_mode", "ui.morph_map_mode", map_mode, &["ui.morph_normal_to_normal", "ui.morph_translate"])]);
             enter |= render(host, [Field::expr("scale", "ui.morph_scale", scale, "")]);
             enter |= render(host, [Field::expr("tolerance", "Tolerance", tolerance, "")]);
             // A saved direction no pick stands for (Edit Feature): used while no direction is
             // picked. Shown whatever the Direction box holds, so a pick moves no row.
-            let saved = direction.filter(|_| *projection == 1).map(|d| format!("{}, {}, {}", d.x, d.y, d.z));
+            let along = *projection == 1;
+            let saved = direction.filter(|_| along).map(|d| format!("{}, {}, {}", d.x, d.y, d.z));
             let mut options = vec![
                 Field::toggle("flip_u", "ui.morph_flip_u", flip_u),
                 Field::toggle("flip_v", "ui.morph_flip_v", flip_v),
@@ -852,6 +855,10 @@ pub(crate) fn rows(
                     .with_help(solidcraft_ui_text::tr_by_id("ui.morph_projection_tip"))
                     .reveals(&[MORPH_DIRECTION]),
             ];
+            // Which way along it matters: the other way, the shape lands on the far side.
+            if along {
+                options.push(Field::toggle("morph_reverse", "Reverse Direction", reverse));
+            }
             if let Some(saved) = &saved {
                 options.push(
                     Field::value("morph_saved_direction", "ui.split_face_saved_direction", saved)
@@ -1855,7 +1862,7 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             }
             ("surface.match", json!({"body": body, "faces": faces, "target": target, "edges": edges}))
         }
-        Surf::Morph { scale, tolerance, projection, direction, .. } => {
+        Surf::Morph { scale, tolerance, projection, direction, reverse, .. } => {
             let (body, faces) = body_and_faces(items(inputs, 0))?;
             if items(inputs, 1).len() != 1 {
                 return Err("select the base reference surface".into());
@@ -1881,7 +1888,8 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                     None => *direction,
                 };
                 p["projection"] = json!("direction");
-                p["direction"] = pt(along.ok_or_else(|| app.tr("ui.split_face_direction_pick").to_string())?);
+                let along = along.ok_or_else(|| app.tr("ui.split_face_direction_pick").to_string())?;
+                p["direction"] = pt(if *reverse { Vec3::ZERO - along } else { along });
             }
             ("surface.morph", p)
         }
@@ -2614,10 +2622,12 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                 inp.items = items;
             }
             // The saved direction in world axes, as a picked direction is. One that points along
-            // a world origin axis is that axis picked; any other stays as saved.
-            if let (solidcraft_engine::doc::MorphProjection::Direction { dir }, Surf::Morph { direction, .. }) = (projection, &mut k) {
+            // a world origin axis, or against one, is that axis picked; any other stays as saved.
+            if let (solidcraft_engine::doc::MorphProjection::Direction { dir }, Surf::Morph { direction, reverse, .. }) = (projection, &mut k) {
                 let world = solidcraft_engine::doc::apply_vector(frame, dir.0);
-                let axis = origin_axis_along(world);
+                let against = origin_axis_along(-world);
+                *reverse = against.is_some();
+                let axis = origin_axis_along(world).or(against);
                 *direction = axis.is_none().then_some(world);
                 ins.push(morph_direction_input());
                 if let Some(inp) = ins.last_mut() {

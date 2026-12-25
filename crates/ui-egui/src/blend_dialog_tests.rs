@@ -1,6 +1,6 @@
 //! The Blend Surface dialog (#764): edges at each end, the continuity and bulge of each end and
-//! the stitch toggle become `surface.blend`, and Edit Feature brings them back with what the
-//! dialog does not show (the seams) kept as they were.
+//! the stitch toggle become `surface.blend`, and Edit Feature brings them back with the seams the
+//! command saved, as the Start points.
 use crate::dialogs::Kind;
 use crate::dialogs_surface::Surf;
 use crate::scenario::Harness;
@@ -56,7 +56,7 @@ fn edges_at_each_end_make_a_blend_and_come_back_in_an_edit() {
     assert_eq!(continuity, [Continuity::G2, Continuity::G1]);
     assert_eq!((bulge, seam, stitch), ([0.5, 0.0], None, false));
     assert_eq!(h.app.session.world_state().unwrap().bodies.len(), 3, "a new surface body beside the boxes");
-    // A blend made by the command with a seam the dialog does not show: an edit keeps it.
+    // A blend of open edges made by the command with a seam: an edit shows and keeps it.
     h.app.session.execute("edit.undo", &json!({})).unwrap();
     h.app
         .run(
@@ -71,6 +71,7 @@ fn edges_at_each_end_make_a_blend_and_come_back_in_an_edit() {
     let d = h.app.dialog.as_mut().unwrap();
     assert!(matches!(d.kind, Kind::Surface(Surf::Blend { continuity: [Continuity::G2, Continuity::G1], stitch: false, .. })), "{:?}", d.kind);
     assert_eq!((d.inputs[0].items.len(), d.inputs[1].items.len()), (1, 1), "{:?}", d.inputs);
+    assert_eq!(d.inputs.last().map(|i| (i.label, i.items.len())), Some((crate::dialogs_surface::BLEND_START_POINTS, 2)));
     let Kind::Surface(Surf::Blend { stitch, .. }) = &mut d.kind else { panic!() };
     *stitch = true;
     ok(&mut h);
