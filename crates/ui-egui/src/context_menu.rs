@@ -3085,13 +3085,14 @@ fn sketch_entity_items(app: &SolveApp) -> Vec<Item> {
     {
         v.push(cmd(app, "sketch.spline.insert_point", "Add Spline Point").with(json!({"curve": curve, "at": [at.x, at.y]})));
     }
-    // #8224: any spline of the sketch's own runs the other way.
+    // #8224: any spline of the sketch's own runs the other way. A piece cut from a projected one
+    // (#40069) runs as that does.
     if let [curve] = curves.as_slice()
         && ss
             .sketch
             .curve_index(curve)
             .and_then(|i| ss.sketch.curves.get(i))
-            .is_some_and(|c| matches!(c.kind, CurveKind::Spline { .. }) && c.link.is_none())
+            .is_some_and(|c| matches!(c.kind, CurveKind::Spline { .. }) && c.link.is_none() && c.cut_from.is_none())
     {
         v.push(cmd(app, "sketch.spline.reverse", "Reverse Spline Direction").with(json!({ "curve": curve })));
     }
@@ -3100,7 +3101,7 @@ fn sketch_entity_items(app: &SolveApp) -> Vec<Item> {
             .sketch
             .curve_index(curve)
             .and_then(|index| ss.sketch.curves.get(index))
-            .is_some_and(|c| c.link.is_none() && matches!(c.kind, CurveKind::Spline { control: true, .. }))
+            .is_some_and(|c| c.link.is_none() && c.cut_from.is_none() && matches!(c.kind, CurveKind::Spline { control: true, .. }))
         && !ss.sketch.curves.iter().any(|c| c.spline_control_polygon_of.as_deref() == Some(curve.as_str()))
     {
         v.push(cmd(app, "sketch.spline.control_polygon", tr!("cmd.sketch_spline_control_polygon")).with(json!({ "curve": curve })));
@@ -3123,7 +3124,7 @@ fn sketch_entity_items(app: &SolveApp) -> Vec<Item> {
             .sketch
             .curves
             .iter()
-            .filter(|c| c.link.is_none() && matches!(&c.kind, CurveKind::Spline { pts, .. } if pts.contains(&at)))
+            .filter(|c| c.link.is_none() && c.cut_from.is_none() && matches!(&c.kind, CurveKind::Spline { pts, .. } if pts.contains(&at)))
             .collect::<Vec<_>>()
             .as_slice()
     {

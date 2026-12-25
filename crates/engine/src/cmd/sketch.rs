@@ -7451,6 +7451,8 @@ fn detach_point(s: &mut Session, p: &Value) -> Result<Value> {
             if let Some(cu) = sk.curves.get_mut(ci) {
                 cu.kind.map_points(&|x| if x == pi { new_idx } else { x });
             }
+            // The end of a piece of a projected spline is held on that curve by a constraint of its own.
+            sk.tie_cut_ends(ci)?;
             // Mirror detachment across any active Symmetry constraints so mirrored lines stay
             // mirrored and separate from the shared corner cleanly.
             let mut seen_curves = std::collections::HashSet::from([ci]);
