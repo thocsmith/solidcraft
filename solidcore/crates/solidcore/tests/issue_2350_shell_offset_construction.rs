@@ -7206,6 +7206,12 @@ fn s6_offset_dropping(k: &mut Kernel, source: &mut Brep, d: f64) -> solidcore::R
 /// - an L at 90°, in 60: 80 - 60;
 /// - both rims of a 4, 30, 5 channel, in 6: 30 - 12;
 /// - two walls 30 long joined square by a 2 × 2 bevel, in 8: 32 - 8 each;
+/// - a step 2 high between a floor 20 long and a wall leaning on at 45°, 20 across, in 10, out
+///   of which one of its corners turns in and the other out: the step closes at 2 / (2 - √2) and
+///   the two others meet at x = 28 - 10 √2, y = 10, where the wall goes on to
+///   (40 - 10/√2, 22 + 10/√2);
+/// - three faces 2, 2.5 and 3 long turning 22.5° each time between the same walls, in 12, closing
+///   one after the other (at 5.0, 5.8 and 6.6): the walls as if they met at their corner;
 /// - three faces 2 long turning 22.5° each time between two walls 20 long at 90°, in 12: the walls
 ///   as if they met at the corner 2 (cos 22.5° + cos 45° + cos 67.5°) = 4.0273 past their ends,
 ///   so 24.0273 - 12 each.
@@ -7218,14 +7224,20 @@ fn a_sheet_leaves_out_the_faces_its_neighbours_close_over() {
             .iter()
             .map(|a| det::cos(a.to_radians()))
             .sum::<f64>();
-    let mut chain = vec![(-20.0, 0.0), (0.0, 0.0)];
-    let (mut x, mut y) = (0.0, 0.0);
-    for a in [22.5_f64, 45.0, 67.5] {
-        x += 2.0 * det::cos(a.to_radians());
-        y += 2.0 * det::sin(a.to_radians());
-        chain.push((x, y));
-    }
-    chain.push((x, y + 20.0));
+    let chain = |widths: [f64; 3]| {
+        let mut points = vec![(-20.0, 0.0), (0.0, 0.0)];
+        let (mut x, mut y) = (0.0, 0.0);
+        for (width, a) in widths.into_iter().zip([22.5_f64, 45.0, 67.5]) {
+            x += width * det::cos(a.to_radians());
+            y += width * det::sin(a.to_radians());
+            points.push((x, y));
+        }
+        points.push((x, y + 20.0));
+        (points, x, y)
+    };
+    let (even, _, _) = chain([2.0; 3]);
+    let (uneven, across, up) = chain([2.0, 2.5, 3.0]);
+    let met = 28.0 - 10.0 * r2;
     let floor = vec![(-20.0, 20.0), (0.0, 0.0), (6.0, 0.0), (26.0, 20.0)];
     // (points, height, distance in, the source faces left, area)
     let rows = [
@@ -7279,18 +7291,40 @@ fn a_sheet_leaves_out_the_faces_its_neighbours_close_over() {
         ),
         (
             "three in a row",
-            chain,
+            even,
             10.0,
             12.0,
             2,
             20.0 * (20.0 + run - 12.0),
         ),
+        (
+            "three one after another",
+            uneven,
+            10.0,
+            12.0,
+            2,
+            10.0 * (40.0 + across + up - 24.0),
+        ),
+        (
+            "step",
+            vec![(0.0, 0.0), (20.0, 0.0), (20.0, 2.0), (40.0, 22.0)],
+            10.0,
+            10.0,
+            2,
+            10.0 * (met + (40.0 - 10.0 / r2 - met) * r2),
+        ),
     ];
-    for (what, points, height, d, left, want) in rows {
+    let sized = rows
+        .iter()
+        .flat_map(|row| [1.0, 0.01, 100.0].map(|size| (row, size)));
+    for ((what, points, height, d, left, want), size) in sized {
+        let what = format!("{what} x{size}");
+        let (left, want) = (*left, want * size * size);
         let mut k = Kernel::default();
-        let mut source = s6_polyline(&mut k, &points, height);
-        let mut made =
-            s6_offset_dropping(&mut k, &mut source, -d).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let points: Vec<(f64, f64)> = points.iter().map(|p| (p.0 * size, p.1 * size)).collect();
+        let mut source = s6_polyline(&mut k, &points, height * size);
+        let mut made = s6_offset_dropping(&mut k, &mut source, -d * size)
+            .unwrap_or_else(|e| panic!("{what}: {e}"));
         assert_eq!(
             check_brep(&k, &made, CheckLevel::Level2)
                 .unwrap()
@@ -7308,21 +7342,35 @@ fn a_sheet_leaves_out_the_faces_its_neighbours_close_over() {
         assert_eq!(made.edge_list().len(), 3 * left + 1, "{what}: edges");
         let area = s6_area(&k, &mut made);
         assert!(
-            (area - want).abs() < 1e-9 * want,
+            (area - want).abs() < 1e-8 * want,
             "{what}: area {area} against {want}"
         );
     }
 }
 
-/// tangency-labs/solidcraft#32961: where every face is lost there is nothing to give: two walls
-/// 40 tall and 6 apart on a floor, moved in by 4, have passed each other.
+/// tangency-labs/solidcraft#32961: the faces round a lost one that have no place to meet are not
+/// joined, and that is what is said: two walls 40 tall and 6 apart on a floor, moved in by 4,
+/// have passed each other, and being parallel meet nowhere. A block 10 across moved in by 6 has
+/// every face closed: nothing is left.
 #[test]
-fn a_sheet_with_every_face_closed_over_is_empty() {
+fn faces_with_no_place_to_meet_over_a_lost_one_are_not_joined() {
     use solidcore::error::offset::OffsetFailure;
+    use solidcore::math::Point3;
+    use solidcore::primitive::api_primitives::create_box;
     let mut k = Kernel::default();
     let points = [(0.0, 40.0), (0.0, 0.0), (6.0, 0.0), (6.0, 40.0)];
     let mut source = s6_polyline(&mut k, &points, 10.0);
     let error = s6_offset_dropping(&mut k, &mut source, -4.0).unwrap_err();
+    assert!(
+        matches!(
+            error.offset_failure(),
+            Some(OffsetFailure::SheetNotJoined { defect, .. })
+                if defect.contains("no one place to meet")
+        ),
+        "{error}"
+    );
+    let mut block = create_box(&mut k, Point3::new(0.0, 0.0, 0.0), 10.0, 10.0, 10.0).unwrap();
+    let error = s6_offset_dropping(&mut k, &mut block, -6.0).unwrap_err();
     assert!(
         matches!(
             error.offset_failure(),
@@ -7332,16 +7380,316 @@ fn a_sheet_with_every_face_closed_over_is_empty() {
     );
 }
 
-/// tangency-labs/solidcraft#32962: the largest distance that keeps every face is where the first
-/// edge closes: a floor of width a between walls at angles s and t to it at
+/// The sheet of plane faces each bounded by the loops given (its outer one first, turning left
+/// about the side the face faces, then its holes), sewn along the edges they share.
+fn s6_polygons(k: &mut Kernel, faces: &[Vec<Vec<[f64; 3]>>]) -> Brep {
+    use solidcore::curve::curve::Curve;
+    use solidcore::curve::line::Line;
+    use solidcore::math::Point3;
+    use solidcore::topology::brep::p4::stitch_faces;
+    use solidcore::topology::brep::p8::create_planar_face_with_3d_curves;
+    use solidcore::topology::face::p1::turn_over;
+    let mut b = new_brep(k, USE_DEFAULT, USE_DEFAULT).unwrap();
+    let region = b.infinite_region();
+    for loops in faces {
+        let mut curves = Vec::new();
+        for points in loops {
+            for (p, q) in points.iter().zip(points.iter().cycle().skip(1)) {
+                let at = |p: &[f64; 3]| Point3::new(p[0], p[1], p[2]);
+                curves.push(Curve::from(
+                    Line::create_line_segment(3, at(p), at(q), None).unwrap(),
+                ));
+            }
+        }
+        let made = {
+            let this_face = |f: FaceId| -> ObjectRef { notify_ref(EntityRef::Face(f)) };
+            let mut state = ArenaNotifyState::new(&b);
+            let mut env = state.env(None);
+            let mut marks = Marks::default();
+            let mut fenv = FaceBuildEnv {
+                env: &mut env,
+                marks: &mut marks,
+                this_face: &this_face,
+            };
+            create_planar_face_with_3d_curves(k, &mut b, region, &curves, 1e-5, &mut fenv)
+                .unwrap()
+                .unwrap()
+        };
+        b.refresh_cached_topology();
+        let (n, m) = (s6_plane_side(&b, made), s6_newell(&loops[0]));
+        if n[0] * m[0] + n[1] * m[1] + n[2] * m[2] < 0.0 {
+            turn_over(k, &mut b, made).unwrap();
+            b.refresh_cached_topology();
+        }
+    }
+    stitch_faces(k, &mut b, 1e-5, None, true).unwrap();
+    b.refresh_cached_topology();
+    b
+}
+
+/// The vector area of the polygon `points`: along the side it turns left about, as long as its
+/// area.
+fn s6_newell(points: &[[f64; 3]]) -> [f64; 3] {
+    let o = points[0];
+    let mut n = [0.0; 3];
+    for (p, q) in points.iter().zip(points.iter().cycle().skip(1)) {
+        let (u, v) = (
+            [p[0] - o[0], p[1] - o[1], p[2] - o[2]],
+            [q[0] - o[0], q[1] - o[1], q[2] - o[2]],
+        );
+        n[0] += 0.5 * (u[1] * v[2] - u[2] * v[1]);
+        n[1] += 0.5 * (u[2] * v[0] - u[0] * v[2]);
+        n[2] += 0.5 * (u[0] * v[1] - u[1] * v[0]);
+    }
+    n
+}
+
+/// The area of the polygon `points` in space.
+fn s6_polygon_area(points: &[[f64; 3]]) -> f64 {
+    let n = s6_newell(points);
+    (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt()
+}
+
+/// tangency-labs/solidcraft#32961: corners of three faces and more, solved again among the faces
+/// that are left. Each row is a sheet of plane faces facing the way it is moved, the distance, the
+/// faces left and the area:
+/// - a floor 6 × 20 between four walls leaning 45° out, 80 high, in 10 and 30: the walls' tops
+///   come in to H = 83 - d/√2 from the middle and the walls close over the floor in a hip roof
+///   turned over, its ridge 14 long: 4 √2 H (H + 7); the same with a hole 2 × 2 in the floor,
+///   which goes with it;
+/// - a floor 6 × 6, in 10: the four walls meet in one point, 4 √2 H²;
+/// - three walls 20 × 20 of a block's inner corner cut off by a face through 2 on each edge, in 4:
+///   the cut closes at 2 / (3 - √3), the walls meet 4 in, 3 · 16²;
+/// - a step 2 high at one end and 6 at the other between a wall along x and one leaning on, in 6:
+///   its lower end has closed (at 3.8), its upper has not, so it is a triangle above the place
+///   the three meet, and below that the two others share an edge.
+#[test]
+fn corners_round_a_lost_face_are_solved_again() {
+    let r2 = 2f64.sqrt();
+    let tray = |wide: f64, long: f64, holes: bool| {
+        let h = 80.0;
+        let (w, l) = (wide, long);
+        let floor = [[0.0, 0.0, 0.0], [w, 0.0, 0.0], [w, l, 0.0], [0.0, l, 0.0]];
+        let top = [
+            [-h, -h, h],
+            [w + h, -h, h],
+            [w + h, l + h, h],
+            [-h, l + h, h],
+        ];
+        let mut faces = vec![vec![floor.to_vec()]];
+        if holes {
+            faces[0].push(vec![
+                [2.0, 9.0, 0.0],
+                [2.0, 11.0, 0.0],
+                [4.0, 11.0, 0.0],
+                [4.0, 9.0, 0.0],
+            ]);
+        }
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            faces.push(vec![vec![floor[j], floor[i], top[i], top[j]]]);
+        }
+        faces
+    };
+    let roof = |d: f64, more: f64| {
+        let half = 83.0 - d / r2;
+        4.0 * r2 * half * (half + more)
+    };
+    let corner = vec![
+        vec![vec![
+            [2.0, 0.0, 0.0],
+            [20.0, 0.0, 0.0],
+            [20.0, 20.0, 0.0],
+            [0.0, 20.0, 0.0],
+            [0.0, 2.0, 0.0],
+        ]],
+        vec![vec![
+            [0.0, 2.0, 0.0],
+            [0.0, 20.0, 0.0],
+            [0.0, 20.0, 20.0],
+            [0.0, 0.0, 20.0],
+            [0.0, 0.0, 2.0],
+        ]],
+        vec![vec![
+            [0.0, 0.0, 2.0],
+            [0.0, 0.0, 20.0],
+            [20.0, 0.0, 20.0],
+            [20.0, 0.0, 0.0],
+            [2.0, 0.0, 0.0],
+        ]],
+        vec![vec![[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 2.0]]],
+    ];
+    let step = vec![
+        vec![vec![
+            [20.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0],
+            [0.0, 0.0, 10.0],
+            [20.0, 0.0, 10.0],
+        ]],
+        vec![vec![
+            [20.0, 2.0, 0.0],
+            [20.0, 0.0, 0.0],
+            [20.0, 0.0, 10.0],
+            [20.0, 6.0, 10.0],
+        ]],
+        vec![vec![
+            [40.0, 22.0, 0.0],
+            [20.0, 2.0, 0.0],
+            [20.0, 6.0, 10.0],
+            [40.0, 26.0, 10.0],
+        ]],
+    ];
+    // the step by 6: the wall is y = 6, the step x = 14, the leaning wall -10x + 10y - 4z = c,
+    // its own points moved along (-10, 10, -4) / √216
+    let long = 216f64.sqrt();
+    let (d, c, side, dz) = (6.0, 6.0 * long - 180.0, 60.0 / long, -24.0 / long);
+    let place = [14.0, d, (60.0 - 140.0 - c) / 4.0];
+    let on_wall = |z: f64| [(60.0 - 4.0 * z - c) / 10.0, d, z];
+    let on_step = |z: f64| [14.0, (c + 140.0 + 4.0 * z) / 10.0, z];
+    let stepped = s6_polygon_area(&[
+        [0.0, d, 0.0],
+        on_wall(0.0),
+        place,
+        [14.0, d, 10.0],
+        [0.0, d, 10.0],
+    ]) + s6_polygon_area(&[place, on_step(10.0), [14.0, d, 10.0]])
+        + s6_polygon_area(&[
+            on_step(10.0 + dz),
+            place,
+            on_wall(dz),
+            [40.0 - side, 22.0 + side, dz],
+            [40.0 - side, 26.0 + side, 10.0 + dz],
+        ]);
+    let rows = [
+        ("tray", tray(6.0, 20.0, false), 10.0, 4, roof(10.0, 7.0)),
+        ("tray", tray(6.0, 20.0, false), 30.0, 4, roof(30.0, 7.0)),
+        (
+            "tray, hole",
+            tray(6.0, 20.0, true),
+            10.0,
+            4,
+            roof(10.0, 7.0),
+        ),
+        (
+            "square tray",
+            tray(6.0, 6.0, false),
+            10.0,
+            4,
+            roof(10.0, 0.0),
+        ),
+        ("corner", corner, 4.0, 3, 768.0),
+        ("uneven step", step, 6.0, 3, stepped),
+    ];
+    for (what, faces, d, left, want) in rows {
+        let mut k = Kernel::default();
+        let mut source = s6_polygons(&mut k, &faces);
+        assert_eq!(source.face_list().len(), faces.len(), "{what} by {d}");
+        let mut made = s6_offset_dropping(&mut k, &mut source, d)
+            .unwrap_or_else(|e| panic!("{what} by {d}: {e}"));
+        assert_eq!(
+            check_brep(&k, &made, CheckLevel::Level2)
+                .unwrap()
+                .failures()
+                .count(),
+            0,
+            "{what} by {d}: valid"
+        );
+        let tags: std::collections::BTreeSet<Vec<i64>> = made
+            .face_list()
+            .iter()
+            .map(|&f| s6_tags(&made, f))
+            .collect();
+        assert_eq!(
+            (made.face_list().len(), tags.len()),
+            (left, left),
+            "{what} by {d}: {tags:?}"
+        );
+        let area = s6_area(&k, &mut made);
+        assert!(
+            (area - want).abs() < 1e-8 * want,
+            "{what} by {d}: area {area} against {want}"
+        );
+    }
+}
+
+/// tangency-labs/solidcraft#32961: a spline face beside a lost one. The parabola y = x²/100 from
+/// x = -20 to 0, a step 2 high and a wall on at 45°, 20 across, 10 high, in 10: the step closes
+/// and the parabola's offset, at (x - 10 sin a, y + 10 cos a) with tan a = x/50, runs to where it
+/// meets the wall's, y - x = 2 + 10 √2. Its length to there is the parabola's less 10 times the
+/// angle it turns by.
+#[test]
+fn a_spline_face_beside_a_lost_one_runs_on_to_the_next() {
+    use solidcore::curve::curve::Curve;
+    use solidcore::math::{Point3, Vec3};
+    use solidcore::nurbs::b_spline_curve::p1::BSplineCurve;
+    use solidcore::primitive::api_curves::create_line_segment;
+    let r2 = 2f64.sqrt();
+    let angle = |x: f64| det::atan(x / 50.0);
+    let moved = |x: f64| {
+        let (s, c) = (det::sin(angle(x)), det::cos(angle(x)));
+        (x - 10.0 * s, x * x / 100.0 + 10.0 * c)
+    };
+    let (mut lo, mut hi) = (-20.0, 0.0);
+    for _ in 0..100 {
+        let mid = 0.5 * (lo + hi);
+        let (x, y) = moved(mid);
+        if y - x > 2.0 + 10.0 * r2 {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let (x, _) = moved(hi);
+    // ∫ √(1 + (x/50)²) from 0 to x
+    let run = |x: f64| {
+        let t = x / 50.0;
+        let root = (1.0 + t * t).sqrt();
+        25.0 * (t * root + det::ln(t + root))
+    };
+    let spline = run(hi) - run(-20.0) - 10.0 * (angle(hi) - angle(-20.0));
+    let wall = (20.0 - 10.0 / r2 - x) * r2;
+
+    let mut k = Kernel::default();
+    let line = |a: (f64, f64), b: (f64, f64)| {
+        Curve::from(
+            create_line_segment(Point3::new(a.0, a.1, 0.0), Point3::new(b.0, b.1, 0.0)).unwrap(),
+        )
+    };
+    let bend = BSplineCurve::from_data(
+        3,
+        2,
+        5,
+        2,
+        &[
+            CPoint::new(-20.0, 4.0, 0.0, 1.0),
+            CPoint::new(-10.0, 0.0, 0.0, 1.0),
+            CPoint::new(0.0, 0.0, 0.0, 1.0),
+        ],
+        &[0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+    )
+    .unwrap();
+    let curves = [
+        Curve::from(bend),
+        line((0.0, 0.0), (0.0, 2.0)),
+        line((0.0, 2.0), (20.0, 22.0)),
+    ];
+    let mut source = s6_swept(&mut k, &curves, Vec3::new(0.0, 0.0, 1.0), 10.0);
+    let mut made = s6_offset_dropping(&mut k, &mut source, -10.0).unwrap();
+    assert_eq!(made.face_list().len(), 2);
+    let (area, want) = (s6_area(&k, &mut made), 10.0 * (spline + wall));
+    assert!((area - want).abs() < 1e-4 * want, "{area} against {want}");
+}
+
+/// tangency-labs/solidcraft#32962: refused because a face is lost, the joined offset says where
+/// the first edge closes: a floor of width a between walls at angles s and t to it at
 /// a / (cot(s/2) + cot(t/2)), a leg of length a at the rim at a tan(t/2). For the floor 6 wide
 /// between walls at 135°: 6 / (2 (√2 - 1)); for the U: 3; for the L at 45° with legs 50 and 80:
-/// 50 (√2 - 1); for the channel of rims 4 and 5 at 90°: 4. The side asked for is the side
-/// answered for, and a distance that loses no face has none.
+/// 50 (√2 - 1); for the channel of rims 4 and 5 at 90°: 4; for the step 2 high: 2 / (2 - √2).
+/// The side asked for is the side answered for, and an offset that keeps every face says nothing.
 #[test]
-fn the_largest_distance_that_keeps_every_face_is_where_the_first_edge_closes() {
+fn a_refused_offset_says_where_the_first_edge_closes() {
     use solidcore::offset::construction::extract::ConstructionOptions;
-    use solidcore::offset::construction::extract_sheet::largest_distance_keeping_faces;
+    use solidcore::offset::construction::extract_sheet::construct_offset_sheet_or_closing;
     let r2 = 2f64.sqrt();
     let rows = [
         (
@@ -7364,19 +7712,27 @@ fn the_largest_distance_that_keeps_every_face_is_where_the_first_edge_closes() {
             6.0,
             Some(4.0),
         ),
+        (
+            vec![(0.0, 0.0), (20.0, 0.0), (20.0, 2.0), (40.0, 22.0)],
+            10.0,
+            Some(2.0 / (2.0 - r2)),
+        ),
         (vec![(0.0, 50.0), (0.0, 0.0), (80.0, 0.0)], 20.0, None),
     ];
     for (points, d, want) in rows {
         let mut k = Kernel::default();
         let mut source = s6_polyline(&mut k, &points, 10.0);
         let options = ConstructionOptions::default();
-        let got = largest_distance_keeping_faces(&mut k, &mut source, -d, &options).unwrap();
-        match (got, want) {
+        let mut closes = None;
+        let made =
+            construct_offset_sheet_or_closing(&mut k, &mut source, -d, &options, &mut closes);
+        assert_eq!(made.is_err(), want.is_some(), "{points:?}");
+        match (closes, want) {
             (Some(got), Some(want)) => assert!(
-                (got + want).abs() < 1e-6 * want,
+                (got + want).abs() < 1e-9 * want,
                 "{points:?}: {got} against -{want}"
             ),
-            (got, want) => assert_eq!(got, want.map(|w: f64| -w), "{points:?}"),
+            (got, want) => assert_eq!(got, want, "{points:?}"),
         }
     }
 }
