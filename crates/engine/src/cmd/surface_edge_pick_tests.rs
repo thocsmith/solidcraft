@@ -5,8 +5,9 @@
 //!
 //! The free edges of a sheet with one face share a name and are numbered along the axis their
 //! middles spread widest on, so each case works out which edge has the picked one's number. A pick
-//! also keeps which it was of the edges that run its way, and is followed by that; a design saved
-//! without it ([`unranked`]) goes by the number.
+//! also keeps which it was of the edges that run its way, and is followed by that where it is no longer
+//! on the edge with the number and the sheet can't have been turned; a design saved without it
+//! ([`unranked`]) goes by the number.
 
 use serde_json::Value;
 use solidcraft_derive::json;
@@ -525,6 +526,201 @@ fn a_turned_sheet_says_nothing_until_the_number_moves() {
     assert!(said(&mut s, "Extend1").contains("[50, 0, 60] (now the edge through"));
 }
 
+/// A flat sheet W by D (100 by 60) with a corner at the origin, turned about that by A, its far side
+/// (y = D) extended by 10 mm.
+fn flat_extended() -> Session {
+    let mut s = Session::default();
+    for (name, value) in [("A", "0 deg"), ("W", "100 mm"), ("D", "60 mm")] {
+        run(&mut s, "parameters.add", json!({"name": name, "expression": value}));
+    }
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));
+    let corners = json!([[0, 0], ["W*cos(A)", "W*sin(A)"], ["W*cos(A) - D*sin(A)", "W*sin(A) + D*cos(A)"], ["-D*sin(A)", "D*cos(A)"]]);
+    run(&mut s, "sketch.line", json!({"points": corners, "closed": true}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.patch", json!({"sketch": "Outline", "body_name": "Sheet"}));
+    run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[50, 60, 0]], "distance": "10 mm"}));
+    s
+}
+
+/// The box of the rectangle from `low` to `high` turned by `angle` degrees about the origin.
+fn turned_box(angle: f64, low: [f64; 2], high: [f64; 2]) -> [f64; 6] {
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let corners = [[low[0], low[1]], [high[0], low[1]], [high[0], high[1]], [low[0], high[1]]].map(|[x, y]| [x * cos - y * sin, x * sin + y * cos]);
+    let least = |k: usize| corners.iter().map(|c| c[k]).fold(f64::INFINITY, f64::min);
+    let most = |k: usize| corners.iter().map(|c| c[k]).fold(f64::NEG_INFINITY, f64::max);
+    [least(0), least(1), 0.0, most(0), most(1), 0.0]
+}
+
+/// Turned, a flat sheet's other sides run as the picked one did, or more nearly so than it does. Which of
+/// them it was tells nothing then: the number is used, and as the sheet may have another by it, said.
+/// The number is right but at 90 degrees, where it is the near side's, as in 0.72.0.
+#[test]
+fn a_flat_sheet_turned_goes_by_the_number_and_says_so() {
+    let far = ([0.0, 0.0], [100.0, 70.0]);
+    let near = ([0.0, -10.0], [100.0, 60.0]);
+    for (angle, (low, high)) in [(60.0, far), (-60.0, far), (50.0, far), (-50.0, far), (-90.0, far), (90.0, near)] {
+        let mut s = flat_extended();
+        set(&mut s, "A", &format!("{angle} deg"));
+        assert_bounds(&mut s, "Sheet", turned_box(angle, low, high));
+        assert!(said(&mut s, "Extend1").contains("[50, 60, 0] (now the edge through"), "{angle}");
+    }
+    // A quarter turn, and then either size or both changed: still the far side.
+    let mut s = flat_extended();
+    set(&mut s, "A", "-90 deg");
+    set(&mut s, "W", "120 mm");
+    assert_bounds(&mut s, "Sheet", turned_box(-90.0, [0.0, 0.0], [120.0, 70.0]));
+    set(&mut s, "D", "80 mm");
+    assert_bounds(&mut s, "Sheet", turned_box(-90.0, [0.0, 0.0], [120.0, 90.0]));
+    // 60 by 100 is what a quarter turn gives as well: by the number, the right-hand side, and said.
+    let mut s = flat_extended();
+    set(&mut s, "W", "60 mm");
+    set(&mut s, "D", "100 mm");
+    assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 70.0, 100.0, 0.0]);
+    assert!(said(&mut s, "Extend1").contains("[50, 60, 0] (now the edge through"));
+}
+
+/// The upright sheet turned about its left-hand side: the right-hand side, extended, still runs exactly
+/// as it did. At 120 degrees it is the first along x and no longer the last, while the number, along
+/// y, is still right. At -60 the number is the left-hand side's, and it is the last along x still.
+#[test]
+fn an_upright_side_turned_about_another_stays_that_side() {
+    for (angle, sure) in [("120 deg", false), ("-60 deg", true), ("60 deg", true)] {
+        let mut s = Session::default();
+        run(&mut s, "parameters.add", json!({"name": "A", "expression": "0 deg"}));
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Foot"}));
+        let made = run(&mut s, "sketch.line", json!({"points": [[0, 0], ["100 mm*cos(A)", "100 mm*sin(A)"]]}));
+        run(&mut s, "sketch.finish", json!({}));
+        let curves = made["created"]["curves"].clone();
+        run(&mut s, "surface.extrude", json!({"sketch": "Foot", "curves": curves, "distance": "60 mm", "body_name": "Sheet"}));
+        run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[100, 0, 30]], "distance": "10 mm"}));
+        set(&mut s, "A", angle);
+        let degrees: f64 = angle.trim_end_matches(" deg").parse().unwrap();
+        let [x0, y0, _, x1, y1, _] = turned_box(degrees, [0.0, 0.0], [110.0, 0.0]);
+        assert_bounds(&mut s, "Sheet", [x0, y0, 0.0, x1, y1, 60.0]);
+        assert_eq!(said(&mut s, "Extend1").is_empty(), sure, "{angle}");
+    }
+}
+
+/// A flat 100 by 60 sheet with its corners cut at 45 degrees, the far side extended by 10 mm between
+/// the lines of the two cuts, and D made 140. The cuts run neither with that side nor across it, so
+/// they aren't counted, whatever rounding makes of 45 degrees. The area is 100 D, less four corners of
+/// c² / 2, and 10 mm past a side of 100 - 2 c, less 10² / 2 at either end.
+#[test]
+fn sides_at_45_degrees_are_not_counted() {
+    for c in [7.3, 10.0] {
+        let mut s = Session::default();
+        run(&mut s, "parameters.add", json!({"name": "D", "expression": "60 mm"}));
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));
+        let (across, up) = (100.0 - c, format!("D - {c} mm"));
+        let corners = json!([[c, 0], [across, 0], [100, c], [100, up], [across, "D"], [c, "D"], [0, up], [0, c]]);
+        run(&mut s, "sketch.line", json!({"points": corners, "closed": true}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.patch", json!({"sketch": "Outline", "body_name": "Sheet"}));
+        run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[50, 60, 0]], "distance": "10 mm"}));
+        for d in [60.0, 140.0] {
+            set(&mut s, "D", &format!("{d} mm"));
+            assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 100.0, d + 10.0, 0.0]);
+            let area = run(&mut s, "inspect.measure", json!({}))["total"]["area_mm2"].as_f64().unwrap_or(f64::NAN);
+            let want = 100.0 * d - 2.0 * c * c + 10.0 * (100.0 - 2.0 * c) - 100.0;
+            assert!((area - want).abs() < 1e-6, "{c}, {d}: {area}, not {want}");
+            assert_eq!(said(&mut s, "Extend1"), "", "{c}, {d}");
+        }
+    }
+}
+
+/// The far side of a sheet drawn about the origin, which grows both ways; and the floor of a slot 40
+/// wide and 50 deep in the far side of a sheet W by 90, extended by 10 mm into the slot. Narrowed from
+/// 200 to 130 the sheet has the middle of its near side pass the slot's: 130 * 90 - 40 * 50 + 10 * 40.
+#[test]
+fn a_centred_sheet_and_the_floor_of_a_slot_keep_their_sides() {
+    let extended = |name: &str, value: &str, corners: Value, pick: [f64; 3]| {
+        let mut s = Session::default();
+        run(&mut s, "parameters.add", json!({"name": name, "expression": value}));
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));
+        run(&mut s, "sketch.line", json!({"points": corners, "closed": true}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.patch", json!({"sketch": "Outline", "body_name": "Sheet"}));
+        run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [pick], "distance": "10 mm"}));
+        s
+    };
+    let mut s = extended("D", "60 mm", json!([[-50, "-D/2"], [50, "-D/2"], [50, "D/2"], [-50, "D/2"]]), [0.0, 30.0, 0.0]);
+    set(&mut s, "D", "140 mm");
+    assert_bounds(&mut s, "Sheet", [-50.0, -70.0, 0.0, 50.0, 80.0, 0.0]);
+    assert_eq!(said(&mut s, "Extend1"), "");
+    let slot = json!([[0, 0], ["W", 0], ["W", 90], [100, 90], [100, 40], [60, 40], [60, 90], [0, 90]]);
+    let mut s = extended("W", "200 mm", slot, [80.0, 40.0, 0.0]);
+    set(&mut s, "W", "130 mm");
+    assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 130.0, 90.0, 0.0]);
+    let area = run(&mut s, "inspect.measure", json!({}))["total"]["area_mm2"].as_f64().unwrap_or(f64::NAN);
+    assert!((area - 10100.0).abs() < 1e-6, "{area}");
+    assert_eq!(said(&mut s, "Extend1"), "");
+}
+
+/// Moved up and made higher than wide, the sheet has neither end nor the middle of its box where it was
+/// along z, and nothing tells that from a half turn: the number is used, as before, and said.
+#[test]
+fn a_side_of_a_sheet_both_moved_and_resized_goes_by_the_number() {
+    let mut s = extended();
+    set(&mut s, "z0", "20 mm");
+    assert_bounds(&mut s, "Sheet", [0.0, 0.0, 20.0, 100.0, 0.0, 90.0]);
+    assert_eq!(said(&mut s, "Extend1"), "");
+    set(&mut s, "H", "140 mm");
+    assert_bounds(&mut s, "Sheet", [0.0, 0.0, 20.0, 110.0, 0.0, 160.0]);
+    assert!(said(&mut s, "Extend1").contains("[50, 0, 60] (now the edge through"));
+}
+
+/// A flat 100 by 60 sheet, its far side extended, and then a notch of 20 by 20 cut before that from the
+/// corner at the origin. Three sides run as the far side does and not two, so which of two it was tells
+/// nothing. By the number, the third of six by x, it is the notch's upright side, as before, and said:
+/// 100 * 60 - 20 * 20 + 10 * 20.
+#[test]
+fn a_side_added_that_runs_as_the_picked_one_leaves_the_number() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));
+    run(&mut s, "sketch.line", json!({"points": [[0, 0], [100, 0], [100, 60], [0, 60]], "closed": true}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.patch", json!({"sketch": "Outline", "body_name": "Sheet"}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Corner"}));
+    run(&mut s, "sketch.line", json!({"points": [[20, -5], [20, 20], [-5, 20]]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.trim", json!({"body": "Sheet", "curves": {"sketch": "Corner"}, "keep": [50, 30, 0], "name": "Notch"}));
+    run(&mut s, "timeline.suppress", json!({"feature": "Notch", "suppressed": true}));
+    run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[50, 60, 0]], "distance": "10 mm"}));
+    assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 100.0, 70.0, 0.0]);
+    run(&mut s, "timeline.suppress", json!({"feature": "Notch", "suppressed": false}));
+    let area = run(&mut s, "inspect.measure", json!({}))["total"]["area_mm2"].as_f64().unwrap_or(f64::NAN);
+    assert!((area - 5800.0).abs() < 1e-6, "{area}");
+    assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 100.0, 60.0, 0.0]);
+    assert!(said_last(&mut s).contains("[50, 60, 0] (now the edge through"));
+}
+
+/// In a part moved by (200, 30, 0) the picked side is followed as well, in the part's own frame.
+#[test]
+fn a_side_picked_in_a_moved_part_stays_that_side() {
+    let mut s = Session::default();
+    run(&mut s, "component.create", json!({"name": "Part", "grounded": false, "activate": true}));
+    upright(&mut s);
+    run(&mut s, "occurrence.move", json!({"occurrence": "Part:1", "translate": [200, 30, 0]}));
+    run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[250, 30, 60]], "distance": "10 mm"}));
+    for h in [60.0, 140.0] {
+        set(&mut s, "H", &format!("{h} mm"));
+        assert_bounds(&mut s, "Sheet", [200.0, 30.0, 0.0, 300.0, 30.0, h + 10.0]);
+        assert_eq!(said_last(&mut s), "", "{h}");
+    }
+}
+
+/// A name given another number by hand, in a saved design or a script, is that edge's: the first by x
+/// is the left-hand edge.
+#[test]
+fn a_number_changed_by_hand_is_the_one_used() {
+    let mut s = saved_and_opened(&extended(), |doc| {
+        let extend = doc["features"].as_array_mut().unwrap().iter_mut().find(|f| f["name"] == "Extend1").unwrap();
+        let name = extend["edge_names"][0].as_str().and_then(|name| name.strip_suffix("~3")).unwrap().to_string();
+        extend["edge_names"][0] = json!(format!("{name}~1"));
+    });
+    assert_bounds(&mut s, "Sheet", [-10.0, 0.0, 0.0, 100.0, 0.0, 60.0]);
+}
+
 /// The top edge of a flat 100 by 60 sheet, one end lowered by 10: it no longer runs quite as it did
 /// and the pick is off it, while the foot still runs so. It is the edge picked all the same.
 /// 100 (60 + 50) / 2 and 10 mm past an edge of sqrt(100² + 10²).
@@ -552,7 +748,7 @@ fn a_place_left_from_an_earlier_pick_is_not_used() {
     set(&mut s, "H", "140 mm");
     run(&mut s, "timeline.edit", json!({"feature": "Extend1", "set": {"edges": [[50, 0, 140]]}}));
     let mut place = serde_json::to_value(&old[0]).unwrap();
-    assert_eq!(place.as_object_mut().unwrap().remove("rank"), Some(json!({"along": "z", "before": 1, "of": 2})));
+    assert_eq!(place.as_object_mut().unwrap().remove("rank"), Some(json!({"along": "z", "before": 1, "of": 2, "number": 3})));
     for places in [vec![place.clone()], vec![place.clone(), place]] {
         let mut left = saved_and_opened(&s, |doc| {
             let extend = doc["features"].as_array_mut().unwrap().iter_mut().find(|f| f["name"] == "Extend1").unwrap();
@@ -920,6 +1116,34 @@ fn a_pick_where_a_hole_starts_is_on_that_hole() {
         assert!((bounds(&mut s, "Strip")[3] - 185.0).abs() < 1e-3);
         let said = said_last(&mut s);
         assert!(said.starts_with(&format!("may be on a different edge than was picked: {text} (now the edge through [")), "{said}");
+    }
+}
+
+/// Holes of radius 5 in a plate 100 by 200, one of them at x = X, and a strip from another. The plate is
+/// longest along y, so moving the one along x leaves the numbers, and the strip, though the two have
+/// changed places along x: past the other (40 to 80, beside 60), or out of line with it (30 to 31).
+#[test]
+fn a_hole_moved_past_the_picked_one_leaves_it_picked() {
+    for (from, to, centres, at) in [
+        ("40 mm", "80 mm", json!([["X", 50], [60, 60]]), [60.0, 60.0]),
+        ("30 mm", "31 mm", json!([["X", 90], [30, 110], [70, 90], [70, 110]]), [30.0, 110.0]),
+    ] {
+        let mut s = Session::default();
+        run(&mut s, "parameters.add", json!({"name": "X", "expression": from}));
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));
+        run(&mut s, "sketch.line", json!({"points": [[0, 0], [100, 0], [100, 200], [0, 200]], "closed": true}));
+        for centre in centres.as_array().unwrap() {
+            run(&mut s, "sketch.circle.center", json!({"center": centre, "radius": 5}));
+        }
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.patch", json!({"sketch": "Outline", "profiles": [0], "body_name": "Plate"}));
+        let [x, y] = at;
+        strip(&mut s, "Plate", [x + 5.0, y, 0.0], "40 mm", |s| run(s, "sketch.circle.center", json!({"center": at, "radius": 5})));
+        set(&mut s, "X", to);
+        let got = bounds(&mut s, "Strip");
+        let want = [x - 5.0, y - 5.0, 0.0, x + 5.0, y + 5.0, 40.0];
+        assert!(got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-3), "{got:?}, not {want:?}");
+        assert_eq!(said_last(&mut s), "", "{to}");
     }
 }
 
