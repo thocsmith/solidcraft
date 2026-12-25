@@ -1,0 +1,13 @@
+gate-sc|sc|cargo check -p cad-geom -p solidcore-kernel -p solidcore-ops -p solidcore-offset -p solidcore-blend --tests
+gate-chk|root|cargo check -p solidcraft-smlib -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc --tests
+gate-eng|root|cargo check -p solidcraft-engine -p solidcraft-ui-egui --tests
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel
+cli|root|cargo build -p solidcraft-cli
+geom|sc|cargo test -p cad-geom --lib -- path thickness_ramp
+ks-surf|root|cargo test -p solidcraft-kernel-solidcore --lib -- surface_extend surface_trim surfaces:: surface_offset:: delete_rounds
+smlib|root|cargo test -p solidcraft-smlib --lib
+kern|root|cargo test -p solidcraft-kernel --lib -- result_versions
+doc|root|cargo test -p solidcraft-doc --lib -- feature_walk format:: model_cache pick_distances size_places eval_cost
+eng|root|cargo test -p solidcraft-engine --lib -- cmd::surface:: mutual_trim midsurface delete_face surface_edge_pick schema:: length_fields
+x-app-geometry|root|cargo xtask app-geometry
+x-layers|root|cargo xtask layers --base upstream/main

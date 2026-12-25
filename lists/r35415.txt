@@ -1,0 +1,29 @@
+gate-sc|sc|cargo check -p solidcore-kernel -p solidcore-ops --tests
+gate-chk|root|cargo check -p solidcraft-kernel -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-exchange --tests
+gate-eng|root|cargo check -p solidcraft-engine --tests
+gate-ui|root|cargo check -p solidcraft-ui-egui --tests
+core-new|sc|cargo test -p solidcore-kernel --lib -- eval::own_surface eval::pcurve curve::from_parameters
+core-ops|sc|cargo test -p solidcore-ops --test face_cvs
+core-ops-lib|sc|cargo test -p solidcore-ops --lib -- surface_cvs trim
+kern|root|cargo test -p solidcraft-kernel-solidcore --lib -- nets splitface surface_trim
+rv|root|cargo test -p solidcraft-kernel --lib -- result_versions nets
+doc|root|cargo test -p solidcraft-doc --lib -- own_surface split_at_knot net_edit edit_face format:: feature_walk split_face
+eng-new|root|cargo test -p solidcraft-engine --lib -- cmd::edit_face
+eng-near|root|cargo test -p solidcraft-engine --lib -- control_net net_edits surface_match untrim
+schema|root|cargo test -p solidcraft-engine --lib -- schemas_and_the_key_check_agree
+schema-int|root|cargo test -p solidcraft-engine --test integration unit::schema unit::split_face
+exch|root|cargo test -p solidcraft-exchange
+ui|root|cargo test -p solidcraft-ui-egui --lib -- trim split_face extend
+fmtp|root|bash scripts/test-format-pending.sh
+cli|root|cargo build -p solidcraft-cli
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-kernel-api -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+nodef|root|cargo check -p solidcraft-kernel --no-default-features
+kstub|root|cargo xtask kernel-stub
+x-app-geometry|root|cargo xtask app-geometry
+x-maths-copies|root|cargo xtask maths-copies
+x-lists|root|cargo xtask lists
+x-layers|root|cargo xtask layers --base upstream/main
+smlib|root|cargo test -p solidcraft-smlib --lib -- every_entry_point_answers
+eng-frames|root|cargo test -p solidcraft-engine --lib -- frames redefine kernel_cases length_fields
+x-assets|root|cargo xtask assets

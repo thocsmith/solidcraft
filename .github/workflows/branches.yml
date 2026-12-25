@@ -1,0 +1,45 @@
+# Runs the checks of several branches of this fork, each on its own free GitHub runner.
+# For a fork only; this branch holds nothing but these files. The token only reads.
+name: Branch checks
+on:
+  push:
+    branches: ["kci"]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "false"
+  CARGO_BUILD_JOBS: "3"
+  RUST_MIN_STACK: "8388608"
+  SOLIDCRAFT_GPU: software
+jobs:
+  checks:
+    name: ${{ matrix.run }}
+    if: github.repository_owner != 'tangency-labs'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        include: [{"run":"rwfall","sha":"043b9007fd668c9197c59e3f7591802669368fba"},{"run":"rjoined","sha":"c073cdd0f2dd642e5ae6fffbb19a7369b7de2082"},{"run":"rstitch","sha":"d8b01eac5dd20cdcc41d0768aa077c71a20f7dc9"},{"run":"rmidwalls","sha":"4a486a435fc0bef1cb7d8256f24c7e914761efb7"},{"run":"rborder","sha":"38ce3b9be5d2c994e2aa122812ccec68e9f869d8"},{"run":"rjtrim","sha":"353fdb027a070c12b5003a5c78bf6a3bbcf384e7"},{"run":"r38616","sha":"a4ae6943e1b830ba8663a64a863eef2b99639ecf"},{"run":"r40120","sha":"6be557b33a8c89eb7cecc703b5b141bd499a03bd"},{"run":"r40121","sha":"5936876183c4ed5bfec5f2d81e5361830f175318"},{"run":"r33031","sha":"cd5f755ac770014a18043add88cfba6cce72daf9"},{"run":"r32026","sha":"f80fd9c53b4adbc0f51c72007502d8f919510572"},{"run":"r36722","sha":"28b67b1c14528314fe2f9f2aeb48f2ec9c5fc3cb"},{"run":"r35415","sha":"eeff1daaa09eb0418ff4b78bb585b247755b0a0f"},{"run":"r24356","sha":"8b8c39cad5c614ad35a6288406bd800b3ae5b09c"},{"run":"r34045b","sha":"4ee6f5152accc32fcdb2d24bf6795c68147eef5b"},{"run":"r35565","sha":"c6e4a7ba73b83802820659a11fe82c7159a9c2ee"},{"run":"r36283","sha":"9dd5daa605e320262b21db6caccf7cd7f565e32f"},{"run":"m36280","sha":"304472120a33bf5ea328388c2e09702bd6477329"}]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ci
+          persist-credentials: false
+      - name: Make room
+        run: ci/setup.sh gpu
+      - name: Get the source
+        run: |
+          git clone -q --filter=blob:none --no-checkout "https://github.com/$GITHUB_REPOSITORY" src
+          cd src
+          git remote add upstream https://github.com/tangency-labs/solidcraft
+          git fetch -q --filter=blob:none upstream main
+          git checkout -q --detach ${{ matrix.sha }}
+          git log -1 --oneline
+          [ ! -d ../ci/home/${{ matrix.run }} ] || cp -R ../ci/home/${{ matrix.run }}/. ~/
+      - name: Run the list
+        working-directory: src
+        run: python3 -I "$GITHUB_WORKSPACE/ci/rows.py" "$GITHUB_WORKSPACE/ci/lists/${{ matrix.run }}.txt"

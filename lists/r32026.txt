@@ -1,0 +1,25 @@
+gate-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc --tests
+gate-eng|root|cargo check -p solidcraft-engine --tests
+sc-chk|sc|cargo check -p cad-geom -p solidcore-kernel -p solidcore-ops --tests
+sc-new|sc|cargo test -p solidcore-kernel --lib -- validation::slices validation::crossing
+sc-geom|sc|cargo test -p cad-geom --lib -- space_section
+sc-clip|sc|cargo clippy -p cad-geom -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+time|root|cargo test -p solidcraft-kernel-solidcore --lib -- a_loft_of_many_walls_and_sections --nocapture
+kern-new|root|cargo test -p solidcraft-kernel-solidcore --lib -- loft_space_solid
+kern-loft|root|cargo test -p solidcraft-kernel-solidcore --lib -- loft surfaces fill repair
+eng-new|root|cargo test -p solidcraft-engine --test sketch3d_profiles
+schema|root|cargo test -p solidcraft-engine --test integration unit::schema
+keys|root|cargo test -p solidcraft-engine --test integration schemas_and_the_key_check_agree
+eng-loft|root|cargo test -p solidcraft-engine -- loft
+doc|root|cargo test -p solidcraft-doc --lib -- loft format:: lineage
+rv|root|cargo test -p solidcraft-kernel --lib -- result_versions
+cli|root|cargo build -p solidcraft-cli
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+pend|root|bash scripts/test-result-versions-pending.sh
+kstub|root|cargo xtask kernel-stub
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+x-app-geometry|root|cargo xtask app-geometry
+x-maths-copies|root|cargo xtask maths-copies
+x-layers|root|cargo xtask layers --base upstream/main
+mrg|root|bash ~/mrg.sh
+mrg-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --tests

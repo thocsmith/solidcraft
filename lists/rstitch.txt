@@ -1,0 +1,17 @@
+gate-sc|sc|cargo check -p solidcore-kernel -p solidcore-ops --tests
+one-way|sc|cargo test -p solidcore-kernel --lib -- one_way
+ops-new|sc|cargo test -p solidcore-ops --test ops -- stitch::
+core-stitch|sc|cargo test -p solidcore-kernel --lib -- stitch
+ops-lib|sc|cargo test -p solidcore-ops --lib -- stitch offset sweep
+gate-root|root|cargo check -p solidcraft-kernel -p solidcraft-engine --tests
+cli|root|cargo build -p solidcraft-cli
+cases|root|python3 ~/stitch-order/cases.py target/debug/solidcraft-cli check
+orders|root|python3 ~/stitch-order/compare_orders.py ~/stitch-order/rel-0.72.0.json target/debug/solidcraft-cli
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib -- surfaces:: midsurface
+rv|root|cargo test -p solidcraft-kernel --lib -- result_versions
+eng-new|root|cargo test -p solidcraft-engine --lib -- sheets_on_a_line_facing_apart
+eng|root|cargo test -p solidcraft-engine --lib -- stitch open_saved_model
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clip|root|cargo clippy -p solidcraft-engine --all-targets -- -D warnings
+pend|root|bash scripts/test-result-versions-pending.sh
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
