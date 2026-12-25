@@ -425,7 +425,7 @@ def main():
     ap.add_argument("--phase", choices=["before", "after"])
     ap.add_argument("--out")
     ap.add_argument("lists", nargs="*")
-    a = ap.parse_args()
+    a = ap.parse_intermixed_args()
     lists, wrong = read_lists(a.lists)
     for line in wrong:
         print(f"::error title=Shot list::{line}")
