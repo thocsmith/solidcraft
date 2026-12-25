@@ -180,30 +180,6 @@ impl PathSpan {
         }
     }
 
-    /// The segment run the other way: the same curve from its end to its start. `None` for a
-    /// free-form span that does not evaluate ([`PathSpan::space_bezier`]).
-    #[must_use]
-    pub fn reversed(&self) -> Option<PathSpan> {
-        match *self {
-            PathSpan::Line { a, b } => Some(PathSpan::Line { a: b, b: a }),
-            PathSpan::Arc {
-                center,
-                axis,
-                angle,
-                ..
-            } => Some(PathSpan::Arc {
-                a: self.end(),
-                center,
-                axis: -axis,
-                angle,
-            }),
-            PathSpan::Curve { .. } | PathSpan::Bezier(_) => {
-                let ctrl: Vec<HPoint> = self.space_bezier()?.ctrl().iter().rev().copied().collect();
-                SpaceBezier::new(&ctrl).map(PathSpan::Bezier)
-            }
-        }
-    }
-
     /// The segment as the rational Bézier span in space that is the same curve on the same
     /// parameter: a sketch cubic, Bézier or conic carried onto its plane (an affine image keeps
     /// the weights). `None` for a line or an arc, which have closed forms of their own, and for a
@@ -838,7 +814,7 @@ mod tests {
             a: p(1.0, 2.0),
             b: p(4.0, 6.0),
         };
-        let back = line.reversed().unwrap();
+        let back = line.reversed();
         assert!(near(back.start(), p(4.0, 6.0)) && near(back.end(), p(1.0, 2.0)));
 
         let arc = PathSpan::Arc {
@@ -847,7 +823,7 @@ mod tests {
             axis: Vec3::new(0.0, 0.0, 1.0),
             angle: std::f64::consts::FRAC_PI_2,
         };
-        let back = arc.reversed().unwrap();
+        let back = arc.reversed();
         assert!(near(back.start(), p(0.0, 2.0)) && near(back.end(), p(2.0, 0.0)));
         let PathSpan::Arc { axis, angle, .. } = back else {
             panic!("an arc stays an arc");
@@ -861,9 +837,9 @@ mod tests {
             w: 1.0,
         });
         let span = PathSpan::Bezier(SpaceBezier::new(&ctrl).unwrap());
-        let back = span.reversed().unwrap();
+        let back = span.reversed();
         assert!(near(back.start(), p(4.0, 1.0)) && near(back.end(), p(0.0, 0.0)));
-        let twice = back.reversed().unwrap();
+        let twice = back.reversed();
         assert!(near(twice.start(), span.start()) && near(twice.end(), span.end()));
     }
 
