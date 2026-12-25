@@ -17,8 +17,9 @@
 //!   face): there is no face on its far side to meet. It stays in `Σ`, turned over, and its
 //!   neighbour ends where its offset crosses it.
 //!
-//! Everything else (a corner of more than three edges beside an edge that closes, a line whose
-//! sides are not one edge each, curved sides) has no one answer here and is refused in words
+//! Everything else (a corner of more than three edges beside an edge that closes, a corner at the
+//! rim that a third face reaches, a loop inside a face closing, a line whose sides are not one
+//! straight edge each) has no one answer here and is refused in words
 //! ([`NO_MEETING`]); the caller keeps the faces apart.
 //!
 //! **When an edge closes.** Between closings each corner moves in proportion to the distance
@@ -443,7 +444,9 @@ impl Front {
             if !self.is_followed(i) {
                 continue;
             }
-            let Some(&place) = places.get(&i) else {
+            // a loop inside a face that closes is no corner's turn: the face closes over there
+            let inside = self.inner.values().any(|set| set.contains(&i));
+            let Some(&place) = places.get(&i).filter(|_| !inside) else {
                 return Ok(Err(NO_MEETING));
             };
             if let Err(why) = self.flip(i, place, images, closing.at) {
@@ -586,6 +589,11 @@ impl Front {
             if let Some(e) = self.edges.get_mut(made) {
                 e.span = e.span.max(span);
                 e.in_place_of = in_place_of;
+            }
+            for (i, side) in [(one, a), (two, b)] {
+                if let Some(inner) = self.inner.get_mut(&side).filter(|set| set.contains(&i)) {
+                    inner.insert(made);
+                }
             }
             for i in [one, two] {
                 if let Some(e) = self.edges.get_mut(i) {
