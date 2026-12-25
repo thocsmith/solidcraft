@@ -652,6 +652,8 @@ struct EditSteps {
     pre: Vec<String>,
     before: Option<Unedited>,
     guard: Option<super::sketch_group::GroupGuard>,
+    /// The pieces of projected curves that follow nothing since the links were refreshed.
+    released: Vec<String>,
 }
 
 /// What a strict edit compares the changed sketch with, to tell what it changed (see [`Strict`]).
@@ -675,8 +677,13 @@ impl EditSteps {
         if sk.patterns.iter().any(solidcraft_sketch::SketchPattern::has_expressions) {
             doc.apply_pattern_values(&doc.param_values_with(live_driven.as_ref()).0, &mut sk)?;
         }
+        // Pieces whose projected curve the model no longer gives go on as ordinary splines.
+        let mut released = Vec::new();
         if !links_fresh {
+            let live = |sk: &Sketch, id: &String| sk.curve_index(id).is_some_and(|c| sk.cut_spline_source(c).is_some());
+            let pieces: Vec<String> = sk.cut_splines().into_iter().filter_map(|(c, _)| Some(sk.curves.get(c)?.id.clone())).collect();
             super::sketch_project::refresh(s, doc, id, &mut sk);
+            released.extend(pieces.into_iter().filter(|piece| !live(&sk, piece)));
         }
         if strict && let Some(shown) = shown_if_shrunk(s, doc, id, live_driven.as_ref(), &sk) {
             sk = shown;
@@ -702,14 +709,14 @@ impl EditSteps {
         });
         // A closed group keeps its shape, and an open one keeps everything outside it still.
         let guard = super::sketch_group::GroupGuard::new(&sk);
-        Ok((sk, EditSteps { id, live_driven, stored, pre, before, guard }))
+        Ok((sk, EditSteps { id, live_driven, stored, pre, before, guard, released }))
     }
 
     /// The changed sketch `sk` solved as `left` asks, settled, and checked as the design would
     /// keep it. When it returns [`Left::Solved`] (and offsets need not be recomputed) the sketch
     /// is not solved again and the report is `None`.
     fn finish(self, doc: &solidcraft_doc::Document, sk: &mut Sketch, left: Left, analysis: Analysis) -> Result<Option<SolveReport>> {
-        let EditSteps { id, live_driven, stored, pre, before, guard } = self;
+        let EditSteps { id, live_driven, stored, pre, before, guard, mut released } = self;
         if let Some(guard) = &guard {
             guard.check(sk, "")?;
         }
@@ -719,7 +726,7 @@ impl EditSteps {
             sk.prune_groups_and_axes();
         }
         // A piece whose end the edit let off its projected curve is an ordinary spline from here.
-        let released = sk.settle_cut_pieces();
+        released.extend(sk.settle_cut_pieces());
         if let Some(why) = sk.cut_piece_misuse(&pre) {
             return Err(EngineError::Other(why));
         }
@@ -1262,8 +1269,11 @@ fn connect_points_keeping(sk: &mut Sketch, first: usize, p: &Value, joined: &[us
     if !bool_(p, "connect").unwrap_or(true) {
         return Ok(Vec::new());
     }
-    // The existing points by x, for a range lookup per new point.
-    let mut old: Vec<(Vec2, usize)> = (0..first.min(sk.points.len())).filter_map(|i| Some((sk.point(i)?, i))).collect();
+    // The existing points by x, for a range lookup per new point. None behind a piece of a
+    // projected curve: nobody sees that something is there.
+    let mut behind = vec![false; sk.points.len()];
+    sk.mark_points_behind_pieces(&mut behind);
+    let mut old: Vec<(Vec2, usize)> = (0..first).zip(&behind).filter(|(_, behind)| !**behind).filter_map(|(i, _)| Some((sk.point(i)?, i))).collect();
     old.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
     let mut ties = Vec::new();
     for q in first..sk.points.len() {
@@ -7633,6 +7643,9 @@ fn move_points(s: &mut Session, p: &Value) -> Result<Value> {
         if moves.len() > sk.points.len().max(1) {
             return Err(bad(cmd, "`moves` lists more moves than the sketch has points"));
         }
+        // `near` finds only points that show.
+        let mut behind = vec![false; sk.points.len()];
+        sk.mark_points_behind_pieces(&mut behind);
         // Every point is found before any moves, so `near` reads the sketch as it was.
         let mut picked = Vec::with_capacity(moves.len());
         for (k, m) in moves.iter().enumerate() {
@@ -7642,7 +7655,11 @@ fn move_points(s: &mut Session, p: &Value) -> Result<Value> {
                 Some(v) => {
                     let at =
                         vec2(v).ok_or_else(|| bad(cmd, format!("moves[{k}]: `near` must be a point [x, y] of numbers (each below 1e9 in size)")))?;
-                    let mut d: Vec<(f64, usize)> = (0..sk.points.len()).filter_map(|i| Some((sk.point(i)?.dist(at), i))).collect();
+                    let mut d: Vec<(f64, usize)> = (0..sk.points.len())
+                        .zip(&behind)
+                        .filter(|(_, behind)| !**behind)
+                        .filter_map(|(i, _)| Some((sk.point(i)?.dist(at), i)))
+                        .collect();
                     d.sort_by(|a, b| a.0.total_cmp(&b.0));
                     match d.as_slice() {
                         [(best, q), rest @ ..] if *best <= tol => {

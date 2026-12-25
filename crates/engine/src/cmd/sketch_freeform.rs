@@ -227,8 +227,14 @@ pub(super) fn extension_hits(sk: &Sketch, ci: usize, seg: &Seg2, cmd: &str) -> R
     let record = recorded(seg, cmd)?;
     let mut budget = 1_000_000usize;
     let mut out = Vec::new();
+    // The rest of a cut projected curve shows nowhere, so nothing stops there.
+    let hidden = sk.cut_sources();
     for (oi, curve) in sk.curves.iter().enumerate() {
-        if oi == ci || curve.spline_guide_owner() == Some(own.as_str()) || curve.spline_guide_owner().is_some() {
+        if oi == ci
+            || hidden.get(oi).copied().unwrap_or(false)
+            || curve.spline_guide_owner() == Some(own.as_str())
+            || curve.spline_guide_owner().is_some()
+        {
             continue;
         }
         let mut found = match sk.shape(oi) {
