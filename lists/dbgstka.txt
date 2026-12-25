@@ -1,0 +1,1 @@
+stk-fillet|root|cargo test -p solidcraft-engine --lib -- a_fillet_on_a_spline_edge_fits_a_window_threads_stack --nocapture
