@@ -286,7 +286,7 @@ fn follow(
     }
     let ends: Vec<[Option<Point2>; 2]> = runs
         .iter()
-        .map(|r| [r.on.first(), r.on.last()].map(Option::copied))
+        .map(|r| [r.on.first(), r.on.last()].map(Option::<&_>::copied))
         .collect();
     for (i, run) in runs.iter_mut().enumerate().filter(|(_, r)| r.is_point()) {
         let before = i
