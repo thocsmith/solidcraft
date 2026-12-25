@@ -1,0 +1,8 @@
+k-fix|sc|cargo test -p solidcore-kernel --lib -- a_whole_cone_s_straight a_cone_turned_far
+k-arcs-MUST-FAIL|sc|DIAG_TURN=arcs cargo test -p solidcore-kernel --lib -- a_whole_cone_s_straight a_cone_turned_far
+k-arcs-met|sc|DIAG_TURN=arcs DIAG_LINES=met cargo test -p solidcore-kernel --lib -- a_whole_cone_s_straight
+k-plain|sc|DIAG_TURN=plain cargo test -p solidcore-kernel --lib -- a_whole_cone_s_straight
+e-fix|root|cargo test -p solidcraft-engine --lib -- --nocapture a_cone_extended_by_0_69_2
+e-arcs-MUST-FAIL|root|DIAG_TURN=arcs cargo test -p solidcraft-engine --lib -- --nocapture a_cone_extended_by_0_69_2
+e-arcs-met|root|DIAG_TURN=arcs DIAG_LINES=met cargo test -p solidcraft-engine --lib -- --nocapture a_cone_extended_by_0_69_2
+e-plain|root|DIAG_TURN=plain cargo test -p solidcraft-engine --lib -- --nocapture a_cone_extended_by_0_69_2

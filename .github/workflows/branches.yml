@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"r36289s","sha":"6d8be773f556a5f90617ea5eef0c7899dc58e6f8","rows":["gate-ks","ks","kern-sc","ops-sc","cli","sweep-smooth","sweep-new","sweep-old","eng","doc"]},{"run":"r36289r","sha":"6d8be773f556a5f90617ea5eef0c7899dc58e6f8","rows":["fmt","fmt-sc","red-first","red-second","red-across","clip-ks","chk","ui","clip-sc","panic","x-maths-copies","x-layers","rv"]}]
+        include: [{"run":"rconed","sha":"adfcb5999354589bc645c77a0a0834b44cf42ac1","rows":["k-fix","k-arcs-MUST-FAIL","k-arcs-met","k-plain","e-fix","e-arcs-MUST-FAIL","e-arcs-met","e-plain"]},{"run":"rcone142","sha":"9b7c98468258f4a25fc5abad3e5639401be8837c","rows":["gate-chk-sc","kern","opsx","ksc","eng","clippy-sc","clippy","fmt-sc","fmt","merge","merge-chk"]},{"run":"rcone166","sha":"9ffa775c084222d9f4f73582f6d890a5d879d888","rows":["gate-chk-sc","kern","opsx","ksc","eng","clippy-sc","clippy","fmt-sc","fmt","merge","merge-chk"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -93,14 +93,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[10] }}
         working-directory: src
         run: $ROW 10
-      - name: ${{ matrix.rows[11] }}
-        if: ${{ !cancelled() && matrix.rows[11] }}
-        working-directory: src
-        run: $ROW 11
-      - name: ${{ matrix.rows[12] }}
-        if: ${{ !cancelled() && matrix.rows[12] }}
-        working-directory: src
-        run: $ROW 12
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
