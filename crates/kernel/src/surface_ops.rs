@@ -313,8 +313,8 @@ pub fn extend_up_to_point(
 /// saying how far it is from the curve where it doesn't.
 ///
 /// # Errors
-/// Those of [`extend_surface`], pieces that don't join, a curve that crosses the sheet, and a law
-/// extension.
+/// Those of [`extend_surface`], pieces that don't join, a curve that crosses the sheet anywhere but
+/// across a picked edge, and an Angle extension.
 pub fn extend_up_to_curve(
     body: &Body,
     at: &[Vec3],

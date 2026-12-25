@@ -3559,7 +3559,7 @@ fn off_the_curve(n: &kernel::ExtendNote) -> Option<String> {
     let apart = |v: f64| if v >= 0.0005 { mm(v) } else { format!("{v:.1e}") };
     match n {
         kernel::ExtendNote::PassesCurveBy { distance, at } => Some(format!(
-            "Surface Extend: the curve does not lie on the extended surface: the new edge is up to {} mm from it, at [{}, {}, {}]. The surface is not bent to reach it.",
+            "Surface Extend: the curve does not lie on the extended surface: the new edge is up to {} mm from it, at [{}, {}, {}]. The surface is not bent to reach it, and Stitch at its default tolerance may leave that gap open.",
             apart(*distance),
             mm(at.x),
             mm(at.y),

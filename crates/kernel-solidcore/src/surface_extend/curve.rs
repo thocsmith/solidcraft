@@ -47,7 +47,7 @@ use crate::{KernelError, PathSeg, Result, SplitTool};
 /// be said where the new edge is not the curve.
 ///
 /// # Errors
-/// [`KernelError::Invalid`] for no curve, pieces that don't join into one, a law extension (not
+/// [`KernelError::Invalid`] for no curve, pieces that don't join into one, an Angle extension (not
 /// supported yet), a curve the extension never comes to lie under, one that crosses the sheet anywhere
 /// but across a picked edge, and one round the sheet that lies in no plane; [`KernelError::Failed`] where
 /// the new edge could not be measured against the curve; and [`super::extend_surface`]'s, up to that tool.

@@ -58,11 +58,19 @@ fn an_extension_up_to_a_curve_follows_it() {
         is(&opened, 480.0, "opened");
         run(&mut opened, "parameters.change", json!({"name": "L", "expression": "30 mm"}));
         is(&opened, 600.0, "opened and changed");
-        // A change that breaks a feature is kept or refused as any other is; either way the sheet is not cut.
-        if s.execute("parameters.change", &json!({"name": "L", "expression": "15 mm"})).is_ok() {
-            assert!(s.model.result(id).unwrap().error.is_some(), "{mode}: {}", area(&s, "Sheet"));
-            run(&mut s, "parameters.change", json!({"name": "L", "expression": "27 mm"}));
-            is(&s, 540.0, "back past the edge");
+        // A change that breaks a feature is kept or refused as any other is; either way it says why and the
+        // sheet is not cut.
+        match s.execute("parameters.change", &json!({"name": "L", "expression": "15 mm"})) {
+            Ok(_) => {
+                let said = s.model.result(id).unwrap().error.clone().unwrap_or_default();
+                assert!(said.contains("crosses the sheet itself"), "{mode}: {said:?}, {}", area(&s, "Sheet"));
+                run(&mut s, "parameters.change", json!({"name": "L", "expression": "27 mm"}));
+                is(&s, 540.0, "back past the edge");
+            }
+            Err(e) => {
+                assert!(e.to_string().contains("crosses the sheet itself"), "{mode}: {e}");
+                is(&s, 480.0, "refused, so as it was");
+            }
         }
     }
 }
@@ -81,7 +89,7 @@ fn a_curve_off_the_extension_is_said_with_its_gap() {
 
 /// Planar curves of a sketch: the line named, or both pieces of a corner line with none named (the edge goes to
 /// x = 25 at y = 0, to 30 at y = 10, and back to 25 at y = 20: 20 · 27.5 = 550); construction geometry is
-/// left out. A curve the sketch does not have, a law extension and an unknown key are refused.
+/// left out. A curve the sketch does not have, an Angle extension and an unknown key are refused.
 #[test]
 fn planar_curves_of_a_sketch_are_picked_by_id() {
     let mut s = Session::default();
@@ -105,6 +113,120 @@ fn planar_curves_of_a_sketch_are_picked_by_id() {
     run(&mut s, "edit.undo", json!({}));
     run(&mut s, "surface.extend", extend(json!({"up_to": {"sketch": "Curve", "curves": ["high", "low"]}})));
     is(&s, 550.0, "named, the other way round");
+}
+
+/// `{origin, normal}` is a plane whatever else it holds, a sketch's name too, as before a curve could be given.
+#[test]
+fn a_plane_with_a_sketch_beside_it_is_still_a_plane() {
+    let mut s = Session::default();
+    sheet(&mut s);
+    line_at_l(&mut s, 0.0);
+    let plane = json!({"origin": [24, 0, 0], "normal": [1, 0, 0], "sketch": "Curve"});
+    run(&mut s, "surface.extend", extend(json!({"up_to": plane})));
+    is(&s, 480.0, "up to the plane x = 24, not the line x = 27");
+}
+
+/// How the seam of [`sheets_up_to_one_curve_stitch`] is given.
+#[derive(Clone, Copy, Debug)]
+enum Seam {
+    Line,
+    Arc,
+    Spline,
+    /// The spline again, as the curve where a floor and a wall drawn through it meet.
+    Intersection,
+}
+
+/// Draws `seam` in the open sketch, from y = 0 to y = 20 beyond the sheet's edge x = 20, and gives the id
+/// of its curve and its middle point. The arc is of radius 30 about (0, 10).
+fn draw(s: &mut Session, seam: Seam) -> (&'static str, [f64; 2]) {
+    match seam {
+        Seam::Line => {
+            run(s, "sketch.line", json!({"points": [[25, 0], [30, 20]], "ids": ["l1"]}));
+            ("l1", [27.5, 10.0])
+        }
+        Seam::Arc => {
+            let sweep = 2.0 * (1.0f64 / 3.0).asin().to_degrees();
+            run(s, "sketch.arc.center_point", json!({"center": [0, 10], "start": [800f64.sqrt(), 0], "sweep": sweep}));
+            ("a1", [30.0, 10.0])
+        }
+        Seam::Spline | Seam::Intersection => {
+            run(s, "sketch.spline.fit_point", json!({"points": [[26, 0], [29, 8], [27, 14], [31, 20]]}));
+            ("s1", [29.0, 8.0])
+        }
+    }
+}
+
+/// A wall 5 high upright on `seam` from the height `z`, named `name`; the middle point of its foot.
+fn wall(s: &mut Session, seam: Seam, z: f64, name: &str) -> [f64; 3] {
+    let sketch = format!("{name} foot");
+    run(s, "sketch.create", json!({"plane": {"origin": [0, 0, z], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": sketch}));
+    let (id, [x, y]) = draw(s, seam);
+    run(s, "sketch.finish", json!({}));
+    run(s, "surface.extrude", json!({"sketch": sketch, "curves": [id], "distance": 5, "body_name": name}));
+    [x, y, z]
+}
+
+/// What the option is for: the floor and a wall 5 above it, each extended up to the one curve they are to meet
+/// on, then stitched with no tolerance given, are one sheet of two faces with no open edge along the curve.
+/// Each open edge left is on a side the two had: x = 0, y = 0, y = 20 or the wall's top. For a straight seam, an
+/// arc, a spline, and the curve an Intersection Curve gives.
+#[test]
+fn sheets_up_to_one_curve_stitch() {
+    for seam in [Seam::Line, Seam::Arc, Seam::Spline, Seam::Intersection] {
+        let mut s = Session::default();
+        sheet(&mut s);
+        let foot = wall(&mut s, seam, 5.0, "Wall");
+        if let Seam::Intersection = seam {
+            run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Wide"}));
+            run(&mut s, "sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [60, 20]}));
+            run(&mut s, "sketch.finish", json!({}));
+            run(&mut s, "surface.patch", json!({"sketch": "Wide", "body_name": "Floor"}));
+            wall(&mut s, seam, -2.0, "Tall");
+            run(&mut s, "sketch.create3d", json!({"name": "Curve"}));
+            run(&mut s, "sketch.intersection_curve", json!({"a": {"body": "Floor"}, "b": {"body": "Tall"}}));
+        } else {
+            run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Curve"}));
+            draw(&mut s, seam);
+        }
+        run(&mut s, "sketch.finish", json!({}));
+        for up in [extend(json!({})), extend(json!({"body": "Wall", "edges": [foot]}))] {
+            let made = run(&mut s, "surface.extend", up);
+            assert!(made["warning"].is_null(), "{seam:?}: {made}");
+        }
+        run(&mut s, "surface.stitch", json!({"bodies": ["Sheet", "Wall"]}));
+        let world = s.world_state().unwrap();
+        assert!(world.body("Wall").is_none(), "{seam:?}: one body");
+        let joined = &world.body("Sheet").unwrap().body;
+        assert_eq!(joined.face_count(), 2, "{seam:?}");
+        let r = joined.record();
+        for e in joined.edges(1e-3).unwrap().iter().filter(|e| r.edges[e.index].uses.len() == 1) {
+            let p = e.mid;
+            let side = p.x.abs() < 1e-3 || p.y.abs() < 1e-3 || (p.y - 20.0).abs() < 1e-3 || (p.z - 10.0).abs() < 1e-3;
+            assert!(side, "{seam:?}: an open edge through {p}");
+        }
+    }
+}
+
+/// A sheet picked on the second placement of its part is refused, as it is up to a body, and nothing is
+/// made; picked on the first it extends, 540 in both.
+#[test]
+fn a_sheet_on_a_second_placement_is_refused() {
+    let mut s = Session::default();
+    run(&mut s, "component.create", json!({"name": "Part"}));
+    run(&mut s, "component.activate", json!({"component": "Part"}));
+    sheet(&mut s);
+    run(&mut s, "component.activate", json!({"component": "root"}));
+    run(&mut s, "occurrence.copy", json!({"occurrence": "Part:1", "translate": [0, 100, 0]}));
+    line_at_l(&mut s, 0.0);
+    let before = s.doc.features.len();
+    let second = extend(json!({"body": "Sheet (Part:2)", "edges": [[20, 110, 0]]}));
+    let e = s.execute("surface.extend", &second).unwrap_err().to_string();
+    assert!(e.contains("only from the first placement"), "{e}");
+    assert_eq!(s.doc.features.len(), before);
+    run(&mut s, "surface.extend", extend(json!({})));
+    is(&s, 540.0, "the first");
+    let second = area(&s, "Sheet (Part:2)");
+    assert!((second - 540.0).abs() < 1e-6, "the second is the same part: {second}");
 }
 
 /// The curve is read where it is shown. The sketch lies in the part `Tool`, moved 5 mm along x after the sheet
