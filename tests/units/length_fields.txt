@@ -1690,6 +1690,9 @@ surface.fair .tolerance LengthExpr
 surface.fillet .a<FilletFace>.point Point3
 surface.fillet .b<FilletFace>.point Point3
 surface.fillet .radius LengthExpr
+surface.inset .distance LengthExpr
+surface.inset .keep Point3
+surface.inset .keep[] Point3
 surface.loft .sections[].edges[] Point3
 surface.loft .sections[].profiles<Profiles>[].point Point2
 surface.match .edges[] Point3
@@ -1708,6 +1711,7 @@ surface.morph .control_face Point3
 surface.morph .faces[] Point3
 surface.morph .tolerance LengthExpr
 surface.offset .distance LengthExpr
+surface.offset .distance[] LengthExpr
 surface.offset .faces[] Point3
 surface.offset .tolerance LengthExpr
 surface.offset_curve .face Point3

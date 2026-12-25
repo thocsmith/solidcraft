@@ -7,8 +7,8 @@
 //! whatever it did to the feature. Once the distance or the picks were changed there, the distances
 //! it put back are of a feature that is gone: read again, they would win over the edit on every
 //! pick but the first, or go to the wrong ones. Once a setting was changed that they are built by,
-//! they may be ones the feature can't be built with (a thickness that varies, on a curved sheet),
-//! where that build showed it with the one.
+//! they may be ones the feature can't be built with (a thickness that varies, on a curved sheet;
+//! two distances on one smooth chain), where that build showed it with the one.
 //!
 //! So a design's file says what they go with, the one distance, the picks and those settings
 //! ([`SavedWith`]), and they are read only with the same. Otherwise they are dropped with a
@@ -26,6 +26,7 @@ use cad_geom::constraint::values::distinct_points;
 use cad_values::Vec3;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value, json};
+use solidcraft_kernel::OffsetCorners;
 
 use crate::expr::is_bare_number;
 use crate::{Expr, Feature, FeatureKind, Position};
@@ -38,7 +39,7 @@ pub struct SavedWith {
     pub picks: Vec<Position>,
     /// The settings that decide whether, and how, the other distances are built, by the names and
     /// values the feature saves them with; one at its default is not named. A setting that goes
-    /// with any distances (which side of the sheet) is not here.
+    /// with any distances (which side of the sheet, a tolerance) is not here.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub settings: BTreeMap<String, Value>,
 }
@@ -48,7 +49,7 @@ impl crate::walk::Walk for SavedWith {}
 
 /// The field a [`SavedWith`] is saved in, and those that go with it.
 const NOTE: &str = "distances_saved_with";
-const FIELDS: [&str; 1] = ["varying"];
+const FIELDS: [&str; 2] = ["varying", "face_distances"];
 
 /// Two picks this near (mm) are one: a window gives a pick back through its body's placement,
 /// which rounds.
@@ -85,6 +86,18 @@ fn own<'a>(feature: &'a Feature, earlier: &[Feature]) -> Option<Own<'a>> {
                 saved_with: distances_saved_with.as_ref(),
             })
         }
+        FeatureKind::SurfaceOffset { faces, distance, face_distances, distances_saved_with, chain, corners, .. } if !face_distances.is_empty() => {
+            // `corners` is named where it isn't what a new offset has; not saved at all, the faces move apart
+            let apart = corners.unwrap_or(OffsetCorners::Apart) == OffsetCorners::Apart;
+            let settings = [("chain", chain.then(|| json!(true))), ("corners", apart.then(|| json!(OffsetCorners::Apart)))];
+            Some(Own {
+                distance,
+                picks: crate::plain(faces),
+                settings: settings.into_iter().filter_map(|(name, value)| Some((name.to_owned(), value?))).collect(),
+                by_distance: true,
+                saved_with: distances_saved_with.as_ref(),
+            })
+        }
         _ => None,
     }
 }
@@ -107,19 +120,33 @@ const NAMED: usize = 8;
 
 /// The first [`NAMED`] saved distances as a message names them, and how many there are.
 fn each(kind: &FeatureKind) -> (Vec<String>, usize) {
-    let FeatureKind::Thicken { thickness, varying: Some(places), distances_saved_with, .. } = kind else { return (Vec::new(), 0) };
-    let first = distances_saved_with.as_ref().map_or(thickness, |was| &was.distance);
-    let sizes = std::iter::once(first).chain(places.then.iter().map(|next| &next.size));
-    (sizes.take(NAMED).map(shown).collect(), places.then.len().saturating_add(1))
+    match kind {
+        FeatureKind::Thicken { thickness, varying: Some(places), distances_saved_with, .. } => {
+            let first = distances_saved_with.as_ref().map_or(thickness, |was| &was.distance);
+            let sizes = std::iter::once(first).chain(places.then.iter().map(|next| &next.size));
+            (sizes.take(NAMED).map(shown).collect(), places.then.len().saturating_add(1))
+        }
+        FeatureKind::SurfaceOffset { face_distances, .. } => (face_distances.iter().take(NAMED).map(shown).collect(), face_distances.len()),
+        _ => (Vec::new(), 0),
+    }
 }
 
 /// Take the note out of `kind`, and with `all` the distances it goes with.
 fn take(kind: &mut FeatureKind, all: bool) {
-    if let FeatureKind::Thicken { varying, distances_saved_with, .. } = kind {
-        *distances_saved_with = None;
-        if all {
-            *varying = None;
+    match kind {
+        FeatureKind::Thicken { varying, distances_saved_with, .. } => {
+            *distances_saved_with = None;
+            if all {
+                *varying = None;
+            }
         }
+        FeatureKind::SurfaceOffset { face_distances, distances_saved_with, .. } => {
+            *distances_saved_with = None;
+            if all {
+                face_distances.clear();
+            }
+        }
+        _ => {}
     }
 }
 
@@ -187,6 +214,11 @@ fn sizes_it_had(kind: &FeatureKind) -> String {
 /// A varying thickness always is: its sheets are told by the ids of the features that made them,
 /// every design counts those from 1, and nothing says which design they are of.
 pub fn settle_recorded(feature: &mut Feature, saved_with: SavedWith) -> Option<String> {
+    if let FeatureKind::SurfaceOffset { distances_saved_with, .. } = &mut feature.kind {
+        *distances_saved_with = Some(saved_with);
+        // (its picks are points, the same in any design)
+        return settle_one(feature, &[]);
+    }
     let FeatureKind::Thicken { thickness, varying: Some(_), distances_saved_with, .. } = &mut feature.kind else { return None };
     let everywhere = shown(thickness);
     *distances_saved_with = Some(saved_with);
@@ -224,13 +256,16 @@ impl Serialize for Saved<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let Some(note) = own(self.feature, self.earlier).map(|own| own.note()) else { return self.feature.serialize(serializer) };
         let mut noted = self.feature.clone();
-        if let FeatureKind::Thicken { distances_saved_with, .. } = &mut noted.kind {
+        if let FeatureKind::Thicken { distances_saved_with, .. } | FeatureKind::SurfaceOffset { distances_saved_with, .. } = &mut noted.kind {
             *distances_saved_with = Some(note);
         }
         noted.serialize(serializer)
     }
 }
 
+#[cfg(test)]
+#[path = "pick_distances_face_tests.rs"]
+mod face_tests;
 #[cfg(test)]
 #[path = "pick_distances_tests.rs"]
 mod tests;

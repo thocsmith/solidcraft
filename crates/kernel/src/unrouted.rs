@@ -116,9 +116,10 @@ pub fn loft_sheet_square_ends(
     continuity: [crate::Continuity; 2],
     crown: [f64; 2],
     homogeneous_spacing: bool,
+    control_point_ends: bool,
 ) -> Result<Body> {
     let _ = which(OpKind::Loft);
-    solidcraft_kernel_solidcore::loft_sheet_square_ends(sections, joins, faced, continuity, crown, homogeneous_spacing)
+    solidcraft_kernel_solidcore::loft_sheet_square_ends(sections, joins, faced, continuity, crown, homogeneous_spacing, control_point_ends)
 }
 
 /// [`solidcraft_kernel_solidcore::boundary_join`], marking the Loft operation's family used.
@@ -188,6 +189,13 @@ pub fn extrude_sheet_tapered(
 pub fn split_body_not_continued(body: &Body, sheet: &Body, face: usize) -> Result<Option<String>> {
     let _ = which(OpKind::Split);
     solidcraft_kernel_solidcore::split_body_not_continued(body, sheet, face)
+}
+
+/// [`solidcraft_kernel_solidcore::touch_on_plane`]: where a plane crosses a place at which a
+/// body touches itself.
+pub fn touch_on_plane(body: &Body, plane: &Plane) -> Result<Option<Vec3>> {
+    let _ = which(OpKind::Split);
+    solidcraft_kernel_solidcore::touch_on_plane(body, plane)
 }
 
 /// [`solidcraft_kernel_solidcore::split_sheet_where_it_cuts`], marking the Split operation's family used.
@@ -352,6 +360,12 @@ pub fn planar_regions_boolean_with_history(a: &[Region2], b: &[Region2], op: Boo
     solidcraft_kernel_solidcore::planar_regions_boolean_with_history(a, b, op, tolerance)
 }
 
+/// [`solidcraft_kernel_solidcore::inset_face`], marking the OffsetFaces operation's family used.
+pub fn inset_face(body: &Body, face: usize, distance: f64, keep: &[Vec3], tolerance: f64) -> Result<Body> {
+    let _ = which(OpKind::OffsetFaces);
+    solidcraft_kernel_solidcore::inset_face(body, face, distance, keep, tolerance)
+}
+
 /// [`solidcraft_kernel_solidcore::offset_on_face`], marking the OffsetFaces operation's family used.
 #[allow(clippy::too_many_arguments)]
 pub fn offset_on_face(body: &Body, face: usize, from: OffsetFrom<'_>, distance: f64, toward: Vec3, tolerance: f64) -> Result<FaceOffset> {
@@ -380,6 +394,19 @@ pub fn offset_surface_with(
 ) -> Result<(Body, Vec<OffsetKeptApart>)> {
     let _ = which(OpKind::OffsetFaces);
     solidcraft_kernel_solidcore::offset_surface_with(body, faces, distance, tolerance, corners)
+}
+
+/// [`solidcraft_kernel_solidcore::offset_surface_each`], marking the OffsetFaces operation's
+/// family used, as [`offset_surface`] does.
+pub fn offset_surface_each(
+    body: &Body,
+    faces: &[usize],
+    distances: &[f64],
+    tolerance: f64,
+    corners: OffsetCorners,
+) -> Result<(Body, Vec<OffsetKeptApart>)> {
+    let _ = which(OpKind::OffsetFaces);
+    solidcraft_kernel_solidcore::offset_surface_each(body, faces, distances, tolerance, corners)
 }
 
 /// [`solidcraft_kernel_solidcore::offset_tool`], marking the OffsetFaces operation's family used.
@@ -504,10 +531,12 @@ mod tests {
         assert_eq!(take_used().families().collect::<Vec<_>>(), vec![Family::Offset]);
         let (with, kept_apart) = offset_surface_with(&cube, &all, 1.0, 0.01, OffsetCorners::Apart).expect("offset");
         assert_eq!(take_used().families().collect::<Vec<_>>(), vec![Family::Offset]);
+        let (each, _) = offset_surface_each(&cube, &all, &vec![1.0; all.len()], 0.01, OffsetCorners::Apart).expect("offset");
+        assert_eq!(take_used().families().collect::<Vec<_>>(), vec![Family::Offset]);
         let direct = solidcraft_kernel_solidcore::offset_surface(&cube, &all, 1.0, 0.01).expect("offset");
         assert!(take_used().is_empty(), "solidcore's own marks nothing");
         assert!(kept_apart.is_empty());
-        for b in [&moved, &with] {
+        for b in [&moved, &with, &each] {
             assert_eq!((b.face_count(), b.shell_count()), (6, 6));
             assert_eq!((b.face_count(), b.shell_count()), (direct.face_count(), direct.shell_count()));
         }

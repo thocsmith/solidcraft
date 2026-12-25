@@ -714,6 +714,55 @@ fn new_fillet_opens_at_the_last_applied_radius_without_remember_dialog_values() 
     assert_ne!(shipped, "5 mm");
 }
 
+/// Allow acceptance of failed features (#34504): with it on, OK in a fillet's Edit Feature window
+/// stays enabled while the preview fails, and keeps the edit with the fillet in its failed state,
+/// saying so; off, OK is refused and the design stays as it was.
+#[test]
+fn ok_keeps_a_failing_fillet_only_with_allow_acceptance_of_failed_features() {
+    for keep in [false, true] {
+        let mut h = Harness::new();
+        h.app.home.open = false;
+        h.app.run("solid.box", json!({"length": 40, "width": 30, "height": 20})).unwrap();
+        let id = h.app.run("solid.fillet", json!({"edges": [[20, 0, 20]], "radius": 2})).unwrap()["feature"].as_u64().unwrap();
+        h.app.preferences.accept_failed_features = keep;
+        h.app.edit_feature(id);
+        h.frames(2);
+        let Some(Kind::Fillet { radius, .. }) = h.app.dialog.as_mut().map(|d| &mut d.kind) else { panic!("a fillet window") };
+        *radius = "100 mm".into();
+        for _ in 0..500 {
+            if h.app.preview.error.is_some() {
+                break;
+            }
+            h.frames(1);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(h.app.preview.error.is_some(), "the preview fails");
+        let before = h.app.session.doc.clone();
+        // Off, OK is disabled: the click does nothing.
+        let _ = h.step(&json!({"widget": "OK"}));
+        for _ in 0..500 {
+            if h.app.dialog.is_none() && h.app.applying.is_none() {
+                break;
+            }
+            h.frames(1);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        if keep {
+            assert!(h.app.dialog.is_none(), "OK applies: {:?}", h.app.dialog.as_ref().map(|d| &d.error));
+            assert_ne!(h.app.session.doc, before, "the edit is kept");
+            assert!(h.app.session.model.result(id).is_some_and(|r| r.error.is_some()), "the fillet is kept failing");
+            assert!(
+                h.app.status.as_ref().is_some_and(|(text, _, error)| *error && text.starts_with("Feature kept, though it fails: ")),
+                "{:?}",
+                h.app.status
+            );
+        } else {
+            assert!(h.app.dialog.is_some(), "off, OK applies nothing");
+            assert_eq!(h.app.session.doc, before, "off, the design stays as it was");
+        }
+    }
+}
+
 fn fixture() -> Harness {
     let mut h = Harness::new();
     for (name, x) in [("A", 0), ("B", 30), ("C", 60), ("D", 90)] {
@@ -1124,7 +1173,7 @@ fn control_role(command: &str, label: &str) -> Option<egui::accesskit::Role> {
         "ui.pattern_distance_type" if command == "solid.pattern.path" => return None, // Spacing | Extent
         "Target" if command == "mesh.reduce" => return None, // segmented target modes
         "ui.fair_strength" | "ui.fair_iterations" => return None,
-        "Size" if matches!(command, "solid.cylinder" | "solid.sphere") => return None, // Diameter | Radius
+        "Size" if matches!(command, "solid.cylinder" | "solid.sphere" | "solid.cone") => return None, // Diameter | Radius
         "Continuity" | "Start continuity" | "End continuity" | "Corners" | "Cells" | "Profile" => return None,
         "Operation" if command == "solid.mirror" => return None,
         "Operation" | "Type" | "Orientation" | "Move Type" | "Object Type" | "Rule" | "Rim Edge" | "Catch Direction" | "Shape" | "Holes" | "Size"
@@ -1879,6 +1928,155 @@ fn cell_grid_mode_cut_by_default_and_raised_adds_the_cells() {
     let kind = h.app.session.doc.find_feature("CellGrid1").unwrap().kind.clone();
     let Some((Kind::CellGrid(c), ..)) = crate::dialogs_cell_grid::for_feature(&h.app, &kind) else { panic!() };
     assert_eq!(c.mode, 1);
+}
+
+/// #37557: with the sketch on a face, Cut starts into the part and Raised away from it, on its top
+/// and its bottom alike, until the user sets the direction; a stored direction is left alone.
+#[test]
+fn cell_grid_direction_follows_the_mode_until_it_is_set() {
+    let volume = |h: &mut Harness| h.app.run("inspect.measure", json!({})).unwrap()["total"]["volume_mm3"].as_f64().unwrap();
+    let state = |h: &Harness| match h.app.dialog.as_ref().map(|d| &d.kind) {
+        Some(Kind::CellGrid(c)) => (c.mode, c.direction),
+        other => panic!("cell grid dialog: {other:?}"),
+    };
+    // The window opens with nothing picked: what was drawn is picked in it.
+    let start_on = |h: &mut Harness, sketch: u64| {
+        h.step(&json!({"start": "solid.cell_grid"})).unwrap();
+        let drawn = crate::dialogs::sketch_profiles(&h.app.session, sketch);
+        assert_eq!(drawn.len(), 1, "one drawn profile");
+        h.app.dialog.as_mut().unwrap().inputs[0].items = drawn;
+        h.frames(3);
+    };
+    let choose = |h: &mut Harness, row: &str, choice: &str| {
+        h.step(&json!({"click": {"handle": format!("dialog:{row}")}})).unwrap();
+        h.frames(2);
+        h.step(&json!({"click": {"handle": format!("dialog:{row}:{choice}")}})).unwrap();
+        h.frames(3);
+    };
+    // The sketch's height, and the direction of a cut into the box from there: up from the bottom,
+    // down from the top. Beside the box there is nothing to cut: along the normal, as before.
+    for (z, x, cut, raised) in [(10, 5, 1, 0), (0, 5, 0, 1), (10, 105, 0, 0)] {
+        let mut h = Harness::new();
+        h.app.run("solid.box", json!({"length": 40, "width": 40, "height": 10})).unwrap();
+        let plane = json!({"origin": [0, 0, z], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]});
+        let sketch = h.app.run("sketch.create", json!({"plane": plane})).unwrap()["sketch"].as_u64().unwrap();
+        h.app.run("sketch.rectangle.two_point", json!({"p0": [x, 5], "p1": [x + 30, 35]})).unwrap();
+        h.app.run("sketch.finish", json!({})).unwrap();
+        h.app.run("select.clear", json!({})).unwrap();
+        let start = volume(&mut h);
+        start_on(&mut h, sketch);
+        assert_eq!(state(&h), (0, cut), "z {z}, x {x}: cut");
+        choose(&mut h, "Mode", "Raised");
+        assert_eq!(state(&h), (1, raised), "z {z}, x {x}: raised");
+        choose(&mut h, "Mode", "Cut");
+        assert_eq!(state(&h), (0, cut), "z {z}, x {x}: cut again");
+        if x > 40 {
+            continue;
+        }
+        h.step(&json!({"key": "Enter"})).unwrap();
+        assert!(h.app.dialog.is_none(), "z {z}: OK");
+        assert!(volume(&mut h) < start - 1.0, "z {z}: the cells are cut");
+    }
+    // Set by hand, it stays when the mode changes, and Edit Feature shows it as stored.
+    let mut h = Harness::new();
+    h.app.run("solid.box", json!({"length": 40, "width": 40, "height": 10})).unwrap();
+    let sketch = h.app.run("sketch.create", json!({"plane": "XY"})).unwrap()["sketch"].as_u64().unwrap();
+    h.app.run("sketch.rectangle.two_point", json!({"p0": [5, 5], "p1": [35, 35]})).unwrap();
+    h.app.run("sketch.finish", json!({})).unwrap();
+    h.app.run("select.clear", json!({})).unwrap();
+    start_on(&mut h, sketch);
+    choose(&mut h, "Direction", "Reversed");
+    assert_eq!(state(&h), (0, 1), "chosen by hand");
+    choose(&mut h, "Mode", "Raised");
+    choose(&mut h, "Mode", "Cut");
+    assert_eq!(state(&h), (0, 1), "kept");
+    h.app.dialog = None;
+    h.app.run("solid.cell_grid", json!({"size": "6 mm", "web": "1.5 mm", "depth": "2 mm", "direction": "negative"})).unwrap();
+    let id = h.app.session.doc.find_feature("CellGrid1").unwrap().id;
+    h.app.dialog = crate::dialogs::for_feature(&h.app, id, None);
+    h.frames(3);
+    assert_eq!(state(&h), (0, 1), "a stored direction is left alone");
+}
+
+/// #37557: the starting direction looks at every picked profile, whatever their order, at a body
+/// picked as its feature, and at a plate thinner than a tenth of a millimetre. Choosing the
+/// direction that is already shown sets it.
+#[test]
+fn cell_grid_direction_looks_at_every_profile_and_target() {
+    // A box above the sketch plane and one below it.
+    let mut h = Harness::new();
+    for (x, distance) in [(0, 10), (60, -10)] {
+        h.app.run("sketch.create", json!({"plane": "XY"})).unwrap();
+        h.app.run("sketch.rectangle.two_point", json!({"p0": [x, 0], "p1": [x + 40, 40]})).unwrap();
+        h.app.run("solid.extrude", json!({"distance": distance, "operation": "new"})).unwrap();
+    }
+    let below = h.app.session.doc.features.iter().rev().find(|f| f.name.starts_with("Extrude")).unwrap().id;
+    let sketch = h.app.run("sketch.create", json!({"plane": "XY"})).unwrap()["sketch"].as_u64().unwrap();
+    for x in [5, 65] {
+        h.app.run("sketch.rectangle.two_point", json!({"p0": [x, 5], "p1": [x + 30, 35]})).unwrap();
+    }
+    h.app.run("sketch.finish", json!({})).unwrap();
+    h.app.run("select.clear", json!({})).unwrap();
+    let drawn = crate::dialogs::sketch_profiles(&h.app.session, sketch);
+    assert_eq!(drawn.len(), 2);
+    let open = |h: &mut Harness, profiles: &[Sel], bodies: Vec<Sel>, mode: usize| {
+        h.app.dialog = None;
+        h.step(&json!({"start": "solid.cell_grid"})).unwrap();
+        let d = h.app.dialog.as_mut().unwrap();
+        d.inputs[0].items = profiles.to_vec();
+        d.inputs[1].items = bodies;
+        if let Kind::CellGrid(c) = &mut d.kind {
+            c.mode = mode;
+        }
+        h.frames(3);
+    };
+    let direction = |h: &Harness| match h.app.dialog.as_ref().map(|d| &d.kind) {
+        Some(Kind::CellGrid(c)) => c.direction,
+        other => panic!("cell grid dialog: {other:?}"),
+    };
+    let turned = [drawn[1].clone(), drawn[0].clone()];
+    for mode in [0, 1] {
+        let alone = [0, 1].map(|i| {
+            open(&mut h, &drawn[i..=i], Vec::new(), mode);
+            direction(&h)
+        });
+        assert_ne!(alone[0], alone[1], "mode {mode}: one profile on each side");
+        for profiles in [&drawn[..], &turned[..]] {
+            open(&mut h, profiles, Vec::new(), mode);
+            assert_eq!(direction(&h), 0, "mode {mode}: material on both sides");
+        }
+    }
+    // More profiles than are looked at: the order they are picked in still changes nothing.
+    let many: Vec<Sel> = (0..70).map(|i| drawn[usize::from(i == 69)].clone()).collect();
+    let many_turned: Vec<Sel> = many.iter().rev().cloned().collect();
+    let [forward, back] = [many, many_turned].map(|profiles| {
+        open(&mut h, &profiles, Vec::new(), 1);
+        direction(&h)
+    });
+    assert_eq!(forward, back, "70 profiles, first and last to be picked");
+    // Only the lower box, picked as its feature: a cut goes down into it.
+    open(&mut h, &drawn, vec![Sel::Feature { id: below }], 0);
+    assert_eq!(direction(&h), 1, "the target is picked as its feature");
+    h.step(&json!({"click": {"handle": "dialog:Direction"}})).unwrap();
+    h.frames(2);
+    h.step(&json!({"click": {"handle": "dialog:Direction:Reversed"}})).unwrap();
+    h.frames(3);
+    if let Some(Kind::CellGrid(c)) = h.app.dialog.as_mut().map(|d| &mut d.kind) {
+        c.mode = 1;
+    }
+    h.frames(3);
+    assert_eq!(direction(&h), 1, "chosen, though it was shown already");
+
+    let mut h = Harness::new();
+    h.app.run("solid.box", json!({"length": 40, "width": 40, "height": 0.05})).unwrap();
+    let plane = json!({"origin": [0, 0, 0.05], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]});
+    let sketch = h.app.run("sketch.create", json!({"plane": plane})).unwrap()["sketch"].as_u64().unwrap();
+    h.app.run("sketch.rectangle.two_point", json!({"p0": [5, 5], "p1": [35, 35]})).unwrap();
+    h.app.run("sketch.finish", json!({})).unwrap();
+    h.app.run("select.clear", json!({})).unwrap();
+    let drawn = crate::dialogs::sketch_profiles(&h.app.session, sketch);
+    open(&mut h, &drawn, Vec::new(), 0);
+    assert_eq!(direction(&h), 1, "a plate 0.05 mm thick");
 }
 
 /// Cell Grid fills one sketch: a box over two sketches keeps the last sketch's profiles, as
@@ -2812,6 +3010,49 @@ fn surface_extend_editor_from_the_root_keeps_its_picks_on_a_moved_sheet() {
     }
 }
 
+/// Edit Feature of a Surface Offset with a distance per face (#34044) of a block in a component
+/// moved 50 mm along x and turned a quarter turn about z: made in the component before the move,
+/// or in the root after it, where its picks are kept as shown. The window has one distance box,
+/// the first pick's, and gives the picks back where they are shown, so OK without a change keeps
+/// 2 on the block's top (40 x 30) and 4 on its x = 40 side (30 x 20). Joined, the top runs 4 past
+/// that side and the side 2 past the top: 44 x 30 + 30 x 22 = 1980 mm².
+#[test]
+fn surface_offset_editor_keeps_each_faces_distance_on_a_placed_component() {
+    for made_in_the_root in [false, true] {
+        let mut h = Harness::new();
+        h.app.run("component.create", json!({"name": "Part", "grounded": false})).unwrap();
+        h.app.run("solid.box", json!({"length": 40, "width": 30, "height": 20, "corner": [0, 0, 0], "body_name": "Block"})).unwrap();
+        let occurrence = h.app.session.doc.occurrences.last().map(|o| o.id).unwrap_or_default();
+        let picks = [Vec3::new(20.0, 15.0, 20.0), Vec3::new(40.0, 15.0, 10.0)];
+        let offset = |h: &mut Harness, picks: [Vec3; 2]| {
+            let faces = picks.map(|p| json!([p.x, p.y, p.z]));
+            let params = json!({"faces": faces, "body": "Block", "distance": [2, 4], "body_name": "Sheet"});
+            h.app.run("surface.offset", params).unwrap()["feature"].as_u64().unwrap()
+        };
+        let mut id = if made_in_the_root { None } else { Some(offset(&mut h, picks)) };
+        h.app.run("component.activate", json!({"component": "root"})).unwrap();
+        h.app.run("occurrence.move", json!({"occurrence": occurrence, "translate": [50, 0, 0]})).unwrap();
+        h.app.run("occurrence.move", json!({"occurrence": occurrence, "axis": [0, 0, 1], "angle": "90 deg"})).unwrap();
+        let part = h.app.session.doc.occurrences.last().unwrap().component;
+        let frame = solidcraft_engine::frames::component_frame(&h.app.session, part);
+        let id = *id.get_or_insert_with(|| offset(&mut h, picks.map(|p| solidcraft_engine::doc::apply_point(&frame, p))));
+        let area = |h: &mut Harness| {
+            let measured = h.app.run("inspect.measure", json!({})).unwrap();
+            measured["bodies"].as_array().unwrap().iter().find(|b| b["name"] == "Sheet").unwrap()["area_mm2"].as_f64().unwrap()
+        };
+        let before = area(&mut h);
+        assert!((before - 1980.0).abs() < 1e-6, "in the root {made_in_the_root}: {before}");
+        h.app.edit_feature(id);
+        let commands = apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap_or_else(|e| panic!("in the root {made_in_the_root}: {e}"));
+        crate::dialogs::roll_marker(&mut h.app, None).unwrap();
+        for (name, sent) in commands {
+            h.app.run(&name, sent.clone()).unwrap_or_else(|e| panic!("in the root {made_in_the_root}: {name} {sent}: {e:?}"));
+        }
+        let after = area(&mut h);
+        assert!((after - 1980.0).abs() < 1e-6, "in the root {made_in_the_root}: OK without a change gives {after}");
+    }
+}
+
 /// Edit Feature of a Draft in a turned component sends its pull direction in the same world
 /// frame as its fixed neutral plane, so OK without a change keeps the faces and areas.
 #[test]
@@ -3533,6 +3774,25 @@ fn offset_face_dialog_moves_the_body_clicked_where_two_bodies_touch_flush() {
     // Small grows to 10 × 12 × 5; Big keeps 40 × 30 × 20.
     assert!((volume("Small") - 600.0).abs() < 1e-6, "{}", volume("Small"));
     assert!((volume("Big") - 24000.0).abs() < 1e-6, "{}", volume("Big"));
+}
+
+/// #38788: a face picked before its body was hidden is not taken, and faces of two bodies are
+/// refused by naming the bodies.
+#[test]
+fn offset_face_dialog_leaves_hidden_picks_and_names_several_bodies() {
+    let mut h = Harness::new();
+    h.app.run("solid.box", json!({"length": 10, "width": 10, "height": 10, "operation": "new_body", "body_name": "A"})).unwrap();
+    h.app
+        .run("solid.box", json!({"length": 10, "width": 10, "height": 10, "corner": [20, 0, 0], "operation": "new_body", "body_name": "B"}))
+        .unwrap();
+    let face = |body: &str| Sel::Face { body: body.into(), index: 0, point: Vec3::ZERO };
+    h.app.session.selection = vec![face("A"), face("B")];
+    let d = Dialog::for_command(&h.app, "solid.offset_face").unwrap();
+    assert_eq!(apply_commands(&h.app, &d).unwrap_err(), "The faces are on A, B. Pick faces of one body.");
+    h.app.run("browser.visibility", json!({"items": ["B"], "visible": false})).unwrap();
+    h.app.session.selection = vec![face("A"), face("B")];
+    let d = Dialog::for_command(&h.app, "solid.offset_face").unwrap();
+    assert_eq!(apply_commands(&h.app, &d).unwrap()[0].1["body"], "A");
 }
 
 /// Mouse hits on curved faces are triangle points. The dialog keeps their face identity so
@@ -4276,6 +4536,47 @@ fn editing_a_rectangular_pattern_previews_skipped_copies_and_keeps_them_omitted_
     // The third instance of a one-direction pattern is grid position (2, 0).
     assert_eq!(apply[0].1["params"]["skip"], json!([[[0, 2, 0]]]));
     assert_eq!(h.app.session.preview(&apply).unwrap().after.bodies.len(), 2);
+}
+
+/// #37664: a button per skipped instance, on one row, made the dialog as wide as all of them and
+/// took OK out of the window. They wrap, and past a few rows they scroll.
+#[test]
+fn many_skipped_instances_leave_the_pattern_dialog_its_size() {
+    let open = |skip: Vec<u32>| {
+        let mut h = Harness::new();
+        h.app.home.open = false;
+        h.app.run("solid.box", json!({"length": 2, "width": 2, "height": 2, "body_name": "Seed"})).unwrap();
+        let params =
+            json!({"bodies": ["Seed"], "dir1": [1, 0, 0], "count1": 7, "spacing1": 5, "dir2": [0, 1, 0], "count2": 15, "spacing2": 5, "skip": skip});
+        let made = h.app.run("solid.pattern.rectangular", params).unwrap();
+        h.app.edit_feature(made["feature"].as_u64().unwrap());
+        h.frames(4);
+        h.settle();
+        // Leave room for the Restore rows.
+        h.step(&json!({"click": {"handle": "dialog:section:Direction 2"}})).unwrap();
+        h.frames(2);
+        h
+    };
+    let few = open(vec![2]).app.viewport.dialog_rect.expect("the pattern window");
+    let mut h = open((2..=61).collect());
+    let many = h.app.viewport.dialog_rect.expect("the pattern window");
+    assert!((many.width() - few.width()).abs() < 1.0, "{} wide with one skipped, {} with 60", few.width(), many.width());
+    let row = crate::ui_kit::row_height();
+    assert!(many.height() < few.height() + 6.0 * row, "{} high with one skipped, {} with 60", few.height(), many.height());
+    let [x, y] = h.at(&json!({"handle": "dialog:OK"})).unwrap();
+    assert!(many.contains(egui::pos2(x as f32, y as f32)), "OK is in the dialog");
+    // The first buttons stand whole beside or below each other.
+    let rects: Vec<egui::Rect> = (2..=5).map(|n| solidcraft_ui_registry::rect_of(&format!("pattern:restore:{n}")).unwrap()).collect();
+    assert!(rects.iter().all(|r| r.left() >= many.left() && r.right() <= many.right()), "{rects:?} in {many:?}");
+    assert!(rects.iter().all(|r| (r.width() - rects[0].width()).abs() < 4.0), "none is cut short: {rects:?}");
+    assert!(rects[3].top() > rects[0].top(), "they wrap: {rects:?}");
+    // In a window tall enough to show them without scrolling the dialog, one is clicked.
+    h.call("ui.resize", json!({"width": 1600, "height": 1600}));
+    h.frames(6);
+    h.settle();
+    h.step(&json!({"click": {"handle": "pattern:restore:2"}})).unwrap();
+    let left = crate::pattern_skip::skipped_handles(&h.app, h.app.dialog.as_ref().unwrap());
+    assert_eq!((left.len(), left[0]), (59, 3));
 }
 
 #[test]

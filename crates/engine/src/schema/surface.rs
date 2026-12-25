@@ -104,7 +104,8 @@ fn bodies_required(schema: &mut Schema) {
     schema.insert("anyOf".into(), json!([{"required": ["bodies"]}, {"required": ["body_features"]}]));
 }
 
-/// Sew surface bodies into the first one along the edges they share; a solid when they close.
+/// Sew surface bodies into the first one along the edges they share; a solid when they close,
+/// unless `stays_surface`.
 /// Keeps the first body's name unless `body_name` is given. One undo step.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields, transform = bodies_required)]
@@ -123,6 +124,10 @@ pub struct StitchParams {
     /// Suppress the open-boundary warning when an open sheet is intended. Default: false.
     #[serde(default)]
     pub allow_open: bool,
+    /// A result whose shells close stays a closed surface body (no volume), until a Stitch
+    /// without it makes it a solid. Default: false, a result that closes is a solid.
+    #[serde(default)]
+    pub stays_surface: Option<bool>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
 }
@@ -291,8 +296,9 @@ pub struct OffsetParams {
     /// The body the faces are on, by name. Default: the body at the points.
     #[serde(default)]
     pub body: Option<String>,
-    /// How far, along the faces' normals; negative: against them; 0 copies the faces.
-    pub distance: LengthExpr,
+    /// How far, along the faces' normals; negative: against them; 0 copies the faces. A list
+    /// gives each point of `faces` its own distance, in its order (#34044).
+    pub distance: OffsetDistance,
     /// True: each point picks its face's whole chain of smoothly joined faces. Default: false.
     #[serde(default)]
     pub chain: Option<bool>,
@@ -313,6 +319,52 @@ pub struct OffsetParams {
     pub corners: Option<OffsetCornersParam>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
+}
+
+/// Surface Offset's `distance`: one length for every face, or a list of them, one per point of
+/// `faces` in its order (#34044), each read as the handler reads it. Whether the list is as long
+/// as `faces` is the handler's to check.
+#[derive(Clone, Debug, PartialEq)]
+pub enum OffsetDistance {
+    /// One distance for every face.
+    One(LengthExpr),
+    /// Each pick's own.
+    Each(Vec<LengthExpr>),
+}
+
+impl<'de> Deserialize<'de> for OffsetDistance {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        match Value::deserialize(d)? {
+            Value::Array(list) if list.is_empty() || list.len() > MAX_PICKS => {
+                Err(D::Error::custom(whole("`distance` lists one distance per point of `faces`")))
+            }
+            Value::Array(list) => list
+                .into_iter()
+                .map(|v| LengthExpr::deserialize(v).map_err(D::Error::custom))
+                .collect::<Result<Vec<_>, _>>()
+                .map(OffsetDistance::Each),
+            v => LengthExpr::deserialize(v).map(OffsetDistance::One).map_err(D::Error::custom),
+        }
+    }
+}
+
+impl JsonSchema for OffsetDistance {
+    fn schema_name() -> Cow<'static, str> {
+        "OffsetDistance".into()
+    }
+    fn inline_schema() -> bool {
+        true
+    }
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        let one = generator.subschema_for::<LengthExpr>();
+        json_schema!({
+            "description": "How far each face moves along its normal: one length for every face, or a list, one per point of `faces` in its order.",
+            "anyOf": [
+                one,
+                {"type": "array", "items": one, "minItems": 1, "maxItems": MAX_PICKS}
+            ]
+        })
+    }
 }
 
 /// Surface Offset's `corners`.
@@ -738,6 +790,37 @@ fn trim_curves_schema(_: &mut SchemaGenerator) -> Schema {
     })
 }
 
+fn inset_keep_schema(generator: &mut SchemaGenerator) -> Schema {
+    let point = point_schema(generator);
+    json_schema!({
+        "description": "A point on the part of the face to keep, at least the distance in from its edges, or points on several such parts (where the face is narrower than twice the distance somewhere, what is left comes apart).",
+        "anyOf": [point, {"type": "array", "items": point, "minItems": 1, "maxItems": MAX_PICKS}]
+    })
+}
+
+fn inset_required(schema: &mut Schema) {
+    require(schema, "keep");
+}
+
+/// Trim a surface body of one face back from its edges by a distance measured along the face;
+/// the surface itself is unchanged. One undo step.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields, transform = inset_required)]
+pub struct InsetParams {
+    /// The surface body, by name: one face.
+    #[serde(deserialize_with = "body_name")]
+    pub body: String,
+    /// How far in from the edges, along the face: more than 0.
+    pub distance: LengthExpr,
+    // Optional in the type, required in the schema: left out, the handler refuses the call with
+    // its own message.
+    #[serde(default, deserialize_with = "trim_keep", skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "inset_keep_schema")]
+    pub keep: Option<Value>,
+    #[serde(flatten, deserialize_with = "feature_common")]
+    pub common: FeatureCommon,
+}
+
 fn trim_required(schema: &mut Schema) {
     require(schema, "keep");
     schema.insert("anyOf".into(), json!([{"required": ["plane"]}, {"required": ["tool"]}, {"required": ["curves"]}, {"required": ["with"]}]));
@@ -860,7 +943,7 @@ impl JsonSchema for LoftSections {
         let profiles = generator.subschema_for::<ProfilesParam>();
         let point = point_schema(generator);
         json_schema!({
-            "description": "The sections in order, 2 to 50, all open or all closed. Each is one chain: {\"sketch\", \"curves\"?, \"profiles\"?} (a profile without holes, or curves meeting end to end) or {\"body\", \"edges\"} (points on a chain of a body's edges; the face the chain bounds is the surface that end repeats).",
+            "description": "The sections in order, 2 to 50, all open or all closed. Each is one chain: {\"sketch\", \"curves\"?, \"profiles\"?} (a profile without holes, or curves meeting end to end; a planar sketch's open curves are taken only where `curves` lists them) or {\"body\", \"edges\"} (points on a chain of a body's edges; the face the chain bounds is the surface that end repeats).",
             "type": "array",
             "minItems": 2,
             "maxItems": 50,
@@ -1106,7 +1189,8 @@ pub struct SurfaceLoftParams {
     /// saved before #32055 build them. Default: false, the loft runs through the sections' own
     /// curves, exactly, as it does with guide rails; where it cannot (a section of more than 4096
     /// pieces, or a strip with no area) it is blended, with a warning saying why. Closed sections
-    /// are always lofted exactly, whatever this says (the blend never built them).
+    /// are always lofted exactly, whatever this says (the blend never built them), and so is a loft
+    /// with `connectors`.
     #[serde(default)]
     pub sampled_sections: Option<bool>,
     /// A result whose shells close stays a surface body, which Stitch makes a solid. Default:

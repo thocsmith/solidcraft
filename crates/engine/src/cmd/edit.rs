@@ -2561,6 +2561,19 @@ fn picks_past_marker(cmd: &str, name: &str, what: &str) -> EngineError {
     )
 }
 
+/// A copy of the design with the history marker just before the feature `id`, where it is further
+/// back: what `id` is made on can be read there. `None` where the design itself has it.
+pub(super) fn built_to(s: &Session, id: u64) -> Option<Session> {
+    let at = s.doc.feature_index(id)?;
+    if s.doc.marker.is_none_or(|marker| marker >= at) {
+        return None;
+    }
+    let mut built = s.scratch();
+    built.doc_mut().marker = Some(at);
+    built.refresh();
+    Some(built)
+}
+
 fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "timeline.edit";
     let id = feature_id(s, p.get("feature"), cmd)?;
@@ -2604,6 +2617,29 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
     let set = hole_position_expressions(set, &f.kind);
     let set = box_center_field(set, &f.kind, cmd)?;
     let mut set = numbers_as_expressions(command_profiles(s, &set, &before, cmd)?, &before);
+    // A Surface Offset given a new `distance` alone moves every face by it (#34044): its list of
+    // distances per face goes, as a `timeline.redefine` with a new distance drops it.
+    if matches!(&f.kind, FeatureKind::SurfaceOffset { face_distances, .. } if !face_distances.is_empty())
+        && set.get("face_distances").is_none()
+        && set.get("distance").is_some_and(|d| Some(d) != before.get("distance"))
+        && let Some(m) = set.as_object_mut()
+    {
+        m.insert("face_distances".into(), Value::Array(Vec::new()));
+    }
+    // A new list of distances per face: `distance` is its first entry, as `surface.offset` saves
+    // it, so an edit naming only the list moves `distance` with it and one naming both agrees.
+    if matches!(&f.kind, FeatureKind::SurfaceOffset { .. })
+        && let Some(first) = set.get("face_distances").and_then(Value::as_array).and_then(|list| list.first()).cloned()
+        && let Some(m) = set.as_object_mut()
+    {
+        match m.get("distance").map(|given| *given == first) {
+            None => {
+                m.insert("distance".into(), first);
+            }
+            Some(true) => {}
+            Some(false) => return Err(bad(cmd, "`distance` is the first of `face_distances`: give the same expression, or only the list")),
+        }
+    }
     // An Align's `from`, `to` and faces are picks; they, its planes and frames and `flip` decide the stored ways again.
     let align = matches!(f.kind, FeatureKind::Align { .. });
     let align_picks = if align { super::features_more::take_align_picks(&mut set)? } else { [None, None] };
@@ -2772,6 +2808,25 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
             return Err(bad(cmd, removed_pair_message(&p.id)));
         }
     }
+    // A Surface Chamfer keeps the up it was made with (#38421). One given its second size, or
+    // another surface, by this edit takes the design's now, as `surface.chamfer` does, and so does
+    // one whose saved up is no direction.
+    if let (
+        FeatureKind::SurfaceChamfer { a: old_a, b: old_b, distance2: old_second, angle: old_angle, up: was, .. },
+        FeatureKind::SurfaceChamfer { a, b, distance2, angle, up, .. },
+    ) = (&f.kind, &mut nf.kind)
+    {
+        *up = if distance2.is_none() && angle.is_none() {
+            None
+        } else if (old_second.is_some() || old_angle.is_some()) && a == old_a && b == old_b && was.is_none_or(solidcraft_doc::is_direction) {
+            *was
+        } else {
+            s.flush_deferred_edits();
+            let built = built_to(s, id);
+            let s = built.as_ref().unwrap_or(&*s);
+            super::surface::design_up(s, &s.model.state_before(id), a, b)
+        };
+    }
     // serde drops fields the definition doesn't have without a word: refuse them, or a typo
     // would report success and change nothing.
     let after = serde_json::to_value(&nf).map_err(|e| EngineError::Other(e.to_string()))?;
@@ -2857,6 +2912,7 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
             let (su, sv) = (sets_path(set, "u"), sets_path(set, "v"));
             u.iter().map(|_| su).chain(v.iter().map(|_| sv)).collect()
         }
+        FeatureKind::SurfaceExtend { .. } => vec![sets_path(set, "body") || sets_path(set, "edges")],
         _ => Vec::new(),
     };
     let resent = sent_lists.iter().any(|sent| *sent);
@@ -3012,6 +3068,21 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
         }
         super::features::stable_profiles(s, &mut nf.kind, false)?;
     }
+    // A patch's 3D loops picked anew, or saved before their curves were: their curves now.
+    if let FeatureKind::Patch { sketch: Some(sketch), profiles_3d, loops_3d, .. } = &nf.kind {
+        let same = matches!(&f.kind, FeatureKind::Patch { sketch: Some(was), profiles_3d: had, .. } if was == sketch && had == profiles_3d);
+        let named = loops_3d.len() == profiles_3d.len() && loops_3d.iter().zip(profiles_3d).all(|(l, i)| l.names(sketch.0, *i));
+        if !profiles_3d.is_empty() && (!named || !same || sets_path(set, "profiles_3d")) {
+            s.flush_deferred_edits();
+            if s.model.state().sketch(sketch.0).is_some() {
+                super::features::stable_patch_loops(s, &mut nf.kind);
+            } else if !same && s.doc.feature_index(sketch.0).is_some_and(|si| s.doc.marker.is_some_and(|m| si >= m)) {
+                // Rolled back: the loops there now can't be read. The same ones sent again keep
+                // the curves they have.
+                return Err(picks_past_marker(cmd, &f.name, "3D loops"));
+            }
+        }
+    }
     if !nf.kind.same_frame_inputs(&f.kind) {
         s.flush_deferred_edits();
         let st = s.model.state_before(id);
@@ -3093,6 +3164,7 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
         keep_from_curved_level_on_the_same_face(s, &f, &mut nf);
     }
     keep_scale_thread_records(&f, &mut nf);
+    keep_connectors_nearest_for_the_same_points(&f.kind, &mut nf.kind);
     let on_its_rails = !sets_path(set, "rails_leaning") && keep_rails_leaning_for_the_same_loft(&f, &mut nf);
     if !sets_path(set, "extent.pick_clamped") {
         keep_pick_clamped_for_the_same_picks(&f, &mut nf);
@@ -3200,7 +3272,10 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
         if input_names_read_model(&f) || input_names_read_model(&nf) {
             s.flush_deferred_edits();
         }
-        nf.param_names = matching_input_names(s, &f, &nf);
+        // A new list of distances per face goes with the picks it is given for; new picks alone
+        // leave the distances, and so their names, in their places.
+        let kept = set.get("face_distances").and_then(|_| edited_offset_picks(&f.kind, &nf.kind));
+        nf.param_names = matching_input_names(s, &f, &nf, kept.as_deref());
         if nf.param_names.iter().any(String::is_empty) {
             for (slot, fresh) in nf.param_names.iter_mut().filter(|name| name.is_empty()).zip(s.doc.free_d_names()) {
                 *slot = fresh;
@@ -3214,6 +3289,7 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
     };
     if let Some(slot) = s.doc_mut().feature_mut(id) {
         *slot = nf;
+        super::piece_names::touching_chosen(s.doc_mut(), &f);
     }
     if !old_pattern_occurrences.is_empty() && !s.doc.is_component_pattern(id) {
         s.doc_mut().remove_occurrences(&old_pattern_occurrences.into_iter().collect());
@@ -4749,7 +4825,7 @@ fn with_ahead(mut broken: Vec<(String, String)>, ahead: &[(String, Vec<String>)]
     broken
 }
 
-/// The edges a patch on edges or a boundary surface picks, each list with the body it is given
+/// The edges a patch on edges, a boundary surface or an extension picks, each list with the body it is given
 /// on, in the order their names are kept (`solidcraft_doc::surface_edge_names`), after whether
 /// they are picked where the bodies are shown. `None` for every other kind.
 type SurfaceEdgePicks = (bool, Vec<(Option<String>, Vec<cad_values::Vec3>)>);
@@ -4763,6 +4839,7 @@ fn surface_edge_picks(kind: &FeatureKind) -> Option<SurfaceEdgePicks> {
         FeatureKind::SurfaceNetwork { u, v, .. } => {
             Some((false, u.iter().chain(v).map(|c| (c.body.as_ref().map(|b| b.0.clone()), solidcraft_doc::plain(&c.edges))).collect()))
         }
+        FeatureKind::SurfaceExtend { body, edges, .. } => Some((false, vec![(Some(body.to_string()), solidcraft_doc::plain(edges))])),
         _ => None,
     }
 }
@@ -4990,8 +5067,48 @@ fn input_names_read_model(f: &Feature) -> bool {
     }
 }
 
+/// Starts the key of a Surface Offset's distance for one pick ([`key_offset_distances`]).
+const PICK_DISTANCE: &str = "surface.offset.pick";
+
+/// Which saved pick each pick of a Surface Offset is after an edit of its fields, both as saved.
+fn edited_offset_picks(old: &FeatureKind, new: &FeatureKind) -> Option<Vec<Option<usize>>> {
+    let (FeatureKind::SurfaceOffset { faces: was, .. }, FeatureKind::SurfaceOffset { faces: now, .. }) = (old, new) else { return None };
+    let points = |faces: &[solidcraft_doc::FacePick]| faces.iter().map(|p| p.0).collect::<Vec<_>>();
+    Some(crate::frames::match_saved_picks(&points(now), &points(was), &[solidcraft_doc::IDENTITY]).from)
+}
+
+/// The world's name for the placement of `sheet` (by its own name, as `surface.offset` takes it)
+/// that an edit of `feature` picks on: the one the feature's part is edited in where the sheet is
+/// in that part, else the sheet's first.
+fn edited_placement(s: &Session, feature: &Feature, sheet: &str) -> Option<String> {
+    let before = s.model.state_before(feature.id);
+    let owner = s.doc.model_body_component(before.body(sheet)?);
+    let here = owner == feature.component && owner == s.active_component;
+    let path = if here { s.active_path() } else { s.doc.first_placed_path(owner) };
+    Some(s.placed_document().world_body_name(&before, sheet, owner, &path))
+}
+
+/// Key each "Face distance" of a Surface Offset by the pick it is set on, so that its name, and
+/// the expressions that read it, go with the pick when an edit reorders the picks, and a name
+/// whose pick is taken away lands on no other. `kept` names the saved pick each new pick is.
+fn key_offset_distances(
+    old_keys: &mut [(String, solidcraft_doc::expr::Kind)],
+    keys: &mut [(String, solidcraft_doc::expr::Kind)],
+    kept: &[Option<usize>],
+) {
+    let of_picks = |(key, _): &&mut (String, solidcraft_doc::expr::Kind)| key == "Face distance";
+    for (i, (key, _)) in old_keys.iter_mut().filter(of_picks).enumerate() {
+        *key = format!("{PICK_DISTANCE}{i}");
+    }
+    for ((key, _), from) in keys.iter_mut().filter(of_picks).zip(kept) {
+        *key = from.map_or_else(|| format!("{PICK_DISTANCE}.new"), |i| format!("{PICK_DISTANCE}{i}"));
+    }
+}
+
 /// Carry names to the same inputs through a timeline edit or redefine. Empty slots need fresh names.
-pub(super) fn matching_input_names(s: &Session, old: &Feature, new: &Feature) -> Vec<String> {
+/// `offset_picks`: which saved pick each pick of an edited Surface Offset is, whose distances per
+/// face are matched by it; without it they are matched by place.
+pub(super) fn matching_input_names(s: &Session, old: &Feature, new: &Feature, offset_picks: Option<&[Option<usize>]>) -> Vec<String> {
     // Older designs can have reference picks without stored edge names. Resolve the missing
     // names against the same model as the edit so both sides identify the edge the same way.
     let edge_names = |f: &solidcraft_doc::Feature| -> Vec<String> {
@@ -5018,8 +5135,11 @@ pub(super) fn matching_input_names(s: &Session, old: &Feature, new: &Feature) ->
         }
         resolved
     };
-    let old_keys = input_keys(&old.kind, &edge_names(old));
-    let keys = input_keys(&new.kind, &edge_names(new));
+    let mut old_keys = input_keys(&old.kind, &edge_names(old));
+    let mut keys = input_keys(&new.kind, &edge_names(new));
+    if let Some(kept) = offset_picks {
+        key_offset_distances(&mut old_keys, &mut keys, kept);
+    }
     if old_keys == keys {
         let mut names = old.param_names.clone();
         names.resize(keys.len(), String::new());
@@ -5052,6 +5172,7 @@ pub(super) fn matching_input_names(s: &Session, old: &Feature, new: &Feature) ->
             || key.starts_with("reference.edge")
             || key.starts_with("frame.member.corner.")
             || key.starts_with("joint_plate.")
+            || key.starts_with(PICK_DISTANCE)
     };
     // A name follows the material it was given to, not the order of the list. When a segment input's
     // key misses (a stretch deleted or merged, so the survivor's fractions are new), it is matched to
@@ -5248,6 +5369,23 @@ fn keep_pick_clamped_for_the_same_picks(before: &Feature, after: &mut Feature) {
     }
 }
 
+/// A loft's saved connectors taken at the nearest place of a section (`nearest`) stay so through an
+/// edit or a redefine that leaves them and the sections as they were, so the loft keeps its shape;
+/// one given anew, or on other sections, is on the curve it names.
+pub(super) fn keep_connectors_nearest_for_the_same_points(before: &FeatureKind, after: &mut FeatureKind) {
+    let (same, was, now) = match (before, after) {
+        (FeatureKind::Loft { sections: s0, connectors: c0, .. }, FeatureKind::Loft { sections, connectors, .. }) => (s0 == sections, c0, connectors),
+        (FeatureKind::SurfaceLoft { sections: s0, connectors: c0, .. }, FeatureKind::SurfaceLoft { sections, connectors, .. }) => {
+            (s0 == sections, c0, connectors)
+        }
+        _ => return,
+    };
+    // `timeline.edit` carries the old connectors over with their marks, so other sections clear them.
+    for c in now {
+        c.nearest = same && was.iter().any(|w| w.nearest && w.points == c.points);
+    }
+}
+
 /// A reduced fillet that keeps the radii another version saved it with (`saved_radii`) keeps them
 /// through an edit or a redefine that leaves its radius, its fit and how many edges are picked as
 /// they were. Which edges the picks take is not compared here, since a window sends another point
@@ -5326,10 +5464,17 @@ fn keep_rails_leaning_for_the_same_loft(before: &Feature, after: &mut Feature) -
 /// A loft saved before its sections were spaced by points on them (`measured_spacing`, #33625)
 /// keeps the spacing it was made with, whatever a redefine changes, its sections and rails too, so
 /// an edit moves only what it changes. Making the loft again gives it the new spacing.
+/// The speeds its ends above g0 leave circles at (`measured_ends`, #38055) are kept the same way.
 pub(super) fn keep_loft_spacing(before: &FeatureKind, after: &mut FeatureKind) {
     match (before, after) {
-        (FeatureKind::Loft { measured_spacing: was, .. }, FeatureKind::Loft { measured_spacing, .. })
-        | (FeatureKind::SurfaceLoft { measured_spacing: was, .. }, FeatureKind::SurfaceLoft { measured_spacing, .. }) => *measured_spacing = *was,
+        (FeatureKind::Loft { measured_spacing: spacing, measured_ends: ends, .. }, FeatureKind::Loft { measured_spacing, measured_ends, .. })
+        | (
+            FeatureKind::SurfaceLoft { measured_spacing: spacing, measured_ends: ends, .. },
+            FeatureKind::SurfaceLoft { measured_spacing, measured_ends, .. },
+        ) => {
+            *measured_spacing = *spacing;
+            *measured_ends = *ends;
+        }
         _ => {}
     }
 }
@@ -5551,6 +5696,13 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         && let Some(parameters) = params.as_object_mut()
     {
         parameters.entry("allow_open").or_insert_with(|| json!(true));
+    }
+    // Nor `stays_surface`: a redefine keeps a closed result the surface body it was.
+    if let FeatureKind::Stitch { stays_surface: true, .. } = &old.kind
+        && cid == "surface.stitch"
+        && let Some(parameters) = params.as_object_mut()
+    {
+        parameters.entry("stays_surface").or_insert_with(|| json!(true));
     }
     // A stored length is sent through the command again, which reads a bare number in the
     // design's units; a stored bare number is millimetres, so say so.
@@ -5814,6 +5966,41 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     {
         let kept = corners.unwrap_or(solidcraft_kernel::OffsetCorners::Apart);
         parameters.entry("corners").or_insert_with(|| json!(kept));
+    }
+    // The Surface Offset window has one distance box, which shows the first pick's (#34044), and
+    // gives the picks back where they are shown. An edit that leaves the box at that (read in the
+    // design's units, `is_stored_length`) keeps each pick's own distance, whatever picks are added,
+    // taken away or reordered, and a new pick takes the box's; each goes as a stored length so that
+    // a bare number stays millimetres in a design of other units. An edit that changes the box
+    // moves every face by the new distance.
+    let mut offset_box_kept = false;
+    let mut offset_picks = None;
+    if let FeatureKind::SurfaceOffset { distance, face_distances, faces, body, shown_pick, .. } = &old.kind
+        && !face_distances.is_empty()
+        && cid == "surface.offset"
+        && let Some(parameters) = params.as_object_mut()
+        && let Some(picks) = parameters.get("faces").and_then(Value::as_array)
+    {
+        // the points as `surface.offset` reads them
+        let given: Vec<cad_values::Vec3> = picks.iter().filter_map(crate::params::vec3).collect();
+        let saved: Vec<cad_values::Vec3> = faces.iter().map(|p| p.0).collect();
+        // without `shown_pick` the picks are where the sheet is modelled
+        let named = parameters.get("body").and_then(Value::as_str).and_then(|sheet| edited_placement(s, &old, sheet));
+        // the picks just as saved (`timeline.inspect` has them so) stay as saved
+        // (`surface::pick_frame`), unless the part's own frame moves them
+        let frames = if given == saved && solidcraft_doc::is_identity(&crate::frames::component_frame(s, old.component)) {
+            vec![solidcraft_doc::IDENTITY]
+        } else {
+            crate::frames::saved_pick_frames(s, &old, body.as_ref().map(|b| &**b), named.as_deref(), !shown_pick)
+        };
+        let kept = crate::frames::match_saved_picks(&given, &saved, &frames);
+        offset_box_kept = super::varying_size::is_stored_length(s, parameters.get("distance"), distance);
+        // (an edit with no picks is `surface.offset`'s to refuse)
+        if offset_box_kept && !given.is_empty() {
+            let own = |from: &Option<usize>| stored_length(from.and_then(|i| face_distances.get(i)).unwrap_or(distance));
+            parameters.insert("distance".into(), Value::Array(kept.from.iter().map(own).collect()));
+        }
+        offset_picks = Some((given, kept));
     }
     // The Surface Offset window has no box for the tolerance: an edit that names none keeps it.
     if let FeatureKind::SurfaceOffset { tolerance: Some(tolerance), .. } = &old.kind
@@ -6168,6 +6355,8 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
     }
+    let offset_dropped =
+        offset_picks.as_ref().filter(|_| offset_box_kept).and_then(|(given, kept)| dropped_face_distances(&trial, &old.kind, given, kept));
     // The edited feature keeps its name. Its temporary replacement needs a fresh one while
     // the original remains in the trial as a placeholder (including construction planes).
     if let Some(parameters) = params.as_object_mut() {
@@ -6383,6 +6572,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     keep_from_level_on_the_same_face(s, &old, &mut new);
     keep_from_curved_level_on_the_same_face(s, &old, &mut new);
     keep_scale_thread_records(&old, &mut new);
+    keep_connectors_nearest_for_the_same_points(&old.kind, &mut new.kind);
     let on_its_rails = keep_rails_leaning_for_the_same_loft(&old, &mut new);
     keep_loft_spacing(&old.kind, &mut new.kind);
     keep_pick_clamped_for_the_same_picks(&old, &mut new);
@@ -6437,7 +6627,17 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         }
         *corners = saved;
     }
-    let mut param_names = matching_input_names(s, &old, &new);
+    let offset_kept = offset_picks.as_ref().map(|(_, kept)| kept.from.as_slice());
+    // `surface.offset` saves no list of distances that are all the same. Those an edit keeps stay
+    // a list even so: each is still its own pick's, with a name that expressions may read.
+    if offset_box_kept
+        && offset_kept.is_some_and(|kept| kept.iter().any(Option::is_some))
+        && let FeatureKind::SurfaceOffset { distance, face_distances, faces, .. } = &mut new.kind
+        && face_distances.is_empty()
+    {
+        *face_distances = vec![distance.clone(); faces.len()];
+    }
+    let mut param_names = matching_input_names(s, &old, &new, offset_kept);
     for (i, name) in param_names.iter_mut().enumerate() {
         if name.is_empty() {
             *name = new.param_names.get(i).cloned().unwrap_or_default();
@@ -6552,6 +6752,23 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         {
             *normal = *kept;
         }
+        // A cut by sketch curves keeps how it cuts a spline through an edit: one saved with an
+        // edge per span keeps them, and so what is built on them.
+        if let (FeatureKind::SplitFace { sketch: Some(_), whole_curves: was, .. }, FeatureKind::SplitFace { whole_curves, .. }) =
+            (&old.kind, &mut kind)
+        {
+            *whole_curves = *was;
+        }
+        if let (FeatureKind::SurfaceTrim { curves: Some(was), .. }, FeatureKind::SurfaceTrim { curves: Some(now), .. }) = (&old.kind, &mut kind) {
+            now.whole_curves = was.whole_curves;
+        }
+        // A split by a sketch saved before a closed 3D curve cut only where it lies keeps its
+        // whole sweep, and so the pieces built on, until an edit gives it a direction.
+        if let (FeatureKind::SplitFace { swept_through: true, .. }, FeatureKind::SplitFace { sketch: Some(_), direction: None, swept_through, .. }) =
+            (&old.kind, &mut kind)
+        {
+            *swept_through = true;
+        }
         slot.kind = kind;
         if let FeatureKind::Pattern { bodies: old_bodies, .. } = &old.kind {
             if params.get("body_names").is_some() {
@@ -6580,6 +6797,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
             slot.touching = new.touching;
         }
     }
+    super::piece_names::touching_chosen(trial.doc_mut(), &old);
     if let (FeatureKind::CapturePosition { joints: old_joints, .. }, Some(FeatureKind::CapturePosition { joints: new_joints, .. })) =
         (&old.kind, trial.doc.feature(id).map(|f| &f.kind))
     {
@@ -6623,7 +6841,9 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
             built_alone = trial.model.last_recomputed;
             trial.doc_mut().marker = marker;
             if let Some(res) = trial.model.result(id) {
-                if let Some(e) = res.error.clone() {
+                if let Some(e) = res.error.clone()
+                    && !s.keep_failed_features
+                {
                     return Err(EngineError::of_feature(res, e));
                 }
                 blend_warning = res.warning.clone();
@@ -6631,8 +6851,10 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     trial.refresh();
+    // A session that keeps failed features (#34504) keeps the edit that makes this one fail.
     if let Some(res) = trial.model.result(id)
         && let Some(e) = res.error.clone()
+        && !s.keep_failed_features
     {
         // A blend's only build is this one: its failure is the constructor's, with its code.
         // Preserve `unretried` for any feature so a live preview can retry certified (#29568).
@@ -6735,7 +6957,8 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     s.model.keep(Some(shared));
     s.refresh();
     s.model.keep(kept);
-    if let Some(e) = s.model.result(id).and_then(|r| r.error.clone()) {
+    let failure = s.model.result(id).and_then(|r| r.error.clone());
+    if let Some(e) = failure.clone().filter(|_| !s.keep_failed_features) {
         return Err(EngineError::Other(e));
     }
     // A feature behind the history marker is not built, so the edit changes nothing in the model
@@ -6761,9 +6984,10 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     } else {
         s.model.result(id).and_then(|r| r.warning.clone())
     };
-    // And what became of a value that reads two ways in a moved component.
+    // What the edit itself dropped, before what the feature says of its build, and what became of a
+    // value that reads two ways in a moved component.
     let vectors = kept_vectors.as_ref().and_then(|k| k.get("warning")).and_then(Value::as_str).map(str::to_string);
-    let warning = [warning, vectors].into_iter().flatten().reduce(|a, b| format!("{a}. {b}"));
+    let warning = [offset_dropped, warning, vectors].into_iter().flatten().reduce(|a, b| format!("{a}. {b}"));
     // Report the trial's rebuild, plus anything the session still had to compute itself (a kept
     // result its budget dropped); `s.model`'s own counters would only report the reuse (#5694).
     let name = s.doc.feature(id).map(|f| f.name.clone()).unwrap_or_default();
@@ -6781,6 +7005,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         // The ends an Endplate Connector's constructor left out, and why.
         left_out: r.get("left_out").and_then(|l| serde_json::from_value(l.clone()).ok()).unwrap_or_default(),
         param_warnings: Vec::new(),
+        error: failure,
     };
     let mut result = reply(cmd, out)?;
     // Behind the marker the constructor's warning is already in the reply.
@@ -6788,6 +7013,47 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         super::features::append_extrude_advice(s, &params, &mut result);
     }
     Ok(result)
+}
+
+/// What an edit of a Surface Offset with a distance per face (`old`) drops though its face stays
+/// picked: a distance goes with the pick it was set on, so a face picked at a new point instead
+/// of its saved one takes the window's distance. A pick taken away, its face picked nowhere else,
+/// is the edit's own choice and says nothing. `given` are the edit's picks and `kept` which saved
+/// ones they are, both in the world; `trial` holds the model before the feature.
+fn dropped_face_distances(trial: &Session, old: &FeatureKind, given: &[cad_values::Vec3], kept: &crate::frames::KeptPicks) -> Option<String> {
+    let FeatureKind::SurfaceOffset { distance, face_distances, faces, body, .. } = old else { return None };
+    let new: Vec<cad_values::Vec3> = given.iter().zip(&kept.from).filter(|(_, from)| from.is_none()).map(|(p, _)| *p).collect();
+    let still: std::collections::BTreeSet<usize> = kept.from.iter().flatten().copied().collect();
+    let gone: Vec<(&solidcraft_doc::Expr, cad_values::Vec3)> = face_distances
+        .iter()
+        .zip(faces)
+        .enumerate()
+        .filter(|(i, (own, _))| !still.contains(i) && *own != distance)
+        .map(|(_, (own, at))| (own, solidcraft_doc::apply_point(&kept.frame, at.0)))
+        .collect();
+    if new.is_empty() || gone.is_empty() {
+        return None;
+    }
+    let world = trial.world_state().ok()?;
+    let point = |p: cad_values::Vec3| {
+        let [x, y, z] = [p.x, p.y, p.z].map(|v| (v * 1e4).round() / 1e4 + 0.0);
+        format!("({x}, {y}, {z})")
+    };
+    // a stored bare number is millimetres, whatever the design's units
+    let length = |e: &solidcraft_doc::Expr| if solidcraft_doc::expr::is_bare_number(e) { format!("{} mm", e.trim()) } else { e.to_string() };
+    let dropped: Vec<String> = gone
+        .into_iter()
+        .filter(|(_, at)| new.iter().any(|p| crate::frames::on_one_face(trial, &world, body.as_ref().map(|b| &**b), *at, *p)))
+        .map(|(own, at)| {
+            format!(
+                "the face picked at {} is picked at another point now: its own distance, {}, is dropped for {}",
+                point(at),
+                length(own),
+                length(distance)
+            )
+        })
+        .collect();
+    (!dropped.is_empty()).then(|| dropped.join("; "))
 }
 
 /// The hidden bodies the edited Join shows, as a new one does: the ones its constructor just

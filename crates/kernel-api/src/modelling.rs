@@ -80,6 +80,27 @@ pub enum ChamferSide {
     Angle(f64),
 }
 
+/// Which of an edge's two faces an unequal chamfer's first size is along: the one whose outward
+/// normal, at the middle of the edge, leans most along a direction.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FirstFace {
+    /// The direction, in the body's coordinates. `None`: their +Z, and where the two faces lean
+    /// alike but for rounding, rounding says which. One that is given was carried there from
+    /// another frame, so leans that differ by rounding alone count as alike, and on a body sewn
+    /// from two surfaces the one sewn first takes the size (the one the rest of the seam has, on a
+    /// seam across several faces), however the two were drawn.
+    pub along: Option<Vec3>,
+    /// The other face instead, also where the two lean alike.
+    pub flip: bool,
+}
+
+impl From<bool> for FirstFace {
+    /// The face that looks most along the body's +Z, the other with `flip`.
+    fn from(flip: bool) -> Self {
+        FirstFace { along: None, flip }
+    }
+}
+
 /// The chamfer of a thread's end, as the thread knows it: the cone through the circle
 /// `distance` in from the crest's circle on the end's flat face (out from it in a `bore`) and the
 /// circle `depth` down the crest's wall. Millimetres.
@@ -331,6 +352,10 @@ impl OffsetKeptApart {
     /// [`Self::defect`] for a joined offset that stopped on an error of its own, not a stop or a
     /// cancel: [`Self::cause`] holds the error's words.
     pub const JOIN_FAILED: &'static str = "JoinFailed";
+    /// [`Self::defect`] for faces given distances of their own (tangency-labs/solidcraft#34044)
+    /// that do not all move them to one side: a face at zero beside moved ones, or faces moved
+    /// out and in. The joined construction offsets every face of a sheet to one side.
+    pub const SIDES_DIFFER: &'static str = "SidesDiffer";
 }
 
 impl std::fmt::Display for OffsetKeptApart {
@@ -358,6 +383,13 @@ impl std::fmt::Display for OffsetKeptApart {
                 );
             }
             Self::NOTHING_LEFT => return write!(f, "joined, every face's offset would be trimmed away by its neighbours'"),
+            Self::SIDES_DIFFER => {
+                return write!(
+                    f,
+                    "their distances do not all move them to one side (one is 0, or some are negative and some positive), \
+                     and faces are joined only when every one moves to the same side"
+                );
+            }
             Self::JOIN_FAILED => {
                 return match &self.cause {
                     Some(words) => write!(f, "the joined offset could not be made ({words})"),
@@ -462,6 +494,11 @@ pub enum SplitTool<'a, F> {
         curves: Vec<Vec<Seg2>>,
         /// The direction they are swept along.
         along: Option<Vec3>,
+        /// For each chain, for each of its segments, whether it is a span of the same spline or
+        /// ellipse as the segment before it (a closed chain's last comes before its first): such
+        /// a run cuts flat faces as one curve, where it does not meet itself. A chain or segment
+        /// with no entry is its own.
+        one_curve: Vec<Vec<bool>>,
     },
     /// Curves in space (3D sketch curves), each its exact segments end to end swept along its
     /// own direction; each splits on its own, an open one extended past its ends along its end
@@ -512,6 +549,10 @@ pub struct SweptCurve {
     pub segs: Vec<SpaceSeg>,
     /// The unit direction the sheet is swept along.
     pub along: Vec3,
+    /// The heights along `along`, below and above the curve, that its sheet spans: a closed curve
+    /// lying on the faces cuts them there only, not where its sweep meets them again (the far
+    /// side of a cylinder). `None`: the sheet runs on without end.
+    pub span: Option<[f64; 2]>,
 }
 
 impl<F> Clone for SplitTool<'_, F> {
@@ -519,7 +560,9 @@ impl<F> Clone for SplitTool<'_, F> {
         match self {
             SplitTool::Plane(p) => SplitTool::Plane(*p),
             SplitTool::Face { body, face } => SplitTool::Face { body, face: *face },
-            SplitTool::Curves { plane, curves, along } => SplitTool::Curves { plane: *plane, curves: curves.clone(), along: *along },
+            SplitTool::Curves { plane, curves, along, one_curve } => {
+                SplitTool::Curves { plane: *plane, curves: curves.clone(), along: *along, one_curve: one_curve.clone() }
+            }
             SplitTool::Curves3d { wires } => SplitTool::Curves3d { wires: wires.clone() },
         }
     }
@@ -530,8 +573,8 @@ impl<F: std::fmt::Debug> std::fmt::Debug for SplitTool<'_, F> {
         match self {
             SplitTool::Plane(p) => f.debug_tuple("Plane").field(p).finish(),
             SplitTool::Face { body, face } => f.debug_struct("Face").field("body", body).field("face", face).finish(),
-            SplitTool::Curves { plane, curves, along } => {
-                f.debug_struct("Curves").field("plane", plane).field("curves", curves).field("along", along).finish()
+            SplitTool::Curves { plane, curves, along, one_curve } => {
+                f.debug_struct("Curves").field("plane", plane).field("curves", curves).field("along", along).field("one_curve", one_curve).finish()
             }
             SplitTool::Curves3d { wires } => f.debug_struct("Curves3d").field("wires", wires).finish(),
         }
@@ -626,7 +669,7 @@ pub trait Modelling: Backend {
         edges: &[Vec3],
         d1: f64,
         side: ChamferSide,
-        flip: bool,
+        first: impl Into<FirstFace>,
     ) -> Result<Self::Form, Self::Error>;
     /// The body hollowed to `thickness`, open at the faces nearest `open`.
     fn shell(&self, body: &Self::Form, open: &[Vec3], thickness: f64) -> Result<Self::Form, Self::Error>;

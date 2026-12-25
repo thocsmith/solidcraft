@@ -26,6 +26,7 @@
 //! | [`OffsetFailure::Inconsistent`]        | `SM_ERR_ASSERT_FAILURE`                   |
 //! | [`OffsetFailure::InvalidValue`]        | `SM_ERR_INVALID_INPUT`                    |
 //! | [`OffsetFailure::LoopGapEndsAmbiguous`] | `SM_ERR`                                 |
+//! | [`OffsetFailure::LoopGapOpen`]         | `SM_ERR` (#37063, solidcore-native)       |
 //! | [`OffsetFailure::LoopGapPassLimit`]    | `SM_ERR`                                  |
 //! | [`OffsetFailure::LoopGapUncertified`]  | `SM_ERR` (solidcore-native)               |
 //! | [`OffsetFailure::LoopsCross`]          | `SM_ERR_BAD_INTERSECTIONS` (WR-345)       |
@@ -37,6 +38,7 @@
 //! | [`OffsetFailure::ReachUncertified`]    | `SM_ERR` (solidcore-native)               |
 //! | [`OffsetFailure::SeamOpened`]          | `SM_ERR` (solidcore-native)               |
 //! | [`OffsetFailure::SheetFaceVanishes`], [`OffsetFailure::SheetOffsetEmpty`], [`OffsetFailure::SheetNonManifold`], [`OffsetFailure::SheetClosedBesideOpen`], [`OffsetFailure::SheetNotJoined`] | `SM_ERR` (#32027, solidcore-native) |
+//! | [`OffsetFailure::SheetDistancesUnfit`], [`OffsetFailure::SheetFaceWithoutDistance`], [`OffsetFailure::SheetWithoutFaces`] | `SM_ERR_INVALID_INPUT` (#34044, solidcore-native) |
 //! | [`OffsetFailure::SideMissesFace`]      | `SM_ERR` (#18252, solidcore-native)       |
 //! | [`OffsetFailure::SplitAtEdgeEnd`]      | `SM_ERR`                                  |
 //! | [`OffsetFailure::StageFailed`]         | the site's (`SM_ERR`, or `SM_ERR_NULL_POINTER` for an `NER`) |
@@ -472,6 +474,21 @@ pub enum OffsetFailure {
         /// from one.
         face: Option<FaceId>,
     },
+    /// An offset face has a gap in its loops that the straight segment across it does not
+    /// close, as measured: the segment's middle part lies `off` from the face's surface,
+    /// carried on past its edge, and no section of a face at the corner joins the gap's ends
+    /// either. The two faces of the input met at the corner and their offsets do not (#37063).
+    LoopGapOpen {
+        /// The face, of the operation's input, whose offset left the gap, where it comes
+        /// from one.
+        face: Option<FaceId>,
+        /// The face of the input across the edge that stops at the gap, likewise.
+        beside: Option<FaceId>,
+        /// How far the segment lies from the face's surface.
+        off: f64,
+        /// How far it may lie.
+        tolerance: f64,
+    },
     /// Loops of the offset of `face` cross in a way the offset does not resolve.
     LoopsCross {
         /// The face whose offset's loops cross, when known.
@@ -674,6 +691,27 @@ pub enum OffsetFailure {
         /// The offset distance asked for (signed, along the faces' normals).
         distance: f64,
     },
+    /// A sheet's faces offset joined (tangency-labs/solidcraft#34044) were given distances
+    /// that do not fit them: `given` distances for `faces` faces, where it takes one, or one
+    /// per face; or, where `given` is one of those, distances not all non-zero and of one
+    /// sign (the joined offset moves every face to one side). The caller's input; refused
+    /// before anything is built.
+    SheetDistancesUnfit {
+        /// The faces of the sheet.
+        faces: usize,
+        /// The distances given.
+        given: usize,
+    },
+    /// A per-face one-sided thicken (tangency-labs/solidcraft#34044, the joined sheet
+    /// offset's `OffsetSpec::ThickenEach`) lists no distance for `face`, a face of the body it
+    /// was given. The caller's input; refused before anything is built.
+    SheetFaceWithoutDistance {
+        /// The face, of the operation's input.
+        face: FaceId,
+    },
+    /// A joined sheet offset (tangency-labs/solidcraft#34044) was given a body with no faces:
+    /// there is nothing to offset. The caller's input; refused before anything is built.
+    SheetWithoutFaces,
     /// A sheet's faces offset joined across their sharp edges (#32027): `edge` bounds three
     /// or more of the faces, so which offsets meet across it is not decided. Not built.
     SheetNonManifold {
@@ -946,6 +984,17 @@ pub enum Unsoundness {
     /// The body is a manifold solid whose volume's enclosure still holds 0 after its
     /// budget: its sign is not proved.
     VolumeUndecided,
+    /// A face of the body has a parameter domain of no area (a point, or no width in u or
+    /// v): no record of the body is valid, its face's domain an empty interval
+    /// (`cad_values::brep::check_interval`). `surface` names the face's surface kind
+    /// ([`crate::topology::brep::validation::empty_parameters`], solidcraft#35746).
+    FaceWithoutArea {
+        /// The face's surface kind, in words ("cylinder", "plane", ...).
+        surface: &'static str,
+    },
+    /// An edge of the body has an empty parameter interval: no record of the body is valid
+    /// ([`crate::topology::brep::validation::empty_parameters`], solidcraft#35746).
+    EdgeWithoutInterval,
 }
 
 impl Unsoundness {
@@ -961,7 +1010,9 @@ impl Unsoundness {
             | Self::VolumeNotPositive
             | Self::VolumeUndecided
             | Self::LoopOrientationUndecided
-            | Self::LoopGapNotClosable => None,
+            | Self::LoopGapNotClosable
+            | Self::FaceWithoutArea { .. }
+            | Self::EdgeWithoutInterval => None,
         }
     }
 }
@@ -994,6 +1045,9 @@ pub enum LoopCrossing {
     LeaveNoWay,
     /// They meet at a vertex of a loop.
     MeetAtLoopVertex,
+    /// A round tangent to the face runs on past the edge another face's move brings in: what
+    /// is left of it there would thin to nothing along its rail.
+    RoundPastEdge,
     /// They run along one another.
     RunAlong,
     /// The face shares an edge with another face.
@@ -1021,6 +1075,7 @@ impl OffsetFailure {
             | Self::WallsMeetAcross { face, .. }
             | Self::SheetFaceVanishes { face, .. }
             | Self::SheetClosedBesideOpen { face }
+            | Self::SheetFaceWithoutDistance { face }
             | Self::BossInsetsPart { face, .. }
             | Self::SeamOpened { face }
             | Self::SectionOrderLost {
@@ -1046,6 +1101,7 @@ impl OffsetFailure {
             | Self::BreakthroughWindingUnresolved { face }
             | Self::LoopsCross { face, .. }
             | Self::LoopGapUncertified { face }
+            | Self::LoopGapOpen { face, .. }
             | Self::LoopGapPassLimit { face, .. }
             | Self::LoopGapEndsAmbiguous { face, .. }
             | Self::SplitAtEdgeEnd { face, .. } => face.map(EntityRef::Face),
@@ -1112,6 +1168,8 @@ impl OffsetFailure {
             | Self::Defect { .. }
             | Self::BrepNotGiven
             | Self::SheetOffsetEmpty { .. }
+            | Self::SheetDistancesUnfit { .. }
+            | Self::SheetWithoutFaces
             | Self::ShellLeavesNoCavity { .. }
             | Self::ShellFeatureOverhangsRound { .. }
             | Self::ShellVoidsTouch { .. }
@@ -1263,6 +1321,7 @@ impl OffsetFailure {
             | Self::LoopGapEndsAmbiguous { .. }
             | Self::LoopGapPassLimit { .. }
             | Self::LoopGapUncertified { .. }
+            | Self::LoopGapOpen { .. }
             | Self::LoopsCross { .. }
             | Self::LooseTangentEdge { .. }
             | Self::ExtendedCurveOffDomain { .. }
@@ -1306,6 +1365,9 @@ impl OffsetFailure {
             | Self::WallsMeetAcross { .. }
             | Self::SheetFaceVanishes { .. }
             | Self::SheetOffsetEmpty { .. }
+            | Self::SheetDistancesUnfit { .. }
+            | Self::SheetFaceWithoutDistance { .. }
+            | Self::SheetWithoutFaces
             | Self::SheetNonManifold { .. }
             | Self::SheetClosedBesideOpen { .. }
             | Self::SheetNotJoined { .. }
@@ -1372,6 +1434,7 @@ impl OffsetFailure {
             | Self::InvalidValue(_)
             | Self::LaminaEdgeOtherSide
             | Self::LoopGapUncertified { .. }
+            | Self::LoopGapOpen { .. }
             | Self::LoopsCross { .. }
             | Self::LooseTangentEdge { .. }
             | Self::ExtendedCurveOffDomain { .. }
@@ -1414,6 +1477,9 @@ impl OffsetFailure {
             | Self::WallsMeetAcross { .. }
             | Self::SheetFaceVanishes { .. }
             | Self::SheetOffsetEmpty { .. }
+            | Self::SheetDistancesUnfit { .. }
+            | Self::SheetFaceWithoutDistance { .. }
+            | Self::SheetWithoutFaces
             | Self::SheetNonManifold { .. }
             | Self::SheetClosedBesideOpen { .. }
             | Self::SheetNotJoined { .. }
@@ -1479,6 +1545,7 @@ impl OffsetFailure {
             | Self::LoopGapEndsAmbiguous { .. }
             | Self::LoopGapPassLimit { .. }
             | Self::LoopGapUncertified { .. }
+            | Self::LoopGapOpen { .. }
             | Self::LooseTangentEdge { .. }
             | Self::ExtendedCurveOffDomain { .. }
             | Self::MoveCollapses { .. }
@@ -1522,6 +1589,9 @@ impl OffsetFailure {
             | Self::FaceMoveSurfacesUnmatched { .. }
             | Self::InvalidValue(_)
             | Self::ShellFaceNotOfBody { .. }
+            | Self::SheetDistancesUnfit { .. }
+            | Self::SheetFaceWithoutDistance { .. }
+            | Self::SheetWithoutFaces
             | Self::ShellFeatureOverhangsRound { .. }
             | Self::ShellVoidsTouch { .. }
             | Self::ShellLeavesNoCavity { .. }
@@ -1552,6 +1622,7 @@ impl OffsetFailure {
             | Self::GapEndWithoutEdge { .. }
             | Self::LaminaEdgeOtherSide
             | Self::LoopGapUncertified { .. }
+            | Self::LoopGapOpen { .. }
             | Self::LooseTangentEdge { .. }
             | Self::ExtendedCurveOffDomain { .. }
             | Self::OffsetBaseKindUnsupported { .. }
@@ -1615,6 +1686,9 @@ impl OffsetFailure {
             | Self::FollowedBlendIncomplete
             | Self::InvalidValue(_)
             | Self::ShellFaceNotOfBody { .. }
+            | Self::SheetDistancesUnfit { .. }
+            | Self::SheetFaceWithoutDistance { .. }
+            | Self::SheetWithoutFaces
             | Self::ShellHasNoRegion { .. }
             | Self::ShellWallUnresolved { .. }
             | Self::ToleranceUnresolved { .. }
@@ -1689,6 +1763,10 @@ impl core::fmt::Display for LoopCrossing {
             LoopCrossing::LeaveNoWay => "the loops leave a crossing no way",
             LoopCrossing::MeetAtLoopVertex => "they meet at a loop vertex",
             LoopCrossing::RunAlong => "they run along one another",
+            LoopCrossing::RoundPastEdge => {
+                "a round beside the moved face would run on past its edge; remove the round, move \
+                 the face, then add the round again"
+            }
             LoopCrossing::SharesEdge => "the face shares an edge with another face",
             LoopCrossing::StretchUnclassified => {
                 "a stretch of a loop is neither inside nor outside another loop"
@@ -1739,6 +1817,12 @@ impl core::fmt::Display for Unsoundness {
                 "a gap in a loop of the body built cannot be closed within the tolerances its \
                  certificates allow",
             ),
+            Unsoundness::FaceWithoutArea { surface } => {
+                write!(f, "the body built has a face of no area on a {surface}")
+            }
+            Unsoundness::EdgeWithoutInterval => {
+                f.write_str("the body built has an edge with an empty parameter interval")
+            }
             Unsoundness::ToleranceBeyondBound {
                 entity,
                 tolerance,
@@ -1970,6 +2054,17 @@ impl core::fmt::Display for OffsetFailure {
                 f,
                 "{} leaves a gap in its loops, and the straight segment that would bridge \
                  it could not be established within tolerance: the gap stays open",
+                offset_of(face)
+            ),
+            Self::LoopGapOpen {
+                face,
+                off,
+                tolerance,
+                ..
+            } => write!(
+                f,
+                "{} leaves a gap in its loops, and the straight segment across it lies {off} \
+                 from the face's surface, past the tolerance {tolerance}: the gap stays open",
                 offset_of(face)
             ),
             Self::ExactCurveUncut => f.write_str(
@@ -2226,6 +2321,26 @@ impl core::fmt::Display for OffsetFailure {
                 f,
                 "the offset by {distance} leaves nothing: every face's offset is trimmed away \
                  by its neighbours'; use a smaller distance"
+            ),
+            Self::SheetDistancesUnfit { faces, given } if given == 1 || given == faces => write!(
+                f,
+                "invalid input: a joined sheet offset moves every face to one side, but its \
+                 distances are not all non-zero and of one sign"
+            ),
+            Self::SheetDistancesUnfit { faces, given } => write!(
+                f,
+                "invalid input: a joined sheet offset of {faces} faces was given {given} \
+                 distances: it takes one, or one for each face"
+            ),
+            Self::SheetFaceWithoutDistance { face } => write!(
+                f,
+                "invalid input: a per-face offset lists no distance for face {}, a face of \
+                 the body it was given",
+                face.index()
+            ),
+            Self::SheetWithoutFaces => write!(
+                f,
+                "invalid input: a joined sheet offset was given a body with no faces"
             ),
             Self::SheetNonManifold { edge } => write!(
                 f,
@@ -2971,6 +3086,18 @@ mod tests {
                 true,
             ),
             (
+                O::LoopGapOpen {
+                    face: None,
+                    beside: None,
+                    off: 2e-3,
+                    tolerance: 1e-3,
+                },
+                ErrorKind::Unsupported,
+                false,
+                false,
+                false,
+            ),
+            (
                 O::LoopGapPassLimit {
                     face: None,
                     limit: 64,
@@ -3115,11 +3242,25 @@ mod tests {
                 false,
             ),
             (
+                O::SheetDistancesUnfit { faces: 2, given: 3 },
+                ErrorKind::InvalidInput,
+                false,
+                false,
+                false,
+            ),
+            (
                 O::SheetFaceVanishes {
                     face,
                     distance: -21.0,
                 },
                 ErrorKind::OffsetCollapses,
+                false,
+                false,
+                false,
+            ),
+            (
+                O::SheetFaceWithoutDistance { face },
+                ErrorKind::InvalidInput,
                 false,
                 false,
                 false,
@@ -3150,6 +3291,13 @@ mod tests {
             (
                 O::SheetOffsetEmpty { distance: -10.0 },
                 ErrorKind::OffsetCollapses,
+                false,
+                false,
+                false,
+            ),
+            (
+                O::SheetWithoutFaces,
+                ErrorKind::InvalidInput,
                 false,
                 false,
                 false,
@@ -3435,6 +3583,7 @@ mod tests {
                 O::LaminaEdgeOtherSide => "LaminaEdgeOtherSide",
                 O::LocalFaceNotListed => "LocalFaceNotListed",
                 O::LoopGapEndsAmbiguous { .. } => "LoopGapEndsAmbiguous",
+                O::LoopGapOpen { .. } => "LoopGapOpen",
                 O::LoopGapPassLimit { .. } => "LoopGapPassLimit",
                 O::LoopGapUncertified { .. } => "LoopGapUncertified",
                 O::LoopsCross { .. } => "LoopsCross",
@@ -3456,6 +3605,9 @@ mod tests {
                 O::SheetFaceVanishes { .. } => "SheetFaceVanishes",
                 O::SheetNonManifold { .. } => "SheetNonManifold",
                 O::SheetOffsetEmpty { .. } => "SheetOffsetEmpty",
+                O::SheetDistancesUnfit { .. } => "SheetDistancesUnfit",
+                O::SheetFaceWithoutDistance { .. } => "SheetFaceWithoutDistance",
+                O::SheetWithoutFaces => "SheetWithoutFaces",
                 O::SelfIntersectionWithoutUvCurve { .. } => "SelfIntersectionWithoutUvCurve",
                 O::ShellFaceNotOfBody { .. } => "ShellFaceNotOfBody",
                 O::ShellFeatureOverhangsRound { .. } => "ShellFeatureOverhangsRound",
@@ -3795,6 +3947,28 @@ mod tests {
         assert_eq!(e.sm_status(), Some(SM_ERR), "{cause:?}");
         assert_eq!(e.entity(), Some(EntityRef::Edge(edge)), "{cause:?}");
         assert_eq!(e.kind(), ErrorKind::Unsupported, "{cause:?}");
+        // the joined sheet offset's caller input that does not fit (#34044): distances that do
+        // not fit the faces, a face the per-face thicken gives no distance (named), a body with
+        // no faces. Solidcore-native, they replaced no status, and are invalid input
+        for (cause, entity) in [
+            (
+                OffsetFailure::SheetDistancesUnfit { faces: 2, given: 3 },
+                None,
+            ),
+            (
+                OffsetFailure::SheetFaceWithoutDistance { face },
+                Some(EntityRef::Face(face)),
+            ),
+            (OffsetFailure::SheetWithoutFaces, None),
+        ] {
+            assert!(!cause.replaces_upstream_status(), "{cause:?}");
+            assert!(!cause.is_phrase() && !cause.is_defect(), "{cause:?}");
+            let e = SolidError::offset("offset::op", cause);
+            assert_eq!(e.upstream_status(), None, "{cause:?}");
+            assert_eq!(e.sm_status(), Some(SM_ERR_INVALID_INPUT), "{cause:?}");
+            assert_eq!(e.entity(), entity, "{cause:?}");
+            assert_eq!(e.kind(), ErrorKind::InvalidInput, "{cause:?}");
+        }
         // a site that kept another status keeps it through `with_status`
         let e = Failure::new("offset::op", OffsetFailure::FaceHasNoOuterFaceuse { face })
             .with_status(SM_ERR_INVALID_INPUT)

@@ -2316,7 +2316,7 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             }
             return Some((Kind::Surface(k), ins, extra));
         }
-        FeatureKind::Patch { sketch, profiles, profiles_3d, edges, crown, continuity, points, .. } => {
+        FeatureKind::Patch { sketch, profiles, profiles_3d, loops_3d, edges, crown, continuity, points, .. } => {
             let mut sels: Vec<Sel> = edges.iter().filter_map(edge).collect();
             let mut loops = Vec::new();
             let mut loop_gone = None;
@@ -2325,8 +2325,8 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                 if let Some(ss) = st.sketch(sk.0) {
                     // The sketch-plane profiles it took (#35243), then the curves of its 3D loops (#16186).
                     sels.extend(crate::dialogs::profile_indices(ss, profiles).into_iter().map(|index| Sel::Profile { sketch: sk.0, index }));
-                    for &i in profiles_3d {
-                        if let Some(p) = ss.profiles_3d.get(i) {
+                    for found in solidcraft_engine::doc::patch_loops(ss, profiles_3d, loops_3d) {
+                        if let Some((i, p)) = found.and_then(|i| Some((i, ss.profiles_3d.get(i)?))) {
                             sels.extend(p.outer_curves.iter().map(|id| crate::selection::curve_pick(id, sk.0, s.active_sketch)));
                             loops.push((sk.0, i, p.outer_curves.clone()));
                         } else {
@@ -2373,9 +2373,16 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             }
             return Some((Kind::Surface(k), ins, extra));
         }
-        FeatureKind::SurfaceOffset { faces, body, .. } => {
+        FeatureKind::SurfaceOffset { faces, body, shown_pick, .. } => {
             let on = body.as_ref().map(|b| b.as_ref());
-            (Surf::simple_restore(kind)?, vec![faces.iter().filter_map(|p| crate::dialogs::saved_face_sel(s, on, p.0)).collect()])
+            let pick = |p: Vec3| {
+                if *shown_pick {
+                    crate::dialogs::shown_face_sel(s, on, solidcraft_engine::doc::apply_point(frame, p))
+                } else {
+                    crate::dialogs::saved_face_sel(s, on, p)
+                }
+            };
+            (Surf::simple_restore(kind)?, vec![faces.iter().filter_map(|p| pick(p.0)).collect()])
         }
         FeatureKind::SurfaceRuled { body, edges, distance, mode, angle, direction, flip, corners, face, .. } => {
             let k = Surf::Ruled {
