@@ -1677,43 +1677,45 @@ fn without_t_junctions(c: Canonical, offsets: &Offsets, tol: f64) -> Result<Cano
 /// as it came in) and the point of the vertex it split it at.
 fn without_t_junctions_noted(c: Canonical, offsets: &Offsets, tol: f64) -> Result<(Canonical, Vec<(usize, [f64; 3])>)> {
     let input_of_edge: Vec<Option<usize>> = c.edges.iter().map(|p| owner(offsets, *p, 1).map(|(k, _)| k)).collect();
-    split_where_touched(c, &input_of_edge, tol)
-}
-
-/// [`without_t_junctions`] between the sheets of the joined record `c` (the faces joined across
-/// edges, which are its shells: [`Parts::shells`]), not only between its inputs: a wall and the
-/// floor it stands on may be of one body.
-fn without_t_junctions_between_sheets(c: Canonical, tol: f64) -> Result<Canonical> {
-    let mut sheet_of_face: Vec<Option<usize>> = vec![None; c.brep.faces.len()];
-    for (s, shell) in c.brep.shells.iter().enumerate() {
-        let b::Shell::Faces { faces, .. } = shell else { continue };
-        for f in faces {
-            if let Some(slot) = sheet_of_face.get_mut(f.face as usize) {
-                *slot = Some(s);
-            }
-        }
-    }
-    let sheet_of_edge: Vec<Option<usize>> =
-        c.brep.edges.iter().map(|e| e.uses.first().and_then(|u| sheet_of_face.get(u.face as usize).copied().flatten())).collect();
-    split_where_touched(c, &sheet_of_edge, tol).map(|(c, _)| c)
-}
-
-/// The record `c` with each edge split at the vertices of edges of another input that lie on it
-/// within `tol`, `input_of_edge` saying whose each edge is ([`without_t_junctions_noted`]).
-fn split_where_touched(c: Canonical, input_of_edge: &[Option<usize>], tol: f64) -> Result<(Canonical, Vec<(usize, [f64; 3])>)> {
-    let r = &c.brep;
-    let mut input_of_vertex: Vec<Option<usize>> = vec![None; r.vertices.len()];
-    for (e, k) in r.edges.iter().zip(input_of_edge) {
+    let mut input_of_vertex: Vec<Option<usize>> = vec![None; c.brep.vertices.len()];
+    for (e, k) in c.brep.edges.iter().zip(&input_of_edge) {
         for v in e.vertices {
             if let Some(slot) = input_of_vertex.get_mut(v as usize) {
                 *slot = slot.or(*k);
             }
         }
     }
+    split_where_touched(c, |e, v| input_of_vertex.get(v) != input_of_edge.get(e), tol)
+}
+
+/// [`without_t_junctions`] for every vertex of the joined record `c` that lies on an edge of none of
+/// its own faces, not only for one of another input: a wall and the floor it stands on may be of
+/// one body, and of one sheet where another wall already joins them.
+fn without_t_junctions_between_faces(c: Canonical, tol: f64) -> Result<Canonical> {
+    let mut faces_of_vertex: Vec<BTreeSet<u32>> = vec![BTreeSet::new(); c.brep.vertices.len()];
+    for e in &c.brep.edges {
+        for v in e.vertices {
+            if let Some(faces) = faces_of_vertex.get_mut(v as usize) {
+                faces.extend(e.uses.iter().map(|u| u.face));
+            }
+        }
+    }
+    let faces_of_edge: Vec<Vec<u32>> = c.brep.edges.iter().map(|e| e.uses.iter().map(|u| u.face).collect()).collect();
+    let apart = |e: usize, v: usize| match (faces_of_edge.get(e), faces_of_vertex.get(v)) {
+        (Some(edge), Some(vertex)) => !vertex.is_empty() && edge.iter().all(|f| !vertex.contains(f)),
+        _ => false,
+    };
+    split_where_touched(c, apart, tol).map(|(c, _)| c)
+}
+
+/// The record `c` with each edge split at the vertices that lie on it within `tol`, of those
+/// `apart` (given the edge and the vertex) lets split it ([`without_t_junctions_noted`]).
+fn split_where_touched(c: Canonical, apart: impl Fn(usize, usize) -> bool, tol: f64) -> Result<(Canonical, Vec<(usize, [f64; 3])>)> {
+    let r = &c.brep;
     let point = |v: u32| r.vertices.get(v as usize).map(|x| Vec3::new(x.point[0], x.point[1], x.point[2]));
     let mut splits: Vec<(u32, f64)> = Vec::new();
     let mut noted: Vec<(usize, [f64; 3])> = Vec::new();
-    for (e, (edge, ke)) in r.edges.iter().zip(input_of_edge).enumerate() {
+    for (e, edge) in r.edges.iter().enumerate() {
         let Ok(curve) = ExactCurve::read(edge.parameters()) else { continue };
         let ends: Vec<Vec3> = edge.vertices.iter().filter_map(|v| point(*v)).collect();
         // Only vertices within a chord's reach of the edge's samples can lie on it.
@@ -1726,9 +1728,9 @@ fn split_where_touched(c: Canonical, input_of_edge: &[Option<usize>], tol: f64) 
             (!samples.is_empty() && samples.iter().all(|p| p.is_finite())).then(|| samples.iter().copied().collect::<solidcraft_geom::Aabb3>());
         // Each vertex found on the edge: the search's parameter and the knot it is snapped to.
         let mut found: Vec<(f64, f64)> = Vec::new();
-        for (v, kv) in input_of_vertex.iter().enumerate() {
+        for v in 0..r.vertices.len() {
             let Some(p) = point(index(v)?) else { continue };
-            if kv == ke
+            if !apart(e, v)
                 || (p.is_finite() && envelope.is_some_and(|bounds| p.dist(p.max(bounds.min).min(bounds.max)) > reach))
                 || ends.iter().any(|q| q.dist(p) <= tol)
                 || samples.iter().all(|q| q.dist(p) > reach)
@@ -2052,7 +2054,7 @@ fn stitch_using(bodies: &[&Body], tol: f64, sew: Sew, stays_surface: bool) -> Re
     let (parts, offsets) = Parts::joined(&records)?;
     let parts = parts.with_unchecked(&offsets, &bodies.iter().map(|b| b.unchecked_faces()).collect::<Vec<_>>());
     let c = parts.canonical()?;
-    let c = if sew == Sew::SharingEnds { without_t_junctions_between_sheets(c, tol)? } else { without_t_junctions(c, &offsets, tol)? };
+    let c = if sew == Sew::SharingEnds { without_t_junctions_between_faces(c, tol)? } else { without_t_junctions(c, &offsets, tol)? };
     // Before the check left to the feature's end is kept with it: that check is of the body kept.
     let kept = |body: Body| if stays_surface { kept_a_surface(body) } else { Ok(body) };
     // Under an evaluation that checks each kept body at its feature's end, the stitch leaves its

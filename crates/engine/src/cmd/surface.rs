@@ -5861,6 +5861,35 @@ mod tests {
         assert_eq!(areas, [1_800_000, 1_800_000, 3_000_000, 3_000_000]);
     }
 
+    /// A back wall on the floor's side y 0 from x 20 to 80, and a side wall from its end at (80, 0)
+    /// to (80, 30), so the back wall joins all three by whole edges. The side wall's foot is joined
+    /// too whichever are stitched first: all at once, the walls first, or all three without the
+    /// option and then that one body with it. The floor is cut along x 80 into 2 faces: 7 outer
+    /// edges (three on y 0, two on y 60) and 2 on the line; the back wall adds its two sides and
+    /// top, the side wall its foot, side and top, 15. Vertices: 4, (20, 0), (80, 0), (80, 30),
+    /// (80, 60) and 3 above. Free are the outer 6 beside the back wall's foot, 2 of the back wall
+    /// and 3 of the side wall. 6000 + 1800 + 900.
+    #[test]
+    fn a_wall_already_joined_to_the_floor_round_a_corner_is_joined_along_its_foot() {
+        let orders: [&[(&[&str], bool)]; 3] = [
+            &[(&["Floor", "Back", "Side"], true)],
+            &[(&["Back", "Side"], false), (&["Floor", "Back"], true)],
+            &[(&["Floor", "Back", "Side"], false), (&["Floor"], true)],
+        ];
+        for stitches in orders {
+            let mut s = Session::default();
+            floor_100_by_60(&mut s);
+            standing(&mut s, "Back", [20.0, 0.0, 0.0], X, 60.0);
+            standing(&mut s, "Side", [80.0, 0.0, 0.0], Y, 30.0);
+            for (bodies, divide) in stitches {
+                run(&mut s, "surface.stitch", json!({"bodies": bodies, "divide_faces": divide}));
+            }
+            assert_eq!(s.world_state().unwrap().bodies.len(), 1, "{stitches:?}");
+            assert_eq!(topology(&s, "Floor"), [4, 15, 11, 1, 11], "{stitches:?}");
+            assert!((area(&s, "Floor") - 8700.0).abs() < 1e-6, "{stitches:?}: {}", area(&s, "Floor"));
+        }
+    }
+
     /// Later features take the joined body: a Split Face across it, and an Offset Surface of the
     /// floor's two pieces, 100 x 60 again.
     #[test]
