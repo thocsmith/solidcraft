@@ -3190,9 +3190,8 @@ pub fn loft_end_frames(
         degree,
         cap,
         at,
-        false,
+        None,
         homogeneous_spacing,
-        true,
     )
 }
 
@@ -3225,15 +3224,14 @@ pub fn loft_sheet_end_frames(
         degree,
         false,
         at,
-        true,
+        Some(united_knots),
         homogeneous_spacing,
-        united_knots,
     )
 }
 
 /// The kernel's end frames of the skin through `all` (the curves of `sections`, as the loft
-/// takes them; with `unit`, each B-spline on [0, 1] as [`loft_sheet`] puts it, and on common
-/// knots unless `united_knots`).
+/// takes them; for a `sheet`, each B-spline on [0, 1] as [`loft_sheet`] puts it, and on common
+/// knots unless its united knots are `true`).
 fn end_frames(
     name: &'static str,
     sections: &[Vec<Curve>],
@@ -3241,9 +3239,8 @@ fn end_frames(
     degree: u32,
     cap: bool,
     at: [LoftEndAt; 2],
-    unit: bool,
+    sheet: Option<bool>,
     homogeneous_spacing: bool,
-    united_knots: bool,
 ) -> Result<[LoftEndFrame; 2]> {
     use solidcore::sweep::loft_end_frames::{loft_end_frames as frames, EndAt};
     let attempt = |k: &mut Kernel,
@@ -3251,7 +3248,7 @@ fn end_frames(
                    section_params: Option<&[f64]>|
      -> solidcore::Result<Out<[LoftEndFrame; 2]>> {
         let mut made = parsed!(parse(k, all));
-        if unit {
+        if sheet.is_some() {
             let range = Extent1d::from_min_max(0.0, 1.0);
             for c in &mut made.curves {
                 if matches!(c.kind(), CurveKind::BSpline(_)) {
@@ -3287,7 +3284,7 @@ fn end_frames(
         }
     };
     run(name, |k| {
-        if unit {
+        if let Some(united_knots) = sheet {
             // the sheet's frames: its rows on the knots `loft_sheet` skins them on (#34057)
             let columns = sections.first().map_or(0, Vec::len);
             common_knots::with_common_knots(

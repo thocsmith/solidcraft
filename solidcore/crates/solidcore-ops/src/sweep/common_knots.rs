@@ -453,7 +453,10 @@ mod tests {
         assert_eq!(a.len(), b.len());
         a.iter()
             .zip(b)
-            .map(|(p, q)| (p.x - q.x).hypot(p.y - q.y).hypot(p.z - q.z))
+            .map(|(p, q)| {
+                let [x, y, z] = [p.x - q.x, p.y - q.y, p.z - q.z];
+                (x * x + y * y + z * z).sqrt()
+            })
             .fold(0.0, f64::max)
     }
 
