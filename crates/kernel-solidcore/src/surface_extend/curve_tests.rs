@@ -261,7 +261,30 @@ fn a_closed_curve_round_a_disc_or_a_tube() {
     };
     let half = |start: f64| Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 10.0, start, sweep: PI };
     let disc = patch_region(&Plane::XY, &Region2 { outer: Loop2 { segs: vec![half(0.0), half(PI)] }, holes: vec![] }).unwrap();
-    let (out, notes) = up_to(&disc, &[at(0.0, 10.0, 0.0), at(0.0, -10.0, 0.0)], &circle(15.0, 0.0), ExtendMode::Natural).unwrap();
+    let picks = [at(0.0, 10.0, 0.0), at(0.0, -10.0, 0.0)];
+    let chain = joined(circle(15.0, 0.0)).unwrap();
+    let record = crate::native::brep_record(&disc).unwrap();
+    let picked = picked_edges(&record, disc.size(), &off_seams(&record, disc.size(), &picks).unwrap()).unwrap();
+    println!("DBG disc {:?}", disc.record());
+    println!("DBG picked {picked:?} chain {chain:?}");
+    let (tool, first) = tool_of(&disc, &picks, &picked, &chain, ExtendMode::Natural).unwrap();
+    println!("DBG tool {tool:?} first {first:?}");
+    let first = first.unwrap();
+    for l in [5.0, 10.0, first] {
+        match lengthened(&disc, &picks, &picked, l, ExtendMode::Natural) {
+            Ok((long, faces)) => {
+                println!("DBG long {l} area {} box {:?} faces {faces:?} {:?}", area(&long), measure(&long).unwrap().bbox, long.record());
+                match split_if_crossed(&long, &faces, &tool) {
+                    Ok(Some((cut, _))) => println!("DBG cut {l} faces {} area {} {:?}", cut.face_count(), area(&cut), cut.record()),
+                    Ok(None) => println!("DBG cut {l} none"),
+                    Err(e) => println!("DBG cut {l} {e}"),
+                }
+            }
+            Err(_) => println!("DBG long {l} refused"),
+        }
+    }
+    let (out, notes) = up_to(&disc, &picks, &circle(15.0, 0.0), ExtendMode::Natural).unwrap();
+    println!("DBG out area {} box {:?} notes {notes:?} {:?}", area(&out), measure(&out).unwrap().bbox, out.record());
     assert!(rel(area(&out), 225.0 * PI) < 1e-3, "{}", area(&out)); // (measured on meshes)
     assert!(notes.is_empty(), "{notes:?}");
     let (out, notes) = up_to(&cylinder(TAU), &[at(0.0, 10.0, 20.0)], &circle(10.0, 26.0), ExtendMode::Natural).unwrap();
