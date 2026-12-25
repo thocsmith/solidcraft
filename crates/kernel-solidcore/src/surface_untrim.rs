@@ -107,7 +107,9 @@ pub fn untrim(body: &Body, face: usize, holes: UntrimHoles, outer: impl Into<Unt
         }),
         _ => None,
     };
-    Ok(out.with_checked_history(history, &crate::record::counts(&[body])))
+    // The face's new corners are its own: the ones it kept are shared again with the sheets that
+    // met it there.
+    crate::joined_sheets::rejoined_body(out.with_checked_history(history, &crate::record::counts(&[body])), &[body])
 }
 
 fn failed(what: &str, e: impl crate::Cause) -> KernelError {

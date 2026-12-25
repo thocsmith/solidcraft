@@ -18,11 +18,17 @@
 //!   at). [`apart`] gives it each sheet on corners of its own, and [`rejoined`] shares again the
 //!   ones it left in place.
 //!
+//! An edit that moves a face's corners where they are in the record (Edit Face) carries a sheet
+//! held there along where it can. [`Rebuilt::left_behind`] finds the sheets it can't, [`apart_from`]
+//! takes those alone off, and [`Rebuilt::put_back`] shares again every corner the edit left at one
+//! point.
+//!
 //! A solid, and a surface body whose sheets share no corner, has nothing for either to do: its
 //! record is returned untouched.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use solidcore_ops::eval_surface::ExactSurface;
 use solidcore_record::Vec3;
 use solidcore_record::brep::{self as b, Brep};
 use solidcraft_geom::prelude::*;
@@ -52,7 +58,7 @@ impl Rebuilt {
     }
 
     /// `h`, the history of the body before, as this body's; `None` where it does not cover it.
-    fn history(&self, h: &History) -> Option<History> {
+    pub fn history(&self, h: &History) -> Option<History> {
         let faces = self.faces.iter().map(|f| h.faces.get(*f).cloned()).collect::<Option<Vec<_>>>()?;
         let edges = self
             .edges
@@ -61,6 +67,70 @@ impl Rebuilt {
             .map(|(e, faces)| Some(EdgeProv { faces, origins: h.edges.get(*e)?.origins.clone() }))
             .collect::<Option<Vec<_>>>()?;
         Some(History { operands: h.operands, faces, edges })
+    }
+
+    /// The face of the body before that face `face` is.
+    pub fn face_before(&self, face: usize) -> Option<usize> {
+        self.faces.get(face).copied()
+    }
+
+    /// The face that face `face` of the body before is here.
+    pub fn face_after(&self, face: usize) -> Option<usize> {
+        self.faces.iter().position(|f| *f == face)
+    }
+
+    /// The faces of `before` in sheets that stay where they are when an edit of this body's face
+    /// `face` gives the face's corners the points they have in `edited` (the edit's record: this
+    /// body's, its faces and their loops in place). `before` is the body that [`apart`] made this
+    /// one of. A sheet held to the face's at such a corner follows it where each of its edges
+    /// ending there can run on to the new point as the straight line between planar faces it is;
+    /// a sheet with any other edge there, or whose plane does not hold the point, stays.
+    pub fn left_behind(&self, before: &Body, face: usize, edited: &Brep) -> Result<BTreeSet<usize>> {
+        let r = before.kernel_record();
+        let was = self.face_before(face).ok_or_else(|| reference("a face"))?;
+        // Each corner of the face in `before`, with the point the edit gives it.
+        let mut corners: BTreeMap<u32, Vec3> = BTreeMap::new();
+        let loops = |r: &Brep, f: usize| r.faces.get(f).map(|f| f.loops.clone()).ok_or_else(|| reference("a face"));
+        for (old, new) in loops(r, was)?.iter().zip(&loops(edited, face)?) {
+            let (b::Loop::Edges { edges: old }, b::Loop::Edges { edges: new }) = (old, new) else { continue };
+            for (u, w) in old.iter().zip(new) {
+                let to = edited.vertices.get(start(edited, w)? as usize).ok_or_else(|| reference("a vertex"))?;
+                corners.extend([(start(r, u)?, point(to))]);
+            }
+        }
+        let sheets = parts_of(before)?.sheets()?;
+        let mut left = BTreeSet::new();
+        for sheet in sheets.iter().filter(|sheet| !sheet.contains(&was)) {
+            let mut used: BTreeSet<u32> = BTreeSet::new();
+            let mut stays = false;
+            for f in sheet {
+                let f = r.faces.get(*f).ok_or_else(|| reference("a face"))?;
+                used.extend(Parts::uses_of(f));
+                // The tip of a cone, say, is no line's end.
+                stays |= f.loops.iter().any(|l| matches!(l, b::Loop::Vertex { vertex } if corners.contains_key(vertex)));
+            }
+            for e in used {
+                let e = r.edges.get(e as usize).ok_or_else(|| reference("an edge"))?;
+                stays |= e.vertices.iter().filter_map(|v| corners.get(v)).any(|to| !runs_on_to(r, e, *to));
+            }
+            if stays {
+                left.extend(sheet.iter().copied());
+            }
+        }
+        Ok(left)
+    }
+
+    /// `edited`, this body after an edit that left its faces and edges in place, as an edit of
+    /// `before`, the body this one was made of: `before`'s faces in their order, and each corner
+    /// its sheets shared shared again where they still have it at one point.
+    pub fn put_back(&self, edited: &Body, before: &Body) -> Result<Rebuilt> {
+        let r = edited.kernel_record();
+        let order: Vec<(usize, bool)> = inverse(&self.faces).into_iter().map(|f| (f, false)).collect();
+        let mut parts = Parts::of_body(edited, r, &order)?;
+        share(&mut parts, &held_corners(before.kernel_record()).into_iter().collect::<Vec<_>>())?;
+        let c = parts.canonical()?;
+        let edges = c.edges.iter().map(|e| self.edges.get(*e).copied().ok_or_else(|| reference("an edge"))).collect::<Result<_>>()?;
+        Ok(Rebuilt { body: c.body()?, faces: c.faces, edges })
     }
 
     /// `order`, SMLib's order of this body, as its order of the body before.
@@ -108,6 +178,12 @@ fn parts_of(body: &Body) -> Result<Parts> {
 /// `body` with each sheet that a shared corner alone holds to another on corners of its own;
 /// `None` where no sheet is held so. Its faces, edges and points are the body's.
 pub(crate) fn apart(body: &Body) -> Result<Option<Rebuilt>> {
+    apart_from(body, |_| true)
+}
+
+/// [`apart`], for the sheets that `leaves` picks by their faces: each of them is on corners of its
+/// own, and the others stay as they are to each other. `None` where that parts nothing.
+pub(crate) fn apart_from(body: &Body, leaves: impl Fn(&[usize]) -> bool) -> Result<Option<Rebuilt>> {
     if !has_open_edge(body.kernel_record()) {
         return Ok(None);
     }
@@ -116,7 +192,8 @@ pub(crate) fn apart(body: &Body) -> Result<Option<Rebuilt>> {
     if parts.shells()?.len() == sheets.len() {
         return Ok(None);
     }
-    // The first sheet at a vertex keeps it, every other sheet there takes a copy.
+    // The first sheet at a vertex keeps it, every other sheet there takes a copy. The sheets that
+    // stay together are one to this.
     let mut owner: Vec<Option<usize>> = vec![None; parts.vertices.len()];
     let mut copies: BTreeMap<(u32, usize), u32> = BTreeMap::new();
     let Parts { faces, edges, vertices, .. } = &mut parts;
@@ -138,6 +215,7 @@ pub(crate) fn apart(body: &Body) -> Result<Option<Rebuilt>> {
         Ok(())
     };
     for (sheet, members) in sheets.iter().enumerate() {
+        let sheet = if leaves(members) { sheet } else { sheets.len() };
         // An edge is one sheet's: the faces it joins are in one.
         let mut used: BTreeSet<u32> = BTreeSet::new();
         for f in members {
@@ -154,6 +232,9 @@ pub(crate) fn apart(body: &Body) -> Result<Option<Rebuilt>> {
                 own(v, sheet)?;
             }
         }
+    }
+    if copies.is_empty() {
+        return Ok(None);
     }
     Rebuilt::of(parts.canonical()?).map(Some)
 }
@@ -180,14 +261,31 @@ fn rejoin(out: &Body, h: &History, operands: &[&Body]) -> Result<Option<Rebuilt>
             }
         }
     }
+    let held: Vec<Vec<BTreeSet<usize>>> = held
+        .iter()
+        .map(|(operand, fans)| {
+            fans.iter().map(|faces| faces.iter().filter_map(|f| became.get(&(*operand, *f))).flatten().copied().collect()).collect()
+        })
+        .collect();
     let mut parts = parts_of(out)?;
+    if !share(&mut parts, &held)? {
+        return Ok(None);
+    }
+    Rebuilt::of(parts.canonical()?).map(Some)
+}
+
+/// Shares the corners of `parts` that sheets `held` to each other both have at one point, within
+/// the corners' own tolerances: each of `held` is what a vertex held together, by the faces here of
+/// each fan there. Whether that joined any.
+fn share(parts: &mut Parts, held: &[Vec<BTreeSet<usize>>]) -> Result<bool> {
     let mut up: Vec<usize> = (0..parts.vertices.len()).collect();
-    for (operand, fans) in &held {
+    for fans in held {
         // Each corner of what the fans became, with the fan it is of.
         let mut corners: BTreeSet<(u32, usize)> = BTreeSet::new();
         for (fan, faces) in fans.iter().enumerate() {
-            for f in faces.iter().filter_map(|f| became.get(&(*operand, *f))).flatten() {
+            for f in faces {
                 let (face, _) = parts.faces.get(*f).ok_or_else(|| reference("a face"))?;
+                corners.extend(face.loops.iter().filter_map(|l| if let b::Loop::Vertex { vertex } = l { Some((*vertex, fan)) } else { None }));
                 for e in Parts::uses_of(face) {
                     let edge = parts.edges.get(e as usize).ok_or_else(|| reference("an edge"))?;
                     corners.extend(edge.vertices.map(|v| (v, fan)));
@@ -242,7 +340,7 @@ fn rejoin(out: &Body, h: &History, operands: &[&Body]) -> Result<Option<Rebuilt>
         corner.tolerance = corner.tolerance.max(point(corner).dist(point(&gone)) + gone.tolerance);
     }
     if !joined {
-        return Ok(None);
+        return Ok(false);
     }
     let kept = |v: &mut u32| -> Result<()> {
         *v = to.get(*v as usize).copied().ok_or_else(|| reference("a vertex"))?;
@@ -256,7 +354,7 @@ fn rejoin(out: &Body, h: &History, operands: &[&Body]) -> Result<Option<Rebuilt>
             kept(vertex)?;
         }
     }
-    Rebuilt::of(parts.canonical()?).map(Some)
+    Ok(true)
 }
 
 /// `out` (its history over `operands` being `h`) with the corners its sheets shared shared again
@@ -280,6 +378,26 @@ pub(crate) fn rejoined_body(out: Body, operands: &[&Body]) -> Result<Body> {
 fn point(v: &b::Vertex) -> Vec3 {
     let [x, y, z] = v.point;
     Vec3::new(x, y, z)
+}
+
+/// The vertex of `r` that the use `u` of one of its edges starts at.
+fn start(r: &Brep, u: &b::OrientedEdge) -> Result<u32> {
+    let [a, z] = r.edges.get(u.edge as usize).ok_or_else(|| reference("an edge"))?.vertices;
+    Ok(if u.forward { a } else { z })
+}
+
+/// Whether the edge `e` of `r` is a straight line that can end at `to` instead, every face it
+/// bounds as it is: a line between planes that hold the point. Half the tolerance, as a curve is
+/// taken to lie on a face; a corner between that and the whole is shared again all the same.
+fn runs_on_to(r: &Brep, e: &b::Edge, to: Vec3) -> bool {
+    let holds = |u: &b::EdgeUseRef| {
+        r.faces.get(u.face as usize).is_some_and(|f| {
+            f.nurbs.is_none()
+                && matches!(f.surface, b::Surface::Plane { .. } | b::Surface::PlaneThrough { .. })
+                && ExactSurface::new(&f.surface).is_ok_and(|s| s.project(to, None, 0.5 * r.tolerance).is_some())
+        })
+    };
+    e.nurbs.is_none() && matches!(e.curve, b::Curve::Line { .. }) && e.uses.iter().all(holds)
 }
 
 /// Whether some edge of `r` bounds one face, once: the record of a sheet, not of solids.
@@ -307,15 +425,23 @@ fn held_corners(r: &Brep) -> BTreeSet<Vec<BTreeSet<usize>>> {
     let open: BTreeSet<usize> = r.edges.iter().filter_map(|e| if let [u] = e.uses.as_slice() { Some(u.face as usize) } else { None }).collect();
     let open: BTreeSet<usize> = open.into_iter().map(|f| root(&mut sheet, f)).collect();
     // Each end of each edge is a node (2 e + k: end k of edge e). A corner of a face joins the end
-    // of a use to the start of the next use round its loop; the corners so joined are a fan.
-    let mut fan: Vec<usize> = (0..2 * r.edges.len()).collect();
+    // of a use to the start of the next use round its loop; the corners so joined are a fan. After
+    // them each face is a node, for a loop that is a vertex alone.
+    let mut fan: Vec<usize> = (0..2 * r.edges.len() + r.faces.len()).collect();
     let mut corners: Vec<(u32, usize, usize)> = Vec::new();
     for (f, face) in r.faces.iter().enumerate() {
         if !open.contains(&root(&mut sheet, f)) {
             continue;
         }
         for l in &face.loops {
-            let b::Loop::Edges { edges } = l else { continue };
+            let edges = match l {
+                b::Loop::Edges { edges } => edges,
+                // The tip of a cone, say: a corner of this face alone.
+                b::Loop::Vertex { vertex } => {
+                    corners.extend([(*vertex, 2 * r.edges.len() + f, f)]);
+                    continue;
+                }
+            };
             for (u, next) in edges.iter().zip(edges.iter().cycle().skip(1)) {
                 let end = usize::from(u.forward);
                 let (head, tail) = (2 * u.edge as usize + end, 2 * next.edge as usize + usize::from(!next.forward));
@@ -349,8 +475,12 @@ fn disjoint(sets: impl Iterator<Item = BTreeSet<usize>>) -> Vec<BTreeSet<usize>>
 #[cfg(test)]
 mod tests {
     use solidcore_record::{Loop2, Plane, Region2, Seg2, Vec2};
+    use solidcraft_kernel_api::ControlNets;
+    use solidcraft_kernel_api::nets::{FieldLocks, PointMove};
+    use solidcraft_kernel_api::op_values::UntrimOuter;
 
     use super::*;
+    use crate::backend::Solidcore;
     use crate::history::FaceOrigin;
     use crate::surfaces::{extrude_sheet, offset_faces, patch_region, reverse_faces, stitch, unstitch, unstitch_edges};
     use crate::validation::{Validation, check_kept, validating};
@@ -528,6 +658,104 @@ mod tests {
         holds(&longer, (1, 4, 10), 3000.0, "with a fourth wall");
         let beside = crate::fillet(&longer, &[Vec3::new(40.0, 0.0, 10.0)], 2.0).unwrap();
         holds(&beside, (1, 5, 12), 3000.0 + gained, "rounded beside the line");
+        // The curvature-continuous round counts the sheet's open runs before and after: the third
+        // wall's own is one more once the round has left the line, and is no opening.
+        let smooth = crate::fillet_g2(&s, &[Vec3::new(0.0, 0.0, 10.0)], 2.0).unwrap();
+        assert_eq!(counts(&smooth), (2, 4, 12), "a G2 round on the line");
+    }
+
+    /// A wall 20 high on a cubic that bows to either side of the line from (0, 0) to `tip`.
+    fn bowed(tip: (f64, f64)) -> Body {
+        let at = |along: f64, side: f64| Vec2::new(along * tip.0 - side * tip.1, along * tip.1 + side * tip.0);
+        let curve = Seg2::Cubic { p0: Vec2::ZERO, p1: at(0.3, 0.1), p2: at(0.7, -0.1), p3: at(1.0, 0.0) };
+        extrude_sheet(&Plane::XY, &[vec![curve]], 0.0, 20.0).unwrap()
+    }
+
+    /// `body` with the wall under `on` edited: the corner of its net at `corner` moved by `by`.
+    fn corner_moved(body: &Body, on: Vec3, corner: Vec3, by: [f64; 3]) -> Body {
+        let face = crate::surfaces::nearest_face(body, on).unwrap();
+        let net = Solidcore.edit_net(body, face, usize::MAX).unwrap();
+        let near = |p: &[f64; 3]| Vec3::new(p[0], p[1], p[2]).dist(corner) < 1e-6;
+        let k = net.points.iter().position(near).unwrap_or_else(|| panic!("no corner at {corner:?}: {:?}", net.points));
+        let moves = [PointMove { at: [k / net.count[1], k % net.count[1]], by }];
+        let field = Solidcore.face_field(body, face, &moves, FieldLocks::default()).unwrap();
+        let out = Solidcore.field_face(body, face, &field).unwrap_or_else(|e| panic!("{corner:?} by {by:?}: {e}"));
+        let h = out.history().unwrap();
+        assert!(h.faces.iter().any(|f| f.origins == [FaceOrigin::Face { operand: 0, face }] && f.change == crate::history::Change::Modified));
+        out
+    }
+
+    /// Edit Face takes a flat wall that ends on a line two or three bowed walls end on, each held
+    /// to the others by the line's ends. No bowed edge can follow a corner that moves, so the
+    /// bowed walls stay. The free top corner raised by 5 makes the wall (20 + 25) / 2 high on
+    /// average: 40 · 2.5 = 100 mm² more, every vertex still shared. The corner on the line raised
+    /// by 5 does the same to the area and leaves the line's top: one vertex more, the line's foot
+    /// still shared, so still one shell.
+    #[test]
+    fn an_edited_wall_leaves_bowed_walls_only_where_its_corner_moves() {
+        let flat = wall((0.0, 0.0), TIPS[0], 20.0);
+        let on = Vec3::new(20.0, 0.0, 10.0);
+        let pair = stitch(&[&bowed(TIPS[1]), &bowed(TIPS[2])], 0.0).unwrap();
+        let three = stitch(&[&pair, &flat], 0.0).unwrap();
+        let four = stitch(&[&three, &bowed(TIPS[3])], 0.0).unwrap();
+        for (n, body) in [(3, three), (4, four)] {
+            assert_eq!(counts(&body), (1, n, 2 * n + 2), "{n} walls");
+            let area = measure(&body).unwrap().area;
+            let free = corner_moved(&body, on, Vec3::new(40.0, 0.0, 20.0), [0.0, 0.0, 5.0]);
+            holds(&free, (1, n, 2 * n + 2), area + 100.0, &format!("{n} walls, the free corner raised"));
+            let line = corner_moved(&body, on, Vec3::new(0.0, 0.0, 20.0), [0.0, 0.0, 5.0]);
+            holds(&line, (1, n, 2 * n + 3), area + 100.0, &format!("{n} walls, the corner on the line raised"));
+        }
+    }
+
+    /// Flat walls follow a corner that stays in their planes and stay where they are when it
+    /// leaves them. The third wall's corner on the line raised by 5 takes the other two along:
+    /// three walls of 40 · (20 + 25) / 2 = 900 mm². Moved 5 back along the third wall alone (3, 4,
+    /// 5), it is in no other wall's plane: that wall is 20 · (40 + 35) / 2 = 750 mm², the other
+    /// two as they were, and the line's top has a second vertex.
+    #[test]
+    fn flat_walls_follow_an_edited_corner_in_their_planes() {
+        let s = third_onto_a_corner();
+        let (on, corner) = (Vec3::new(-12.0, -16.0, 10.0), Vec3::new(0.0, 0.0, 20.0));
+        let raised = corner_moved(&s, on, corner, [0.0, 0.0, 5.0]);
+        holds(&raised, (1, 3, 8), 2700.0, "the corner raised");
+        let back = corner_moved(&s, on, corner, [-3.0, -4.0, 0.0]);
+        holds(&back, (1, 3, 9), 2350.0, "the corner moved along its wall");
+    }
+
+    /// Untrimmed in place, a wall that is its whole surface comes back as it was, on the corners
+    /// it had: n walls, 2 n + 2 vertices, whichever wall it is.
+    #[test]
+    fn a_wall_untrimmed_in_place_stays_joined() {
+        for n in [3, 4, 5] {
+            let s = star(n);
+            for f in every(&s) {
+                let out = crate::untrim(&s, f, crate::UntrimHoles::All, UntrimOuter::Span, true).unwrap();
+                holds(&out, (1, n, 2 * n + 2), 800.0 * n as f64, &format!("{n} walls, wall {f} untrimmed"));
+            }
+        }
+    }
+
+    /// A loop that is one vertex (a cone's tip, a pole) holds a sheet as an edge's end does: of two
+    /// squares apart, the first given the second's corner as such a loop is one shell with it and
+    /// the corner holds the two; with the loop on a copy of the corner, the two share it again.
+    #[test]
+    fn a_loop_of_one_vertex_holds_a_sheet_too() {
+        let (mut parts, _) = Parts::joined(&[square(0.0, 0.0, 20.0).record(), square(-30.0, -30.0, 20.0).record()]).unwrap();
+        let corner = parts.edges[4].vertices[0];
+        parts.faces[0].0.loops.push(b::Loop::Vertex { vertex: corner });
+        assert_eq!(parts.sheets().unwrap().len(), 2);
+        assert_eq!(parts.shells().unwrap().len(), 1);
+        let r = parts.canonical().unwrap().brep;
+        let two = vec![BTreeSet::from([0]), BTreeSet::from([1])];
+        assert_eq!(held_corners(&r), BTreeSet::from([two.clone()]));
+        // the tip on a copy of its own, at the same point, is shared again
+        let copy = u32::try_from(parts.vertices.len()).unwrap();
+        parts.vertices.push(parts.vertices[corner as usize].clone());
+        *parts.faces[0].0.loops.last_mut().unwrap() = b::Loop::Vertex { vertex: copy };
+        assert_eq!(parts.shells().unwrap().len(), 2);
+        assert!(share(&mut parts, &[two]).unwrap());
+        assert_eq!(parts.shells().unwrap().len(), 1);
     }
 
     /// Solids and ordinary sheets have nothing to share again and nothing to take apart, and

@@ -20,6 +20,7 @@ use solidcraft_kernel_api::{ControlNets, FaceNet, NetRefused};
 
 use super::Solidcore;
 use crate::body::Body;
+use crate::joined_sheets::{apart, apart_from};
 
 /// The interface's words for solidcore's refusal.
 fn refused(r: NetRefusal) -> NetRefused {
@@ -310,6 +311,11 @@ fn sheet_body(net: &NetInput) -> Result<(Body, NetSheet), NetSheetRefused> {
 /// `body` with face `face` displaced by `field` (Edit Face): the record solidcore makes taken back
 /// as a body, its history the identity with the face, and every face across a side the field
 /// moves, modified.
+///
+/// solidcore refuses to move a corner that a curved edge of another sheet ends at. Where sheets
+/// are joined at a corner alone (three walls on a line), each is therefore edited as if it were on
+/// its own first: a sheet that can't follow the face's corner is taken off for the edit, and every
+/// corner still at one point after it is shared again. A sheet that can follow does.
 fn field_body(body: &Body, face: usize, field: &FaceField) -> Result<Body, NetEditRefused> {
     if body.is_mesh() {
         return Err(NetEditRefused::Net { face, why: NetRefused::NoRecord });
@@ -320,9 +326,25 @@ fn field_body(body: &Body, face: usize, field: &FaceField) -> Result<Body, NetEd
         crate::KernelError::Stopped(words) => NetEditRefused::Stopped(words),
         e => NetEditRefused::Failed(e.to_string()),
     };
-    let made = crate::guard("edit face", || Ok(crate::watch::under_stop(|| ops_field_face(body.record(), face, &kept))))
-        .map_err(|e| NetEditRefused::Failed(e.to_string()))?;
-    let record = made.map_err(field_refused(body, face))?;
+    let edit = |body: &Body, face: usize| -> Result<solidcore_record::brep::Brep, NetEditRefused> {
+        crate::guard("edit face", || Ok(crate::watch::under_stop(|| ops_field_face(body.record(), face, &kept))))
+            .map_err(|e| NetEditRefused::Failed(e.to_string()))?
+            .map_err(field_refused(body, face))
+    };
+    let no_face = || NetEditRefused::Failed("the face is not in the parted body".into());
+    let parted = match apart(body).map_err(failed)? {
+        None => None,
+        Some(apart) => {
+            let alone = apart.face_after(face).ok_or_else(no_face)?;
+            let left = apart.left_behind(body, alone, &edit(&apart.body, alone)?).map_err(failed)?;
+            apart_from(body, |sheet| sheet.iter().any(|f| left.contains(f))).map_err(failed)?
+        }
+    };
+    let (on, at) = match &parted {
+        None => (body, face),
+        Some(parted) => (&parted.body, parted.face_after(face).ok_or_else(no_face)?),
+    };
+    let record = edit(on, at)?;
     let smlib = solidcraft_smlib::Brep::from_record(&record, true).map_err(|e| failed(crate::smlib_error("edit face: SMLib", e)))?;
     let (result, order) = crate::native::body_from_smlib_ordered(&smlib).map_err(failed)?;
     let same = order.is_some_and(|o| o.faces.iter().enumerate().all(|(i, f)| i == *f) && o.edges.iter().enumerate().all(|(i, e)| i == *e));
@@ -332,13 +354,17 @@ fn field_body(body: &Body, face: usize, field: &FaceField) -> Result<Body, NetEd
     let mut history = <crate::history::History as crate::history::BodyHistory>::identity(body);
     // the face itself, and each face whose surface or trims the edit made again: the record's
     // own faces compared, so a held neighbour stays unmodified
-    for (i, f) in history.faces.iter_mut().enumerate() {
-        let moved = i == face || record.faces.get(i) != body.record().faces.get(i);
-        if moved {
+    for i in 0..record.faces.len() {
+        let moved = i == at || record.faces.get(i) != on.record().faces.get(i);
+        let before = parted.as_ref().map_or(Some(i), |parted| parted.face_before(i));
+        if moved && let Some(f) = before.and_then(|f| history.faces.get_mut(f)) {
             f.change = crate::history::Change::Modified;
         }
     }
-    result.with_history(history, &[body]).map_err(failed)
+    let Some(parted) = parted else { return result.with_history(history, &[body]).map_err(failed) };
+    let whole = parted.put_back(&result, body).map_err(failed)?;
+    let history = whole.history(&history).ok_or_else(|| NetEditRefused::Failed("the edited body's history".into()))?;
+    whole.body.with_history(history, &[body]).map_err(failed)
 }
 
 /// solidcore's refusal of a field edit as the interface's: the face's own kind for a face with no
