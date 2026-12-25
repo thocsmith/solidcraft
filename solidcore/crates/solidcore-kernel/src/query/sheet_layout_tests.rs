@@ -12,6 +12,7 @@ use crate::math::det::DetMath;
 use crate::primitive::api_curves::create_line_segment;
 use crate::primitive::api_trim_ops::create_planar_faces;
 use crate::surface::cone::Cone;
+use crate::surface::sphere::{Sphere, SphereOptions};
 use crate::topology::brep::sheet::sheet_on;
 
 const PI: f64 = std::f64::consts::PI;
@@ -68,9 +69,15 @@ struct Met {
     contacts: Contacts,
 }
 
-fn meet(mut sheets: Vec<Drawn>) -> Met {
+/// The list, each sheet carried on as far as it may go.
+fn meet(sheets: Vec<Drawn>) -> Met {
+    meet_as(sheets, true)
+}
+
+/// [`meet`], or with `carried` false the sheets as they are drawn.
+fn meet_as(mut sheets: Vec<Drawn>, carried: bool) -> Met {
     let k = Kernel::default();
-    lay_out(&k, &mut sheets, true).unwrap();
+    lay_out(&k, &mut sheets, carried).unwrap();
     let curves = shared(&k, &sheets).unwrap();
     let laid: Vec<Laid> = sheets.iter().map(|d| d.laid.clone()).collect();
     let on = |sheet: usize, chart: usize, way| straight(&k, &sheets[sheet], chart, way);
@@ -624,5 +631,39 @@ fn a_sheet_that_closes_to_a_point_is_cut_and_cuts_as_one_that_does_not() {
     };
     for (top, x) in [(0.01, 1.0), (0.0, 1.0), (0.0, 0.0)] {
         list(top, x).check(&[(0, 1), (0, 2), (1, 2)], &[]);
+    }
+}
+
+/// The upper half of a ball of radius 20, its rim at z = 0, and the upright sheet x = 1 over
+/// z -20..80: as drawn, their arc ends within the upright sheet, which one can go round, so that only
+/// the dome is cut. A floor at z = 10 takes the ends of the arc away, and the upright sheet is cut
+/// along what is left of it, whichever of them comes first.
+#[test]
+fn a_curve_that_ends_on_what_another_sheet_takes_away_cuts() {
+    let dome = || {
+        let mut k = Kernel::default();
+        let over = Extent2d::from_bounds(0.0, 0.0, 360.0, 90.0);
+        let opts = SphereOptions::default();
+        let s = Sphere::new(&k, Point3::ZERO, Vec3::X, Vec3::Y, over, 20.0, opts).unwrap();
+        let (b, _) = sheet_on(&mut k, Surface::from(s), 1e-6).unwrap();
+        Drawn::read(&k, &b, &[Point3::new(-12.0, 0.0, 16.0)], 1e-6).unwrap()
+    };
+    let upright = || {
+        let corners = [
+            [1.0, -40.0, -20.0],
+            [1.0, 40.0, -20.0],
+            [1.0, 40.0, 80.0],
+            [1.0, -40.0, 80.0],
+        ];
+        flat(&corners, [1.0, 30.0, 50.0])
+    };
+    let floor = || level(10.0, [-40.0, 40.0], [-40.0, 40.0], [30.0, 30.0, 10.0]);
+    let two = meet_as(vec![dome(), upright()], false);
+    assert_eq!(two.contacts.cuts, BTreeSet::from([(0, 1)]));
+    for list in [
+        vec![dome(), upright(), floor()],
+        vec![upright(), floor(), dome()],
+    ] {
+        meet_as(list, false).check(&[(0, 1), (0, 2), (1, 2)], &[]);
     }
 }

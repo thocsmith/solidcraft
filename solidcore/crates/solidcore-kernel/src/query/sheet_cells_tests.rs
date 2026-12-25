@@ -1,5 +1,6 @@
 //! Layouts by hand: which places hang together, asked at the middles of lines that cut nothing.
 
+use super::super::sheet_contacts::Standing;
 use super::*;
 use crate::error::SolidError;
 use crate::math::det::DetMath;
@@ -205,6 +206,42 @@ fn a_curve_parts_a_sheet_only_right_across() {
     assert_eq!(stays(&laid, &[touches], &[], &[], &over), [true]);
     let across = curve(1, 0, &[[-50.0, 15.0], [90.0, 15.0]]);
     assert_eq!(stays(&laid, &[across], &[], &[], &over), [false]);
+}
+
+/// An arch by sheet 1 with its feet within the sheet at y = 5, and a line by sheet 2 across it at
+/// y = 10. Over the line the arch parts the sheet where that line cuts too, and only there: under it,
+/// and without it, one can go round its feet.
+#[test]
+fn a_curve_that_ends_within_a_sheet_parts_what_another_closes() {
+    let laid = rectangle([0.0, 0.0], [40.0, 30.0], &[[20.0, 25.0]]);
+    let arch = Shared {
+        within: 1e-6,
+        ..curve(
+            1,
+            0,
+            &[[10.0, 5.0], [10.0, 20.0], [30.0, 20.0], [30.0, 5.0]],
+        )
+    };
+    let line = curve(2, 0, &[[-50.0, 10.0], [90.0, 10.0]]);
+    let stops = |s: &Shared| s.sheets[1] == 1;
+    let all = [arch, line];
+    let (cells, beside) = cells(0, &laid, &all, &[], &[], &stops, &mut || Ok(())).unwrap();
+    let parted = |t: f64, by_the_line: bool| {
+        let x = Standing {
+            cells: cells_at(&beside, 0, t).into_iter().flatten().collect(),
+            loose: true,
+            ..Standing::default()
+        };
+        cells.closed_off(&x, 1, |z| z == 2 && by_the_line)
+    };
+    assert_eq!([parted(1.5, true), parted(1.5, false)], [true, false]);
+    assert_eq!([parted(0.1, true), parted(0.1, false)], [false, false]);
+    // What stays is what is over the line and outside the arch.
+    let inside = cells_at(&beside, 0, 1.5).map(Option::unwrap);
+    let staying = cells.staying(|_| false, |z| z == 1 || z == 2);
+    assert_eq!(inside.map(|c| staying.contains(&c)), [true, false]);
+    let staying = cells.staying(|_| false, |z| z == 1);
+    assert!(inside.iter().all(|c| staying.contains(c)));
 }
 
 /// A sheet of two surfaces, folded at y = 15, cuts along x = 20 below the fold and along y = 15 to the

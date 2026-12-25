@@ -465,9 +465,9 @@ fn filled(
 }
 
 /// What the curves `shared` and its own sides part the sheet `sheet`, laid out as `laid`, into, and
-/// the cells beside each curve. `stops` says which curves end within it: those part nothing; nor do
-/// they where the other sheet is `away`. `ends`: by curve, its start and its end. `poll` is asked
-/// before each curve.
+/// the cells beside each curve. `stops` says which curves end within it: those are not carried on. A
+/// curve parts nothing where the other sheet is `away`. `ends`: by curve, its start and its end.
+/// `poll` is asked before each curve.
 ///
 /// # Errors
 /// Those of `poll`; `Failed` where the lines can't be joined into a net.
@@ -535,7 +535,7 @@ pub(super) fn cells(
                 };
                 let middle = 0.5 * (m.at[0] + m.at[1]);
                 let gone = |[a, b]: &[f64; 2]| middle > *a && middle < *b;
-                if !stops(curve.shared) && !curve.away.iter().any(gone) {
+                if !curve.away.iter().any(gone) {
                     by.extend(curve.shared.sheets.iter().filter(|x| **x != sheet));
                 }
             }

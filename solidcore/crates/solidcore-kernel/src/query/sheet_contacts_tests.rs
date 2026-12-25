@@ -13,6 +13,7 @@ fn stretch(a: (usize, &[usize], &[usize]), b: (usize, &[usize], &[usize]), gap: 
         // The sheets that part it, until `laid` makes a cell of it.
         cells: parted.iter().copied().collect(),
         uncut: false,
+        loose: false,
     });
     Stretch {
         on,
@@ -193,8 +194,8 @@ fn sides_that_wait_for_each_other_settle() {
     let mut two = one.clone();
     one.on[0].heads.clear();
     two.on[1].heads.clear();
-    one.on[1].uncut = true;
-    two.on[1].uncut = true;
+    one.on[1].loose = true;
+    two.on[1].loose = true;
     let mut passes = 0;
     let mut poll = || {
         passes += 1;
@@ -205,6 +206,59 @@ fn sides_that_wait_for_each_other_settle() {
     let met = settle(&cells, &all, &mut poll).unwrap();
     assert_eq!(met.cuts, set(&[(0, 1)]));
     assert_eq!(met.continued, set(&[(0, 0), (1, 1)]));
+}
+
+/// A sheet of which nothing is beyond a side, of cells with these borders, the point to keep in 0.
+fn bordered(cells: usize, borders: &[(usize, usize, &[usize])]) -> Cells {
+    let mut sheet = Cells {
+        cells: vec![Cell::default(); cells],
+        keep: BTreeSet::from([0]),
+        ..Cells::default()
+    };
+    for c in &mut sheet.cells {
+        c.beyond.insert(BTreeSet::new());
+    }
+    for (a, b, by) in borders {
+        let by: BTreeSet<usize> = by.iter().copied().collect();
+        sheet.cells[*a].beside.insert((*b, by.clone()));
+        sheet.cells[*b].beside.insert((*a, by));
+    }
+    sheet
+}
+
+/// A stretch that touches, between sheet 0 in two of its cells and all of another; `loose` where its
+/// curve ends within sheet 0.
+fn touching(by: usize, cells: [usize; 2], loose: bool) -> Stretch {
+    let mut s = stretch((0, &[], &cells), (by, &[], &[0]), 0.0);
+    s.on[0].loose = loose;
+    s
+}
+
+/// A wall, sheet 0, goes down through a floor, sheet 1. A dome, sheet 2, comes up through the floor,
+/// and its arc on the wall ends below that. Over the floor the arc parts cell 1 from cell 0; round
+/// its ends the two hang together through cell 2. With the floor to take that away the wall is cut
+/// by the dome; without it only the dome is, by the wall.
+#[test]
+fn a_curve_that_ends_within_a_sheet_cuts_it_where_others_take_its_ends_away() {
+    let wall = bordered(3, &[(0, 1, &[2]), (0, 2, &[1]), (1, 2, &[1])]);
+    let cells = [wall, bordered(1, &[]), bordered(1, &[])];
+    let (floor, arc) = (touching(1, [0, 2], false), touching(2, [0, 1], true));
+    let met = |all: &[Stretch]| settle(&cells, all, &mut || Ok(())).unwrap().cuts;
+    let both = [(0, 1), (0, 2), (1, 0), (2, 0)];
+    assert_eq!(met(&[floor.clone(), arc.clone()]), set(&both));
+    assert_eq!(met(&[arc.clone(), floor]), set(&both));
+    assert_eq!(met(&[arc]), set(&[(2, 0)]));
+}
+
+/// Two arcs that end within a sheet and close cell 1 in only between them: neither is cut along
+/// before the other is, so neither is.
+#[test]
+fn two_curves_that_wait_for_each_other_cut_nothing() {
+    let sheet = bordered(3, &[(0, 1, &[1]), (1, 2, &[2]), (0, 2, &[])]);
+    let cells = [sheet, bordered(1, &[]), bordered(1, &[])];
+    let all = [touching(1, [0, 1], true), touching(2, [1, 2], true)];
+    let met = settle(&cells, &all, &mut || Ok(())).unwrap();
+    assert_eq!(met.cuts, set(&[(1, 0), (2, 0)]));
 }
 
 /// A sheet closed all round, of four cells in a ring, 0 to 3, the point to keep in 0: sheet 1 parts

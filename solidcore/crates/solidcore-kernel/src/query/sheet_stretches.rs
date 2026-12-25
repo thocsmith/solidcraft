@@ -692,8 +692,8 @@ fn stands(
         standing: Standing {
             sheet,
             cells: beside.into_iter().flatten().collect(),
-            uncut: read.stops.contains(&(other, s.chain))
-                || gone.any(|[a, b]| middle > *a && middle < *b),
+            uncut: gone.any(|[a, b]| middle > *a && middle < *b),
+            loose: read.stops.contains(&(other, s.chain)),
             ..Standing::default()
         },
         past: Past::new(),
@@ -1075,6 +1075,8 @@ type Cut<'a> = (&'a Standing, &'a Standing, &'a Measured, &'a Past);
 /// What a decision leaves of each sheet.
 struct Kept<'a> {
     met: &'a Contacts,
+    /// What each sheet is parted into.
+    sheets: &'a [Cells],
     /// By sheet, the cells that stay.
     cells: Vec<BTreeSet<usize>>,
     /// The sides, by sheet, past which what stays goes on with no cut to close it.
@@ -1096,7 +1098,12 @@ impl Kept<'_> {
 
     /// Whether the sheet `x` is cut by `y` along a stretch that is this to it.
     fn cut_along(&self, x: &Standing, y: &Standing) -> bool {
-        self.met.cuts.contains(&(x.sheet, y.sheet)) && !x.uncut && self.stays(x)
+        let cut_by = |z: usize| self.met.cuts.contains(&(x.sheet, z));
+        let ends_off = || {
+            let cells = self.sheets.get(x.sheet);
+            cells.is_some_and(|c| c.closed_off(x, y.sheet, cut_by))
+        };
+        cut_by(y.sheet) && !x.uncut && self.stays(x) && (!x.loose || ends_off())
     }
 
     /// Whether a stretch lies past a side with nothing to close what stays there.
@@ -1140,7 +1147,7 @@ impl Taken {
     }
 
     /// What `met` leaves of each sheet.
-    fn kept<'a>(&self, met: &'a Contacts) -> Kept<'a> {
+    fn kept<'a>(&'a self, met: &'a Contacts) -> Kept<'a> {
         let (mut cells, mut endless) = (Vec::new(), BTreeSet::new());
         for (i, sheet) in self.cells.iter().enumerate() {
             let on = |k: usize| met.continued.contains(&(i, k));
@@ -1153,6 +1160,7 @@ impl Taken {
         }
         Kept {
             met,
+            sheets: &self.cells,
             cells,
             endless,
         }

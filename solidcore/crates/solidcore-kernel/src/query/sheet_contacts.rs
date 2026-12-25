@@ -19,6 +19,10 @@
 //! would have met, it joins nothing: it is left out, and all is decided again without it. The
 //! result depends neither on the order of the sheets nor on sheets that reach none of the others.
 //!
+//! A curve that ends within a sheet does not cut it, as one can go round that end; where the other
+//! cuts take the end away, it does. Such a cut may hold while enough others may, and holds once
+//! enough of them do.
+//!
 //! Two sheets that stop short of each other are continued till they meet, and so are two that touch
 //! as drawn only on what doesn't stay of them. Two that touch on what stays are cut as they are, as a
 //! trim of two cuts them. Where one of these comes to the other along a part of a side only, the wedge
@@ -46,9 +50,12 @@ pub struct Standing {
     pub heads: BTreeMap<usize, BTreeSet<usize>>,
     /// The sheet's [`Cells`] on the stretch's two sides.
     pub cells: BTreeSet<usize>,
-    /// Whether the sheet is not cut along it, nor parted by it: the curve ends within the sheet as
-    /// drawn, or the other sheet has gone over to its next surface here.
+    /// Whether the sheet is not cut along it, nor parted by it: the other sheet has gone over to its
+    /// next surface here.
     pub uncut: bool,
+    /// Whether its curve ends within the sheet as drawn: the sheet is cut along it only where others
+    /// cut that end off.
+    pub loose: bool,
 }
 
 /// A part of a curve two continued sheets share, on one side of every side and every other sheet.
@@ -94,6 +101,41 @@ pub struct Cells {
 }
 
 impl Cells {
+    /// Whether some of the cell `i` is the sheet as drawn.
+    fn drawn(&self, i: usize) -> bool {
+        let cell = self.cells.get(i);
+        cell.is_some_and(|c| c.beyond.contains(&BTreeSet::new()))
+    }
+
+    /// Whether the sheet as drawn, cut by the sheets `cut_by`, is parted by the sheet `by` along the
+    /// stretch `x`, whose curve ends within it: whether no way leads from the one side of the stretch
+    /// round that end to the other. Not where a third sheet runs in the same line.
+    pub(super) fn closed_off(
+        &self,
+        x: &Standing,
+        by: usize,
+        cut_by: impl Fn(usize) -> bool,
+    ) -> bool {
+        let mut sides = x.cells.iter().copied();
+        let (Some(from), Some(to), true) = (sides.next(), sides.next(), x.beyond.is_empty()) else {
+            return false;
+        };
+        let borders = |i: usize| self.cells.get(i).into_iter().flat_map(|c| &c.beside);
+        if !borders(from).any(|(cell, all)| *cell == to && all.iter().eq([&by])) {
+            return false;
+        }
+        let (mut seen, mut next) = (BTreeSet::from([from]), vec![from]);
+        while let Some(i) = next.pop() {
+            for (cell, all) in borders(i) {
+                let shut = all.iter().any(|z| *z == by || cut_by(*z));
+                if !shut && self.drawn(*cell) && seen.insert(*cell) {
+                    next.push(*cell);
+                }
+            }
+        }
+        !seen.contains(&to)
+    }
+
     /// Which cells stay, of a sheet continued at the sides `continued` and cut by the sheets
     /// `cut_by`: the piece that hangs together with the points to keep, and, where only `sided` cut
     /// it, every other piece on its side of each of them. Which side that is, is told from piece to
@@ -108,10 +150,6 @@ impl Cells {
         let there = |i: &usize| {
             let cell = self.cells.get(*i);
             cell.is_some_and(|c| c.beyond.iter().any(|b| b.iter().all(|k| continued(*k))))
-        };
-        let drawn = |i: &usize| {
-            let cell = self.cells.get(*i);
-            cell.is_some_and(|c| c.beyond.contains(&BTreeSet::new()))
         };
         let mut seen = self.keep.clone();
         // All of a piece from some cells of it, and what lies across its cuts, by the sheets that cut.
@@ -146,7 +184,7 @@ impl Cells {
                 }
                 let (found, across) = piece(BTreeSet::from([into]), &mut seen);
                 next.extend(across.into_iter().map(|(to, by)| (&side ^ &by, to)));
-                if side.is_empty() && found.iter().any(drawn) {
+                if side.is_empty() && found.iter().any(|i| self.drawn(*i)) {
                     stays.extend(found);
                 }
             }
@@ -174,18 +212,34 @@ struct Stays<'a> {
     cells: &'a [Cells],
     continued: &'a BTreeSet<Of>,
     cuts: &'a BTreeSet<Of>,
+    /// The cuts that may cut off the end of a curve within a sheet: the more of them the more is cut,
+    /// where the more of `cuts` the less stays to be cut.
+    ends: &'a BTreeSet<Of>,
     /// By sheet and the sides it is continued at beside `continued`, what [`Cells::staying`] gave.
     known: BTreeMap<(usize, BTreeSet<usize>), BTreeSet<usize>>,
 }
 
 impl<'a> Stays<'a> {
-    fn new(cells: &'a [Cells], continued: &'a BTreeSet<Of>, cuts: &'a BTreeSet<Of>) -> Self {
+    fn new(
+        cells: &'a [Cells],
+        continued: &'a BTreeSet<Of>,
+        cuts: &'a BTreeSet<Of>,
+        ends: &'a BTreeSet<Of>,
+    ) -> Self {
         Stays {
             cells,
             continued,
             cuts,
+            ends,
             known: BTreeMap::new(),
         }
+    }
+
+    /// Whether the sheet of `x` can be cut by the sheet `by` along it.
+    fn parts(&self, x: &Standing, by: usize) -> bool {
+        let cut_by = |z: usize| self.ends.contains(&(x.sheet, z));
+        let cells = self.cells.get(x.sheet);
+        !x.uncut && (!x.loose || cells.is_some_and(|c| c.closed_off(x, by, cut_by)))
     }
 
     /// Whether a stretch is on what stays of its sheet, continued as well at the sides of it that
@@ -271,7 +325,7 @@ impl<'a> List<'a> {
         let mut found: Reach = None;
         for (x, y, s) in self.stretches.get(&cut).into_iter().flatten() {
             let within = s.near || s.wide || looks_farther;
-            if !within || x.uncut {
+            if !within || !stays.parts(x, y.sheet) {
                 continue;
             }
             let may = |of: Of| self.may(s, of);
@@ -306,7 +360,7 @@ impl<'a> List<'a> {
         let mut sides = from;
         loop {
             poll()?;
-            let mut stays = Stays::new(self.cells, &sides, cuts);
+            let mut stays = Stays::new(self.cells, &sides, cuts, held);
             let next: BTreeSet<Of> = held
                 .iter()
                 .filter_map(|c| self.reach(*c, &mut stays))
@@ -325,15 +379,16 @@ impl<'a> List<'a> {
         }
     }
 
-    /// Of `asked`, the cuts whose sheets reach each other; those of `sure` stay.
+    /// Of `asked`, the cuts whose sheets reach each other, with `ends` to cut off the ends of curves
+    /// within a sheet; those of `sure` stay.
     fn holding(
         &self,
         asked: &BTreeSet<Of>,
         sure: &BTreeSet<Of>,
         sides: &BTreeSet<Of>,
-        cuts: &BTreeSet<Of>,
+        [cuts, ends]: [&BTreeSet<Of>; 2],
     ) -> BTreeSet<Of> {
-        let mut stays = Stays::new(self.cells, sides, cuts);
+        let mut stays = Stays::new(self.cells, sides, cuts, ends);
         asked
             .iter()
             .filter(|c| sure.contains(c) || self.reach(**c, &mut stays).is_some())
@@ -365,20 +420,25 @@ impl<'a> List<'a> {
                 .map(|(_, of)| of)
                 .collect();
             let widest = self.sides(&possible, &out.cuts, most, poll)?;
-            let fewer = self.holding(&possible, &out.cuts, &widest, &out.cuts);
+            let fewer = self.holding(&possible, &out.cuts, &widest, [&out.cuts, &possible]);
             let least = self.sides(&out.cuts, &fewer, BTreeSet::new(), poll)?;
-            let more = self.holding(&fewer, &out.cuts, &least, &fewer);
+            let more = self.holding(&fewer, &out.cuts, &least, [&fewer, &out.cuts]);
             if more != out.cuts || fewer != possible {
                 out.cuts = more;
                 possible = fewer;
                 continue;
             }
-            let mut stays = Stays::new(self.cells, &widest, &out.cuts);
+            let mut stays = Stays::new(self.cells, &widest, &out.cuts, &out.cuts);
             let open: Vec<(Of, f64)> = possible
                 .difference(&out.cuts)
                 .filter_map(|c| self.reach(*c, &mut stays).map(|(gap, _)| (*c, gap)))
                 .collect();
             let Some(nearest) = open.iter().map(|(_, gap)| *gap).min_by(f64::total_cmp) else {
+                // Those left wait for each other to cut the ends of their curves off: none does.
+                if possible != out.cuts {
+                    possible.clone_from(&out.cuts);
+                    continue;
+                }
                 out.continued = widest;
                 return Ok(());
             };
@@ -416,7 +476,7 @@ impl<'a> List<'a> {
                 let possible = again.chain(&out.cuts).copied().collect();
                 self.decide(&mut out, possible, poll)?;
             }
-            let mut stays = Stays::new(self.cells, &out.continued, &out.cuts);
+            let mut stays = Stays::new(self.cells, &out.continued, &out.cuts, &out.cuts);
             let short = self.short.iter().copied();
             let lost: Vec<Of> = short
                 .filter(|c| self.reach(*c, &mut stays).is_none())
@@ -461,7 +521,11 @@ impl<'a> List<'a> {
             .filter(|(c, _)| c.0 == i && met.cuts.contains(c));
         let ends = cut.flat_map(|(_, s)| s).filter(|(x, y, _)| {
             let there = y.beyond.iter().all(|k| sides.contains(&(y.sheet, *k)));
-            !there && !x.uncut && x.beyond.is_subset(own) && !staying.is_disjoint(&x.cells)
+            !there
+                && !x.uncut
+                && !x.loose
+                && x.beyond.is_subset(own)
+                && !staying.is_disjoint(&x.cells)
         });
         long.chain(ends.flat_map(|(x, ..)| &x.beyond))
             .copied()
@@ -497,7 +561,7 @@ impl<'a> List<'a> {
         loop {
             poll()?;
             self.filled.clone_from(&sides);
-            let mut stays = Stays::new(self.cells, &sides, &met.cuts);
+            let mut stays = Stays::new(self.cells, &sides, &met.cuts, &met.cuts);
             let reached = met.cuts.iter().filter_map(|c| self.reach(*c, &mut stays));
             let mut next: BTreeSet<Of> = reached.flat_map(|(_, s)| s).collect();
             next.retain(|of| sides.contains(of));
