@@ -124,7 +124,7 @@ impl PreparedSheet {
 }
 
 /// All S1 offset sheets for an input B-rep and [`OffsetSpec`].
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct SheetPlan {
     /// Surviving offset sheets (`Regular` and `Inverted`), indexed by [`SheetId`].
     pub sheets: Vec<PreparedSheet>,
@@ -141,6 +141,25 @@ pub struct SheetPlan {
     /// (`kept_if_unmoved`): the error's kind and the operation it came from, so a gap S2's
     /// closedness check then finds on such a sheet names it as its cause (#32027).
     pub unextended: BTreeMap<(FaceId, SheetSide), (ErrorKind, &'static str)>,
+}
+
+impl SheetPlan {
+    /// The plan without the sheets of `faces` on `side` (faces that closed on the way to the
+    /// distance, #32961), the other sheets numbered again in their order.
+    pub(crate) fn without(mut self, side: SheetSide, faces: &BTreeSet<FaceId>) -> Self {
+        if faces.is_empty() {
+            return self;
+        }
+        self.sheets
+            .retain(|s| s.side != side || !faces.contains(&s.source_face));
+        self.by_face.clear();
+        for (i, sheet) in self.sheets.iter_mut().enumerate() {
+            sheet.id = SheetId(i);
+            self.by_face
+                .insert((sheet.source_face, sheet.side), sheet.id);
+        }
+        self
+    }
 }
 
 type DisplacementEntry = (FaceId, SheetSide, f64);

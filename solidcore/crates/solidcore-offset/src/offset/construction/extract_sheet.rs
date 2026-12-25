@@ -23,24 +23,32 @@
 //! runs back against its input edge) so that its loop encloses its area the other way round.
 //! An edge turned over in a face that keeps some of itself is not joined (below).
 //!
-//! **Leaving such faces out** ([`LostFaces::Drop`], tangency-labs/solidcraft#32961). The same
-//! model answers this too, with no step of its own for the lost face: past its closing distance
-//! `Σ` still closes as a chain, with the lost face's sheet, or the part of a sheet past an edge
-//! turned over, running the other way round. S3 takes those loops as signed simple loops
-//! ([`super::arrangement::ArrangementOptions::signed_loops`]), S4 counts them, and the `d` side
-//! of `∂M` is then bounded by the neighbours alone: they run on to where they cross each other,
-//! whatever number of faces between them is gone. (i) and (ii) are not asked: a face without a
-//! piece is left out, a piece turned over is no part of the result. At the sheet's open rim the
-//! face left beside a lost one ends where the lost face's offset crosses it, the mitre the two
-//! had while both were there, so the result moves continuously with the distance and every point
-//! of it stays `|d|` or more from every picked face it lies over. The caller reads which faces
-//! went from the attributes: they are the ones no face of the result carries.
+//! **Leaving such faces out** ([`LostFaces::Drop`], tangency-labs/solidcraft#32961). The faces
+//! that are left meet over a lost one: the moved side is followed from the sheet to `d`
+//! (the `mitres::front` module), and at each distance on the way where an edge closes, the faces
+//! round it that are left are given the edges and corners they share from there on. S2 then
+//! builds `Σ` at `d` once more with those, so each corner is solved among the faces that meet in
+//! it and the result is one sheet wherever its source is. No surface is made: each face of the
+//! result lies on its own face's offset. The rounds end (that module says why).
 //!
-//! **The largest distance that keeps every face** ([`largest_distance_keeping_faces`],
-//! tangency-labs/solidcraft#32962) is read from S2 alone. The image of an edge between two input
-//! vertices is `1 - d/d*` times its input edge between plane faces (and round a cylinder), `d*`
-//! being where it closes, so the least `d*` over the edges is the limit; it is then proved by
-//! the whole construction just below it.
+//! At the sheet's open rim a lost face can have no face on its far side to meet. It then stays
+//! in `Σ`, turned over: S3 takes its loops as signed simple loops
+//! ([`super::arrangement::ArrangementOptions::signed_loops`]), S4 counts them, and the face
+//! beside it ends where the lost face's offset crosses it, the mitre the two had while both were
+//! there. No piece of such a face is ever part of the result (a loop reflected through its
+//! middle runs the right way round again, and is still nothing of the face).
+//!
+//! (i) and (ii) are not asked: a face without a piece is left out. In their place, (iii) no kept
+//! piece ends at a piece that was taken away, other than one of a face lost at the rim: that
+//! would be a gap between two faces, which is no result. Where (iii) fails, or the faces round a
+//! closed one have no one place to meet, the faces are
+//! not joined, and said so (below). The caller reads which faces went from the attributes: they
+//! are the ones no face of the result carries.
+//!
+//! **Where the first edge closes** (tangency-labs/solidcraft#32962) is given with a refusal
+//! ([`construct_offset_sheet_or_closing`]), read from the `Σ` already built: the image of an edge
+//! between two input vertices is `1 - d/d*` times its input edge between plane faces, and round a
+//! cylinder's arc, `d*` being where it closes. Nothing is built to find it.
 //!
 //! **Not joined.** Where Stage S2 cannot build or certify `Σ` closed (a gap its closedness
 //! check finds, or a step of its own failing as the kernel's fault), or S3, S4 or the
@@ -61,7 +69,7 @@
 //! | Rust                       | Upstream |
 //! |----------------------------|----------|
 //! | [`construct_offset_sheet`] | none (S1 -> S4 of the one-sided thicken, then [`extract_sheet`]) |
-//! | [`largest_distance_keeping_faces`] | none (#32962) |
+//! | [`construct_offset_sheet_or_closing`] | none (the same, with where the first edge closes, #32962) |
 //! | [`extract_sheet`]          | none (the `d` side of `∂M`, its faces checked and given their sources' attributes) |
 //!
 //! Deviations: not upstream.
@@ -75,6 +83,7 @@ use solidcore_kernel::geom::vector3d::{Point3, Vec3};
 use solidcore_kernel::kernel::Kernel;
 use solidcore_kernel::offset::construction::sheets::SheetClass;
 use solidcore_kernel::query::api_queries::edge_closest_point;
+use solidcore_kernel::surface::surface::p2::SurfaceKind;
 use solidcore_kernel::topology::brep::p1 as bp1;
 use solidcore_kernel::topology::brep::p5 as bp5;
 use solidcore_kernel::topology::edgeuse::p1 as eu1;
@@ -87,10 +96,12 @@ use super::extract::{
     LostFaces,
 };
 use super::labels::{label_arrangement, LabelledArrangement};
+use super::mitres::front::{Front, NO_MEETING};
+use super::mitres::sheets::build_offset_sheets;
 use super::mitres::{
-    assemble_raw_offset_surface, ClosednessDefect, MitreEdgeId, MitreVertexId, OffsetSpec,
-    RawOffsetSurface, SheetId, SheetRole, SheetSide, VertexGraphCorner, VertexProvenance,
-    OP as MITRES_OP,
+    assemble_along_front, assemble_raw_offset_surface, ClosednessDefect, MitreEdgeId,
+    MitreVertexId, OffsetSpec, RawOffsetSurface, SheetId, SheetRole, SheetSide, VertexGraphCorner,
+    VertexProvenance, OP as MITRES_OP,
 };
 
 const OP: &str = "offset::construction::extract_sheet";
@@ -216,6 +227,25 @@ pub fn construct_offset_sheet(
     distance: f64,
     options: &ConstructionOptions,
 ) -> Result<Brep> {
+    construct_offset_sheet_or_closing(k, source, distance, options, &mut None)
+}
+
+/// [`construct_offset_sheet`], which where it refuses because an edge of a face closes on the
+/// way to `distance` (a face vanishing, an edge turning over) puts in `closes` the distance,
+/// signed as `distance`, at which the first edge does (tangency-labs/solidcraft#32962). It is
+/// read from what was built, and left `None` where that does not give it exactly: it does where
+/// the faces round that edge are planes, or cylinders whose axis the distance reaches.
+///
+/// # Errors
+///
+/// Those of [`construct_offset_sheet`].
+pub fn construct_offset_sheet_or_closing(
+    k: &mut Kernel,
+    source: &mut Brep,
+    distance: f64,
+    options: &ConstructionOptions,
+    closes: &mut Option<f64>,
+) -> Result<Brep> {
     k.check_cancelled(OP)?;
     let resolution = source.tolerance();
     if !(distance.is_finite() && distance.abs() >= resolution) {
@@ -234,7 +264,7 @@ pub fn construct_offset_sheet(
         d1: 0.0,
         d2: distance,
     };
-    let built = thicken_and_extract(k, source, &spec, distance, options);
+    let built = thicken_and_extract(k, source, &spec, distance, options, closes);
     built.map_err(|e| {
         if matches!(
             e.offset_failure(),
@@ -264,45 +294,32 @@ fn thicken_and_extract(
     spec: &OffsetSpec,
     distance: f64,
     options: &ConstructionOptions,
+    closes: &mut Option<f64>,
 ) -> Result<Brep> {
     // S2's refusals of the input (a face that folds, a face not certified, ...) and a
     // cancellation stay as they are; any other failure of S2 is its own limit, which the
     // faces are moved apart for, said (the location best-effort: it only names the place)
-    let raw = assemble_raw_offset_surface(k, source, spec, &options.mitre)
-        .map_err(|e| not_joined(S2_BUILD, Some(&*source), e))?;
-    // A face whose `d`-side sheet S1 found turned inside out (past its centre of curvature)
-    // keeps no piece: (ii) refuses every piece of that sheet, and (i) the face without one.
-    // So it is refused here, as `extract_sheet` would refuse it, before S3 cuts the sheet up.
-    // Left out instead ([`LostFaces::Drop`]), it goes to S3 like any other sheet.
-    let inside_out = turned_face(k, source, &raw, distance)?;
-    if let (Some(face), LostFaces::Refuse) = (inside_out, options.lost_faces) {
-        return Err(failed(OffsetFailure::SheetFaceVanishes { face, distance }));
-    }
-    // Where its neighbours' mitres meet past an edge of a face, its loop runs back over
-    // itself there, which S3 cannot cut: the face trimmed away whole is refused naming it, as
-    // (i) refuses it; an edge turned over in a face that keeps some of itself is not joined.
-    // With lost faces left out, S3 takes the turned loops apart instead of being spared them.
-    let over = turned_over(k, source, &raw, distance)
-        .map_err(|e| not_joined(S2_BUILD, Some(&*source), e))?;
-    let signed_loops =
-        options.lost_faces == LostFaces::Drop && (inside_out.is_some() || over.is_some());
-    match over {
-        _ if options.lost_faces == LostFaces::Drop => {}
-        Some(TurnedOver::Face(face)) => {
-            return Err(failed(OffsetFailure::SheetFaceVanishes { face, distance }));
+    let (raw, lost_at_rim) = match options.lost_faces {
+        LostFaces::Refuse => {
+            let raw = assemble_raw_offset_surface(k, source, spec, &options.mitre)
+                .map_err(|e| not_joined(S2_BUILD, Some(&*source), e))?;
+            refuse_lost_faces(k, source, &raw, distance, closes)?;
+            (raw, None)
         }
-        Some(TurnedOver::Edge { face, edge }) => {
-            return Err(failed(OffsetFailure::SheetNotJoined {
-                defect: EDGE_TURNS_OVER,
-                stage: S2_BUILD,
-                cause: None,
-                face: Some(face),
-                edge,
-                unextended: None,
-            }));
+        LostFaces::Drop => {
+            let (raw, front) = follow_closings(k, source, spec, distance, options)?;
+            // a face past its axis whose edges are not followed (closed on itself): what its
+            // neighbours do past it is not worked out
+            for s in &raw.sheets {
+                if let Some((face, true)) = d_side_source(&raw, s.id, distance) {
+                    if !front.rim().contains(&face) {
+                        return Err(failed(OffsetFailure::SheetFaceVanishes { face, distance }));
+                    }
+                }
+            }
+            (raw, Some(front.rim().clone()))
         }
-        None => {}
-    }
+    };
     // A lamina corner the convention could not solve is built by the vertex graph, the path
     // before it, whose free segment the convention exists to correct: not joined there, said
     // with the convention's cause, rather than a joined sheet whose corner went unchecked.
@@ -320,7 +337,7 @@ fn thicken_and_extract(
     // as not joined, never as a bare kernel error; the extraction's refusals stay as they are.
     // (Their entities are the arrangement's, not the input's: no place is named.)
     let arrangement_options = ArrangementOptions {
-        signed_loops,
+        signed_loops: lost_at_rim.as_ref().is_some_and(|rim| !rim.is_empty()),
         ..options.arrangement
     };
     let arrangement = build_arrangement(k, None, &raw, &arrangement_options)
@@ -334,166 +351,148 @@ fn thicken_and_extract(
         &arrangement,
         &labelled,
         distance,
-        options.lost_faces,
+        lost_at_rim.as_ref(),
         &options.extract,
     )
     .map_err(|e| not_joined(EXTRACTION, None, e))
 }
 
-/// The largest distance, signed as `distance`, under which every face of `source` keeps a part of
-/// its joined offset, for a `distance` at which one does not (tangency-labs/solidcraft#32962);
-/// `None` where no such distance is proved (a face that is lost to one it shares no edge with,
-/// before any edge of it closes, has no limit of its own here).
-///
-/// It is the distance at which the first edge closes, or the first round face reaches its axis,
-/// so at the value itself a face is a line and only smaller distances are answered for. S2 alone
-/// is built to find it: from each distance tried, the least of the edges' own closing distances
-/// ([`first_closing`]) is the next one, just inside it, which is the answer at once for plane
-/// faces and cylinders and is approached for the others; between a distance that keeps every
-/// face and one that loses one where S2 names no closing edge, the middle is tried. The whole
-/// construction is then built once just inside the limit, and only a limit it holds at is
-/// given.
+/// The refusal of a face of `source` that `raw` leaves nothing of or an edge of which turns over
+/// ([`LostFaces::Refuse`]), with where the first edge closes in `closes`; `Ok` where there is
+/// none.
 ///
 /// # Errors
 ///
-/// A cancellation or a spent work budget; the input's refusals of
-/// [`construct_offset_sheet`] are not reported here (`None`).
-pub fn largest_distance_keeping_faces(
-    k: &mut Kernel,
-    source: &mut Brep,
+/// [`OffsetFailure::SheetFaceVanishes`] and [`OffsetFailure::SheetNotJoined`] (above); a
+/// cancellation and kernel topology errors.
+fn refuse_lost_faces(
+    k: &Kernel,
+    source: &Brep,
+    raw: &RawOffsetSurface,
     distance: f64,
-    options: &ConstructionOptions,
-) -> Result<Option<f64>> {
-    k.check_cancelled(OP)?;
-    if !distance.is_finite() {
-        return Ok(None);
+    closes: &mut Option<f64>,
+) -> Result<()> {
+    // A face whose `d`-side sheet S1 found turned inside out (past its centre of curvature)
+    // keeps no piece: (ii) refuses every piece of that sheet, and (i) the face without one.
+    // So it is refused here, as `extract_sheet` would refuse it, before S3 cuts the sheet up.
+    if let Some(face) = turned_face(k, source, raw, distance)? {
+        *closes = first_closing(k, source, raw, distance)?;
+        return Err(failed(OffsetFailure::SheetFaceVanishes { face, distance }));
     }
-    let side = distance.signum();
-    // every face kept at `keeps`, one lost at `loses`
-    let (mut keeps, mut loses) = (0.0_f64, distance.abs());
-    let mut closing = match probe(k, source, distance, options)? {
-        // no edge closes by here: the face is lost to one it does not touch
-        Probe::Keeps(_) => return Ok(None),
-        Probe::Loses(closing) => closing,
+    // Where its neighbours' mitres meet past an edge of a face, its loop runs back over
+    // itself there, which S3 cannot cut: the face trimmed away whole is refused naming it, as
+    // (i) refuses it; an edge turned over in a face that keeps some of itself is not joined.
+    let over =
+        turned_over(k, source, raw, distance).map_err(|e| not_joined(S2_BUILD, Some(source), e))?;
+    let refusal = match over {
+        None => return Ok(()),
+        Some(TurnedOver::Face(face)) => OffsetFailure::SheetFaceVanishes { face, distance },
+        Some(TurnedOver::Edge { face, edge }) => OffsetFailure::SheetNotJoined {
+            defect: EDGE_TURNS_OVER,
+            stage: S2_BUILD,
+            cause: None,
+            face: Some(face),
+            edge,
+            unextended: None,
+        },
     };
-    for _ in 0..LIMIT_PROBES {
-        let limit = closing.filter(|c| c.inside() > keeps && c.inside() < loses);
-        let at = limit.map_or(0.5 * (keeps + loses), Closing::inside);
-        match probe(k, source, side * at, options)? {
-            Probe::Keeps(found) => {
-                keeps = at;
-                if let (Some(limit), Some(found)) = (limit, found) {
-                    if (found.distance - limit.distance).abs() <= 1e-7 * limit.distance {
-                        return proved_limit(k, source, side, at, limit.distance, options);
-                    }
-                }
-                closing = found;
-            }
-            Probe::Loses(found) => {
-                loses = at;
-                closing = found.filter(|c| c.distance < at);
-            }
-        }
-        if loses - keeps <= 1e-4 * loses {
-            break;
-        }
-    }
-    if keeps > 0.0 {
-        proved_limit(k, source, side, keeps, keeps, options)
-    } else {
-        Ok(None)
-    }
+    *closes = first_closing(k, source, raw, distance)?;
+    Err(failed(refusal))
 }
 
-/// How many distances [`largest_distance_keeping_faces`] tries at most: the middle of what is
-/// left each time brings the limit to 1e-4 of itself in 14 from any start within it.
-const LIMIT_PROBES: usize = 24;
-
-/// `limit` on `side` when the whole joined offset is built, every face kept, at `at` just inside
-/// it; else `None`.
+/// `Σ` of the thicken `spec` of `source` with its moved side followed to `distance` over every
+/// closing on the way ([`Front`]), and that front: S1 once, then S2 at `distance` for each round
+/// of closings, the next read from where the last one's edges end.
 ///
 /// # Errors
 ///
-/// Work given up (a cancellation, a spent budget).
-fn proved_limit(
-    k: &mut Kernel,
-    source: &mut Brep,
-    side: f64,
-    at: f64,
-    limit: f64,
-    options: &ConstructionOptions,
-) -> Result<Option<f64>> {
-    let refusing = ConstructionOptions {
-        lost_faces: LostFaces::Refuse,
-        ..*options
-    };
-    match construct_offset_sheet(k, source, side * at, &refusing) {
-        Ok(_) => Ok(Some(side * limit)),
-        Err(e) if e.is_unported_or_cancelled() => Err(e),
-        Err(_) => Ok(None),
-    }
-}
-
-/// The distance (unsigned) at which an edge of a sheet closes, and how far inside it that edge
-/// is still long enough for S2 to build a wall on.
-#[derive(Clone, Copy, Debug)]
-struct Closing {
-    distance: f64,
-    margin: f64,
-}
-
-impl Closing {
-    /// The largest distance worth trying: inside the closing one by the margin.
-    fn inside(self) -> f64 {
-        self.distance - self.margin
-    }
-}
-
-/// What S2 says of one distance: whether every sheet still runs the way its face does, with the
-/// first closing distance it reads off its edges.
-#[derive(Clone, Copy, Debug)]
-enum Probe {
-    Keeps(Option<Closing>),
-    Loses(Option<Closing>),
-}
-
-/// S2 of the joined offset of `source` by `distance`, read for [`largest_distance_keeping_faces`].
-/// A distance S2 cannot build is one that loses a face: it lies past a fold, or on a closing
-/// edge.
-///
-/// # Errors
-///
-/// Work given up (a cancellation, a spent budget); kernel topology errors.
-fn probe(
+/// [`OffsetFailure::SheetNotJoined`] with [`NO_MEETING`] where the faces round a closed one do
+/// not meet, S2 cannot build them meeting, or the rounds are spent ([`Front::rounds`]);
+/// [`OffsetFailure::SheetOffsetEmpty`] where every face closed; the refusals of S1 and S2 for the
+/// sheet as it is; a cancellation.
+fn follow_closings(
     k: &Kernel,
     source: &mut Brep,
+    spec: &OffsetSpec,
     distance: f64,
     options: &ConstructionOptions,
-) -> Result<Probe> {
-    let spec = OffsetSpec::Thicken {
-        d1: 0.0,
-        d2: distance,
-    };
-    let raw = match assemble_raw_offset_surface(k, source, &spec, &options.mitre) {
-        Ok(raw) => raw,
-        Err(e) if e.is_unported_or_cancelled() => return Err(e),
-        Err(_) => return Ok(Probe::Loses(None)),
-    };
-    let closing = first_closing(k, source, &raw, distance)?;
-    let turned = turned_face(k, source, &raw, distance)?.is_some()
-        || turned_over(k, source, &raw, distance)?.is_some();
-    Ok(if turned {
-        Probe::Loses(closing)
-    } else {
-        Probe::Keeps(closing)
-    })
+) -> Result<(RawOffsetSurface, Front)> {
+    let plan = build_offset_sheets(k, source, spec, &options.mitre)
+        .map_err(|e| not_joined(S2_BUILD, Some(&*source), e))?;
+    let mut front = Front::of(k, source, moved_side(distance))?;
+    let far = distance.abs();
+    for round in 0..=front.rounds() {
+        k.check_cancelled(OP)?;
+        let built =
+            assemble_along_front(k, source, spec, &options.mitre, plan.clone(), Some(&front));
+        let (raw, images) = built.map_err(|e| {
+            if round == 0 {
+                not_joined(S2_BUILD, Some(&*source), e)
+            } else {
+                no_meeting(NO_MEETING, Some(e))
+            }
+        })?;
+        if !front.fresh_edges_run_on(&images, far) {
+            return Err(no_meeting(NO_MEETING, None));
+        }
+        // faces lost at the rim leave every edge where it was, so the next closing is read from
+        // the same images
+        let mut changed = false;
+        while !changed {
+            let Some(closing) = front.first_closing(&images, far) else {
+                return Ok((raw, front));
+            };
+            changed = front
+                .close(k, &closing, &images, far)?
+                .map_err(|why| no_meeting(why, None))?;
+        }
+        if front.is_gone() {
+            return Err(failed(OffsetFailure::SheetOffsetEmpty { distance }));
+        }
+    }
+    Err(no_meeting(NO_MEETING, None))
 }
 
-/// The least distance at which an edge of a `d`-side sheet of `raw` closes, taking each edge
-/// between two input vertices as shrinking in proportion to the distance: its image at
-/// `distance` is `r` times its input edge (along it, so negative once turned over), and it
-/// closes at `distance / (1 - r)`. That is exact between plane faces and along a cylinder's arc.
-/// `None` where no edge shrinks.
+/// `why` as [`OffsetFailure::SheetNotJoined`] of the raw offset surface, with the failure it came
+/// from; work given up stays as it is.
+fn no_meeting(why: &'static str, cause: Option<SolidError>) -> SolidError {
+    let failure = |kind| {
+        Failure::new(
+            OP,
+            OffsetFailure::SheetNotJoined {
+                defect: why,
+                stage: S2_BUILD,
+                cause: kind,
+                face: None,
+                edge: None,
+                unextended: None,
+            },
+        )
+    };
+    match cause {
+        None => failure(None).into_error(),
+        Some(e) if e.is_unported_or_cancelled() => e,
+        Some(e) => failure(Some(e.kind())).caused_by(e).into_error(),
+    }
+}
+
+/// The side of the thicken from `0` to `distance` that lies at `distance`: its `max` side for
+/// `distance > 0`, its `min` side for `distance < 0`.
+const fn moved_side(distance: f64) -> SheetSide {
+    if distance > 0.0 {
+        SheetSide::Forward
+    } else {
+        SheetSide::Reversed
+    }
+}
+
+/// The least distance short of `distance`, signed as it, at which an edge of a `d`-side sheet of
+/// `raw` closes, taking each edge between two input vertices as shrinking in proportion to the
+/// distance: its image at `distance` is `r` times its input edge (along it, so negative once
+/// turned over), and it closes at `distance / (1 - r)`.
+///
+/// `None` where no edge closes, or where the first one's corners do not surely move so: they do
+/// where all the faces that meet there are planes, or cylinders whose axis that distance reaches.
 ///
 /// # Errors
 ///
@@ -503,8 +502,8 @@ fn first_closing(
     source: &Brep,
     raw: &RawOffsetSurface,
     distance: f64,
-) -> Result<Option<Closing>> {
-    let mut first: Option<Closing> = None;
+) -> Result<Option<f64>> {
+    let mut first: Option<(f64, [VertexId; 2])> = None;
     for sheet in &raw.sheets {
         k.check_cancelled(OP)?;
         if d_side_source(raw, sheet.id, distance).is_none() {
@@ -523,29 +522,37 @@ fn first_closing(
                 continue;
             }
             let along = source.vertex(vb)?.point - source.vertex(va)?.point;
-            let tol = raw.tolerance.max(e.tolerance);
-            let length = along.length();
-            if length <= tol {
+            if along.length() <= raw.tolerance.max(e.tolerance) {
                 continue;
             }
-            let shrinks = 1.0 - (pb - pa).dot(along) / along.length_squared();
-            // an edge that shrinks by less than the tolerance over the whole distance moves
-            // along with its face
-            if shrinks * length <= tol {
-                continue;
-            }
-            let closes = distance.abs() / shrinks;
-            // S2 refuses a wall whose rail is 10 tolerances long or shorter: stay at 40
-            let margin = closes * (40.0 * tol / length).min(0.5);
-            if first.is_none_or(|f| closes < f.distance) {
-                first = Some(Closing {
-                    distance: closes,
-                    margin,
-                });
+            let left = (pb - pa).dot(along) / along.length_squared();
+            let closes = distance.abs() / (1.0 - left);
+            if left < 0.0 && first.is_none_or(|(least, _)| closes < least) {
+                first = Some((closes, [va, vb]));
             }
         }
     }
-    Ok(first)
+    let Some((closes, ends)) = first else {
+        return Ok(None);
+    };
+    for v in ends {
+        for f in vertex::faces(source, v)? {
+            let Some(surface) = source.face(f)?.surface.as_ref() else {
+                return Ok(None);
+            };
+            let proportional = match surface.kind() {
+                SurfaceKind::Plane(_) => true,
+                SurfaceKind::Cone(cone) => [cone.bot_radius(), cone.top_radius()]
+                    .iter()
+                    .all(|r| (r.abs() - closes).abs() <= 1e-6 * closes),
+                _ => false,
+            };
+            if !proportional {
+                return Ok(None);
+            }
+        }
+    }
+    Ok(Some(closes.copysign(distance)))
 }
 
 /// The input vertex the mitre vertex `v` of `raw` is the image of, with where that image lies;
@@ -669,13 +676,14 @@ const EDGE_TURNS_OVER: &str = "an edge's offset turns over: its neighbours' mitr
 /// [`SolidError::is_unported_or_cancelled`]) stays as it is, as every fallback leaves it. So
 /// does a refusal of the input: from S2 (`source` given) any offset failure that is not a
 /// defect (a face that folds, ...); after it, whose entities are the arrangement's, only the
-/// extraction's own answers (a face vanishing, nothing left).
+/// extraction's own answers (a face vanishing, a gap, nothing left).
 fn not_joined(stage: &'static str, source: Option<&Brep>, e: SolidError) -> SolidError {
     let refusal = e.offset_failure().is_some_and(|o| match source {
         Some(_) => !o.is_defect(),
         None => matches!(
             o,
             OffsetFailure::SheetFaceVanishes { .. }
+                | OffsetFailure::SheetNotJoined { .. }
                 | OffsetFailure::SheetOffsetEmpty { .. }
                 | OffsetFailure::ShellLeavesNoCavity { .. }
         ),
@@ -958,18 +966,13 @@ fn defect_place(
 /// `distance < 0`), with whether S1 found it turned inside out ([`SheetClass::Inverted`]: past
 /// the face's centre of curvature); else `None` (the `0` side, a step wall, a corner step).
 fn d_side_source(raw: &RawOffsetSurface, sheet: SheetId, distance: f64) -> Option<(FaceId, bool)> {
-    let d_side = if distance > 0.0 {
-        SheetSide::Forward
-    } else {
-        SheetSide::Reversed
-    };
     match raw.sheets.get(sheet.0)?.role {
         SheetRole::OffsetFace {
             source,
             class,
             side,
             ..
-        } if side == d_side => Some((source, class == SheetClass::Inverted)),
+        } if side == moved_side(distance) => Some((source, class == SheetClass::Inverted)),
         _ => None,
     }
 }
@@ -984,8 +987,9 @@ struct KeptPiece {
 }
 
 /// The kept `d`-side pieces: each piece of `∂M` from an offset sheet at `distance` whose
-/// outward side agrees with its sheet's (by the arrangement face), with the source faces of
-/// the pieces that disagree (turned inside out).
+/// outward side agrees with its sheet's (by the arrangement face), with the pieces that
+/// disagree (turned inside out) by the arrangement face, each with its source face. A piece of a
+/// face in `lost_at_rim` is one of those, whichever way it faces.
 ///
 /// # Errors
 ///
@@ -997,9 +1001,10 @@ fn d_side_pieces(
     arrangement: &Arrangement,
     labelled: &LabelledArrangement,
     distance: f64,
-) -> Result<(BTreeMap<FaceId, KeptPiece>, BTreeSet<FaceId>)> {
+    lost_at_rim: Option<&BTreeSet<FaceId>>,
+) -> Result<(BTreeMap<FaceId, KeptPiece>, BTreeMap<FaceId, FaceId>)> {
     let mut kept = BTreeMap::new();
-    let mut inverted = BTreeSet::new();
+    let mut inverted = BTreeMap::new();
     for (pid, flip_normal) in labelled.material_boundary_pieces() {
         k.check_cancelled(OP)?;
         let piece = arrangement.pieces.get(pid.0).ok_or_else(|| {
@@ -1021,7 +1026,8 @@ fn d_side_pieces(
             }
             if let Some((f, turned)) = d_side_source(raw, sid, distance) {
                 source = Some(f);
-                if sign == outward && !turned {
+                let lost = lost_at_rim.is_some_and(|faces| faces.contains(&f));
+                if sign == outward && !turned && !lost {
                     agrees = Some(sign);
                     break;
                 }
@@ -1038,7 +1044,7 @@ fn d_side_pieces(
                 );
             }
             (Some(f), None) => {
-                inverted.insert(f);
+                inverted.insert(piece.face, f);
             }
             (None, _) => {}
         }
@@ -1046,11 +1052,48 @@ fn d_side_pieces(
     Ok((kept, inverted))
 }
 
+/// (iii) of the module docs: where a kept piece and one that was taken away (`inverted`, not of a
+/// face in `lost_at_rim`) meet, the source face of the kept one.
+///
+/// # Errors
+///
+/// A cancellation (polled per edge); kernel topology errors.
+fn gap_beside_a_kept_piece(
+    k: &Kernel,
+    arrangement: &Arrangement,
+    kept: &BTreeMap<FaceId, KeptPiece>,
+    inverted: &BTreeMap<FaceId, FaceId>,
+    lost_at_rim: &BTreeSet<FaceId>,
+) -> Result<Option<FaceId>> {
+    if inverted.values().all(|f| lost_at_rim.contains(f)) {
+        return Ok(None);
+    }
+    for e in bp1::edges(&arrangement.complex, None)? {
+        k.check_cancelled(OP)?;
+        let on = edge::faces(&arrangement.complex, e, None)?;
+        let taken = on
+            .iter()
+            .filter_map(|f| inverted.get(f))
+            .any(|f| !lost_at_rim.contains(f));
+        let mut left = on.iter().filter_map(|f| kept.get(f));
+        // one kept piece alone there ends in the gap; two run on into each other
+        if let (true, Some(piece), None) = (taken, left.next(), left.next()) {
+            return Ok(Some(piece.source));
+        }
+    }
+    Ok(None)
+}
+
+/// What [`OffsetFailure::SheetNotJoined`] says of (iii) failing.
+const GAP: &str = "a face ends in a gap where one beside it is lost";
+
 /// The `d` side of the thicken's material boundary as the offset sheet (module docs):
 ///
 /// 1. the `d`-side pieces of `∂M` are found, each with its source face, and checked under
-///    [`LostFaces::Refuse`]: every face of `source` keeps a piece (i) and every kept piece faces
-///    as its sheet does (ii); under [`LostFaces::Drop`] a face without one is left out;
+///    [`LostFaces::Refuse`] (`lost_at_rim` is `None`): every face of `source` keeps a piece (i)
+///    and every kept piece faces as its sheet does (ii); under [`LostFaces::Drop`]
+///    (`lost_at_rim` holds the faces that closed at the sheet's rim) a face without one is left
+///    out, and no kept piece ends in a gap (iii);
 /// 2. `∂M` is extracted (`extract_material_mapped`, `set_void_flags`) and every face but the
 ///    kept pieces removed;
 /// 3. an open result (an edge on one face) bounds no material: its one region is void, and
@@ -1065,7 +1108,8 @@ fn d_side_pieces(
 ///
 /// [`OffsetFailure::SheetOffsetEmpty`] when no piece is kept;
 /// under [`LostFaces::Refuse`], [`OffsetFailure::SheetFaceVanishes`] naming the first face (in
-/// `source`'s face order) that keeps no piece or has a piece turned inside out;
+/// `source`'s face order) that keeps no piece or has a piece turned inside out; under
+/// [`LostFaces::Drop`], [`OffsetFailure::SheetNotJoined`] where (iii) fails;
 /// [`OffsetFailure::Defect`] for an
 /// arrangement whose pieces or faces do not match; kernel errors.
 #[allow(clippy::too_many_arguments)]
@@ -1076,21 +1120,36 @@ pub fn extract_sheet(
     arrangement: &Arrangement,
     labelled: &LabelledArrangement,
     distance: f64,
-    lost_faces: LostFaces,
+    lost_at_rim: Option<&BTreeSet<FaceId>>,
     options: &ExtractOptions,
 ) -> Result<Brep> {
     k.check_cancelled(OP)?;
-    let (kept, inverted) = d_side_pieces(k, raw, arrangement, labelled, distance)?;
+    let (kept, inverted) = d_side_pieces(k, raw, arrangement, labelled, distance, lost_at_rim)?;
     if kept.is_empty() {
         return Err(failed(OffsetFailure::SheetOffsetEmpty { distance }));
     }
-    let with_piece: BTreeSet<FaceId> = kept.values().map(|p| p.source).collect();
-    for f in bp1::faces(source, None)? {
-        if lost_faces == LostFaces::Refuse && (inverted.contains(&f) || !with_piece.contains(&f)) {
-            return Err(failed(OffsetFailure::SheetFaceVanishes {
-                face: f,
-                distance,
+    if let Some(lost_at_rim) = lost_at_rim {
+        if let Some(face) = gap_beside_a_kept_piece(k, arrangement, &kept, &inverted, lost_at_rim)?
+        {
+            return Err(failed(OffsetFailure::SheetNotJoined {
+                defect: GAP,
+                stage: EXTRACTION,
+                cause: None,
+                face: Some(face),
+                edge: None,
+                unextended: None,
             }));
+        }
+    } else {
+        let with_piece: BTreeSet<FaceId> = kept.values().map(|p| p.source).collect();
+        let turned: BTreeSet<FaceId> = inverted.values().copied().collect();
+        for f in bp1::faces(source, None)? {
+            if turned.contains(&f) || !with_piece.contains(&f) {
+                return Err(failed(OffsetFailure::SheetFaceVanishes {
+                    face: f,
+                    distance,
+                }));
+            }
         }
     }
 

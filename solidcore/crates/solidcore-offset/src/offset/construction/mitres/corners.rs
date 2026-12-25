@@ -23,6 +23,10 @@
 //!   end rulings cross ([`ruling_crossing`]): each is split there, and each side has its own
 //!   triangular step between its free segment and the crossing, so no step is a bow tie.
 //!
+//! Where free edges between the two walls have closed (tangency-labs/solidcraft#32961), a
+//! triangle from each one's unmoved copy to the corner stands in their walls' place
+//! ([`PendingFan`]), and the last of them takes the free segment.
+//!
 //! Each face's offset is thereby its exact offset bounded by its own rail and the mitre;
 //! nothing is moved off a sheet or a rail.
 //!
@@ -523,7 +527,7 @@ pub(super) fn ordered(u: MitreVertexId, v: MitreVertexId) -> (MitreVertexId, Mit
 
 /// The free segment from `from` to `to`, as the corner step takes it, registering the
 /// opposite traversal as the far face's splice.
-fn take_segment(
+pub(super) fn take_segment(
     segments: &BTreeMap<(MitreVertexId, MitreVertexId), SplitSegment>,
     edges: &BTreeMap<MitreEdgeId, MitreEdge>,
     splices: &mut SheetSpliceAdj,
@@ -559,7 +563,7 @@ fn take_segment(
 }
 
 /// One side of the corner step, from the first wall's corner to the second's.
-fn step_side(
+pub(super) fn step_side(
     k: &Kernel,
     edges: &BTreeMap<MitreEdgeId, MitreEdge>,
     segments: &BTreeMap<(MitreVertexId, MitreVertexId), SplitSegment>,
@@ -584,6 +588,49 @@ fn step_side(
         curve: Box::new(curve),
         interval,
     })
+}
+
+/// A free edge that closed on the moved side of a thicken (tangency-labs/solidcraft#32961): its
+/// unmoved copy, walled to the corner it closed into.
+#[derive(Debug, Clone)]
+pub(super) struct PendingFan {
+    /// The unmoved sheet it bounds.
+    pub sheet: SheetId,
+    /// Its unmoved copy's edge, along its use on that sheet.
+    pub rail: MitreEdgeId,
+    /// That copy's curve, extended.
+    pub curve: Curve,
+    /// The curve's interval.
+    pub interval: Extent1d,
+    /// The middle of the edge itself.
+    pub mid: Point3,
+    /// The curve's tolerance.
+    pub tolerance: f64,
+    /// The unmoved corner it starts at.
+    pub start_key: CornerKey,
+    /// The unmoved corner it ends at.
+    pub end_key: CornerKey,
+    /// The moved corner it closed into.
+    pub apex_key: CornerKey,
+}
+
+/// The loop of a closed free edge's wall: a step wall's (`a` rail back, start ruling, `b` rail,
+/// end ruling) without the rail that shrank to a corner, the `a` rail where `moved_is_a`.
+pub(super) fn fan_loop(
+    rail: MitreEdgeId,
+    moved_is_a: bool,
+    start_ruling: OrientedEdge,
+    end_ruling: OrientedEdge,
+) -> Vec<OrientedEdge> {
+    let along = |direction| OrientedEdge {
+        edge: rail,
+        direction,
+    };
+    if moved_is_a {
+        vec![start_ruling, along(EdgeDirection::Forward), end_ruling]
+    } else {
+        vec![along(EdgeDirection::Reversed), start_ruling, end_ruling]
+    }
 }
 
 /// The corner step sheets closing `Σ` at every split lamina corner (module docs).
@@ -790,7 +837,7 @@ fn crossed_step_loop(
 
 /// Whether a corner step's outward side (its loop counter-clockwise seen from outside, as a
 /// step wall's) is against `surface`'s natural normal.
-fn step_outward_reversed(
+pub(super) fn step_outward_reversed(
     k: &Kernel,
     edges: &BTreeMap<MitreEdgeId, MitreEdge>,
     loop_edges: &[OrientedEdge],
