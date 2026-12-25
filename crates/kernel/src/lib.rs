@@ -100,10 +100,10 @@ pub use stub::hlr;
 pub use stub::import::{
     HealedBody, ImportChecks, ImportHeals, NativeRecordBody, NoTrims, StepReading, finish_kept_imports, forget_recent_step_imports,
     iges_native_system, iges_native_system_bytes, import_trims, record_note, records_digest, records_from_bodies, records_import,
-    records_import_shared, records_import_shared_with_workers, records_noted, records_text, set_iges_max_bytes, set_import_store, set_step_max_bytes,
-    step_check_memory, step_import, step_import_selection_shared, step_import_selection_shared_mode, step_import_shared,
-    step_import_shared_with_workers, step_import_shared_with_workers_mode, step_import_unchecked, step_read_pmi, step_with_memory_to_spare,
-    wait_for_kept_imports, with_import_store,
+    records_import_shared, records_import_shared_with_workers, records_noted, records_stating_their_gaps, records_text, set_iges_max_bytes,
+    set_import_store, set_step_max_bytes, step_check_memory, step_import, step_import_selection_shared, step_import_selection_shared_mode,
+    step_import_shared, step_import_shared_with_workers, step_import_shared_with_workers_mode, step_import_unchecked, step_read_pmi,
+    step_with_memory_to_spare, wait_for_kept_imports, with_import_store,
 };
 /// The stub build's analytic surfaces of a record's faces, as `solidcraft_kernel::offset`.
 #[cfg(not(feature = "solidcore"))]
@@ -262,12 +262,12 @@ pub use solidcraft_kernel_api::hlr::OUTLINE_TRIM_SAMPLES;
 /// The values of operations kernel-api's families do not hold yet, in every build.
 pub use solidcraft_kernel_api::op_values::{
     Boundary, BridgedWalls, ChannelFill, Contact, ContactKind, Contour, CornerFill, CornerOption, CornerRefusal, CornerReport, CurveCuspHeal,
-    EdgeSpec, ExtendMode, ExtendNote, FaceOffset, FaceSpec, FairOptions, FairReport, FillFailure, FillNote, FillOptions, FillRefusal, FillSide,
-    Frame, GapRepair, Growth, Hole, IsoLine, LoftArrowsGiven, LoftEndFrame, LoftLeave, LoftPoint, LoftShape, LoftShown, LoopHeal, MAX_CHAIN_DEGREE,
-    MAX_CHAIN_POINTS, MAX_FAIR_ITERATIONS, MAX_LOFT_RAILS, MAX_NETWORK_CURVES, MAX_TRIANGLES, MeetingEdge, MorphMapMode, MorphOptions,
-    MorphProjection, OffsetFrom, OpenStretch, PLANAR_FIT_TOL, PatchReport, PatchSpec, PrismSection, RadiusSpline, RebuiltFace, RefusedFace,
-    RepairOptions, RepairReport, Ruled, RuledCorners, RuledMode, RunArc, SeamHeal, SectionNearest, SewnGap, SpaceLoftPoint, SpaceLoftSection,
-    Straight, StraightBy, SurfSpec, SurfaceKind, TANGENT_FOLLOWS_THE_SURFACE, Taper, ToleranceHeal, UntrimHoles, UntrimOuter,
+    EdgeReach, EdgeSpec, ExtendMode, ExtendNote, FaceOffset, FaceSpec, FairOptions, FairReport, FillFailure, FillNote, FillOptions, FillRefusal,
+    FillSide, Frame, GapRepair, Growth, Hole, IsoLine, LoftArrowsGiven, LoftEndFrame, LoftLeave, LoftPoint, LoftShape, LoftShown, LoopHeal,
+    MAX_CHAIN_DEGREE, MAX_CHAIN_POINTS, MAX_FAIR_ITERATIONS, MAX_LOFT_RAILS, MAX_NETWORK_CURVES, MAX_TRIANGLES, MeetingEdge, MorphMapMode,
+    MorphOptions, MorphProjection, OffsetFrom, OpenStretch, PLANAR_FIT_TOL, PatchReport, PatchSpec, PrismSection, RadiusSpline, RebuiltFace,
+    RefusedFace, RepairOptions, RepairReport, Ruled, RuledCorners, RuledMode, RunArc, SeamHeal, SectionNearest, SewnGap, SpaceLoftPoint,
+    SpaceLoftSection, Straight, StraightBy, SurfSpec, SurfaceKind, TANGENT_FOLLOWS_THE_SURFACE, Taper, ToleranceHeal, UntrimHoles, UntrimOuter,
 };
 /// The record's planar region boundaries and their history, as solidcore's adapter names them.
 pub use solidcraft_kernel_api::record::{BoundaryLoop, InputBoundary, RegionWithHistory};
@@ -472,8 +472,9 @@ pub mod stub;
 mod surface_ops;
 #[cfg(feature = "solidcore")]
 pub use surface_ops::{
-    as_surface, blend_between, copy_faces, extend, extend_surface, extend_surface_growing_target, extend_surface_noted, fill_closed_shells,
-    morph_surface, patch_edges, patch_edges_on_face, remove_faces, reverse_faces, stitch, stitch_at_requested_tolerance, unstitch,
+    as_surface, blend_between, copy_faces, extend, extend_surface, extend_surface_each, extend_surface_growing_target, extend_surface_noted,
+    fill_closed_shells, morph_surface, patch_edges, patch_edges_on_face, remove_faces, reverse_faces, stitch, stitch_at_requested_tolerance,
+    unstitch,
 };
 #[cfg(feature = "solidcore")]
 pub mod surfaces;

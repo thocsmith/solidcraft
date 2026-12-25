@@ -836,13 +836,17 @@ impl FeatureKind {
             }
             return;
         }
-        let FeatureKind::SurfaceExtend { body, edges, up_to, picks_on_bodies: true, .. } = self else {
+        let FeatureKind::SurfaceExtend { body, edges, varying, up_to, picks_on_bodies: true, .. } = self else {
             return self.transform_geometry(m);
         };
         let sheet = moved(body);
         if let Some(d) = sheet {
             for e in edges.iter_mut() {
                 e.0 = apply_point(&d, e.0);
+            }
+            // a varying distance's places lie on the sheet's edge, as the picks do (#34041)
+            for v in varying.iter_mut() {
+                v.places.move_by(&d);
             }
         }
         match up_to {
@@ -1155,6 +1159,19 @@ impl Document {
                 inactive.insert(*id);
             }
         }
+        self.with_unreached(inactive)
+    }
+
+    /// [`Self::inactive_pattern_occurrences`] with what only those placements hold, also while no
+    /// configuration suppresses one. The two differ only once the placement a pattern copies is
+    /// deleted: the parts inside are then placed by its copies alone, and by nothing while the
+    /// pattern is suppressed or rolled back, or once it is deleted too (#38976).
+    pub fn unplaced_occurrences(&self) -> std::collections::BTreeSet<u64> {
+        self.with_unreached(self.inactive_pattern_occurrences())
+    }
+
+    /// `inactive` and the occurrences that no other placement reaches from the design.
+    fn with_unreached(&self, mut inactive: std::collections::BTreeSet<u64>) -> std::collections::BTreeSet<u64> {
         // What a suppressed placement holds is placed only if another placement still reaches
         // it. Each component is walked once, however often it is placed.
         if self.occurrences.iter().any(|o| o.parent != 0) {

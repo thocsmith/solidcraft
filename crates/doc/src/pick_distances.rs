@@ -8,7 +8,8 @@
 //! it put back are of a feature that is gone: read again, they would win over the edit on every
 //! pick but the first, or go to the wrong ones. Once a setting was changed that they are built by,
 //! they may be ones the feature can't be built with (a thickness that varies, on a curved sheet;
-//! two distances on one smooth chain), where that build showed it with the one.
+//! two distances on one smooth chain; a varying distance in another mode), where that build showed
+//! it with the one.
 //!
 //! So a design's file says what they go with, the one distance, the picks and those settings
 //! ([`SavedWith`]), and they are read only with the same. Otherwise they are dropped with a
@@ -45,7 +46,8 @@ pub struct SavedWith {
     pub picks: Vec<Position>,
     /// The settings that decide whether, and how, the other distances are built, by the names and
     /// values the feature saves them with; one at its default is not named. A setting that goes
-    /// with any distances (which side of the sheet, a tolerance) is not here.
+    /// with any distances (which side of the sheet, a tolerance, an Angle extension's angle) is not
+    /// here.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub settings: BTreeMap<String, Value>,
 }
@@ -73,8 +75,13 @@ const NOTE: &str = "distances_saved_with";
 const VARYING_NOTE: &str = "varying_saved_with";
 /// The distances this build reads beside a feature's one: the kind of feature, by the name a file
 /// has it under, the field they are saved in, and the one of what they go with.
-const READ: [(&str, &str, &str); 3] =
-    [("thicken", "varying", NOTE), ("surface_offset", "face_distances", NOTE), ("surface_offset", "varying", VARYING_NOTE)];
+const READ: [(&str, &str, &str); 5] = [
+    ("thicken", "varying", NOTE),
+    ("surface_offset", "face_distances", NOTE),
+    ("surface_offset", "varying", VARYING_NOTE),
+    ("surface_extend", "edge_distances", NOTE),
+    ("surface_extend", "varying", NOTE),
+];
 
 /// Two picks this near (mm) are one: a window gives a pick back through its body's placement,
 /// which rounds.
@@ -117,6 +124,18 @@ fn own<'a>(feature: &'a Feature, earlier: &[Feature]) -> Option<Own<'a>> {
                 picks: crate::plain(faces),
                 settings: offset_settings(*chain, *corners),
                 by_distance: true,
+                saved_with: distances_saved_with.as_ref(),
+            })
+        }
+        FeatureKind::SurfaceExtend { edges, distance, edge_distances, varying, distances_saved_with, up_to, mode, neighbours, .. }
+            if !(edge_distances.is_empty() && varying.is_empty()) =>
+        {
+            let settings = [("mode", (!mode.is_natural()).then(|| json!(mode))), ("neighbours", (!neighbours).then_some(json!(false)))];
+            Some(Own {
+                distance,
+                picks: crate::plain(edges),
+                settings: settings.into_iter().filter_map(|(name, value)| Some((name.to_owned(), value?))).collect(),
+                by_distance: up_to.is_none(),
                 saved_with: distances_saved_with.as_ref(),
             })
         }
@@ -209,6 +228,22 @@ fn each(kind: &FeatureKind) -> (Vec<String>, usize) {
             });
             (named.collect(), count)
         }
+        FeatureKind::SurfaceExtend { edges, distance, edge_distances, varying, distances_saved_with, .. } => {
+            let (first, count) = distances_saved_with.as_ref().map_or((distance, edges.len()), |was| (&was.distance, was.picks.len()));
+            // the varying ones among them, in one pass: a file may hold any number, in any order
+            let mut ends: [Option<&Expr>; NAMED] = [None; NAMED];
+            for v in varying {
+                if let Some(end @ None) = ends.get_mut(v.edge) {
+                    *end = v.places.then.last().map(|last| &last.size);
+                }
+            }
+            let starts = std::iter::once(first).chain(edge_distances).chain(std::iter::repeat(first));
+            let named = starts.zip(ends).take(count).map(|(start, end)| match end.filter(|end| *end != start) {
+                Some(end) => format!("{} to {}", shown(start), shown(end)),
+                None => shown(start),
+            });
+            (named.collect(), count)
+        }
         _ => (Vec::new(), 0),
     }
 }
@@ -227,6 +262,13 @@ fn take(kind: &mut FeatureKind, all: bool) {
             *varying_saved_with = None;
             if all {
                 face_distances.clear();
+                varying.clear();
+            }
+        }
+        FeatureKind::SurfaceExtend { edge_distances, varying, distances_saved_with, .. } => {
+            *distances_saved_with = None;
+            if all {
+                edge_distances.clear();
                 varying.clear();
             }
         }
@@ -321,6 +363,11 @@ pub fn settle_recorded(feature: &mut Feature, saved_with: Option<SavedWith>, var
         return settle_one(feature, &[]);
     }
     let saved_with = saved_with?;
+    if let FeatureKind::SurfaceExtend { distances_saved_with, .. } = &mut feature.kind {
+        *distances_saved_with = Some(saved_with);
+        // (its picks are points too)
+        return settle_one(feature, &[]);
+    }
     let FeatureKind::Thicken { thickness, varying: Some(_), distances_saved_with, .. } = &mut feature.kind else { return None };
     let everywhere = shown(thickness);
     *distances_saved_with = Some(saved_with);
@@ -381,7 +428,9 @@ impl Serialize for Saved<'_> {
         }
         let mut noted = self.feature.clone();
         match &mut noted.kind {
-            FeatureKind::Thicken { distances_saved_with, .. } => *distances_saved_with = note,
+            FeatureKind::Thicken { distances_saved_with, .. } | FeatureKind::SurfaceExtend { distances_saved_with, .. } => {
+                *distances_saved_with = note;
+            }
             FeatureKind::SurfaceOffset { distances_saved_with, varying_saved_with, .. } => {
                 *distances_saved_with = note;
                 *varying_saved_with = varying_note;
@@ -392,6 +441,9 @@ impl Serialize for Saved<'_> {
     }
 }
 
+#[cfg(test)]
+#[path = "pick_distances_edge_tests.rs"]
+mod edge_tests;
 #[cfg(test)]
 #[path = "pick_distances_face_tests.rs"]
 mod face_tests;

@@ -2594,7 +2594,8 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
     let idx = s.doc.feature_index(id).ok_or_else(|| bad(cmd, "feature"))?;
     // In a run of edits a batch evaluates once (`Session::set_defer_edit_refreshes`), an edit whose
     // picks are read from the model evaluates the edits before it first (`flush_deferred_edits`);
-    // extrudes, frame members, captured positions and copies read it throughout, so they do.
+    // extrudes, frame members, captured positions and copies read it throughout, so they do, and so
+    // does an Emboss, whose result is checked (`refuse_emboss_apart`).
     let reads_model_throughout = matches!(
         f.kind,
         FeatureKind::Extrude { .. }
@@ -2603,6 +2604,7 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
             | FeatureKind::Pattern { .. }
             | FeatureKind::Mirror { .. }
             | FeatureKind::Move { .. }
+            | FeatureKind::Emboss { .. }
     );
     let defer = s.defers_edit_refresh() && !reads_model_throughout;
     if reads_model_throughout {
@@ -3278,9 +3280,12 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
         if input_names_read_model(&f) || input_names_read_model(&nf) {
             s.flush_deferred_edits();
         }
-        // A new list of distances per face goes with the picks it is given for; new picks alone
-        // leave the distances, and so their names, in their places.
-        let kept = set.get("face_distances").and_then(|_| edited_offset_picks(&f.kind, &nf.kind));
+        // A new list of distances per face or per edge goes with the picks it is given for; new picks
+        // alone leave the distances, and so their names, in their places.
+        let kept = match &nf.kind {
+            FeatureKind::SurfaceOffset { .. } => set.get("face_distances").and_then(|_| edited_offset_picks(&f.kind, &nf.kind)),
+            _ => set.get("edge_distances").or_else(|| set.get("varying")).and_then(|_| edited_extend_picks(&f.kind, &nf.kind)),
+        };
         nf.param_names = matching_input_names(s, &f, &nf, kept.as_deref());
         if nf.param_names.iter().any(String::is_empty) {
             for (slot, fresh) in nf.param_names.iter_mut().filter(|name| name.is_empty()).zip(s.doc.free_d_names()) {
@@ -3323,6 +3328,9 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
     }
     if let Some(e) = s.model.result(id).and_then(|r| r.error.clone()) {
         return Err(EngineError::Other(e));
+    }
+    if matches!(f.kind, FeatureKind::Emboss { .. }) {
+        super::features_more::refuse_emboss_apart(s, id, Some(f))?;
     }
     if let Some(sources) = copy_sources {
         let _ = super::features::copy_keeps_appearance_for(s, id, &sources, Some(&previous_copy_sources), cmd);
@@ -5138,9 +5146,9 @@ fn key_varying_offsets(
 }
 
 /// Carry names to the same inputs through a timeline edit or redefine. Empty slots need fresh names.
-/// `offset_picks`: which saved pick each pick of an edited Surface Offset is, whose distances per
-/// face are matched by it; without it they are matched by place.
-pub(super) fn matching_input_names(s: &Session, old: &Feature, new: &Feature, offset_picks: Option<&[Option<usize>]>) -> Vec<String> {
+/// `kept_picks`: which saved pick each pick of an edited Surface Offset or Surface Extend is, whose
+/// distances per face or per edge are matched by it; without it they are matched by place.
+pub(super) fn matching_input_names(s: &Session, old: &Feature, new: &Feature, kept_picks: Option<&[Option<usize>]>) -> Vec<String> {
     // Older designs can have reference picks without stored edge names. Resolve the missing
     // names against the same model as the edit so both sides identify the edge the same way.
     let edge_names = |f: &solidcraft_doc::Feature| -> Vec<String> {
@@ -5169,9 +5177,11 @@ pub(super) fn matching_input_names(s: &Session, old: &Feature, new: &Feature, of
     };
     let mut old_keys = input_keys(&old.kind, &edge_names(old));
     let mut keys = input_keys(&new.kind, &edge_names(new));
-    if let Some(kept) = offset_picks {
+    if let Some(kept) = kept_picks {
+        // (each leaves the keys of another kind of feature as they are)
         key_offset_distances(&mut old_keys, &mut keys, kept);
         key_varying_offsets((old_keys.as_mut_slice(), &old.kind), (keys.as_mut_slice(), &new.kind), kept);
+        key_extend_distances(&old.kind, &new.kind, &mut old_keys, &mut keys, kept);
     }
     if old_keys == keys {
         let mut names = old.param_names.clone();
@@ -5206,6 +5216,7 @@ pub(super) fn matching_input_names(s: &Session, old: &Feature, new: &Feature, of
             || key.starts_with("frame.member.corner.")
             || key.starts_with("joint_plate.")
             || key.starts_with(PICK_DISTANCE)
+            || key.starts_with(EDGE_DISTANCE)
     };
     // A name follows the material it was given to, not the order of the list. When a segment input's
     // key misses (a stretch deleted or merged, so the survivor's fractions are new), it is matched to
@@ -5991,6 +6002,46 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     {
         parameters.entry("extend_target").or_insert_with(|| json!(true));
     }
+    // The Extend window has one distance box, which shows the first edge's (#34041), and gives
+    // the picks back where they are shown. An edit that leaves the box at that (read in the
+    // design's units, `is_stored_length`) keeps each pick's own distance, and one that varies
+    // along its edge, whatever picks are added, taken away or reordered (matched by point, as #34044's Surface
+    // Offset does), and a new pick takes the box's; each goes as a stored length so that a bare
+    // number stays millimetres in a design of other units. A varying distance's places are saved
+    // with the picks and given back beside them, as the constructor reads both. An edit
+    // that changes the box moves every edge by the new distance.
+    let mut extend_box_kept = false;
+    let mut extend_picks = None;
+    if let FeatureKind::SurfaceExtend { distance, edge_distances, varying, edges, up_to: None, .. } = &old.kind
+        && !(edge_distances.is_empty() && varying.is_empty())
+        && cid == "surface.extend"
+        && let Some(parameters) = params.as_object_mut()
+        && parameters.get("up_to").is_none_or(Value::is_null)
+        && let Some(picks) = parameters.get("edges").and_then(Value::as_array)
+    {
+        // the points as `surface.extend` reads them: `frames` has taken the picks into the sheet's
+        // own frame by now, and there the feature keeps its own
+        let given: Vec<cad_values::Vec3> = picks.iter().filter_map(crate::params::vec3).collect();
+        let saved: Vec<cad_values::Vec3> = edges.iter().map(|p| p.0).collect();
+        let kept = crate::frames::match_saved_picks(&given, &saved, &[solidcraft_doc::IDENTITY]);
+        extend_box_kept = super::varying_size::is_stored_length(s, parameters.get("distance"), distance);
+        // (an edit with no picks is `surface.extend`'s to refuse)
+        if extend_box_kept && !given.is_empty() {
+            let own = |from: &Option<usize>| {
+                let Some(i) = *from else { return stored_length(distance) };
+                let start = i.checked_sub(1).and_then(|k| edge_distances.get(k)).unwrap_or(distance);
+                match varying.iter().find(|v| v.edge == i) {
+                    Some(v) => {
+                        let shown = |at: cad_values::Vec3| solidcraft_doc::apply_point(&kept.frame, at);
+                        crate::schema::sizes::given_back(start, &v.places, &shown, &stored_length)
+                    }
+                    None => stored_length(start),
+                }
+            };
+            parameters.insert("distance".into(), Value::Array(kept.from.iter().map(own).collect()));
+        }
+        extend_picks = Some((given, kept));
+    }
     // The Surface Offset window has no choice of corners (#32027): an edit that names none keeps
     // the feature's, and one saved before it keeps moving each face on its own.
     if let FeatureKind::SurfaceOffset { corners, .. } = &old.kind
@@ -6402,6 +6453,8 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let offset_dropped =
         offset_picks.as_ref().filter(|_| offset_box_kept).and_then(|(given, kept)| dropped_face_distances(&trial, &old.kind, given, kept));
+    let extend_dropped =
+        extend_picks.as_ref().filter(|_| extend_box_kept).and_then(|(given, kept)| dropped_edge_distances(&trial, &old, given, kept));
     // The edited feature keeps its name. Its temporary replacement needs a fresh one while
     // the original remains in the trial as a placeholder (including construction planes).
     if let Some(parameters) = params.as_object_mut() {
@@ -6683,7 +6736,20 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     {
         *face_distances = vec![distance.clone(); faces.len()];
     }
-    let mut param_names = matching_input_names(s, &old, &new, offset_kept);
+    let extend_kept = extend_picks.as_ref().map(|(_, kept)| kept.from.as_slice());
+    // `surface.extend` saves no list of distances that are all the same. Those an edit keeps stay
+    // a list even so, a varying one's first size too: each is still its own pick's, with a name that
+    // expressions may read. (A feature with no list has one distance, and one name, for them all.)
+    if extend_box_kept
+        && extend_kept.is_some_and(|kept| kept.iter().any(Option::is_some))
+        && let (FeatureKind::SurfaceExtend { edge_distances: was, .. }, FeatureKind::SurfaceExtend { distance, edge_distances, edges, .. }) =
+            (&old.kind, &mut new.kind)
+        && !was.is_empty()
+        && edge_distances.is_empty()
+    {
+        *edge_distances = vec![distance.clone(); edges.len().saturating_sub(1)];
+    }
+    let mut param_names = matching_input_names(s, &old, &new, offset_kept.or(extend_kept));
     for (i, name) in param_names.iter_mut().enumerate() {
         if name.is_empty() {
             *name = new.param_names.get(i).cloned().unwrap_or_default();
@@ -7033,7 +7099,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     // What the edit itself dropped, before what the feature says of its build, and what became of a
     // value that reads two ways in a moved component.
     let vectors = kept_vectors.as_ref().and_then(|k| k.get("warning")).and_then(Value::as_str).map(str::to_string);
-    let warning = [offset_dropped, warning, vectors].into_iter().flatten().reduce(|a, b| format!("{a}. {b}"));
+    let warning = [offset_dropped, extend_dropped, warning, vectors].into_iter().flatten().reduce(|a, b| format!("{a}. {b}"));
     // Report the trial's rebuild, plus anything the session still had to compute itself (a kept
     // result its budget dropped); `s.model`'s own counters would only report the reuse (#5694).
     let name = s.doc.feature(id).map(|f| f.name.clone()).unwrap_or_default();
@@ -7102,6 +7168,120 @@ fn dropped_face_distances(trial: &Session, old: &FeatureKind, given: &[cad_value
         })
         .collect();
     (!dropped.is_empty()).then(|| dropped.join("; "))
+}
+
+/// What an edit of a Surface Extend with a distance per edge (`old`, #34041) drops though its
+/// edge stays picked: a distance goes with the pick it was set on, so an edge picked at a new
+/// point instead of its saved one takes the window's distance. A pick taken away, its edge picked
+/// nowhere else, is the edit's own choice and says nothing. `given` are the edit's picks and
+/// `kept` which saved ones they are, both in the sheet's own frame; `trial` holds the model
+/// before the feature. A saved pick's edge is looked for where it is now, as the extension finds it
+/// (#37145): a change before the feature may have moved it off the point. A point is said where the
+/// sheet that was picked is shown. As [`dropped_face_distances`] does for Surface Offset's faces.
+fn dropped_edge_distances(
+    trial: &Session,
+    old: &solidcraft_doc::Feature,
+    given: &[cad_values::Vec3],
+    kept: &crate::frames::KeptPicks,
+) -> Option<String> {
+    let FeatureKind::SurfaceExtend { distance, edge_distances, varying, edges, body, .. } = &old.kind else { return None };
+    let new: Vec<cad_values::Vec3> = given.iter().zip(&kept.from).filter(|(_, from)| from.is_none()).map(|(p, _)| *p).collect();
+    let still: std::collections::BTreeSet<usize> = kept.from.iter().flatten().copied().collect();
+    // a stored bare number is millimetres, whatever the design's units
+    let length = |e: &solidcraft_doc::Expr| if solidcraft_doc::expr::is_bare_number(e) { format!("{} mm", e.trim()) } else { e.to_string() };
+    // a pick's own: the first's distance is the box's, so only one that varies is
+    let own = |i: usize| -> Option<String> {
+        let start = i.checked_sub(1).and_then(|k| edge_distances.get(k)).unwrap_or(distance);
+        match varying.iter().find(|v| v.edge == i).and_then(|v| v.places.then.last()).filter(|last| last.size != *start) {
+            Some(last) => Some(format!("{} to {}", length(start), length(&last.size))),
+            None => (start != distance).then(|| length(start)),
+        }
+    };
+    let gone: Vec<(String, usize)> = (0..edges.len()).filter(|i| !still.contains(i)).filter_map(|i| Some((own(i)?, i))).collect();
+    if new.is_empty() || gone.is_empty() {
+        return None;
+    }
+    let before = trial.model.state();
+    let sheet = before.body(body)?;
+    let now = solidcraft_doc::followed_edges(&[sheet], &old.edge_names, edges);
+    // (`None` where no part is moved)
+    let shown = given.iter().find_map(|p| crate::frames::picked_frame(*p));
+    let point = |p: cad_values::Vec3| {
+        let p = shown.as_ref().map_or(p, |frame| solidcraft_doc::apply_point(frame, p));
+        let [x, y, z] = [p.x, p.y, p.z].map(|v| (v * 1e4).round() / 1e4 + 0.0);
+        format!("({x}, {y}, {z})")
+    };
+    let dropped: Vec<String> = gone
+        .into_iter()
+        .filter(|(_, i)| now.get(*i).is_some_and(|at| new.iter().any(|p| on_one_edge(&sheet.body, *at, *p))))
+        .filter_map(|(own, i)| {
+            let at = point(edges.get(i)?.0);
+            Some(format!("the edge picked at {at} is picked at another point now: its own distance, {own}, is dropped for {}", length(distance)))
+        })
+        .collect();
+    (!dropped.is_empty()).then(|| dropped.join("; "))
+}
+
+/// Whether points `a` and `b` lie on one edge of `body`.
+fn on_one_edge(body: &solidcraft_kernel::Body, a: cad_values::Vec3, b: cad_values::Vec3) -> bool {
+    let edge = |p: cad_values::Vec3| body.nearest_edge(p, 1e-6).ok().flatten().map(|(e, _)| e);
+    edge(a).is_some_and(|e| edge(b) == Some(e))
+}
+
+/// Starts the key of a Surface Extend's distance for one pick ([`key_extend_distances`]).
+const EDGE_DISTANCE: &str = "surface.extend.pick";
+
+/// Which saved pick each pick of a Surface Extend is after an edit of its fields, both as saved.
+fn edited_extend_picks(old: &FeatureKind, new: &FeatureKind) -> Option<Vec<Option<usize>>> {
+    let (FeatureKind::SurfaceExtend { edges: was, .. }, FeatureKind::SurfaceExtend { edges: now, .. }) = (old, new) else { return None };
+    let points = |edges: &[solidcraft_doc::Position]| edges.iter().map(|p| p.0).collect::<Vec<_>>();
+    Some(crate::frames::match_saved_picks(&points(now), &points(was), &[solidcraft_doc::IDENTITY]).from)
+}
+
+/// Key each distance of a Surface Extend's picks ("Distance" for the first, "Edge distance" for
+/// the others, "Size at next place" for the further places of a varying one) by the pick it is
+/// set on, so that its name, and the expressions that read it, go with the pick when an edit
+/// reorders the picks, and a name whose pick is taken away lands on no other. `kept` names the
+/// saved pick each new pick is. With no list saved, "Distance" is every pick's and stays so,
+/// whichever pick comes first.
+fn key_extend_distances(
+    old: &FeatureKind,
+    new: &FeatureKind,
+    old_keys: &mut [(String, solidcraft_doc::expr::Kind)],
+    keys: &mut [(String, solidcraft_doc::expr::Kind)],
+    kept: &[Option<usize>],
+) {
+    let (FeatureKind::SurfaceExtend { edge_distances: was, varying: old_varying, .. }, FeatureKind::SurfaceExtend { varying, .. }) = (old, new)
+    else {
+        return;
+    };
+    let of_first = !was.is_empty();
+    // `place`: 0 for a pick's own distance, then its further places in their order
+    let key_of = |pick: Option<usize>, place: usize| {
+        let pick = pick.map_or_else(|| ".new".to_string(), |i| i.to_string());
+        if place == 0 { format!("{EDGE_DISTANCE}{pick}") } else { format!("{EDGE_DISTANCE}{pick}.place{place}") }
+    };
+    let rekey =
+        |keys: &mut [(String, solidcraft_doc::expr::Kind)], varying: &[solidcraft_doc::VaryingDistance], pick: &dyn Fn(usize) -> Option<usize>| {
+            let mut edge = 0;
+            let mut places = varying.iter().flat_map(|v| (1..=v.places.then.len()).map(move |place| (v.edge, place)));
+            for (key, _) in keys.iter_mut() {
+                match key.as_str() {
+                    "Distance" if of_first => *key = key_of(pick(0), 0),
+                    "Edge distance" => {
+                        edge += 1;
+                        *key = key_of(pick(edge), 0);
+                    }
+                    "Size at next place" => {
+                        let (pick, place) = places.next().map_or((None, 1), |(edge, place)| (pick(edge), place));
+                        *key = key_of(pick, place);
+                    }
+                    _ => {}
+                }
+            }
+        };
+    rekey(old_keys, old_varying, &Some);
+    rekey(keys, varying, &|i| kept.get(i).copied().flatten());
 }
 
 /// The hidden bodies the edited Join shows, as a new one does: the ones its constructor just
