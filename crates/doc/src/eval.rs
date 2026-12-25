@@ -35328,8 +35328,8 @@ pub use shaft_spline::{shaft_radius_at, spline_start_at};
 #[path = "eval_surface.rs"]
 mod surface;
 pub use surface::refined_symmetric_uses_half_walls;
-pub use surface::{SideSheets, sheets_a_side_lies_on};
 pub use surface::surface_edge_names;
+pub use surface::{SideSheets, sheets_a_side_lies_on};
 #[path = "eval_tab_slot.rs"]
 pub(crate) mod tab_slot;
 
