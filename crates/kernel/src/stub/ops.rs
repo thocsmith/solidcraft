@@ -689,6 +689,14 @@ pub fn stitch_as_surface(_bodies: &[&Body], _tol: f64, _requested: bool) -> Resu
     refused("stitch")
 }
 
+/// Surface bodies sewn with the faces that others stand on divided there.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn stitch_dividing(_bodies: &[&Body], _tol: f64, _stays_surface: bool) -> Result<Body> {
+    refused("stitch")
+}
+
 /// A body's faces taken apart: each picked face its own surface body, and the faces left, if
 /// any, one surface body.
 ///

@@ -177,7 +177,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             }
             Ok(())
         }
-        FeatureKind::Stitch { bodies, body_features, tolerance, allow_open, stays_surface, form_seam: None } => {
+        FeatureKind::Stitch { bodies, body_features, tolerance, allow_open, stays_surface, divide_faces, form_seam: None } => {
             let tol = val(vals, tolerance, Kind::Length)?;
             let resolved_bodies = resolve_body_inputs(doc, st, f, bodies, body_features, warning)?;
             let idx: Vec<usize> = resolved_bodies
@@ -203,8 +203,13 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     .collect::<Result<_>>()?;
                 let refs: Vec<&kernel::Body> =
                     idx.iter().zip(&placed).filter_map(|(&i, p)| p.as_ref().or_else(|| st.bodies.get(i).map(|b| &b.body))).collect();
-                let sewn =
-                    if *stays_surface { kernel::stitch_as_surface(&refs, tol, true)? } else { kernel::stitch_at_requested_tolerance(&refs, tol)? };
+                let sewn = if *divide_faces {
+                    kernel::stitch_dividing(&refs, tol, *stays_surface)?
+                } else if *stays_surface {
+                    kernel::stitch_as_surface(&refs, tol, true)?
+                } else {
+                    kernel::stitch_at_requested_tolerance(&refs, tol)?
+                };
                 (sewn, kernel::stitch_distance(&refs, tol))
             };
             let mut consumed = vec![false; st.bodies.len()];
@@ -237,7 +242,10 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             let open = sewn.open_edge_count()?;
             if open > 0 && !*allow_open {
                 append_warning(warning, format!("Stitch result `{name}` remains open (boundary edges: {open})."));
-                note_shared_edges(&sewn, distance, warning)?;
+                // With `divide_faces` the surfaces there are joined at that edge's ends.
+                if !*divide_faces {
+                    note_shared_edges(&sewn, distance, warning)?;
+                }
                 let names: Vec<&str> = idx.iter().filter_map(|&i| st.bodies.get(i).map(|b| b.name.as_str())).collect();
                 if let (Some(gaps), Some(said)) = (gaps_left_open(&sewn, distance, &names)?, warning.as_mut()) {
                     said.push(' ');

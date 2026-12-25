@@ -5639,6 +5639,13 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     {
         parameters.entry("stays_surface").or_insert_with(|| json!(true));
     }
+    // Nor `divide_faces`, which decides whether the surfaces are joined at all.
+    if let FeatureKind::Stitch { divide_faces: true, .. } = &old.kind
+        && cid == "surface.stitch"
+        && let Some(parameters) = params.as_object_mut()
+    {
+        parameters.entry("divide_faces").or_insert_with(|| json!(true));
+    }
     // A stored length is sent through the command again, which reads a bare number in the
     // design's units; a stored bare number is millimetres, so say so.
     let millimetres = s.doc.units.trim() != "mm";
