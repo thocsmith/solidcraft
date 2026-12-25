@@ -131,8 +131,6 @@ mod measure;
 mod normal_drop;
 #[path = "../offset_bent_sheet.rs"]
 mod offset_bent_sheet;
-#[path = "../offset_crease_at_corner.rs"]
-mod offset_crease_at_corner;
 #[path = "../offset_face_sheet.rs"]
 mod offset_face_sheet;
 #[path = "../offset_history.rs"]
@@ -145,6 +143,8 @@ mod offset_over_features;
 mod offset_split_round;
 #[path = "../offset_split_step.rs"]
 mod offset_split_step;
+#[path = "../offset_stepped_corner.rs"]
+mod offset_stepped_corner;
 #[path = "../offset_surface.rs"]
 mod offset_surface;
 #[path = "../offset_turned_top_tangent_boss.rs"]
