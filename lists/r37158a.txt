@@ -1,0 +1,5 @@
+chk-pr1|root|cargo check -p solidcraft-doc -p solidcraft-engine --tests
+eng-new-pr1|root|cargo test -p solidcraft-engine --lib -- edge_pick_tests::
+eng-surf-pr1|root|cargo test -p solidcraft-engine --lib -- cmd::surface
+doc-pr1|root|cargo test -p solidcraft-doc --lib -- edge_ref resolve_edges name_lookup naming blend fillet chamfer cost_tests format
+clip-pr1|root|cargo clippy -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
