@@ -9581,8 +9581,9 @@ fn recall(app: &SolveApp, dialog: &mut Dialog) {
         // The Distance comes back; the distances of single edges were kept on that dialog's picks. A
         // strip's direction was picked for the last one's edges: a new one starts at its angle, so
         // the first click still picks an edge.
-        (Kind::Surface(crate::dialogs_surface::Surf::Extend { own, saved, by_direction, direction_flip, .. }), _) => {
+        (Kind::Surface(crate::dialogs_surface::Surf::Extend { own, show_own, saved, by_direction, direction_flip, .. }), _) => {
             own.clear();
+            *show_own = false;
             *saved = None;
             *by_direction = false;
             *direction_flip = false;
