@@ -4,6 +4,16 @@
 
 use serde_json::json;
 pub use solidcore_ops::extend::{ExtendNote, Measure};
+
+/// The sides of a sheet that stay on what they lie on when it is extended
+/// ([`Brep::extend_sheet_beside`]).
+#[derive(Clone, Copy, Default)]
+pub struct Sides<'a> {
+    /// Each side by a point on it, the body it lies on, and how near it lies to that body.
+    pub on: &'a [([f64; 3], &'a Brep, f64)],
+    /// Where given, a curved side on none of them that lies in a plane within this stays in it.
+    pub planes: Option<f64>,
+}
 /// What [`Brep::untrim_face`] does with the face's outer boundary (`true` and `false` convert:
 /// back on the surface's box, kept).
 pub use solidcore_ops::untrim::Outer;
@@ -123,11 +133,34 @@ impl Brep {
         how: Continuation,
         measure: Measure,
     ) -> Result<(Brep, Option<ExtendNote>)> {
-        let (r, note) = match core::trim::extend_sheet_measured(self.core(), point, kept, tolerance, distance, how, measure) {
+        self.extend_sheet_beside(point, kept, Sides::default(), tolerance, distance, how, measure)
+    }
+
+    /// [`Brep::extend_sheet_measured`] with the sides `sides` names carried on along the bodies they
+    /// lie on, or in the planes that cut them, not along their own tangents
+    /// (`solidcore_ops::extend::extend_sheet_beside`): along the curve the sheet's surface, continued,
+    /// shares with that body, face after face and on past the body's end. Two of them that meet
+    /// before `distance`, or one that does not reach the moved edge, are
+    /// [`crate::Error::ExtendTooFar`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn extend_sheet_beside(
+        &self,
+        point: [f64; 3],
+        kept: &[[f64; 3]],
+        sides: Sides<'_>,
+        tolerance: f64,
+        distance: f64,
+        how: Continuation,
+        measure: Measure,
+    ) -> Result<(Brep, Option<ExtendNote>)> {
+        let on: Vec<_> = sides.on.iter().map(|(p, body, within)| (*p, body.core(), *within)).collect();
+        let made = core::trim::extend_sheet_beside(self.core(), point, kept, &on, sides.planes, tolerance, distance, how, measure);
+        let (r, note) = match made {
             Ok((b, note)) => (Ok(Brep::made_core(b)), note),
             Err(e) => (Err(e), None),
         };
-        trace::made("extend_sheet", &[self], &r, || {
+        let inputs: Vec<&Brep> = std::iter::once(self).chain(sides.on.iter().map(|(_, body, _)| *body)).collect();
+        trace::made("extend_sheet", &inputs, &r, || {
             let how = match how {
                 Continuation::Natural => "natural",
                 Continuation::Tangent => "tangent",
@@ -142,6 +175,16 @@ impl Brep {
             };
             if let (false, Some(params)) = (kept.is_empty(), params.as_object_mut()) {
                 params.insert("kept".into(), trace::picks(self, trace::PickKind::NearestEdge, kept, tolerance));
+            }
+            // the bodies its sides stay on are the inputs after it, in this order
+            if let (false, Some(params)) = (sides.on.is_empty(), params.as_object_mut()) {
+                let at: Vec<[f64; 3]> = sides.on.iter().map(|(p, ..)| *p).collect();
+                let within: Vec<f64> = sides.on.iter().map(|(.., within)| *within).collect();
+                params.insert("beside".into(), trace::picks(self, trace::PickKind::NearestEdge, &at, tolerance));
+                params.insert("within".into(), json!(within));
+            }
+            if let (Some(planes), Some(params)) = (sides.planes, params.as_object_mut()) {
+                params.insert("planes".into(), json!(planes));
             }
             params
         });

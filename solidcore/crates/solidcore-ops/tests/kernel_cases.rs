@@ -86,7 +86,7 @@ use solidcore_ops::blend::{
     BlendOptions, ChamferSecond, Corners, SetBack, Turn,
 };
 use solidcore_ops::boolean::{boolean, union_all, BooleanOp};
-use solidcore_ops::extend::{extend_sheet_keeping, Continuation, Measure};
+use solidcore_ops::extend::{extend_sheet_beside, Continuation, Measure, SideBeside};
 use solidcore_ops::split::{split_faces, Tool};
 use solidcore_ops::stitch::{merge_faces, stitch};
 use solidcore_ops::sweep::{
@@ -671,9 +671,6 @@ fn call_with_copy(
             in_place(Slot { order: None, ..s }, r)
         }
         "extend_sheet" => {
-            if ins.len() != 1 {
-                return Err(bad("one input"));
-            }
             let mut source = first()?;
             ensure_order(&mut source, "extend_sheet")?;
             // Map the source record's indices through the preparation copy.
@@ -717,9 +714,43 @@ fn call_with_copy(
                 }
                 record_picks("extend_sheet", &named, "edge", order.edges.len())?
             };
+            // the sides that stay on a body each lies on: the inputs after the sheet, in order
+            let within = p["within"].as_array().cloned().unwrap_or_default();
+            if ins.len() != 1 + within.len() {
+                return Err(bad("one input, and one for each side that stays on a body"));
+            }
+            let sides = if within.is_empty() {
+                Vec::new()
+            } else {
+                record_picks("extend_sheet", &p["beside"], "edge", order.edges.len())?
+            };
+            if sides.len() != within.len() {
+                return Err(Stop::Unsupported(
+                    "extend_sheet: a side to stay on a body picked by a point near none".to_owned(),
+                ));
+            }
+            let mut on = Vec::with_capacity(sides.len());
+            for (i, within) in within.iter().enumerate() {
+                on.push((
+                    copy_for_edit(ins.get(i + 1).ok_or_else(|| bad("input"))?)?.body,
+                    within.as_f64().ok_or_else(|| bad("within"))?,
+                ));
+            }
+            let beside: Vec<SideBeside<'_>> = sides
+                .iter()
+                .zip(&on)
+                .map(|(edge, (on, within))| SideBeside {
+                    edge: *edge,
+                    on,
+                    within: *within,
+                })
+                .collect();
+            let planes = p["planes"].as_f64();
             made(
-                extend_sheet_keeping(&s.body, order, edge, &kept, distance, how, measure)
-                    .map(|(b, _)| b),
+                extend_sheet_beside(
+                    &s.body, order, edge, &kept, &beside, planes, distance, how, measure,
+                )
+                .map(|(b, _)| b),
             )
         }
         "split_faces" => {

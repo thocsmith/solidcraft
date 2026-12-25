@@ -123,18 +123,24 @@ pub(crate) fn untrim_face(
 /// [`crate::Brep::extend_sheet`] asks, or at the middle of its side), with ops' note on the
 /// extension ([`solidcore_ops::extend::extend_sheet_measured`]). The sides nearest the points
 /// `kept` keep their corners ([`solidcore_ops::extend::extend_sheet_keeping`]); a point no longer
-/// near an edge (its side cut away by an extension before this one) names none.
-pub(crate) fn extend_sheet_measured(
+/// near an edge (its side cut away by an extension before this one) names none. Those nearest the
+/// points of `on` stay on the bodies they name, each lying as near to it as its last number says,
+/// and with `planes` a curved side in a plane stays in it
+/// ([`solidcore_ops::extend::extend_sheet_beside`]).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn extend_sheet_beside(
     sheet: &Body,
     point: [f64; 3],
     kept: &[[f64; 3]],
+    on: &[([f64; 3], &Body, f64)],
+    planes: Option<f64>,
     tol: f64,
     distance: f64,
     how: Continuation,
     measure: Measure,
 ) -> Result<(Body, Option<ExtendNote>)> {
     const CALL: &str = "smlib_extend_sheet";
-    let finite = point.iter().chain(kept.iter().flatten()).all(|x| x.is_finite());
+    let finite = point.iter().chain(kept.iter().flatten()).chain(on.iter().flat_map(|(p, ..)| p)).all(|x| x.is_finite());
     if !finite || !tol.is_finite() || !(tol > 0.0) || !distance.is_finite() || !(distance > 0.0) {
         return Err(Error::Argument);
     }
@@ -146,13 +152,17 @@ pub(crate) fn extend_sheet_measured(
     for &p in kept {
         sides.extend(nearest(p)?);
     }
+    let mut beside = Vec::with_capacity(on.len());
+    for &(p, on, within) in on {
+        beside.extend(nearest(p)?.map(|edge| solidcore_ops::extend::SideBeside { edge, on, within }));
+    }
     let how = continued(how);
     ops_as(CALL, &[("sheet", sheet)], extend_error, || {
-        solidcore_ops::extend::extend_sheet_keeping(sheet, &order, edge, &sides, distance, how, measure)
+        solidcore_ops::extend::extend_sheet_beside(sheet, &order, edge, &sides, &beside, planes, distance, how, measure)
     })
 }
 
-/// Whether the edge of `sheet` nearest `point` (within `tol`, picked as [`extend_sheet_measured`]
+/// Whether the edge of `sheet` nearest `point` (within `tol`, picked as [`extend_sheet_beside`]
 /// picks it), extended as `how` says, grows its surface by one distance all along it:
 /// solidcore-ops' [`solidcore_ops::extend::side_is_uniform`], `None` for an edge that is not all of
 /// one side of a curved one-face sheet's box.
