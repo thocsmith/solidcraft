@@ -77,7 +77,7 @@ use crate::geom::axis2_placement::Axis2Placement;
 use crate::geom::extent2d::Extent2d;
 use crate::geom::tol::ZONE_TOL_3D;
 use crate::geom::vector2d::Point2;
-use crate::math::{Point3, Vec3, EFF_ZERO_SQRT};
+use crate::math::{Point3, Vec3, EFF_ZERO_DEG, EFF_ZERO_SQRT};
 use crate::nurbs::b_spline_curve::p1::BSplineCurve;
 use crate::nurbs::b_spline_surface::p1::{BSplineSurface, SurfParamType};
 use crate::nurbs::b_spline_surface_n_lib::p2::SkinnedSurfaceOptions;
@@ -92,6 +92,7 @@ use crate::surface::surface::{
     p2::{BlendEndType, CurvatureType, DerivSurfDefinition},
     Surface,
 };
+use crate::sweep::skin_closed::{skinned_surface_closed, CLOSED_SKIN_FEWEST_SECTIONS};
 use crate::sweep::skin_ends::{
     end_tangents_of, leave_regular, leaves_of, open_end_tangents, skinned_surface_leaving,
     skinned_surface_with_chord_ends, skinned_surface_with_end_tangents, SkinEnd, SkinStarts,
@@ -254,6 +255,13 @@ fn integrated_centroid(a: &mut impl PrimitiveAccess, face: FaceRef) -> Result<Po
         crate::mass::integrator::properties::face_centroid(k, b, face.1, 1e-9)
     })?
     .1)
+}
+
+/// Whether a section faces back from the one before it (not upstream): the step between them
+/// leaves the one, `before` over its plane, and arrives at the other, `after` over its plane, on
+/// opposite sides. A plane the step lies in to `within` faces neither way.
+fn faces_back(before: f64, after: f64, within: f64) -> bool {
+    (before < -within && after > within) || (before > within && after < -within)
 }
 
 /// The centre of a loop that is one full circle (one segment, a circle of a whole turn); `None`
@@ -572,7 +580,6 @@ struct SectionPlanes {
 impl SectionPlanes {
     /// `None` for sections that are not all on parallel planes in order.
     fn of(a: &impl PrimitiveAccess, faces: &[FaceRef]) -> Result<Option<Self>> {
-        use crate::math::EFF_ZERO_DEG;
         use crate::surface::surface::SurfaceKind;
         if faces.len() < 3 {
             return Ok(None);
@@ -1016,6 +1023,23 @@ impl PrimitiveCreation {
         self.init_entity_maps();
         new_faces.clear();
         let _ = target(self, brep)?;
+        // Not upstream (#34056): a closed skin has no ends, so both are closed or neither.
+        let closed = ends.contains(&SkinEnd::Closed);
+        if closed && ends != [SkinEnd::Closed; 2] {
+            return Err(SolidError::sweep(OP, SweepFailure::LoftClosedWithEnds));
+        }
+        // (said before any section is read: two sections close only onto themselves)
+        let sections = if faces.is_empty() {
+            profiles.len()
+        } else {
+            faces.len()
+        };
+        if closed && sections < CLOSED_SKIN_FEWEST_SECTIONS {
+            return Err(SolidError::sweep(
+                OP,
+                SweepFailure::LoftClosedSections { sections },
+            ));
+        }
         let mut skin_curves = Vec::new();
         let mut layers = Vec::new();
         let mut layer_count = 0;
@@ -1101,11 +1125,10 @@ impl PrimitiveCreation {
                     before = previous_normal.dot(direction);
                     after = normal.dot(direction);
                 }
-                reverse = (before < 0.0 && after > 0.0) || (before > 0.0 && after < 0.0);
+                reverse = faces_back(before, after, 0.0);
                 // Preserve the caller's correspondence byte for byte on ordinary
                 // parallel sections. Turns need a new seam as well as winding.
-                align =
-                    reverse || !previous_normal.is_parallel_to(normal, crate::math::EFF_ZERO_DEG);
+                align = reverse || !previous_normal.is_parallel_to(normal, EFF_ZERO_DEG);
                 if reverse {
                     section = Some((centroid, -normal));
                 }
@@ -1177,6 +1200,44 @@ impl PrimitiveCreation {
             previous_loops = current_loops;
             previous_circles = current_circles;
         }
+        // Not upstream (#34056): each loop of a closed skin closes into a shell of its own; the
+        // shells are not yet made one solid, so sections with holes are refused.
+        if closed && layer_count > 1 {
+            return Err(SolidError::sweep(OP, SweepFailure::LoftClosedHoles));
+        }
+        // Not upstream (#34056): the closing step, from the last section back to the first, is
+        // judged as each step was: a section facing back from the one before is turned round,
+        // but the first section is paired with the second as given, so a last section that
+        // faces back from it would fold the skin where it closes.
+        if closed {
+            if let (Some((mut last, last_normal)), Some(Some((mut first, first_normal)))) =
+                (previous_section, section_planes.first().copied())
+            {
+                let mut step = first - last;
+                let (mut before, mut after) = (last_normal.dot(step), first_normal.dot(step));
+                // (as each step) a side either centroid's enclosure leaves open: both
+                // centroids integrated
+                let margin = section_radii.first().copied().unwrap_or(0.0)
+                    + section_radii.last().copied().unwrap_or(0.0);
+                if margin > 0.0 && !(before.abs() > margin && after.abs() > margin) {
+                    if let (Some(&first_face), Some(&last_face)) = (faces.first(), faces.last()) {
+                        first = integrated_centroid(a, first_face)?;
+                        last = integrated_centroid(a, last_face)?;
+                        step = first - last;
+                        (before, after) = (last_normal.dot(step), first_normal.dot(step));
+                    }
+                }
+                // A half ring's last section lies in its first one's plane, facing the other way,
+                // so the closing step lies in both: which side rounding puts it on says nothing.
+                let within = a
+                    .brep(brep)?
+                    .tolerance()
+                    .max(step.length() * EFF_ZERO_DEG.to_radians());
+                if faces_back(before, after, within) {
+                    return Err(SolidError::sweep(OP, SweepFailure::LoftClosedFacesBack));
+                }
+            }
+        }
         if faces.is_empty() {
             skin_curves.extend_from_slice(profiles);
             layer_count = 1;
@@ -1196,7 +1257,7 @@ impl PrimitiveCreation {
         let want_maps = untraced.is_none();
         // Not upstream: the directions square ends leave along, every layer alike. Free ends
         // ask nothing of the sections.
-        let end_tangents = if ends == [SkinEnd::Free; 2] {
+        let end_tangents = if ends == [SkinEnd::Free; 2] || closed {
             [None, None]
         } else if faces.is_empty() {
             // Open (or non-planar wire) profiles have no faces: certify planes and arc-length
@@ -1246,6 +1307,10 @@ impl PrimitiveCreation {
         let can_certify_wall = layer_count == 1 && leaves.is_none();
         // Each layer's skin at chord-length parameters, as upstream.
         let skin = |k: &crate::kernel::Kernel, curves: &[BSplineCurve], params: Option<&[f64]>| {
+            // Not upstream (#34056): closed, periodic across the sections at its own parameters.
+            if closed {
+                return skinned_surface_closed(curves, want_maps);
+            }
             if end_tangents.iter().any(Option::is_some) {
                 return skinned_surface_with_end_tangents(
                     curves,
@@ -1297,6 +1362,10 @@ impl PrimitiveCreation {
         // (an end the caller conditions keeps its condition, on upstream's compatible sections)
         let free_ends = end_tangents.iter().all(Option::is_none) && leaves.is_none();
         let plan = (|| -> Result<SkinPlan<_>> {
+            // (a closed skin's parameters are its closed chain's: no other plan)
+            if closed {
+                return Ok(SkinPlan::ChordLength);
+            }
             let Some(planes) = SectionPlanes::of(&*a, faces)? else {
                 return Ok(SkinPlan::ChordLength);
             };

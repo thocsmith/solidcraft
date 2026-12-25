@@ -277,6 +277,8 @@ crate::dialog_descriptor::dialog_descriptors! {
                 /// How smoothly each end meets its section's extrusion or the face beside its
                 /// edges (#20545), [first, last].
                 continuity: [Continuity; 2],
+                /// The loft goes on from its last section back to its first (#34056).
+                closed: bool,
                 /// The edited loft's sections that are more than one picked profile.
                 stored: Vec<StoredSection>,
             },
@@ -1091,7 +1093,7 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
             Surf::Revolve { angle: "360 deg".into(), symmetric: false, two_sides: false, angle2: REVOLVE_ANGLE_2.into(), axis: None }
         }
         "surface.sweep" => Surf::Sweep(crate::dialogs_sweep::SweepOpts::default()),
-        "surface.loft" => Surf::Loft { rail_fit: 0, rail_type: 0, continuity: [Continuity::G0; 2], stored: Vec::new() },
+        "surface.loft" => Surf::Loft { rail_fit: 0, rail_type: 0, continuity: [Continuity::G0; 2], closed: false, stored: Vec::new() },
         "surface.offset_curve" => {
             Surf::OffsetCurve(crate::dialogs_offset_curve::OffsetCurveOpts::new(crate::dialogs::length_default(&app.session, "5")))
         }
@@ -1534,13 +1536,16 @@ pub(crate) fn rows(
         Surf::Sweep(opts) => enter |= crate::dialogs_sweep::rows(host, opts, "ss"),
         Surf::OffsetCurve(o) => enter |= crate::dialogs_offset_curve::rows(host, o),
         Surf::Helix(o) => enter |= crate::dialogs_helix::rows(host, o, inputs, active, drafts),
-        Surf::Loft { rail_fit, rail_type, continuity, .. } => {
+        Surf::Loft { rail_fit, rail_type, continuity, closed, .. } => {
             crate::dialogs_sweep::rail_type_row(host, "sl", rail_type);
             // A centerline carries the sections as they are: it has no fit.
             if !crate::dialogs_sweep::is_centerline(*rail_type) {
                 crate::dialogs_sweep::rail_fit_row(host, "sl", rail_fit);
             }
-            loft_continuity_rows(host, "sl", continuity);
+            // A closed loft has no ends. (A level above Position beside it stays shown, to be set back.)
+            if !*closed || *continuity != [Continuity::G0; 2] {
+                loft_continuity_rows(host, "sl", continuity);
+            }
         }
         Surf::SplitFace { direction, keep_direction } => {
             if let Some(tool) = inputs.get_mut(SPLIT_TOOL) {
@@ -2481,7 +2486,7 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             crate::dialogs_sweep::params(app, opts, items(inputs, 2).first(), &[items(inputs, 3), items(inputs, 4)], &mut p)?;
             ("surface.sweep", p)
         }
-        Surf::Loft { rail_fit, rail_type, continuity, stored } => {
+        Surf::Loft { rail_fit, rail_type, continuity, closed, stored } => {
             need(0, "the sections")?;
             // Each picked profile is a section, and so is each chain of picked curves (those of
             // one sketch that meet end to end), in the order of their first pick: two sections
@@ -2515,12 +2520,17 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                 // ones dragged before the type was set) are left out, so the loft builds.
                 crate::dialogs_sweep::rails_as_centerline(&mut p)?;
                 crate::loft_handles::no_shape_params(extra, &mut p);
+            } else if *closed {
+                // Nor does a closed loft, which has no ends (#34056).
+                crate::loft_handles::no_shape_params(extra, &mut p);
             } else {
                 // Connectors and end leaves set with the canvas handles (#16528).
                 crate::loft_handles::shape_params(extra, count, &mut p);
             }
             // Each end's continuity, as the dialog shows it (#20545).
             p["continuity"] = json!(continuity.map(Continuity::as_str));
+            // Off is sent too: an edit that does not say it keeps the saved loft closed.
+            p["closed"] = json!(*closed);
             ("surface.loft", p)
         }
         Surf::Blend { continuity, bulge, stitch } => {
@@ -3412,7 +3422,9 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             }
             return Some((Kind::Surface(k), ins, kept));
         }
-        FeatureKind::SurfaceLoft { sections, rails, rail_fit, centerline, continuity, crown, connectors, leave, sampled_sections, .. } => {
+        FeatureKind::SurfaceLoft {
+            sections, rails, rail_fit, centerline, continuity, crown, connectors, leave, sampled_sections, closed, ..
+        } => {
             // What the dialog does not show is kept as it was: each end's crown, a loft saved
             // before #32055 sampling its 3D sketch sections (so an edit, a rename too, leaves its
             // surface as it was), and the connectors and end leaves the canvas handles edit
@@ -3441,7 +3453,10 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             let fill = std::iter::once(picked).chain(crate::dialogs_sweep::rail_sels(rail_rows, s.active_sketch)).collect();
             let rail_type = crate::dialogs_sweep::rail_type_index(centerline.is_some());
             let stored = sections.iter().filter_map(|sec| StoredSection::of(app, sec)).collect();
-            (Surf::Loft { rail_fit: crate::dialogs_sweep::rail_fit_index(*rail_fit), rail_type, continuity: *continuity, stored }, fill)
+            (
+                Surf::Loft { rail_fit: crate::dialogs_sweep::rail_fit_index(*rail_fit), rail_type, continuity: *continuity, closed: *closed, stored },
+                fill,
+            )
         }
         FeatureKind::SurfaceExtrude { sketch, profiles, curves, extent, to_next, .. } => {
             let sels = sheet_sels(app, sketch.0, profiles.as_ref(), curves);

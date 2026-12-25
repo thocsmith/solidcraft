@@ -25218,9 +25218,12 @@ fn feature_tools_with_constructor(
                 })
                 .collect()
         }
-        FeatureKind::Loft { sections, rails, rail_fit, centerline, connectors, leave, continuity, rails_leaning, .. }
+        FeatureKind::Loft { sections, rails, rail_fit, centerline, connectors, leave, continuity, closed, rails_leaning, .. }
             if sections.iter().any(|s| s.point.is_some()) =>
         {
+            if *closed {
+                return Err(DocError::Invalid("a closed loft has no ends, so it takes no point section: remove the point, or open the loft".into()));
+            }
             if sections.iter().any(|s| !s.loop_3d.is_empty()) {
                 return Err(DocError::Invalid("not supported yet: a loft to a point from a 3D sketch loop".into()));
             }
@@ -25491,6 +25494,7 @@ fn feature_tools_with_constructor(
             connectors,
             leave,
             continuity,
+            closed,
             rails_leaning,
             measured_spacing,
             measured_ends,
@@ -25592,6 +25596,7 @@ fn feature_tools_with_constructor(
             let rail_centerline = match (centerline, &rails[..]) {
                 (None, [only])
                     if connectors.is_empty()
+                        && !*closed
                         && !crate::LoftEndLeave::any_set(leave)
                         && *continuity == [kernel::Continuity::G0; 2]
                         && secs.iter().all(|(_, r)| r.holes.is_empty()) =>
@@ -25608,6 +25613,9 @@ fn feature_tools_with_constructor(
                 // path (#20229). With guide rails too, and through sections with holes, it waits.
                 if rail_centerline.is_none() && !rails.is_empty() {
                     return Err(DocError::Invalid("not supported yet: a loft with both a centerline and guide rails".into()));
+                }
+                if *closed {
+                    return Err(DocError::Invalid("not supported yet: a closed loft along a centerline".into()));
                 }
                 if !connectors.is_empty() || crate::LoftEndLeave::any_set(leave) {
                     return Err(DocError::Invalid(
@@ -25632,6 +25640,7 @@ fn feature_tools_with_constructor(
                 let shape = kernel::LoftShape {
                     continuity: *continuity,
                     draft,
+                    closed: *closed,
                     homogeneous_spacing: !*measured_spacing,
                     control_point_ends: !*measured_ends,
                     ..loft_shape::kernel_shape(connectors, leave, &shaped)?
@@ -45570,6 +45579,7 @@ mod blend_failing_edge_diagnostic_tests {
                     connectors: Vec::new(),
                     leave: Default::default(),
                     continuity,
+                    closed: false,
                     operation: crate::Operation::NewBody,
                     targets: Vec::new(),
                     target_features: Vec::new(),

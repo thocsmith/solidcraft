@@ -13149,6 +13149,205 @@ fn a_rib_reads_its_chain_however_its_curves_were_drawn_and_listed() {
     }
 }
 
+/// The issue's ring (#34056): four R5 circles at radius 50 round Z, on XZ and YZ, as sketches
+/// `C0`…`C3`.
+fn closed_loft_ring(s: &mut Session) {
+    for (name, plane, x) in [("C0", "XZ", 50), ("C1", "YZ", 50), ("C2", "XZ", -50), ("C3", "YZ", -50)] {
+        run(s, "sketch.create", json!({"plane": plane, "name": name}));
+        run(s, "sketch.circle.center", json!({"center": [x, 0], "radius": 5}));
+        run(s, "sketch.finish", json!({}));
+    }
+}
+
+/// #34056: `closed: true` closes a loft through the issue's four circles back onto the first.
+/// Each section is the first turned about Z a quarter turn at a time, so the closed skin is
+/// `(ρ a(u), ρ b(u), z)` over each circle's `(ρ, z)`, `(a, b)` the periodic cubic spline on
+/// four uniform knots through the unit points `(±1, 0), (0, ±1)` (control points those scaled by
+/// `λ = 6 / (4 + 2 cos 90°) = 3/2`; solidcore-ops' `ring_spline`). Its enclosed area is 61/20
+/// (a polynomial integral: `½ ∮ (a b' − a' b) du` over the four spans), so by the divergence
+/// theorem with `(0, 0, z)` the ring's volume is `π R r² · 2 · 61/20 = 7625π` = 23954.644 mm³,
+/// short of the torus's `2π² R r²` = 24674.011 by the spline's inward bulge between the
+/// sections. The surface loft is the same closed skin: one shell, the solid's area.
+#[test]
+fn a_closed_loft_through_four_circles_is_a_ring() {
+    let mut s = Session::default();
+    closed_loft_ring(&mut s);
+    let sections = json!([{"sketch": "C0"}, {"sketch": "C1"}, {"sketch": "C2"}, {"sketch": "C3"}]);
+    run(&mut s, "solid.loft", json!({"sections": sections, "closed": true, "body_name": "Ring", "name": "RingLoft"}));
+    run(&mut s, "surface.loft", json!({"sections": sections, "closed": true, "body_name": "Sheet", "name": "SheetLoft"}));
+    let want = 7625.0 * std::f64::consts::PI;
+    let v = body_volume(&s, "Ring");
+    assert!((v - want).abs() < 1e-6 * want, "{v} (want {want})");
+    let st = s.model.state();
+    let (ring, sheet) = (st.body("Ring").unwrap(), st.body("Sheet").unwrap());
+    assert_eq!(sheet.body.shell_count(), 1);
+    let area = |b: &solidcraft_doc::kernel::Body| solidcraft_kernel::measure(b).unwrap().area;
+    assert!((area(&sheet.body) - area(&ring.body)).abs() < 1e-9 * area(&ring.body));
+    // saved only when set: an open loft's feature has no `closed`
+    let saved = serde_json::to_value(&s.doc.find_feature("RingLoft").unwrap().kind).unwrap();
+    assert_eq!(saved["closed"], json!(true), "{saved}");
+    // Edit Feature that does not say `closed` keeps the loft closed; `closed: false` opens it
+    for (cmd, feature) in [("solid.loft", "RingLoft"), ("surface.loft", "SheetLoft")] {
+        let p = json!({"feature": feature, "command": cmd, "params": {"sections": sections}});
+        run(&mut s, "timeline.redefine", p);
+        let kind = serde_json::to_value(&s.doc.find_feature(feature).unwrap().kind).unwrap();
+        assert_eq!(kind["closed"], json!(true), "{feature}: {kind}");
+    }
+    assert!((body_volume(&s, "Ring") - want).abs() < 1e-6 * want);
+    // a refused redefinition that renames the body leaves the design as it was, its name
+    // included (the stored `closed` refuses the g1 end)
+    let p = json!({"feature": "RingLoft", "command": "solid.loft",
+        "params": {"sections": sections, "body_name": "Renamed", "continuity": ["g1", "g0"]}});
+    let design_before = serde_json::to_value(&*s.doc).unwrap();
+    let refused = s.execute("timeline.redefine", &p).unwrap_err().to_string();
+    assert!(refused.contains("no ends"), "{refused}");
+    assert!((body_volume(&s, "Ring") - want).abs() < 1e-6 * want);
+    let design_after = serde_json::to_value(&*s.doc).unwrap();
+    assert!(!design_after.to_string().contains("Renamed"));
+    assert_eq!(design_after, design_before, "the stored design, its body names included");
+    let p = json!({"feature": "RingLoft", "command": "solid.loft", "params": {"sections": sections, "closed": false}});
+    run(&mut s, "timeline.redefine", p);
+    let kind = serde_json::to_value(&s.doc.find_feature("RingLoft").unwrap().kind).unwrap();
+    assert!(kind.get("closed").is_none(), "{kind}");
+}
+
+/// #34056: a half ring, three circles at 0, 90 and 180 degrees on planes turned 30 degrees about Z
+/// and away from the origin, closes as a solid and as a sheet: the last section lies in the first
+/// one's plane, so the closing step has no side of it to leave on. `2 π R r² A` with
+/// `A = (79 + 52√2) / 70`, which solidcore-ops' test of the same ring derives.
+#[test]
+fn a_closed_loft_through_half_a_ring_closes() {
+    let mut s = Session::default();
+    let mut sections = Vec::new();
+    for i in 0..3 {
+        let (d, c) = cad_geom::det::sin_cos(std::f64::consts::FRAC_PI_6 + f64::from(i) * std::f64::consts::FRAC_PI_2);
+        // The section's own x points out of the ring, its y up.
+        let plane = json!({"origin": [312.7 + 50.0 * c, -204.1 + 50.0 * d, 1000.3], "x_dir": [c, d, 0], "y_dir": [0, 0, 1]});
+        run(&mut s, "sketch.create", json!({"plane": plane, "name": format!("H{i}")}));
+        run(&mut s, "sketch.circle.center", json!({"center": [0, 0], "radius": 5}));
+        run(&mut s, "sketch.finish", json!({}));
+        sections.push(json!({"sketch": format!("H{i}")}));
+    }
+    run(&mut s, "solid.loft", json!({"sections": sections, "closed": true, "body_name": "Half"}));
+    run(&mut s, "surface.loft", json!({"sections": sections, "closed": true, "body_name": "Sheet"}));
+    let want = 2500.0 * std::f64::consts::PI * (79.0 + 52.0 * 2f64.sqrt()) / 70.0;
+    let v = body_volume(&s, "Half");
+    assert!((v - want).abs() < 1e-6 * want, "{v} (want {want})");
+    let st = s.model.state();
+    let area = |name: &str| solidcraft_kernel::measure(&st.body(name).unwrap().body).unwrap().area;
+    assert!((area("Half") - area("Sheet")).abs() < 1e-9 * area("Half"));
+}
+
+/// #34056: a closed ring is a body like another: cut, then saved and opened again. The issue's
+/// ring cut level at z = 2: at each height its section is the curve's area `61/20` times
+/// `ρ₂² − ρ₁² = 4 R √(r² − z²)`, so `610 √(25 − z²)` integrated from −5 to 2,
+/// `610 (√21 + 12.5 asin 0.4 + 12.5 π/2)` = 17910.509 mm³, is left.
+#[test]
+fn a_closed_loft_ring_is_cut_and_saved_as_another_body() {
+    let mut s = Session::default();
+    closed_loft_ring(&mut s);
+    let sections = json!([{"sketch": "C0"}, {"sketch": "C1"}, {"sketch": "C2"}, {"sketch": "C3"}]);
+    run(&mut s, "solid.loft", json!({"sections": sections, "closed": true, "body_name": "Ring"}));
+    run(&mut s, "solid.box", json!({"corner": [-100, -100, 2], "length": 200, "width": 200, "height": 20, "operation": "cut", "targets": ["Ring"]}));
+    let left = 21f64.sqrt() + 12.5 * (cad_geom::det::asin(0.4) + std::f64::consts::FRAC_PI_2);
+    let want = 610.0 * left;
+    let cut = body_volume(&s, "Ring");
+    assert!((cut - want).abs() < 1e-5 * want, "{cut} (want {want})");
+    assert!(s.model.state().body("Ring").unwrap().body.validity().is_empty());
+    let reopened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+    let again = body_volume(&reopened, "Ring");
+    assert!((again - cut).abs() < 1e-9 * cut, "{again} opened again, {cut} saved");
+}
+
+/// #34056: what a closed loft refuses, each by name, and nothing is added: two sections (solidcore:
+/// they close only onto themselves), a point section, guide rails and ends above g0 (a closed loft
+/// has no ends).
+#[test]
+fn a_closed_loft_refuses_what_has_ends() {
+    let mut s = Session::default();
+    closed_loft_ring(&mut s);
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "P"}));
+    run(&mut s, "sketch.point", json!({"point": [0, 0], "id": "apex"}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "R"}));
+    run(&mut s, "sketch.circle.center", json!({"center": [0, 0], "radius": 55}));
+    run(&mut s, "sketch.finish", json!({}));
+    let four = json!([{"sketch": "C0"}, {"sketch": "C1"}, {"sketch": "C2"}, {"sketch": "C3"}]);
+    let features = s.doc.features.len();
+    for (cmd, p, words) in [
+        ("solid.loft", json!({"sections": [{"sketch": "C0"}, {"sketch": "C1"}], "closed": true}), "three sections"),
+        ("surface.loft", json!({"sections": [{"sketch": "C0"}, {"sketch": "C1"}], "closed": true}), "three sections"),
+        ("solid.loft", json!({"sections": [{"sketch": "C0"}, {"sketch": "P", "point": "apex"}], "closed": true}), "point section"),
+        ("solid.loft", json!({"sections": four, "closed": true, "continuity": ["g1", "g0"]}), "no ends"),
+        ("surface.loft", json!({"sections": four, "closed": true, "continuity": ["g1", "g1"]}), "no ends"),
+        ("solid.loft", json!({"sections": four, "closed": true, "rails": [{"sketch": "R", "curves": ["c1"]}]}), "guide rails"),
+        (
+            "solid.loft",
+            json!({"sections": four, "closed": true, "centerline": {"sketch": "R", "curves": ["c1"]}}),
+            "a closed loft along a centerline",
+        ),
+        (
+            "surface.loft",
+            json!({"sections": four, "closed": true, "centerline": {"sketch": "R", "curves": ["c1"]}}),
+            "a closed loft along a centerline",
+        ),
+        ("solid.loft", json!({"sections": four, "closed": "yes"}), "true or false"),
+    ] {
+        let e = s.execute(cmd, &p).unwrap_err().to_string();
+        assert!(e.contains(words), "{cmd} {p}: {e}");
+        assert_eq!(s.doc.features.len(), features, "{cmd} {p}: nothing added");
+    }
+}
+
+/// #34056: a closed loft builds whether or not its sections' vertices line up, at any size. The
+/// issue's ring with its second circle drawn as four arcs, the first vertex `d` mm of arc round
+/// from where the circles start, either way: the same circles, so the same ring (the volume moves
+/// with the square of the turn, 0.065 of it: under 1e-6), as a solid and as a closed sheet, and a
+/// hundred times larger.
+#[test]
+fn a_closed_loft_builds_with_a_seam_a_hair_from_a_sections_vertex() {
+    let mut s = Session::default();
+    for (k, scale) in [1.0, 100.0].into_iter().enumerate() {
+        let (big_r, r) = (50.0 * scale, 5.0 * scale);
+        for (i, (plane, x)) in [("XZ", big_r), ("XZ", -big_r), ("YZ", -big_r)].into_iter().enumerate() {
+            run(&mut s, "sketch.create", json!({"plane": plane, "name": format!("K{k}C{i}")}));
+            run(&mut s, "sketch.circle.center", json!({"center": [x, 0], "radius": r}));
+            run(&mut s, "sketch.finish", json!({}));
+        }
+        for (j, d) in [1e-7, 1e-5, 1e-3, -1e-3, 1e-2, -1e-2].into_iter().enumerate() {
+            let what = format!("x{scale}, {d} mm");
+            let at = |eighth: usize| {
+                let (sin, cos) = cad_geom::det::sin_cos(d / r + eighth as f64 * std::f64::consts::FRAC_PI_4);
+                [big_r + r * cos, r * sin]
+            };
+            let arcs = format!("K{k}A{j}");
+            run(&mut s, "sketch.create", json!({"plane": "YZ", "name": arcs}));
+            for q in 0..4 {
+                let p = json!({"start": at(2 * q), "through": at(2 * q + 1), "end": at((2 * q + 2) % 8)});
+                run(&mut s, "sketch.arc.three_point", p);
+            }
+            run(&mut s, "sketch.finish", json!({}));
+            let name = |i: usize| json!({"sketch": format!("K{k}C{i}")});
+            let sections = json!([name(0), {"sketch": arcs}, name(1), name(2)]);
+            let (ring, sheet) = (format!("K{k}Ring{j}"), format!("K{k}Sheet{j}"));
+            run(&mut s, "solid.loft", json!({"sections": sections, "closed": true, "operation": "new", "body_name": ring}));
+            run(&mut s, "surface.loft", json!({"sections": sections, "closed": true, "body_name": sheet}));
+            let want = 7625.0 * std::f64::consts::PI * scale * scale * scale;
+            let v = body_volume(&s, &ring);
+            assert!((v - want).abs() < 1e-6 * want, "{what}: {v} (want {want})");
+            let st = s.model.state();
+            let area = |name: &str| {
+                let b = &st.body(name).unwrap().body;
+                assert!(b.validity().is_empty(), "{what}, {name}: {:?}", b.validity());
+                assert_eq!(b.shell_count(), 1, "{what}, {name}");
+                solidcraft_kernel::measure(b).unwrap().area
+            };
+            let (solid, sheet) = (area(&ring), area(&sheet));
+            assert!((solid - sheet).abs() < 1e-6 * solid, "{what}: {solid} and {sheet}");
+        }
+    }
+}
+
 /// #34691: a triangle whose sides are 40, 70 and 30 lies flat. The extrude is warned, as the
 /// sliver it makes is only what the solver's tolerance leaves, at any size and however the profile
 /// is chosen; a real triangle (40, 69, 30) and a plain rectangle give no such warning.

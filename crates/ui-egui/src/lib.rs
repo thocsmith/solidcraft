@@ -210,6 +210,8 @@ mod linked_source;
 pub mod links;
 #[cfg(test)]
 mod loft_centerline_dialog_tests;
+#[cfg(test)]
+mod loft_closed_dialog_tests;
 pub(crate) mod loft_handles;
 #[cfg(test)]
 mod loft_rails_dialog_tests;

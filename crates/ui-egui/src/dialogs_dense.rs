@@ -2844,6 +2844,7 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
     // Loft and Surface Loft: the first and the last section's angle and strength (#16528).
     if crate::loft_handles::applies(d) {
         enter |= crate::loft_handles::rows(app, host, d);
+        crate::loft_sections::closed_row(app, d, host);
     }
     enter
 }

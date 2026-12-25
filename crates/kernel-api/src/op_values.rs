@@ -411,6 +411,10 @@ pub struct LoftShape {
     /// otherwise along the section's extrusion drafted by it, outward from its inside when
     /// positive (a body's drafted walls, where the section is its face).
     pub draft: [f64; 2],
+    /// The loft closes back onto its first section (#34056): periodic across the sections, with
+    /// no ends, so no end condition, leave or connector goes with it, and
+    /// `homogeneous_spacing` changes nothing.
+    pub closed: bool,
     /// The sections are spaced as before #33625, by the distances between their homogeneous
     /// control points, so a loft through arcs, ellipses or conics keeps the shape it was made with
     /// then. Off, they are spaced by points on them, and where the loft lies does not change it.
@@ -428,6 +432,7 @@ impl Default for LoftShape {
             leave: [LoftLeave::default(); 2],
             continuity: [crate::Continuity::G0; 2],
             draft: [0.0; 2],
+            closed: false,
             homogeneous_spacing: false,
             control_point_ends: false,
         }
@@ -436,9 +441,9 @@ impl Default for LoftShape {
 
 impl LoftShape {
     /// Whether it changes nothing: no connector, both ends at their default and at `g0`, the
-    /// sections spaced as a new loft's.
+    /// sections spaced as a new loft's, open.
     pub fn is_plain(&self) -> bool {
-        self.connectors.is_empty() && self.leaves_default() && self.free_ends() && !self.homogeneous_spacing
+        self.connectors.is_empty() && self.leaves_default() && self.free_ends() && !self.closed && !self.homogeneous_spacing
     }
 
     /// Whether both ends only pass through their sections (`g0`).

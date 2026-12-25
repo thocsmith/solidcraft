@@ -2322,6 +2322,13 @@ pub enum FeatureKind {
         /// change of curvature.
         #[serde(default = "loft_plain_continuity", skip_serializing_if = "loft_continuity_is_plain")]
         continuity: [Continuity; 2],
+        /// The loft closes back onto its first section (#34056): periodic across the sections,
+        /// smooth (curvature-continuous) through every one and the first again, with no ends, so
+        /// a solid loft is a ring (`format/pending/loft-closed.rs`). Lofts saved before it are open. Closed, its
+        /// sections are always spaced by points on them, whatever `measured_spacing` says: no
+        /// closed loft was made before that spacing.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        closed: bool,
         /// Along three or more guide rails the walls lean beside a section that is not square to
         /// the loft, as designs saved before that was mended built them, so their result stays as
         /// it was (`format/pending/loft-rails-leaning.rs`). Off for a new loft, and after
@@ -4393,6 +4400,13 @@ pub enum FeatureKind {
         /// lofted exactly whatever it says (#32025).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         sampled_sections: bool,
+        /// The loft closes back onto its first section (#34056): periodic across the sections,
+        /// smooth (curvature-continuous) through every one and the first again, with no ends, so
+        /// a solid loft is a ring (`format/pending/loft-closed.rs`). Lofts saved before it are open. Closed, its
+        /// sections are always spaced by points on them, whatever `measured_spacing` says: no
+        /// closed loft was made before that spacing.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        closed: bool,
         /// Along three or more guide rails the walls lean beside a section that is not square to
         /// the loft, as designs saved before that was mended built them, so their result stays as
         /// it was (`format/pending/loft-rails-leaning.rs`). Off for a new loft, and after

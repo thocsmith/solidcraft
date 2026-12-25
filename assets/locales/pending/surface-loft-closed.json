@@ -1,0 +1,34 @@
+{
+  "en": {
+    "ui.surface_loft_closed": "Closed",
+    "ui.surface_loft_closed_tip": "The loft goes on from its last section back to its first, smooth through every section, and has no ends. Three or more sections in flat sketches, both ends at Position, no guide rails."
+  },
+  "ar": {
+    "ui.surface_loft_closed": "مغلق",
+    "ui.surface_loft_closed_tip": "يستمر التشكيل من مقطعه الأخير عائدًا إلى مقطعه الأول، بنعومة عبر كل المقاطع، ولا تكون له نهايات. يلزم ثلاثة مقاطع أو أكثر في رسوم مستوية، والنهايتان على الموضع، ودون أدلة."
+  },
+  "de": {
+    "ui.surface_loft_closed": "Geschlossen",
+    "ui.surface_loft_closed_tip": "Die Erhebung läuft vom letzten Querschnitt zum ersten zurück, glatt durch jeden Querschnitt, und hat keine Enden. Drei oder mehr Querschnitte in ebenen Skizzen, beide Enden auf Position, keine Leitkurven."
+  },
+  "he": {
+    "ui.surface_loft_closed": "סגור",
+    "ui.surface_loft_closed_tip": "המעבר ממשיך מהחתך האחרון בחזרה לראשון, חלק דרך כל החתכים, ואין לו קצוות. שלושה חתכים או יותר בסקיצות מישוריות, שני הקצוות במיקום, ללא מסילות מנחות."
+  },
+  "ja": {
+    "ui.surface_loft_closed": "閉じる",
+    "ui.surface_loft_closed_tip": "ロフトは最後のセクションから最初のセクションへ戻り、すべてのセクションを滑らかに通り、端がなくなります。平面スケッチのセクションが 3 つ以上、両端の連続性が位置、レールなしの場合に使えます。"
+  },
+  "ko": {
+    "ui.surface_loft_closed": "닫힘",
+    "ui.surface_loft_closed_tip": "로프트가 마지막 단면에서 첫 단면으로 되돌아가며 모든 단면을 매끄럽게 지나고 끝이 없습니다. 평면 스케치의 단면이 세 개 이상이고, 양 끝이 위치이며, 레일이 없어야 합니다."
+  },
+  "vi": {
+    "ui.surface_loft_closed": "Khép kín",
+    "ui.surface_loft_closed_tip": "Loft đi tiếp từ mặt cắt cuối trở về mặt cắt đầu, trơn qua mọi mặt cắt và không có đầu mút. Cần ba mặt cắt trở lên trong các bản phác thảo phẳng, cả hai đầu ở Vị trí liên tục, không có đường dẫn."
+  },
+  "zh": {
+    "ui.surface_loft_closed": "闭合",
+    "ui.surface_loft_closed_tip": "放样从最后一个截面继续回到第一个截面，平滑通过每个截面，没有端部。需要平面草图中的三个或更多截面，两端均为位置连续，且没有导轨。"
+  }
+}
