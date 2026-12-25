@@ -285,7 +285,9 @@ fn follow(
         .map(|r| [r.on.first(), r.on.last()].map(Option::copied))
         .collect();
     for (i, run) in runs.iter_mut().enumerate().filter(|(_, r)| r.is_point()) {
-        let before = i.checked_sub(1).map_or_else(|| ends.last(), |j| ends.get(j));
+        let before = i
+            .checked_sub(1)
+            .map_or_else(|| ends.last(), |j| ends.get(j));
         let next = ends.get(i + 1).or_else(|| ends.first());
         if let (Some([_, Some(a)]), Some([Some(b), _])) = (before, next) {
             run.on = vec![*a, *b];
