@@ -10318,3 +10318,207 @@ fn a_piece_edited_by_0_72_0_opens_and_follows_or_is_an_ordinary_spline() {
     let [_, end] = end_ids(&loose, "s2");
     assert!(loose.points[loose.point_index(&end).unwrap()].pos.dist(cad_values::Vec2::new(35.0, 5.0)) < 1e-9);
 }
+
+/// The points of `sk` that show nowhere because of a cut projected spline, by id.
+fn hidden_points(sk: &solidcraft_sketch::Sketch) -> Vec<String> {
+    let mut hidden = vec![false; sk.points.len()];
+    sk.mark_points_behind_pieces(&mut hidden);
+    sk.points.iter().zip(hidden).filter(|(_, hidden)| *hidden).map(|(p, _)| p.id.clone()).collect()
+}
+
+/// The constraints of `sk` that name one of the points `ids`.
+fn holding(sk: &solidcraft_sketch::Sketch, ids: &[String]) -> Vec<String> {
+    let holds = |k: &&solidcraft_sketch::Constraint| k.kind.indices().0.iter().any(|p| ids.contains(&sk.points[*p].id));
+    sk.constraints.iter().filter(holds).map(|k| k.id.clone()).collect()
+}
+
+/// The right half of the projected S curve, cut at x = 0 by a line. Its control points are the polar
+/// form at the knots 0 (four times) and 30 (four times): (0, 0), (10, 10), (20, 20), (30, 0). The two
+/// in the middle show nowhere, and nor do the hidden curve's own, one of them also at (20, 20) and
+/// one at (30, 0). A line from the first and a rectangle on the second are drawn there without being
+/// tied to them. No snap and no `near` finds them. A line drawn from the free end at (30, 0) is
+/// joined to the piece, not to the hidden curve's end: it goes along when the end is dragged.
+#[test]
+fn drawing_over_the_hidden_points_of_a_piece_joins_only_what_shows() {
+    let mut s = Session::default();
+    let (_, target) = s_station_projected(&mut s);
+    rail(&mut s, "cut", 0.0);
+    let r = run(&mut s, "sketch.trim", json!({"curve": "s1", "at": at_s(-20.0)}));
+    let piece = ids(&r["result"]["pieces"])[0].clone();
+    let sk = s.doc.sketch(target).unwrap();
+    let hidden = hidden_points(sk);
+    assert_eq!(hidden.len(), 2 + 5, "two of the piece and the hidden curve's five: {hidden:?}");
+    for at in [[10.0, 10.0], [20.0, 20.0], [30.0, 0.0]] {
+        let at = cad_values::Vec2::new(at[0], at[1]);
+        assert!(hidden.iter().any(|p| sk.points[sk.point_index(p).unwrap()].pos.dist(at) < 1e-9), "{at:?}");
+    }
+    let held = holding(sk, &hidden);
+    let snaps = |s: &mut Session, at: [f64; 2]| -> Vec<String> {
+        let r = run(s, "sketch.snap", json!({"at": at, "radius": 0.5}));
+        r["snaps"].as_array().unwrap().iter().filter_map(|x| Some(x["point"].as_str()?.to_string())).collect()
+    };
+    assert_eq!(snaps(&mut s, [20.0, 20.0]), Vec::<String>::new());
+    let [_, end] = end_ids(s.doc.sketch(target).unwrap(), &piece);
+    assert_eq!(snaps(&mut s, [30.0, 0.0]), [end.clone()]);
+    let e = s.execute("sketch.move_points", &json!({"moves": [{"near": [20, 20], "to": [25, 25]}]})).unwrap_err().to_string();
+    assert!(e.contains("no sketch point within"), "{e}");
+
+    run(&mut s, "sketch.line", json!({"points": [[10, 10], [10, 40]], "ids": ["up"], "infer": false}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [20, 20], "p1": [40, 50]}));
+    run(&mut s, "sketch.line", json!({"points": [[30, 0], [50, 0]], "ids": ["on"], "infer": false}));
+    let sk = s.doc.sketch(target).unwrap();
+    assert_eq!(holding(sk, &hidden), held, "nothing new holds a hidden point");
+    let uses = |p: &String| sk.curves.iter().filter(|c| c.kind.uses(sk.point_index(p).unwrap())).count();
+    assert!(hidden.iter().all(|p| uses(p) == 1), "and nothing drawn runs from one");
+    assert_on_s(sk, &piece, [0.0, 30.0], 0.0, "drawn over");
+    run(&mut s, "sketch.drag", json!({"entity": end, "from": at_s(30.0), "to": at_s(24.0)}));
+    let sk = s.doc.sketch(target).unwrap();
+    assert_on_s(sk, &piece, [0.0, 24.0], 0.0, "dragged");
+    let [start, _] = end_ids(sk, "on");
+    let start = sk.points[sk.point_index(&start).unwrap()].pos;
+    assert!(start.dist(on_s(24.0, 0.0)) < 1e-5, "the line goes along: {start:?}");
+}
+
+/// Auto Constrain joins what shows and lies together, here a point 0.005 mm from the free end of
+/// the same half of the S curve, and leaves out the hidden points: another point is as near to
+/// the piece's own control point at (10, 10). So of the freedoms, 1 of the end along the curve and
+/// 2 of each point, the joined point's 2 go.
+#[test]
+fn auto_constrain_passes_over_the_hidden_points_of_a_piece() {
+    let mut s = Session::default();
+    let (_, target) = s_station_projected(&mut s);
+    rail(&mut s, "cut", 0.0);
+    let r = run(&mut s, "sketch.trim", json!({"curve": "s1", "at": at_s(-20.0)}));
+    let piece = ids(&r["result"]["pieces"])[0].clone();
+    for at in [[10.005, 10.0], [30.005, 0.0]] {
+        run(&mut s, "sketch.point", json!({"point": at}));
+    }
+    let sk = s.doc.sketch(target).unwrap();
+    let hidden = hidden_points(sk);
+    let held = holding(sk, &hidden);
+    let r = run(&mut s, "sketch.auto_constrain", json!({"dimensions": false}));
+    assert_eq!((r["added"].as_array().unwrap().len(), &r["dof"]), (1, &json!(3)), "{r}");
+    let sk = s.doc.sketch(target).unwrap();
+    assert_eq!(holding(sk, &hidden), held);
+    let [_, end] = end_ids(sk, &piece);
+    let added = r["added"][0].as_str().unwrap();
+    assert!(holding(sk, &[end]).iter().any(|k| k == added), "{r}");
+    assert_eq!(sk.curves[sk.curve_index(&piece).unwrap()].cut_from.as_deref(), Some("s1"));
+}
+
+/// Trim takes a projected curve that nothing crosses away whole, and Trim along a path does the same
+/// and says the same, its dry run too: the curve, in one undo step, and its link with it as it had
+/// no other. The same for the last piece of a projected spline that is left: its hidden source
+/// doesn't come back.
+#[test]
+fn both_trims_take_an_uncrossed_projected_spline_away_whole() {
+    let gone = |s: &Session, target: u64, rest: &[&str], what: &str| {
+        let sk = s.doc.sketch(target).unwrap();
+        assert_eq!(sk.curves.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), rest, "{what}");
+        assert!(sk.links.is_empty(), "{what}: {:?}", sk.links);
+    };
+    let mut s = Session::default();
+    let (_, target) = s_station_projected(&mut s);
+    for cut in [false, true] {
+        let (curve, rest): (String, &[&str]) = if cut {
+            rail(&mut s, "left", -10.0);
+            let r = run(&mut s, "sketch.trim", json!({"curve": "s1", "at": at_s(-20.0)}));
+            (ids(&r["result"]["pieces"])[0].clone(), &["left"])
+        } else {
+            ("s1".into(), &[])
+        };
+        let (before, undo) = (s.doc.to_json(), s.undo.len());
+        let deleted = json!({"deleted": curve});
+        let r = run(&mut s, "sketch.trim", json!({"curve": curve, "at": at_s(20.0)}));
+        assert_eq!(r["result"], deleted, "{r}");
+        gone(&s, target, rest, "Trim");
+        assert_eq!(s.undo.len(), undo + 1);
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(s.doc.to_json(), before);
+
+        let stroke = json!([[20, 5], [20, 18]]);
+        let dry = run(&mut s, "sketch.trim.path", json!({"points": stroke, "dry_run": true}));
+        assert_eq!(s.doc.to_json(), before, "a dry run changes nothing");
+        let r = run(&mut s, "sketch.trim.path", json!({"points": stroke}));
+        for r in [&dry, &r] {
+            assert_eq!((&r["trimmed"], &r["skipped"]), (&json!([deleted]), &json!([])), "{r}");
+            assert_eq!(r["removed"].as_array().unwrap().len(), 1, "{r}");
+        }
+        assert_eq!(dry["removed"], r["removed"]);
+        gone(&s, target, rest, "Trim along a path");
+        assert_eq!(s.undo.len(), undo + 1);
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(s.doc.to_json(), before);
+    }
+}
+
+/// One stroke over a projected edge of a face, which nothing crosses, and on over a line of the
+/// sketch's own: both go, in the order the stroke crosses them, in one undo step. The link stays for
+/// the face's three other edges, and the edge doesn't come back when the model is recomputed.
+#[test]
+fn a_stroke_over_an_uncrossed_projected_edge_goes_on_after_it() {
+    let mut s = Session::default();
+    let (sid, bottom, _) = top_face_sketch(&mut s);
+    run(&mut s, "sketch.line", json!({"points": [[3, 2], [8, 2]], "ids": ["own"], "connect": false, "infer": false}));
+    let undo = s.undo.len();
+    let stroke = json!([[5, -3], [5, 5]]);
+    let dry = run(&mut s, "sketch.trim.path", json!({"points": stroke, "dry_run": true}));
+    assert_eq!(s.undo.len(), undo);
+    let r = run(&mut s, "sketch.trim.path", json!({"points": stroke}));
+    for r in [&dry, &r] {
+        assert_eq!(r["trimmed"], json!([{"deleted": bottom}, {"deleted": "own"}]), "{r}");
+        assert_eq!(r["removed"].as_array().unwrap().len(), 2, "{r}");
+    }
+    assert_eq!(s.undo.len(), undo + 1);
+    let left = |sk: &solidcraft_sketch::Sketch| {
+        assert_eq!(sk.links.len(), 1);
+        assert_eq!((sk.curves.len(), sk.link_curves(&sk.links[0].id).len()), (3, 3));
+        assert!(sk.curve_index(&bottom).is_none() && sk.curves.iter().all(|c| !c.construction));
+    };
+    left(s.doc.sketch(sid).unwrap());
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "parameters.change", json!({"name": "width", "expression": "50 mm"}));
+    left(&evaluated(&s, sid));
+}
+
+/// The rest of a cut projected edge is hidden, so nothing of the user's own stops there: a spline
+/// over it at (6, 0), where the edge was cut away up to x = 10, is crossed by nothing that shows
+/// and goes whole. 0.72.0 trimmed it back to the hidden rest.
+#[test]
+fn trimming_an_own_spline_passes_over_the_hidden_rest_of_a_projected_edge() {
+    let mut s = Session::default();
+    let (sid, bottom, _) = top_face_sketch(&mut s);
+    run(&mut s, "sketch.line", json!({"points": [[10, -5], [10, 10]], "ids": ["cut"], "connect": false, "infer": false}));
+    run(&mut s, "sketch.trim", json!({"curve": bottom, "at": [5, 0]}));
+    let spline = ids(&run(&mut s, "sketch.spline.fit_point", json!({"points": [[3, -10], [6, 0], [3, 10]]}))["curves"])[0].clone();
+    run(&mut s, "sketch.trim", json!({"curve": spline, "at": [3, -10]}));
+    let sk = s.doc.sketch(sid).unwrap();
+    assert!(sk.curves.iter().all(|c| !matches!(c.kind, solidcraft_sketch::CurveKind::Spline { .. })), "{:?}", sk.curves);
+    assert_eq!(pieces_of(sk, &bottom).len(), 1, "the edge's piece stays");
+}
+
+/// The rim of a cylinder of radius 20 on a plane turned by 60 degrees is an ellipse with half axes
+/// 20 and 10, about (0, 10 sin 60°). It is cut by x = 0. With the plane turned back to 0 it is a
+/// circle, which the piece can't follow. The next edit of the sketch, a point somewhere else,
+/// stores the piece as an ordinary spline, and says so.
+#[test]
+fn an_edit_names_the_pieces_that_the_changed_model_released() {
+    let mut s = Session::default();
+    run(&mut s, "parameters.add", json!({"name": "tilt", "expression": "60 deg"}));
+    run(&mut s, "solid.cylinder", json!({"base": [0, 0, 0], "diameter": 40, "height": 10, "operation": "new_body"}));
+    run(&mut s, "construct.plane.at_angle", json!({"base": "XY", "axis": "X", "angle": "tilt", "name": "Tilted"}));
+    let target = run(&mut s, "sketch.create", json!({"plane": "Tilted", "name": "Target"}))["sketch"].as_u64().unwrap();
+    run(&mut s, "sketch.project", json!({"refs": [{"edge": [20, 0, 10], "body": "Body1"}]}));
+    rail(&mut s, "cut", 0.0);
+    let r = run(&mut s, "sketch.trim", json!({"curve": "e1", "at": [20, 10.0 * 0.75_f64.sqrt()]}));
+    let piece = ids(&r["result"]["pieces"])[0].clone();
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "parameters.change", json!({"name": "tilt", "expression": "0 deg"}));
+    run(&mut s, "sketch.edit", json!({"sketch": target}));
+    let r = run(&mut s, "sketch.point", json!({"point": [50, 50]}));
+    assert_eq!(r["sketch"]["released"], json!([piece]), "{r}");
+    let r = run(&mut s, "sketch.point", json!({"point": [50, 55]}));
+    assert!(r["sketch"].get("released").is_none(), "said once: {r}");
+    let sk = s.doc.sketch(target).unwrap();
+    assert!(sk.curves[sk.curve_index(&piece).unwrap()].cut_from.is_none());
+}

@@ -3319,3 +3319,72 @@ fn a_piece_of_a_projected_spline_is_read_as_it_was_saved() {
     assert!(read.curves[read.curve_index(&piece).unwrap()].cut_span.is_some());
     assert_refreshed(&read, "read again");
 }
+
+/// Ends less than 1e-6 mm apart along the curve have met, as the solver doesn't tell such points
+/// apart: the piece keeps its shape and is reported. At x = 12 the curve has the slope
+/// `1 - 12²/300 = 0.52`, so 4e-7 in x is 4.5e-7 along it, and 1e-3 is 1.1e-3: a short piece.
+#[test]
+fn a_piece_shorter_than_the_solver_tells_apart_has_no_length() {
+    let (mut sk, _, source) = projected(s_curve(3, &[-10.0, 5.0], |p| p));
+    let id = cut(&mut sk, source, (on_s(-20.0), 0.2), (on_s(12.0), 0.7));
+    let (start, _) = sk.curves[sk.curve_index(&id).unwrap()].kind.ends().unwrap();
+    let before: Vec<Vec2> = sk.points.iter().map(|p| p.pos).collect();
+    let mut met = sk.clone();
+    met.points[start].pos = on_s(12.0 - 4e-7);
+    assert!(met.cut_pieces_met(&before));
+    let inner = |sk: &Sketch| {
+        let points = sk.curves[sk.curve_index(&id).unwrap()].kind.point_ids();
+        points[1..points.len() - 1].iter().map(|p| sk.points[*p].pos).collect::<Vec<_>>()
+    };
+    assert_eq!(met.refresh_cut_pieces(), vec![id.clone()]);
+    assert_eq!(inner(&met), inner(&sk), "it keeps its shape");
+    sk.points[start].pos = on_s(12.0 - 1e-3);
+    assert!(!sk.cut_pieces_met(&before));
+    assert_eq!(sk.refresh_cut_pieces(), Vec::<String>::new());
+    let at = along(&sk, &id);
+    assert!(at.iter().all(|p| p.dist(on_s(p.x)) < 1e-9 && p.x > 12.0 - 1e-3 - 1e-9 && p.x < 12.0 + 1e-9), "{at:?}");
+}
+
+/// Ten pieces of a projected spline of 200 control points, each from one shared end to the next. A
+/// refresh where nothing moved, and an update of the link to the same curve, measure no length. Each
+/// step of a drag of one shared end measures the curve once and the four ends of the two pieces
+/// that meet there, not all twenty. The time of a hundred steps is printed.
+#[test]
+fn dragging_one_end_of_ten_pieces_of_a_long_spline_measures_two_of_them() {
+    use crate::cut_piece::measured;
+    let inner: Vec<f64> = (1..197).map(|i| f64::from(i) * 60.0 / 197.0 - 30.0).collect();
+    let geom = s_curve(3, &inner, |p| p);
+    let (mut sk, link, source) = projected(geom.clone());
+    assert_eq!(sk.curves[source].kind.point_ids().len(), 200);
+    let xs: Vec<f64> = (0..=10).map(|k| f64::from(k) * 6.0 - 30.0).collect();
+    let ends: Vec<usize> = xs.iter().map(|x| sk.add_point(on_s(*x), None).unwrap()).collect();
+    for (k, pair) in ends.windows(2).enumerate() {
+        sk.add_cut_piece(source, [pair[0], pair[1]], [k as f64 / 10.0, (k + 1) as f64 / 10.0]).unwrap();
+    }
+    assert_refreshed(&sk, "cut");
+    measured::taken();
+    assert_eq!(sk.refresh_cut_pieces(), Vec::<String>::new());
+    assert_eq!(measured::taken(), 0, "nothing moved");
+    let was = sk.clone();
+    sk.update_link_detail(&link, &[geom]).unwrap();
+    assert_eq!(measured::taken(), 0, "the same curve");
+    assert_eq!((&sk.points, &sk.curves), (&was.points, &was.curves));
+    let t = solidcraft_testkit::CpuClock::start();
+    for step in 1..=100 {
+        let before: Vec<Vec2> = sk.points.iter().map(|p| p.pos).collect();
+        sk.points[ends[5]].pos = on_s(f64::from(step) * 0.05);
+        assert!(!sk.cut_pieces_met(&before), "step {step}");
+        assert_eq!(sk.refresh_cut_pieces(), Vec::<String>::new(), "step {step}");
+        assert!(measured::taken() <= 5, "step {step}");
+    }
+    let ms = t.elapsed().as_millis();
+    eprintln!("ten pieces of a 200 point spline: {ms} ms for 100 steps");
+    assert!(ms < 20_000, "{ms} ms");
+    for (k, (ci, _)) in sk.cut_splines().into_iter().enumerate() {
+        let piece = sk.curves[ci].id.clone();
+        let (from, to) = (if k == 5 { 5.0 } else { xs[k] }, if k == 4 { 5.0 } else { xs[k + 1] });
+        let at = along(&sk, &piece);
+        assert!(at[0].dist(on_s(from)) < 1e-9 && at[16].dist(on_s(to)) < 1e-9, "{piece}: {at:?}");
+        assert!(at.iter().all(|p| p.dist(on_s(p.x)) < 1e-9), "{piece}: {at:?}");
+    }
+}
