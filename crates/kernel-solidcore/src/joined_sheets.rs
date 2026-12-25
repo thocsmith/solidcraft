@@ -348,7 +348,7 @@ fn disjoint(sets: impl Iterator<Item = BTreeSet<usize>>) -> Vec<BTreeSet<usize>>
 
 #[cfg(test)]
 mod tests {
-    use solidcore_record::{Plane, Seg2, Vec2};
+    use solidcore_record::{Loop2, Plane, Region2, Seg2, Vec2};
 
     use super::*;
     use crate::history::FaceOrigin;
@@ -378,9 +378,9 @@ mod tests {
     }
 
     fn square(x: f64, y: f64, size: f64) -> Body {
-        let at = |a: f64, b: f64| Vec2::new(x + a * size, y + b * size);
-        let outer = solidcore_record::Loop2::polygon(&[at(0.0, 0.0), at(1.0, 0.0), at(1.0, 1.0), at(0.0, 1.0)]);
-        patch_region(&Plane::XY, &solidcore_record::Region2 { outer, holes: Vec::new() }).unwrap()
+        let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(a, b)| Vec2::new(x + a * size, y + b * size));
+        let segs = corners.iter().zip(corners.iter().cycle().skip(1)).map(|(a, b)| Seg2::Line { a: *a, b: *b }).collect();
+        patch_region(&Plane::XY, &Region2 { outer: Loop2 { segs }, holes: Vec::new() }).unwrap()
     }
 
     /// (shells, faces, vertices) of the record.
