@@ -1,1 +1,0 @@
-clippy-sc|sc|cargo clippy --workspace --all-targets -- -D warnings
