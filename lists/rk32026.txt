@@ -1,6 +1,6 @@
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
-x-fmt|root|cargo fmt --all --check
+fmt|root|cargo fmt --all --check
 x-assets|root|cargo xtask assets
 x-icons|root|cargo xtask icons
 x-licences|root|cargo xtask licences --check
