@@ -1,1 +1,0 @@
-red-eng-MUST-FAIL|root|cargo test -p solidcraft-engine --lib --test integration --no-fail-fast -- a_repaired_link_drops_what_named_a_piece an_offset_curve_that_is_there_again_at_another_distance

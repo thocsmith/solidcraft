@@ -1,0 +1,12 @@
+eng-sheet|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::sheet:: weighted_profile rational sketch_support sketch_modify
+eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- knots_tests cmd::sheet:: rational weight spline break trim sketch_project patch_half_discs_saved
+red-co|root|git restore --source=a82a15439c -- crates/doc/src/sheet_surface_convert.rs crates/feature-sheet-metal/src/flat/layout.rs solidcore/crates/solidcore-kernel/src/prism/read.rs
+red-prism-MUST-FAIL|sc|cargo test -p solidcore-sweep --lib --no-fail-fast -- a_weighted_cubic_edge_reads_back a_plate_bounded_by_a_weighted_cubic
+red-flat-MUST-FAIL|root|cargo test -p solidcraft-feature-sheet-metal --lib --no-fail-fast -- a_closed_run_of_points
+red-eng-MUST-FAIL|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- a_round_hole_in_a_roll a_closed_spline_hole_in_a_roll a_closed_weighted_span_cuts
+red-back|root|git restore --source=cf451b155608bcaed37b9d9566a06bd21b14f6ac -- crates/doc/src/sheet_surface_convert.rs crates/feature-sheet-metal/src/flat/layout.rs solidcore/crates/solidcore-kernel/src/prism/read.rs
+mrg|root|bash ~/mrg.sh
+mrg-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+mrg-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+cli|root|cargo build -p solidcraft-cli
+panic|sc|bash ~/drafts-panic-sites.sh
