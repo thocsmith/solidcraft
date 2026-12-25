@@ -145,10 +145,11 @@ impl<'a> PickBody<'a> {
         // The number is the picked edge's while it counts along the same axis, the widest, and no
         // edge it counts that runs as the picked one did lies nearer.
         let counted = strip_edge_number(name);
-        let names = &edge_name_index(self.b).names;
+        let all = edge_name_index(self.b);
         counted.len() != name.len()
             && widest(held.max - held.min) == widest(now.size())
-            && !names
+            && !all
+                .names
                 .iter()
                 .enumerate()
                 .any(|(edge, n)| edge != hit.edge && strip_edge_number(n) == counted && runs(edge) && distance(edge, carried) < off)
