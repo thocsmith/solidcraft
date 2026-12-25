@@ -4998,12 +4998,43 @@ fn extend_dialog_goes_back_to_the_surfaces_bounds() {
     edit_last(&mut h);
     choose_in(&mut h, "Extent Type", "ui.distance");
     assert!(row_shown("Distance") && row_shown("Type") && row_shown("Continuity"));
+    assert_eq!(extend_values(&h).0, "10 mm", "it starts as in a new window, not at the 0 mm saved for none");
     type_extend(&mut h, "5 mm", "0 deg");
     let sent = extend_sent(&h);
     assert!(sent["up_to"].is_null() && sent["distance"] == "5 mm", "{sent}");
     choose_in(&mut h, "Extent Type", "ui.to_object");
     assert!(apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).is_err(), "the dropped bounds are no target");
     assert_picks_placed();
+}
+
+/// A distance a script saved beside `up_to: "bounds"`, which the extension doesn't use, stays with
+/// Back to Bounds: OK leaves the feature as it was, also after a look at the other extents.
+/// Distance shows and sends that value; To Object and Each Other send none.
+#[test]
+fn extend_dialog_keeps_a_distance_saved_beside_the_bounds() {
+    let mut h = half_cylinder_cut();
+    h.app.run("surface.extend", json!({"body":"Sheet","edges":[[0,10,10]],"up_to":"bounds","distance":"7 mm"})).unwrap();
+    h.frames(4);
+    let saved = last_extend(&h);
+    assert_eq!((&saved["up_to"], &saved["distance"]), (&json!("bounds"), &json!("7 mm")), "{saved}");
+    edit_last(&mut h);
+    press_ok(&mut h);
+    assert_eq!(last_extend(&h), saved, "OK without a change keeps the feature");
+
+    edit_last(&mut h);
+    choose_in(&mut h, "Extent Type", "ui.distance");
+    let sent = extend_sent(&h);
+    assert!(sent["up_to"].is_null() && sent["distance"] == "7 mm", "{sent}");
+    type_extend(&mut h, "5 mm", "0 deg");
+    assert_eq!(extend_sent(&h)["distance"], "5 mm", "the value typed wins");
+    choose_in(&mut h, "Extent Type", "ui.extend_each_other");
+    assert!(extend_sent(&h).get("distance").is_none());
+    choose_in(&mut h, "Extent Type", "ui.to_object");
+    extend_to(&mut h, Sel::Plane { name: "XY".into(), feature: None });
+    assert!(extend_sent(&h).get("distance").is_none());
+    choose_in(&mut h, "Extent Type", "ui.extend_bounds");
+    press_ok(&mut h);
+    assert_eq!(last_extend(&h), saved, "back on Back to Bounds, it is as it was saved");
 }
 
 /// Each Other shows Continuity and no Type: it only continues the two faces. A Type chosen for a
@@ -5392,6 +5423,28 @@ fn extend_dialog_cards_are_lengths_and_empty_ones_are_not() {
     assert_eq!(crate::length_input::fields(&h.app.session.doc, &mut kind).len(), 5);
     press_ok(&mut h);
     ok_changes_nothing(&mut h);
+}
+
+/// A feature with distances per edge made Back to Bounds sends none, and is saved with none; the
+/// command takes no list beside `"bounds"`, so no saved feature has both.
+#[test]
+fn extend_dialog_sends_no_distances_per_edge_with_another_extent() {
+    let mut h = sheet_and_wall();
+    let both = json!({"body":"Sheet","edges":[X20, Y20],"distance":["5 mm", "10 mm"],"up_to":"bounds"});
+    assert!(h.app.run("surface.extend", both).is_err());
+    h.app.run("surface.extend", json!({"body":"Sheet","edges":[X20, Y20],"distance":["5 mm", "10 mm"]})).unwrap();
+    h.frames(4);
+    edit_last(&mut h);
+    choose_in(&mut h, "Extent Type", "ui.extend_bounds");
+    let sent = extend_sent(&h);
+    assert!(sent["up_to"] == "bounds" && sent.get("distance").is_none(), "{sent}");
+    choose_in(&mut h, "Extent Type", "ui.to_object");
+    extend_to(&mut h, Sel::Vertex { body: "Block".into(), point: Vec3::new(40.0, -5.0, -5.0) });
+    assert!(extend_sent(&h).get("distance").is_none());
+    // Distance again: the cards are as they were.
+    choose_in(&mut h, "Extent Type", "ui.distance");
+    assert_eq!(extend_cards(&mut h).len(), 1);
+    assert_eq!(extend_sent(&h)["distance"], "5 mm", "unchanged, the saved distances are kept");
 }
 
 /// Another Extend with remembered values has the last one's Distance, and none of its cards.
