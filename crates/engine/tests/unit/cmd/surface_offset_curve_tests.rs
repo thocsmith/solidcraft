@@ -1557,7 +1557,7 @@ fn an_offset_curve_to_both_sides_follows_its_curve_and_parameters() {
     at(&s, [33.0, 25.0]);
     set(&mut s, "B", 30);
     let said = sketch_warning(&s, "C");
-    assert!(said.contains("on the second side") && said.contains("last geometry retained"), "{said}");
+    assert!(said.contains("reference lost") && said.contains("on the second side"), "{said}");
     at(&s, [25.0, 17.0]);
     set(&mut s, "B", 4);
     at(&s, [33.0, 24.0]);
