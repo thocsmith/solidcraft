@@ -797,7 +797,10 @@ pub trait ControlNets: Backend {
     /// faces and edges in the same order (vertices are numbered as the record lists them). The
     /// face must be on a B-spline surface of its own and be that surface's whole box; an analytic
     /// face is refused (not supported yet). A side the field does not move keeps its edge exactly;
-    /// a side it moves is followed by the face across it.
+    /// a side it moves is followed by the face across it. A sheet that only a corner holds to the
+    /// face's (a third wall on a line) follows that corner where its planes hold it, and otherwise
+    /// stays where it was; one that this leaves apart from the rest is a shell of its own, and the
+    /// result's history says where each face is.
     ///
     /// A kernel without field edits refuses ([`NetEditRefused::Unsupported`]).
     ///

@@ -86,7 +86,7 @@ impl Rebuilt {
     /// ending there can run on to the new point as the straight line between planar faces it is;
     /// a sheet with any other edge there, or whose plane does not hold the point, stays.
     pub fn left_behind(&self, before: &Body, face: usize, edited: &Brep) -> Result<BTreeSet<usize>> {
-        let r = before.kernel_record();
+        let r: &Brep = before.kernel_record();
         let was = self.face_before(face).ok_or_else(|| reference("a face"))?;
         // Each corner of the face in `before`, with the point the edit gives it.
         let mut corners: BTreeMap<u32, Vec3> = BTreeMap::new();
