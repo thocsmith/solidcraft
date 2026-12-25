@@ -890,13 +890,15 @@ pub(crate) fn rows(
             // Back to Bounds: the face goes as far as its surface does.
             if extent == 0 {
                 // Greyed while every edge has a distance of its own: there is none it would move.
-                let moves = crate::pick_values::uses_main(own, items(inputs, 0));
+                let main = crate::pick_values::Main::plain(distance);
+                let moves = crate::pick_values::uses_main(main, own, items(inputs, 0));
                 enter |= render(host, [Field::expr("distance", "Distance", distance, "").enabled(moves)]);
                 let words = crate::pick_values::Words {
                     id: "extend_edges",
                     title: "ui.distance_per_edge",
                     value: "ui.edge_distance",
                     value_tip: tr!("ui.edge_distance_tip"),
+                    end_tip: tr!("ui.edge_distance_tip"),
                     noun: ["edge", "Edge"],
                     icon: "surface_extend",
                     varies: ["ui.varies_along_edge", tr!("ui.varies_along_edge_tip")],
@@ -904,7 +906,7 @@ pub(crate) fn rows(
                 // Only a sheet that goes on as it is, its neighbouring edges with it, takes a
                 // distance that varies along an edge.
                 let varies = *mode == 0;
-                enter |= crate::pick_values::rows(host, cards, &words, distance, own, items(inputs, 0), varies);
+                enter |= crate::pick_values::rows(host, cards, &words, crate::pick_values::Main::plain(distance), own, items(inputs, 0), varies);
             }
             // Back to Bounds is the surface itself: no Type or Continuity to choose.
             if *bounds {
@@ -950,21 +952,24 @@ pub(crate) fn rows(
             render(host, [Field::segments("symmetric", "Direction", &mut dir, &["One Side", "Symmetric"], &[])]);
             *symmetric = dir == 1;
         }
-        Surf::Offset { distance, varies, own, saved, chain, .. } => {
+        Surf::Offset { distance, varies, end, own, saved, chain } => {
             // Greyed while every face has a distance of its own: there is none it would move.
-            let moves = crate::pick_values::uses_main(own, items(inputs, 0));
+            let main = crate::pick_values::Main::varying(distance, *varies, end, None);
+            let moves = crate::pick_values::uses_main(main, own, items(inputs, 0));
             enter |= render(host, [Field::expr("distance", "Distance", distance, "").enabled(moves)]);
             let words = crate::pick_values::Words {
                 id: "offset_faces",
                 title: "ui.distance_per_face",
                 value: "ui.face_distance",
                 value_tip: tr!("ui.face_distance_tip"),
+                end_tip: tr!("ui.face_distance_at_end_tip"),
                 noun: ["face", "Face"],
                 icon: "surface_offset",
                 varies: ["ui.varies_across_face", tr!("ui.varies_across_face_tip")],
             };
             cards.across(*varies, inputs, saved.as_deref());
-            enter |= crate::pick_values::rows(host, cards, &words, distance, own, items(inputs, 0), false);
+            let main = crate::pick_values::Main::varying(distance, *varies, end, None);
+            enter |= crate::pick_values::rows(host, cards, &words, main, own, items(inputs, 0), false);
             render(host, [Field::section("offset_options", "Options", true, vec![Field::toggle("chain", "Tangent chain", chain)])]);
         }
         Surf::Ruled { distance, mode, angle, flip, round } => {
@@ -1827,7 +1832,8 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             if faces.is_empty() {
                 return Err("pick faces to offset".into());
             }
-            let main = crate::varying_places::main_row(app, distance, *varies, end, inputs)?;
+            let used = crate::pick_values::uses_end(own, items(inputs, 0));
+            let main = crate::varying_places::main_row(app, distance, *varies, end, inputs, used)?;
             let mut p = json!({"body": body, "faces": faces});
             p["distance"] = crate::pick_values::sent(main, own, saved.as_deref(), items(inputs, 0));
             if *chain {
@@ -1961,8 +1967,8 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
         }
         Surf::Thicken { thickness, varies, end, saved, .. } => {
             need(0, "the surfaces to thicken")?;
-            let main = crate::varying_places::main_row(app, thickness, *varies, end, inputs)?;
-            let mut p = json!({"thickness": crate::varying_places::thickness_sent(main, saved.as_deref())});
+            let main = crate::varying_places::main_row(app, thickness, *varies, end, inputs, true)?;
+            let mut p = json!({"thickness": crate::varying_places::thickness_sent(&app.session.doc, main, saved.as_deref())});
             crate::dialogs::put_bodies_and_features(&mut p, items(inputs, 0), "bodies", "body_features", None);
             ("surface.thicken", p)
         }

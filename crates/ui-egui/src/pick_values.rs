@@ -37,7 +37,8 @@ pub struct PickValue {
     pub value: String,
     /// The two ends the size varies between; `None`: one size all along.
     pub ends: Option<[Vec3; 2]>,
-    /// The size at the second end; empty: the main row's. Kept, unsent, while the switch is off.
+    /// The size at the second end; empty: the main row's there ([`Main::at_end`]). Kept, unsent,
+    /// while the switch is off.
     pub end: String,
 }
 
@@ -57,19 +58,31 @@ impl PickValue {
         self.ends.is_none() && self.value.trim().is_empty()
     }
 
-    /// Whether the main row's size is the pick's, or that of one of its ends.
-    fn uses_main(&self) -> bool {
-        self.value.trim().is_empty() || (self.ends.is_some() && self.end.trim().is_empty())
+    /// Whether the main row's size at the end is the pick's.
+    fn uses_end(&self) -> bool {
+        self.follows() || (self.ends.is_some() && self.end.trim().is_empty())
     }
 
-    /// The size as a command takes it, `main` being the main row's.
-    fn sent(&self, main: &str) -> Value {
-        let or_main = |own: &str| if own.trim().is_empty() { main.to_string() } else { own.to_string() };
+    /// Whether the main row's size is the pick's, or that of one of its ends; `own_end`: the main
+    /// row has another size at the end.
+    fn uses_main(&self, own_end: bool) -> bool {
+        self.value.trim().is_empty() || (!own_end && self.uses_end())
+    }
+
+    /// The size as a command takes it. What is empty is the main row's at the same end.
+    fn sent(&self, main: Main<'_>) -> Value {
+        let value = or(&self.value, main.size);
         match self.ends {
-            None => json!(or_main(&self.value)),
-            Some(ends) => sizes(ends, &or_main(&self.value), &or_main(&self.end)),
+            None if self.follows() => main.sent(),
+            None => json!(value),
+            Some(ends) => sizes(ends, value, or(&self.end, main.at_end())),
         }
     }
+}
+
+/// `own`, or `other` where it is empty.
+fn or<'a>(own: &'a str, other: &'a str) -> &'a str {
+    if own.trim().is_empty() { other } else { own }
 }
 
 /// A size that varies between two places, as every command takes it.
@@ -81,22 +94,44 @@ pub(crate) fn sizes([start, end]: [Vec3; 2], at_start: &str, at_end: &str) -> Va
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Main<'a> {
     /// The size (where it varies, at the start point).
-    pub size: &'a str,
-    /// The two places it varies between and the size at the second (empty: the same size); `None`:
-    /// one size everywhere.
-    pub across: Option<([Vec3; 2], &'a str)>,
+    size: &'a str,
+    /// The size at the end point; empty: the same size.
+    end: &'a str,
+    /// The two places it varies between; `None`: one size everywhere, or places not picked yet.
+    places: Option<[Vec3; 2]>,
 }
 
 impl<'a> Main<'a> {
+    /// One size everywhere.
     pub(crate) fn plain(size: &'a str) -> Self {
-        Self { size, across: None }
+        Self { size, end: "", places: None }
+    }
+
+    /// The size with a switch that is on (`varies`: from `size` to `end`) or off.
+    pub(crate) fn varying(size: &'a str, varies: bool, end: &'a str, places: Option<[Vec3; 2]>) -> Self {
+        if varies { Self { size, end, places } } else { Self::plain(size) }
+    }
+
+    pub(crate) fn size(&self) -> &'a str {
+        self.size
+    }
+
+    /// The size at the end point.
+    fn at_end(&self) -> &'a str {
+        or(self.end, self.size)
+    }
+
+    /// Whether the size at the end point is another one.
+    fn own_end(&self) -> bool {
+        !self.end.trim().is_empty()
+    }
+
+    pub(crate) fn varies(&self) -> bool {
+        self.places.is_some()
     }
 
     pub(crate) fn sent(&self) -> Value {
-        match self.across {
-            None => json!(self.size),
-            Some((places, end)) => sizes(places, self.size, if end.trim().is_empty() { self.size } else { end }),
-        }
+        self.places.map_or_else(|| json!(self.size), |places| sizes(places, self.size, self.at_end()))
     }
 }
 
@@ -116,13 +151,13 @@ pub struct SavedValues {
 
 impl SavedValues {
     pub(crate) fn main_row(&self) -> Main<'_> {
-        Main { size: &self.main, across: self.across.as_ref().map(|(places, end)| (*places, end.as_str())) }
+        self.across.as_ref().map_or_else(|| Main::plain(&self.main), |(places, end)| Main::varying(&self.main, true, end, Some(*places)))
     }
 }
 
 /// One size for each of `picks`, in their order.
 fn each(main: Main<'_>, own: &[PickValue], picks: &[Sel]) -> Vec<Value> {
-    picks.iter().map(|x| own.iter().find(|o| o.holds(x) && !o.follows()).map_or_else(|| main.sent(), |o| o.sent(main.size))).collect()
+    picks.iter().map(|x| own.iter().find(|o| o.holds(x)).map_or_else(|| main.sent(), |o| o.sent(main))).collect()
 }
 
 /// The size parameter: one size while every pick follows the main row, else a list with one per
@@ -148,10 +183,12 @@ pub(crate) struct SavedSize {
 /// The main row, the cards and what to send back, from a feature's saved sizes, one beside each of
 /// its picks (`None`: a pick that is gone). The main row shows the size most picks have, the
 /// earlier of two as common, so a card that had its own when the feature was made has it again.
-/// `main_varies`: whether the main row can show a size that varies.
+/// `main_varies`: whether the main row can show a size that varies. It then does where any pick has
+/// one, before the most common size: only the window has pick boxes for the places, a card has none.
 pub(crate) fn restored(picks: &[Option<Sel>], sizes: &[SavedSize], main_varies: bool) -> Option<(SavedSize, Vec<PickValue>, SavedValues)> {
     let first = sizes.first()?.size.clone();
-    let shared = || sizes.iter().filter(move |s| main_varies || s.varies.is_none());
+    let varying = main_varies && sizes.iter().any(|s| s.varies.is_some());
+    let shared = || sizes.iter().filter(move |s| s.varies.is_some() == varying);
     let main = shared()
         .map(|size| (shared().filter(|other| *other == size).count(), size))
         .fold(None::<(usize, &SavedSize)>, |best, next| if best.is_none_or(|b| next.0 > b.0) { Some(next) } else { best })
@@ -301,6 +338,8 @@ pub(crate) struct Words<'a> {
     pub title: &'a str,
     pub value: &'a str,
     pub value_tip: &'a str,
+    /// The hover text of the size at the end.
+    pub end_tip: &'a str,
     /// What a card stands for, as the list of picks names it (`edge`), and as its handles do (`Edge`).
     pub noun: [&'a str; 2],
     pub icon: &'a str,
@@ -365,20 +404,24 @@ struct Draft<'a> {
 }
 
 impl Draft<'_> {
-    fn field<'a>(&'a mut self, words: &Words<'a>, main: &'a str) -> Field<'a> {
+    fn field<'a>(&'a mut self, words: &Words<'a>, main: Main<'a>) -> Field<'a> {
         let [card, value, varies, end, remove] = &self.targets;
         let customized = !self.card.follows();
         // The size stays where it is as the switch turns: it becomes the one at the start.
         let label = if self.varies { "ui.size_at_start" } else { words.value };
-        let mut children =
-            vec![Field::expr("value", label, &mut self.card.value, main).with_quantity(Quantity::Length).with_help(words.value_tip).target(value)];
+        let mut children = vec![
+            Field::expr("value", label, &mut self.card.value, main.size).with_quantity(Quantity::Length).with_help(words.value_tip).target(value),
+        ];
         let on = self.varies;
         if self.could.is_some() {
             children.push(Field::toggle("varies", words.varies[0], &mut self.varies).with_help(words.varies[1]).target(varies));
         }
         if on {
             children.push(
-                Field::expr("end", "ui.size_at_end", &mut self.card.end, main).with_quantity(Quantity::Length).with_help(words.value_tip).target(end),
+                Field::expr("end", "ui.size_at_end", &mut self.card.end, main.at_end())
+                    .with_quantity(Quantity::Length)
+                    .with_help(words.end_tip)
+                    .target(end),
             );
         }
         Field::reference(&self.key, &self.label, children)
@@ -397,7 +440,7 @@ pub(crate) fn rows(
     host: &mut impl ToolBody,
     on: &mut Cards<'_>,
     words: &Words<'_>,
-    main: &str,
+    main: Main<'_>,
     own: &mut Vec<PickValue>,
     picks: &[Sel],
     varies: bool,
@@ -487,13 +530,24 @@ fn shown(kind: &Kind) -> &[PickValue] {
 
 /// Whether the main row's size is that of any of `picks`, or of one end of one; it is while nothing
 /// is picked.
-pub(crate) fn uses_main(own: &[PickValue], picks: &[Sel]) -> bool {
-    picks.is_empty() || picks.iter().any(|x| own.iter().find(|o| o.holds(x)).is_none_or(PickValue::uses_main))
+pub(crate) fn uses_main(main: Main<'_>, own: &[PickValue], picks: &[Sel]) -> bool {
+    picks.is_empty() || picks.iter().any(|x| own.iter().find(|o| o.holds(x)).is_none_or(|o| o.uses_main(main.own_end())))
+}
+
+/// [`uses_main`] of the main row's size at the end point, and of the two places.
+pub(crate) fn uses_end(own: &[PickValue], picks: &[Sel]) -> bool {
+    picks.is_empty() || picks.iter().any(|x| own.iter().find(|o| o.holds(x)).is_none_or(PickValue::uses_end))
+}
+
+/// Whether the main row of a window with cards has a size of its own at the end point.
+fn own_end(kind: &Kind) -> bool {
+    matches!(kind, Kind::Surface(Surf::Offset { varies: true, end, .. }) if !end.trim().is_empty())
 }
 
 /// [`uses_main`] of a window that may have cards; without them its main row always is.
 pub(crate) fn main_moves(kind: &Kind, picks: &[Sel]) -> bool {
-    uses_main(shown(kind), picks)
+    let own_end = own_end(kind);
+    picks.is_empty() || picks.iter().any(|x| shown(kind).iter().find(|o| o.holds(x)).is_none_or(|o| o.uses_main(own_end)))
 }
 
 /// The first of `picks` that the main row moves, for the arrow that drags it; `None` where none has
@@ -503,7 +557,8 @@ pub(crate) fn main_pick<'a>(kind: &Kind, picks: &'a [Sel]) -> Option<&'a Sel> {
     if own.is_empty() {
         return None;
     }
-    picks.iter().find(|x| own.iter().find(|o| o.holds(x)).is_none_or(PickValue::uses_main))
+    let own_end = own_end(kind);
+    picks.iter().find(|x| own.iter().find(|o| o.holds(x)).is_none_or(|o| o.uses_main(own_end)))
 }
 
 /// Start and End beside the ends of each edge whose size varies, and at the places a size varies

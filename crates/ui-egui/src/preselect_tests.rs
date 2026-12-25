@@ -6061,11 +6061,54 @@ fn offset_dialog_varies_across_one_face_between_two_with_their_own() {
     assert!((last_area(&h) - area).abs() < 1e-6, "{}", last_area(&h));
     ok_keeps_the_last_feature(&mut h);
     assert!((last_area(&h) - area).abs() < 1e-6);
-    // Opened again with another Distance, the middle face still varies between its own places.
+    // It opens as it was made: the switch on, its points in their boxes to be picked again, and the
+    // other two distances in cards.
     edit_last(&mut h);
+    assert_picks_placed();
+    let (start, varies, end) = size_row(&mut h);
+    assert_eq!((start.as_str(), *varies, end.as_str()), ("3 mm", true, "1.5 mm"));
+    assert_eq!(offset_cards(&mut h).iter().map(|c| c.value.clone()).collect::<Vec<_>>(), ["3 mm", "1.5 mm"]);
     *size_row(&mut h).0 = "2 mm".into();
+    pick_place(&mut h, crate::varying_places::START_POINT, [50.0, 0.0, 0.0]);
+    let moved = json!({"sizes": [{"at": [50.0, 0.0, 0.0], "size": "2 mm"}, {"at": [80.0, 0.0, 0.0], "size": "1.5 mm"}]});
+    assert_eq!(extend_sent(&h)["distance"], json!(["3 mm", moved, "1.5 mm"]));
+}
+
+/// A face's own switch starts from what the face has: with nothing typed, the window's sizes at both
+/// ends, 1 to 4. A start typed keeps the window's end; with the window's switch off, an empty end is
+/// the Distance. While no face goes by the window's sizes, its points aren't asked for.
+#[test]
+fn offset_dialog_card_that_varies_has_the_windows_size_at_an_empty_end() {
+    let mut h = corner_sheet();
+    open_offset_at(&mut h, &WALLS, "1 mm");
+    vary_between(&mut h, FACES_SWITCH, [0.0, 0.0, 0.0], [20.0, 0.0, 0.0], "4 mm");
+    let from = |a: &str, b: &str| json!({"sizes": [{"at": [0.0, 0.0, 0.0], "size": a}, {"at": [20.0, 0.0, 0.0], "size": b}]});
+    assert_eq!(extend_sent(&h)["distance"], from("1 mm", "4 mm"));
+    for handle in ["dialog:section:ui.distance_per_face", "dialog:offset_faces:1", "dialog:Face 1 varies"] {
+        h.step(&json!({"click": {"handle": handle}})).unwrap();
+        h.frames(2);
+    }
+    assert!(crate::scenario::handle_at("dialog:Face 1 end").is_some(), "the switch adds the end");
+    assert_eq!(extend_sent(&h)["distance"], json!([from("1 mm", "4 mm"), from("1 mm", "4 mm")]), "nothing typed, nothing changes");
+    offset_cards(&mut h)[0].value = "2 mm".into();
     h.frames(2);
-    assert_eq!(extend_sent(&h)["distance"][1], falling);
+    assert_eq!(extend_sent(&h)["distance"], json!([from("2 mm", "4 mm"), from("1 mm", "4 mm")]));
+    *size_row(&mut h).1 = false;
+    h.frames(2);
+    assert_eq!(extend_sent(&h)["distance"], json!([from("2 mm", "1 mm"), "1 mm"]));
+
+    *size_row(&mut h).1 = true;
+    h.frames(2);
+    type_face_card(&mut h, 0, "2 mm");
+    let clear_end = |h: &mut crate::scenario::Harness| {
+        let d = h.app.dialog.as_mut().unwrap();
+        d.inputs.iter_mut().find(|i| i.label == crate::varying_places::END_POINT).unwrap().items.clear();
+        h.frames(2);
+    };
+    clear_end(&mut h);
+    assert!(apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).is_err(), "the second face needs the points");
+    type_face_card(&mut h, 1, "3 mm");
+    assert_eq!(extend_sent(&h)["distance"], json!(["2 mm", "3 mm"]), "no face needs them");
 }
 
 /// The Thickness from 2 at x = 0 to 4 at x = 20: a wedge of 20 · 20 · 3 = 1200 mm³. OK keeps it as
@@ -6090,6 +6133,11 @@ fn thicken_dialog_varies_a_thickness_across_the_sheet() {
         assert_picks_placed();
         assert_eq!(extend_sent(&h)["thickness"], "2 mm", "unchanged: the saved start alone, which keeps the rest");
         h.step(&json!({"click": {"handle": format!("dialog:{SHEET_SWITCH}")}})).unwrap();
+        for no_length in ["", "2 mm +"] {
+            *size_row(&mut h).0 = no_length.into();
+            h.frames(2);
+            assert_eq!(extend_sent(&h)["thickness"], no_length, "the message is about the Thickness");
+        }
         *size_row(&mut h).0 = thickness.into();
         h.frames(2);
         assert_eq!(extend_sent(&h)["thickness"], at(thickness, thickness));

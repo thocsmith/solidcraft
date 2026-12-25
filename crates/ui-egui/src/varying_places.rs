@@ -3,7 +3,8 @@
 //! start. Used by Surface Offset's Distance and Thicken's Thickness.
 
 use serde_json::{Value, json};
-use solidcraft_engine::doc::{Mat, SizePlaces, apply_point};
+use solidcraft_engine::doc::expr::Kind as ExprKind;
+use solidcraft_engine::doc::{Document, Mat, SizePlaces, apply_point};
 use solidcraft_engine::{Sel, Session};
 use solidcraft_ui_intent::form::Quantity;
 
@@ -74,15 +75,13 @@ pub(crate) fn places(s: &Session, inputs: &[SelInput]) -> Option<[Vec3; 2]> {
 }
 
 /// The main row's size with the switch `on` or off, for the command; an error while the switch is
-/// on and a place is missing.
-pub(crate) fn main_row<'a>(app: &SolveApp, size: &'a str, on: bool, end: &'a str, inputs: &[SelInput]) -> Result<Main<'a>, String> {
-    let across = if on {
-        let places = places(&app.session, inputs).ok_or_else(|| tr!(app, "ui.varying_needs_points").to_string())?;
-        Some((places, end))
-    } else {
-        None
-    };
-    Ok(Main { size, across })
+/// on and a place is missing that a pick needs (`used`).
+pub(crate) fn main_row<'a>(app: &SolveApp, size: &'a str, on: bool, end: &'a str, inputs: &[SelInput], used: bool) -> Result<Main<'a>, String> {
+    let places = if on { places(&app.session, inputs) } else { None };
+    if on && used && places.is_none() {
+        return Err(tr!(app, "ui.varying_needs_points").to_string());
+    }
+    Ok(Main::varying(size, on, end, places))
 }
 
 /// A feature's one size as it was saved; `frame` places a saved point in the view.
@@ -96,12 +95,18 @@ pub(crate) fn saved_size(size: &str, places: Option<&SizePlaces>, frame: &Mat) -
 
 /// Thicken's `thickness`. The saved first thickness sent alone makes the command keep one that
 /// varies (`timeline.redefine`), whatever turned the switch off. So off goes as the same thickness at
-/// both saved places, which the command saves as one thickness everywhere.
-pub(crate) fn thickness_sent(main: Main<'_>, saved: Option<&SavedValues>) -> Value {
+/// both saved places, which the command saves as one thickness everywhere. A text that is no length
+/// and isn't the saved one goes as it is, so that the message is about the Thickness.
+pub(crate) fn thickness_sent(doc: &Document, main: Main<'_>, saved: Option<&SavedValues>) -> Value {
     let sent = main.sent();
-    match saved {
-        Some(saved) if saved.main_row().sent() == sent => json!(saved.first),
-        Some(SavedValues { across: Some((places, _)), .. }) if main.across.is_none() => sizes(*places, main.size, main.size),
+    let Some(saved) = saved else { return sent };
+    if saved.main_row().sent() == sent {
+        return json!(saved.first);
+    }
+    let size = main.size();
+    let could_be_kept = size.trim() == saved.first.trim() || crate::length_input::eval(doc, size, ExprKind::Length).is_ok();
+    match &saved.across {
+        Some((places, _)) if !main.varies() && could_be_kept => sizes(*places, size, size),
         _ => sent,
     }
 }
@@ -134,6 +139,11 @@ pub(crate) fn rows(
     lines: &SheetLines,
 ) -> bool {
     let offered = offered(&app.session, k, items(inputs, 0), lines);
+    // Greyed while every face has a distance of its own there: there is none it would move.
+    let used = match k {
+        Surf::Offset { own, .. } => crate::pick_values::uses_end(own, items(inputs, 0)),
+        _ => true,
+    };
     let (words, size, varies, end) = match k {
         Surf::Offset { distance, varies, end, .. } => (DISTANCE, &*distance, varies, end),
         Surf::Thicken { thickness, varies, end, .. } => (THICKNESS, &*thickness, varies, end),
@@ -156,7 +166,7 @@ pub(crate) fn rows(
         *active = inputs.iter().position(|i| matches!(i.label, START_POINT | END_POINT) && i.items.is_empty()).unwrap_or(0);
     }
     let help = solidcraft_ui_text::tr_by_id(words.end_tip);
-    render(host, [Field::expr("size_at_end", words.end, end, size).with_quantity(Quantity::Length).with_help(help)])
+    render(host, [Field::expr("size_at_end", words.end, end, size).with_quantity(Quantity::Length).with_help(help).enabled(used)])
 }
 
 /// Start and End at the two places while the window's size varies between them.
