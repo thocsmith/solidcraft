@@ -3,8 +3,8 @@
 
 use super::*;
 
-/// Whether the one body's faces face different ways, as Thicken finds; its 4 sheets of 30 by 20, 14,
-/// 24 and 11 and 8 of 30 by 10 have 30 · 69 + 8 · 300 = 4470 mm².
+/// Whether two of the one body's faces that share an edge face different ways. Its 4 sheets of 30
+/// by 20, 14, 24 and 11 and 8 of 30 by 10 have 30 · 69 + 8 · 300 = 4470 mm².
 #[track_caller]
 fn faces_apart(s: &mut Session, when: &str) -> bool {
     let m = run(s, "inspect.measure", json!({}));
@@ -20,8 +20,19 @@ fn faces_apart(s: &mut Session, when: &str) -> bool {
     );
     assert!(rel(b["area_mm2"].as_f64().unwrap(), 4470.0) < 1e-9, "{when}: {b}");
     let state = s.model.state();
-    let sheet = &state.body("Sewn").unwrap().body;
-    solidcraft_kernel::thicken(sheet, 1.0, true).is_err_and(|e| e.to_string().contains("face different ways"))
+    let record = state.body("Sewn").unwrap().body.record();
+    let mut forward = std::collections::HashMap::new();
+    for shell in &record.shells {
+        if let solidcraft_kernel::api::record::brep::Shell::Faces { faces, .. } = shell {
+            forward.extend(faces.iter().map(|f| (f.face, f.forward)));
+        }
+    }
+    // Two faces that face one way run along the edge they share in opposite directions.
+    let shared = record.edges.iter().filter(|e| e.uses.len() == 2);
+    let ways = shared.map(|e| [&e.uses[0], &e.uses[1]].map(|u| u.upper != forward[&u.face]));
+    let ways: Vec<[bool; 2]> = ways.collect();
+    assert_eq!(ways.len(), 4, "{when}: one edge up to 14 and to 20, two up to 11");
+    ways.iter().any(|[x, y]| x == y)
 }
 
 /// Four sheets that end at different heights on a line, listed in an order in which 0.72.0 joined

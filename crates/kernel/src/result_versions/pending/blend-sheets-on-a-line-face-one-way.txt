@@ -1,0 +1,1 @@
+blend: a rounded sheet body sewn again at a line where more than two sheets meet faces one way whichever comes first (#40134)
