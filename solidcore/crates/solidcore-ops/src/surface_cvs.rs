@@ -61,7 +61,7 @@ pub use edit::{
     edit_faces, EdgeEdited, EdgeKind, EditLimits, EditRefusal, EditReport, FaceEdited, FaceRebuild,
     NetShape, EDIT_MAX_SAMPLES,
 };
-pub use field::{field_face, field_of_moves, field_plus, offset_field};
+pub use field::{field_face, field_of_moves, field_plus, offset_field, soft_points};
 pub use own_surface::{
     own_surfaces, parameter_line, past_parameter_line, LineRefusal, OwnSurfaces,
 };
