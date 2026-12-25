@@ -176,6 +176,6 @@ fn sketch_points_picked_as_align_points_with_no_sketch_open_are_used() {
     let FeatureKind::SurfaceBlend { align, .. } = made else { panic!("{made:?}") };
     let align = align.as_ref().map(|[p, q]| [p.0, q.0]).expect("the blend keeps its align points");
     for (at, want) in align.into_iter().zip([Vec3::new(20.0, 15.0, 0.0), Vec3::new(30.0, 15.0, 0.0)]) {
-        assert!(at.dist(want) < 1e-6, "{at:?}, picked at {want:?}");
+        assert!((at.x - want.x).abs() + (at.y - want.y).abs() + (at.z - want.z).abs() < 1e-6, "{at:?}, picked at {want:?}");
     }
 }
