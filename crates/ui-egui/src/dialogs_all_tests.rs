@@ -2469,6 +2469,7 @@ form_case!(
     "surface.rebuild",
     ["ui.rebuild_degree_u", "ui.rebuild_degree_v", "ui.rebuild_spans_u", "ui.rebuild_spans_v", "Tolerance", "Continuity"]
 );
+form_case!(surface_convert_to_nurbs, "surface.convert_to_nurbs", []);
 form_case!(surface_fillet, "surface.fillet", ["Type", "Radius", "ui.trim"]);
 form_case!(surface_chamfer, "surface.chamfer", ["Chamfer Type", "Distance", "ui.trim"]);
 form_case!(thicken, "surface.thicken", ["Thickness", "Direction", "Operation"]);

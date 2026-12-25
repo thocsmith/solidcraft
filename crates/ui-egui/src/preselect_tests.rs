@@ -3948,6 +3948,52 @@ fn rebuild_surface_reopens_with_its_saved_values() {
     }
 }
 
+/// Convert to NURBS has the faces and nothing else: it sends the picked faces of one body, and
+/// says what to pick when there are none.
+#[test]
+fn convert_to_nurbs_dialog_sends_the_picked_faces() {
+    let mut app = app_with(json!([{"command": "solid.box", "params": {"length": 60, "width": 40, "height": 20, "body_name": "Block"}}]));
+    let top = crate::dialogs::face_sel(&app.session, Vec3::new(30.0, 20.0, 20.0)).unwrap();
+    let side = crate::dialogs::face_sel(&app.session, Vec3::new(30.0, 0.0, 10.0)).unwrap();
+    let mut d = start(&mut app, vec![top.clone(), side.clone()], "surface.convert_to_nurbs");
+    assert_eq!(d.inputs.len(), 1);
+    assert_eq!(d.inputs[0].accept, crate::selection::FACES);
+    assert_eq!(d.inputs[0].items, vec![top, side]);
+    let sent = apply_commands(&app, &d).unwrap();
+    assert_eq!(sent, vec![("surface.convert_to_nurbs".to_string(), json!({"body": "Block", "faces": [[30.0, 20.0, 20.0], [30.0, 0.0, 10.0]]}))]);
+
+    d.inputs[0].items.push(Sel::Face { body: "Other".into(), index: 0, point: Vec3::ZERO });
+    assert_eq!(apply_commands(&app, &d).unwrap_err(), "pick faces of one body");
+    d.inputs[0].items.clear();
+    assert_eq!(apply_commands(&app, &d).unwrap_err(), "select the faces to convert first");
+}
+
+/// Edit Feature of a Convert to NURBS brings back every face it has: OK on the unchanged window
+/// leaves the feature as it was saved, and one face taken out leaves the other.
+#[test]
+fn convert_to_nurbs_reopens_with_its_saved_faces() {
+    use solidcraft_engine::doc::FeatureKind;
+    let mut app = app_with(json!([{"command": "solid.box", "params": {"length": 60, "width": 40, "height": 20, "body_name": "Block"}}]));
+    let made = app.session.execute("surface.convert_to_nurbs", &json!({"body": "Block", "faces": [[30, 20, 20], [30, 0, 10]]})).unwrap();
+    let id = made["feature"].as_u64().unwrap();
+    let saved = app.session.doc.feature(id).unwrap().kind.clone();
+
+    app.edit_feature(id);
+    let d = app.dialog.take().unwrap();
+    assert_eq!(d.inputs[0].items.len(), 2);
+    crate::dialogs::run_dialog(&mut app, &d).unwrap();
+    assert_eq!(app.session.doc.feature(id).unwrap().kind, saved, "an unchanged OK");
+
+    app.edit_feature(id);
+    let mut d = app.dialog.take().unwrap();
+    d.inputs[0].items.pop();
+    crate::dialogs::run_dialog(&mut app, &d).unwrap();
+    let mut expected = saved;
+    let FeatureKind::SurfaceConvertToNurbs { faces, .. } = &mut expected else { panic!("a Convert to NURBS") };
+    faces.pop();
+    assert_eq!(app.session.doc.feature(id).unwrap().kind, expected, "one face taken out");
+}
+
 /// A Fair tolerance is a length: a bare value follows the design unit on OK, like Stitch's.
 #[test]
 fn fair_surface_tolerance_is_a_length_in_the_design_unit() {
