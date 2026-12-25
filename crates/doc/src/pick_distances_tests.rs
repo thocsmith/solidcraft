@@ -208,3 +208,28 @@ fn one_distance_at_both_ends_is_named_once() {
     let [said] = dropped.load_warnings.as_slice() else { panic!("{:?}", dropped.load_warnings) };
     assert!(said.contains("(5 mm, 10 mm)"), "{said}");
 }
+
+/// Distances of a Surface Extend that only a newer build can read, and what they go with, go back
+/// into the file as they came, whatever this build changes of the feature: that build then sees
+/// that they are not the feature's any more. Nothing was dropped here, and nothing says so.
+#[test]
+fn a_note_on_distances_this_build_cannot_read_goes_back_with_them() {
+    let mut one = each();
+    if let FeatureKind::SurfaceExtend { edge_distances, varying, .. } = &mut one.features[0].kind {
+        edge_distances.clear();
+        varying.clear();
+    }
+    let mut file = saved(&one);
+    file["format"] = json!(format_string(FORMAT + 2));
+    let sloped = json!([{"slope": "4"}]);
+    let note = json!({"distance": "5", "picks": [[20.0, 10.0, 0.0], [10.0, 20.0, 0.0]]});
+    file["features"][0]["sloped"] = sloped.clone();
+    file["features"][0]["distances_saved_with"] = note.clone();
+    let mut opened = Document::from_json(&file.to_string()).unwrap();
+    assert!(opened.load_warnings.is_empty(), "{:?}", opened.load_warnings);
+    if let FeatureKind::SurfaceExtend { distance, .. } = &mut opened.features[0].kind {
+        *distance = "7".into();
+    }
+    let back = &saved(&opened)["features"][0];
+    assert_eq!((&back["distance"], &back["sloped"], &back["distances_saved_with"]), (&json!("7"), &sloped, &note));
+}
