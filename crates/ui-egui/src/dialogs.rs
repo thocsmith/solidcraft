@@ -2649,7 +2649,8 @@ impl Dialog {
     /// moves the place again; a Hole's optional Target Bodies (#25466) is not visited then
     /// either, so the Face pick stays active. Align's Bodies is optional too (what the From pick
     /// is on moves): it is not visited, nor is a Tangent Plane's At point. A Joint side's snap between two faces is optional
-    /// too, so a face pick goes on to the next face, not to the snap (#29708).
+    /// too, so a face pick goes on to the next face, not to the snap (#29708). So are a Blend's
+    /// Start points.
     fn advance(&mut self) {
         let count = self.visible_input_count();
         let circled = (0..count).any(|index| crate::hole_refs::hidden_input(self, index));
@@ -2657,7 +2658,7 @@ impl Dialog {
             (index == 1 && matches!(self.kind, Kind::Primitive { cmd: "solid.coil", .. }))
                 || ((index == 0 || index >= 3) && matches!(self.kind, Kind::Align { .. }))
                 || (index == 2 && matches!(self.kind, Kind::TangentPlane { .. }))
-                || matches!(self.inputs[index].label, "joint.side_1_snap" | "joint.side_2_snap")
+                || matches!(self.inputs[index].label, "joint.side_1_snap" | "joint.side_2_snap" | crate::dialogs_surface::BLEND_START_POINTS)
                 || crate::dialogs_move::optional_pivot(&self.kind, index)
                 || crate::dialogs_surface::trim_optional_input(&self.kind, index)
                 || crate::hole_refs::hidden_input(self, index)
@@ -9600,6 +9601,15 @@ fn recall(app: &SolveApp, dialog: &mut Dialog) {
             *project = *fresh;
             *direction = *fresh_direction;
         }
+        // Morph's direction was picked on that model, so a new one starts square to the base.
+        (
+            Kind::Surface(crate::dialogs_surface::Surf::Morph { projection, direction, reverse, .. }),
+            Kind::Surface(crate::dialogs_surface::Surf::Morph { projection: fresh, direction: fresh_direction, reverse: fresh_reverse, .. }),
+        ) => {
+            *projection = *fresh;
+            *direction = *fresh_direction;
+            *reverse = *fresh_reverse;
+        }
         (Kind::Sheet(crate::dialogs_sheet::Sm::Flange { own, .. }), Kind::Sheet(crate::dialogs_sheet::Sm::Flange { own: fresh, .. })) => {
             *own = fresh.clone();
         }
@@ -9772,7 +9782,7 @@ fn saved_rows(d: &Dialog, key: &str) -> Vec<(Sel, Value)> {
 /// input's key), so a reference that no selection chip can show does not ask for one (#28024).
 fn input_needs_pick(d: &Dialog, index: usize) -> bool {
     let Some(input) = d.inputs.get(index) else { return false };
-    if !input.items.is_empty() || crate::dialogs_move::optional_pivot(&d.kind, index) {
+    if !input.items.is_empty() || crate::dialogs_move::optional_pivot(&d.kind, index) || input.label == crate::dialogs_surface::BLEND_START_POINTS {
         return false;
     }
     // A list parameter takes everything picked: `feature_commands` never falls back for it.

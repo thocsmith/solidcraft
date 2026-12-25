@@ -6696,8 +6696,10 @@ fn interference_window_copies_its_results() {
 /// points of the component. Offset, Extend, Untrim, Blend, Patch, Fillet, Chamfer and Pipe were
 /// refused ("no face of PB at [70, 35, 25]"), and Unstitch and Reverse Normal kept the shown
 /// points as their picks. Ruled, Match, Fair, Morph and Surface Sweep went the same way, and
-/// Ruled and Morph also keep a direction, which is stored in the component's frame. So did the stored points the form shows no pick for: a Blend's seam and
-/// align points, a Patch's point off the faces and an Extend's up-to point off its target.
+/// Ruled and Morph also keep a direction, which is stored in the component's frame. So did a
+/// Blend's seam, shown as its Start points, and the stored points the form shows no pick for: a
+/// Blend's align points off the model, a Patch's point off the faces and an Extend's up-to point
+/// off its target.
 #[test]
 fn edit_surface_picks_in_a_moved_component_keep_their_saved_points() {
     fn sketch(h: &mut crate::scenario::Harness, name: &str, plane: Value, p0: [i32; 2], p1: [i32; 2]) {

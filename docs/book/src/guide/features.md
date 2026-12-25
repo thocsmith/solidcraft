@@ -609,6 +609,17 @@ local segment. Preview does not change the design; OK creates one editable timel
 The plane follows later path edits. Curved paths use their sampled polyline; absolute distance,
 reference-object placement and multi-curve chains are not yet available in this dialog.
 
+## Morph and Blend Surface
+
+**Morph** moves each point of a shape from a base surface to a target surface. Projection, under
+Options, says how a point finds its place on the base: square to it, or along a direction you pick,
+such as an axis, a straight sketch line or an edge. Reverse Direction takes the other way along it.
+The direction is kept as it was when you picked it.
+
+**Blend Surface** between two closed edges, such as two round rims, offers Start points under
+Options: one point by the From edges, then one by the To edges, where the blend starts round each.
+Leave them empty and SolidCraft pairs the two ends so that the blend does not twist.
+
 ## Splitting a body with another body
 
 **Split Body** (Model › Modify, or Surface › Edit) can cut a body with a surface body of any shape,

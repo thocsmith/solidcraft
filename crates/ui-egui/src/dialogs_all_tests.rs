@@ -525,6 +525,25 @@ fn boundary_recall_keeps_the_rows_but_not_the_curves_settings() {
     assert!(curves.is_empty() && sides.is_empty(), "{curves:?} {sides:?}");
 }
 
+/// A remembered Morph brings back its mapping, not the direction picked on the last model.
+#[test]
+fn morph_recall_starts_square_to_the_base() {
+    use crate::dialogs_surface::Surf;
+    let mut h = Harness::new();
+    h.app.preferences.remember_dialog_values = true;
+    let mut morph = Dialog::for_command(&h.app, "surface.morph").unwrap();
+    let Kind::Surface(Surf::Morph { map_mode, projection, direction, reverse, .. }) = &mut morph.kind else { panic!("morph") };
+    (*map_mode, *projection, *direction, *reverse) = (1, 1, Some(Vec3::new(0.5, 0.0, 1.0)), true);
+    remember(&mut h.app, &morph);
+    let recalled = Dialog::for_command(&h.app, "surface.morph").unwrap();
+    assert!(
+        matches!(recalled.kind, Kind::Surface(Surf::Morph { map_mode: 1, projection: 0, direction: None, reverse: false, .. })),
+        "{:?}",
+        recalled.kind
+    );
+    assert!(recalled.inputs.iter().all(|i| i.label != "Direction"));
+}
+
 #[test]
 fn primitive_dialog_remembers_values_without_reusing_its_picked_placement() {
     let mut h = Harness::new();
@@ -958,7 +977,7 @@ fn pick_boxes_open_under_the_control_that_shows_them() {
         d.op_auto.manual = true;
         super::targets::set_input(&mut d.inputs, &mut d.active, &mut d.extra, 1, true);
     };
-    let cases: [(&str, &str, &str, Set); 17] = [
+    let cases: [(&str, &str, &str, Set); 18] = [
         ("solid.extrude", "dialog:row:Extent Type", TO_OBJECT, to_object),
         ("solid.extrude", "dialog:row:ui.extrude_extent_type_2", TO_OBJECT2, |d| {
             if let Kind::Extrude { direction, .. } = &mut d.kind {
@@ -989,6 +1008,11 @@ fn pick_boxes_open_under_the_control_that_shows_them() {
         ("surface.extrude", "dialog:row:Extent Type", TO_OBJECT, |d| {
             if let Kind::Surface(Surf::Extrude { to_object, .. }) = &mut d.kind {
                 *to_object = true;
+            }
+        }),
+        ("surface.morph", "dialog:row:ui.morph_projection", "Direction", |d| {
+            if let Kind::Surface(Surf::Morph { projection, .. }) = &mut d.kind {
+                *projection = 1;
             }
         }),
         ("construct.plane.at_angle", "dialog:plane_axis_relation", "Pivot", |d| {
