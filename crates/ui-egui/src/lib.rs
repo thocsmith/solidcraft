@@ -33,6 +33,7 @@ pub mod bench_support;
 pub use solidcraft_ui_kit::blur;
 pub mod bom_panel;
 mod boundary_curves;
+mod boundary_sides;
 mod break_links;
 pub mod broken_view_preview;
 pub mod browser;
@@ -247,6 +248,8 @@ mod prompt_cards_tests;
 mod scale_tests;
 #[cfg(test)]
 mod surface_errors_tests;
+#[cfg(test)]
+mod surface_fullness_tests;
 #[cfg(test)]
 mod surface_sides_tests;
 #[cfg(test)]

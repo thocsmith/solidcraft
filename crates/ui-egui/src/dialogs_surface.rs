@@ -235,20 +235,26 @@ crate::dialog_descriptor::dialog_descriptors! {
             },
             /// `continuity`: for a loop of sketch curves, how much of
             /// the sketch's plane each side repeats; for picked edges, how the surface meets the faces
-            /// beside them); `join`: sew the surface into the body of its edges; `curves`: what the
-            /// list of a network's curves set for a curve on a body's edges (#24168).
+            /// beside them); `crown`: how full the middle of a loop of sketch curves is (0: the plain
+            /// surface); `join`: sew the surface into the body of its edges; `curves`: what the
+            /// list of a network's curves set for a curve on a body's edges (#24168); `sides`: what
+            /// the list of a loop's curves set for each side.
             Boundary {
                 continuity: Continuity,
+                crown: f64,
                 join: bool,
                 curves: Vec<crate::boundary_curves::CurveSetting>,
+                sides: Vec<crate::boundary_sides::SideSetting>,
             },
             /// `continuity`: how a patch on edges meets the faces
-            /// beside its loop); `edges`: the edges of the loop that meet theirs with a continuity
+            /// beside its loop); `crown`: how full its middle is (0: the plain patch);
+            /// `edges`: the edges of the loop that meet theirs with a continuity
             /// of their own; `loops`: the 3D loops of the patch being edited, each with its sketch and
             /// the curves that stand for it among the picks (`patch_3d_loops`); `lost`: its sketch and the
             /// picks it opened with, when the sketch no longer has one of those loops.
             Patch {
                 continuity: Continuity,
+                crown: f64,
                 edges: Vec<PatchEdge>,
                 loops: Vec<(u64, usize, Vec<String>)>,
                 lost: Option<(u64, Vec<Sel>)>,
@@ -377,6 +383,12 @@ pub(crate) fn loft_continuity_rows(host: &mut impl ToolBody, id: &str, continuit
     let offered = Construction::LoftEnds.offered();
     continuity_row(host, "Start continuity", &format!("{id}_cont0"), first, &offered);
     continuity_row(host, "End continuity", &format!("{id}_cont1"), last, &offered);
+}
+
+/// A Fullness row, the commands' `crown`: 0 is the plain surface, more is fuller, less is flatter.
+/// Whether Enter was pressed in it.
+fn fullness_row(host: &mut impl ToolBody, id: &str, label: &str, value: &mut f64, help: &str) -> bool {
+    render(host, [Field::numeric(id, Numeric::Number(label, value, -0.9..=3.0, 0.01, "")).with_help(help)])
 }
 
 /// [`continuity_row`] with a feature's own line under the orders' hover lines (what a patch does
@@ -516,6 +528,16 @@ fn patch_edge_rows(host: &mut impl ToolBody, all: Continuity, own: &mut Vec<Patc
     }
 }
 
+/// Whether Fullness shapes a patch on `picks`: one on a loop of a body's edges (a sketch's profiles
+/// and loops are filled flat), and with points to pass `through` only where one of its edges is
+/// Tangent or higher, as the command takes it.
+fn patch_takes_fullness(picks: &[Sel], through: &[Sel], all: Continuity, own: &[PatchEdge]) -> bool {
+    let order = |x: &Sel| own.iter().find(|e| patch_edge_holds(e, x)).map_or(all, |e| e.g);
+    !picks.is_empty()
+        && picks.iter().all(|x| matches!(x, Sel::Edge { .. }))
+        && (through.is_empty() || picks.iter().any(|x| order(x) != Continuity::G0))
+}
+
 fn blend_orders() -> Vec<Continuity> {
     Construction::Bridge.offered()
 }
@@ -527,7 +549,7 @@ pub(crate) fn boundary_orders() -> Vec<Continuity> {
 
 /// What a boundary's Continuity row offers: the loop patch is a bridge and builds up to
 /// Curvature change (G3), a curve network up to Curvature (G2).
-fn boundary_form_orders(looped: bool) -> Vec<Continuity> {
+pub(crate) fn boundary_form_orders(looped: bool) -> Vec<Continuity> {
     if looped { Construction::Bridge.offered() } else { boundary_orders() }
 }
 
@@ -748,9 +770,7 @@ fn inputs(k: &Surf) -> Vec<SelInput> {
             SelInput::new("To edges", EDGES, true).chains(),
             SelInput::new("Align points", VERTICES | FACES | POINTS, true).places().tip("ui.surface_blend_align_tip"),
         ],
-        Surf::Boundary { .. } => {
-            vec![SelInput::new("Curves", CURVES | EDGES, true).chains(), SelInput::new("Cross curves", CURVES | EDGES, true).chains()]
-        }
+        Surf::Boundary { .. } => crate::boundary_sides::inputs(),
         Surf::OffsetCurve(_) => crate::dialogs_offset_curve::inputs(),
         Surf::Helix(_) => crate::dialogs_helix::inputs(),
         Surf::Midsurface(_) => crate::dialogs_midsurface::inputs(),
@@ -836,8 +856,8 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
         "sketch.helix" => Surf::Helix(crate::dialogs_helix::HelixOpts::new(crate::dialogs::length_default(&app.session, "5"))),
         "surface.midsurface" => Surf::Midsurface(crate::dialogs_midsurface::MidOpts::default()),
         "surface.blend" => Surf::Blend { continuity: [Continuity::G1; 2], bulge: [0.0, 0.0], stitch: false },
-        "surface.boundary" => Surf::Boundary { continuity: Continuity::G1, join: false, curves: Vec::new() },
-        "surface.patch" => Surf::Patch { continuity: Continuity::G0, edges: Vec::new(), loops: Vec::new(), lost: None },
+        "surface.boundary" => Surf::Boundary { continuity: Continuity::G1, crown: 0.0, join: false, curves: Vec::new(), sides: Vec::new() },
+        "surface.patch" => Surf::Patch { continuity: Continuity::G0, crown: 0.0, edges: Vec::new(), loops: Vec::new(), lost: None },
         "form.refined_weld" => Surf::RefinedWeld,
         "surface.unstitch" => Surf::Unstitch,
         "surface.reverse_normal" => Surf::ReverseNormal,
@@ -1185,13 +1205,17 @@ pub(crate) fn rows(
             enter |= render(host, [Field::section("se_advanced", "Advanced", false, fields).reveal(std::mem::take(show_advanced))]);
             *offset_start = start_mode == 1;
         }
-        Surf::Patch { continuity, edges, lost, .. } => {
+        Surf::Patch { continuity, crown, edges, lost, .. } => {
             // Once the picks change, what is picked is what is wanted, also the same ones again.
             if lost.as_ref().is_some_and(|(_, opened)| opened != items(inputs, 0)) {
                 *lost = None;
             }
             continuity_row_noted(host, "Continuity", "pa_cont", continuity, &patch_orders(), Some(&patch_corner_note()));
             patch_edge_rows(host, *continuity, edges, items(inputs, 0));
+            // A value a script saved where it shapes nothing stays in view, as it is sent again.
+            if patch_takes_fullness(items(inputs, 0), items(inputs, 1), *continuity, edges) || *crown != 0.0 {
+                enter |= fullness_row(host, "pa_fullness", "ui.fullness", crown, tr!("ui.fullness_patch_tip"));
+            }
         }
         Surf::Blend { continuity, bulge, stitch } => {
             let [from, to] = continuity;
@@ -1202,7 +1226,7 @@ pub(crate) fn rows(
             enter |= render(host, [Field::numeric("to_bulge", Numeric::Number("End bulge", to_bulge, -0.9..=3.0, 0.01, ""))]);
             render(host, [Field::section("blend_options", "Options", true, vec![Field::toggle("stitch", "Stitch to both bodies", stitch)])]);
         }
-        Surf::Boundary { continuity, join, .. } => {
+        Surf::Boundary { continuity, crown, join, sides, .. } => {
             // Every curve on a body's edges takes this row's continuity, except a curve whose own
             // was chosen in the list of curves: that one keeps its own whatever this row says, as
             // Patch keeps an edge's own continuity beside its one for all. Choosing this row's
@@ -1220,6 +1244,9 @@ pub(crate) fn rows(
             let mut op = usize::from(*join);
             render(host, [Field::choice("bo_op", "Operation", &mut op, &BOUNDARY_OPS)]);
             *join = op == 1;
+            if boundary_shows_fullness(*join, inputs, *continuity, sides, *crown) {
+                enter |= fullness_row(host, "bo_fullness", "ui.fullness", crown, tr!("ui.fullness_boundary_tip"));
+            }
         }
         Surf::Trim { extend, stitch, project, .. } => {
             let mut options = vec![Field::toggle("extend", "Extend to meet", extend), Field::toggle("stitch", "Stitch the kept pieces", stitch)];
@@ -1930,11 +1957,12 @@ fn sketch_tool(app: &SolveApp, sketch: u64) -> Option<Sel> {
 }
 
 /// One curve of a boundary surface as the dialog picks it: sketch curves of one sketch, or edges
-/// of one body, that meet end to end.
+/// of one body, that meet end to end, or a point that stands for a side.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Chain {
     Sketch { sketch: u64, ids: Vec<String> },
     Edges { body: String, points: Vec<Vec3> },
+    Point(Vec3),
 }
 
 /// The picks grouped into curves: picks of one sketch (or one body) whose ends meet run on into
@@ -1942,6 +1970,12 @@ pub(crate) enum Chain {
 /// chain comes with the picks it holds (indices into `picks`, in pick order), so a list of
 /// curves and the command group the picks alike.
 pub(crate) fn grouped(s: &solidcraft_engine::Session, picks: &[Sel]) -> Result<Vec<(Chain, Vec<usize>)>, String> {
+    grouped_apart(s, picks, &[])
+}
+
+/// [`grouped`], with picks that meet at one of `sides` left apart: a point that stands for a side of
+/// a boundary is where the curves across start, each a curve of its own.
+pub(crate) fn grouped_apart(s: &solidcraft_engine::Session, picks: &[Sel], sides: &[Vec3]) -> Result<Vec<(Chain, Vec<usize>)>, String> {
     let st = crate::open_meshing::session_world(s);
     // Each pick: what it belongs to (a sketch or a body), its ends, and how it joins a chain.
     let mut parts: Vec<(Chain, [Vec3; 2])> = Vec::with_capacity(picks.len());
@@ -1975,6 +2009,10 @@ pub(crate) fn grouped(s: &solidcraft_engine::Session, picks: &[Sel]) -> Result<V
                 let (Some(a), Some(z)) = (e.first(), e.last()) else { return Err("a picked edge has no points".into()) };
                 parts.push((Chain::Edges { body: body.clone(), points: vec![*point] }, [*a, *z]));
             }
+            _ if crate::selection::is_point(x) || matches!(x, Sel::PlacedSketchPoint { .. }) => {
+                let at = crate::boundary_sides::point_of(s, x).ok_or("a picked point is no longer in its sketch")?;
+                parts.push((Chain::Point(at), [at, at]));
+            }
             _ => return Err("pick sketch curves or edges".into()),
         }
     }
@@ -1983,7 +2021,8 @@ pub(crate) fn grouped(s: &solidcraft_engine::Session, picks: &[Sel]) -> Result<V
         (Chain::Edges { body: x, .. }, Chain::Edges { body: y, .. }) => x == y,
         _ => false,
     };
-    let meet = |a: &[Vec3; 2], b: &[Vec3; 2]| a.iter().any(|p| b.iter().any(|q| p.dist(*q) <= 1e-6 * (1.0 + p.len())));
+    let near = |p: Vec3, q: Vec3| p.dist(q) <= 1e-6 * (1.0 + p.len());
+    let meet = |a: &[Vec3; 2], b: &[Vec3; 2]| a.iter().any(|p| !sides.iter().any(|side| near(*p, *side)) && b.iter().any(|q| near(*p, *q)));
     // Union the picks that meet, keeping the first pick of each chain in front.
     let mut group: Vec<usize> = (0..parts.len()).collect();
     fn root(group: &[usize], mut i: usize) -> usize {
@@ -2022,6 +2061,8 @@ pub(crate) fn grouped(s: &solidcraft_engine::Session, picks: &[Sel]) -> Result<V
                 }
                 held.push(i);
             }
+            // A point joins nothing.
+            Some((_, Chain::Point(_), held)) => held.push(i),
             None => out.push((r, part, vec![i])),
         }
     }
@@ -2039,6 +2080,24 @@ pub(crate) fn boundary_loop(s: &solidcraft_engine::Session, join: bool, inputs: 
 fn boundary_loop_shape(join: bool, inputs: &[SelInput]) -> bool {
     let (picks, across) = (items(inputs, 0), items(inputs, 1));
     across.is_empty() && !join && picks.curve_ids().len() == picks.len() && (2..=4).contains(&picks.len())
+}
+
+/// Whether Boundary Surface shows Fullness: for a loop of three or four curves of one sketch, and
+/// for two where the surface leaves either of them Tangent or higher, by the Continuity row or by
+/// that side's own (at Position on both it runs straight from one to the other). A saved value on
+/// two curves at Position stays in view. A network takes none.
+fn boundary_shows_fullness(
+    join: bool,
+    inputs: &[SelInput],
+    continuity: Continuity,
+    sides: &[crate::boundary_sides::SideSetting],
+    crown: f64,
+) -> bool {
+    let picks = items(inputs, 0);
+    let mut named = picks.iter().filter_map(pick_sketch);
+    let one_sketch = named.next().is_none_or(|first| named.all(|k| k == first));
+    let leaves = || picks.iter().any(|pick| crate::boundary_sides::level(sides, continuity, pick) != Continuity::G0);
+    boundary_loop_shape(join, inputs) && one_sketch && (picks.len() > 2 || crown != 0.0 || leaves())
 }
 
 pub(crate) const SPLIT_MISSING_TARGET: &str = "_split_missing_target";
@@ -2160,6 +2219,8 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                     SurfaceSection::Chain(Chain::Edges { body, points }) => {
                         json!({"body": body, "edges": points.into_iter().map(pt).collect::<Vec<_>>()})
                     }
+                    // A loft's point sections are not chains.
+                    SurfaceSection::Chain(Chain::Point(_)) => return Err("pick sketch curves or edges".into()),
                 });
             }
             if sections.len() < 2 {
@@ -2211,25 +2272,30 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             }
             ("surface.blend", p)
         }
-        Surf::Boundary { continuity, join, curves } => {
+        Surf::Boundary { continuity, crown, join, curves, sides } => {
             need(0, "the curves (sketch curves or edges)")?;
             // Two to four sketch curves of one sketch and nothing across: the loop patch.
             match boundary_loop(&app.session, *join, inputs) {
                 Some(sk) => {
                     let mut p = json!({"sketch": sk, "curves": items(inputs, 0).curve_ids()});
-                    // Orders that differ from side to side (kept from the feature) stand as they are.
+                    // Orders the loop patch does not build (kept from the feature) stand as they are.
                     if !extra.contains_key("continuity") {
-                        p["continuity"] = json!(continuity.as_str());
+                        p["continuity"] = crate::boundary_sides::sent(sides, *continuity, items(inputs, 0));
+                    }
+                    if *crown != 0.0 {
+                        p["crown"] = json!(crown);
                     }
                     ("surface.boundary", p)
                 }
                 None => {
                     // Each curve as the list names it (U1…, V1…): a curve on a body's edges with
                     // its own continuity and tangent strength, else the Continuity row's.
+                    let points = crate::boundary_sides::points(&app.session, inputs);
                     let side = |input: usize| -> Result<Vec<Value>, String> {
                         let picks = items(inputs, input);
                         let curve = |(c, held): (Chain, Vec<usize>)| match c {
                             Chain::Sketch { sketch, ids } => json!({"sketch": sketch, "curves": ids}),
+                            Chain::Point(at) => json!({"point": pt(at)}),
                             Chain::Edges { body, points } => {
                                 let sels: Vec<&Sel> = held.iter().filter_map(|k| picks.get(*k)).collect();
                                 let (g, strength) = crate::boundary_curves::sent(curves, *continuity, input, &sels);
@@ -2243,7 +2309,7 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                                 v
                             }
                         };
-                        Ok(grouped(&app.session, picks)?.into_iter().map(curve).collect())
+                        Ok(grouped_apart(&app.session, picks, &points)?.into_iter().map(curve).collect())
                     };
                     let u: Vec<Value> = side(0)?;
                     let v: Vec<Value> = side(1)?;
@@ -2258,7 +2324,7 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                 }
             }
         }
-        Surf::Patch { continuity, edges: own, loops: kept, lost } => {
+        Surf::Patch { continuity, crown, edges: own, loops: kept, lost } => {
             need(0, "a boundary (sketch profiles, a loop of 3D curves or a loop of edges)")?;
             let picks = items(inputs, 0);
             // Left as it opened, it would be saved without the loop that is gone.
@@ -2267,7 +2333,7 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                 return Err(format!("a 3D loop of this patch is no longer in sketch `{sketch}`: clear Boundary and pick what the patch should fill"));
             }
             let profiles: Vec<(u64, usize)> = picks.profiles();
-            if let Some((sk, _)) = profiles.first() {
+            let mut p = if let Some((sk, _)) = profiles.first() {
                 let idx: Vec<usize> = profiles.iter().filter(|(s, _)| s == sk).map(|(_, i)| *i).collect();
                 let mut p = json!({"sketch": sk, "profiles": idx});
                 // A Patch with sketch-plane profiles and 3D loops keeps both (#35243).
@@ -2277,9 +2343,9 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                     }
                     p["profiles_3d"] = json!(loops);
                 }
-                ("surface.patch", p)
+                p
             } else if let Some((sk, loops)) = patch_3d_loops(app, picks, kept)? {
-                ("surface.patch", json!({"sketch": sk, "profiles_3d": loops}))
+                json!({"sketch": sk, "profiles_3d": loops})
             } else {
                 let edges: Vec<Value> = picks.edge_points().into_iter().map(pt).collect();
                 let body = picks.iter().find_map(|x| if let Sel::Edge { body, .. } = x { Some(body.clone()) } else { None });
@@ -2305,8 +2371,12 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                 if !points.is_empty() {
                     p["points"] = json!(points);
                 }
-                ("surface.patch", p)
+                p
+            };
+            if *crown != 0.0 {
+                p["crown"] = json!(crown);
             }
+            ("surface.patch", p)
         }
         Surf::Offset { chain, tolerance, .. } => {
             need(0, "the faces to offset")?;
@@ -2905,29 +2975,36 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
         }
         FeatureKind::SurfaceBoundary { sketch, curves, orders, crown, samples, .. } => {
             let first = orders.first().copied().unwrap_or(Continuity::G1);
-            let offered = boundary_form_orders(true).contains(&first);
-            // What the dialog does not show is kept as it was: a crown, the stations, and orders
-            // that differ from side to side or that the loop patch does not build.
+            let levels = boundary_form_orders(true);
+            let offered = levels.contains(&first);
+            // What the dialog does not show is kept as it was: the stations, and orders that the
+            // loop patch does not build.
             let mut extra = Map::new();
-            if *crown != 0.0 {
-                extra.insert("crown".into(), json!(crown));
-            }
             if *samples != solidcraft_engine::doc::BOUNDARY_SAMPLES {
                 extra.insert("samples".into(), json!(samples));
             }
-            if !offered || orders.iter().any(|o| *o != first) {
+            let shown = orders.iter().all(|o| levels.contains(o));
+            if !shown {
                 extra.insert("continuity".into(), json!(orders.iter().map(|o| o.as_str()).collect::<Vec<_>>()));
             }
-            let k = Surf::Boundary { continuity: if offered { first } else { Continuity::G1 }, join: false, curves: Vec::new() };
+            let picks: Vec<Sel> = curves.iter().map(|id| crate::selection::curve_pick(id, sketch.0, s.active_sketch)).collect();
+            let sides = if shown { crate::boundary_sides::restored(&picks, orders, first) } else { Vec::new() };
+            let k =
+                Surf::Boundary { continuity: if offered { first } else { Continuity::G1 }, crown: *crown, join: false, curves: Vec::new(), sides };
             let mut ins = inputs(&k);
+            if !solidcraft_engine::doc::is_identity(frame) {
+                crate::boundary_sides::without_points(&mut ins);
+            }
             if let Some(inp) = ins.first_mut() {
-                inp.items = curves.iter().map(|id| crate::selection::curve_pick(id, sketch.0, s.active_sketch)).collect();
+                inp.items = picks;
             }
             return Some((Kind::Surface(k), ins, extra));
         }
         FeatureKind::SurfaceNetwork { u, v, operation } => {
-            // A network with a point for a side has nothing to pick it with here.
-            if u.iter().chain(v).any(|c| c.point.is_some()) {
+            // An edit keeps a point's numbers as they are sent, so in a part that was moved the point
+            // would move on OK: there such a network has no window (`boundary_sides::without_points`).
+            let placed = !solidcraft_engine::doc::is_identity(frame);
+            if placed && u.iter().chain(v).any(|c| c.point.is_some()) {
                 return None;
             }
             // The Continuity row shows the first edge curve's; a curve that differs from it, or has a
@@ -2948,10 +3025,25 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                         settings.extend(crate::boundary_curves::restored(input, &edges, c.continuity, g, strength));
                     }
                     picks.extend(edges);
+                    picks.extend(c.point.as_ref().map(|p| Sel::Vertex { body: String::new(), point: p.0 }));
                 }
                 fill.push(picks);
             }
-            (Surf::Boundary { continuity: g, join: *operation == solidcraft_engine::doc::Operation::Join, curves: settings }, fill)
+            let k = Surf::Boundary {
+                continuity: g,
+                crown: 0.0,
+                join: *operation == solidcraft_engine::doc::Operation::Join,
+                curves: settings,
+                sides: Vec::new(),
+            };
+            let mut ins = inputs(&k);
+            if placed {
+                crate::boundary_sides::without_points(&mut ins);
+            }
+            for (inp, picks) in ins.iter_mut().zip(fill) {
+                inp.items = picks;
+            }
+            return Some((Kind::Surface(k), ins, kept));
         }
         FeatureKind::SurfaceLoft { sections, rails, rail_fit, centerline, continuity, crown, connectors, leave, sampled_sections, .. } => {
             // What the dialog does not show is kept as it was: each end's crown, a loft saved
@@ -3065,13 +3157,10 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                 }
             }
             // An edge with a continuity of its own comes back on the pick it was made from. What
-            // the dialog does not show is kept as it was: the crown, an edge continuity whose
+            // the dialog does not show is kept as it was: an edge continuity whose
             // edge is not among the picks any more, and points that are not on a face any more.
             let through: Vec<Sel> = points.iter().filter_map(|p| crate::dialogs::face_sel(s, p.0)).collect();
             let mut extra = Map::new();
-            if *crown != 0.0 {
-                extra.insert("crown".into(), json!(crown));
-            }
             let mut own = Vec::new();
             let mut lost = false;
             for e in &continuity.edges {
@@ -3095,7 +3184,8 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             if through.len() != points.len() {
                 extra.insert("points".into(), json!(points.iter().map(&shown).collect::<Vec<_>>()));
             }
-            let k = Surf::Patch { continuity: continuity.all, edges: own, loops, lost: loop_gone.map(|sketch| (sketch, sels.clone())) };
+            let k =
+                Surf::Patch { continuity: continuity.all, crown: *crown, edges: own, loops, lost: loop_gone.map(|sketch| (sketch, sels.clone())) };
             let mut ins = inputs(&k);
             for (input, picks) in ins.iter_mut().zip([sels, through]) {
                 input.items = picks;

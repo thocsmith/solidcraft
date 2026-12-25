@@ -2,7 +2,8 @@
 //! curves across become a network with its continuity and operation, curves that meet end to end
 //! are one chain, and Edit Feature brings a network back as it was. The list of a network's
 //! curves (#24168) names each curve as the command does, with a curve on a body's edges' own
-//! continuity and tangent strength, and tags the curves in the view.
+//! continuity and tangent strength, and tags the curves in the view. The list of a loop's curves
+//! gives each side its own continuity, and a point stands for a side.
 use crate::boundary_curves::{CurveSetting, chosen, sent, set};
 use crate::dialogs::Kind;
 use crate::dialogs_surface::Surf;
@@ -160,7 +161,7 @@ fn curves_that_meet_are_one_chain() {
     h.app.run("sketch.line", json!({"points":[[10,0],[10,8]],"ids":["d"]})).unwrap();
     h.app.run("sketch.finish", json!({})).unwrap();
     let sketch = h.app.session.doc.find_feature("Net").unwrap().id;
-    let k = Surf::Boundary { continuity: Continuity::G0, join: false, curves: Vec::new() };
+    let k = Surf::Boundary { continuity: Continuity::G0, crown: 0.0, join: false, curves: Vec::new(), sides: Vec::new() };
     let (_, mut inputs) = crate::dialogs_surface::start(&h.app, "surface.boundary").unwrap();
     inputs[0].items = ["a2", "b", "a1"].iter().map(|id| Sel::SketchCurve { id: (*id).into(), sketch: None }).collect();
     inputs[1].items = ["c", "d"].iter().map(|id| Sel::SketchCurve { id: (*id).into(), sketch: None }).collect();
@@ -342,7 +343,7 @@ fn the_continuity_row_leaves_a_curve_its_own() {
     let (_, mut inputs) = crate::dialogs_surface::start(&h.app, "surface.boundary").unwrap();
     inputs[0].items = vec![a.clone(), b.clone()];
     let u = |global: Continuity, curves: &[CurveSetting]| -> Vec<Value> {
-        let k = Surf::Boundary { continuity: global, join: false, curves: curves.to_vec() };
+        let k = Surf::Boundary { continuity: global, crown: 0.0, join: false, curves: curves.to_vec(), sides: Vec::new() };
         let p = &crate::dialogs_surface::commands(&h.app, &k, &inputs, &Map::new()).unwrap()[0].1;
         p["u"].as_array().unwrap().iter().map(|c| json!([c.get("continuity"), c.get("strength")])).collect()
     };
@@ -563,4 +564,309 @@ fn a_curves_pieces_join_end_to_end_for_its_tag() {
     let line = crate::boundary_curves::joined(vec![vec![p(1.0), p(2.0)], vec![p(3.0), p(2.0)], vec![p(1.0), p(0.0)]]);
     assert_eq!((line.first().copied(), line.last().copied()), (Some(p(0.0)), Some(p(3.0))), "{line:?}");
     assert_eq!(crate::selection::polyline_mid(&line), p(1.5));
+}
+
+/// Two lines of the sketch "Pair" that do not meet: a loop of two curves, whose sides each leave
+/// their curve at their own level.
+fn pair(h: &mut Harness) -> [Sel; 2] {
+    h.app.run("sketch.create", json!({"plane":"XY","name":"Pair"})).unwrap();
+    h.app.run("sketch.line", json!({"points":[[0, 0], [40, 0]],"ids":["a"]})).unwrap();
+    h.app.run("sketch.line", json!({"points":[[5, 30], [30, 40]],"ids":["b"]})).unwrap();
+    h.app.run("sketch.finish", json!({})).unwrap();
+    let sketch = h.app.session.doc.find_feature("Pair").unwrap().id;
+    ["a", "b"].map(|id| crate::selection::curve_pick(id, sketch, None))
+}
+
+/// A 40 by 30 rectangle of four lines, the loop of four curves.
+fn rectangle(h: &mut Harness) -> Vec<Sel> {
+    h.app.run("sketch.create", json!({"plane":"XY","name":"Loop"})).unwrap();
+    for (id, a, b) in [("s1", [0, 0], [40, 0]), ("s2", [40, 0], [40, 30]), ("s3", [40, 30], [0, 30]), ("s4", [0, 30], [0, 0])] {
+        h.app.run("sketch.line", json!({"points":[a, b],"ids":[id]})).unwrap();
+    }
+    h.app.run("sketch.finish", json!({})).unwrap();
+    let sketch = h.app.session.doc.find_feature("Loop").unwrap().id;
+    ["s1", "s2", "s3", "s4"].map(|id| crate::selection::curve_pick(id, sketch, None)).to_vec()
+}
+
+/// A quarter disc of radius 40 about (10, 0), its straight sides `x` and `y`: its round side, and the
+/// point of its corner.
+fn fan(h: &mut Harness) -> (Sel, Sel) {
+    h.app.run("sketch.create", json!({"plane":"XY","name":"Fan"})).unwrap();
+    let c = 40.0 * std::f64::consts::FRAC_1_SQRT_2;
+    h.app.run("sketch.arc.three_point", json!({"start":[50, 0],"end":[10, 40],"through":[10.0 + c, c],"id":"arc"})).unwrap();
+    h.app.run("sketch.line", json!({"points":[[10, 0], [50, 0]],"ids":["x"]})).unwrap();
+    h.app.run("sketch.line", json!({"points":[[10, 40], [10, 0]],"ids":["y"]})).unwrap();
+    h.app.run("sketch.finish", json!({})).unwrap();
+    let sketch = h.app.session.doc.find_feature("Fan").unwrap().id;
+    (crate::selection::curve_pick("arc", sketch, None), Sel::SketchPoint { id: format!("{sketch}:arc.center") })
+}
+
+fn edited(h: &mut Harness, name: &str) {
+    h.step(&json!({"call":"ui.editFeature","params":{"feature":name}})).unwrap();
+    h.frames(8);
+    assert!(h.app.dialog.is_some(), "{name} has no window: {:?}", h.app.status);
+}
+
+fn kind_of(h: &Harness, name: &str) -> FeatureKind {
+    h.app.session.doc.find_feature(name).unwrap().kind.clone()
+}
+
+fn orders_of(h: &Harness, name: &str) -> Vec<Continuity> {
+    match kind_of(h, name) {
+        FeatureKind::SurfaceBoundary { orders, .. } => orders,
+        k => panic!("{k:?}"),
+    }
+}
+
+fn set_row(h: &mut Harness, g: Continuity) {
+    let Some(Kind::Surface(Surf::Boundary { continuity, .. })) = h.app.dialog.as_mut().map(|d| &mut d.kind) else { panic!("no boundary") };
+    *continuity = g;
+    h.frames(2);
+}
+
+/// The list of a loop of two curves gives each side its own continuity. A side follows the
+/// Continuity row until another level is chosen for it, an edit brings each back, and a side put
+/// back on the row's level stays so after reopening.
+#[test]
+fn each_side_of_a_loop_has_its_own_continuity() {
+    let mut h = Harness::new();
+    let picks = pair(&mut h);
+    started(&mut h, picks.to_vec(), vec![]);
+    assert_eq!(sent_list(&h, "continuity"), json!("g1"), "one word while the sides are alike");
+    assert!(!shown("dialog:a continuity"), "the list starts folded");
+    click(&mut h, "dialog:list_toggle:Curves");
+    assert!(shown("dialog:a continuity") && shown("dialog:b continuity"));
+    assert!(painted(&h, "Pair a") && painted(&h, "Pair b"));
+    assert!(!shown("dialog:list:Curves:0:remove"), "the cards take the place of the plain list");
+    click(&mut h, "dialog:b continuity");
+    assert!(shown("dialog:b continuity:Curvature change (G3)"), "a side offers what the loop does");
+    click(&mut h, "dialog:b continuity:Curvature (G2)");
+    assert_eq!(sent_list(&h, "continuity"), json!(["g1", "g2"]), "only that side changes");
+    assert!(matches!(&h.app.dialog.as_ref().unwrap().kind, Kind::Surface(Surf::Boundary { continuity: Continuity::G1, .. })), "the row stays");
+    set_row(&mut h, Continuity::G0);
+    assert_eq!(sent_list(&h, "continuity"), json!(["g0", "g2"]), "the other side follows the row");
+    ok(&mut h);
+    let name = h.app.session.doc.features.last().unwrap().name.clone();
+    assert_eq!(orders_of(&h, &name), [Continuity::G0, Continuity::G2]);
+    let saved = kind_of(&h, &name);
+
+    edited(&mut h, &name);
+    assert_eq!(sent_list(&h, "continuity"), json!(["g0", "g2"]), "each side's own is back");
+    ok(&mut h);
+    assert_eq!(kind_of(&h, &name), saved, "opened and closed, nothing changes");
+
+    edited(&mut h, &name);
+    click(&mut h, "dialog:list_toggle:Curves");
+    click(&mut h, "dialog:b continuity");
+    click(&mut h, "dialog:b continuity:Position (G0)");
+    assert_eq!(sent_list(&h, "continuity"), json!("g0"));
+    ok(&mut h);
+    edited(&mut h, &name);
+    let Kind::Surface(Surf::Boundary { sides, .. }) = &h.app.dialog.as_ref().unwrap().kind else { panic!("no boundary") };
+    assert!(sides.is_empty(), "{sides:?}");
+    set_row(&mut h, Continuity::G2);
+    assert_eq!(sent_list(&h, "continuity"), json!("g2"), "both sides follow the row again");
+}
+
+/// On four curves only the highest level counts, so a plain loop lists its picks. One saved with a
+/// level of its own on a side shows the cards, and OK leaves it as it was; put back on the row's
+/// level the card stays while the window is open, and is gone when the feature opens again.
+#[test]
+fn a_loop_of_four_shows_its_sides_only_when_one_has_its_own_level() {
+    let mut h = Harness::new();
+    let picks = rectangle(&mut h);
+    started(&mut h, picks, vec![]);
+    click(&mut h, "dialog:list_toggle:Curves");
+    assert!(shown("dialog:list:Curves:0:remove") && !shown("dialog:s1 continuity"), "the picks");
+    h.app.dialog = None;
+    h.app
+        .run("surface.boundary", json!({"sketch":"Loop","curves":["s1","s2","s3","s4"],"continuity":["g0","g2","g0","g0"],"crown":0.3,"name":"Dome"}))
+        .unwrap();
+    let saved = kind_of(&h, "Dome");
+    edited(&mut h, "Dome");
+    ok(&mut h);
+    assert_eq!(kind_of(&h, "Dome"), saved, "opened and closed, nothing changes");
+
+    edited(&mut h, "Dome");
+    click(&mut h, "dialog:list_toggle:Curves");
+    assert!(shown("dialog:s1 continuity") && shown("dialog:s2 continuity") && !shown("dialog:list:Curves:0:remove"), "the cards");
+    click(&mut h, "dialog:s2 continuity");
+    click(&mut h, "dialog:s2 continuity:Position (G0)");
+    assert_eq!(sent_list(&h, "continuity"), json!("g0"));
+    assert!(shown("dialog:s2 continuity"), "the card does not go from under the pointer");
+    ok(&mut h);
+    assert!(orders_of(&h, "Dome").iter().all(|g| *g == Continuity::G0));
+    edited(&mut h, "Dome");
+    click(&mut h, "dialog:list_toggle:Curves");
+    assert!(shown("dialog:list:Curves:0:remove") && !shown("dialog:s1 continuity"), "the picks again");
+}
+
+/// A side's card takes its curve out, with the level set on it; the other side keeps its own.
+#[test]
+fn a_side_removed_takes_its_level_along() {
+    let mut h = Harness::new();
+    let [a, b] = pair(&mut h);
+    started(&mut h, vec![a.clone(), b.clone()], vec![]);
+    let Some(Kind::Surface(Surf::Boundary { sides, .. })) = h.app.dialog.as_mut().map(|d| &mut d.kind) else { panic!("no boundary") };
+    crate::boundary_sides::set(sides, Continuity::G1, &a, Continuity::G0);
+    crate::boundary_sides::set(sides, Continuity::G1, &b, Continuity::G2);
+    h.frames(2);
+    assert_eq!(sent_list(&h, "continuity"), json!(["g0", "g2"]));
+    click(&mut h, "dialog:list_toggle:Curves");
+    click(&mut h, "dialog:list:Curves:b:remove");
+    assert_eq!(h.app.dialog.as_ref().unwrap().inputs[0].items, vec![a.clone()]);
+    h.app.dialog.as_mut().unwrap().inputs[0].items = vec![a, b];
+    h.frames(2);
+    assert_eq!(sent_list(&h, "continuity"), json!(["g0", "g1"]), "picked again, it follows the row");
+}
+
+/// A sketch point stands for a side: the round side of a quarter disc and its centre make the
+/// disc, the list names the point as a curve of its own, and Edit Feature brings it back where it
+/// was saved.
+#[test]
+fn a_point_stands_for_a_side() {
+    let mut h = Harness::new();
+    let (arc, centre) = fan(&mut h);
+    started(&mut h, vec![arc.clone(), centre], vec![]);
+    let u = sent_list(&h, "u");
+    let at: Vec<f64> = u[1]["point"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+    assert!((at[0] - 10.0).abs() < 1e-6 && at[1].abs() < 1e-6 && at[2].abs() < 1e-6, "{u}");
+    assert_eq!(u[0]["curves"], json!(["arc"]), "{u}");
+    ok(&mut h);
+    let name = h.app.session.doc.features.last().unwrap().name.clone();
+    let area = |h: &mut Harness| {
+        let body = h.app.session.world_state().unwrap().bodies[0].name.clone();
+        h.app.run("model.faces", json!({"body": body})).unwrap()["faces"][0]["area"].as_f64().unwrap()
+    };
+    let quarter = std::f64::consts::PI * 400.0;
+    assert!((area(&mut h) - quarter).abs() < 0.1, "a quarter disc of radius 40");
+
+    let saved = kind_of(&h, &name);
+    edited(&mut h, &name);
+    assert!(matches!(&h.app.dialog.as_ref().unwrap().inputs[0].items[1], Sel::Vertex { body, .. } if body.is_empty()));
+    ok(&mut h);
+    assert_eq!(kind_of(&h, &name), saved, "opened and closed, the point stays where it was");
+}
+
+/// The corner of a body stands for a side as well, off the sketch's plane too. Its row has no
+/// continuity, its tag sits at the corner, and its remove button takes it out.
+#[test]
+fn a_corner_of_a_body_is_a_row_of_its_own() {
+    let mut h = Harness::new();
+    let (arc, _) = fan(&mut h);
+    h.app.run("solid.box", json!({"corner":[0, -10, 0],"length":10,"width":10,"height":30})).unwrap();
+    let body = h.app.session.world_state().unwrap().bodies[0].name.clone();
+    let corner = Sel::Vertex { body, point: Vec3::new(10.0, 0.0, 30.0) };
+    started(&mut h, vec![arc.clone(), corner.clone()], vec![]);
+    assert_eq!(sent_list(&h, "u")[1], json!({"point": [10.0, 0.0, 30.0]}));
+    click(&mut h, "dialog:list_toggle:Curves");
+    assert!(painted(&h, "U1  Fan arc") && painted(&h, "U2  Point (10.00, 0.00, 30.00) mm"));
+    assert!(!shown("dialog:U2 continuity") && !shown("dialog:U2 tangent strength"));
+    assert_eq!(crate::boundary_curves::middle(&h.app.session, &[&corner]), Some(Vec3::new(10.0, 0.0, 30.0)));
+    assert!(crate::scenario::rect_of("viewport:curve_tag:U2").is_some());
+    click(&mut h, "dialog:list:Curves:U2:remove");
+    assert_eq!(h.app.dialog.as_ref().unwrap().inputs[0].items, vec![arc]);
+}
+
+/// Both inputs take corners and sketch points, but not the origin a finished sketch does not draw,
+/// which would take a click meant for a curve there. Points selected with a sketch's curves before
+/// the window opens stay out of it.
+#[test]
+fn a_boundary_takes_points_picked_in_the_window() {
+    use crate::dialogs::Dialog;
+    use crate::viewport::Hit;
+    let mut h = Harness::new();
+    let (arc, centre) = fan(&mut h);
+    let Sel::SketchPoint { id } = &centre else { panic!("{centre:?}") };
+    let sketch: u64 = id.split_once(':').unwrap().0.parse().unwrap();
+    let mut d = Dialog::for_command(&h.app, "surface.boundary").unwrap();
+    for active in [0, 1] {
+        d.active = active;
+        let s = &h.app.session;
+        let point = |id: &str| Hit::SketchPoint { sketch, id: id.into(), at: cad_values::Vec2::new(10.0, 0.0) };
+        assert_eq!(d.candidate(s, &point("arc.center")), Some(centre.clone()));
+        assert_eq!(d.candidate(s, &point("origin")), None);
+        let corner = Vec3::new(1.0, 2.0, 3.0);
+        assert_eq!(d.candidate(s, &Hit::Vertex { body: "Body1".into(), point: corner }), Some(Sel::Vertex { body: "Body1".into(), point: corner }));
+    }
+    h.app.session.selection = vec![centre, arc.clone()];
+    let d = Dialog::for_command(&h.app, "surface.boundary").unwrap();
+    assert_eq!(d.inputs[0].items, vec![arc]);
+}
+
+/// An edit keeps a point's numbers as they are sent. In a part that was moved they would then name
+/// another place, so there a boundary with a point has no window, as before, and the inputs of one
+/// without take no point.
+#[test]
+fn a_moved_parts_boundary_takes_no_point_in_an_edit() {
+    let mut h = Harness::new();
+    let _ = fan(&mut h);
+    h.app.run("surface.boundary", json!({"sketch":"Fan","u":["arc", {"point":[10, 0, 0]}],"name":"Disc"})).unwrap();
+    let _ = pair(&mut h);
+    h.app.run("surface.boundary", json!({"sketch":"Pair","curves":["a", "b"],"name":"Strip"})).unwrap();
+    let still = solidcraft_engine::doc::IDENTITY;
+    let mut moved = still;
+    moved[3][0] = 100.0;
+    let window = |name: &str, frame: &solidcraft_engine::doc::Mat| crate::dialogs_surface::for_feature(&h.app, &kind_of(&h, name), frame, &[]);
+    assert!(window("Disc", &still).is_some() && window("Disc", &moved).is_none());
+    let takes_points = |frame| window("Strip", frame).unwrap().1.iter().map(|i| i.accept & crate::selection::VERTICES != 0).collect::<Vec<_>>();
+    assert_eq!(takes_points(&still), [true, true]);
+    assert_eq!(takes_points(&moved), [false, false]);
+}
+
+/// The three-sided surface: the round side and the corner one way, the two straight sides across.
+/// The straight sides meet in the corner and are still two curves (V1 and V2), whichever input the
+/// corner is in. Without the corner picked they are one chain, as before.
+#[test]
+fn the_curves_across_from_a_point_stay_apart() {
+    let mut h = Harness::new();
+    let (arc, centre) = fan(&mut h);
+    let sketch = h.app.session.doc.find_feature("Fan").unwrap().id;
+    let [x, y] = ["x", "y"].map(|id| crate::selection::curve_pick(id, sketch, None));
+    let two = json!([{"sketch": sketch, "curves": ["x"]}, {"sketch": sketch, "curves": ["y"]}]);
+    started(&mut h, vec![x.clone(), y.clone()], vec![arc.clone(), centre.clone()]);
+    assert_eq!(sent_list(&h, "u"), two, "the corner among the cross curves");
+
+    // The list and its names go by the points as well: the same picks, with and without the corner.
+    let d = h.app.dialog.as_mut().unwrap();
+    d.inputs[0].items = vec![arc.clone()];
+    d.inputs[1].items = vec![x, y];
+    h.frames(2);
+    click(&mut h, "dialog:list_toggle:Cross curves");
+    assert!(shown("dialog:list:Cross curves:V1:remove") && !shown("dialog:list:Cross curves:V2:remove"), "one chain");
+    assert_eq!(sent_list(&h, "v"), json!([{"sketch": sketch, "curves": ["x", "y"]}]));
+    h.app.dialog.as_mut().unwrap().inputs[0].items.push(centre);
+    h.frames(2);
+    assert!(shown("dialog:list:Cross curves:V1:remove") && shown("dialog:list:Cross curves:V2:remove"), "two curves");
+    assert_eq!(sent_list(&h, "v"), two);
+
+    ok(&mut h);
+    let name = h.app.session.doc.features.last().unwrap().name.clone();
+    let FeatureKind::SurfaceNetwork { u, v, .. } = kind_of(&h, &name) else { panic!("not a network") };
+    assert_eq!((u.len(), v.len()), (2, 2));
+    let body = h.app.session.world_state().unwrap().bodies[0].name.clone();
+    let area = h.app.run("model.faces", json!({"body": body})).unwrap()["faces"][0]["area"].as_f64().unwrap();
+    assert!((area - std::f64::consts::PI * 400.0).abs() < 0.1, "a quarter disc of radius 40: {area}");
+}
+
+/// A three-sided surface a script saved opens and closes with OK as it was, on sketch curves and on
+/// the edges of a body.
+#[test]
+fn a_saved_three_sided_boundary_is_unchanged_by_ok() {
+    let mut h = Harness::new();
+    let _ = fan(&mut h);
+    h.app.run("surface.boundary", json!({"sketch":"Fan","u":["arc", {"point":[10, 0, 0]}],"v":["x", "y"],"name":"Disc"})).unwrap();
+    h.app.run("sketch.create", json!({"plane":"XY","name":"Tri"})).unwrap();
+    h.app.run("sketch.line", json!({"points":[[100, 0], [130, 0], [100, 30]],"closed":true})).unwrap();
+    h.app.run("sketch.finish", json!({})).unwrap();
+    h.app.run("solid.extrude", json!({"sketch":"Tri","distance":10,"body_name":"Prism"})).unwrap();
+    let edge = |x: i32, y: i32| json!({"body":"Prism","edges":[[x, y, 10]]});
+    h.app.run("surface.boundary", json!({"u":[edge(115, 15), {"point":[100, 0, 10]}],"v":[edge(115, 0), edge(100, 15)],"name":"Lid"})).unwrap();
+    for name in ["Disc", "Lid"] {
+        let saved = kind_of(&h, name);
+        edited(&mut h, name);
+        assert_eq!(sent_list(&h, "v").as_array().map(Vec::len), Some(2), "{name}");
+        ok(&mut h);
+        assert_eq!(kind_of(&h, name), saved, "{name}: opened and closed, nothing changes");
+    }
 }
