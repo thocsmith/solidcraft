@@ -10961,10 +10961,7 @@ fn stored_placement_digest(doc: &Document, f: &Feature, st: Option<&ModelState>,
         // its body, so moving a body that lies outside that component, relative to it, extends it
         // again (one in it is read in its own frame, wherever the component goes).
         FeatureKind::SurfaceExtend { body, up_to, picks_on_bodies, .. } => {
-            let target = match up_to {
-                Some(crate::ExtendTo::Body(t) | crate::ExtendTo::Face(crate::FaceAt { body: t, .. })) => Some(t),
-                _ => None,
-            };
+            let targets = up_to.as_ref().map(crate::ExtendTo::bodies).unwrap_or_default();
             let named_plane = matches!(up_to, Some(crate::ExtendTo::Plane(p)) if p.found_in_component());
             if !*picks_on_bodies || named_plane {
                 // A body outside the feature's component (or moved into it with an offset), or
@@ -10975,15 +10972,17 @@ fn stored_placement_digest(doc: &Document, f: &Feature, st: Option<&ModelState>,
                     }
                     None => true,
                 };
-                for name in std::iter::once(&**body).chain(target.map(|t| &**t)) {
+                for name in std::iter::once(&**body).chain(targets.iter().map(|t| &***t)) {
                     if outside(name) {
                         reads.placed_body(st, name);
                     }
                 }
-            } else if let Some(target) = target {
+            } else if !targets.is_empty() {
                 frame = st.and_then(|st| st.body(body)).map(|b| body_world(doc, b));
                 reads.placed_body(st, body);
-                reads.placed_body(st, target);
+                for target in targets {
+                    reads.placed_body(st, target);
+                }
             }
             // The sheets beside it are read too, for the note that a side has left one (#37159):
             // those kept where it is. Only a move of its own can take a sheet of its component

@@ -156,3 +156,27 @@ fn an_end_on_the_middle_of_the_other_wall_is_said() {
     let [ExtendNote::EndOpen { open, on_face: true, .. }] = notes.as_slice() else { panic!("{notes:?}") };
     assert!((open - 40.0).abs() < 1e-6, "{notes:?}");
 }
+
+/// The floor's sides x = 100 and x = 0 up to two sheets at once, at x = 110 and x = −30: the floor
+/// goes over x −30 … 110, 140 × 60 = 8400, whole sheets or their faces, in either order. Of a sheet
+/// at 110 and one at 120 the nearer stops it: 110 × 60 = 6600.
+#[test]
+fn several_targets_stop_each_edge_at_the_first_it_meets() {
+    let across = |x: f64| extrude_sheet(&Plane::XY, &[vec![Seg2::Line { a: Vec2::new(x, -5.0), b: Vec2::new(x, 65.0) }]], -5.0, 5.0).unwrap();
+    let (near, far, back) = (across(110.0), across(120.0), across(-30.0));
+    let (right, left) = (Vec3::new(100.0, 30.0, 0.0), Vec3::new(0.0, 30.0, 0.0));
+    let grown = |at: &[Vec3], targets: &[(&Body, Option<usize>)]| {
+        let all = crate::extend_targets(targets).unwrap();
+        assert_eq!(all.face_count(), targets.len());
+        counted(&extend_surface(&floor(), at, &natural(ExtendLimit::UpToBody(&all))).unwrap()).0
+    };
+    for targets in [[(&near, None), (&back, None)], [(&back, Some(0)), (&near, Some(0))]] {
+        assert!((grown(&[right, left], &targets) - 8400.0).abs() < 1e-6);
+    }
+    for targets in [[(&near, None), (&far, None)], [(&far, Some(0)), (&near, None)]] {
+        assert!((grown(&[right], &targets) - 6600.0).abs() < 1e-6);
+    }
+    assert!(crate::extend_targets(&[]).is_err());
+    assert!(crate::extend_targets(&[(&near, Some(1))]).is_err());
+    assert!(crate::extend_targets(&[(&near, None); crate::MAX_EXTEND_TARGETS + 1]).is_err());
+}

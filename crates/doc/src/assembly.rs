@@ -857,6 +857,15 @@ impl FeatureKind {
                     map_plane_ref(&d, p);
                 }
             }
+            Some(crate::ExtendTo::Several(targets)) => {
+                for target in targets {
+                    if let crate::ExtendTarget::Face(t) = target
+                        && let Some(d) = moved(&t.body)
+                    {
+                        t.point.0 = apply_point(&d, t.point.0);
+                    }
+                }
+            }
             Some(crate::ExtendTo::Body(_) | crate::ExtendTo::Bounds | crate::ExtendTo::EachOther) | None => {}
         }
     }

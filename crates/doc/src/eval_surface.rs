@@ -614,6 +614,21 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                 };
                 Ok((own, shown, placed))
             };
+            // The face of a target picked by a point, on the target as it is cut with, moved into the
+            // sheet's frame, at its point taken there from the target's own frame: a move that builds
+            // the body again (a blend's or sweep's surface turned) may number its faces differently.
+            let target_face = |t: &crate::FaceAt, own: &ModelBody, shown: &ModelBody, placed: Option<crate::Mat>| -> Result<usize> {
+                let point = match saved_in(own)? {
+                    Some(m) => crate::apply_point(&m, t.point.0),
+                    None => t.point.0,
+                };
+                let point = match placed {
+                    Some(m) => crate::apply_point(&m, point),
+                    None => point,
+                };
+                crate::appearance::face_index_at(shown, point)
+                    .ok_or_else(|| DocError::Invalid(format!("no face of `{}` at the target point", t.body)))
+            };
             let (out, notes) = match up_to {
                 None => {
                     let d = val(vals, distance, Kind::Length)?;
@@ -673,22 +688,37 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                         (kernel::extend_surface(sheet, &edges, &at(kernel::ExtendLimit::UpToBody(&shown.body)))?, Vec::new())
                     }
                 }
+                Some(crate::ExtendTo::Several(targets)) => {
+                    // Each edge to the first of them it meets: their faces, each body as it is shown
+                    // from the sheet, make one body to extend up to (#37159). A face picked twice, or
+                    // on a body given whole, is taken once.
+                    let mut taken: Vec<(ModelBody, Option<usize>)> = Vec::with_capacity(targets.len());
+                    for t in targets {
+                        if t.body() == body {
+                            return Err(DocError::Invalid(
+                                "not supported yet: a face of the surface itself among several to extend up to (extend up to it alone)".into(),
+                            ));
+                        }
+                        let (own, shown, placed) = target(t.body())?;
+                        let face = match t {
+                            crate::ExtendTarget::Body(_) => None,
+                            crate::ExtendTarget::Face(t) => Some(target_face(t, &own, &shown, placed)?),
+                        };
+                        if taken.iter().any(|(b, f)| b.name == shown.name && (f.is_none() || *f == face)) {
+                            continue;
+                        }
+                        if face.is_none() {
+                            taken.retain(|(b, _)| b.name != shown.name);
+                        }
+                        taken.push((shown, face));
+                    }
+                    let faces: Vec<(&Body, Option<usize>)> = taken.iter().map(|(b, f)| (&b.body, *f)).collect();
+                    let all = kernel::extend_targets(&faces)?;
+                    (kernel::extend_surface(sheet, &edges, &at(kernel::ExtendLimit::UpToBody(&all)))?, Vec::new())
+                }
                 Some(crate::ExtendTo::Face(t)) => {
                     let (own, shown, placed) = target(&t.body)?;
-                    // The face is picked on the target as it is cut with, moved into the sheet's
-                    // frame, at its point taken there from the target's own frame: a move that
-                    // builds the body again (a blend's or sweep's surface turned) may number its
-                    // faces differently.
-                    let point = match saved_in(&own)? {
-                        Some(m) => crate::apply_point(&m, t.point.0),
-                        None => t.point.0,
-                    };
-                    let point = match placed {
-                        Some(m) => crate::apply_point(&m, point),
-                        None => point,
-                    };
-                    let face = crate::appearance::face_index_at(&shown, point)
-                        .ok_or_else(|| DocError::Invalid(format!("no face of `{}` at the target point", t.body)))?;
+                    let face = target_face(t, &own, &shown, placed)?;
                     let tool = kernel::SplitTool::Face { body: &shown.body, face };
                     let (out, notes) = kernel::extend_surface_noted(sheet, &edges, &at(kernel::ExtendLimit::UpTo(&tool)))?;
                     // Up to a face of the sheet itself the two are joined where they meet edge to

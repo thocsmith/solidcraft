@@ -3,8 +3,8 @@
 
 use serde_json::Value;
 use solidcraft_doc::{
-    BlendSide, EdgeContinuity, Expr, ExtendMode, ExtendTo, FaceAt, FeatureKind, FilletTrim, PatchContinuity, PlaneRef, ProfileSel, RuledCorners,
-    RuledMode, SurfaceFilletType, TrimCurves, expr::Kind,
+    BlendSide, EdgeContinuity, Expr, ExtendMode, ExtendTarget, ExtendTo, FaceAt, FeatureKind, FilletTrim, PatchContinuity, PlaneRef, ProfileSel,
+    RuledCorners, RuledMode, SurfaceFilletType, TrimCurves, expr::Kind,
 };
 use solidcraft_doc::{BodyName, SketchId};
 use solidcraft_doc::{Dir, FacePick, Position};
@@ -76,7 +76,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("surface_extend")
         .contract(&SURFACE_EXTEND_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params(concat!("body: surface name; edges: [[x,y,z]] (points on boundary edges to push out); distance: expr (unless up_to; ignored with one: a strip's end edge at a base's corner whose next edge carries another strip grows by it alone, its side running on free past the corner, out of the faces round it); mode?: natural (the surface itself continued: a B-spline's end spans continued, which keeps planes and surfaces of revolution on themselves; the default) | tangent (the face continued flat, tangent to its surface across the edge, G1: straight along the tangent there, never bending) | curvature (continued keeping the surface's curvature across the edge too, G2); natural, tangent and curvature extend a trimmed edge of a curved face too: the edge moved across the surface, its neighbours carried on along the surface to meet it (always, whatever neighbours says), the surface continued where the new edge passes its bounds (a cone, sphere or torus as itself in every mode), refused where the moved edge would fold over itself (a distance past its radius of curvature on the surface) or a neighbour meets it at less than 30 deg | law (a ruled strip built from the picked edges themselves, one chain of them, so trimmed edges extend too; it leaves the edge at `angle` to the surface); angle?: expr (law only, default 0 deg: tangent to the surface; positive turns the strip toward the side the face's normal points to; between -90 and 90 deg, both included: 90 deg is perpendicular to the surface, on the side the face's normal points to, -90 deg on the other); up_to?: plane (XY|XZ|YZ|plane name|{origin, normal}) | {body, point} (a face, its surface extended) | {body} (a whole body, where the surface first runs into any of its faces; natural or law: a law strip stops there; where the body is smaller than the extension, the surfaces of the faces it meets first are extended for the cut, as with {body, point}) | \"bounds\" (natural: back to the surface's own bounds, undoing a trim) | \"each_other\" (extend two faces at each other: `edges` picks exactly two edges, the end edge of each of two faces at a corner they share, as two law strips off a base's two edges at its corner; each face is continued in its own surface past its edge (natural, tangent or curvature, not law) until it reaches the other's surface, both are cut where they meet and sewn there: the joint runs from the corner up to the shorter face's top, and the taller keeps its part above that; refused, with the reason, when the two don't meet past their end edges within 4 times the body's size, when the meeting would cut into either face, when a face's side at either end of its end edge would run across or along a face round it, or when a face beside a side would have to grow too; `distance` and `neighbours` are not used); extend_target?: bool (default false; with up_to {body}: the faces of that body the extension stops on grow too, their surfaces continued, so the two meet all along the extension's far end; a surface body's faces only, a solid's are refused); neighbours?: bool (default true: the edges next to an extended edge are lengthened to meet it; false: the extension's sides run square to the edge); stays_surface?: bool (default true: a result whose shells close stays a surface body, which Stitch makes a solid; false: it becomes a solid, as features saved before it keep)", feature_common_doc!())),
+        .params(concat!("body: surface name; edges: [[x,y,z]] (points on boundary edges to push out); distance: expr (unless up_to; ignored with one: a strip's end edge at a base's corner whose next edge carries another strip grows by it alone, its side running on free past the corner, out of the faces round it); mode?: natural (the surface itself continued: a B-spline's end spans continued, which keeps planes and surfaces of revolution on themselves; the default) | tangent (the face continued flat, tangent to its surface across the edge, G1: straight along the tangent there, never bending) | curvature (continued keeping the surface's curvature across the edge too, G2); natural, tangent and curvature extend a trimmed edge of a curved face too: the edge moved across the surface, its neighbours carried on along the surface to meet it (always, whatever neighbours says), the surface continued where the new edge passes its bounds (a cone, sphere or torus as itself in every mode), refused where the moved edge would fold over itself (a distance past its radius of curvature on the surface) or a neighbour meets it at less than 30 deg | law (a ruled strip built from the picked edges themselves, one chain of them, so trimmed edges extend too; it leaves the edge at `angle` to the surface); angle?: expr (law only, default 0 deg: tangent to the surface; positive turns the strip toward the side the face's normal points to; between -90 and 90 deg, both included: 90 deg is perpendicular to the surface, on the side the face's normal points to, -90 deg on the other); up_to?: plane (XY|XZ|YZ|plane name|{origin, normal}) | {body, point} (a face, its surface extended) | [{body} | {body, point}, ...] (several, 1 to 64: each extended edge goes to the first of them it meets, the faces as they are, inside their edges; natural or law; not a face of the surface itself; a list of one is that one alone) | {body} (a whole body, where the surface first runs into any of its faces; natural or law: a law strip stops there; where the body is smaller than the extension, the surfaces of the faces it meets first are extended for the cut, as with {body, point}) | \"bounds\" (natural: back to the surface's own bounds, undoing a trim) | \"each_other\" (extend two faces at each other: `edges` picks exactly two edges, the end edge of each of two faces at a corner they share, as two law strips off a base's two edges at its corner; each face is continued in its own surface past its edge (natural, tangent or curvature, not law) until it reaches the other's surface, both are cut where they meet and sewn there: the joint runs from the corner up to the shorter face's top, and the taller keeps its part above that; refused, with the reason, when the two don't meet past their end edges within 4 times the body's size, when the meeting would cut into either face, when a face's side at either end of its end edge would run across or along a face round it, or when a face beside a side would have to grow too; `distance` and `neighbours` are not used); extend_target?: bool (default false; with up_to {body}: the faces of that body the extension stops on grow too, their surfaces continued, so the two meet all along the extension's far end; a surface body's faces only, a solid's are refused); neighbours?: bool (default true: the edges next to an extended edge are lengthened to meet it; false: the extension's sides run square to the edge); stays_surface?: bool (default true: a result whose shells close stays a surface body, which Stitch makes a solid; false: it becomes a solid, as features saved before it keep)", feature_common_doc!())),
     CommandSpec::new("surface.trim", "Trim", crate::checked!("surface.trim", trim)).begins_edit()
         .at("SURFACE", "EDIT")
         .icon("surface_trim")
@@ -1613,6 +1613,58 @@ fn thicken_body(s: &mut Session, p: &Value) -> Result<Value> {
     add_feature(s, p, kind)
 }
 
+/// A target of `surface.extend`'s `up_to`, `{body}` or `{body, point}`, for the surface `sheet`.
+fn extend_target_at(s: &Session, sheet: &str, t: &Value, cmd: &str) -> Result<ExtendTarget> {
+    let body = t.get("body").and_then(Value::as_str).ok_or_else(|| bad(cmd, "`up_to.body` must name a body"))?.to_string();
+    if s.model.state().body(&body).is_none() {
+        return Err(bad(cmd, format!("no body `{body}`")));
+    }
+    match t.get("point").filter(|v| !v.is_null()) {
+        None if body == sheet => Err(bad(cmd, "a surface can't extend up to itself")),
+        None => Ok(ExtendTarget::Body(BodyName(body))),
+        Some(point) => {
+            let point = vec3(point).ok_or_else(|| bad(cmd, "`up_to.point` must be [x, y, z] on the target face"))?;
+            Ok(ExtendTarget::Face(FaceAt { body: BodyName(body), point: Position(point) }))
+        }
+    }
+}
+
+/// One target, saved as the extension up to it alone.
+fn alone(target: ExtendTarget) -> ExtendTo {
+    match target {
+        ExtendTarget::Face(face) => ExtendTo::Face(face),
+        ExtendTarget::Body(body) => ExtendTo::Body(body),
+    }
+}
+
+/// `surface.extend`'s `up_to` given as a list: each `{body}` or `{body, point}`, one given twice
+/// taken once, and a list of one that one alone.
+fn extend_targets(s: &Session, sheet: &str, list: &[Value], cmd: &str) -> Result<ExtendTo> {
+    let most = solidcraft_kernel::MAX_EXTEND_TARGETS;
+    if list.len() > most {
+        return Err(bad(cmd, format!("`up_to` lists at most {most} bodies and faces")));
+    }
+    let mut targets: Vec<ExtendTarget> = Vec::with_capacity(list.len());
+    for t in list {
+        if t.get("body").is_none() {
+            return Err(bad(cmd, "a list in `up_to` takes {body} and {body, point} only: a plane, `bounds` and `each_other` go alone"));
+        }
+        let target = extend_target_at(s, sheet, t, cmd)?;
+        if !targets.contains(&target) {
+            targets.push(target);
+        }
+    }
+    if targets.len() == 1
+        && let Some(only) = targets.pop()
+    {
+        return Ok(alone(only));
+    }
+    if targets.iter().any(|t| **t.body() == *sheet) {
+        return Err(bad(cmd, "not supported yet: a face of the surface itself among several to extend up to (extend up to it alone)"));
+    }
+    Ok(ExtendTo::Several(targets))
+}
+
 fn extend(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "surface.extend";
     let body = str_(p, "body").ok_or_else(|| bad(cmd, "`body` is required"))?.to_string();
@@ -1642,22 +1694,13 @@ fn extend(s: &mut Session, p: &Value) -> Result<Value> {
         None => None,
         Some(Value::String(b)) if b.trim() == "bounds" => Some(ExtendTo::Bounds),
         Some(Value::String(b)) if b.trim() == "each_other" => Some(ExtendTo::EachOther),
-        Some(t @ Value::Object(o)) if o.contains_key("body") => {
-            let tb = t.get("body").and_then(Value::as_str).ok_or_else(|| bad(cmd, "`up_to.body` must name a body"))?.to_string();
-            if s.model.state().body(&tb).is_none() {
-                return Err(bad(cmd, format!("no body `{tb}`")));
-            }
-            match t.get("point").filter(|v| !v.is_null()) {
-                None if tb == body => return Err(bad(cmd, "a surface can't extend up to itself")),
-                None => Some(ExtendTo::Body(BodyName(tb))),
-                Some(point) => {
-                    let point = vec3(point).ok_or_else(|| bad(cmd, "`up_to.point` must be [x, y, z] on the target face"))?;
-                    Some(ExtendTo::Face(FaceAt { body: BodyName(tb), point: Position(point) }))
-                }
-            }
-        }
+        Some(t @ Value::Object(o)) if o.contains_key("body") => Some(alone(extend_target_at(s, &body, t, cmd)?)),
+        Some(Value::Array(list)) if list.iter().any(Value::is_object) => Some(extend_targets(s, &body, list, cmd)?),
         Some(v) => Some(ExtendTo::Plane(plane_param(s, Some(v), cmd)?)),
     };
+    if matches!(up_to, Some(ExtendTo::Several(_))) && !matches!(mode, ExtendMode::Natural | ExtendMode::Law) {
+        return Err(bad(cmd, "several bodies and faces in `up_to` take mode natural or `law` (Angle)"));
+    }
     if matches!(up_to, Some(ExtendTo::Body(_))) && !matches!(mode, ExtendMode::Natural | ExtendMode::Law) {
         return Err(bad(cmd, "only a natural or law extension goes up to a whole body (give a `point` on a face of it)"));
     }

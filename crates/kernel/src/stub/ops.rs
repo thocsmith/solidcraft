@@ -1800,6 +1800,17 @@ pub fn extend_surface_noted(_body: &Body, _at: &[Vec3], _opts: &ExtendOptions) -
     refused("extend surface")
 }
 
+/// The most bodies and faces one extension goes up to, as the real kernel's.
+pub const MAX_EXTEND_TARGETS: usize = 64;
+
+/// Several bodies and faces to extend up to, as one body.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn extend_targets(_targets: &[(&Body, Option<usize>)]) -> Result<Body> {
+    refused("extend surface")
+}
+
 /// Where an extended surface has come away from a sheet a side of it lay on.
 ///
 /// # Errors

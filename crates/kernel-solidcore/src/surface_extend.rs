@@ -137,6 +137,39 @@ pub const LAW_ANGLE_LIMIT: f64 = solidcore_ops::ruled_strip::ANGLE_LIMIT;
 pub type ExtendLimit<'a> = solidcraft_kernel_api::op_values::ExtendLimit<'a, Body>;
 /// What [`extend_surface`] does, over solidcore's body.
 pub type ExtendOptions<'a> = solidcraft_kernel_api::op_values::ExtendOptions<'a, Body>;
+/// The most bodies and faces one extension goes up to.
+pub const MAX_EXTEND_TARGETS: usize = 64;
+
+/// The bodies and faces an extension of several edges goes up to, each edge to the first it meets
+/// (#37159), as one body to extend up to ([`ExtendLimit::UpToBody`]): the faces of each of
+/// `targets`, all of them or the one given (by its place in the body's face order), as they are,
+/// faces of two targets left unsewn. Its history is over the targets' bodies, in order.
+///
+/// # Errors
+/// No target, more than [`MAX_EXTEND_TARGETS`], a mesh body, or a face a body does not have.
+pub fn extend_targets(targets: &[(&Body, Option<usize>)]) -> Result<Body> {
+    if targets.is_empty() {
+        return Err(KernelError::Invalid("pick the bodies or faces to extend up to".into()));
+    }
+    if targets.len() > MAX_EXTEND_TARGETS {
+        return Err(KernelError::Invalid(format!("an extension goes up to at most {MAX_EXTEND_TARGETS} bodies and faces")));
+    }
+    let mut pieces: Vec<Piece> = Vec::with_capacity(targets.len());
+    for (operand, (body, face)) in targets.iter().enumerate() {
+        if body.is_mesh() {
+            return Err(KernelError::Invalid("not supported yet: extending a surface up to a mesh body (pick a solid or surface body)".into()));
+        }
+        let kept = |f: usize| record::from_face(operand, f, Change::Kept);
+        pieces.push(match face {
+            Some(f) if *f >= body.face_count() => return Err(KernelError::Invalid(format!("no face {f} on the target"))),
+            Some(f) => (crate::surfaces::taken(body, body.record(), &[(*f, false)])?.record().clone(), vec![kept(*f)]),
+            None => (body.record().clone(), (0..body.face_count()).map(kept).collect()),
+        });
+    }
+    let operands: Vec<&Body> = targets.iter().map(|(body, _)| *body).collect();
+    crate::surfaces::sheet_of(pieces, false, &operands)
+}
+
 /// The boundary edges of `body` picked by points on them, extended as `opts` says. The result is
 /// a surface body whose history is over `[body]`: an extended face is the face it was (bounded
 /// differently) and its edges the edges they continue.
