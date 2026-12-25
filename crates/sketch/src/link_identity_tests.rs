@@ -3113,7 +3113,8 @@ fn the_pieces_of_a_projected_ellipse_run_over_its_start_and_follow_it() {
 #[test]
 fn a_piece_of_a_closed_projected_spline_runs_over_its_start() {
     let ring = [[20.0, 0.0], [14.0, 9.0], [-3.0, 12.0], [-20.0, 0.0], [-14.0, -9.0], [3.0, -12.0]];
-    let pts: Vec<Vec2> = ring.iter().map(|p| Vec2::new(p[0], p[1])).collect();
+    // A closed spline names its first fit point again as its last.
+    let pts: Vec<Vec2> = ring.iter().chain(&ring[..1]).map(|p| Vec2::new(p[0], p[1])).collect();
     let (mut sk, _, source) = projected(LinkGeom::Spline { pts, control: false, degree: 3, periodic: true, nurbs: None });
     let segs = sk.exact_segs(source).unwrap();
     assert_eq!(segs.len(), 6);
