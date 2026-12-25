@@ -3447,9 +3447,8 @@ fn a_loft_sheet_between_an_arc_and_a_curve_cut_apart_is_skinned_on_the_knots_the
                 for j in (r..=3).rev() {
                     let i = k - 3 + j;
                     let a = (t - u[i]) / (u[i + 4 - r] - u[i]);
-                    for c in 0..4 {
-                        d[j][c] = (1.0 - a) * d[j - 1][c] + a * d[j][c];
-                    }
+                    let (before, here) = (d[j - 1], d[j]);
+                    d[j] = std::array::from_fn(|c| (1.0 - a) * before[c] + a * here[c]);
                 }
             }
             (d[3][0] / d[3][3]).hypot(d[3][1] / d[3][3])
