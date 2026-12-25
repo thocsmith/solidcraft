@@ -2202,12 +2202,12 @@ pub(crate) fn nearest_parameter_in(c: &ExactCurve, [a, b]: [f64; 2], p: Vec3, sa
 /// neighbours agree (outward on a solid). The result's history is over `bodies`: each face the one
 /// it was sewn from, each edge the edges sewn into it.
 pub fn stitch(bodies: &[&Body], tol: f64) -> Result<Body> {
-    stitch_using(bodies, tol, Sew::Working, false)
+    stitch_using(bodies, tol, Sew::Working, false, None)
 }
 
 /// Sew for the explicit Sew command, using its requested gap limit in both sewing passes.
 pub fn stitch_at_requested_tolerance(bodies: &[&Body], tol: f64) -> Result<Body> {
-    stitch_using(bodies, tol, Sew::Requested, false)
+    stitch_using(bodies, tol, Sew::Requested, false, None)
 }
 
 /// The distance [`stitch`] pairs the edges of `bodies` at when asked for `tol`: `tol`, or the
@@ -2224,12 +2224,35 @@ fn pairing_distance(size: f64, tol: f64) -> f64 {
     if tol.is_finite() && tol > 0.0 { tol } else { size * 1e-6 + 1e-6 }
 }
 
+/// [`stitch`], the result's faces numbered by the `rank` of the body each came from (one rank a
+/// body, lowest first), as far as the record's order allows: a shell's faces stay together. The
+/// sewing numbers them by how the bodies met, which a caller that has to keep an earlier
+/// numbering cannot rely on.
+pub fn stitch_ranked(bodies: &[&Body], tol: f64, rank: &[usize]) -> Result<Body> {
+    stitch_using(bodies, tol, Sew::Working, false, Some(rank))
+}
+
+/// The body each face of `bodies` sewn as [`stitch`] sews them comes from, in the sewn body's
+/// face order, whether or not the check would take that body; `None` where the sewing keeps no
+/// history. For numbering another body's faces like it ([`stitch_ranked`]).
+pub fn stitch_order(bodies: &[&Body], tol: f64) -> Result<Option<Vec<usize>>> {
+    let (c, offsets, tol) = joined_for_stitch(bodies, tol, Sew::Working)?;
+    let (_, h) = imp::stitched_unchecked(&c, tol)?;
+    let body_of = |f: &FaceProv| {
+        f.origins.iter().find_map(|o| match o {
+            FaceOrigin::Face { face, .. } => c.faces.get(*face).and_then(|p| owner(&offsets, *p, 0)).map(|(k, _)| k),
+            _ => None,
+        })
+    };
+    Ok(h.and_then(|h| h.faces.iter().map(body_of).collect()))
+}
+
 /// [`stitch`] (with `requested`, [`stitch_at_requested_tolerance`]) for a result that stays a
 /// surface: where its shells close it holds nothing, as [`as_surface`] makes a solid, so
 /// [`Body::is_surface`] says a surface and its volume is 0. A later stitch of it makes the solid.
 /// Its faces, edges and history are the stitch's.
 pub fn stitch_as_surface(bodies: &[&Body], tol: f64, requested: bool) -> Result<Body> {
-    stitch_using(bodies, tol, if requested { Sew::Requested } else { Sew::Working }, true)
+    stitch_using(bodies, tol, if requested { Sew::Requested } else { Sew::Working }, true, None)
 }
 
 /// A stitch's result `body` with nothing inside ([`emptied`]), in the same order. The stitch's
@@ -2287,7 +2310,7 @@ pub fn stitch_dividing(bodies: &[&Body], tol: f64, stays_surface: bool) -> Resul
     let tol = stitch_distance(bodies, tol);
     let (divided, left) = divided_along_feet(bodies, tol)?;
     let pieces: Vec<&Body> = divided.iter().zip(bodies).map(|(d, b)| d.as_ref().map_or(*b, |d| &d.body)).collect();
-    let sewn = stitch_using(&pieces, tol, Sew::SharingEnds, stays_surface)?;
+    let sewn = stitch_using(&pieces, tol, Sew::SharingEnds, stays_surface, None)?;
     // The stitch's history, with each divided body's own in its place.
     let mut h = sewn.history().cloned();
     for (k, d) in divided.iter().enumerate() {
@@ -2469,7 +2492,9 @@ fn foot_lines(body: &Body, tol: f64) -> Result<solidcore_ops::stitch::Feet> {
     crate::watch::under_stop(|| solidcore_ops::stitch::foot_lines(ops, order, tol)).map_err(|e| crate::body::ops_failure(WHAT, e))
 }
 
-fn stitch_using(bodies: &[&Body], tol: f64, sew: Sew, stays_surface: bool) -> Result<Body> {
+/// The faces of `bodies` as one record to sew as `sew` says, and the tolerance to sew it at (`tol`,
+/// or the bodies' working tolerance when not positive).
+fn joined_for_stitch(bodies: &[&Body], tol: f64, sew: Sew) -> Result<(Canonical, Offsets, f64)> {
     crate::checks::stitch(bodies.len())?;
     for b in bodies {
         b.require_brep("stitch")?;
@@ -2481,6 +2506,16 @@ fn stitch_using(bodies: &[&Body], tol: f64, sew: Sew, stays_surface: bool) -> Re
     let parts = if sew == Sew::SharingEnds { parts.with_shells_apart()? } else { parts };
     let c = parts.canonical()?;
     let c = if sew == Sew::SharingEnds { without_t_junctions_between_faces(c, tol)? } else { without_t_junctions(c, &offsets, tol)? };
+    Ok((c, offsets, tol))
+}
+
+fn stitch_using(bodies: &[&Body], tol: f64, sew: Sew, stays_surface: bool, rank: Option<&[usize]>) -> Result<Body> {
+    let (c, offsets, tol) = joined_for_stitch(bodies, tol, sew)?;
+    // Each face of the joined record by its body's rank.
+    let rank: Option<Vec<usize>> = rank.map(|rank| {
+        let of = |part: &usize| owner(&offsets, *part, 0).and_then(|(k, _)| rank.get(k).copied()).unwrap_or(usize::MAX);
+        c.faces.iter().map(of).collect()
+    });
     // Before the check left to the feature's end is kept with it: that check is of the body kept.
     let kept = |body: Body| if stays_surface { kept_a_surface(body) } else { Ok(body) };
     // Under an evaluation that checks each kept body at its feature's end, the stitch leaves its
@@ -2489,11 +2524,11 @@ fn stitch_using(bodies: &[&Body], tol: f64, sew: Sew, stays_surface: bool) -> Re
     let (body, h) = if crate::validation::step() == crate::validation::Step::Defer {
         // A result the stitch's check passes as made is kept checked; only one it refuses is left
         // to the feature's end, where the carried-fault verdict judges it with its operands.
-        let (body, h, valid) = imp::stitched_deferred(&c, tol, sew)?;
+        let (body, h, valid) = imp::stitched_deferred(&c, tol, sew, rank.as_deref())?;
         let body = kept(body)?;
         (if valid { body } else { body.left_unchecked("SMLib stitch", bodies) }, h)
     } else {
-        let (body, h) = imp::stitched(&c.brep, &c.unchecked, tol, sew)?;
+        let (body, h) = imp::stitched(&c.brep, &c.unchecked, tol, sew, rank.as_deref())?;
         (kept(body)?, h)
     };
     let h = h.and_then(|h| carried(&h, &c, &offsets, bodies.len(), |operand, face| FaceOrigin::Face { operand, face }));
@@ -3614,7 +3649,7 @@ fn pieces_joined(pieces: &[(Brep, Vec<FaceProv>)], unchecked: &[Vec<usize>]) -> 
 /// The joined record `r` sewn where its faces share edges, each sewn face with the history of
 /// the face of `r` it was (from `faces`; `None` where that can't be told).
 fn stitch_joined(r: &Brep, faces: Option<Vec<FaceProv>>) -> Result<(Body, Option<Vec<FaceProv>>)> {
-    let (body, h) = imp::stitched(r, &[], r.tolerance * 10.0, Sew::Working)?;
+    let (body, h) = imp::stitched(r, &[], r.tolerance * 10.0, Sew::Working, None)?;
     // A stitched face keeps the tag of the joined record's face it was.
     let sewn = h.zip(faces).and_then(|(h, faces)| {
         h.faces
@@ -5728,9 +5763,9 @@ mod imp {
     /// stitch keeps at the feature's end, with the stitch's operands
     /// ([`crate::validation::check_kept`], the carried-fault verdict): the second value says it
     /// passed.
-    pub(super) fn stitched_deferred(c: &Canonical, tol: f64, sew: Sew) -> Result<(Body, Option<History>, bool)> {
+    pub(super) fn stitched_deferred(c: &Canonical, tol: f64, sew: Sew, rank: Option<&[usize]>) -> Result<(Body, Option<History>, bool)> {
         let mut passed = None;
-        let (body, h) = stitched_with(&c.brep, &c.unchecked, tol, sew, |_, made, _| {
+        let (body, h) = stitched_with(&c.brep, &c.unchecked, tol, sew, rank, |_, made, _| {
             let check = made.check_stitched(CheckLevel::All).map_err(sm("stitch"))?;
             passed = check.is_valid().then_some(check);
             Ok(())
@@ -5743,9 +5778,9 @@ mod imp {
     /// and edges by their index in `r`); none where SMLib's import of `r` does not number it as
     /// `r` does. A result its check passes as the stitch made it is kept as checked
     /// ([`kept_as_checked`]). `unchecked`: the faces of `r` that are unproved, as in [`stitched_with`].
-    pub(super) fn stitched(r: &Brep, unchecked: &[usize], tol: f64, sew: Sew) -> Result<(Body, Option<History>)> {
+    pub(super) fn stitched(r: &Brep, unchecked: &[usize], tol: f64, sew: Sew, rank: Option<&[usize]>) -> Result<(Body, Option<History>)> {
         let mut passed = None;
-        let (body, h) = stitched_with(r, unchecked, tol, sew, |input, sewn, h| {
+        let (body, h) = stitched_with(r, unchecked, tol, sew, rank, |input, sewn, h| {
             let check = sewn.check_stitched(CheckLevel::All).map_err(sm("stitch"))?;
             if check.is_valid() {
                 passed = Some(check);
@@ -5771,14 +5806,15 @@ mod imp {
         body
     }
 
+    /// [`stitched`], the result not checked.
+    pub(super) fn stitched_unchecked(c: &Canonical, tol: f64) -> Result<(Body, Option<History>)> {
+        stitched_with(&c.brep, &c.unchecked, tol, Sew::Working, None, |_, _, _| Ok(()))
+    }
+
     /// [`stitched`] for Surface Offset's faces, not checked when the evaluation's validation mode
     /// is off (`crate::validation`). Under the other modes the stitch is checked here, as before.
     pub(super) fn stitched_offsets(c: &Canonical, tol: f64) -> Result<(Body, Option<History>)> {
-        if crate::validation::skipped() {
-            stitched_with(&c.brep, &c.unchecked, tol, Sew::Working, |_, _, _| Ok(()))
-        } else {
-            stitched(&c.brep, &c.unchecked, tol, Sew::Working)
-        }
+        if crate::validation::skipped() { stitched_unchecked(c, tol) } else { stitched(&c.brep, &c.unchecked, tol, Sew::Working, None) }
     }
 
     /// [`stitched`], taking a result whose check fails no more tests outside `exempt` than the
@@ -5792,7 +5828,7 @@ mod imp {
         exempt: &[u32],
     ) -> Result<(Body, Option<History>, Option<crate::GapRepair>)> {
         let mut checks = None;
-        let (body, h) = stitched_with(&c.brep, &c.unchecked, tol, Sew::Uncovered, |before, after, _| {
+        let (body, h) = stitched_with(&c.brep, &c.unchecked, tol, Sew::Uncovered, None, |before, after, _| {
             let before_check = before.check(CheckLevel::All).map_err(sm("stitch"))?;
             let before_failure = crate::validation::check_failure_of(&before_check);
             let was = crate::tolerance_heal::non_exempt_failures(before_failure.as_ref(), exempt);
@@ -5864,13 +5900,15 @@ mod imp {
     }
 
     /// The record `r` sewn at `tol`, the result taken when `accept` (given SMLib's input and
-    /// result, and the record-level history over `r`) does; sewn as `sew` says. The faces `unchecked` of `r` are taken with their stated
-    /// bounds, and stay unproved in the result.
+    /// result, and the record-level history over `r`) does; sewn as `sew` says. The faces
+    /// `unchecked` of `r` are taken with their stated bounds, and stay unproved in the result. With
+    /// a `rank` of each face of `r`, the result's faces are numbered by it ([`ranked`]).
     fn stitched_with(
         r: &Brep,
         unchecked: &[usize],
         tol: f64,
         sew: Sew,
+        rank: Option<&[usize]>,
         mut accept: impl FnMut(&SmBrep, &SmBrep, Option<&crate::history::History>) -> Result<()>,
     ) -> Result<(Body, Option<History>)> {
         // Import can rotate a loop's start, reverse a support's orientation, or
@@ -5895,7 +5933,62 @@ mod imp {
         let unchecked = unproved(&sewn, &kept, unchecked, "stitch")?;
         let h = order.and_then(|order| sewn.history().ok().and_then(|raw| raw.history(&[order], &kept).ok()));
         accept(&brep, &made, h.as_ref())?;
+        let (record, unchecked, h) = match (rank, h) {
+            (Some(rank), Some(h)) => {
+                let (record, unchecked, h) = ranked(record, &unchecked, h, rank)?;
+                (record, unchecked, Some(h))
+            }
+            (_, h) => (record, unchecked, h),
+        };
         Ok((Body::from_smlib_record_unchecked(record, unchecked)?, h))
+    }
+
+    /// The sewn `record` in canonical order again after its shells' faces, then the infinite
+    /// region's shells, are put in the order of the ranks of the faces they came from (`rank`,
+    /// over the record `h` is a history over; faces of one rank as they were), with its unproved
+    /// faces and its history numbered the same way.
+    fn ranked(mut record: Brep, unchecked: &[usize], h: History, rank: &[usize]) -> Result<(Brep, Vec<usize>, History)> {
+        let of_face: Vec<usize> = h
+            .faces
+            .iter()
+            .map(|f| {
+                let ranks = f.origins.iter().filter_map(|o| match o {
+                    FaceOrigin::Face { face, .. } => rank.get(*face).copied(),
+                    _ => None,
+                });
+                ranks.min().unwrap_or(usize::MAX)
+            })
+            .collect();
+        let face_rank = |face: u32| of_face.get(face as usize).copied().unwrap_or(usize::MAX);
+        for shell in &mut record.shells {
+            if let b::Shell::Faces { faces, .. } = shell {
+                faces.sort_by_key(|f| face_rank(f.face));
+            }
+        }
+        let of_shell: Vec<usize> = record
+            .shells
+            .iter()
+            .map(|s| match s {
+                b::Shell::Faces { faces, .. } => faces.first().map_or(usize::MAX, |f| face_rank(f.face)),
+                _ => usize::MAX,
+            })
+            .collect();
+        if let Some(infinite) = record.regions.first_mut() {
+            infinite.shells.sort_by_key(|s| of_shell.get(*s as usize).copied().unwrap_or(usize::MAX));
+        }
+        let part = record.canonical().map_err(|e| failed(format!("the sewn faces in order: {e}")))?;
+        let lost = || failed("the sewn faces in order: a face or an edge without its history");
+        let faces: Vec<usize> = part.faces.iter().map(|f| *f as usize).collect();
+        let edges = part
+            .edges
+            .iter()
+            .zip(&part.brep.edges)
+            .map(|(old, e)| Some(EdgeProv { faces: crate::history::faces_of(e), origins: h.edges.get(*old as usize)?.origins.clone() }))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(lost)?;
+        let kept = faces.iter().map(|f| h.faces.get(*f).cloned()).collect::<Option<Vec<_>>>().ok_or_else(lost)?;
+        let unchecked = unchecked_among(&faces, unchecked);
+        Ok((part.brep, unchecked, History { operands: h.operands, faces: kept, edges }))
     }
 
     pub(super) fn thicken(body: &Body, thickness: f64, symmetric: bool, every_wall: bool) -> Result<Body> {
@@ -7120,7 +7213,7 @@ mod tests {
         // Renumber the complete record before passing it to the native import.
         let record = record.canonical().unwrap().brep;
         Body::from_record(record.clone()).expect("rotated loops form a valid canonical source");
-        let (sewn, history) = imp::stitched(&record, &[], 1e-6, Sew::Working).unwrap();
+        let (sewn, history) = imp::stitched(&record, &[], 1e-6, Sew::Working, None).unwrap();
         let history = history.expect("cyclic loop starts preserve verified topology correspondence");
         history.check_counts((sewn.face_count(), sewn.edge_count()), &[(record.faces.len(), record.edges.len())]).unwrap();
         assert_eq!(sewn.face_count(), record.faces.len());
@@ -9786,6 +9879,32 @@ mod tests {
         // A point on a round: refused.
         let err = check_round_picks(&rounded, Vec3::new(9.8, 5.0, 9.8), Vec3::new(10.0, 5.0, 3.0)).unwrap_err().to_string();
         assert!(err.contains("farther from the seam"), "{err}");
+    }
+
+    /// The top, the front and the right face of a box, and a square apart from them, sewn with a
+    /// rank each (#39192): the faces come in the order of the ranks, except that the three faces
+    /// that meet stay together. The history says which body each face and edge came from, and
+    /// each edge's faces, as the renumbered body has them.
+    #[test]
+    fn stitch_ranked_numbers_the_faces_by_their_bodies_ranks() {
+        let b = box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
+        let mut bodies: Vec<Body> = [Vec3::new(5.0, 5.0, 10.0), Vec3::new(5.0, 0.0, 5.0), Vec3::new(10.0, 5.0, 5.0)]
+            .map(|at| sewn_box_faces(&b, &[at]).without_history())
+            .into();
+        let far = box_solid(Vec3::new(50.0, 0.0, 0.0), Vec3::new(60.0, 10.0, 10.0)).unwrap();
+        bodies.push(sewn_box_faces(&far, &[Vec3::new(55.0, 5.0, 10.0)]).without_history());
+        let refs: Vec<&Body> = bodies.iter().collect();
+        for (rank, want) in [([0, 1, 2, 3], [0, 1, 2, 3]), ([3, 2, 1, 0], [3, 2, 1, 0]), ([2, 0, 3, 1], [1, 0, 2, 3]), ([1, 3, 2, 0], [3, 0, 2, 1])] {
+            let sewn = stitch_ranked(&refs, 0.0, &rank).unwrap();
+            crate::history::BodyHistory::check(sewn.history().unwrap(), &sewn, &refs).unwrap();
+            for (f, k) in want.into_iter().enumerate() {
+                assert_eq!(sewn.history().unwrap().faces[f].origins, [FaceOrigin::Face { operand: k, face: 0 }], "{rank:?}: face {f}");
+                let (_, at) = sewn.face_centroid(f).unwrap().unwrap();
+                let (_, was) = bodies[k].face_centroid(0).unwrap().unwrap();
+                assert!(at.dist(was) < 1e-9, "{rank:?}: face {f} at {at:?}, body {k} at {was:?}");
+            }
+            assert_eq!((sewn.face_count(), sewn.edge_count()), (4, 9 + 4), "three seams, six edges round them, the square's four");
+        }
     }
 
     #[test]
