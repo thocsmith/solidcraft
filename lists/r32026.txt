@@ -1,5 +1,0 @@
-kern-new|root|cargo test -p solidcraft-kernel-solidcore --lib -- loft_space_solid
-eng-new|root|cargo test -p solidcraft-engine --test integration -- sketch3d_profiles::
-clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
-mrg|root|bash ~/mrg.sh
-mrg-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --tests
