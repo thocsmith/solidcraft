@@ -405,7 +405,7 @@ fn a_geodesic_over_a_hole_leaves_before_the_smooth_edge() {
     let (body, record, order) = sheet(&[line([0.0, 0.0], [20.0, 0.0]), quarter()]);
     let (face, edge) = pick(&record, [10.0, 0.0, 2.0], [0.0, 0.0, 5.0]);
     let plane = face;
-    let holed = |f: usize, p: [f64; 3]| f != plane || (p[0] - 16.0).hypot(p[2] - 5.0) > 2.0;
+    let holed = |f: usize, p: [f64; 3]| f != plane || det::hypot(p[0] - 16.0, p[2] - 5.0) > 2.0;
     let e = &record.edges[edge];
     let at_z = |z: f64| {
         // the left edge runs along z: its parameter at height z
@@ -476,7 +476,7 @@ fn asking_whether_a_sliver_stays_shoots_only_its_ends() {
     let read = std::cell::Cell::new(0_usize);
     let holed = |f: usize, p: [f64; 3]| {
         read.set(read.get() + 1);
-        f != plane || (p[0] - 16.0).hypot(p[2] - 5.0) > 2.0
+        f != plane || det::hypot(p[0] - 16.0, p[2] - 5.0) > 2.0
     };
     let stays = |z: f64, side| {
         read.set(0);
