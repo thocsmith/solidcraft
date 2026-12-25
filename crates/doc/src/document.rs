@@ -2578,6 +2578,14 @@ pub enum FeatureKind {
         /// splits leave it off.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         swept_through: bool,
+        /// A face cut along parameter lines of its B-spline surface (u or v constant) gets a
+        /// surface of its own: the same points over the face alone, a control net Edit Face,
+        /// Rebuild Surface and Match Surface take (#36722). The part cut away is then not under
+        /// the face any more: a later Untrim does not find it, and a later Extend continues the
+        /// face's own surface. Unset, as every design saved before it: the whole surface stays
+        /// under the face.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        shrink_surface: bool,
     },
     /// Scale bodies about a point (uniform, or per axis).
     Scale {
@@ -4552,6 +4560,14 @@ pub enum FeatureKind {
         /// extension reads them into those frames.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         picks_on_bodies: bool,
+        /// A face cut along parameter lines of its B-spline surface (u or v constant) gets a
+        /// surface of its own: the same points over the face alone, a control net Edit Face,
+        /// Rebuild Surface and Match Surface take (#36722). The part cut away is then not under
+        /// the face any more: a later Untrim does not find it, and a later Extend continues the
+        /// face's own surface. Unset, as every design saved before it: the whole surface stays
+        /// under the face.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        shrink_surface: bool,
     },
     /// A blend surface bridging two picked edge chains of two bodies (`surface.blend`): each end
     /// repeats the surface it leaves up to its requested continuity, with the fullness `bulge`.
@@ -4786,6 +4802,14 @@ pub enum FeatureKind {
         stitch: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         extend: bool,
+        /// A face cut along parameter lines of its B-spline surface (u or v constant) gets a
+        /// surface of its own: the same points over the face alone, a control net Edit Face,
+        /// Rebuild Surface and Match Surface take (#36722). The part cut away is then not under
+        /// the face any more: a later Untrim does not find it, and a later Extend continues the
+        /// face's own surface. Unset, as every design saved before it: the whole surface stays
+        /// under the face.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        shrink_surface: bool,
     },
     /// A surface body trimmed back from its outline by `distance` measured along the
     /// face, the surface unchanged (#34969): what is left is the region of the face at least

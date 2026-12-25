@@ -724,6 +724,16 @@ impl NetSheetRefused {
     }
 }
 
+/// What [`ControlNets::own_surfaces`] did, by face of the body.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OwnSurfaces {
+    /// The faces put on a surface of their own.
+    pub made: Vec<usize>,
+    /// The trimmed B-spline faces left on their whole surface: an edge does not follow a
+    /// parameter line of it, or the face has a hole.
+    pub left: Vec<usize>,
+}
+
 /// A kernel's control nets ([`crate::OpKind::ControlNets`]).
 pub trait ControlNets: Backend {
     /// The control net of the B-spline surface face `face` of `body` lies on (its index in the
@@ -834,6 +844,22 @@ pub trait ControlNets: Backend {
     /// displacement that is not finite.
     fn field_plus(&self, field: &FaceField, moves: &[WeightedMove]) -> Result<FaceField, NetEditRefused> {
         let _ = (field, moves);
+        Err(NetEditRefused::Unsupported)
+    }
+
+    /// `body` with every trimmed B-spline face that no body of `before` has, and whose edges all
+    /// follow parameter lines of its surface round one box of it, on the surface over that box:
+    /// the same points at the same parameters, a control net of the face's own that the net edits
+    /// take. The same faces, edges, vertices and loops in the same order, every edge on its curve;
+    /// nothing moves. `None` for the body when no face was put on such a surface. A face that only
+    /// nearly follows parameter lines stays a trim and is listed in [`OwnSurfaces::left`].
+    ///
+    /// A kernel without net edits refuses ([`NetEditRefused::Unsupported`]).
+    ///
+    /// # Errors
+    /// [`NetEditRefused`]: a net the kernel cannot cut, or a result it does not take.
+    fn own_surfaces(&self, body: &Self::Form, before: &[&Self::Form]) -> Result<(Option<Self::Form>, OwnSurfaces), NetEditRefused> {
+        let _ = (body, before);
         Err(NetEditRefused::Unsupported)
     }
 }

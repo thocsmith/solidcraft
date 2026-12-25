@@ -12,7 +12,7 @@ use solidcraft_kernel_api::OpKind;
 pub use solidcraft_kernel_api::nets::{
     BoxSide, Continuity, CreaseRun, EdgeEdit, EdgeEdited, EditLimits, FaceEdit, FaceEdited, FaceField, FaceNet, FieldLock, FieldLocks, GapLaw,
     GapOutlier, GapTrend, KnotCheck, KnotSkip, MAX_NET_LINE_POINTS, MAX_NET_POINTS, NearPair, NetCheck, NetCrease, NetDirection, NetEdit,
-    NetEditRefused, NetEdited, NetInput, NetRefused, NetShape, NetSheet, NetSheetRefused, PointMove, RemovedKnot, RunGap, WeightedMove,
+    NetEditRefused, NetEdited, NetInput, NetRefused, NetShape, NetSheet, NetSheetRefused, OwnSurfaces, PointMove, RemovedKnot, RunGap, WeightedMove,
 };
 
 use crate::{Which, which};
@@ -91,6 +91,26 @@ pub fn edit_nets(body: &crate::Body, edits: &[FaceEdit], limits: &EditLimits) ->
         Which::Stub => {
             let _ = (body, limits);
             Err(NetEditRefused::Net { face: edits.first().map_or(0, |e| e.face), why: NetRefused::NoRecord })
+        }
+    }
+}
+
+/// `body` with each face that was cut along parameter lines of its B-spline surface on the surface
+/// over the face alone ([`ControlNets::own_surfaces`]), `None` when there is none; `before` the
+/// bodies as they were, whose faces are left as they are. The result counts in the Offset family,
+/// as the other changes of a face's net in place do.
+///
+/// # Errors
+/// [`NetEditRefused`]: a net the kernel cannot cut, or a result it does not take.
+pub fn own_surfaces(body: &crate::Body, before: &[&crate::Body]) -> Result<(Option<crate::Body>, OwnSurfaces), NetEditRefused> {
+    crate::result_versions::mark_family(crate::result_versions::Family::Offset);
+    match which(OpKind::ControlNets) {
+        #[cfg(feature = "solidcore")]
+        Which::Solidcore => Solidcore.own_surfaces(body, before),
+        #[cfg(not(feature = "solidcore"))]
+        Which::Stub => {
+            let _ = (body, before);
+            Err(NetEditRefused::Unsupported)
         }
     }
 }

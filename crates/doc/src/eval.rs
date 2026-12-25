@@ -35082,6 +35082,8 @@ pub mod living_hinge;
 pub(crate) mod loft_shape;
 #[path = "eval_net_edit.rs"]
 mod net_edit;
+#[path = "eval_own_surface.rs"]
+mod own_surface;
 #[path = "eval_release.rs"]
 mod release;
 #[path = "eval_shaft_spline.rs"]
@@ -37495,11 +37497,15 @@ fn eval_feature(
     // fillets beside 400 bodies time the same with and without it, within the run's noise).
     let before_keeping = keeping_edges.then(|| (st.clone(), warning.clone()));
     let forced = keeping_edges && keep_edges_forced_to_fail();
+    let before_shrinking = own_surface::asked(&f.kind).then(|| st.bodies.clone());
     let mut result = if forced {
         Err(DocError::Invalid("keeping the edge failed (forced by a test)".into()))
     } else {
         eval_feature_kind(doc, vals, f, st, warning, import_report, repair, heal, prepared_meshes, prepared_import, previous_import, history, sources)
     };
+    if let (Ok(()), Some(before)) = (&result, before_shrinking) {
+        result = own_surface::eval(&before, st, warning);
+    }
     // Rolled past only where keeping the edges changed what the kernel did: where none of its
     // blends kept edges (a round of several edges rolls past whatever is asked), the blends
     // rolling past are the ones that just failed, step for step, and fail the same way.
@@ -38695,6 +38701,8 @@ fn eval_feature_kind(
             drawn_polylines,
             whole_curves,
             swept_through,
+            // done after the feature ([`own_surface`])
+            shrink_surface: _,
         } => {
             let mut targets: Vec<(usize, Vec<crate::FacePick>)> = Vec::new();
             if face_bodies.is_empty() {
@@ -45948,6 +45956,7 @@ mod blend_failing_edge_diagnostic_tests {
                     drawn_polylines: false,
                     whole_curves: false,
                     swept_through: false,
+                    shrink_surface: false,
                 },
                 Some("SplitFace1"),
             )

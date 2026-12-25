@@ -9,12 +9,12 @@ use solidcore_ops::surface_cvs::{
     CreaseRun as OpsRun, Direction, EdgeKind, EditLimits as OpsLimits, EditRefusal, EditReport, FaceNet as OpsNet, FaceRebuild, FieldLock as OpsLock,
     FieldLocks as OpsLocks, GapTrend as OpsTrend, KnotCheck as OpsKnots, KnotSkip as OpsSkip, NetCheck as OpsCheck, NetRefusal, NetShape as OpsShape,
     OffsetField, RemovedKnot as OpsRemoved, edit_faces, face_edit_net, face_net_check, face_surface_net, field_face as ops_field_face,
-    field_of_moves, field_plus as ops_field_plus, offset_field,
+    field_of_moves, field_plus as ops_field_plus, offset_field, own_surfaces as ops_own_surfaces,
 };
 use solidcraft_kernel_api::nets::{
     BoxSide, Continuity, CreaseRun, EdgeEdit, EdgeEdited, EditLimits, FaceEdit, FaceEdited, FaceField, FieldLock, FieldLocks, GapLaw, GapOutlier,
     GapTrend, KnotCheck, KnotSkip, NearPair, NetCheck, NetCrease, NetDirection, NetEdit, NetEditRefused, NetEdited, NetInput, NetShape, NetSheet,
-    NetSheetRefused, PointMove, RemovedKnot, RunGap, WeightedMove,
+    NetSheetRefused, OwnSurfaces, PointMove, RemovedKnot, RunGap, WeightedMove,
 };
 use solidcraft_kernel_api::{ControlNets, FaceNet, NetRefused};
 
@@ -220,19 +220,6 @@ fn edit_body(body: &Body, edits: &[FaceEdit], l: &EditLimits) -> Result<(Body, N
     let made = crate::guard("net edit", || Ok(crate::watch::under_stop(|| edit_faces(body.record(), &asked, &ops_limits))))
         .map_err(|e| NetEditRefused::Failed(e.to_string()))?;
     let (record, report) = made.map_err(edit_refused)?;
-    let failed = |e: crate::KernelError| match e {
-        crate::KernelError::Stopped(words) => NetEditRefused::Stopped(words),
-        e => NetEditRefused::Failed(e.to_string()),
-    };
-    let smlib = solidcraft_smlib::Brep::from_record(&record, true).map_err(|e| failed(crate::smlib_error("net edit: SMLib", e)))?;
-    let (result, order) = crate::native::body_from_smlib_ordered(&smlib).map_err(failed)?;
-    // The topology is the body's own, so the order is the body's: anything else is a failure,
-    // not a result with no history.
-    let kept = order.is_some_and(|o| o.faces.iter().enumerate().all(|(i, f)| i == *f) && o.edges.iter().enumerate().all(|(i, e)| i == *e));
-    if !kept || result.face_count() != body.face_count() || result.edge_count() != body.edge_count() {
-        return Err(NetEditRefused::Failed("the edited body's faces or edges are not the input's".into()));
-    }
-    let mut history = <crate::history::History as crate::history::BodyHistory>::identity(body);
     // the edited faces, and every face whose pcurves the edit made again: each face using an
     // edge that moved
     let mut changed: Vec<usize> = report.faces.iter().map(|f| f.face).collect();
@@ -243,13 +230,58 @@ fn edit_body(body: &Body, edits: &[FaceEdit], l: &EditLimits) -> Result<(Body, N
             }
         }
     }
-    for &i in &changed {
+    let result = taken_back(body, &record, &changed)?;
+    Ok((result, edited(report)))
+}
+
+/// `body` with its cut faces on surfaces of their own ([`ControlNets::own_surfaces`]): the record
+/// solidcore makes taken back as a body, its history the identity with those faces modified. The
+/// faces keep their places, so what the body says of itself by face, and the lines it was split
+/// along, stay; a face on a new surface no longer has the source its old one was made from.
+fn own_surfaces(body: &Body, before: &[&Body]) -> Result<(Option<Body>, OwnSurfaces), NetEditRefused> {
+    if body.is_mesh() {
+        return Ok((None, OwnSurfaces::default()));
+    }
+    let records: Vec<_> = before.iter().filter(|b| !b.is_mesh()).map(|b| b.record()).collect();
+    let made = crate::guard("own surfaces", || Ok(crate::watch::under_stop(|| ops_own_surfaces(body.record(), &records))))
+        .map_err(|e| NetEditRefused::Failed(e.to_string()))?;
+    let (record, done) =
+        made.map_err(|e| if crate::body::ops_stopped(&e) { NetEditRefused::Stopped(e.to_string()) } else { NetEditRefused::Failed(e.to_string()) })?;
+    let done = OwnSurfaces { made: done.made, left: done.left };
+    if done.made.is_empty() {
+        return Ok((None, done));
+    }
+    let result = taken_back(body, &record, &done.made)?;
+    let sources = body.face_sources().map(|sources| {
+        let kept = sources.iter().enumerate().map(|(i, s)| if done.made.contains(&i) { None } else { s.clone() });
+        std::sync::Arc::new(kept.collect())
+    });
+    let result = result.with_face_sources(sources).inherit_regularization_protection(body).inherit_split_lines(&[body]);
+    Ok((Some(result), done))
+}
+
+/// `record`, the record of `body` with some faces' surfaces changed in place, as a body: its faces
+/// and edges are `body`'s, in their places, and its history says so, the faces `changed` modified.
+fn taken_back(body: &Body, record: &solidcore_record::brep::Brep, changed: &[usize]) -> Result<Body, NetEditRefused> {
+    let failed = |e: crate::KernelError| match e {
+        crate::KernelError::Stopped(words) => NetEditRefused::Stopped(words),
+        e => NetEditRefused::Failed(e.to_string()),
+    };
+    let smlib = solidcraft_smlib::Brep::from_record(record, true).map_err(|e| failed(crate::smlib_error("net edit: SMLib", e)))?;
+    let (result, order) = crate::native::body_from_smlib_ordered(&smlib).map_err(failed)?;
+    // The topology is the body's own, so the order is the body's: anything else is a failure,
+    // not a result with no history.
+    let kept = order.is_some_and(|o| o.faces.iter().enumerate().all(|(i, f)| i == *f) && o.edges.iter().enumerate().all(|(i, e)| i == *e));
+    if !kept || result.face_count() != body.face_count() || result.edge_count() != body.edge_count() {
+        return Err(NetEditRefused::Failed("the edited body's faces or edges are not the input's".into()));
+    }
+    let mut history = <crate::history::History as crate::history::BodyHistory>::identity(body);
+    for &i in changed {
         if let Some(f) = history.faces.get_mut(i) {
             f.change = crate::history::Change::Modified;
         }
     }
-    let result = result.with_history(history, &[body]).map_err(failed)?;
-    Ok((result, edited(report)))
+    result.with_history(history, &[body]).map_err(failed)
 }
 
 /// solidcore's refusal of a net's sheet as the interface's: each by its own code and sentence.
@@ -424,6 +456,10 @@ impl ControlNets for Solidcore {
 
     fn field_plus(&self, field: &FaceField, moves: &[WeightedMove]) -> Result<FaceField, NetEditRefused> {
         moves_added(field, moves)
+    }
+
+    fn own_surfaces(&self, body: &Body, before: &[&Body]) -> Result<(Option<Body>, OwnSurfaces), NetEditRefused> {
+        own_surfaces(body, before)
     }
 
     fn edit_nets(&self, body: &Body, edits: &[FaceEdit], limits: &EditLimits) -> Result<(Body, NetEdited), NetEditRefused> {
