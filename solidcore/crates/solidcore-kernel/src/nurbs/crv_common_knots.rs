@@ -20,7 +20,7 @@
 //! pieces run on smoothly. It then makes the union of those and removes the knots every curve
 //! lets go of within the tolerance. The curves, each on `[0, 1]`, are the rows of one surface of
 //! degree 1 across them, and the kernel removes the surface's knots along the rows
-//! ([`remove_knots_constrained`], The NURBS Book's A5.8 with Tiller's running bound, the
+//! ([`remove_knots_constrained_polled`], The NURBS Book's A5.8 with Tiller's running bound, the
 //! smallest error first). Between two rows that surface is a convex combination of them, so
 //! the surface moves no farther anywhere than its rows move: a knot it removes within the
 //! tolerance is one every row lets go of within it, and the rows stay on one knot vector.
@@ -69,10 +69,16 @@
 //! there; the same at the other end. The speeds are those the curves had before their joints were
 //! moved, so curves that ran on from each other then do so again.
 //!
+//! **Work.** The passes that take knots out of a curve poll the caller's cancel token once a knot,
+//! and the removal along the union once for each knot it bounds and each step it takes, so a
+//! cancellation or a spent fuel budget stops the work inside a column. The knots' multiplicities
+//! are read in one pass ([`inner_knots`]).
+//!
 //! Deviations: none (no upstream counterpart). Non-rational 3D curves with clamped knots only:
 //! a rational or 2D curve gives no result (the caller keeps the exact union).
 
 use crate::error::{Result, SolidError};
+use crate::kernel::CancelToken;
 use crate::math::{EFF_ZERO_PARAM, EFF_ZERO_SQRT};
 use crate::nurbs::crv_basic::Curve;
 use crate::nurbs::crv_deviation::{certified_distance, largest_coordinate};
@@ -81,7 +87,7 @@ use crate::nurbs::geom::{dist_cpt_cpt, Interval};
 use crate::nurbs::math::{CPoint, NOW, NOZ};
 use crate::nurbs::nurbs_crv::{is_clamped, knots_fixup_would_move};
 use crate::nurbs::srf_basic::{Direction, Surface};
-use crate::nurbs::srf_tool::p4::remove_knots_constrained;
+use crate::nurbs::srf_tool::p4::remove_knots_constrained_polled;
 
 const OP: &str = "nurbs::crv_common_knots::common_knots_within";
 
@@ -122,8 +128,13 @@ pub struct CommonKnots {
 /// `InvalidInput` for fewer than two curves, a `tol` that is not a positive number, or a knot
 /// vector that is not a clamped one of the curve's size (checked before anything uses it);
 /// those of the reparameterisation, of [`make_compatible_exact`], of the removal and of the
-/// certificate (numbers not finite).
-pub fn common_knots_within(curves: &[Curve], tol: f64) -> Result<Option<CommonKnots>> {
+/// certificate (numbers not finite). `Cancelled` or `OutOfFuel` when `cancel`, polled as the
+/// work goes (module docs), says stop; an unfired token changes nothing.
+pub fn common_knots_within(
+    curves: &[Curve],
+    tol: f64,
+    cancel: Option<&CancelToken>,
+) -> Result<Option<CommonKnots>> {
     if curves.len() < 2 {
         return Err(SolidError::invalid_input(OP, "fewer than two curves"));
     }
@@ -155,13 +166,13 @@ pub fn common_knots_within(curves: &[Curve], tol: f64) -> Result<Option<CommonKn
     // the curves the results are certified against, what putting them there took, and how close
     // two knots of a result may be
     let (mut own, mut spent, mut least) = (given.clone(), 0.0, EFF_ZERO_PARAM);
-    let mut on_simple = smoothed(&own, tol)?;
+    let mut on_simple = smoothed(&own, tol, cancel)?;
     if on_simple.is_none() {
-        let Some((rows, by)) = on_their_own_speed(&given)? else {
+        let Some((rows, by)) = on_their_own_speed(&given, cancel)? else {
             return Ok(None);
         };
         (own, spent, least) = (rows, by, KNOT_SHIFT);
-        on_simple = smoothed(&own, tol)?;
+        on_simple = smoothed(&own, tol, cancel)?;
     }
     let Some((mut union, moved)) = on_simple else {
         return Ok(None);
@@ -171,12 +182,14 @@ pub fn common_knots_within(curves: &[Curve], tol: f64) -> Result<Option<CommonKn
     if left.is_nan() || left <= 0.0 {
         return Ok(None);
     }
+    poll(cancel)?;
     make_compatible_exact(&mut union)?;
     let (q, v) = match union.first() {
         Some(c) => (c.degree(), c.knots().to_vec()),
         None => return Err(SolidError::invalid_input(OP, "fewer than two curves")),
     };
     // the size of the exact union of the curves as given: what a result has to come under
+    poll(cancel)?;
     let full = {
         let mut exact = given.clone();
         make_compatible_exact(&mut exact)?;
@@ -208,13 +221,15 @@ pub fn common_knots_within(curves: &[Curve], tol: f64) -> Result<Option<CommonKn
     }
     u.push(at - 1.0);
     let net = Surface::new(rows, 1, q, u, v)?;
-    let reduced = remove_knots_constrained(&net, None, Some(&keep), left, Direction::V)?;
+    let reduced =
+        remove_knots_constrained_polled(&net, None, Some(&keep), left, Direction::V, cancel)?;
     if reduced.m() >= full || knots_fixup_would_move(reduced.v_knots(), least).is_some() {
         return Ok(None);
     }
     let mut made = Vec::new();
     let mut bound = 0.0_f64;
     for ((row, before), c) in reduced.rows().zip(&union).zip(&own) {
+        poll(cancel)?;
         let after = Curve::new(row.to_vec(), reduced.q(), reduced.v_knots().to_vec())?;
         if !ends_kept(before.cpts(), after.cpts()) {
             return Ok(None);
@@ -252,43 +267,75 @@ const KNOT_SHIFT: f64 = EFF_ZERO_SQRT;
 /// (`sweep::loft_sections::runs::REMOVAL`, the same number).
 const ROUNDING: f64 = 128.0;
 
-/// How often the knot `t` is in `c`.
-fn times(c: &Curve, t: f64) -> usize {
-    c.knots().iter().filter(|&&u| u == t).count()
+/// The token's stop, if it has one (`None`: never).
+fn poll(cancel: Option<&CancelToken>) -> Result<()> {
+    cancel.map_or(Ok(()), |token| token.check(OP))
 }
 
-/// The distinct interior knots of `c` (clamped).
-fn inner_knots(c: &Curve) -> Vec<f64> {
+/// A distinct knot of a knot vector: its value, the index it first stands at and how often it
+/// stands there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Knot {
+    at: f64,
+    first: usize,
+    times: usize,
+}
+
+/// The distinct knots of the non-decreasing `knots`, in order: one pass, each knot read once.
+fn distinct(knots: impl IntoIterator<Item = f64>) -> Vec<Knot> {
+    let mut out: Vec<Knot> = Vec::new();
+    for (first, at) in knots.into_iter().enumerate() {
+        match out.last_mut() {
+            Some(k) if k.at == at => k.times = k.times.saturating_add(1),
+            _ => out.push(Knot {
+                at,
+                first,
+                times: 1,
+            }),
+        }
+    }
+    out
+}
+
+/// The distinct interior knots of `c` (clamped): those that stand between its first and its last
+/// `degree + 1` knots.
+fn inner_knots(c: &Curve) -> Vec<Knot> {
     let order = c.degree().saturating_add(1);
-    let inside = order..c.knots().len().saturating_sub(order);
-    let mut knots = c.knots().get(inside).unwrap_or(&[]).to_vec();
-    knots.dedup();
+    let end = c.knots().len().saturating_sub(order);
+    let mut knots = distinct(c.knots().iter().copied());
+    knots.retain(|k| k.first < end && k.first.saturating_add(k.times) > order);
     knots
 }
 
 /// `c` with its knot `t` taken out up to `most` times, each removal moving it by no more than
-/// `tol` ([`Curve::remove_knot`], A5.8).
-fn thinned(c: Curve, t: f64, most: usize, tol: f64) -> Result<Curve> {
+/// `tol` ([`Curve::remove_knot`], A5.8), and how often it went.
+fn thinned(c: Curve, t: f64, most: usize, tol: f64) -> Result<(Curve, usize)> {
     let removal = c.remove_knot(t, most, tol)?;
     if removal.removed == 0 {
-        return Ok(c);
+        return Ok((c, 0));
     }
-    Curve::new(
+    let thin = Curve::new(
         removal.curve.cpts().to_vec(),
         c.degree(),
         removal.curve.knots().to_vec(),
-    )
+    )?;
+    Ok((thin, removal.removed))
 }
 
 /// Each of `curves` on its smoothness ([`on_its_smoothness`]) and the most that moved one of
 /// them (certified); `None` where one keeps a full knot, or `tol` is spent on it.
-fn smoothed(curves: &[Curve], tol: f64) -> Result<Option<(Vec<Curve>, f64)>> {
+fn smoothed(
+    curves: &[Curve],
+    tol: f64,
+    cancel: Option<&CancelToken>,
+) -> Result<Option<(Vec<Curve>, f64)>> {
     let mut out = Vec::new();
     let mut most = 0.0_f64;
     for c in curves {
-        let Some(smooth) = on_its_smoothness(c, SMOOTH_SHARE * tol)? else {
+        let Some(smooth) = on_its_smoothness(c, SMOOTH_SHARE * tol, cancel)? else {
             return Ok(None);
         };
+        poll(cancel)?;
         let moved = certified_distance(c, &smooth)?;
         // (a NaN bound proves nothing)
         if moved.is_nan() || moved >= tol {
@@ -304,16 +351,20 @@ fn smoothed(curves: &[Curve], tol: f64) -> Result<Option<(Vec<Curve>, f64)>> {
 /// (each removal within [`ROUNDING`]), then on the knots its own speed gives it
 /// ([`at_one_speed`]), and the most the removals moved one of them (certified). `None` where
 /// that moves a knot by more than [`KNOT_SHIFT`].
-fn on_their_own_speed(curves: &[Curve]) -> Result<Option<(Vec<Curve>, f64)>> {
+fn on_their_own_speed(
+    curves: &[Curve],
+    cancel: Option<&CancelToken>,
+) -> Result<Option<(Vec<Curve>, f64)>> {
     let mut out = Vec::new();
     let mut most = 0.0_f64;
     for c in curves {
         let size = largest_coordinate(c);
         let mut own = c.clone();
-        for t in inner_knots(c) {
-            let s = times(&own, t);
-            own = thinned(own, t, s, ROUNDING * f64::EPSILON * size)?;
+        for k in inner_knots(c) {
+            poll(cancel)?;
+            (own, _) = thinned(own, k.at, k.times, ROUNDING * f64::EPSILON * size)?;
         }
+        poll(cancel)?;
         let moved = certified_distance(c, &own)?;
         if moved.is_nan() {
             return Ok(None);
@@ -338,14 +389,19 @@ fn at_one_speed(c: &Curve) -> Result<Option<Curve>> {
     // each stretch: where it starts, where it goes before the whole is scaled, and its scale
     let mut stretches = vec![(0.0, 0.0, 1.0)];
     let (mut from, mut to, mut scale) = (0.0, 0.0, 1.0);
-    for t in inner_knots(c) {
-        if times(c, t) < p {
+    for Knot {
+        at: t,
+        first,
+        times,
+    } in inner_knots(c)
+    {
+        if times < p {
             continue;
         }
         // the curve passes through the point before the knot's first index
-        let Some(first) = u.iter().position(|&x| x == t).filter(|&i| i >= 2) else {
+        if first < 2 {
             return Ok(None);
-        };
+        }
         let (Some(&[a, at, b]), Some(&before), Some(&after)) = (
             pw.get(first.saturating_sub(2)..=first)
                 .and_then(|w| <&[CPoint; 3]>::try_from(w).ok()),
@@ -368,7 +424,9 @@ fn at_one_speed(c: &Curve) -> Result<Option<Curve>> {
     let moved: Vec<f64> = u
         .iter()
         .map(|&x| {
-            let on = stretches.iter().rfind(|s| s.0 <= x);
+            // the last stretch that starts at or before the knot (their starts increase)
+            let after = stretches.partition_point(|s| s.0 <= x);
+            let on = after.checked_sub(1).and_then(|i| stretches.get(i));
             match on {
                 Some(&(from, to, scale)) if x > 0.0 && x < 1.0 => (to + (x - from) * scale) / total,
                 _ => x,
@@ -391,14 +449,17 @@ fn at_one_speed(c: &Curve) -> Result<Option<Curve>> {
 /// smoothness there needs, one at the least, each removal moving it by no more than `tol`
 /// ([`Curve::remove_knot`], A5.8). `None` where a knot stays as full as the degree: the curve
 /// is creased there or its speed jumps.
-fn on_its_smoothness(c: &Curve, tol: f64) -> Result<Option<Curve>> {
+fn on_its_smoothness(c: &Curve, tol: f64, cancel: Option<&CancelToken>) -> Result<Option<Curve>> {
     let mut out = c.clone();
-    for t in inner_knots(c) {
-        let s = times(&out, t);
-        if s > 1 {
-            out = thinned(out, t, s.saturating_sub(1), tol)?;
+    for k in inner_knots(c) {
+        poll(cancel)?;
+        let mut left = k.times;
+        if left > 1 {
+            let (thin, gone) = thinned(out, k.at, left.saturating_sub(1), tol)?;
+            out = thin;
+            left = left.saturating_sub(gone);
         }
-        if times(&out, t) >= c.degree() {
+        if left >= c.degree() {
             return Ok(None);
         }
     }

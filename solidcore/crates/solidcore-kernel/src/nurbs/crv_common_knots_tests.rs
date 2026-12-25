@@ -95,7 +95,7 @@ fn rows_of_one_polynomial_each_keep_only_the_end_knots() {
         &[0.0, 0.0, 1.0, 1.0],
     );
     let given = [a, b, line];
-    let made = common_knots_within(&given, 1e-9).unwrap().unwrap();
+    let made = common_knots_within(&given, 1e-9, None).unwrap().unwrap();
     assert_eq!(made.curves.len(), 3);
     for c in &made.curves {
         assert_eq!(c.degree(), 3);
@@ -138,7 +138,7 @@ fn a_knot_one_row_needs_stays_for_every_row() {
         &[0.2],
     );
     let given = [inserted(&arc(), &[0.2, 0.4, 0.8]), spline];
-    let made = common_knots_within(&given, 1e-6).unwrap().unwrap();
+    let made = common_knots_within(&given, 1e-6, None).unwrap().unwrap();
     for c in &made.curves {
         assert_eq!(
             c.knots(),
@@ -174,7 +174,7 @@ fn rows_of_bezier_pieces_come_out_on_simple_knots() {
         inserted(&spline, &[0.2, 0.2, 0.2, 0.5, 0.5]),
         inserted(&arc(), &[0.3, 0.3, 0.3, 0.6, 0.6, 0.6]),
     ];
-    let made = common_knots_within(&given, 1e-6).unwrap().unwrap();
+    let made = common_knots_within(&given, 1e-6, None).unwrap().unwrap();
     for (c, ends) in made.curves.iter().zip(union_ends(&given)) {
         assert_eq!(
             c.knots(),
@@ -205,7 +205,7 @@ fn a_row_with_a_crease_gives_no_result() {
         &[0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 1.0, 1.0, 1.0, 1.0],
     );
     let given = [creased, inserted(&arc(), &[0.25, 0.5, 0.75])];
-    assert_eq!(common_knots_within(&given, 1e-6).unwrap(), None);
+    assert_eq!(common_knots_within(&given, 1e-6, None).unwrap(), None);
 }
 
 /// A cubic on `0⁴, knots, 1⁴` with the heights `y` (four more than the knots), at `z`, whose
@@ -228,7 +228,7 @@ fn along_x<const K: usize, const P: usize>(knots: [f64; K], y: [f64; P], z: f64)
 fn joint_moved(c: &Curve, from: f64, to: f64) -> Curve {
     let full = inner_knots(c)
         .into_iter()
-        .fold(c.clone(), |c, t| c.insert_knot(t, 2).unwrap());
+        .fold(c.clone(), |c, k| c.insert_knot(k.at, 2).unwrap());
     let knots = full.knots().iter().map(|&u| if u == from { to } else { u });
     Curve::new(full.cpts().to_vec(), 3, knots.collect()).unwrap()
 }
@@ -260,7 +260,7 @@ fn rows_moved_onto_a_shared_knot_come_out_on_simple_knots() {
         assert_eq!(c.remove_knot(shared, 1, 5e-6).unwrap().removed, 0);
         assert_eq!(c.remove_knot(shared, 1, 2e-5).unwrap().removed, 1);
     }
-    let made = common_knots_within(&given, 5e-6).unwrap().unwrap();
+    let made = common_knots_within(&given, 5e-6, None).unwrap().unwrap();
     assert!(made.bound <= 5e-6, "{}", made.bound);
     for (c, own) in made.curves.iter().zip([&low, &high]) {
         assert_eq!(c.cpts().len(), 9);
@@ -296,7 +296,7 @@ fn rows_whose_first_joint_was_shared_start_at_their_own_speeds() {
         joint_moved(&high, other, shared),
     ];
     make_compatible_exact(&mut given).unwrap();
-    let made = common_knots_within(&given, 5e-6).unwrap().unwrap();
+    let made = common_knots_within(&given, 5e-6, None).unwrap().unwrap();
     assert!(made.bound <= 5e-6, "{}", made.bound);
     // the speed at the start, from the first two points and the first inner knot
     let starts = |c: &Curve| 3.0 * dist_cpt_cpt(c.cpts()[1], c.cpts()[0]) / c.knots()[4];
@@ -340,8 +340,10 @@ fn two_knots_a_loft_would_share_are_not_both_left() {
         assert_eq!(c.cpts().len(), 7);
         assert_eq!(c.remove_knot(0.5 + 4e-7, 1, 5e-6).unwrap().removed, 0);
     }
-    assert_eq!(common_knots_within(&rows(8e-7), 5e-6).unwrap(), None);
-    let made = common_knots_within(&rows(1.2e-6), 5e-6).unwrap().unwrap();
+    assert_eq!(common_knots_within(&rows(8e-7), 5e-6, None).unwrap(), None);
+    let made = common_knots_within(&rows(1.2e-6), 5e-6, None)
+        .unwrap()
+        .unwrap();
     assert!(made.bound <= 1e-10, "{}", made.bound);
     for c in &made.curves {
         assert_eq!(c.cpts().len(), 6);
@@ -360,7 +362,7 @@ fn a_row_whose_speed_jumps_gives_no_result() {
     let flat = [0.0, 1.0, -1.0, 1.0, -1.0, 1.0, 0.0];
     let jumps = joint_moved(&along_x([0.2, 0.5, 0.8], flat, 0.0), 0.5, 0.6);
     let given = [jumps, inserted(&arc(), &[0.25, 0.5, 0.75])];
-    assert_eq!(common_knots_within(&given, 5e-6).unwrap(), None);
+    assert_eq!(common_knots_within(&given, 5e-6, None).unwrap(), None);
 }
 
 /// Two knots left closer than a surface keeps apart give no result: one cubic arc cut at 0.5,
@@ -376,8 +378,10 @@ fn knots_a_surface_would_move_give_no_result() {
             inserted(&arc(), &[0.5]),
         ]
     };
-    assert_eq!(common_knots_within(&rows(8e-9), 1e-6).unwrap(), None);
-    let made = common_knots_within(&rows(8e-3), 1e-6).unwrap().unwrap();
+    assert_eq!(common_knots_within(&rows(8e-9), 1e-6, None).unwrap(), None);
+    let made = common_knots_within(&rows(8e-3), 1e-6, None)
+        .unwrap()
+        .unwrap();
     for c in &made.curves {
         assert_eq!(
             c.knots(),
@@ -392,14 +396,17 @@ fn knots_a_surface_would_move_give_no_result() {
 #[test]
 fn no_result_where_nothing_goes_and_refusals() {
     let two = [inserted(&arc(), &[0.3]), inserted(&arc(), &[0.6])];
-    assert_eq!(common_knots_within(&two, 1e-6).unwrap(), None);
+    assert_eq!(common_knots_within(&two, 1e-6, None).unwrap(), None);
     let mut rational = inserted(&arc(), &[0.25, 0.5, 0.75]);
     rational.non_rat_to_rat();
     let with_rational = [inserted(&arc(), &[0.3, 0.6]), rational];
-    assert_eq!(common_knots_within(&with_rational, 1e-6).unwrap(), None);
-    assert!(common_knots_within(&[arc()], 1e-6).is_err());
+    assert_eq!(
+        common_knots_within(&with_rational, 1e-6, None).unwrap(),
+        None
+    );
+    assert!(common_knots_within(&[arc()], 1e-6, None).is_err());
     for tol in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-        assert!(common_knots_within(&two, tol).is_err(), "{tol}");
+        assert!(common_knots_within(&two, tol, None).is_err(), "{tol}");
     }
 }
 
@@ -421,17 +428,88 @@ fn a_knot_vector_not_the_curves_is_refused_before_it_is_moved() {
     ] {
         let bad = with(knots);
         assert!(
-            common_knots_within(&[good.clone(), bad.clone()], 1e-6).is_err(),
+            common_knots_within(&[good.clone(), bad.clone()], 1e-6, None).is_err(),
             "{knots:?}"
         );
         assert!(
-            common_knots_within(&[bad, good.clone()], 1e-6).is_err(),
+            common_knots_within(&[bad, good.clone()], 1e-6, None).is_err(),
             "{knots:?}"
         );
     }
     // the same points on their own clamped vector are taken
     let clamped = with(&[0.0, 0.0, 0.0, 0.0, 0.25, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0]);
-    assert!(common_knots_within(&[good, clamped], 1e-6)
+    assert!(common_knots_within(&[good, clamped], 1e-6, None)
         .unwrap()
         .is_some());
+}
+
+/// The reduction stops wherever it is cancelled (`CodeRabbit` on #35144): two rows of one cubic
+/// each, cut at 0.25, 0.5, 0.75 and at 0.3, 0.6. It polls once for each of the five knots it
+/// smooths, once for each of the five knots of the union it bounds, and once for each of its four
+/// removal steps (0.3, 0.5 and 0.6 go, then none is left), so 14 times at the least. Counting
+/// changes nothing; cancelled at any one of its polls it stops there; and fuel for every poll is
+/// enough, one unit less is not.
+#[test]
+fn the_reduction_stops_at_any_poll_and_charges_each() {
+    let given = [
+        inserted(&arc(), &[0.25, 0.5, 0.75]),
+        inserted(&arc(), &[0.3, 0.6]),
+    ];
+    let within = |token: &CancelToken| common_knots_within(&given, 1e-6, Some(token));
+    let counting = CancelToken::after_polls(u64::MAX);
+    let made = within(&counting).unwrap();
+    assert!(made.is_some());
+    assert_eq!(made, common_knots_within(&given, 1e-6, None).unwrap());
+    let polls = counting.polls().unwrap();
+    assert!(polls >= 14, "{polls}");
+    for n in 1..=polls {
+        let token = CancelToken::after_polls(n);
+        let r = within(&token);
+        assert!(matches!(r, Err(SolidError::Cancelled { .. })), "{n}: {r:?}");
+        assert_eq!(token.polls(), Some(n));
+    }
+    assert_eq!(within(&CancelToken::with_fuel(polls)).unwrap(), made);
+    let short = within(&CancelToken::with_fuel(polls - 1));
+    assert!(
+        matches!(short, Err(SolidError::OutOfFuel { .. })),
+        "{short:?}"
+    );
+}
+
+/// A row of 100,000 points is smoothed in as many steps as it has knots (`CodeRabbit` on #35144:
+/// each knot's multiplicity took a scan of the whole vector). A cubic of 100,000 points has
+/// 100,004 knots, 99,996 of them inside, here each once: their multiplicities take one read of
+/// each of the 100,004, and the smoothing one poll for each inner knot, with nothing to thin.
+/// Cancelled at the 50,000th, it stops there.
+#[test]
+fn a_row_of_100_000_points_is_smoothed_in_one_pass() {
+    const POINTS: u32 = 100_000;
+    const INNER: u32 = POINTS - 4;
+    let mut u = vec![0.0; 4];
+    u.extend((1..=INNER).map(|i| f64::from(i) / f64::from(INNER + 1)));
+    u.extend([1.0; 4]);
+    let pw = (0..POINTS)
+        .map(|i| pt(f64::from(i), f64::from(i % 2), 0.0))
+        .collect();
+    let row = Curve::new(pw, 3, u).unwrap();
+
+    let read = std::cell::Cell::new(0_u32);
+    let knots = row.knots().iter().copied();
+    let found = distinct(knots.inspect(|_| read.set(read.get() + 1)));
+    assert_eq!(read.get(), 100_004);
+    // (the two ends, four times each, are the other two)
+    assert_eq!(found.len(), 99_998);
+    assert_eq!((found[0].times, found[1].first), (4, 4));
+    let inner = inner_knots(&row);
+    assert_eq!(inner.len(), 99_996);
+    assert!(inner.iter().all(|k| k.times == 1));
+
+    let counting = CancelToken::after_polls(u64::MAX);
+    let smooth = on_its_smoothness(&row, 1e-8, Some(&counting)).unwrap();
+    assert!(smooth.is_some_and(|c| c.cpts() == row.cpts() && c.knots() == row.knots()));
+    assert_eq!(counting.polls(), Some(99_996));
+    let token = CancelToken::after_polls(50_000);
+    let r = on_its_smoothness(&row, 1e-8, Some(&token));
+    assert!(matches!(r, Err(SolidError::Cancelled { .. })));
+    assert_eq!(token.polls(), Some(50_000));
 }

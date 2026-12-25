@@ -124,15 +124,13 @@ fn within_parse_budget(rows: &[Vec<Curve>], curves: usize, reals: usize) -> bool
 /// the column lets go of within the approximation tolerance. A column with an arc or a rational
 /// curve, a column where nothing goes or nothing is proved, and a column the kernel fails on
 /// keep their curves as given: the exact union the skin makes of them, as before, and so does a
-/// column whose result has more points than a curve may (its union did). The reduction takes no
-/// kernel, so every error of it is the column's own (unported work, a certificate or a work
-/// limit given up included), and the column keeps its curves. Rows the parse would refuse for
-/// their size, and a curve it would refuse, are left to it. The job's own stop (cancellation
-/// or its fuel, polled before each column on the kernel's token) is passed on. Whether a
-/// column changed.
+/// column whose result has more points than a curve may (its union did). Rows the parse would
+/// refuse for their size, and a curve it would refuse, are left to it. The job's own stop
+/// (cancellation or its fuel, polled on the kernel's token before each column and all through
+/// its reduction) is passed on ([`job_stopped`]). Whether a column changed.
 ///
 /// # Errors
-/// The job's stops ([`Kernel::check_cancelled`]).
+/// The job's stops.
 fn on_common_knots(k: &Kernel, rows: &mut [Vec<Curve>]) -> solidcore::Result<bool> {
     // (a list the parse refuses is left to it, before any work on it)
     if !within_parse_budget(rows, MAX_CURVES, FLAT_MAX_LEN) {
@@ -150,7 +148,7 @@ fn on_common_knots(k: &Kernel, rows: &mut [Vec<Curve>]) -> solidcore::Result<boo
         else {
             continue;
         };
-        let made = match common_knots_within(&given, tol) {
+        let made = match common_knots_within(&given, tol, k.cancel_token()) {
             Ok(Some(made))
                 if made
                     .curves
@@ -159,7 +157,16 @@ fn on_common_knots(k: &Kernel, rows: &mut [Vec<Curve>]) -> solidcore::Result<boo
             {
                 made
             }
-            // (any error of the column's reduction: the column as given)
+            Err(e)
+                if job_stopped(
+                    k,
+                    matches!(e, SolidError::Cancelled { .. }),
+                    e.is_out_of_fuel(),
+                ) =>
+            {
+                return Err(e)
+            }
+            // (any other error of the column's reduction: the column as given)
             Ok(Some(_) | None) | Err(_) => continue,
         };
         for (row, c) in rows.iter_mut().zip(&made.curves) {
@@ -253,7 +260,7 @@ mod tests {
 
     /// Only the job's own stop is passed on (bherbruck's review of #35144, rev-93): a
     /// cancellation, typed or the kernel's, and fuel out when the tank spent is the kernel's
-    /// token's (one with 1 unit: the poll before the one column spends it, the attempt's poll
+    /// token's (one with a unit for each poll of the reduction, counted first: the attempt's poll
     /// finds it empty), each after one attempt. Every other failure of the attempt on the
     /// common-knot rows is tried again once on the rows as given, whose answer is the answer:
     /// a typed refusal, and the kernel's errors that its status-ignoring fallbacks may not
@@ -310,7 +317,10 @@ mod tests {
         assert!(matches!(r, Ok(Err(Error::Cancelled))), "{r:?}");
         assert_eq!(calls, 2, "one attempt each");
 
-        k.cancel = Some(CancelToken::with_fuel(1));
+        let counting = CancelToken::after_polls(u64::MAX);
+        k.cancel = Some(counting.clone());
+        assert!(on_common_knots(&k, &mut rows.clone()).unwrap());
+        k.cancel = Some(CancelToken::with_fuel(counting.polls().unwrap()));
         let r = with_common_knots(&mut k, &rows, |k, _| -> solidcore::Result<Out<()>> {
             calls += 1;
             k.check_cancelled("t")?;
@@ -360,6 +370,35 @@ mod tests {
         let r = on_common_knots(&k, &mut rows);
         assert!(matches!(r, Err(SolidError::Cancelled { .. })), "{r:?}");
         assert_eq!(rows, cut_apart());
+    }
+
+    /// A stop inside the one column's reduction is the job's (`CodeRabbit` on #35144): cancelled
+    /// at any of its polls past the one before the column, or out of fuel there, the reduction
+    /// answers with the stop, changes no column, and nothing is attempted on the rows as given.
+    #[test]
+    fn a_stop_inside_a_column_is_passed_on() {
+        let rows = cut_apart();
+        let mut k = Kernel::default();
+        let counting = CancelToken::after_polls(u64::MAX);
+        k.cancel = Some(counting.clone());
+        assert!(on_common_knots(&k, &mut rows.clone()).unwrap());
+        let polls = counting.polls().unwrap();
+        assert!(polls > 2, "{polls}");
+        for n in 2..=polls {
+            k.cancel = Some(CancelToken::after_polls(n));
+            let mut common = rows.clone();
+            let r = on_common_knots(&k, &mut common);
+            assert!(matches!(r, Err(SolidError::Cancelled { .. })), "{n}: {r:?}");
+            assert_eq!(common, rows, "{n}");
+        }
+        k.cancel = Some(CancelToken::with_fuel(2));
+        let mut calls = 0;
+        let r = with_common_knots(&mut k, &rows, |_, _| -> solidcore::Result<Out<()>> {
+            calls += 1;
+            Ok(Ok(()))
+        });
+        assert!(matches!(r, Err(SolidError::OutOfFuel { .. })), "{r:?}");
+        assert_eq!(calls, 0);
     }
 
     /// Rows past the parse's budget are left to it before any work (`CodeRabbit` on #35144): the
