@@ -303,6 +303,11 @@ plane, so the end face lies on it. A plane the profile can't reach, one that cro
 starting profile, or one too close to it to build the thin solid between is refused and the
 message says which.
 
+**Surface Loft** has a **Closed** switch under Options once three or more sections in flat sketches
+are picked, both ends are at Position and no guide rail is picked. The loft then goes on from its
+last section back to its first, smooth through every section, and has no ends: through closed
+sections it is a ring. The connectors and end angles set in the view are left out while it is on.
+
 For **Emboss** on a picked face, select the face (planar, a cylinder wall outside or a bore, or
 another curved face) and a sketch profile. **Deboss** cuts into the face (outwards from a bore, which an Emboss raises towards the axis; a Deboss that would break through the outer wall is refused). On a
 complete cylinder or coaxial sleeve every profile wraps round the wall by arc length: straight edges

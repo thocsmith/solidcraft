@@ -211,6 +211,38 @@ fn joins(s: &Session, kind: &Kind, picks: &[Sel], sections: &[Vec<usize>], order
     listed(s, kind, &arranged(picks, sections, order)).len() != sections.len()
 }
 
+/// Whether the picks of a Surface Loft can close back onto the first section (#34056): three or
+/// more sections, all of flat sketches, both ends at Position and nothing in the rail rows.
+fn can_close(s: &Session, d: &Dialog) -> bool {
+    let Kind::Surface(Surf::Loft { continuity, .. }) = &d.kind else { return false };
+    let Some((sections, rails)) = d.inputs.split_first() else { return false };
+    let picks = &sections.items;
+    if picks.len() < 3 || *continuity != [Continuity::G0; 2] || rails.iter().any(|rail| !rail.items.is_empty()) {
+        return false;
+    }
+    let world = crate::open_meshing::session_world(s);
+    let flat = |x: &Sel| match x {
+        Sel::Edge { .. } => false,
+        Sel::SketchCurve { id, sketch } => {
+            sketch.or(s.active_sketch).and_then(|k| world.sketch(k)).is_none_or(|made| made.sketch.wire_index(id).is_none())
+        }
+        _ => true,
+    };
+    picks.iter().all(flat) && listed(s, &d.kind, picks).len() >= 3
+}
+
+/// Surface Loft's Closed switch, under its other rows: shown while the picks can close, and while
+/// it is on, so a saved one is always there to see and to turn off.
+pub(crate) fn closed_row(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody) {
+    let can = can_close(&app.session, d);
+    if let Kind::Surface(Surf::Loft { closed, .. }) = &mut d.kind
+        && (can || *closed)
+    {
+        let row = Field::toggle("sl_closed", "ui.surface_loft_closed", closed).with_help(tr!("ui.surface_loft_closed_tip"));
+        render(host, [Field::section("surface_loft_options", "Options", true, vec![row])]);
+    }
+}
+
 /// The list of sections under the picks of a Loft or Surface Loft, while there are two or more.
 pub(crate) fn rows(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody) {
     let s = &app.session;

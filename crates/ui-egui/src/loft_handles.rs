@@ -300,10 +300,10 @@ pub(crate) fn shape_params(extra: &Map<String, Value>, sections: usize, p: &mut 
     }
 }
 
-/// The command's parameters `p` for a loft along a centerline, which takes no connectors or end
-/// leaves: where the dialog holds some, none are sent in so many words, since an edit that names
+/// The command's parameters `p` for a loft along a centerline or a closed one, which take no
+/// connectors or end leaves: where the dialog holds some, none are sent in so many words, since an edit that names
 /// none keeps the feature's stored ones. The dialog still holds them, for when the type is set
-/// back.
+/// back or the loft opened.
 pub(crate) fn no_shape_params(extra: &Map<String, Value>, p: &mut Value) {
     let Value::Object(m) = p else { return };
     if extra.contains_key(CONNECTORS) {
@@ -685,9 +685,10 @@ pub(crate) fn show(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, p
         d.loft_shape.drag = None;
         return;
     };
-    // A loft along a centerline has no handles: the ones drawn for the loft before the type was
-    // set to Centerline go, so none is left on the canvas that the loft would not take.
-    if asked.params.get("centerline").is_some_and(|c| !c.is_null()) {
+    // A loft along a centerline or a closed one has no handles: the ones drawn for the loft before
+    // the type was set to Centerline or Closed was turned on go, so none is left on the canvas that
+    // the loft would not take.
+    if asked.params.get("centerline").is_some_and(|c| !c.is_null()) || asked.params.get("closed").and_then(Value::as_bool).unwrap_or(false) {
         d.loft_shape.drag = None;
         d.loft_shape.shown = None;
         d.loft_shape.asked = None;
