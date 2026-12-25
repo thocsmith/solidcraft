@@ -690,7 +690,15 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     let face = crate::appearance::face_index_at(&shown, point)
                         .ok_or_else(|| DocError::Invalid(format!("no face of `{}` at the target point", t.body)))?;
                     let tool = kernel::SplitTool::Face { body: &shown.body, face };
-                    kernel::extend_surface_noted(sheet, &edges, &at(kernel::ExtendLimit::UpTo(&tool)))?
+                    let (out, notes) = kernel::extend_surface_noted(sheet, &edges, &at(kernel::ExtendLimit::UpTo(&tool)))?;
+                    // Up to a face of the sheet itself the two are joined where they meet edge to
+                    // edge: what stays open is said (#38615). Up to another body it always is.
+                    if t.body == *body {
+                        for said in notes.iter().filter_map(end_open) {
+                            append_warning(warning, said);
+                        }
+                    }
+                    (out, notes)
                 }
             };
             // Never silent: a tangent extension that bends with the surface says so.
@@ -3468,6 +3476,26 @@ fn side_comes_away(part: &kernel::SidePart, sheet: &str, beside: &str) -> String
         mm(at.y),
         mm(at.z)
     )
+}
+
+/// What Surface Extend says of an end that stays open where the sheet is extended up to a face of its
+/// own ([`kernel::ExtendNote::EndOpen`], #38615); nothing of another note.
+fn end_open(n: &kernel::ExtendNote) -> Option<String> {
+    let mm = |v: f64| super::show_mm((v * 1000.0).round() / 1000.0 + 0.0);
+    match n {
+        kernel::ExtendNote::EndOpen { at, open, on_face } => {
+            let place = format!("[{}, {}, {}]", mm(at.x), mm(at.y), mm(at.z));
+            Some(if *on_face {
+                format!(
+                    "{} mm of the extended edge meets a face of the sheet at {place} where that face has no edge, so the two are not joined there",
+                    mm(*open)
+                )
+            } else {
+                format!("{} mm of the extended edge runs past the edge of the face it extends up to, at {place}, and stays open", mm(*open))
+            })
+        }
+        _ => None,
+    }
 }
 
 /// What a Surface Extend says of a tangent extension that could not run off flat and follows

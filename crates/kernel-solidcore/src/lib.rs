@@ -261,6 +261,8 @@ mod surface_extend_beside;
 mod surface_extend_curved_ends_tests;
 #[cfg(test)]
 mod surface_extend_ends_tests;
+#[cfg(test)]
+mod surface_extend_own_face_tests;
 mod surface_kind;
 mod surface_offset;
 mod surface_replace;

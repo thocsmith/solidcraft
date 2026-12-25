@@ -2860,11 +2860,12 @@ fn sewn_pieces(pieces: Vec<(Brep, Vec<FaceProv>)>, split: Option<f64>) -> Result
 }
 
 /// An edge split where another piece's vertex lies inside it, as [`sheet_of_split`] sews: the
-/// faces whose edge it was (operand faces, as the pieces' histories name them) and the point of
-/// the vertex it was split at.
+/// faces whose edge it was (operand faces, as the pieces' histories name them), the points of the
+/// edge's own ends, and the point of the vertex it was split at.
 #[derive(Clone, Debug)]
 pub(crate) struct Split {
     pub faces: Vec<usize>,
+    pub ends: [[f64; 3]; 2],
     pub at: [f64; 3],
 }
 
@@ -2918,8 +2919,13 @@ fn split_joined(pieces: &[(Brep, Vec<FaceProv>)]) -> Result<(Canonical, Option<V
             faces
         })
         .collect();
+    let point = |v: u32| c.brep.vertices.get(v as usize).map(|x| x.point).ok_or_else(|| invalid("vertex"));
+    let edge_ends = c.brep.edges.iter().map(|e| Ok([point(e.vertices[0])?, point(e.vertices[1])?])).collect::<Result<Vec<_>>>()?;
     let (c, noted) = without_t_junctions_noted(c, &offsets, tol)?;
-    let splits = noted.into_iter().map(|(e, at)| Split { faces: edge_faces.get(e).cloned().unwrap_or_default(), at }).collect();
+    let splits = noted
+        .into_iter()
+        .filter_map(|(e, at)| Some(Split { faces: edge_faces.get(e).cloned().unwrap_or_default(), ends: *edge_ends.get(e)?, at }))
+        .collect();
     let faces = c.faces.iter().map(|p| prov(*p).cloned()).collect();
     Ok((c, faces, splits))
 }

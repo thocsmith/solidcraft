@@ -2526,6 +2526,7 @@ mod elliptic_shell_far_out_saved;
 mod extend_along_parameter_lines;
 mod extend_beside;
 mod extend_curved_inside_corner_saved;
+mod extend_up_to_own_face;
 mod extended_split_thicken_saved;
 mod fillet_cone_run_out_saved;
 mod fillet_ends_on_round_saved;

@@ -2,17 +2,23 @@
 //! can lie on another body (an upright sheet standing on a base). Extended, that side runs on
 //! along its own sheet, and where the other sheet bends away the two come apart. That can be
 //! wanted, so nothing is refused: [`side_parted`] tells the caller where and how far.
+//!
+//! And what of the end of an extension up to a face of its own sheet is left open
+//! ([`open_ends`], #38615): the part that runs past the edge of that face, or an end that rests
+//! on the middle of it.
 
 use std::collections::BTreeSet;
 
 use solidcore_record::Vec3;
 use solidcraft_geom::prelude::*;
-use solidcraft_kernel_api::op_values::SidePart;
+use solidcraft_kernel_api::op_values::{ExtendNote, SidePart};
 
 use crate::Result;
 use crate::body::Body;
 use crate::distance::{Members, point_closest};
-use crate::surface_extend::{failed, nearest_boundary_edge, next_to, off_seams, on_tolerance, picked_edges, was_stopped};
+use crate::surface_extend::{
+    edge_middle, face_origins, failed, is_new_end, nearest_boundary_edge, next_to, off_seams, on_tolerance, picked_edges, was_stopped,
+};
 
 /// Points read along a side to tell whether it lies on the sheet beside it.
 const SIDE_POINTS: usize = 11;
@@ -138,6 +144,57 @@ fn off_by(p: Vec3, beside: &Body, tol: f64) -> Result<Option<f64>> {
     }
     let on_border = nearest_boundary_edge(beside, near.to)?.is_some_and(|(_, d)| d <= tol);
     Ok((!on_border).then_some(near.distance))
+}
+
+/// The accuracy an open end's length is read to: it is only said.
+const LENGTH_ACCURACY: f64 = 1e-6;
+
+/// What of the end of `out` (`body`, a sheet of several faces, extended) is open
+/// ([`ExtendNote::EndOpen`]): the stretches past the edge of the face it meets, and those that lie
+/// on another face of the sheet without being joined to it, each told by its longest. Nothing for a
+/// sheet of one face, which has no other face to end on. Only read to say something of an
+/// extension already made, so whatever can't be read is not said.
+///
+/// # Errors
+/// The work on this thread was stopped.
+pub(crate) fn open_ends(body: &Body, out: &Body) -> Result<Vec<ExtendNote>> {
+    if body.face_count() < 2 {
+        return Ok(Vec::new());
+    }
+    match read_open_ends(body, out) {
+        Err(e) if was_stopped(&e) => Err(e),
+        found => Ok(found.unwrap_or_default()),
+    }
+}
+
+fn read_open_ends(body: &Body, out: &Body) -> Result<Vec<ExtendNote>> {
+    let from = face_origins(out)?;
+    let tol = on_tolerance(out, body);
+    let form = out.ops_body().ok_or_else(|| failed("open ends", "the extension has no solidcore form"))?;
+    let (ops, order) = &*form;
+    // Of each kind (past the edge, resting on a face): all of it, and its longest stretch.
+    let mut found: [Option<(f64, f64, Vec3)>; 2] = [None, None];
+    for (i, e) in out.record().edges.iter().enumerate() {
+        let [only] = e.uses.as_slice() else { continue };
+        let f = only.face as usize;
+        let Some(was) = from.get(f) else { continue };
+        let ends = [vertex(out, e.vertices[0])?.into(), vertex(out, e.vertices[1])?.into()];
+        if !is_new_end(body, *was, ends, tol)? {
+            continue;
+        }
+        let length = ops.edge_length(order, i, LENGTH_ACCURACY).map_err(|err| failed("open ends", err.to_string()))?;
+        let middle = edge_middle(out.record(), i)?;
+        let on_face = out.faces_within(middle, tol)?.iter().any(|(g, _)| *g != f);
+        let slot = if on_face { &mut found[1] } else { &mut found[0] };
+        *slot = Some(match *slot {
+            Some((all, longest, at)) if longest >= length => (all + length, longest, at),
+            Some((all, ..)) => (all + length, length, middle),
+            None => (length, length, middle),
+        });
+    }
+    let [past, resting] = found;
+    let said = |of: Option<(f64, f64, Vec3)>, on_face| of.map(|(open, _, at)| ExtendNote::EndOpen { at, open, on_face });
+    Ok([said(past, false), said(resting, true)].into_iter().flatten().collect())
 }
 
 #[cfg(test)]
