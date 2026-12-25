@@ -2734,6 +2734,25 @@ fn a_loft_sheet_between_joints_moved_onto_one_knot_is_one_face() {
     assert_eq!(faces(&leaving(false)), 1);
     let united = leaving(true);
     assert!(faces(&united) > 1, "{}", faces(&united));
+
+    // The frames are read off the rows each is skinned on. At t = 0.5 the rows are at x = 5 on
+    // their own knots. As given, the lower has 0.3 of its piece's 0.3 + 4e-7 behind it and the
+    // upper 0.1 of its 0.1 + 4e-7, whose end is at 5 + 8e-6: 4e-6 short of 5 and 4e-6 past it.
+    let feet = |united_knots: bool| {
+        let middle = LoftEndAt {
+            curve: 0,
+            fraction: 0.5,
+        };
+        loft_sheet_end_frames(&sections, 1, [middle; 2], false, united_knots)
+            .unwrap()
+            .map(|f| f.foot[0])
+    };
+    for (x, want) in feet(false).into_iter().zip([5.0, 5.0]) {
+        assert!((x - want).abs() < 1e-7, "{x}");
+    }
+    for (x, want) in feet(true).into_iter().zip([5.0 - 4e-6, 5.0 + 4e-6]) {
+        assert!((x - want).abs() < 1e-7, "{x}");
+    }
 }
 
 /// A section whose knot vector is not its curve's is refused as before #34057 (`CodeRabbit` on

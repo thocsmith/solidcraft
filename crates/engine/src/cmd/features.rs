@@ -9986,8 +9986,9 @@ pub(crate) fn loft_shape_params(p: &Value, cmd: &str, count: usize) -> Result<(V
 /// loft `command` (`solid.loft` or `surface.loft`) would make with `params`, worked out on a
 /// scratch copy of the session, so a dialog's preview and an existing feature's parameters both
 /// give it. With `edited`, the loft those parameters redefine, it is spaced as that one stays
-/// ([`super::edit::keep_loft_spacing`]), and the connectors they leave as they were are taken as
-/// the edit takes them. Nothing in `s` changes.
+/// ([`super::edit::keep_loft_spacing`]) and on the knots that one stays on
+/// ([`super::edit::keep_union_knots_for_the_same_sections`]), and the connectors they leave as
+/// they were are taken as the edit takes them. Nothing in `s` changes.
 pub(crate) fn loft_handles(
     s: &Session,
     command: &str,
@@ -10003,6 +10004,7 @@ pub(crate) fn loft_handles(
     };
     if let Some(old) = edited.and_then(|name| s.doc.find_feature(name)) {
         super::edit::keep_loft_spacing(&old.kind, &mut kind);
+        super::edit::keep_union_knots_for_the_same_sections(s, old.id, &old.kind, &mut kind);
         super::edit::keep_connectors_nearest_for_the_same_points(&old.kind, &mut kind);
     }
     // A section given as a body face is a sketch the copy made: evaluate it.

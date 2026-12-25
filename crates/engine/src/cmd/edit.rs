@@ -3144,7 +3144,7 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
     keep_connectors_nearest_for_the_same_points(&f.kind, &mut nf.kind);
     let on_its_rails = !sets_path(set, "rails_leaning") && keep_rails_leaning_for_the_same_loft(&f, &mut nf);
     if !sets_path(set, "union_knots") {
-        keep_union_knots_for_the_same_sections(s, &f.kind, &mut nf.kind);
+        keep_union_knots_for_the_same_sections(s, id, &f.kind, &mut nf.kind);
     }
     if !sets_path(set, "extent.pick_clamped") {
         keep_pick_clamped_for_the_same_picks(&f, &mut nf);
@@ -5413,42 +5413,52 @@ pub(super) fn keep_loft_spacing(before: &FeatureKind, after: &mut FeatureKind) {
 }
 
 /// A surface loft saved on the exact union of its sections' knots (`union_knots`, #34057) keeps
-/// it through an edit or a redefine that leaves its sections as they were ([`same_section`]),
+/// it through an edit or a redefine of the loft `id` that leaves its sections as they were,
 /// whatever else changes (a rail, an end): the knots come from the sections alone, and an Edit
 /// Face that moves a side needs the net it was made on. New sections bring new knots, so those
 /// are the ones they need.
-fn keep_union_knots_for_the_same_sections(s: &Session, before: &FeatureKind, after: &mut FeatureKind) {
-    if let (FeatureKind::SurfaceLoft { sections: saved, union_knots: true, .. }, FeatureKind::SurfaceLoft { sections, union_knots, .. }) =
+///
+/// Two sections are the same curves when they are the same pick, or profiles of one sketch that
+/// come to the same outline in different words ([`reworded`], [`same_outline`]).
+pub(super) fn keep_union_knots_for_the_same_sections(s: &Session, id: u64, before: &FeatureKind, after: &mut FeatureKind) {
+    let (FeatureKind::SurfaceLoft { sections: saved, union_knots: true, .. }, FeatureKind::SurfaceLoft { sections, union_knots, .. }) =
         (before, after)
+    else {
+        return;
+    };
+    let pairs = || sections.iter().zip(saved.iter());
+    let mut st = s.model.state();
+    // Rolled back to before a sketch, what its profiles come to is read where the loft is made.
+    if pairs().any(|(now, was)| reworded(now, was) && st.sketch(now.sketch.0).is_none())
+        && let Some(built) = built_to(s, id)
     {
-        *union_knots = sections.len() == saved.len() && sections.iter().zip(saved.iter()).all(|(now, was)| same_section(s, now, was));
+        st = built.model.state();
     }
+    *union_knots = sections.len() == saved.len() && pairs().all(|(now, was)| now == was || (reworded(now, was) && same_outline(&st, now, was)));
 }
 
-/// Whether two sections of a surface loft are the same curves: the same pick, or profiles of one
-/// sketch that come to the same outline in different words. A command given curve loops keeps
-/// them as given, while the dialog sends a picked profile by its index, which is kept by its whole
-/// boundary ([`super::features::stable_profiles`]), so OK alone can reword a section; and a section
-/// that names neither profiles nor curves is the whole sketch, the same as its only profile.
-fn same_section(s: &Session, now: &solidcraft_doc::SheetSection, was: &solidcraft_doc::SheetSection) -> bool {
-    if now == was {
-        return true;
-    }
-    let reworded = solidcraft_doc::SheetSection { profiles: was.profiles.clone(), ..now.clone() };
-    if reworded != *was {
-        return false;
-    }
-    // The outline evaluation lofts. A sketch that isn't built shows no difference, so nothing drops.
-    let st = s.model.state();
-    let Some(ss) = st.sketch(now.sketch.0) else { return true };
+/// Whether two sections of a surface loft differ only in how they name profiles of one sketch. A
+/// command given curve loops keeps them as given, while the dialog sends a picked profile by its
+/// index, which is kept by its whole boundary ([`super::features::stable_profiles`]), so OK alone
+/// can reword a section; and a section that names neither profiles nor curves is the whole
+/// sketch, the same as its only profile.
+fn reworded(now: &solidcraft_doc::SheetSection, was: &solidcraft_doc::SheetSection) -> bool {
+    now != was && solidcraft_doc::SheetSection { profiles: was.profiles.clone(), ..now.clone() } == *was
+}
+
+/// Whether two sections of one sketch come to the same outline in `st`, as evaluation lofts it.
+/// Not where the sketch isn't built, or a section can't be found in it: nothing shows then that
+/// they are the same.
+fn same_outline(st: &solidcraft_doc::ModelState, now: &solidcraft_doc::SheetSection, was: &solidcraft_doc::SheetSection) -> bool {
+    let Some(ss) = st.sketch(now.sketch.0) else { return false };
     let outline = |sec: &solidcraft_doc::SheetSection| {
         let picked = match (&sec.profiles, sec.curves.is_empty()) {
-            (None, true) => Some(&solidcraft_doc::ProfileSel::All),
-            (sel, _) => sel.as_ref(),
+            (None, true) => &solidcraft_doc::ProfileSel::All,
+            (sel, _) => sel.as_ref()?,
         };
-        picked.map(|sel| solidcraft_doc::select_profiles(ss, sel).ok().map(|regions| solidcraft_sketch::merge_regions(&regions)))
+        solidcraft_doc::select_profiles(ss, picked).ok().map(|regions| solidcraft_sketch::merge_regions(&regions))
     };
-    outline(now) == outline(was)
+    outline(now).is_some_and(|now| outline(was) == Some(now))
 }
 
 /// What an edit that `dropped` the leaning mark says of the loft `id`: its walls follow the rails now.
@@ -6498,7 +6508,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     keep_connectors_nearest_for_the_same_points(&old.kind, &mut new.kind);
     let on_its_rails = keep_rails_leaning_for_the_same_loft(&old, &mut new);
     keep_loft_spacing(&old.kind, &mut new.kind);
-    keep_union_knots_for_the_same_sections(s, &old.kind, &mut new.kind);
+    keep_union_knots_for_the_same_sections(s, id, &old.kind, &mut new.kind);
     keep_pick_clamped_for_the_same_picks(&old, &mut new);
     let resized = keep_saved_radii_for_the_same_round(s, &old, &mut new);
     keep_to_snapped_face_on_the_same_pick(&old, &mut new);

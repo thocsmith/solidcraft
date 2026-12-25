@@ -452,6 +452,69 @@ fn a_saved_loft_keeps_its_mark_when_a_section_is_only_reworded() {
     assert!(!sections_and_union(&s).1, "another profile");
 }
 
+/// With the timeline rolled back to before the sketches, what a reworded section comes to is read
+/// where the loft is made (`CodeRabbit` on #35144: a sketch that isn't built showed no difference,
+/// so another selection kept the mark). `Low` has two profiles and `High` one: the whole sketch is
+/// another selection of `Low`, and the one profile `High` had. The sections sent as they are, with
+/// something else changed, keep the mark.
+#[test]
+fn a_section_edited_while_rolled_back_is_compared_where_the_loft_is_made() {
+    let mut s = Session::default();
+    run(&mut s, "construct.plane.offset", json!({"base": "XY", "offset": 20, "name": "Upper"}));
+    for (name, plane, middles) in [("Low", "XY", vec![0, 40]), ("High", "Upper", vec![0])] {
+        run(&mut s, "sketch.create", json!({"plane": plane, "name": name}));
+        for x in middles {
+            run(&mut s, "sketch.spline.fit_point", json!({"points": [[x + 10, 0], [x, 10], [x - 10, 0], [x, -10]], "periodic": true}));
+        }
+        run(&mut s, "sketch.finish", json!({}));
+    }
+    let sections = json!([{"sketch": "Low", "profiles": [0]}, {"sketch": "High", "profiles": [0]}]);
+    run(&mut s, "surface.loft", json!({"sections": sections, "body_name": "Tube", "name": "Loft"}));
+    run(&mut s, "timeline.edit", json!({"feature": "Loft", "set": {"union_knots": true}}));
+    let (given, _) = sections_and_union(&s);
+    let whole = |section: usize| {
+        let mut sections = given.clone();
+        sections[section]["profiles"] = json!({"type": "all"});
+        sections
+    };
+    run(&mut s, "timeline.roll_to", json!({"position": 1}));
+    let sketch = given[0]["sketch"].as_u64().unwrap();
+    assert!(s.model.state().sketch(sketch).is_none(), "Low is rolled back");
+    let saved = s.doc.to_json();
+    for (sections, keeps, what) in
+        [(given.clone(), true, "as they are"), (whole(1), true, "the one profile of High"), (whole(0), false, "both profiles of Low")]
+    {
+        let mut s = Session::new(solidcraft_doc::Document::from_json(&saved).unwrap());
+        run(&mut s, "timeline.edit", json!({"feature": "Loft", "set": {"sections": sections, "stays_surface": false}}));
+        assert_eq!(sections_and_union(&s), (sections, keeps), "{what}");
+        assert_eq!(s.doc.marker, Some(1), "{what}: the marker stays");
+    }
+}
+
+/// The arrows at the ends of a loft that keeps the exact union are read off the loft as it is
+/// built, stored or asked for with the parameters of its redefine; with another section they are
+/// a new loft's (`CodeRabbit` on #35144). Halfway along `two_near_cubics` the rows are 20 apart in
+/// z and 0.625 in y, so the speed there is 20.0098; on the knots the sections need, the rows are
+/// off the given ones by the size of the 1e-8 mm their points were moved, and so is the speed.
+#[test]
+fn the_handles_of_a_loft_that_keeps_its_union_are_its_own() {
+    let mut s = Session::default();
+    two_near_cubics(&mut s);
+    let ends = |h: solidcraft_doc::LoftHandles| json!(h)["ends"].clone();
+    let fresh = ends(s.loft_handles_of("Loft").unwrap());
+    run(&mut s, "timeline.edit", json!({"feature": "Loft", "set": {"union_knots": true}}));
+    let stored = ends(s.loft_handles_of("Loft").unwrap());
+    for ends in [&fresh, &stored] {
+        let speed = ends[0]["speed"].as_f64().unwrap();
+        assert!((speed - (400.0_f64 + 0.625 * 0.625).sqrt()).abs() < 1e-6, "{speed}");
+    }
+    assert_ne!(stored, fresh, "the arrows of the union");
+    let editing = |top: &str| ends(s.loft_handles_editing(Some("Loft"), "surface.loft", &near_cubic_loft(top, json!({})), None).unwrap());
+    assert_eq!(editing("High"), stored, "the same sections");
+    let new = ends(s.loft_handles("surface.loft", &near_cubic_loft("Other", json!({}))).unwrap());
+    assert_eq!(editing("Other"), new, "a new section");
+}
+
 /// T4: a solid whose top wall is a 21-point wave (y = 10 + 3 sin(2πx/19), x = 0…100) closed by
 /// three straight sides and extruded 20. The wave wall rebuilt to 40 spans within 0.05 mm: the
 /// caps follow its new edges, the faces and edges stay as many as they were, and the volume moves
