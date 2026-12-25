@@ -544,7 +544,7 @@ fn flat_extended() -> Session {
 
 /// The box of the rectangle from `low` to `high` turned by `angle` degrees about the origin.
 fn turned_box(angle: f64, low: [f64; 2], high: [f64; 2]) -> [f64; 6] {
-    let (sin, cos) = angle.to_radians().sin_cos();
+    let (sin, cos) = cad_geom::det::sin_cos(angle.to_radians());
     let corners = [[low[0], low[1]], [high[0], low[1]], [high[0], high[1]], [low[0], high[1]]].map(|[x, y]| [x * cos - y * sin, x * sin + y * cos]);
     let least = |k: usize| corners.iter().map(|c| c[k]).fold(f64::INFINITY, f64::min);
     let most = |k: usize| corners.iter().map(|c| c[k]).fold(f64::NEG_INFINITY, f64::max);
