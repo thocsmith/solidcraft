@@ -11242,7 +11242,8 @@ mod tests {
     /// Two all but flat sheets that stop 6 short of their corner at 0 / 0, where the base keeps what is below
     /// the one, 80 × 40: they are continued to each other, and the other, which only comes to that corner
     /// from above, doesn't cut the base, though it is continued a little past it. It was a quarter of the
-    /// base, 1600.
+    /// base, 1600. The base with only the quarter that neither comes to, -40…0 each way, ends on both and
+    /// has an open edge along each: that is said, as for flat sheets.
     #[cfg(feature = "solidcore")]
     #[test]
     fn list_trim_leaves_what_a_sheet_only_comes_to_by_the_room_it_is_given() {
@@ -11258,6 +11259,15 @@ mod tests {
                 let at = [("Base", keep), ("A", [49.2, 0.48 * bow, 5.0]), ("B", [0.48 * bow, 49.2, 5.0])];
                 cuts_in_every_order(&format!("bow {bow}, {keep:?} kept"), draw, &at, &[3_200.0, 600.0, 600.0], true, near);
             }
+            let at = [("Base", [-20.0, -20.0, 0.0]), ("A", [49.2, 0.48 * bow, 5.0]), ("B", [0.48 * bow, 49.2, 5.0])];
+            cuts_in_every_order(&format!("bow {bow}, the far quarter kept"), draw, &at, &[1_600.0, 600.0, 600.0], true, near);
+            let mut s = Session::default();
+            draw(&mut s);
+            let mut trim = list_trim(&at, true);
+            trim["stitch"] = json!(false);
+            let made = run(&mut s, "surface.trim", trim);
+            let said = made["warning"].as_str().unwrap_or_default();
+            assert!(["A", "B"].iter().all(|n| said.contains(&format!("where `{n}` does not reach it"))), "bow {bow}: {said}");
         }
     }
 
