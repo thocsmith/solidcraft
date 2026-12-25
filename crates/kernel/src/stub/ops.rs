@@ -1816,11 +1816,27 @@ pub fn extend_surface_keeping(
 /// The most bodies and faces the sides of one extension are kept on, as the real kernel's.
 pub const MAX_SIDE_SHEETS: usize = 64;
 
-/// Whether an extended surface has a side that lies on a body.
+/// How the sides of an extended surface meet a body.
 ///
 /// # Errors
 /// Always, in the stub build.
-pub fn side_lies_on(_body: &Body, _at: &[Vec3], _sheet: &Body, _face: Option<usize>) -> Result<bool> {
+pub fn side_meets(_body: &Body, _at: &[Vec3], _sheet: &Body, _face: Option<usize>) -> Result<crate::SideMeets> {
+    refused("extend surface")
+}
+
+/// Whether an extended surface shares a side with a face of its own that does not grow.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn side_on_own_face(_body: &Body, _at: &[Vec3]) -> Result<bool> {
+    refused("extend surface")
+}
+
+/// The first two of `sheets` between which a side of an extended surface can't choose.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn side_between(_body: &Body, _at: &[Vec3], _sheets: &[(&Body, Option<usize>)]) -> Result<Option<(usize, usize, Vec3)>> {
     refused("extend surface")
 }
 

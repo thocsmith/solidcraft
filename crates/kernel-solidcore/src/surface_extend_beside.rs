@@ -109,11 +109,22 @@ pub(crate) fn lies_on(b: &Body, side: usize, corner: Vec3, beside: &Body, tol: f
     Ok(along.iter().take(SIDE_TOUCHING).all(|p| beside.face_at(*p, tol).is_some()))
 }
 
-/// Points of the new stretch of the side of `before` that ended at `corner`: of each edge of
-/// `after` through `corner` that has one end on `before` and one off it (the side lengthened, or a
-/// piece carried on from the corner), those off `before`, its end with them. An edge with both ends
-/// off it is the extension's far end, and one with neither is an edge it had.
-pub(crate) fn ahead(before: &Body, after: &Body, corner: Vec3, tol: f64) -> Result<Vec<Vec3>> {
+/// Points of the new stretch of the side of `before` that ended at `corner`: of each of its
+/// [`new_sides`], those off `before`, its end with them.
+fn ahead(before: &Body, after: &Body, corner: Vec3, tol: f64) -> Result<Vec<Vec3>> {
+    let mut out = Vec::new();
+    for (i, new_end) in new_sides(before, after, corner, tol)? {
+        out.push(new_end);
+        out.extend(points(after, i, AHEAD_POINTS)?.into_iter().filter(|p| before.face_at(*p, tol).is_none()));
+    }
+    Ok(out)
+}
+
+/// The edges of `after` that the side of `before` that ended at `corner` goes on by, each with its
+/// end off `before`: those through `corner` that have one end on `before` and one off it (the side
+/// lengthened, or a piece carried on from the corner). An edge with both ends off it is the
+/// extension's far end, and one with neither is an edge it had.
+pub(crate) fn new_sides(before: &Body, after: &Body, corner: Vec3, tol: f64) -> Result<Vec<(usize, Vec3)>> {
     let form = after.ops_body().ok_or_else(|| failed("beside", "the extension has no solidcore form"))?;
     let (ops, order) = &*form;
     let mut out = Vec::new();
@@ -128,8 +139,7 @@ pub(crate) fn ahead(before: &Body, after: &Body, corner: Vec3, tol: f64) -> Resu
         if near.is_none_or(|c| c.distance > tol) {
             continue;
         }
-        out.push(new_end);
-        out.extend(points(after, i, AHEAD_POINTS)?.into_iter().filter(|p| before.face_at(*p, tol).is_none()));
+        out.push((i, new_end));
     }
     Ok(out)
 }

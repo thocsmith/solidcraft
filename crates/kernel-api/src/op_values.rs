@@ -265,16 +265,36 @@ pub enum ExtendNote {
         /// past the edge of the face.
         on_face: bool,
     },
-    /// A side kept on the body it lies on runs on past where that body ends, over its last face
-    /// continued.
+    /// A side kept on the body it lies on runs on past where that body ends or turns away, over its
+    /// last face continued.
     SidePastItsSheet {
         /// Which of the bodies the sides are kept on.
         sheet: usize,
+        /// Where the side leaves that body.
+        from: Vec3,
+        /// Whether the body goes on there, turned away from the side by more than it follows (84°);
+        /// else it ends there.
+        turns: bool,
+        /// Whether the side comes back onto the body farther on: it crossed a gap in it. It is then on
+        /// the face's surface still, not on what the body does behind the gap.
+        gap: bool,
         /// The point of the side farthest from that body.
         at: Vec3,
         /// How far it is from it, in mm.
         by: f64,
     },
+}
+
+/// How a side beside an extended edge meets another body (`side_meets`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SideMeets {
+    /// It does not lie on it.
+    Not,
+    /// It lies on it, but the two run on into one another there (within 1°), so they share no one
+    /// curve to keep the side on.
+    Along,
+    /// It lies on it and the two cross: the side can be kept on it.
+    Crossing,
 }
 
 /// Where an extended surface has come away from a sheet a side of it lay on (`side_parted`).
