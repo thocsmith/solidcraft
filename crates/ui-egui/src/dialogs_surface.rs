@@ -1052,7 +1052,7 @@ pub(crate) fn rows(
             // saved with shows beside another extent too.
             let tapers = !*to_object && !*to_next && extrude_tapers(*direction);
             if tapered && !tapers {
-                *taper_kept = *taper_saved && *taper_present && drafts.taper_is_zero;
+                *taper_kept = *taper_saved && *taper_present && !taper_leans(taper);
             }
             if tapers || *taper_kept {
                 let before = taper.clone();
