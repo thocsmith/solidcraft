@@ -311,3 +311,154 @@ fn a_tight_and_a_loose_sheet_sew_the_same_in_either_order() {
     assert_eq!(tolerances[0], tolerances[1]);
     assert!(tolerances[0].0 < 1e-4, "{tolerances:?}");
 }
+
+/// Every order of the numbers under `n`.
+fn every_order(n: usize) -> Vec<Vec<usize>> {
+    let mut orders = vec![Vec::new()];
+    for next in 0..n {
+        orders = orders
+            .iter()
+            .flat_map(|o: &Vec<usize>| {
+                (0..=o.len()).map(move |at| {
+                    let (before, after) = o.split_at(at);
+                    [before, &[next], after].concat()
+                })
+            })
+            .collect();
+    }
+    orders
+}
+
+/// A flat sheet from a line through the origin, 30 out in the direction (`x`, `y`), from `low` to
+/// `high` up the line. The line goes `lean` in x for each unit up.
+fn sheet_on_a_line([x, y]: [f64; 2], [low, high]: [f64; 2], lean: f64) -> Body {
+    let at = |out: f64, up: f64| [out * x + lean * up, out * y, up];
+    sheet(&[at(0.0, low), at(30.0, low), at(30.0, high), at(0.0, high)])
+}
+
+/// `sheets` sewn in each of `orders`: always one open body with these faces, edges, and vertices,
+/// `open` of its edges on one face, in `shells` shells, that passes the check and whose faces face
+/// one way.
+fn sew_alike(
+    sheets: &[Body],
+    orders: &[Vec<usize>],
+    counts: [usize; 3],
+    open: usize,
+    shells: usize,
+) {
+    for order in orders {
+        let refs: Vec<&Body> = order.iter().filter_map(|&i| sheets.get(i)).collect();
+        assert_eq!(refs.len(), sheets.len());
+        let sewn = sew(&refs, 1e-5).unwrap_or_else(|e| panic!("{order:?}: {e}"));
+        assert!(!sewn.closed, "{order:?}");
+        assert_eq!(sewn.body.counts().unwrap(), counts, "{order:?}");
+        assert_eq!(sewn.open_edges.len(), open, "{order:?}");
+        let check = sewn
+            .body
+            .check(solidcore_ops::check::CheckLevel::All)
+            .unwrap();
+        assert!(check.is_valid(), "{order:?}: {check}");
+        let (record, _) = sewn.body.to_record().unwrap();
+        assert_eq!(record.shells.len(), shells, "{order:?}");
+        let apart = solidcore_ops::record_check::faces_facing_apart(&record);
+        assert_eq!(apart, None, "{order:?}");
+    }
+}
+
+const FOUR_WAYS: [[f64; 2]; 4] = [[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0]];
+
+/// Four sheets that start at one point of a line and end 11, 14, 20, and 24 up it, sewn in all 24
+/// orders. The line has four stretches with 4, 3, 2, and 1 sheets on them. An edge takes two, so
+/// they come to 2 + 2 + 1 + 1 = 6 edges, one of those above 11 and the one above 20 open. Each
+/// sheet has 3 more edges, all open: 18 edges, 14 open. Vertices: 5 on the line, 2 more a sheet.
+///
+/// Paired in the order given, the sheets of the three lower stretches could be joined in a ring
+/// of three, which has no one way to face.
+#[test]
+fn four_sheets_of_different_heights_on_a_line_sew_in_every_order() {
+    all_fixes();
+    let slanted = [[1.0, 0.0], [0.6, 0.8], [-0.8, 0.6], [-0.6, -0.8]];
+    for (ways, lean) in [(FOUR_WAYS, 0.0), (slanted, 0.0), (FOUR_WAYS, 0.25)] {
+        for tops in [
+            [20.0, 14.0, 24.0, 11.0],
+            [24.0, 20.0, 14.0, 11.0],
+            [24.0, 14.0, 20.0, 11.0],
+        ] {
+            let sheets: Vec<Body> = ways
+                .into_iter()
+                .zip(tops)
+                .map(|(way, top)| sheet_on_a_line(way, [0.0, top], lean))
+                .collect();
+            sew_alike(&sheets, &every_order(4), [4, 18, 13], 14, 1);
+        }
+    }
+}
+
+/// Four sheets that neither start nor end together: 0 to 20, 10 to 30, 5 to 25, and 0 to 30 up
+/// the line. On its stretches, between 0, 5, 10, 20, 25, and 30, lie 2, 3, 4, 3, and 2 sheets:
+/// 1 + 2 + 2 + 2 + 1 = 8 edges, 2 of them open, and 12 open ones besides. Vertices: 6 + 8.
+#[test]
+fn sheets_that_start_and_end_at_different_places_on_a_line_sew_in_every_order() {
+    all_fixes();
+    let spans = [[0.0, 20.0], [10.0, 30.0], [5.0, 25.0], [0.0, 30.0]];
+    let sheets: Vec<Body> = FOUR_WAYS
+        .into_iter()
+        .zip(spans)
+        .map(|(way, span)| sheet_on_a_line(way, span, 0.0))
+        .collect();
+    sew_alike(&sheets, &every_order(4), [4, 20, 14], 14, 1);
+}
+
+/// The four sheets of the first test with eight squares apart from them later in the list. A ring
+/// that had no one way to face was not noticed then: the body was made with faces that faced
+/// different ways. Each square adds a face, 4 open edges, 4 vertices, and a shell.
+#[test]
+fn sheets_on_a_line_face_one_way_with_others_after_them() {
+    all_fixes();
+    let mut sheets: Vec<Body> = FOUR_WAYS
+        .into_iter()
+        .zip([20.0, 14.0, 24.0, 11.0])
+        .map(|(way, top)| sheet_on_a_line(way, [0.0, top], 0.0))
+        .collect();
+    sheets.extend((0..8).map(|i| square(100.0 + 2.0 * f64::from(i), 1.0)));
+    let mut orders = every_order(4);
+    for order in &mut orders {
+        order.extend(4..12);
+    }
+    sew_alike(&sheets, &orders, [12, 18 + 32, 13 + 32], 14 + 32, 9);
+}
+
+/// Two rows of upright sheets 2 high crossing two rows 1 high, each cut at the crossings: 4 rows
+/// of 3 sheets. On each of the 4 crossing lines, 4 sheets lie below 1 and 2 above: 3 edges, none
+/// open, and 3 vertices. The 4 sheets between crossings have a foot and a top besides, the 8 at
+/// the ends an upright edge as well: 8 + 24 = 32 edges, all open, and 16 more vertices.
+///
+/// The rings here close through four crossings, so each crossing must fit the ones before it.
+#[test]
+fn rows_of_two_heights_that_cross_sew_in_any_order() {
+    all_fixes();
+    let mut sheets = Vec::new();
+    for across in [1.0, 2.0] {
+        for (from, to) in [(0.0, 1.0), (1.0, 2.0), (2.0, 3.0)] {
+            sheets.push(sheet(&[
+                [from, across, 0.0],
+                [to, across, 0.0],
+                [to, across, 2.0],
+                [from, across, 2.0],
+            ]));
+            sheets.push(sheet(&[
+                [across, from, 0.0],
+                [across, to, 0.0],
+                [across, to, 1.0],
+                [across, from, 1.0],
+            ]));
+        }
+    }
+    // each start and each step that goes through all twelve
+    let orders: Vec<Vec<usize>> = (0..12)
+        .flat_map(|start| {
+            [1, 5, 7, 11].map(|step| (0..12).map(|i| (start + i * step) % 12).collect())
+        })
+        .collect();
+    sew_alike(&sheets, &orders, [12, 12 + 32, 12 + 16], 32, 1);
+}
