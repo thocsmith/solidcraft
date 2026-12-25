@@ -1975,19 +1975,14 @@ fn divided_along_feet(bodies: &[&Body], tol: f64) -> Result<Vec<Option<Body>>> {
             .collect::<Result<Vec<_>>>()?;
         for ((slot, cut), body) in divided.iter_mut().zip(cut).zip(bodies) {
             if let Some(cut) = cut {
-                *slot = Some(after_cut(slot.as_ref(), cut, body));
+                *slot = Some(match slot.take() {
+                    Some(before) => record::after(cut, &before, &record::counts(&[body])),
+                    None => cut,
+                });
             }
         }
     }
     Err(failed("stitch: the faces that other surfaces stand on could not be divided along them"))
-}
-
-/// `cut`, made from `before`, a body made from `body` (`None`: from `body` itself), with its
-/// history over `body`.
-fn after_cut(before: Option<&Body>, cut: Body, body: &Body) -> Body {
-    let Some(before) = before else { return cut };
-    let h = crate::boolean_record::through(&cut, 0, before.history());
-    cut.with_checked_history(h, &record::counts(&[body]))
 }
 
 /// `body` with each face of `cuts` divided along the line it is listed with, its history over
@@ -2001,7 +1996,10 @@ fn divided_along(body: &Body, cuts: Vec<(usize, Vec<crate::PathSeg>)>) -> Result
         let at = from.iter().position(|f| *f == face).ok_or_else(|| failed("stitch: a face reference"))?;
         let (cut, pieces) = divided_face(now, at, line)?;
         from = pieces.iter().map(|p| from.get(*p).copied()).collect::<Option<_>>().ok_or_else(|| failed("stitch: a face reference"))?;
-        made = Some(after_cut(made.as_ref(), cut, body));
+        made = Some(match &made {
+            Some(before) => record::after(cut, before, &record::counts(&[body])),
+            None => cut,
+        });
     }
     made.ok_or_else(|| failed("stitch: no line to divide a face along"))
 }

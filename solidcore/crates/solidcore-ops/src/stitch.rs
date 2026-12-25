@@ -3,8 +3,8 @@
 //! the edges one face uses ([`open_edges`]); the edges lying on one two other faces share, which
 //! an edge of at most two faces leaves apart ([`edges_on_shared_edges`]), or joined at that edge's
 //! ends ([`stitch_sharing_ends`]); the lines sheets stand on inside another's face
-//! ([`foot_lines`]); the narrow slots left open between the sheets sewn ([`open_slots`]); and faces merged across the edges between them
-//! ([`merge_faces`], [`merge_faces_with`]).
+//! ([`foot_lines`]); the narrow slots left open between the sheets sewn ([`open_slots`]); and
+//! faces merged across the edges between them ([`merge_faces`], [`merge_faces_with`]).
 //!
 //! A stitch is `SmBrep::StitchFaces` at the caller's tolerance, once, then
 //! `SmBrep::OrientTrimmedSurfaces`: outward where the faces close into a solid, else only made to

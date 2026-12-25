@@ -5691,6 +5691,243 @@ mod tests {
         }
     }
 
+    /// The floor 100 x 60 at z 0, `Floor`.
+    fn floor_100_by_60(s: &mut Session) {
+        rectangle(s, "Floor", [[0.0; 3], X, Y], 100.0, 60.0);
+    }
+
+    /// A wall `length` along `along` from `at` and 30 high.
+    fn standing(s: &mut Session, name: &str, at: [f64; 3], along: [f64; 3], length: f64) {
+        rectangle(s, name, [at, along, Z], length, 30.0);
+    }
+
+    /// Faces, edges, vertices, shells and free edges of body `name`.
+    fn topology(s: &Session, name: &str) -> [usize; 5] {
+        let st = s.world_state().unwrap();
+        let b = &st.body(name).unwrap().body;
+        [b.face_count(), b.edge_count(), b.vertex_count(), b.shell_count(), b.open_edge_count().unwrap()]
+    }
+
+    /// The x of both ends of each edge of body `name` along the line y 30, z 0, in order.
+    fn on_the_foot_line(s: &Session, name: &str) -> Vec<[i64; 2]> {
+        let st = s.world_state().unwrap();
+        let record = st.body(name).unwrap().body.record();
+        let ends = record.edges.iter().map(|e| e.vertices.map(|v| record.vertices[v as usize].point));
+        let mut on: Vec<[i64; 2]> = ends
+            .filter(|ends| ends.iter().all(|[_, y, z]| (y - 30.0).abs() < 1e-6 && z.abs() < 1e-6))
+            .map(|ends| ends.map(|[x, ..]| x.round() as i64))
+            .map(|[a, b]| [a.min(b), a.max(b)])
+            .collect();
+        on.sort_unstable();
+        on
+    }
+
+    /// #24356: a wall 60 x 30 on a floor 100 x 60, 20 short of both sides, picked in either order.
+    /// With `divide_faces` they are one shell of 7800 mm2: the floor in two along the wall's line,
+    /// carried on to its sides, so 3 faces. On that line are the floor's edges 0-20, 20-80 and
+    /// 80-100 and, an edge joining two faces, a second one of 20-80 for the third face there. With
+    /// the floor's 6 outer edges and the wall's 3 others that is 13; the vertices are the floor's 4,
+    /// the line's 4 and the wall's upper 2. Free are the outer 6, the wall's 3 and one of the two at
+    /// 20-80. A design saved with it opens the same. Without it, or with false, the two are left
+    /// apart as before, and nothing about it is saved.
+    #[test]
+    fn a_stitch_that_divides_faces_joins_a_wall_that_ends_inside_the_floor() {
+        for bodies in [["Floor", "Wall"], ["Wall", "Floor"]] {
+            let mut s = Session::default();
+            floor_100_by_60(&mut s);
+            standing(&mut s, "Wall", [20.0, 30.0, 0.0], X, 60.0);
+            let name = bodies[0];
+            for params in [json!({"bodies": bodies}), json!({"bodies": bodies, "divide_faces": false})] {
+                let reply = run(&mut s, "surface.stitch", params);
+                assert_eq!(reply["warning"], format!("Stitch result `{name}` remains open (boundary edges: 8)."));
+                assert_eq!(topology(&s, name), [2, 8, 8, 2, 8], "{bodies:?}");
+                assert!(!s.doc.to_json().contains("divide_faces"), "{bodies:?}");
+                run(&mut s, "edit.undo", json!({}));
+            }
+            let reply = run(&mut s, "surface.stitch", json!({"bodies": bodies, "divide_faces": true}));
+            assert_eq!(reply["warning"], format!("Stitch result `{name}` remains open (boundary edges: 10)."));
+            assert!(s.doc.to_json().contains("divide_faces"));
+            let cold = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+            for s in [&s, &cold] {
+                assert_eq!(s.world_state().unwrap().bodies.len(), 1, "{bodies:?}");
+                assert_eq!(topology(s, name), [3, 13, 10, 1, 10], "{bodies:?}");
+                assert_eq!(on_the_foot_line(s, name), [[0, 20], [20, 80], [20, 80], [80, 100]], "{bodies:?}");
+                assert!((area(s, name) - 7800.0).abs() < 1e-6, "{bodies:?}: {}", area(s, name));
+            }
+        }
+    }
+
+    /// Where else a wall 30 high can stand on the floor. `out` is the floor's outer edges, `line`
+    /// the edges on the lines it is divided along, `foot` the walls' edges on them (a second edge
+    /// each beside the floor's, since no edge joins three faces) and off the floor, and `rest` the
+    /// walls' others. Edges are their sum, and free are all but the line's: at each place on it
+    /// where a wall stands, one of the two edges is free.
+    ///
+    /// - From the floor's side at x 0 to 60: the outer 6, the line 0-60-100.
+    /// - Two in one line, 10-40 and 60-90: one cut, of 5 edges.
+    /// - Two round a corner, to (80, 30) and on to (80, 50): the floor is cut once, along both and
+    ///   out to its sides at (0, 30) and (80, 60), into 2 faces. The walls share their upright edge,
+    ///   which is not free.
+    /// - One longer than the floor, -10 to 110: cut across, with the foot in three.
+    /// - Over a hole of radius 5 at the middle: the hole's edge is in two, and the foot in three.
+    #[test]
+    fn a_stitch_divides_the_floor_wherever_a_wall_stands_on_it() {
+        let walls: [(&str, &[([f64; 3], [f64; 3], f64)], bool, [usize; 5], f64); 5] = [
+            // out 6 + line 2 + foot 1 + rest 3; vertices 4 + 3 + 2
+            ("from a side", &[([0.0, 30.0, 0.0], X, 60.0)], false, [3, 12, 9, 1, 10], 7800.0),
+            // out 6 + line 5 + foot 2 + rest 6; vertices 4 + 6 + 4
+            ("in line", &[([10.0, 30.0, 0.0], X, 30.0), ([60.0, 30.0, 0.0], X, 30.0)], false, [4, 19, 14, 1, 14], 7800.0),
+            // out 6 + line 4 + foot 2 + rest 5, one of them shared; vertices 4 + 5 + 3
+            ("a corner", &[([20.0, 30.0, 0.0], X, 60.0), ([80.0, 30.0, 0.0], Y, 20.0)], false, [4, 17, 12, 1, 12], 8400.0),
+            // out 6 + line 1 + foot 3 + rest 3; vertices 4 + 2 + 4
+            ("longer", &[([-10.0, 30.0, 0.0], X, 120.0)], false, [3, 13, 10, 1, 12], 9600.0),
+            // out 6 and the hole's 2 + line 4 + foot 3 + rest 3; vertices 4 + 6 + 2
+            ("over a hole", &[([20.0, 30.0, 0.0], X, 60.0)], true, [3, 18, 12, 1, 14], 7800.0 - 25.0 * std::f64::consts::PI),
+        ];
+        for (what, walls, hole, want, mm2) in walls {
+            let mut s = Session::default();
+            if hole {
+                run(&mut s, "sketch.create", json!({"name": "Floor sketch", "plane": "XY"}));
+                run(&mut s, "sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [100, 60]}));
+                run(&mut s, "sketch.circle.center", json!({"center": [50, 30], "radius": 5}));
+                run(&mut s, "sketch.finish", json!({}));
+                run(&mut s, "surface.patch", json!({"sketch": "Floor sketch", "profiles": [{"point": [5, 5]}], "body_name": "Floor"}));
+            } else {
+                floor_100_by_60(&mut s);
+            }
+            let mut bodies = vec!["Floor".to_string()];
+            for (i, (at, along, length)) in walls.iter().enumerate() {
+                let name = format!("Wall{i}");
+                standing(&mut s, &name, *at, *along, *length);
+                bodies.push(name);
+            }
+            let reply = run(&mut s, "surface.stitch", json!({"bodies": bodies, "divide_faces": true}));
+            assert!(reply["error"].is_null(), "{what}: {reply}");
+            assert_eq!(topology(&s, "Floor"), want, "{what}");
+            assert!((area(&s, "Floor") - mm2).abs() < 1e-3, "{what}: {} for {mm2}", area(&s, "Floor"));
+        }
+    }
+
+    /// A round tube of radius 10 on the floor cuts out its disc and nothing else: 3 faces; the
+    /// floor's 4 edges, the disc's circle, and the tube's lower and upper circles and seam, 8;
+    /// vertices 4, and one on each circle, the lower one shared. 6000 + 2 pi 10 x 30. And a wall on
+    /// top of an arch of radius 50, 100 long, along it from 20 to 80: as on the flat floor.
+    #[test]
+    fn a_stitch_divides_a_floor_under_a_tube_and_a_curved_one_under_a_wall() {
+        let pi = std::f64::consts::PI;
+        let mut s = Session::default();
+        floor_100_by_60(&mut s);
+        run(&mut s, "sketch.create", json!({"name": "Ring", "plane": "XY"}));
+        run(&mut s, "sketch.circle.center", json!({"center": [50, 30], "radius": 10}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.extrude", json!({"sketch": "Ring", "distance": 30, "body_name": "Tube"}));
+        run(&mut s, "surface.stitch", json!({"bodies": ["Floor", "Tube"], "divide_faces": true}));
+        assert_eq!(topology(&s, "Floor"), [3, 8, 6, 1, 6]);
+        let want = 6000.0 + 600.0 * pi;
+        assert!((area(&s, "Floor") - want).abs() < 1e-3, "{} for {want}", area(&s, "Floor"));
+
+        let mut s = Session::default();
+        let arc = ("sketch.arc.center_point", json!({"center": [0, 0], "start": [50, 0], "end": [-50, 0]}));
+        wall(&mut s, "Arch", [[0.0; 3], X, Z], arc, -100.0);
+        standing(&mut s, "Wall", [0.0, 20.0, 50.0], Y, 60.0);
+        run(&mut s, "surface.stitch", json!({"bodies": ["Arch", "Wall"], "divide_faces": true}));
+        assert_eq!(topology(&s, "Arch"), [3, 13, 10, 1, 10]);
+        let want = 5000.0 * pi + 1800.0;
+        assert!((area(&s, "Arch") - want).abs() < 1e-3, "{} for {want}", area(&s, "Arch"));
+    }
+
+    /// The floor and wall already in one body, left apart by a Stitch without the option, are
+    /// joined by one with it. A wall below on the same line, sewn on later, is the fourth face
+    /// there: the two walls' feet are one edge beside the floor's, so 13 + 3 edges, 10 + 2
+    /// vertices, and free are the outer 6 and each wall's 3. Unstitch takes the four apart again:
+    /// 3000 and 3000 of the floor and the walls' 1800 each.
+    #[test]
+    fn four_sheets_on_one_line_are_one_shell_and_come_apart_again() {
+        let mut s = Session::default();
+        floor_100_by_60(&mut s);
+        standing(&mut s, "Wall", [20.0, 30.0, 0.0], X, 60.0);
+        standing(&mut s, "Below", [20.0, 30.0, -30.0], X, 60.0);
+        run(&mut s, "surface.stitch", json!({"bodies": ["Floor", "Wall"]}));
+        assert_eq!(topology(&s, "Floor")[3], 2);
+        run(&mut s, "surface.stitch", json!({"bodies": ["Floor"], "divide_faces": true}));
+        assert_eq!(topology(&s, "Floor"), [3, 13, 10, 1, 10]);
+        run(&mut s, "surface.stitch", json!({"bodies": ["Floor", "Below"], "divide_faces": true}));
+        assert_eq!(topology(&s, "Floor"), [4, 16, 12, 1, 12]);
+        assert!((area(&s, "Floor") - 9600.0).abs() < 1e-6, "{}", area(&s, "Floor"));
+        run(&mut s, "surface.unstitch", json!({"body": "Floor"}));
+        let st = s.world_state().unwrap();
+        let mut areas: Vec<i64> = st.bodies.iter().map(|b| (solidcraft_kernel::measure(&b.body).unwrap().area * 1e3).round() as i64).collect();
+        areas.sort_unstable();
+        assert_eq!(areas, [1_800_000, 1_800_000, 3_000_000, 3_000_000]);
+    }
+
+    /// Later features take the joined body: a Split Face across it, and an Offset Surface of the
+    /// floor's two pieces, 100 x 60 again.
+    #[test]
+    fn a_floor_divided_under_a_wall_is_split_and_offset_later() {
+        let joined = || {
+            let mut s = Session::default();
+            floor_100_by_60(&mut s);
+            standing(&mut s, "Wall", [20.0, 30.0, 0.0], X, 60.0);
+            run(&mut s, "surface.stitch", json!({"bodies": ["Floor", "Wall"], "divide_faces": true}));
+            s
+        };
+        let mut s = joined();
+        run(&mut s, "sketch.create", json!({"name": "Across", "plane": "XY"}));
+        run(&mut s, "sketch.line", json!({"points": [[50, 0], [50, 30]]}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "solid.split_face", json!({"body": "Floor", "faces": [[50, 10, 0]], "sketch": "Across"}));
+        let [faces, _, _, shells, _] = topology(&s, "Floor");
+        assert_eq!((faces, shells), (4, 1));
+        assert!((area(&s, "Floor") - 7800.0).abs() < 1e-6, "{}", area(&s, "Floor"));
+
+        let mut s = joined();
+        run(&mut s, "surface.offset", json!({"faces": [[50, 10, 0], [50, 50, 0]], "body": "Floor", "distance": 2, "body_name": "Off"}));
+        assert!((area(&s, "Off") - 6000.0).abs() < 1e-6, "{}", area(&s, "Off"));
+    }
+
+    /// An edit that doesn't name the option keeps it and one that says false drops it; a value that
+    /// is no true or false, and a solid among the bodies, are refused and change nothing.
+    #[test]
+    fn a_stitch_edited_keeps_dividing_faces_and_takes_no_solid() {
+        let mut s = Session::default();
+        floor_100_by_60(&mut s);
+        standing(&mut s, "Wall", [20.0, 30.0, 0.0], X, 60.0);
+        run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "corner": [40, 40, 0], "body_name": "Box"}));
+        let before = s.doc.to_json();
+        let e = s.execute("surface.stitch", &json!({"bodies": ["Floor", "Box"], "divide_faces": true})).unwrap_err().to_string();
+        assert!(e.contains("takes surface bodies only, and body 2 of the 2 picked is a solid"), "{e}");
+        assert!(s.execute("surface.stitch", &json!({"bodies": ["Floor", "Wall"], "divide_faces": "yes"})).is_err());
+        assert_eq!(s.doc.to_json(), before);
+        run(&mut s, "surface.stitch", json!({"bodies": ["Floor", "Wall"], "divide_faces": true, "name": "Join"}));
+        for (params, shells) in [(json!({"bodies": ["Floor", "Wall"]}), 1), (json!({"bodies": ["Floor", "Wall"], "divide_faces": false}), 2)] {
+            run(&mut s, "timeline.redefine", json!({"feature": "Join", "command": "surface.stitch", "params": params}));
+            assert_eq!(topology(&s, "Floor")[3], shells, "{params}");
+        }
+    }
+
+    /// A mirror of the floor's Surface Loft and the Stitch gives a second body joined the same way.
+    #[test]
+    fn a_mirrored_stitch_divides_the_copied_floor() {
+        let mut s = Session::default();
+        run(&mut s, "sketch.create3d", json!({"name": "Sides"}));
+        run(&mut s, "sketch.line3d", json!({"points": [[0, 0, 0], [100, 0, 0]]}));
+        run(&mut s, "sketch.line3d", json!({"points": [[0, 60, 0], [100, 60, 0]]}));
+        run(&mut s, "sketch.finish", json!({}));
+        let sections = json!([{"sketch": "Sides", "curves": ["w1"]}, {"sketch": "Sides", "curves": ["w2"]}]);
+        run(&mut s, "surface.loft", json!({"sections": sections, "body_name": "Floor", "name": "Sheet"}));
+        standing(&mut s, "Wall", [20.0, 30.0, 0.0], X, 60.0);
+        run(&mut s, "surface.stitch", json!({"bodies": ["Floor", "Wall"], "divide_faces": true, "name": "Join"}));
+        let plane = json!({"origin": [0, -10, 0], "x_dir": X, "y_dir": Z});
+        run(&mut s, "solid.mirror", json!({"features": ["Sheet", "Join"], "plane": plane}));
+        let names: Vec<String> = s.world_state().unwrap().bodies.iter().map(|b| b.name.to_string()).collect();
+        assert_eq!(names.len(), 2, "{names:?}");
+        for name in &names {
+            assert_eq!(topology(&s, name), [3, 13, 10, 1, 10], "{name}");
+            assert!((area(&s, name) - 7800.0).abs() < 1e-6, "{name}: {}", area(&s, name));
+        }
+    }
+
     /// A 20 mm square tube's four walls and its two end patches close a cube. Sewn with
     /// `stays_surface`, they stay one closed surface body: 6 faces, 4 · 400 + 2 · 400 = 2400 in
     /// area, no volume, through reopening and a redefine that leaves the option out. Without it,

@@ -3,7 +3,10 @@
 
 use solidcore_ops::boolean::union_all;
 use solidcore_ops::cancel::{self, CancelToken};
-use solidcore_ops::stitch::{edges_on_shared_edges, gather, open_edges, open_slots, sew, stitch};
+use solidcore_ops::stitch::{
+    edges_on_shared_edges, foot_lines, gather, open_edges, open_slots, sew, stitch,
+    stitch_at_requested_tolerance, stitch_sharing_ends,
+};
 use solidcore_ops::sweep::{extrude, planar_faces, Curve, DraftCorner};
 use solidcore_ops::{make_box, session, Body, Error};
 
@@ -174,6 +177,174 @@ fn a_stopped_search_for_open_slots_is_a_stop() {
     for reach in [-1.0, f64::NAN, f64::INFINITY] {
         let refused = open_slots(&sewn, &order, &of, reach).unwrap_err();
         assert_eq!(refused, Error::Argument, "{reach}");
+    }
+}
+
+/// A rectangle 30 high standing on the floor from `a` to `b`.
+fn upright([a, b]: [[f64; 2]; 2], z: f64) -> Body {
+    sheet(&[
+        [a[0], a[1], z],
+        [b[0], b[1], z],
+        [b[0], b[1], z + 30.0],
+        [a[0], a[1], z + 30.0],
+    ])
+}
+
+/// The floor 100 x 60 in z = 0.
+fn floor() -> Body {
+    sheet(&[
+        [0.0, 0.0, 0.0],
+        [100.0, 0.0, 0.0],
+        [100.0, 60.0, 0.0],
+        [0.0, 60.0, 0.0],
+    ])
+}
+
+/// The points of each line sheets stand on inside a face of `sheets`, from its end of lower x,
+/// and the number of distinct faces the lines are on.
+fn feet_of(sheets: &[&Body]) -> (Vec<Vec<[f64; 2]>>, usize) {
+    let body = gather(sheets).unwrap();
+    let (rec, order) = body.to_record().unwrap();
+    let found = foot_lines(&body, &order, 1e-6).unwrap();
+    let faces: std::collections::BTreeSet<usize> = found.iter().map(|l| l.face).collect();
+    let lines = found.iter().map(|l| {
+        let at = |v: u32| {
+            let [x, y, z] = rec.vertices[v as usize].point;
+            assert!(z.abs() < 1e-9, "({x}, {y}, {z}) is off the floor");
+            [x, y]
+        };
+        let mut points: Vec<[f64; 2]> = Vec::new();
+        for &(e, forward) in &l.edges {
+            let edge = &rec.edges[e];
+            assert_eq!(edge.uses.len(), 1);
+            assert!(edge.uses.iter().all(|u| u.face as usize != l.face));
+            let [a, b] = edge.vertices;
+            let (from, to) = if forward { (a, b) } else { (b, a) };
+            match points.last() {
+                Some(&last) => assert_eq!(last, at(from), "the edges run end to end"),
+                None => points.push(at(from)),
+            }
+            points.push(at(to));
+        }
+        if points.first().unwrap()[0] > points.last().unwrap()[0] {
+            points.reverse();
+        }
+        points
+    });
+    (lines.collect(), faces.len())
+}
+
+/// Walls on a floor 100 x 60 (#24356). One line is listed, on the floor: the foot of a wall from
+/// x 20 to 80 at y 30; of a wall across the whole floor; of two walls on both sides of the floor
+/// over one line, once; of two walls round a corner, end to end; and of three that meet at
+/// (80, 30), the two that go on straight, 80 long against the third's 20. None is listed for a
+/// wall 1 above the floor, one along its side, one through it whose foot is 10 below, or no wall.
+#[test]
+fn the_foot_of_a_wall_inside_a_floor_is_listed_once() {
+    all_fixes();
+    let f = floor();
+    let main = [[20.0, 30.0], [80.0, 30.0]];
+    let side = [[80.0, 30.0], [80.0, 50.0]];
+    let on = [[80.0, 30.0], [100.0, 30.0]];
+    let full = [[0.0, 30.0], [100.0, 30.0]];
+    type Walls<'a> = &'a [([[f64; 2]; 2], f64)];
+    let cases: [(&str, Walls, Option<Vec<[f64; 2]>>); 9] = [
+        ("one", &[(main, 0.0)], Some(main.to_vec())),
+        ("across", &[(full, 0.0)], Some(full.to_vec())),
+        (
+            "both sides",
+            &[(main, 0.0), (main, -30.0)],
+            Some(main.to_vec()),
+        ),
+        (
+            "a corner",
+            &[(main, 0.0), (side, 0.0)],
+            Some(vec![main[0], main[1], side[1]]),
+        ),
+        (
+            "three",
+            &[(main, 0.0), (side, 0.0), (on, 0.0)],
+            Some(vec![main[0], main[1], on[1]]),
+        ),
+        ("above", &[(main, 1.0)], None),
+        ("along a side", &[([[20.0, 0.0], [80.0, 0.0]], 0.0)], None),
+        ("through", &[(main, -10.0)], None),
+        ("none", &[], None),
+    ];
+    for (what, walls, want) in cases {
+        let walls: Vec<Body> = walls.iter().map(|&(ends, z)| upright(ends, z)).collect();
+        let mut all = vec![&f];
+        all.extend(&walls);
+        let (lines, faces) = feet_of(&all);
+        assert_eq!(faces, usize::from(want.is_some()), "{what}");
+        assert_eq!(lines, want.into_iter().collect::<Vec<_>>(), "{what}");
+    }
+}
+
+/// The search refuses a distance that is none, and stopped at any poll it answers `Cancelled`, or
+/// the same line where the poll stops nothing, and never that there is none.
+#[test]
+fn a_stopped_search_for_feet_is_a_stop() {
+    all_fixes();
+    let body = gather(&[&floor(), &upright([[20.0, 30.0], [80.0, 30.0]], 0.0)]).unwrap();
+    let (_, order) = body.to_record().unwrap();
+    for reach in [-1.0, f64::NAN, f64::INFINITY] {
+        let refused = foot_lines(&body, &order, reach).unwrap_err();
+        assert_eq!(refused, Error::Argument, "{reach}");
+    }
+    let search = || foot_lines(&body, &order, 1e-6);
+    let counted = CancelToken::after_polls(u64::MAX);
+    let want = cancel::within(&counted, search).unwrap();
+    assert_eq!(want.len(), 1, "{want:?}");
+    let mut cancelled = 0;
+    let polls = counted.polls().unwrap();
+    for n in 1..=polls {
+        match cancel::within(&CancelToken::after_polls(n), search) {
+            Err(Error::Cancelled) => cancelled += 1,
+            Ok(found) => assert_eq!(found, want, "poll {n}"),
+            Err(other) => panic!("poll {n} of {polls}: {other:?}"),
+        }
+    }
+    assert!(cancelled >= 1, "{cancelled} of {polls} cancelled");
+}
+
+/// `n` unit squares on the z axis. Sewn as the Sew command does, each two are a shell of their own
+/// on their own edge. Sharing ends, all are one shell on the axis' two vertices: n faces, an edge
+/// there for each two squares (and one for an odd one) and three more a square, two vertices more
+/// a square, and no edge with more than two faces.
+#[test]
+fn any_number_of_sheets_on_one_line_share_its_ends() {
+    all_fixes();
+    let out = |x: f64, y: f64| sheet(&[[0.0; 3], [x, y, 0.0], [x, y, 1.0], [0.0, 0.0, 1.0]]);
+    let squares = [
+        out(1.0, 0.0),
+        out(0.0, 1.0),
+        out(-1.0, 0.0),
+        out(0.0, -1.0),
+        out(0.6, 0.8),
+    ];
+    for n in 2..=5 {
+        let refs: Vec<&Body> = squares.iter().take(n).collect();
+        let pairs = n.div_ceil(2);
+        for sharing in [false, true] {
+            let body = gather(&refs).unwrap();
+            let (sewn, closed) = if sharing {
+                stitch_sharing_ends(body, 1e-6).unwrap()
+            } else {
+                stitch_at_requested_tolerance(body, 1e-6).unwrap()
+            };
+            assert!(!closed, "{n} squares, sharing {sharing}");
+            let (ends, shells) = if sharing { (2, 1) } else { (2 * pairs, pairs) };
+            let want = [n, 3 * n + pairs, 2 * n + ends];
+            assert_eq!(
+                sewn.counts().unwrap(),
+                want,
+                "{n} squares, sharing {sharing}"
+            );
+            let (rec, _) = sewn.to_record().unwrap();
+            assert_eq!(rec.shells.len(), shells, "{n} squares, sharing {sharing}");
+            assert!(rec.edges.iter().all(|e| (1..=2).contains(&e.uses.len())));
+        }
     }
 }
 
