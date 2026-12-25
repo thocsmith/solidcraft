@@ -1817,16 +1817,24 @@ fn split_where_touched(c: Canonical, apart: impl Fn(usize, usize) -> bool, tol: 
 /// The parameters to cut one edge at, from each vertex found on it: the search's parameter and
 /// the knot [`on_own_knot`] snapped it to. Two vertices apart near one knot would both snap to
 /// it and be cut as one: each keeps its own parameter then, so both junctions are cut; a lone
-/// vertex at a knot snaps to it.
+/// vertex at a knot snaps to it. Two vertices at one place, a rounding apart as two sheets' ends
+/// found by their own searches are, are one cut: between two parameters no further apart than
+/// [`CUTS_APART`] there is no edge.
 fn cut_parameters(found: &[(f64, f64)]) -> Vec<f64> {
-    found
-        .iter()
-        .map(|&(t, snapped)| {
-            let shared = snapped != t && found.iter().any(|&(u, s)| s == snapped && u != t);
-            if shared { t } else { snapped }
-        })
-        .collect()
+    let mut cuts: Vec<f64> = Vec::new();
+    for t in found.iter().map(|&(t, snapped)| {
+        let shared = snapped != t && found.iter().any(|&(u, s)| s == snapped && u != t);
+        if shared { t } else { snapped }
+    }) {
+        if cuts.iter().all(|c| (c - t).abs() > CUTS_APART) {
+            cuts.push(t);
+        }
+    }
+    cuts
 }
+
+/// The longest interval of an edge that SMLib takes for none (its absolute knot resolution).
+const CUTS_APART: f64 = 1e-12;
 
 /// `t`, the parameter the search found for `p` on `edge`, as the curve's own knot when one is
 /// as near `p` (within `tol`) and next to `t`: a vertex placed on a knot (a fill's side ending
@@ -6296,6 +6304,8 @@ mod tests {
         assert_eq!(cut_parameters(&[(0.4999999, 0.5), (0.5000001, 0.5)]), vec![0.4999999, 0.5000001]);
         // A vertex exactly on the knot keeps it, beside another snapped there.
         assert_eq!(cut_parameters(&[(0.5, 0.5), (0.5000001, 0.5)]), vec![0.5, 0.5000001]);
+        // Two sheets that end at one place of the edge, a rounding apart, cut it once there.
+        assert_eq!(cut_parameters(&[(0.25, 0.25), (0.25 + 3e-16, 0.25 + 3e-16), (0.75, 0.75)]), vec![0.25, 0.75]);
     }
 
     /// Morph's kernel call runs under `Contract::Closed`: the result is tested by topology alone
