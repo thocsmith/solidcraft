@@ -597,6 +597,6 @@ fn draw_ends(painter: &egui::Painter, proj: &crate::viewport::Proj, name: &str, 
         painter.rect_filled(rect, t.radius_sm, t.glyph_bg);
         painter.rect_stroke(rect, t.radius_sm, egui::Stroke::new(1.0, t.accent), egui::StrokeKind::Inside);
         painter.galley(rect.center() - galley.size() / 2.0, galley, t.accent);
-        crate::scenario::publish_rect(&format!("viewport:{name}:{handle}"), rect);
+        crate::scenario::publish_target(&format!("viewport:{name}:{handle}"), rect);
     }
 }

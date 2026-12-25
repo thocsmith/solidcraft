@@ -16,8 +16,11 @@
         "ui.varies_across_sheet_tip": "The thickness changes evenly from the start point, where it is the Thickness above, to the end point, and goes on the same way past them. Flat surfaces only.",
         "ui.varying_end_point": "End point",
         "ui.varying_needs_points": "select the start point and the end point first",
-        "ui.varying_point_tip": "A corner, a middle, a centre, a sketch or construction point, or any place on a face.",
+        "ui.varying_point_tip": "A corner, a middle, a center, a sketch or construction point, or any place on a face.",
         "ui.varying_start_point": "Start point"
+    },
+    "en-GB": {
+        "ui.varying_point_tip": "A corner, a middle, a centre, a sketch or construction point, or any place on a face."
     },
     "ar": {
         "ui.distance_at_end": "المسافة عند النهاية",

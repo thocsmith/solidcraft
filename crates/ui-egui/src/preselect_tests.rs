@@ -7251,6 +7251,15 @@ fn ok_keeps_the_last_feature(h: &mut crate::scenario::Harness) {
     assert_eq!(last_saved(h), saved, "OK without a change keeps the feature");
 }
 
+/// [`ok_keeps_the_last_feature`] in a part that is moved and turned, to rounding.
+fn ok_keeps_the_last_feature_in_a_moved_part(h: &mut crate::scenario::Harness) {
+    let saved = last_saved(h);
+    edit_last(h);
+    press_ok(h);
+    let now = last_saved(h);
+    assert!(same_but_for_rounding(&now, &saved), "OK without a change keeps the feature: {now} was {saved}");
+}
+
 /// The area of the body made last.
 fn last_area(h: &crate::scenario::Harness) -> f64 {
     let state = h.app.session.world_state().unwrap();
@@ -7553,7 +7562,7 @@ fn a_size_varies_in_a_moved_and_turned_part() {
     press_ok(&mut h);
     let area = 20.0 * 20f64.det_hypot(3.0);
     assert!((last_area(&h) - area).abs() < 1e-6, "{}", last_area(&h));
-    ok_keeps_the_last_feature(&mut h);
+    ok_keeps_the_last_feature_in_a_moved_part(&mut h);
     edit_last(&mut h);
     shown_where_picked(&h);
 
@@ -7563,7 +7572,7 @@ fn a_size_varies_in_a_moved_and_turned_part() {
     vary_between(&mut h, SHEET_SWITCH, start, end, "4 mm");
     press_ok(&mut h);
     assert!((last_volume(&h) - 1200.0).abs() < 1e-6, "{}", last_volume(&h));
-    ok_keeps_the_last_feature(&mut h);
+    ok_keeps_the_last_feature_in_a_moved_part(&mut h);
     edit_last(&mut h);
     shown_where_picked(&h);
 }
