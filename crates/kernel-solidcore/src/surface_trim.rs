@@ -1195,70 +1195,132 @@ fn both_grown(
     Ok((ga, gb, further, free))
 }
 
+/// The boundary of a surface and how far each point is from another's surface: what the sides to
+/// extend are chosen by, in a mutual trim ([`sides_toward`]) and for the curve two surfaces would
+/// meet along ([`sides_facing`]).
+struct Toward<'a> {
+    x: &'a Body,
+    rim: Boundary,
+    record: solidcore_record::brep::Brep,
+    /// The gap to each of the other's surfaces.
+    gaps: Vec<Gap<'a>>,
+}
+
+impl<'a> Toward<'a> {
+    /// From `x` to the surface of `y`: of its first face, where it lies on one (`one`), else of each.
+    fn of(x: &'a Body, y: &Body, one: bool) -> Result<Self> {
+        let (rim, record) = (boundary(x)?, crate::native::brep_record(x)?);
+        let faces = if one { 0..1 } else { 0..y.face_count() };
+        let gaps = faces.map(|face| Ok(Gap::Surface(ToolSide::of(&SplitTool::Face { body: y, face }, x)?))).collect::<Result<_>>()?;
+        Ok(Toward { x, rim, record, gaps })
+    }
+
+    /// Whether the surface, continued across its boundary edge `k` (its place in the boundary), comes
+    /// nearer the surface `gap` measures ([`heads_toward`]).
+    fn heads(&self, k: usize, gap: &Gap) -> Result<bool> {
+        let (Some((mid, _)), Some(edge)) = (self.rim.edges.get(k), self.rim.edge_ids.get(k)) else { return Ok(false) };
+        heads_toward(self.x, &self.record, *edge, *mid, gap)
+    }
+
+    /// How much faster the surface `gap` measures comes nearer along the boundary edge `k`, which heads
+    /// toward it, than straight out across it ([`gap_across`]), read at its middle: the slope of the line
+    /// the two would meet along to the edge, 0 where they run side by side. A closed edge (a tube's end)
+    /// is a side all round: 0. `None` where it can't be read.
+    fn slope(&self, k: usize, gap: &Gap) -> Result<Option<f64>> {
+        let (Some((mid, ends)), Some(edge)) = (self.rim.edges.get(k), self.rim.edge_ids.get(k)) else { return Ok(None) };
+        if ends[0] == ends[1] {
+            return Ok(Some(0.0));
+        }
+        let (Some(([here, out], step)), Some(e)) = (gap_across(self.x, &self.record, *edge, *mid, gap)?, self.record.edges.get(*edge)) else {
+            return Ok(None);
+        };
+        let curve = ExactCurve::read(e.parameters()).map_err(|err| KernelError::Failed(format!("trim: an edge's curve: {err}")))?;
+        // A point of the edge about one step along it: the step's share of the tangent over the edge.
+        let Some((_, tangent)) = curve.at(e.interval, 0.5) else { return Ok(None) };
+        let share = (step / tangent.len().max(1e-12)).min(0.25);
+        let Some((there, _)) = curve.at(e.interval, 0.5 + share) else { return Ok(None) };
+        let (along, across) = ((here - gap.at(there)?).abs() * step, (here - out) * (there - *mid).len());
+        Ok((across > 0.0 && along.is_finite()).then(|| along / across))
+    }
+}
+
 /// The sides of `x` that head toward the surface of `y` ([`heads_toward`]; of any of its faces,
 /// where it has several, `one` false), each its edges' middles ([`run_from`]); where none does, the
 /// side nearest it by offset. By the offset from the surface, not the distance from the sheet, by
 /// which the bottom of a sheet much taller than the other is nearer it than the side facing it.
-pub(crate) fn sides_toward(x: &Body, y: &Body, one: bool) -> Result<Vec<Vec<Vec3>>> {
-    let (rim, record) = (boundary(x)?, crate::native::brep_record(x)?);
-    let faces = if one { 0..1 } else { 0..y.face_count() };
-    let gaps: Vec<Gap> = faces.map(|face| Ok(Gap::Surface(ToolSide::of(&SplitTool::Face { body: y, face }, x)?))).collect::<Result<_>>()?;
+fn sides_toward(x: &Body, y: &Body, one: bool) -> Result<Vec<Vec<Vec3>>> {
+    let toward = Toward::of(x, y, one)?;
     let mut sides: Vec<Vec<Vec3>> = Vec::new();
-    for (k, ((mid, _), edge)) in rim.edges.iter().zip(&rim.edge_ids).enumerate() {
+    for (k, (mid, _)) in toward.rim.edges.iter().enumerate() {
         if sides.iter().any(|side| side.contains(mid)) {
             continue;
         }
-        for gap in &gaps {
-            if heads_toward(x, &record, *edge, *mid, gap)? {
-                sides.push(run_from(&rim, k));
+        for gap in &toward.gaps {
+            if toward.heads(k, gap)? {
+                sides.push(run_from(&toward.rim, k));
                 break;
             }
         }
     }
     if sides.is_empty() {
-        let nearest = |p: Vec3| gaps.iter().map(|gap| gap.at(p)).try_fold(f64::INFINITY, |least, d| Ok::<f64, KernelError>(least.min(d?)));
+        let nearest = |p: Vec3| toward.gaps.iter().map(|gap| gap.at(p)).try_fold(f64::INFINITY, |least, d| Ok::<f64, KernelError>(least.min(d?)));
         sides.push(nearest_boundary_run(x, nearest)?);
     }
     Ok(sides)
 }
 
-/// The sides of `x` that face the surface of `y` ([`sides_toward`], which takes any side that heads
-/// toward it): short of it, with the line the two would meet along within half a right angle of the
-/// side. There the other surface comes nearer faster straight out across the side than along it. A side
-/// that stands across that line, such as an upright side of a wall over a floor, only runs on beside
-/// it. Read at the middle of each edge; a closed edge (a tube's end) is a side all round, so it only
-/// has to head toward the other. None where `x` has no boundary (a solid, a closed surface).
-pub(crate) fn sides_facing(x: &Body, y: &Body, one: bool) -> Result<Vec<Vec<Vec3>>> {
-    let (rim, record) = (boundary(x)?, crate::native::brep_record(x)?);
-    let faces = if one { 0..1 } else { 0..y.face_count() };
-    let gaps: Vec<Gap> = faces.map(|face| Ok(Gap::Surface(ToolSide::of(&SplitTool::Face { body: y, face }, x)?))).collect::<Result<_>>()?;
-    let mut sides: Vec<Vec<Vec3>> = Vec::new();
-    for (k, ((mid, ends), edge)) in rim.edges.iter().zip(&rim.edge_ids).enumerate() {
-        if sides.iter().any(|side| side.contains(mid)) {
-            continue;
-        }
-        for gap in &gaps {
-            if heads_toward(x, &record, *edge, *mid, gap)? && (ends[0] == ends[1] || nearer_across(x, &record, *edge, *mid, gap)?) {
-                sides.push(run_from(&rim, k));
-                break;
+/// The slope to a side of the line two surfaces meet along, up to which the side faces the other
+/// surface: that of 45.1 degrees. Half a right angle, drawn often, is clearly in: a tenth of a degree is
+/// far more than its slope is off by for rounding, wherever and however turned the surfaces lie. The one
+/// place this is chosen, for a side short of the other ([`sides_facing`]) and one the line ends on
+/// ([`runs_along`]). A mutual trim has no such choice: it extends the side nearest the other, at any slope.
+const FACING_SLOPE: f64 = 1.0035;
+
+/// How much more than the least another slope may be and still count as the same ([`sides_facing`]).
+const SAME_SLOPE: f64 = 1.01;
+
+/// Whether a line that ends on a side runs along it rather than out through it, by [`FACING_SLOPE`]: a
+/// point `way` along the line from its end lies `off` the side.
+pub(crate) fn runs_along(off: f64, way: f64) -> bool {
+    let slope = FACING_SLOPE * FACING_SLOPE;
+    off * off * (1.0 + slope) <= slope * way * way
+}
+
+/// The sides of `x` that face the surface of `y`: of those that head toward it ([`sides_toward`]), the
+/// ones the line the two would meet along runs beside, within [`FACING_SLOPE`]; where all lean more, those
+/// that lean least. So a side that stands across that line, such as a leaning side of a wall over a
+/// floor, isn't one while the wall has a foot. Sides that share a corner are one: a foot in two halves
+/// comes down whole, where each half alone leaves a gap between them. Each side by its runs of edges
+/// ([`run_from`]), each run by its edges' middles. None where none heads toward `y`, or `x` has no
+/// boundary (a solid, a closed surface).
+pub(crate) fn sides_facing(x: &Body, y: &Body, one: bool) -> Result<Vec<Vec<Vec<Vec3>>>> {
+    let toward = Toward::of(x, y, one)?;
+    let edges = &toward.rim.edges;
+    let mut slopes: Vec<(usize, f64)> = Vec::new();
+    for k in 0..edges.len() {
+        for gap in &toward.gaps {
+            if toward.heads(k, gap)?
+                && let Some(slope) = toward.slope(k, gap)?
+            {
+                slopes.push((k, slope));
             }
         }
     }
-    Ok(sides)
-}
-
-/// Whether the target `gap` measures comes nearer straight out across edge `edge` of `x` (its middle
-/// `mid`) at least as fast as it does along the edge ([`gap_across`]).
-fn nearer_across(x: &Body, record: &solidcore_record::brep::Brep, edge: usize, mid: Vec3, gap: &Gap) -> Result<bool> {
-    let (Some(([here, out], step)), Some(e)) = (gap_across(x, record, edge, mid, gap)?, record.edges.get(edge)) else { return Ok(false) };
-    let curve = ExactCurve::read(e.parameters()).map_err(|err| KernelError::Failed(format!("trim: an edge's curve: {err}")))?;
-    // A point of the edge about one step along it: the step's share of the tangent over the edge.
-    let Some((_, tangent)) = curve.at(e.interval, 0.5) else { return Ok(false) };
-    let share = (step / tangent.len().max(1e-12)).min(0.25);
-    let Some((there, _)) = curve.at(e.interval, 0.5 + share) else { return Ok(false) };
-    let moved = (there - mid).len();
-    // Multiplied out, so no step is divided by.
-    Ok(moved > 0.0 && (here - out) * moved >= (here - gap.at(there)?).abs() * step)
+    let least = slopes.iter().map(|(_, slope)| *slope).fold(f64::INFINITY, f64::min);
+    let most = FACING_SLOPE.max(SAME_SLOPE * least);
+    let mut runs: Vec<Vec<Vec3>> = Vec::new();
+    for (k, slope) in slopes {
+        if slope <= most && edges.get(k).is_some_and(|(mid, _)| !runs.iter().any(|run| run.contains(mid))) {
+            runs.push(run_from(&toward.rim, k));
+        }
+    }
+    let taken = edges.iter().enumerate().filter(|(_, (mid, _))| runs.iter().any(|run| run.contains(mid)));
+    let joined = joined_at_vertices(taken.map(|(k, (_, ends))| (k, *ends)).collect());
+    let of_side = |side: &Vec<usize>| -> Vec<Vec<Vec3>> {
+        let on = |run: &&Vec<Vec3>| side.iter().any(|k| edges.get(*k).is_some_and(|(mid, _)| run.contains(mid)));
+        runs.iter().filter(on).cloned().collect()
+    };
+    Ok(joined.iter().map(of_side).collect())
 }
 
 /// Of the sides of two surfaces, by their edges' middles, the one of each that lie nearest each

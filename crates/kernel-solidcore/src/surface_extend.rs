@@ -3432,15 +3432,19 @@ pub(crate) enum Common<T> {
 }
 
 /// The surfaces of `a` and `b` continued naturally past their edges, both by the same length, until
-/// `common` finds in them what it looks for; `None` where it doesn't at any length they can be
-/// continued by. One with no points to grow at stays as it is. The length is searched for as an
-/// extension up to a target is ([`searched`]): from a little past the least that can reach the other's
-/// bounds, at most `within`, and at most [`REACH`] sizes of the larger; where one alone grows, no
+/// `common`, given that length and the two, finds in them what it looks for; `None` where it doesn't at
+/// any length up to the longest, a refusal where they can't be continued that far. One with no points to
+/// grow at stays as it is. The length is searched for as an extension up to a target is ([`searched`]):
+/// from a little past the least that can reach the other's bounds, at most `within`, and at most [`REACH`] sizes of the larger; where one alone grows, no
 /// further than it takes to run past all of the other ([`length_past`]). Where `common` finds
 /// more than one, the length is halved toward the last that was too short ([`CROSSING_HALVINGS`]
 /// times), as [`extend_to_meet`] tells crossings apart: the shortest length that has any is the answer.
 /// So the answer is the same whichever is `a`.
-pub(crate) fn continued_until<T>([a, b]: [&Facing; 2], within: f64, mut common: impl FnMut([&Shown; 2]) -> Result<Common<T>>) -> Result<Option<T>> {
+pub(crate) fn continued_until<T>(
+    [a, b]: [&Facing; 2],
+    within: f64,
+    mut common: impl FnMut(f64, [&Shown; 2]) -> Result<Common<T>>,
+) -> Result<Option<T>> {
     let picks = |x: &Facing| -> Result<Vec<(usize, usize)>> {
         if x.at.is_empty() { Ok(Vec::new()) } else { picked_edges(&crate::native::brep_record(x.body)?, x.body.size(), x.at) }
     };
@@ -3479,7 +3483,8 @@ pub(crate) fn continued_until<T>([a, b]: [&Facing; 2], within: f64, mut common: 
         }
         Ok(Shown { body: long.body, far })
     };
-    let mut at_length = |length: f64| -> Attempted<Common<T>> { Ok(common([&show(a, &for_a, &pa, length)?, &show(b, &for_b, &pb, length)?])?) };
+    let mut at_length =
+        |length: f64| -> Attempted<Common<T>> { Ok(common(length, [&show(a, &for_a, &pa, length)?, &show(b, &for_b, &pb, length)?])?) };
     let mut short = 0.0f64;
     let found = searched(first, longest, "other surface", |length| {
         Ok(match at_length(length)? {
@@ -3495,8 +3500,8 @@ pub(crate) fn continued_until<T>([a, b]: [&Facing; 2], within: f64, mut common: 
         Ok(Reach::Cut((length, Common::More(found)))) => (length, found),
         // A stop seen only as a point not found is no answer.
         Ok(_) | Err(Unmet::Short(_) | Unmet::Yet) if stopped() => return Err(KernelError::Stopped("extend: stopped".into())),
-        Ok(_) | Err(Unmet::Short(_) | Unmet::Yet) => return Ok(None),
-        Err(Unmet::Other(e)) => return Err(e),
+        Ok(_) | Err(Unmet::Yet) => return Ok(None),
+        Err(Unmet::Short(e) | Unmet::Other(e)) => return Err(e),
     };
     for _ in 0..CROSSING_HALVINGS {
         let length = 0.5 * (short + long);

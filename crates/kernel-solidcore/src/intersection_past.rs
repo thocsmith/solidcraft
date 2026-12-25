@@ -2,31 +2,43 @@
 //!
 //! Each surface is continued as Mutual Trim's extend continues it, by the same function
 //! ([`crate::surface_extend::continued_until`]: naturally, on its own surface), and the curve is the
-//! imprint's, as without the option ([`crate::intersection::met`]). So it is the line the two meet at
-//! once trimmed with extend. Neither surface is changed.
+//! imprint's, as without the option ([`crate::intersection::met`]). So wherever a trim with extend brings
+//! the two together, they meet on this curve. Neither surface is changed.
 //!
-//! What is continued is a side that faces the other surface: one the line runs along, within half a
-//! right angle. A side the line runs out through (an upright side of a wall over a floor) is where the
-//! surface ends beside it: the curve ends there, not at the end of a floor wider than the wall. A
-//! continuation is long enough once the curve ends on none of its far edges, where a longer one would
-//! give more of it.
+//! What is continued is a side that faces the other surface ([`crate::surface_trim::sides_facing`]): one
+//! that heads toward it and that the line runs along, within half a right angle; where every side leans
+//! more, the one that leans least. A side that doesn't head toward the other is never continued, and a
+//! side the line runs out through (an upright side of a wall over a floor) is where the surface ends
+//! beside it: the curve ends there, not at the end of a floor wider than the wall.
 //!
-//! Nothing here asks which surface was picked first: each side of either that faces the other is
-//! continued alone, up to the other as it is, and every line found is given; where none is, the two
-//! sides nearest each other are continued together, as Mutual Trim does.
+//! A continuation is long enough once the curve is whole ([`runs_past`]): no far edge crosses the other's
+//! surface within its bounds, where a longer one could give more of the curve, also past a hole or a
+//! notch in the way.
+//!
+//! Nothing here asks which surface was picked first, nor in what order a surface holds its edges: each
+//! side of either that faces the other is continued alone, up to the other as it is, and every line found
+//! is given; where none is, the two sides nearest each other are continued together, as Mutual Trim does.
+//! Last, sides that reached nothing so far are continued together with those that did.
+//!
+//! Mutual Trim's extend shares the continuation ([`crate::surface_extend::Facing`]), what heads toward the
+//! other, the nearest pair and how far a further side is looked at. Not its first choice, by the distance
+//! of the sides' middles alone: with the sides chosen here, it would build saved trims otherwise.
 
 use std::rc::Rc;
 
+use solidcore_ops::eval_curve::ExactCurve;
 use solidcore_record::Vec3;
+use solidcore_record::brep::{Edge, Loop};
 use solidcraft_geom::prelude::*;
 
 use crate::body::Body;
 use crate::distance::Members;
-use crate::intersection::{Met, lies_on, met, part};
+use crate::intersection::{Met, edge_box, lies_on, met, part};
+use crate::splitface::ToolSide;
 use crate::surface_extend::{Common, Facing, Shown, continued_until, on_tolerance};
-use crate::surface_trim::{Boundary, boundary, halted, joined_at_vertices, near_reach, nearest_pair, on_one_surface, run_from, said};
-use crate::surface_trim::{sides_facing, sides_toward, touch_of};
-use crate::{KernelError, Result};
+use crate::surface_trim::{Boundary, boundary, halted, joined_at_vertices, near_reach, nearest_pair, on_one_surface, run_from, runs_along};
+use crate::surface_trim::{said, sides_facing, touch_of};
+use crate::{KernelError, Result, SplitTool};
 
 pub use solidcraft_kernel_api::op_values::MeetingPast;
 
@@ -35,16 +47,17 @@ pub use solidcraft_kernel_api::op_values::MeetingPast;
 /// finds none.
 const ROUNDS: usize = 5;
 
-/// How much of the way along the curve a point of it may stand off a side the curve runs along: the
-/// sine of half a right angle ([`Past::sides_at_ends`]).
-const ALONG: f64 = std::f64::consts::FRAC_1_SQRT_2;
-
 /// The share of an edge of the curve, from its end, at which its direction there is read.
 const NEAR_END: f64 = 1.0 / 64.0;
+
+/// Into how many pieces a far edge is read to see where it crosses the other surface ([`runs_past`]).
+const PIECES: usize = 32;
 
 /// Where `a` (or its faces `a_face`) meets `b` (or its faces `b_face`), each continued past its edges
 /// where it stops short of the other: [`crate::meeting_edges`]' edges, whole. Where they already meet,
 /// what they meet along is part of the answer, run on where a side facing the other cut it short.
+/// [`MeetingPast::cut_short`] where some of the curve may be missing: a side that faces the other couldn't
+/// be continued, or not far enough.
 ///
 /// A solid has no edge to run on past: it is met as it is, and only the other is continued. One face
 /// of a solid runs on as a surface of its own; the solid is not touched.
@@ -60,25 +73,46 @@ pub fn meeting_edges_past(a: &Body, a_face: Option<&[usize]>, b: &Body, b_face: 
     let mut past = Past::new([&a, &b])?;
     let as_is = met(&a, None, &b, None)?;
     if !as_is.is_empty() {
-        past.run_on([Vec::new(), Vec::new()], as_is, f64::INFINITY)?;
+        past.run_on([Vec::new(), Vec::new()], Reached { set: as_is, whole: true }, f64::INFINITY)?;
     }
+    let settled = past.taken.clone();
     // Sides that stop short though the two meet elsewhere (the other end of an arch) are looked at
     // no farther than Mutual Trim looks for them.
     let near = near_reach([&a, &b]);
     let within = if past.found.is_empty() { f64::INFINITY } else { near };
-    for x in 0..2 {
-        for side in past.facing(x)? {
-            if !past.taken(x, &side) {
-                past.extended_at(alone(x, side), within)?;
+    let facing = [past.facing(0)?, past.facing(1)?];
+    for (x, sides) in facing.iter().enumerate() {
+        for side in sides {
+            let all = side.concat();
+            if past.taken(x, &all) || past.extended_at(alone(x, all), within)? || side.len() == 1 {
+                continue;
+            }
+            // Runs that meet in a corner and don't reach together may each reach alone.
+            for run in side {
+                past.extended_at(alone(x, run.clone()), within)?;
             }
         }
     }
     if past.found.is_empty() {
-        let [mut of_a, mut of_b] = [past.sides(0)?, past.sides(1)?];
-        let mut within = f64::INFINITY;
+        let [mut of_a, mut of_b] = facing.each_ref().map(|sides| sides.iter().map(|side| side.concat()).collect::<Vec<_>>());
+        past.none_faces = of_a.is_empty() && of_b.is_empty();
         while let Some(pair) = nearest_pair(&mut of_a, &mut of_b) {
+            let within = if past.found.is_empty() { f64::INFINITY } else { near };
             past.extended_at(pair, within)?;
-            within = near;
+        }
+    }
+    // A side that reaches nothing alone may reach what the other one was continued to: a floor with a
+    // step in it, short along part of a wall that is itself short of all of it.
+    if !past.found.is_empty() {
+        let mut all = past.grown.clone();
+        let mut left = false;
+        for (((all, sides), grown), settled) in all.iter_mut().zip(&facing).zip(&past.grown).zip(&settled) {
+            let open = sides.iter().flatten().flatten().filter(|p| !grown.contains(p) && !settled.contains(p));
+            all.extend(open);
+            left |= all.len() > grown.len();
+        }
+        if left && all.iter().all(|at| !at.is_empty()) {
+            past.extended_at(all, near)?;
         }
     }
     past.drawn(chord)
@@ -95,6 +129,20 @@ struct Line {
     edge: usize,
 }
 
+/// What two surfaces, continued so far, meet along ([`Past::search`]).
+struct Reached {
+    set: Vec<Met>,
+    /// Whether that is all of it. Not where they couldn't be continued far enough to tell.
+    whole: bool,
+}
+
+/// The sides of the two surfaces that ends of the curve stop at ([`Past::stops`]).
+struct Stops {
+    at: [Vec<Vec3>; 2],
+    /// Whether the other surface goes on past one of those ends.
+    goes_on: bool,
+}
+
 /// The curve of two surfaces as it is looked for.
 struct Past<'a> {
     bodies: [&'a Body; 2],
@@ -103,11 +151,17 @@ struct Past<'a> {
     /// Whether each lies on one surface.
     one: [bool; 2],
     found: Vec<Line>,
-    /// The middles of the edges of each looked at already.
+    /// The middles of the edges of each looked at already, and of those continued to what was found.
     taken: [Vec<Vec3>; 2],
+    grown: [Vec<Vec3>; 2],
     cut_short: bool,
-    /// Why the first extension that was refused was.
-    refused: Option<KernelError>,
+    /// Whether neither has a side that faces the other.
+    none_faces: bool,
+    /// The sides that couldn't be continued, and why the first couldn't.
+    refused: Vec<[Vec<Vec3>; 2]>,
+    why: Option<KernelError>,
+    /// The longest continuation tried.
+    looked: f64,
 }
 
 impl<'a> Past<'a> {
@@ -119,8 +173,12 @@ impl<'a> Past<'a> {
             one: [on_one_surface(a), on_one_surface(b)],
             found: Vec::new(),
             taken: [Vec::new(), Vec::new()],
+            grown: [Vec::new(), Vec::new()],
             cut_short: false,
-            refused: None,
+            none_faces: false,
+            refused: Vec::new(),
+            why: None,
+            looked: 0.0,
         })
     }
 
@@ -134,24 +192,13 @@ impl<'a> Past<'a> {
         self.bodies[x].is_surface() && !self.rims[x].edges.is_empty()
     }
 
-    /// The sides of surface `x` that face the other ([`sides_facing`]).
-    fn facing(&self, x: usize) -> Result<Vec<Vec<Vec3>>> {
+    /// The sides of surface `x` that face the other, each by its runs of edges ([`sides_facing`]).
+    fn facing(&self, x: usize) -> Result<Vec<Vec<Vec<Vec3>>>> {
         if !self.runs_on(x) {
             return Ok(Vec::new());
         }
         let y = Self::other(x);
         sides_facing(self.bodies[x], self.bodies[y], self.one[y])
-    }
-
-    /// The sides of surface `x` to continue together with one of the other: those that face it, or
-    /// else those Mutual Trim takes (any that head toward it, or the nearest).
-    fn sides(&self, x: usize) -> Result<Vec<Vec<Vec3>>> {
-        let facing = self.facing(x)?;
-        if !facing.is_empty() || !self.runs_on(x) {
-            return Ok(facing);
-        }
-        let y = Self::other(x);
-        sides_toward(self.bodies[x], self.bodies[y], self.one[y])
     }
 
     /// Whether `side` of surface `x` was looked at already.
@@ -160,18 +207,21 @@ impl<'a> Past<'a> {
     }
 
     /// The two surfaces continued at the sides `at`, no more than `within`, and what they then meet
-    /// along run on ([`Past::run_on`]). A side that can't be continued, or doesn't reach, gives
-    /// nothing.
-    fn extended_at(&mut self, at: [Vec<Vec3>; 2], within: f64) -> Result<()> {
+    /// along run on ([`Past::run_on`]): whether they meet. Sides that can't be continued are kept in
+    /// mind ([`Past::drawn`]); a stop or a failure inside ([`halted`]) is passed on.
+    fn extended_at(&mut self, at: [Vec<Vec3>; 2], within: f64) -> Result<bool> {
         match self.search(&at, within, &[]) {
-            Ok(Some(set)) => self.run_on(at, set, within),
+            Ok(Some(reached)) => self.run_on(at, reached, within).map(|()| true),
             Ok(None) => {
                 self.take(&at);
-                Ok(())
+                Ok(false)
             }
+            Err(e) if halted(&e) => Err(e),
             Err(e) => {
                 self.take(&at);
-                self.not_built(e)
+                self.refused.push(at);
+                self.why.get_or_insert(e);
+                Ok(false)
             }
         }
     }
@@ -182,53 +232,54 @@ impl<'a> Past<'a> {
         }
     }
 
-    /// An extension refused: kept as the reason, for where nothing is found. A stop or a failure
-    /// inside ([`halted`]) is passed on.
-    fn not_built(&mut self, e: KernelError) -> Result<()> {
-        if halted(&e) {
-            return Err(e);
-        }
-        self.refused.get_or_insert(e);
-        Ok(())
-    }
-
-    /// `set`, what the surfaces continued at `at` meet along, run on past each side that stops it: an
+    /// What the surfaces continued at `at` meet along (`reached`), run on past each side that stops it: an
     /// end of the curve on a side that faces the other surface is that side stopping short, not the
     /// surface ending beside it. That side is continued too, all of them together, until no end is left
-    /// on one; kept as far as it came, and told ([`MeetingPast::cut_short`]), where they can't be.
-    fn run_on(&mut self, mut at: [Vec<Vec3>; 2], mut set: Vec<Met>, within: f64) -> Result<()> {
+    /// on one; kept as far as it came, and told ([`MeetingPast::cut_short`]), where they can't be. Not
+    /// told where the other surface ends at the same point: there is no more of the curve there.
+    fn run_on(&mut self, mut at: [Vec<Vec3>; 2], reached: Reached, within: f64) -> Result<()> {
+        let Reached { mut set, mut whole } = reached;
         let mut open = true;
         for _ in 0..ROUNDS {
-            let mut wider = at.clone();
-            for (x, wide) in wider.iter_mut().enumerate() {
-                let stopped = self.sides_at_ends(x, &set, wide)?;
-                wide.extend(stopped.into_iter().flatten());
-            }
-            if wider == at {
+            let stops = self.stops(&set, &at)?;
+            if stops.at.iter().all(Vec::is_empty) {
                 open = false;
                 break;
             }
+            let mut wider = at.clone();
+            for (wide, stopped) in wider.iter_mut().zip(stops.at) {
+                wide.extend(stopped);
+            }
             self.take(&wider);
             match self.search(&wider, within, &set) {
-                Ok(Some(more)) => (at, set) = (wider, more),
-                Ok(None) => break,
-                Err(e) => {
-                    self.not_built(e)?;
+                Ok(Some(more)) => (at, set, whole) = (wider, more.set, more.whole),
+                Err(e) if halted(&e) => return Err(e),
+                Ok(None) | Err(_) => {
+                    open = stops.goes_on;
                     break;
                 }
             }
         }
-        self.cut_short |= open;
+        self.cut_short |= open || !whole;
         self.take(&at);
+        for (grown, at) in self.grown.iter_mut().zip(&at) {
+            let new: Vec<Vec3> = at.iter().filter(|p| !grown.contains(p)).copied().collect();
+            grown.extend(new);
+        }
         self.keep(set)
     }
 
-    /// The surfaces continued at the sides `at` until they meet along something `known` doesn't
-    /// hold, whose ends all lie off the far edges of what was continued; what they then meet along.
-    fn search(&self, at: &[Vec<Vec3>; 2], within: f64, known: &[Met]) -> Result<Option<Vec<Met>>> {
+    /// The surfaces continued at the sides `at` until they meet along something `known` doesn't hold,
+    /// all of it ([`runs_past`]): what they then meet along. Where no length shows all of it, what one
+    /// does show whose ends lie off the far edges of what was continued, as not whole: the longest with
+    /// no more lines than the shortest has, as another line may be a second crossing.
+    fn search(&mut self, at: &[Vec<Vec3>; 2], within: f64, known: &[Met]) -> Result<Option<Reached>> {
         let ([a, b], [at_a, at_b]) = (self.bodies, at);
         let tol = on_tolerance(a, b).max(on_tolerance(b, a));
-        continued_until([&Facing { body: a, at: at_a }, &Facing { body: b, at: at_b }], within, |shown| {
+        let mut looked = self.looked;
+        let mut part: Option<(f64, usize, Vec<Met>)> = None;
+        let found = continued_until([&Facing { body: a, at: at_a }, &Facing { body: b, at: at_b }], within, |length, shown| {
+            looked = looked.max(length);
             let [sa, sb] = shown;
             let set = met(&sa.body, None, &sb.body, None)?;
             let mut lines = 0usize;
@@ -247,31 +298,40 @@ impl<'a> Past<'a> {
                 }
                 lines += joined_at_vertices(fresh).len();
             }
-            Ok(match lines {
-                0 => Common::TooShort,
-                1 => Common::Once(set),
-                _ => Common::More(set),
-            })
-        })
+            if lines == 0 {
+                return Ok(Common::TooShort);
+            }
+            if !(runs_past(sa, &sb.body)? && runs_past(sb, &sa.body)?) {
+                if part.as_ref().is_none_or(|(least, count, _)| if length > *least { lines <= *count } else { lines < *count }) {
+                    part = Some((length, lines, set));
+                }
+                return Ok(Common::TooShort);
+            }
+            Ok(if lines == 1 { Common::Once(set) } else { Common::More(set) })
+        });
+        self.looked = looked;
+        match found {
+            Ok(Some(set)) => Ok(Some(Reached { set, whole: true })),
+            Err(e) if halted(&e) => Err(e),
+            found => match part {
+                Some((_, _, set)) => Ok(Some(Reached { set, whole: false })),
+                None => found.map(|_| None),
+            },
+        }
     }
 
-    /// The sides of surface `x`, besides those at `at`, that an end of `set` lies on and that the curve
-    /// runs along there: a point of it a little way in stands off the side by no more than
-    /// [`ALONG`] of its way from the end. A side the curve itself lies on (the surface ends on the
-    /// other there) stops nothing.
-    fn sides_at_ends(&self, x: usize, set: &[Met], at: &[Vec3]) -> Result<Vec<Vec<Vec3>>> {
-        let (body, rim) = (self.bodies[x], &self.rims[x]);
-        let mut sides: Vec<Vec<Vec3>> = Vec::new();
-        if !self.runs_on(x) {
-            return Ok(sides);
-        }
+    /// The sides, besides those at `at`, that an end of `set` lies on and that the curve runs along there
+    /// ([`runs_along`]), read a little way in from the end. A side the curve itself lies on (the surface
+    /// ends on the other there) stops nothing, and an edge of a hole can't be continued: the surface ends
+    /// there. The other surface goes on past an end unless it ends there too, at a hole or at a side the
+    /// curve runs out through.
+    fn stops(&self, set: &[Met], at: &[Vec<Vec3>; 2]) -> Result<Stops> {
+        let mut stops = Stops { at: [Vec::new(), Vec::new()], goes_on: false };
         for met in set {
-            let touch = touch_of(body).max(touch_of(&met.cut));
             let record = met.cut.record();
             for &edge in &met.edges {
                 let e = record.edges.get(edge).ok_or_else(|| lost(edge))?;
-                let curve = solidcore_ops::eval_curve::ExactCurve::read(e.parameters())
-                    .map_err(|err| KernelError::Failed(format!("intersection curve: an edge's curve: {err}")))?;
+                let curve = curve_of(e)?;
                 let point = |fraction: f64| curve.at(e.interval, fraction).map(|(p, _)| p).ok_or_else(|| lost(edge));
                 for (end, vertex) in [(0.0f64, e.vertices[0]), (1.0, e.vertices[1])] {
                     // Where two edges of the curve join, it goes on.
@@ -280,23 +340,38 @@ impl<'a> Past<'a> {
                         continue;
                     }
                     let (p, inside, middle) = (point(end)?, point((end - NEAR_END).abs())?, point(0.5)?);
-                    let way = (inside - p).len();
-                    for (k, (mid, _)) in rim.edges.iter().enumerate() {
-                        let Some(&id) = rim.edge_ids.get(k) else { continue };
-                        if at.contains(mid) || sides.iter().any(|side| side.contains(mid)) {
-                            continue;
+                    let (mut along, mut ends_there) = ([Vec::new(), Vec::new()], [false; 2]);
+                    for x in (0..2).filter(|x| self.runs_on(*x)) {
+                        let (body, rim, touch) = (self.bodies[x], &self.rims[x], touch_of(self.bodies[x]).max(touch_of(&met.cut)));
+                        // An edge of its face's first loop, as [`crate::surface_trim::sides_facing`] takes them.
+                        let outer = |id: usize| body.record().edges.get(id).and_then(|e| e.uses.first()).is_some_and(|u| u.r#loop == 0);
+                        for (k, ((mid, _), id)) in rim.edges.iter().zip(&rim.edge_ids).enumerate() {
+                            let off = |q: Vec3| -> Result<f64> {
+                                Ok(crate::distance::point_closest(q, body, Members::Edges(&[*id]))?.ok_or_else(|| lost(edge))?.distance)
+                            };
+                            if at[x].contains(mid) || off(p)? > touch || off(middle)? <= touch {
+                                continue;
+                            }
+                            if outer(*id) && runs_along(off(inside)?, (inside - p).len()) {
+                                along[x].extend(run_from(rim, k));
+                            } else {
+                                ends_there[x] = true;
+                            }
                         }
-                        let off = |q: Vec3| -> Result<f64> {
-                            Ok(crate::distance::point_closest(q, body, Members::Edges(&[id]))?.ok_or_else(|| lost(edge))?.distance)
-                        };
-                        if off(p)? <= touch && off(middle)? > touch && off(inside)? <= ALONG * way {
-                            sides.push(run_from(rim, k));
+                    }
+                    let [a_ends, b_ends] = ends_there;
+                    stops.goes_on |= (!along[0].is_empty() && !b_ends) || (!along[1].is_empty() && !a_ends);
+                    for ((stopped, along), at) in stops.at.iter_mut().zip(along).zip(at) {
+                        for mid in along {
+                            if !stopped.contains(&mid) && !at.contains(&mid) {
+                                stopped.push(mid);
+                            }
                         }
                     }
                 }
             }
         }
-        Ok(sides)
+        Ok(stops)
     }
 
     /// Whether edge `edge` of `cut` lies on one of the lines found, all along.
@@ -336,14 +411,24 @@ impl<'a> Past<'a> {
         Ok(())
     }
 
-    /// The curve found, or why there is none.
-    fn drawn(self, chord: f64) -> Result<MeetingPast> {
+    /// The curve found, or why there is none and what to do. A side that faces the other, couldn't be
+    /// continued and is on none of what was found may leave some of it out.
+    fn drawn(mut self, chord: f64) -> Result<MeetingPast> {
         if self.found.is_empty() {
-            let why = self.refused.map(|e| format!(": {}", said(&e))).unwrap_or_default();
+            const TO_DO: &str = "move or extend one of them so that they face each other, or pick other faces";
+            if self.none_faces {
+                return Err(KernelError::Invalid(format!(
+                    "the two don't meet, and no edge of either heads toward the other to continue past: {TO_DO}"
+                )));
+            }
+            let why = self.why.map(|e| format!(" ({})", said(&e))).unwrap_or_default();
             return Err(KernelError::Invalid(format!(
-                "the two don't meet, and neither do they when continued past the edges that face each other{why}"
+                "the two don't meet, and neither do they when continued past the edges that face each other, up to {:.3} mm{why}: {TO_DO}",
+                self.looked
             )));
         }
+        let left = |at: &[Vec<Vec3>; 2]| at.iter().zip(&self.grown).any(|(side, grown)| side.iter().any(|p| !grown.contains(p)));
+        self.cut_short |= self.refused.iter().any(left);
         let mut edges = Vec::with_capacity(self.found.len());
         for line in &self.found {
             // One curve, whichever surface's imprint shows a part of it.
@@ -351,6 +436,75 @@ impl<'a> Past<'a> {
         }
         Ok(MeetingPast { edges, cut_short: self.cut_short })
     }
+}
+
+/// Whether the surface `long`, as continued, has run past all of `other` that it could still come to:
+/// none of its far edges crosses the surface of `other` within the bounds of `other`. Where one does,
+/// the curve ends at the crossing, and goes on with a longer continuation: seen as an end of the curve
+/// ([`touches_far_edge`]), unless `other` has a hole, a notch or a gap between two sheets just there. A
+/// crossing outside those bounds is where the curve has left `other`. By the surface of `other`,
+/// extended, where it lies on one, else by that of each face within the bounds of the face's edges. The
+/// bounds are a box, so a longer continuation than needed may be asked for: it has the same curve.
+fn runs_past(long: &Shown, other: &Body) -> Result<bool> {
+    if long.far.is_empty() {
+        return Ok(true);
+    }
+    let record = long.body.record();
+    let mut far: Vec<Vec<Vec3>> = Vec::with_capacity(long.far.len());
+    for &edge in &long.far {
+        let e = record.edges.get(edge).ok_or_else(|| lost(edge))?;
+        let curve = curve_of(e)?;
+        let points = (0..=PIECES).map(|i| curve.at(e.interval, i as f64 / PIECES as f64).map(|(p, _)| p).ok_or_else(|| lost(edge)));
+        far.push(points.collect::<Result<_>>()?);
+    }
+    let reach: Aabb3 = far.iter().flatten().copied().collect();
+    let touch = touch_of(&long.body).max(touch_of(other));
+    let one = on_one_surface(other);
+    let faces = if one { 1 } else { other.face_count() };
+    for face in 0..faces {
+        let of_face = if one { None } else { edges_bounds(other, face) };
+        let bounds = of_face.unwrap_or_else(|| other.outline_bounds()).inflated(touch);
+        if !reach.meets(&bounds) {
+            continue;
+        }
+        let tool = SplitTool::Face { body: other, face };
+        let side = match ToolSide::of(&tool, &long.body) {
+            Err(e) if !halted(&e) => ToolSide::of_as_it_is(&tool, &long.body)?,
+            side => side?,
+        };
+        for points in &far {
+            let mut last: Option<(Vec3, f64)> = None;
+            for p in points {
+                let at = side.at(*p);
+                if at.is_nan() {
+                    last = None;
+                    continue;
+                }
+                if let Some((q, was)) = last
+                    && (was.abs().min(at.abs()) <= touch || (was < 0.0) != (at < 0.0))
+                    && [q, *p].into_iter().collect::<Aabb3>().meets(&bounds)
+                {
+                    return Ok(false);
+                }
+                last = Some((*p, at));
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// The box of the edges of face `face` of `body`, those of its holes too: a hole, a notch or a gap in it
+/// lies between them. `None` where one has no proved box ([`edge_box`]).
+fn edges_bounds(body: &Body, face: usize) -> Option<Aabb3> {
+    let record = body.record();
+    let mut bounds = Aabb3::EMPTY;
+    for l in &record.faces.get(face)?.loops {
+        let Loop::Edges { edges } = l else { continue };
+        for used in edges {
+            bounds = bounds.union(&edge_box(record.edges.get(used.edge as usize)?)?);
+        }
+    }
+    Some(bounds)
 }
 
 /// Whether an end of an edge of `met` lies on a far edge of a surface as `shown`.
@@ -381,6 +535,42 @@ fn covered(cut: &Body, edge: usize, known: &[Met], tol: f64) -> Result<bool> {
     Ok(false)
 }
 
+fn curve_of(e: &Edge) -> Result<ExactCurve> {
+    ExactCurve::read(e.parameters()).map_err(|err| KernelError::Failed(format!("intersection curve: an edge's curve: {err}")))
+}
+
 fn lost(edge: usize) -> KernelError {
     KernelError::Failed(format!("intersection curve: edge {edge} can't be read"))
+}
+
+#[cfg(test)]
+mod tests {
+    use solidcore_record::{Loop2, Plane, Region2, Vec2};
+
+    use super::*;
+
+    /// A side that couldn't be continued is told, unless what was found was reached by continuing it after
+    /// all (alone it may be refused where with a side of the other it is not).
+    #[test]
+    fn a_refused_side_is_told_unless_it_was_continued_after_all() {
+        let sheet = |plane: Plane, corners: [[f64; 2]; 4]| {
+            let outer = Loop2::polygon(&corners.map(|c| Vec2::new(c[0], c[1])));
+            crate::patch_region(&plane, &Region2 { outer, holes: Vec::new() }).unwrap()
+        };
+        let floor = sheet(Plane::XY, [[-5.0, -5.0], [5.0, -5.0], [5.0, 5.0], [-5.0, 5.0]]);
+        let wall = sheet(Plane::YZ, [[-5.0, -5.0], [5.0, -5.0], [5.0, 5.0], [-5.0, 5.0]]);
+        let side = Vec3::new(5.0, 0.0, 0.0);
+        for (refused, grown, told) in [(false, false, false), (true, false, true), (true, true, false)] {
+            let mut past = Past::new([&floor, &wall]).unwrap();
+            past.keep(met(&floor, None, &wall, None).unwrap()).unwrap();
+            if refused {
+                past.refused.push(alone(0, vec![side]));
+            }
+            if grown {
+                past.grown[0].push(side);
+            }
+            let drawn = past.drawn(1e-3).unwrap();
+            assert_eq!((drawn.edges.len(), drawn.cut_short), (1, told));
+        }
+    }
 }
