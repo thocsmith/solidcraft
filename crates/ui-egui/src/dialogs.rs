@@ -1052,6 +1052,8 @@ pub struct Dialog {
     mode_drafts: ModeDrafts,
     saved_section_draft: dense::SavedSectionDraft,
     pub(crate) boundary_groups: crate::boundary_curves::Groups,
+    /// The straight edges of flat sheets, whose distance can vary along them ([`crate::pick_values`]).
+    pub(crate) sheet_lines: crate::pick_values::SheetLines,
     pub(crate) personal_presets: Option<Box<crate::tool_form::presets::PersonalState>>,
     pub(crate) standard_sheet_rules: Option<Box<crate::sheet_rule_library::PanelState>>,
     /// A spacing-and-extent option for each independent rectangular pattern direction.
@@ -1580,6 +1582,7 @@ impl Dialog {
             mode_drafts: ModeDrafts::default(),
             saved_section_draft: Default::default(),
             boundary_groups: Default::default(),
+            sheet_lines: Default::default(),
             personal_presets: None,
             standard_sheet_rules: None,
             rect_copy_at_end: [None; 2],
@@ -2755,6 +2758,10 @@ impl Dialog {
     pub fn primary(&mut self) -> Option<(&'static str, ValueKind, &mut String)> {
         if matches!(self.kind, Kind::SketchModify(crate::sketch_modify_ui::Mod::Move { .. })) && crate::sketch_move_ui::enabled(&self.extra) {
             // The spatial canvas box reads its own world-axis fields.
+            return None;
+        }
+        // With a distance of its own on every edge, Extend's Distance has no edge to move.
+        if !crate::pick_values::main_moves(&self.kind, crate::selection::items(&self.inputs, 0)) {
             return None;
         }
         let move_field = crate::dialogs_move::value_field(self);
@@ -10109,7 +10116,7 @@ fn curve_point_at(app: &SolveApp, sketch: u64, curve: &str, at: Vec3) -> Option<
 }
 
 /// Where another sketch's point `id` is now, in the world.
-fn sketch_point_of_pick(s: &Session, sketch: u64, id: &str) -> Option<Vec3> {
+pub(crate) fn sketch_point_of_pick(s: &Session, sketch: u64, id: &str) -> Option<Vec3> {
     solidcraft_engine::doc::construct::sketch_point_position(&crate::open_meshing::session_world(s), sketch, id)
 }
 

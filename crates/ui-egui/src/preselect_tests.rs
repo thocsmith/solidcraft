@@ -5367,7 +5367,7 @@ fn extend_dialog_varies_a_distance_along_an_edge() {
 
     edit_last(&mut h);
     type_extend(&mut h, "6 mm", "0 deg");
-    assert_eq!(sizes(&h), ["0 mm", "10 mm"], "a saved end does not follow the Distance");
+    assert_eq!(extend_sent(&h)["distance"], "0 mm", "no end follows the Distance: unchanged, the saved distances are kept");
     {
         let card = &mut extend_cards(&mut h)[0];
         card.value.clear();
@@ -5461,7 +5461,7 @@ fn extend_dialog_does_not_remember_distances_of_single_edges() {
 }
 
 /// To Object takes a point: a corner of a body goes out as that vertex, any other place (the
-/// middle of an edge, a point of no body, a construction point) as the point. The sheet's edge
+/// middle of an edge, a point of no body, a construction point, a sketch's point) as the point. The sheet's edge
 /// x = 20 goes on to x = 40 (20 × 40 = 800 mm²) or x = 33 (660). Edited, the pick is in the box, OK
 /// keeps the feature as saved, and Distance drops the target for good.
 #[test]
@@ -5472,11 +5472,25 @@ fn extend_dialog_goes_up_to_a_point() {
         (vertex("Block", 40.0, 10.0, 5.0), json!({"point": [40.0, 10.0, 5.0]}), 800.0),
         (vertex("", 33.0, 4.0, 7.0), json!({"point": [33.0, 4.0, 7.0]}), 660.0),
         (Sel::ConstructionPoint { name: "Peg".into(), feature: None }, json!({"point": [40.0, 25.0, 5.0]}), 800.0),
+        (Sel::ExternalSketchPoint { sketch: 0, id: "pt".into() }, json!({"point": [33.0, 4.0, 0.0]}), 660.0),
     ] {
         let mut h = sheet_and_wall();
+        for (command, params) in [
+            ("sketch.create", json!({"plane":"XY","name":"Marks"})),
+            ("sketch.point", json!({"point":[33, 4], "id":"pt"})),
+            ("sketch.finish", json!({})),
+        ] {
+            h.app.run(command, params).unwrap();
+        }
+        let target = match target {
+            Sel::ExternalSketchPoint { id, .. } => Sel::ExternalSketchPoint { sketch: h.app.session.doc.features.last().unwrap().id, id },
+            other => other,
+        };
         h.app.run("construct.point.vertex", json!({"point": {"vertex": [40, 25, 5]}, "name": "Peg"})).unwrap();
         open_extend_at(&mut h, &[X20], "5 mm");
         choose_in(&mut h, "Extent Type", "ui.to_object");
+        let to_object = h.app.dialog.as_ref().unwrap().inputs.iter().find(|i| i.label == "To Object").expect("the To Object box");
+        assert!(to_object.accept & crate::selection::EXTERNAL_POINTS != 0, "a sketch's point can be picked");
         extend_to(&mut h, target);
         assert_picks_placed();
         let sent = extend_sent(&h);
@@ -5500,6 +5514,117 @@ fn extend_dialog_goes_up_to_a_point() {
         edit_last(&mut h);
         assert!(!extend_values(&h).1, "it stays a distance");
     }
+}
+
+/// A corner that has moved since the extension was saved shows where it is now: the block pushed
+/// from x = 40 to x = 45 takes the sheet along (20 × 45 = 900 mm²). OK keeps the feature as saved, and
+/// another corner picked instead goes out as that one.
+#[test]
+fn extend_dialog_shows_a_corner_where_it_has_moved_to() {
+    let mut h = sheet_and_wall();
+    h.app.run("surface.extend", json!({"body":"Sheet","edges":[X20],"up_to":{"body":"Block","vertex":[40, -5, -5]},"name":"Reach"})).unwrap();
+    let block = h.app.session.doc.features.iter().find(|f| matches!(f.kind, solidcraft_engine::doc::FeatureKind::Box { .. })).unwrap().name.clone();
+    let moved = json!({"corner":[45,-5,-5],"length":5,"width":30,"height":10,"body_name":"Block"});
+    h.app.run("timeline.redefine", json!({"feature": block, "command":"solid.box", "params": moved})).unwrap();
+    h.frames(4);
+    assert!((area_of(&h, "Sheet") - 900.0).abs() < 1e-6);
+    ok_changes_nothing(&mut h);
+
+    edit_last(&mut h);
+    let to_object = |h: &crate::scenario::Harness| {
+        h.app.dialog.as_ref().unwrap().inputs.iter().find(|i| i.label == "To Object").expect("the To Object box").items.clone()
+    };
+    let shown = to_object(&h);
+    assert!(
+        matches!(shown.as_slice(), [Sel::Vertex { body, point }] if body == "Block" && point.dist(Vec3::new(45.0, -5.0, -5.0)) < 1e-9),
+        "{shown:?}"
+    );
+    assert_eq!(extend_sent(&h)["up_to"], json!({"body": "Block", "vertex": [40.0, -5.0, -5.0]}), "as it was saved");
+    extend_to(&mut h, Sel::Vertex { body: "Block".into(), point: Vec3::new(50.0, -5.0, -5.0) });
+    let sent = extend_sent(&h);
+    assert_eq!(sent["up_to"], json!({"body": "Block", "vertex": [50.0, -5.0, -5.0]}));
+    assert!(sent.get("saved_extend_corner").is_none(), "{sent}");
+}
+
+/// In a part moved and turned, the sheet's edges are picked, and their ends sent, where they are shown.
+/// One edge by 5 and the other by 10: 25 × 30 = 750 mm², and 27 × 30 = 810 with the Distance made 7. One
+/// edge by 0 at one end and 10 at the other: 500. OK without a change keeps each as saved.
+#[test]
+fn extend_dialog_has_distances_per_edge_in_a_moved_and_turned_part() {
+    // The part's (x, y, z) is shown at (z + 20, y + 30, 40 - x).
+    let (x20, y20) = ([20.0, 40.0, 20.0], [20.0, 50.0, 30.0]);
+    let part = || {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        for (command, params) in [
+            ("component.create", json!({"name":"Part","grounded":false})),
+            ("sketch.create", json!({"plane":"XY","name":"F"})),
+            ("sketch.rectangle.two_point", json!({"p0":[0,0],"p1":[20,20]})),
+            ("sketch.finish", json!({})),
+            ("surface.patch", json!({"sketch":"F","body_name":"Sheet"})),
+            ("occurrence.move", json!({"occurrence":"Part:1","translate":[20,30,40],"axis":[0,1,0],"angle":"90 deg"})),
+        ] {
+            h.app.run(command, params).unwrap();
+        }
+        h.frames(4);
+        h
+    };
+    let mut h = part();
+    open_extend_at(&mut h, &[x20, y20], "5 mm");
+    type_card(&mut h, 1, "10 mm");
+    press_ok(&mut h);
+    assert!((area_of(&h, "Sheet") - 750.0).abs() < 1e-6);
+    ok_changes_nothing(&mut h);
+    edit_last(&mut h);
+    assert_eq!(extend_cards(&mut h).len(), 1);
+    type_extend(&mut h, "7 mm", "0 deg");
+    press_ok(&mut h);
+    assert!((area_of(&h, "Sheet") - 810.0).abs() < 1e-6);
+
+    let mut h = part();
+    open_extend_at(&mut h, &[x20], "6 mm");
+    for handle in ["dialog:section:ui.distance_per_edge", "dialog:Edge 1 varies"] {
+        h.step(&json!({"click": {"handle": handle}})).unwrap();
+        h.frames(2);
+    }
+    let card = &mut extend_cards(&mut h)[0];
+    card.value = "0 mm".into();
+    card.end = "10 mm".into();
+    let ends = card.ends.expect("the switch is on");
+    for corner in [Vec3::new(20.0, 30.0, 20.0), Vec3::new(20.0, 50.0, 20.0)] {
+        assert!(ends.iter().any(|end| end.dist(corner) < 1e-6), "{corner:?}: {ends:?}");
+    }
+    h.frames(2);
+    press_ok(&mut h);
+    assert!((area_of(&h, "Sheet") - 500.0).abs() < 1e-6);
+    ok_changes_nothing(&mut h);
+}
+
+/// The Distance and its arrow go while every picked edge has a distance of its own, and come back
+/// when one follows again: another picked, a card emptied, or an end that varies left empty.
+#[test]
+fn extend_dialog_greys_a_distance_that_moves_no_edge() {
+    let mut h = sheet_and_wall();
+    open_extend_at(&mut h, &[X20], "5 mm");
+    let moves = |h: &mut crate::scenario::Harness| h.app.dialog.as_mut().unwrap().primary().is_some();
+    assert!(moves(&mut h));
+    type_card(&mut h, 0, "10 mm");
+    assert!(!moves(&mut h), "its one edge has its own");
+    assert!(row_shown("Distance"), "greyed, not gone: nothing below it moves");
+    let picks = h.app.dialog.as_ref().unwrap().inputs[0].items.clone();
+    let other = crate::dialogs::edge_sel(&h.app.session, Vec3::new(10.0, 20.0, 0.0)).unwrap();
+    h.app.dialog.as_mut().unwrap().inputs[0].items.push(other);
+    h.frames(2);
+    assert!(moves(&mut h), "the edge added follows it");
+    h.app.dialog.as_mut().unwrap().inputs[0].items = picks;
+    h.frames(2);
+    assert!(!moves(&mut h));
+    let card = &mut extend_cards(&mut h)[0];
+    card.ends = Some([Vec3::new(20.0, 0.0, 0.0), Vec3::new(20.0, 20.0, 0.0)]);
+    h.frames(2);
+    assert!(moves(&mut h), "its end is empty, so it has the Distance");
+    type_card(&mut h, 0, "");
+    assert!(moves(&mut h));
 }
 
 /// A saved vertex the body no longer has is not turned into a point: the window keeps it as saved

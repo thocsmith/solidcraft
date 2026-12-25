@@ -22,8 +22,8 @@ use crate::dialogs::{Kind, OPS, op_index};
 use crate::loft_sections::SurfaceSection;
 use crate::pick_values::{PickValue, SavedValues};
 use crate::selection::{
-    AXES, AXIS_PICKS, BODIES, CURVES, EDGES, FACES, PLANES, POINTS, PROFILES, SKETCH_LINES, SNAP_POINTS, SelInput, SelectionExt as _, VERTICES,
-    items, point_value as pt,
+    AXES, AXIS_PICKS, BODIES, CONSTRUCTION_POINTS, CURVES, EDGES, EXTERNAL_POINTS, FACES, PLANES, POINTS, PROFILES, SKETCH_LINES, SNAP_POINTS,
+    SelInput, SelectionExt as _, VERTICES, items, point_value as pt,
 };
 
 crate::dialog_descriptor::dialog_descriptors! {
@@ -638,7 +638,12 @@ fn extend_mode_index(mode: solidcraft_engine::doc::ExtendMode, angle: Option<&st
 /// Extend's pick input for what the edges go up to: Extrude's To Object label, taking what
 /// `surface.extend`'s `up_to` takes.
 const EXTEND_TO: &str = "To Object";
-const EXTEND_TARGETS: crate::selection::Accept = PLANES | FACES | BODIES | VERTICES | SNAP_POINTS | CONSTRUCTION_POINTS;
+const EXTEND_TARGETS: crate::selection::Accept = PLANES | FACES | BODIES | VERTICES | SNAP_POINTS | CONSTRUCTION_POINTS | EXTERNAL_POINTS;
+
+/// What Edit Feature keeps of an Extend up to a corner that has moved since it was saved: `shown`, the
+/// corner as To Object shows it, and `send`, the saved target, sent while the box still shows that
+/// corner. Never a command field itself.
+const EXTEND_CORNER: &str = "saved_extend_corner";
 
 /// A picked point as Extend's `up_to`: a corner of a body as that vertex, which the extension
 /// follows; any other place (a middle, a centre, a sketch's or a construction point) as the point
@@ -647,6 +652,7 @@ fn extend_point(s: &solidcraft_engine::Session, x: &Sel) -> Option<Value> {
     let at = match x {
         Sel::Vertex { point, .. } => *point,
         Sel::ConstructionPoint { name, feature } => crate::dialogs::point_of_pick(s, name, *feature)?,
+        Sel::ExternalSketchPoint { sketch, id } => crate::dialogs::sketch_point_of_pick(s, *sketch, id)?,
         _ => return None,
     };
     if let Sel::Vertex { body, .. } = x
@@ -785,16 +791,13 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
 
 /// The rows after the inputs; true when Enter was pressed in a field. A choice that adds or
 /// removes a pick input (To Object of Extend and Surface Extrude) changes `inputs` and `active`.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn rows(
-    s: &solidcraft_engine::Session,
     host: &mut impl ToolBody,
     k: &mut Surf,
     inputs: &mut Vec<SelInput>,
     active: &mut usize,
     drafts: &mut crate::dialogs::ModeDrafts,
-    neighbours: bool,
-    pointed: &mut crate::pick_values::Pointed,
+    cards: &mut crate::pick_values::Cards<'_>,
 ) -> bool {
     let mut enter = false;
     match k {
@@ -879,7 +882,9 @@ pub(crate) fn rows(
             // Each Other has no distance: the two faces go as far as they need to meet. Nor has
             // Back to Bounds: the face goes as far as its surface does.
             if extent == 0 {
-                enter |= render(host, [Field::expr("distance", "Distance", distance, "")]);
+                // Greyed while every edge has a distance of its own: there is none it would move.
+                let moves = crate::pick_values::uses_main(own, items(inputs, 0));
+                enter |= render(host, [Field::expr("distance", "Distance", distance, "").enabled(moves)]);
                 let words = crate::pick_values::Words {
                     id: "extend_edges",
                     title: "ui.distance_per_edge",
@@ -890,11 +895,8 @@ pub(crate) fn rows(
                 };
                 // Only a sheet that goes on as it is, its neighbouring edges with it, takes a
                 // distance that varies along an edge.
-                let varies = *mode == 0 && neighbours;
-                let could = |x: &Sel| if varies { crate::pick_values::varying_ends(s, x) } else { None };
-                let (entered, on) = crate::pick_values::rows(host, &words, distance, own, items(inputs, 0), could);
-                enter |= entered;
-                *pointed = on;
+                let varies = *mode == 0;
+                enter |= crate::pick_values::rows(host, cards, &words, distance, own, items(inputs, 0), varies);
             }
             // Back to Bounds is the surface itself: no Type or Continuity to choose.
             if *bounds {
@@ -1967,6 +1969,10 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                     p["extend_target"] = json!(extend_target);
                 }
                 (_, true, None) if kept => {}
+                // The corner Edit Feature showed, wherever it is now: the target as it was saved.
+                (_, true, Some(Sel::Vertex { point, .. })) if extra.get(EXTEND_CORNER).is_some_and(|kept| kept["shown"] == pt(*point)) => {
+                    p["up_to"] = extra.get(EXTEND_CORNER).map_or(Value::Null, |kept| kept["send"].clone());
+                }
                 (_, true, picked) => {
                     let point = picked.and_then(|x| extend_point(&app.session, x));
                     p["up_to"] = point.ok_or_else(|| app.tr("ui.extend_select_target").to_string())?;
@@ -2177,6 +2183,7 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             !(cmd == "surface.ruled" && k.as_str() == "direction")
                 && k.as_str() != crate::dialogs_new_component::NAME
                 && !TRIM_SAVED_KEEPS.contains(&k.as_str())
+                && k.as_str() != EXTEND_CORNER
                 && !replaced(k)
         }) {
             m.entry(k.clone()).or_insert_with(|| v.clone());
@@ -2685,12 +2692,16 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                 Some(ExtendTo::Point(p)) => {
                     Some(Sel::Vertex { body: String::new(), point: solidcraft_engine::doc::apply_point(&saved(body.as_ref()), p.0) })
                 }
-                // A vertex shows on its body while the body still has it there; one that is gone is
-                // kept below, not turned into a point.
+                // A vertex shows where its body has it now, and is sent back as it was saved; one
+                // that is gone is kept below, not turned into a point.
                 Some(ExtendTo::Vertex(t)) => {
                     let at = solidcraft_engine::doc::apply_point(&saved(t.body.as_ref()), t.point.0);
-                    let pick = Sel::Vertex { body: t.body.to_string(), point: at };
-                    extend_point(s, &pick).filter(|sent| sent.get("vertex").is_some()).map(|_| pick)
+                    let st = crate::open_meshing::session_world(s);
+                    let now = st.body(t.body.as_ref()).and_then(|b| t.find(b, at).ok());
+                    now.map(|(now, _)| {
+                        extra.insert(EXTEND_CORNER.into(), json!({"shown": pt(now), "send": {"body": t.body, "vertex": pt(at)}}));
+                        Sel::Vertex { body: t.body.to_string(), point: now }
+                    })
                 }
                 _ => None,
             };
