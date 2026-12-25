@@ -1533,8 +1533,9 @@ fn untrim_pick_error(at: &str, e: DocError) -> DocError {
 
 /// Untrim's faces `picks` (its `face`, then its `additional_faces`, #34052), each untrimmed as
 /// [`UntrimAsk`] says. A surface body's faces are untrimmed where they are when asked, one after
-/// another on the body (each followed by the kernel's history of the untrims so far, else found
-/// again by its point), and the body replaced once; any other face is copied out as a new
+/// another on the body (each followed by the kernel's history of the untrims so far, refused where
+/// there is none or it leads to several faces; one merged into the face of an earlier pick is
+/// untrimmed with it, said so), and the body replaced once; any other face is copied out as a new
 /// surface body of its own, named in pick order. A pick on a face already picked untrims it once,
 /// said so. Every result is made before the model changes: a face that can't be untrimmed fails
 /// the feature, named, and nothing of it is kept.
@@ -1610,32 +1611,38 @@ fn untrim_faces(doc: &Document, st: &mut ModelState, f: &Feature, picks: &[&Face
         }
         let mut current = mb.clone();
         // The faces of `mb` each face of `current` came from, by the history of the untrims so far
-        // (none: a kernel gave none). A pick's face is followed by it, never by the pick's point,
-        // which an outer boundary restored may have grown another face over; and a face left with
-        // free edges is named as on `mb`, as the bodies made on the way have no names yet.
+        // (none: an untrim gave none). A pick's face is followed by it alone, never by its name,
+        // which the bodies made on the way don't have, or the pick's point, which an outer boundary
+        // restored may have grown another face over; and a face left with free edges is named as on
+        // `mb`.
         let mut from: Option<Vec<Vec<usize>>> = Some((0..mb.body.face_count()).map(|k| vec![k]).collect());
-        // The face of `current` that `pick`'s face `at` of `mb` is now; none once it is gone.
-        let resolve = |current: &ModelBody, from: &Option<Vec<Vec<usize>>>, pick: &FaceAt, at: usize| -> Result<Option<usize>> {
-            match from {
-                Some(from) => Ok(from.iter().position(|faces| faces.contains(&at))),
-                None => find(current, pick).map(Some).map_err(|e| named(pick, e)),
-            }
+        // The faces of `current` that came from the face `at` of `mb` (empty once it is gone); none
+        // where there is no history.
+        let resolve = |from: &Option<Vec<Vec<usize>>>, at: usize| -> Option<Vec<usize>> {
+            Some(from.as_ref()?.iter().enumerate().filter(|(_, faces)| faces.contains(&at)).map(|(k, _)| k).collect())
         };
-        // the picks untrimmed so far, with their faces
-        let mut done: Vec<(&FaceAt, usize)> = Vec::new();
+        // A pick whose face can't be followed is refused, never left out without a word.
+        let lost = |pick: &FaceAt| {
+            named(
+                pick,
+                DocError::Invalid("Untrim: the face can't be found again once the faces before it are untrimmed: untrim it on its own".into()),
+            )
+        };
+        // the faces of `mb` untrimmed so far
+        let mut done: Vec<usize> = Vec::new();
         let mut left_free: Vec<String> = Vec::new();
         for (pick, at) in kept {
             // gone, or on a face a pick untrimmed before, though first on a face of its own: merged
             // into that face by its untrim (a face sewn into a hole taken away, on its surface)
-            let Some(fi) = resolve(&current, &from, pick, at)? else {
-                merged.push(pick);
-                continue;
+            let fi = match resolve(&from, at).as_deref() {
+                Some([]) => {
+                    merged.push(pick);
+                    continue;
+                }
+                Some(&[fi]) => fi,
+                _ => return Err(lost(pick)),
             };
-            let mut earlier = false;
-            for (d, k) in &done {
-                earlier |= resolve(&current, &from, d, *k)? == Some(fi);
-            }
-            if earlier {
+            if done.iter().any(|&k| resolve(&from, k).is_some_and(|now| now.contains(&fi))) {
                 merged.push(pick);
                 continue;
             }
@@ -1671,7 +1678,7 @@ fn untrim_faces(doc: &Document, st: &mut ModelState, f: &Feature, picks: &[&Face
                 history.faces.iter().map(origins).collect()
             });
             current = current.remade(current.traced().then(made));
-            done.push((pick, at));
+            done.push(at);
         }
         if !left_free.is_empty() {
             freed.push((mb.name.clone(), left_free));

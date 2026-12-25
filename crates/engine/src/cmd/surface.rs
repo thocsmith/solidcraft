@@ -7485,47 +7485,6 @@ mod tests {
         }
     }
 
-    /// #34054 with #34052's several faces: a pick is followed to its own face, not to one an
-    /// earlier pick's untrim grew over its point. The 20 × 20 square cut along its diagonal into
-    /// two triangles sewn together, with a wall 5 high standing on the side x = 0: each triangle's
-    /// span is the whole square, so untrimming the first with its outer boundary restored covers
-    /// the second, which is still untrimmed: 2 · 400 and the wall's 100, picked in either order.
-    /// No pick is said to be merged, and the faces left free have the names they had in the sheet,
-    /// not places (`A:face:0`) in a body made on the way.
-    #[test]
-    fn untrim_in_place_follows_each_pick_to_its_own_face() {
-        for flip in [false, true] {
-            let mut s = Session::default();
-            for (name, points) in [("A", json!([[0, 0], [20, 0], [20, 20]])), ("B", json!([[0, 0], [20, 20], [0, 20]]))] {
-                run(&mut s, "sketch.create", json!({"plane": "XY", "name": format!("S{name}")}));
-                run(&mut s, "sketch.line", json!({"points": points, "closed": true}));
-                run(&mut s, "sketch.finish", json!({}));
-                run(&mut s, "surface.patch", json!({"sketch": format!("S{name}"), "body_name": name}));
-            }
-            run(&mut s, "sketch.create", json!({"plane": "XY", "name": "SW"}));
-            run(&mut s, "sketch.line", json!({"points": [[0, 0], [0, 20]], "ids": ["side"]}));
-            run(&mut s, "sketch.finish", json!({}));
-            run(&mut s, "surface.extrude", json!({"sketch": "SW", "curves": ["side"], "distance": 5, "body_name": "W"}));
-            run(&mut s, "surface.stitch", json!({"bodies": ["A", "B", "W"], "allow_open": true}));
-            let st = s.world_state().unwrap();
-            assert_eq!((st.bodies.len(), st.body("A").unwrap().body.face_count()), (1, 3));
-            assert!((area(&s, "A") - 500.0).abs() < 1e-6, "{}", area(&s, "A"));
-            let mut faces = vec![json!({"body": "A", "point": [15, 5, 0]}), json!({"body": "A", "point": [5, 15, 0]})];
-            if flip {
-                faces.reverse();
-            }
-            let reply = run(&mut s, "surface.untrim", json!({"faces": faces, "in_place": true, "outer": true}));
-            let said = reply["warning"].as_str().unwrap_or_default();
-            assert!(!said.contains("merged") && !said.contains("already picked"), "flip {flip}: {said}");
-            // the triangle sewn to the one untrimmed first (patches F2 and F4), and the wall (F6)
-            let other = if flip { "F2:face:0" } else { "F4:face:0" };
-            let named = [format!("face {other}"), "face F6:side:side".into(), "of `A` are left with free edges".into()];
-            assert!(named.iter().all(|n| said.contains(n)) && said.matches("face F").count() == 2, "flip {flip}: {said}");
-            assert_eq!(s.world_state().unwrap().body("A").unwrap().body.face_count(), 3, "flip {flip}");
-            assert!((area(&s, "A") - 900.0).abs() < 1e-6, "flip {flip}: {}", area(&s, "A"));
-        }
-    }
-
     /// #34054: a tube (radius 5, 5 high) extruded from the hole's circle and sewn into it is not on
     /// the plane: Untrim in place restores the square (400) and keeps the tube (2π · 5 · 5 = 50π),
     /// its bottom edge free, and says so naming the tube's face and body A.
@@ -7737,6 +7696,94 @@ mod tests {
         run(s, "sketch.line", json!({"points": points, "ids": ["side"]}));
         run(s, "sketch.finish", json!({}));
         run(s, "surface.extrude", json!({"sketch": format!("S{name}"), "curves": ["side"], "distance": height, "body_name": name}));
+    }
+
+    /// #34052: a pick is followed to its own face, not to one an earlier pick's untrim grew over
+    /// its point. The 20 × 20 square cut along its diagonal into two triangles sewn together, with
+    /// a wall 5 high standing on the side x = 0: each triangle's span is the whole square, so
+    /// untrimming the first with its outer boundary restored covers the second, which is still
+    /// untrimmed: 2 · 400 and the wall's 100, picked in either order. The same with a hole of radius 1
+    /// in one triangle or in both (each hole π off the 500 before): the holes change the order of the
+    /// faces, and the kernel, asked for the second, once took the first, which lies on it, again.
+    /// Each untrim leaves the faces sewn to its own apart, said with their names in the sheet, not
+    /// places (`A:face:0`) in a body made on the way (#34054).
+    #[test]
+    fn untrim_in_place_follows_each_pick_to_its_own_face() {
+        for (holed, flip) in ["", "A", "B", "AB"].into_iter().flat_map(|holed| [(holed, false), (holed, true)]) {
+            let mut s = Session::default();
+            untrim_triangle(&mut s, "A", "XY", 0.0, json!([[0, 0], [20, 0], [20, 20]]));
+            untrim_triangle(&mut s, "B", "XY", 0.0, json!([[0, 0], [20, 20], [0, 20]]));
+            for (name, center, keep) in [("A", [17, 4], [15, 5, 0]), ("B", [4, 17], [5, 15, 0])] {
+                if !holed.contains(name) {
+                    continue;
+                }
+                run(&mut s, "sketch.create", json!({"plane": "XY", "name": format!("H{name}")}));
+                run(&mut s, "sketch.circle.center", json!({"center": center, "diameter": 2}));
+                run(&mut s, "sketch.finish", json!({}));
+                run(&mut s, "surface.trim", json!({"body": name, "curves": {"sketch": format!("H{name}")}, "keep": keep}));
+            }
+            untrim_wall(&mut s, "W", json!([[0, 0], [0, 20]]), 5.0);
+            run(&mut s, "surface.stitch", json!({"bodies": ["A", "B", "W"], "allow_open": true}));
+            let st = s.world_state().unwrap();
+            assert_eq!((st.bodies.len(), st.body("A").unwrap().body.face_count()), (1, 3));
+            let before = 500.0 - holed.len() as f64 * std::f64::consts::PI;
+            assert!((area(&s, "A") - before).abs() < before * 1e-3, "{}", area(&s, "A")); // (measured on meshes)
+            let mut faces = vec![json!({"body": "A", "point": [15, 5, 0]}), json!({"body": "A", "point": [5, 15, 0]})];
+            if flip {
+                faces.reverse();
+            }
+            let reply = run(&mut s, "surface.untrim", json!({"faces": faces, "in_place": true, "outer": true}));
+            // No pick is said to be merged, and the faces left free are named as in the sheet.
+            let said = reply["warning"].as_str().unwrap_or_default();
+            assert!(said.contains("of `A` are left with free edges"), "flip {flip}, holed {holed:?}: {reply}");
+            assert!(!said.contains("merged") && !said.contains("already picked"), "flip {flip}, holed {holed:?}: {said}");
+            if holed.is_empty() {
+                // the triangle sewn to the one untrimmed first (patches F2 and F4), and the wall (F6)
+                let other = if flip { "F2:face:0" } else { "F4:face:0" };
+                let named = [format!("face {other}"), "face F6:side:side".into()];
+                assert!(named.iter().all(|n| said.contains(n)) && said.matches("face F").count() == 2, "flip {flip}: {said}");
+            }
+            assert_eq!(s.world_state().unwrap().body("A").unwrap().body.face_count(), 3, "flip {flip}, holed {holed:?}");
+            assert!((area(&s, "A") - 900.0).abs() < 1e-6, "flip {flip}, holed {holed:?}: {}", area(&s, "A"));
+        }
+    }
+
+    /// `untrim-face-another-lies-on-0.71.0.sc`, written by the 0.71.0 release CLI: triangle A, (0, 0)
+    /// (20, 0) (20, 20) with a hole of radius 1, and triangle B, (0, 0) (20, 20) (-6, 20), sewn along
+    /// their diagonal, with a wall 5 high on B's side from (0, 0) to (-6, 20) (√436 long); A's face
+    /// untrimmed in place with its outer boundary restored (400, lying over most of B), then B's face,
+    /// picked at (-4, 19) where only B is. 0.71.0 untrimmed A's face again and left B as it was: 400 +
+    /// 260 + 5√436. The design opens showing that, says that A came out differently, and Undo shows it
+    /// rebuilt, B restored to its span 26 · 20: 920 + 5√436.
+    #[test]
+    fn an_untrim_of_a_face_another_lies_on_saved_by_0_71_0_says_it_came_out_differently() {
+        let wall = 5.0 * 436f64.sqrt();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/untrim-face-another-lies-on-0.71.0.sc");
+        let mut opened = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
+        run(&mut opened, "doc.open", json!({"path": path}));
+        assert!((area(&opened, "A") - 660.0 - wall).abs() < 1e-6, "shown as 0.71.0 saved it at first: {}", area(&opened, "A"));
+        let said = opened.settle_recheck(true).join(" ");
+        assert!(said.contains("A came out differently"), "{said}");
+        run(&mut opened, "edit.undo", json!({}));
+        assert!((area(&opened, "A") - 920.0 - wall).abs() < 1e-6, "rebuilt as built here: {}", area(&opened, "A"));
+    }
+
+    /// `extend-face-another-lies-on-0.71.0.sc`, written by the 0.71.0 release CLI: the same triangles
+    /// A, with its hole, and B, sewn along their diagonal; A's face untrimmed in place with its outer
+    /// boundary restored (400, lying over most of B), its corner beyond x - y = 14 trimmed off
+    /// (6 · 6 / 2 = 18), then B's side extended at (-3, 10) back to its surface's bounds. 0.71.0 took
+    /// A's face back to them and left B as it was: 400 + 260. The design opens showing that, says that
+    /// A came out differently, and Undo shows it rebuilt, B restored to its span 26 · 20: 382 + 520.
+    #[test]
+    fn an_extend_to_bounds_of_a_face_another_lies_on_saved_by_0_71_0_says_it_came_out_differently() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/extend-face-another-lies-on-0.71.0.sc");
+        let mut opened = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
+        run(&mut opened, "doc.open", json!({"path": path}));
+        assert!((area(&opened, "A") - 660.0).abs() < 1e-6, "shown as 0.71.0 saved it at first: {}", area(&opened, "A"));
+        let said = opened.settle_recheck(true).join(" ");
+        assert!(said.contains("A came out differently"), "{said}");
+        run(&mut opened, "edit.undo", json!({}));
+        assert!((area(&opened, "A") - 902.0).abs() < 1e-6, "rebuilt as built here: {}", area(&opened, "A"));
     }
 
     /// #34052: three picks, the first one's face growing over the second's point. A step: the
