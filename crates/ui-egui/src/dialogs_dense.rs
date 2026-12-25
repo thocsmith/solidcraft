@@ -2715,6 +2715,7 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
             render(host, [Field::toggle("inverted", "ui.finger_joint_inverted", inverted)]);
         }
         Kind::Surface(k) => {
+            crate::dialogs_surface::sync_blend_start_points(&app.session, k, &mut d.inputs, d.active);
             enter |= crate::dialogs_surface::rows(host, k, &mut d.inputs, &mut d.active, &mut d.mode_drafts);
             // Extend's Distance drops a kept plane or face (one the dialog couldn't pick), so
             // going back to To Object needs a new pick, and a stored Each Other; the null clears

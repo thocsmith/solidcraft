@@ -5,7 +5,10 @@
     "ui.morph_projection_direction": "Along a direction",
     "ui.morph_projection_normal": "Square to the base",
     "ui.morph_projection_tip": "How each point of the shape finds its place on the base surface.\nSquare to the base: the closest point of the base surface.\nAlong a direction: straight along the direction you pick.",
-    "ui.morph_saved_direction_tip": "The direction this morph was saved with. It is used while nothing is picked for Direction"
+    "ui.morph_saved_direction_tip": "The direction this morph was saved with. It is used while nothing is picked for Direction",
+    "ui.surface_blend_pick_start_points": "Pick two start points: one by the From edges, then one by the To edges",
+    "ui.surface_blend_start_points": "Start points",
+    "ui.surface_blend_start_points_tip": "Optional, for closed edges: where the blend starts round each end, first a point by the From edges, then one by the To edges. Move them to take a twist out of the blend"
   },
   "ar": {
     "ui.morph_direction_tip": "الاتجاه الذي تتحرك النقاط على طوله إلى السطح الأساسي: محور أو خط رسم مستقيم أو حافة. يحتفظ التحويل بالاتجاه الحالي ولا يتبع العنصر المختار لاحقًا",
@@ -13,7 +16,10 @@
     "ui.morph_projection_direction": "على طول اتجاه",
     "ui.morph_projection_normal": "عمودي على الأساس",
     "ui.morph_projection_tip": "كيف تجد كل نقطة من الشكل موضعها على السطح الأساسي.\nعمودي على الأساس: أقرب نقطة على السطح الأساسي.\nعلى طول اتجاه: مباشرة على طول الاتجاه الذي تختاره.",
-    "ui.morph_saved_direction_tip": "الاتجاه الذي حُفظ به هذا التحويل. يُستخدم ما دام لم يُختر شيء للاتجاه"
+    "ui.morph_saved_direction_tip": "الاتجاه الذي حُفظ به هذا التحويل. يُستخدم ما دام لم يُختر شيء للاتجاه",
+    "ui.surface_blend_pick_start_points": "اختر نقطتي بداية: واحدة عند «من الحواف» ثم واحدة عند «إلى الحواف»",
+    "ui.surface_blend_start_points": "نقاط البداية",
+    "ui.surface_blend_start_points_tip": "اختياري، للحواف المغلقة: موضع بدء المزج حول كل طرف، أولًا نقطة عند «من الحواف» ثم نقطة عند «إلى الحواف». غيّرها لإزالة الالتواء من المزج"
   },
   "de": {
     "ui.morph_direction_tip": "Die Richtung, in der die Punkte auf die Basisfläche treffen: eine Achse, eine gerade Skizzenlinie oder eine Kante. Die Verformung behält die jetzige Richtung und folgt der Auswahl später nicht",
@@ -21,7 +27,10 @@
     "ui.morph_projection_direction": "Entlang einer Richtung",
     "ui.morph_projection_normal": "Senkrecht zur Basis",
     "ui.morph_projection_tip": "Wie jeder Punkt der Form seinen Platz auf der Basisfläche findet.\nSenkrecht zur Basis: der nächstgelegene Punkt der Basisfläche.\nEntlang einer Richtung: gerade entlang der gewählten Richtung.",
-    "ui.morph_saved_direction_tip": "Die Richtung, mit der diese Verformung gespeichert wurde. Sie gilt, solange unter Richtung nichts ausgewählt ist"
+    "ui.morph_saved_direction_tip": "Die Richtung, mit der diese Verformung gespeichert wurde. Sie gilt, solange unter Richtung nichts ausgewählt ist",
+    "ui.surface_blend_pick_start_points": "Wählen Sie zwei Startpunkte: einen bei den Ausgangskanten, dann einen bei den Zielkanten",
+    "ui.surface_blend_start_points": "Startpunkte",
+    "ui.surface_blend_start_points_tip": "Optional, für geschlossene Kanten: wo der Übergang an jedem Ende beginnt, zuerst ein Punkt bei den Ausgangskanten, dann einer bei den Zielkanten. Versetzen Sie sie, um eine Verdrehung aus dem Übergang zu nehmen"
   },
   "he": {
     "ui.morph_direction_tip": "הכיוון שלאורכו הנקודות נעות אל משטח הבסיס: ציר, קו סקיצה ישר או קצה. העיוות שומר את הכיוון הנוכחי ואינו עוקב אחר הבחירה בהמשך",
@@ -29,7 +38,10 @@
     "ui.morph_projection_direction": "לאורך כיוון",
     "ui.morph_projection_normal": "בניצב לבסיס",
     "ui.morph_projection_tip": "כיצד כל נקודה של הצורה מוצאת את מקומה על משטח הבסיס.\nבניצב לבסיס: הנקודה הקרובה ביותר על משטח הבסיס.\nלאורך כיוון: ישר לאורך הכיוון שתבחרו.",
-    "ui.morph_saved_direction_tip": "הכיוון שאיתו נשמר העיוות הזה. הוא בשימוש כל עוד לא נבחר דבר עבור הכיוון"
+    "ui.morph_saved_direction_tip": "הכיוון שאיתו נשמר העיוות הזה. הוא בשימוש כל עוד לא נבחר דבר עבור הכיוון",
+    "ui.surface_blend_pick_start_points": "בחרו שתי נקודות התחלה: אחת ליד ״ממקצועות״ ואז אחת ליד ״עד המקצועות״",
+    "ui.surface_blend_start_points": "נקודות התחלה",
+    "ui.surface_blend_start_points_tip": "אופציונלי, לקצוות סגורים: היכן המעבר מתחיל סביב כל צד, תחילה נקודה ליד ״ממקצועות״ ואז נקודה ליד ״עד המקצועות״. שנו אותן כדי להסיר פיתול מהמעבר"
   },
   "ja": {
     "ui.morph_direction_tip": "点を基準サーフェスへ投影する方向: 軸、直線のスケッチ線、またはエッジ。モーフは現在の方向を保持し、後で選択した要素が変わっても追従しません",
@@ -37,7 +49,10 @@
     "ui.morph_projection_direction": "方向に沿う",
     "ui.morph_projection_normal": "基準に垂直",
     "ui.morph_projection_tip": "形状の各点が基準サーフェス上の位置をどのように決めるか。\n基準に垂直: 基準サーフェス上の最も近い点。\n方向に沿う: 選択した方向にまっすぐ。",
-    "ui.morph_saved_direction_tip": "このモーフに保存されている方向。方向に何も選択されていない間に使われます"
+    "ui.morph_saved_direction_tip": "このモーフに保存されている方向。方向に何も選択されていない間に使われます",
+    "ui.surface_blend_pick_start_points": "開始点を 2 つ選択してください: 最初に開始側エッジ、次に終了側エッジ",
+    "ui.surface_blend_start_points": "開始点",
+    "ui.surface_blend_start_points_tip": "省略可、閉じたエッジ用: 各端でブレンドが始まる位置。最初に開始側エッジの点、次に終了側エッジの点を選択します。位置を変えるとブレンドのねじれを取り除けます"
   },
   "ko": {
     "ui.morph_direction_tip": "점을 기준 서피스로 투영하는 방향: 축, 직선 스케치 선 또는 모서리. 모프는 지금의 방향을 유지하며 나중에 선택 항목이 바뀌어도 따라가지 않습니다",
@@ -45,7 +60,10 @@
     "ui.morph_projection_direction": "방향을 따라",
     "ui.morph_projection_normal": "기준에 수직",
     "ui.morph_projection_tip": "형상의 각 점이 기준 서피스에서 위치를 찾는 방법입니다.\n기준에 수직: 기준 서피스에서 가장 가까운 점.\n방향을 따라: 선택한 방향으로 곧게.",
-    "ui.morph_saved_direction_tip": "이 모프에 저장된 방향입니다. 방향에 아무것도 선택하지 않은 동안 사용됩니다"
+    "ui.morph_saved_direction_tip": "이 모프에 저장된 방향입니다. 방향에 아무것도 선택하지 않은 동안 사용됩니다",
+    "ui.surface_blend_pick_start_points": "시작점 두 개를 선택하세요: 먼저 시작 모서리 쪽, 그다음 끝 모서리 쪽",
+    "ui.surface_blend_start_points": "시작점",
+    "ui.surface_blend_start_points_tip": "선택 사항, 닫힌 모서리용: 각 끝에서 블렌드가 시작되는 위치입니다. 먼저 시작 모서리 쪽 점, 그다음 끝 모서리 쪽 점을 선택합니다. 위치를 바꾸면 블렌드의 비틀림을 없앨 수 있습니다"
   },
   "vi": {
     "ui.morph_direction_tip": "Hướng mà các điểm được chiếu lên mặt gốc: một trục, một đường phác thảo thẳng hoặc một cạnh. Phép biến dạng giữ hướng hiện tại và không đi theo đối tượng đã chọn về sau",
@@ -53,7 +71,10 @@
     "ui.morph_projection_direction": "Dọc theo một hướng",
     "ui.morph_projection_normal": "Vuông góc với mặt gốc",
     "ui.morph_projection_tip": "Cách mỗi điểm của hình tìm vị trí của nó trên mặt gốc.\nVuông góc với mặt gốc: điểm gần nhất trên mặt gốc.\nDọc theo một hướng: thẳng theo hướng bạn chọn.",
-    "ui.morph_saved_direction_tip": "Hướng đã lưu cùng phép biến dạng này. Nó được dùng khi chưa chọn gì cho Hướng"
+    "ui.morph_saved_direction_tip": "Hướng đã lưu cùng phép biến dạng này. Nó được dùng khi chưa chọn gì cho Hướng",
+    "ui.surface_blend_pick_start_points": "Chọn hai điểm bắt đầu: một điểm ở Từ các cạnh, sau đó một điểm ở Đến các cạnh",
+    "ui.surface_blend_start_points": "Điểm bắt đầu",
+    "ui.surface_blend_start_points_tip": "Tùy chọn, cho các cạnh khép kín: nơi mặt chuyển tiếp bắt đầu quanh mỗi đầu, trước tiên là một điểm ở Từ các cạnh, sau đó một điểm ở Đến các cạnh. Đổi chúng để mặt chuyển tiếp không bị xoắn"
   },
   "zh": {
     "ui.morph_direction_tip": "各点投影到基准曲面所沿的方向：轴、直线草图线或边。变形会保留当前方向，之后不会跟随所选对象变化",
@@ -61,6 +82,9 @@
     "ui.morph_projection_direction": "沿某一方向",
     "ui.morph_projection_normal": "垂直于基准",
     "ui.morph_projection_tip": "形状的每个点如何在基准曲面上找到自己的位置。\n垂直于基准：基准曲面上最近的点。\n沿某一方向：沿所选方向直线投影。",
-    "ui.morph_saved_direction_tip": "此变形保存的方向。未为“方向”选择任何对象时使用"
+    "ui.morph_saved_direction_tip": "此变形保存的方向。未为“方向”选择任何对象时使用",
+    "ui.surface_blend_pick_start_points": "请选择两个起始点：先选起始边处的一点，再选终止边处的一点",
+    "ui.surface_blend_start_points": "起始点",
+    "ui.surface_blend_start_points_tip": "可选，用于闭合边：混合在每一端从何处开始，先选起始边处的一点，再选终止边处的一点。更改它们可消除混合的扭转"
   }
 }

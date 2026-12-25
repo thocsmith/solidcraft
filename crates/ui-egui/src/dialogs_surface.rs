@@ -609,6 +609,55 @@ fn extend_mode_index(mode: solidcraft_engine::doc::ExtendMode, angle: Option<&st
 /// `surface.extend`'s `up_to` takes.
 const EXTEND_TO: &str = "To Object";
 
+/// The pick box of a Blend's two start points, shown under Stitch to both bodies.
+pub(crate) const BLEND_START_POINTS: &str = "ui.surface_blend_start_points";
+
+/// One point by each end's edges, From first: where the blend starts round closed edges. Never
+/// asked for ([`crate::dialogs::Dialog`]'s next pick passes it by).
+fn blend_start_points_input() -> SelInput {
+    let mut input =
+        SelInput::new(BLEND_START_POINTS, VERTICES | FACES | SNAP_POINTS, true).places().tip("ui.surface_blend_start_points_tip").follows_control();
+    // A component's origin is no point by an edge.
+    input.vertices_only = true;
+    input
+}
+
+/// Whether the picked edges close: every corner they pass joins two of their ends. Read from the
+/// bodies' topology; an edge that closes on its one corner (a circle) is both ends there.
+fn edges_close(state: &solidcraft_engine::doc::ModelState, picks: &[Sel]) -> bool {
+    let mut ends: std::collections::BTreeMap<(&str, u32), usize> = std::collections::BTreeMap::new();
+    for pick in picks {
+        let Sel::Edge { body, index, .. } = pick else { return false };
+        let Some(corners) = state.body(body).and_then(|b| b.body.topology().edge_vertices(*index)) else { return false };
+        for corner in corners {
+            *ends.entry((body.as_str(), corner)).or_default() += 1;
+        }
+    }
+    !ends.is_empty() && ends.values().all(|n| *n == 2)
+}
+
+/// Blend's Start points box: there while both ends' edges close, or while it is in use (a blend
+/// saved with start points shows them whatever its edges are). It comes without taking the next
+/// pick, and changes no other box.
+pub(crate) fn sync_blend_start_points(s: &solidcraft_engine::Session, k: &Surf, inputs: &mut Vec<SelInput>, active: usize) {
+    if !matches!(k, Surf::Blend { .. }) {
+        return;
+    }
+    let at = inputs.iter().position(|i| i.label == BLEND_START_POINTS);
+    let used = at.is_some_and(|at| at == active || !items(inputs, at).is_empty());
+    let on = used || {
+        let state = crate::open_meshing::session_world(s);
+        [0, 1].into_iter().all(|side| edges_close(&state, items(inputs, side)))
+    };
+    match at {
+        None if on => inputs.push(blend_start_points_input()),
+        Some(at) if !on => {
+            inputs.remove(at);
+        }
+        _ => {}
+    }
+}
+
 /// Morph's Projection row: each point meets the base surface square to it, or along a direction.
 const MORPH_PROJECTIONS: [&str; 2] = ["ui.morph_projection_normal", "ui.morph_projection_direction"];
 
@@ -969,7 +1018,8 @@ pub(crate) fn rows(
             enter |= render(host, [Field::numeric("from_bulge", Numeric::Number("Start bulge", from_bulge, -0.9..=3.0, 0.01, ""))]);
             continuity_row(host, "End continuity", "bl_cont1", to, &blend_orders());
             enter |= render(host, [Field::numeric("to_bulge", Numeric::Number("End bulge", to_bulge, -0.9..=3.0, 0.01, ""))]);
-            render(host, [Field::section("blend_options", "Options", true, vec![Field::toggle("stitch", "Stitch to both bodies", stitch)])]);
+            let options = vec![Field::toggle("stitch", "Stitch to both bodies", stitch).reveals(&[BLEND_START_POINTS])];
+            render(host, [Field::section("blend_options", "Options", true, options)]);
         }
         Surf::Boundary { continuity, join, .. } => {
             // Every curve on a body's edges takes this row's continuity, except a curve whose own
@@ -1628,6 +1678,15 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                 }
                 p["align"] = json!(points);
             }
+            // Where the blend starts round each end, the From end first.
+            let starts = inputs.iter().find(|i| i.label == BLEND_START_POINTS).map_or(&[][..], |i| i.items.as_slice());
+            if !starts.is_empty() {
+                let points: Vec<Value> = starts.iter().filter_map(|x| crate::primitive_placement::world_point(&app.session, x)).map(pt).collect();
+                if points.len() != 2 || starts.len() != 2 {
+                    return Err(app.tr("ui.surface_blend_pick_start_points").to_string());
+                }
+                p["seam"] = json!(points);
+            }
             ("surface.blend", p)
         }
         Surf::Boundary { continuity, join, curves } => {
@@ -2261,14 +2320,11 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             let k = Surf::Blend { continuity: *continuity, bulge: *bulge, stitch: *stitch };
             // The align points come back as picks where both are still on a face or a vertex.
             let aligned: Vec<Sel> = align.iter().flatten().filter_map(|p| crate::dialogs::face_sel(s, p.0)).collect();
-            // What the dialog does not show is kept as it was: the seams, and align points that
-            // are not on the model any more.
+            // What the dialog does not show is kept as it was: align points that are not on the
+            // model any more.
             let mut extra = Map::new();
-            let kept_align = if aligned.len() == 2 { &None } else { align };
-            for (key, points) in [("align", kept_align), ("seam", seam)] {
-                if let Some([p, q]) = points {
-                    extra.insert(key.into(), json!([shown(p), shown(q)]));
-                }
+            if let Some([p, q]) = align.as_ref().filter(|_| aligned.len() != 2) {
+                extra.insert("align".into(), json!([shown(p), shown(q)]));
             }
             let mut ins = inputs(&k);
             for (inp, side) in ins.iter_mut().zip([from, to]) {
@@ -2276,6 +2332,14 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             }
             if let (2, Some(inp)) = (aligned.len(), ins.get_mut(2)) {
                 inp.items = aligned;
+            }
+            // The start points come back as the very points saved, on the model or not, so OK
+            // sends them unchanged and clearing the box takes them off.
+            if let Some(points) = seam {
+                let mut starts = blend_start_points_input();
+                starts.items =
+                    points.iter().map(|p| Sel::Vertex { body: String::new(), point: solidcraft_engine::doc::apply_point(frame, p.0) }).collect();
+                ins.push(starts);
             }
             return Some((Kind::Surface(k), ins, extra));
         }
