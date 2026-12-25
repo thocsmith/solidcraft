@@ -1587,6 +1587,14 @@ pub fn sheets_meeting(_listed: &[ListedSheet<'_>], _extend: bool) -> Result<Shee
     refused("mutual trim")
 }
 
+/// What is cut from a continued sheet without the faces that are all new.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn without_added_pieces(_cut: &Body, _drawn: &Body) -> Result<Option<Body>> {
+    refused("mutual trim")
+}
+
 /// What a cut of one of a list of sheets comes to ([`trim_by_met_sheet`]), over the stub body.
 pub type MetCut = solidcraft_kernel_api::op_values::MetCut<Body>;
 

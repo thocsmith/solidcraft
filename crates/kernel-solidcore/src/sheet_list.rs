@@ -12,8 +12,11 @@ use solidcore_record::Vec3;
 use solidcraft_smlib::trim::{Kind, Listed, Meeting, Meets, Note};
 
 use crate::body::Body;
-use crate::distance::Members;
+use crate::distance::{Members, faces_closest};
+use crate::splitface::{SplitTool, ToolSide};
+use crate::surface_extend_beside::touching;
 use crate::surface_trim::{check_keep, distance_to, on_one_surface, point_words, touch_of};
+use crate::surface_untrim::face_points;
 use crate::{KernelError, Result, TrimKeep};
 
 /// One sheet of a list trimmed by one another, over solidcore's body.
@@ -49,6 +52,7 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
             notes.push(note);
         }
     }
+    let sides = met.sheets.iter().map(|s| s.lengths.iter().map(|(at, _)| Vec3::from(*at)).collect()).collect();
     let (cut_by, ends_at): (Vec<Vec<usize>>, Vec<Vec<usize>>) = met.sheets.into_iter().map(|s| (s.cut_by, s.ends_at)).unzip();
     let alone: Vec<bool> = (0..listed.len()).map(|k| cut_by.get(k).is_some_and(Vec::is_empty) && !cut_by.iter().flatten().any(|l| *l == k)).collect();
     if alone.iter().all(|a| *a) {
@@ -57,7 +61,7 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
     for (k, _) in alone.iter().enumerate().filter(|(_, a)| **a) {
         notes.push(format!("`{}` meets none of the other surfaces and is left as it is", name(k)));
     }
-    Ok(SheetsMeeting { grown, cut_by, one_surface, ends_at, alone, notes })
+    Ok(SheetsMeeting { grown, sides, cut_by, one_surface, ends_at, alone, notes })
 }
 
 /// How the sheets `bodies`, to keep the points of `listed`, meet as solidcore decides it, with only the
@@ -115,6 +119,10 @@ fn met_as_grown(listed: &[ListedSheet<'_>], one_surface: &[bool], extend: bool) 
             // What stays apart, and what ends short, is what could not be brought together.
             last.notes.retain(|n| n.kind == Kind::Open);
             last.notes.extend(met.notes.into_iter().filter(|n| n.kind != Kind::Open));
+            // The sheets as continued are asked how they meet, not where they were.
+            for (last, met) in last.sheets.iter_mut().zip(met.sheets) {
+                last.lengths = met.lengths;
+            }
             return Ok((last, grown));
         }
         among.retain(|p| !let_go(p));
@@ -148,6 +156,47 @@ fn continued(sheet: &ListedSheet<'_>, meets: &Meets) -> Result<Body> {
         }
     }
     Ok(long)
+}
+
+/// `cut`, cut from the sheet `drawn` continued, without the faces that are all new: a sheet is
+/// continued a little farther than it has to, and a strip past the cut that hangs on a neighbour that
+/// stays is no part of the sheet. `None` where there is none. A face that touches the face it was
+/// continued from stays.
+///
+/// # Errors
+/// A face that can't be measured, or can't be taken off; a stop.
+pub fn without_added_pieces(cut: &Body, drawn: &Body) -> Result<Option<Body>> {
+    if cut.face_count() < 2 || drawn.face_count() < 2 {
+        return Ok(None);
+    }
+    let inside = face_points(cut)?;
+    // The faces of `drawn` on the surface of each face of `cut`.
+    let mut from: Vec<Vec<usize>> = vec![Vec::new(); cut.face_count()];
+    for face in 0..drawn.face_count() {
+        for f in on_surface_of(drawn, face, cut, &inside)? {
+            if let Some(from) = from.get_mut(f) {
+                from.push(face);
+            }
+        }
+    }
+    let mut added = Vec::new();
+    for (f, from) in from.iter().enumerate().filter(|(_, from)| !from.is_empty()) {
+        if faces_closest(cut, &[f], drawn, from)?.is_some_and(|d| d.distance > touch_of(drawn).max(touching(cut, drawn))) {
+            added.push(f);
+        }
+    }
+    if added.is_empty() || added.len() == cut.face_count() {
+        return Ok(None);
+    }
+    crate::surfaces::faces_taken_away(cut, &added).map(Some)
+}
+
+/// The faces of `piece` whose points `inside` lie on the surface of the face `face` of `sheet`.
+pub(crate) fn on_surface_of(sheet: &Body, face: usize, piece: &Body, inside: &[Vec3]) -> Result<Vec<usize>> {
+    let surface = ToolSide::of_as_it_is(&SplitTool::Face { body: sheet, face }, piece)?;
+    let near = touching(sheet, piece);
+    // One whose side can't be told (not a number) is on another.
+    Ok(inside.iter().enumerate().filter(|(_, p)| surface.at(**p).abs() <= near).map(|(f, _)| f).collect())
 }
 
 /// A note in words.

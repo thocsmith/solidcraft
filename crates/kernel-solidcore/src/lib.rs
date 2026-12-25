@@ -713,7 +713,7 @@ pub use solidcraft_smlib::write_kernel_profiles;
 pub use kernel_case::traced_case;
 pub use rigor::with_rigor;
 pub use seam_ends::{SeamEndsSetApart, seam_ends_rejoined, seam_ends_set_apart};
-pub use sheet_list::{ListedSheet, SheetsMeeting, sheets_meeting};
+pub use sheet_list::{ListedSheet, SheetsMeeting, sheets_meeting, without_added_pieces};
 pub use solidcraft_kernel_api::FaceDistance;
 pub use solidcraft_kernel_api::OffsetCorners;
 pub use solidcraft_kernel_api::OffsetKeptApart;

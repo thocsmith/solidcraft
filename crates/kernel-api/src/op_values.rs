@@ -256,11 +256,13 @@ pub struct ListedSheet<'a, B> {
 
 /// How the sheets of a list trimmed by one another meet (`sheets_meeting`), over a build's body
 /// `B`.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct SheetsMeeting<B> {
     /// Each sheet, in order, continued past the others it stops short of; `None` where it is
     /// not.
     pub grown: Vec<Option<B>>,
+    /// The sides each is continued past, by a point half way along each side.
+    pub sides: Vec<Vec<Vec3>>,
     /// The sheets that cut each, by their places in the list.
     pub cut_by: Vec<Vec<usize>>,
     /// Whether each sheet lies on one surface, and so cuts the others by all of it. One that

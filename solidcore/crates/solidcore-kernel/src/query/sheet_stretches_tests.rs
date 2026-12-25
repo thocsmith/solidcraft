@@ -697,6 +697,74 @@ fn a_turned_sheet_closes_a_corner() {
     assert_eq!(taken.left(&met, &all), []);
 }
 
+/// A sheet of two surfaces: a floor z = 0, x 0..40, y 0..30, joined to a wall y = 0, x 0..25,
+/// z 0..20 along the wall's foot; and B on x = 32, z 0..20, from y = 5. B stands on the floor, so the
+/// two touch, but not on the wall: that goes on by 32 - 25 = 7 (its side is edge 5) and B by 5 (its
+/// side 3) until they meet. With B from z = 4 it goes down 4 as well, and nothing else changes.
+#[test]
+fn a_wall_joined_to_a_floor_is_short_of_what_stands_on_the_floor() {
+    let floor = level(0.0, [0.0, 40.0], [0.0, 30.0], [5.0, 15.0, 0.0]);
+    let wall = across_y(0.0, [0.0, 25.0], [0.0, 20.0], [5.0, 0.0, 10.0]);
+    let outline = |corners: &[Place], edges: &[usize]| -> Vec<Side> {
+        let next = corners.iter().cycle().skip(1);
+        let sides = corners.iter().zip(next).zip(edges);
+        sides
+            .map(|((p, q), edge)| Side {
+                edge: *edge,
+                line: vec![*p, *q],
+                at: vec![0.0, 1.0],
+                // The two share edge 0.
+                free: *edge != 0,
+                limit: f64::INFINITY,
+            })
+            .collect()
+    };
+    let chart = |outline| Chart {
+        outline,
+        holes: Vec::new(),
+        whole: None,
+    };
+    let joined = Laid {
+        charts: vec![
+            chart(outline(
+                &[
+                    [0.0, 0.0],
+                    [25.0, 0.0],
+                    [40.0, 0.0],
+                    [40.0, 30.0],
+                    [0.0, 30.0],
+                ],
+                &[0, 1, 2, 3, 4],
+            )),
+            chart(outline(
+                &[[0.0, 0.0], [25.0, 0.0], [25.0, 20.0], [0.0, 20.0]],
+                &[0, 5, 6, 7],
+            )),
+        ],
+        keep: vec![(0, [5.0, 15.0]), (0, [38.0, 15.0]), (1, [5.0, 10.0])],
+        size: 2900.0_f64.sqrt(),
+        near: 1e-6,
+        one: false,
+    };
+    for low in [0.0, 4.0] {
+        let b = across_x(32.0, [5.0, 30.0], [low, 20.0], [32.0, 25.0, 15.0]);
+        let on_the_wall = Shared {
+            charts: [1, 0],
+            chain: 1,
+            ..shared(0, &wall, 1, &b).unwrap()
+        };
+        let all = [shared(0, &floor, 1, &b).unwrap(), on_the_wall];
+        let (taken, met) = decided(&[joined.clone(), b.laid()], &all, false);
+        assert_eq!(met.cuts, BTreeSet::from([(0, 1), (1, 0)]));
+        let mut want = vec![((0, 5), 7.0), ((1, 3), 5.0)];
+        if low > 0.0 {
+            want.insert(1, ((1, 0), low));
+        }
+        assert_lengths(&taken, &met, &want);
+        assert_eq!(taken.left(&met, &all), []);
+    }
+}
+
 /// Base z = 0; C on y = 0, x -10..40, z -10..45; A on x = 0, 40 by 40, its side toward C on y = (z + 5) / 10:
 /// the two cross at z = -5, on what the base cuts off of both, and are short of each other above. A
 /// is continued to C all the way up, by 35 / 10 = 3.5 at its top.

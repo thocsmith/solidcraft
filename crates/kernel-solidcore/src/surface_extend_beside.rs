@@ -56,7 +56,7 @@ fn parted(before: &Body, at: &[Vec3], after: &Body, beside: &Body) -> Result<Opt
     let r = before.record();
     let picked = picked_edges(r, before.size(), &off_seams(r, before.size(), at)?)?;
     let picks: BTreeSet<usize> = picked.iter().map(|(e, _)| *e).collect();
-    let tol = on_tolerance(before, beside).max(TOUCH * before.size().max(beside.size()));
+    let tol = touching(before, beside);
     let mut worst: Option<SidePart> = None;
     let mut read = BTreeSet::new();
     for &(e, f) in &picked {
@@ -78,6 +78,11 @@ fn parted(before: &Body, at: &[Vec3], after: &Body, beside: &Body) -> Result<Opt
         }
     }
     Ok(worst)
+}
+
+/// How near two sheets touch, one of them cut by the other maybe.
+pub(crate) fn touching(a: &Body, b: &Body) -> f64 {
+    on_tolerance(a, b).max(TOUCH * a.size().max(b.size()))
 }
 
 /// The point of record vertex `v` of `b`.

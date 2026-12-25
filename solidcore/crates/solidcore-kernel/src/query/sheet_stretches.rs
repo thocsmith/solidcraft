@@ -962,13 +962,27 @@ pub fn stretches(
         on_curve.push([from, taken.stretches.len()]);
     }
     taken.join(&on_curve, laid, shared);
-    // Two that touch as they are drawn go no farther to each other than they are long.
+    // Two that touch as they are drawn go no farther to each other than they are long. A sheet of
+    // several surfaces touches with those that do: a wall joined to a floor still stops short of
+    // what only the floor touches.
     let of = |s: &Stretch| [s.on[0].sheet, s.on[1].sheet];
-    let drawn = |s: &&Stretch| s.on.iter().all(|x| x.beyond.is_empty());
-    let touch: BTreeSet<[usize; 2]> = taken.stretches.iter().filter(drawn).map(of).collect();
-    for s in &mut taken.stretches {
-        s.touch = touch.contains(&of(s));
-        s.wide &= !s.touch;
+    let by_surface = |s: &Stretch, m: &Measured| {
+        let charts = shared.get(m.shared).map_or([0; 2], |x| x.charts);
+        (of(s), charts)
+    };
+    let drawn = |s: &Stretch| s.on.iter().all(|x| x.beyond.is_empty());
+    let all = || taken.stretches.iter().zip(&taken.measured);
+    let touch: BTreeSet<([usize; 2], [usize; 2])> = all()
+        .filter(|(s, _)| drawn(s))
+        .map(|(s, m)| by_surface(s, m))
+        .collect();
+    let sheets: BTreeSet<[usize; 2]> = touch.iter().map(|(sheets, _)| *sheets).collect();
+    let touching: Vec<bool> = all()
+        .map(|(s, m)| touch.contains(&by_surface(s, m)))
+        .collect();
+    for (s, touching) in taken.stretches.iter_mut().zip(touching) {
+        s.touch = touching;
+        s.wide &= !sheets.contains(&of(s));
     }
     Ok(taken)
 }

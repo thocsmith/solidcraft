@@ -3097,7 +3097,10 @@ type Member<'a> = (usize, ModelBody, Option<crate::Mat>, Traced, &'a [Vec3]);
 /// Each of `members` trimmed by those it meets, all continued first, together
 /// ([`kernel::sheets_meeting`]), and what there is to say of it: that a cut at which one was to end is
 /// found on none of what is kept of it. One that would only take away what others do needs no word.
+/// What a joined sheet was continued by for room, and keeps beside a neighbour that stays, is taken
+/// off again ([`kernel::without_added_pieces`]).
 fn cut_where_they_meet(members: &[Member<'_>], met: kernel::SheetsMeeting) -> Result<(Vec<Traced>, Vec<String>)> {
+    let continued: Vec<bool> = met.grown.iter().map(Option::is_some).collect();
     let sheets: Vec<Traced> = members
         .iter()
         .zip(met.grown)
@@ -3107,7 +3110,7 @@ fn cut_where_they_meet(members: &[Member<'_>], met: kernel::SheetsMeeting) -> Re
         })
         .collect();
     let (mut trimmed, mut notes) = (Vec::with_capacity(members.len()), met.notes);
-    for (k, ((_, b, _, _, picks), sheet)) in members.iter().zip(&sheets).enumerate() {
+    for (k, ((_, b, _, shown, picks), sheet)) in members.iter().zip(&sheets).enumerate() {
         let by = met.cut_by.get(k).into_iter().flatten().copied();
         // The ones on one surface first: one of several cuts by itself as it is, and goes through
         // what they leave.
@@ -3116,11 +3119,19 @@ fn cut_where_they_meet(members: &[Member<'_>], met: kernel::SheetsMeeting) -> Re
         let tools: Vec<(&str, &Traced)> = order.iter().filter_map(|l| Some((members.get(*l)?.1.name.as_str(), sheets.get(*l)?))).collect();
         // Those found for no point yet.
         let mut unfound: Vec<usize> = (0..tools.len()).collect();
-        trimmed.push(kept_cells(sheet, picks, |keep| {
+        let cut = kept_cells(sheet, picks, |keep| {
             let (cut, missed) = cut_by_met(&b.name, sheet, keep, &tools)?;
             unfound.retain(|at| missed.contains(at));
             Ok(cut)
-        })?);
+        })?;
+        let less = match continued.get(k) {
+            Some(true) => kernel::without_added_pieces(&cut.body, &shown.body)?,
+            _ => None,
+        };
+        trimmed.push(match less {
+            Some(less) => Traced::step(less, &[&cut]),
+            None => cut,
+        });
         let to_end_at = |at: &&usize| order.get(**at).is_some_and(|l| met.ends_at.get(k).is_some_and(|by| by.contains(l)));
         let named = unfound.iter().filter(to_end_at).filter_map(|at| tools.get(*at));
         notes.extend(named.map(|(tool, _)| format!("`{}` was to be cut by `{tool}`, but no such cut was found: check where it ends", b.name)));
