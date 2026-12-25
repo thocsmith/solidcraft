@@ -6,9 +6,9 @@
 //! on, so a change of the sheet's proportions or of its outline can give an edge another's number.
 //! The number alone can't tell. So a pick also keeps where it was ([`Feature::edge_refs`]): the
 //! way its edge ran, its body's box, and which it was of the edges of that name that run its way
-//! ([`crate::naming::EdgeRank`]). That last finds the edge ([`PickBody::find`]) whatever became of
-//! the number; a pick kept without it goes by the number, as it did. Name and place agreeing is an
-//! edge found again.
+//! ([`crate::naming::EdgeRank`]). Where the pick is no longer on the edge that has the number, that
+//! last finds the edge ([`PickBody::find`]), unless the body may have been turned; a pick kept
+//! without it goes by the number, as it did. Name and place agreeing is an edge found again.
 //!
 //! Some features follow the name ([`followed`], and a path along edges). Others take the edge at
 //! the picked point, whatever it is now ([`own_doubts`]). Neither changes here: where the edge a
@@ -25,7 +25,7 @@ use super::surface::seam_point;
 use super::*;
 use crate::Position;
 use crate::name_lookup::{EdgeHit, clear_of_ends, locate_edge, locate_projected_edge, lookup_stopped, pick_reach};
-use crate::naming::{EdgeNameIndex, EdgeRank, edge_name_index, edge_names_at, middle_of};
+use crate::naming::{Axis, EdgeNameIndex, EdgeRank, edge_name_index, edge_names_at, middle_of};
 use crate::piece_names::strip_edge_number;
 
 /// How many picks a warning names; the rest are counted.
@@ -140,30 +140,50 @@ impl<'a> PickBody<'a> {
         PickBody { b, bounds: OnceCell::new(), middles: OnceCell::new() }
     }
 
-    /// The edge picked at `p` that is kept by its name and its place: the one with its rank now
-    /// ([`Self::ranked`]), else the one `by_name` finds. By its rank it comes with a point that
-    /// picks no other edge: the pick while that is on it and clear of its ends, else its middle.
+    /// The edge picked at `p` that is kept by its name and its place: the one `by_name` finds, while
+    /// the pick is still on it, else the one with its rank now ([`Self::ranked`]), else the one
+    /// `by_name` finds after all.
     pub(super) fn find(&self, (name, place): (&str, Option<&EdgeRef>), p: Vec3, by_name: ByName) -> Option<EdgeHit> {
-        let Some(edge) = place.and_then(|held| self.ranked(name, held)) else { return by_name(self.b, name, p).ok() };
-        let hit = self.hit(edge, p);
-        if hit.on_point && !away_from_ends(self.b, edge, p) {
-            return Some(EdgeHit { point: kernel::edge_middle(&self.b.body, edge).ok().flatten().unwrap_or(p), ..hit });
+        let named = by_name(self.b, name, p).ok();
+        let Some(held) = place.filter(|held| held.rank.is_some()) else { return named };
+        let still_there = |hit: &EdgeHit| hit.on_point && away_from_ends(self.b, hit.edge, p) && runs_the_same_way(&self.b.body, hit.edge, held);
+        if named.as_ref().is_some_and(still_there) {
+            return named;
         }
-        Some(hit)
+        self.ranked(name, held).and_then(|edge| self.hit_alone(edge, p)).or(named)
     }
 
-    /// The edges that share the name `name` but for its number and run as `held` says.
-    fn alike(&self, name: &str, held: &EdgeRef) -> Vec<usize> {
+    /// Edge `edge` for the pick at `p`, with a point that picks no other edge: the pick while it is on
+    /// the edge and clear of its ends, else the edge's middle. `None` where that can't be measured.
+    fn hit_alone(&self, edge: usize, p: Vec3) -> Option<EdgeHit> {
+        let on_point = kernel::edge_distance(&self.b.body, edge, p).ok()?? < pick_reach(self.b);
+        let point = if on_point && away_from_ends(self.b, edge, p) { p } else { kernel::edge_middle(&self.b.body, edge).ok()?? };
+        Some(EdgeHit { edge, point, verified: false, on_point })
+    }
+
+    /// The edges that share the name `name` but for its number.
+    fn sharing(&self, name: &str) -> Vec<usize> {
         let shared = strip_edge_number(name);
         let names = edge_name_index(self.b);
-        let alike = |(edge, n): &(usize, &String)| strip_edge_number(n) == shared && runs_like(&self.b.body, *edge, held);
-        names.names.iter().enumerate().filter(alike).map(|(edge, _)| edge).collect()
+        names.names.iter().enumerate().filter(|(_, n)| strip_edge_number(n) == shared).map(|(edge, _)| edge).collect()
+    }
+
+    /// Those of `edges` that run exactly as `held` says. One that runs nearly so isn't counted: a limit
+    /// at any angle a sheet can have would leave the count to rounding.
+    fn alike(&self, edges: &[usize], held: &EdgeRef) -> Vec<usize> {
+        edges.iter().copied().filter(|edge| runs_the_same_way(&self.b.body, *edge, held)).collect()
     }
 
     /// The edge that now has the rank `held` keeps, among the edges like the one of that name
-    /// `name`. `None` where no rank is kept or it no longer tells, as there are more or fewer of them.
+    /// `name`. `None` where no rank is kept or it no longer tells: there are more or fewer of them,
+    /// none runs as it did, the name was given another number, or the body may have been turned.
     fn ranked(&self, name: &str, held: &EdgeRef) -> Option<usize> {
-        held.rank?.find(self.middles(), &self.alike(name, held), pick_reach(self.b))
+        let rank = held.rank.filter(|rank| edge_number(name) == Some(rank.number))?;
+        let reach = pick_reach(self.b);
+        if may_be_turned(held, &self.bounds()?, rank.along, reach) {
+            return None;
+        }
+        rank.find(self.middles(), &self.alike(&self.sharing(name), held), reach)
     }
 
     /// Each edge's middle, by which edges of one name are put in order.
@@ -181,10 +201,16 @@ impl<'a> PickBody<'a> {
         let dir = self.b.body.edge_line(edge).map_or(Vec3::ZERO, |line| line.direction);
         let Some(now) = self.bounds() else { return EdgeRef::NONE };
         let held = EdgeRef { dir, min: now.min, max: now.max, rank: None };
+        EdgeRef { rank: self.rank(edge, &held), ..held }
+    }
+
+    /// The rank of edge `edge`, which runs as `held` says, among the edges of its name.
+    fn rank(&self, edge: usize, held: &EdgeRef) -> Option<EdgeRank> {
         let names = edge_name_index(self.b);
-        let numbered = names.names.get(edge).filter(|name| strip_edge_number(name).len() != name.len());
-        let rank = numbered.and_then(|name| EdgeRank::of(self.middles(), &self.alike(name, &held), edge, pick_reach(self.b)));
-        EdgeRef { rank, ..held }
+        let name = names.names.get(edge)?;
+        let number = edge_number(name)?;
+        let sharing = self.sharing(name);
+        EdgeRank::of(self.middles(), &sharing, &self.alike(&sharing, held), edge, held.dir, number, pick_reach(self.b))
     }
 
     /// Edge `edge` as the one taken for the pick at `p`: with a point on it, the pick itself while
@@ -220,13 +246,7 @@ impl<'a> PickBody<'a> {
         // The number is the picked edge's while no edge like it lies nearer and it counts along the
         // same axis.
         let nearer = |edge: usize| edge != hit.edge && same.like(edge) && same.distance(edge, carried).is_some_and(|d| d < off);
-        Some(same.numbered && !same.edges().any(nearer) && self.still_counts(hit.edge, same, &now))
-    }
-
-    /// Whether what counted edge `edge` among those of its name still does: its rank, or its number along
-    /// the axis it was counted on.
-    fn still_counts(&self, edge: usize, same: &SameName, now: &Aabb3) -> bool {
-        self.ranked(&same.name, same.held) == Some(edge) || same.counts_as_it_did(now)
+        Some(same.numbered && !same.edges().any(nearer) && same.counts_as_it_did(&now))
     }
 
     /// Whether the edge a feature takes for the pick at `p` is by its place the edge picked, when
@@ -239,7 +259,7 @@ impl<'a> PickBody<'a> {
             return false;
         }
         let Some(now) = self.bounds() else { return true };
-        if named.is_some_and(|n| !taken.with.contains(&n.edge) && same.like(n.edge) && self.still_counts(n.edge, same, &now)) {
+        if named.is_some_and(|n| !taken.with.contains(&n.edge) && same.like(n.edge) && same.counts_as_it_did(&now)) {
             return false;
         }
         let carried = carried_in_box(same.held, &now, p);
@@ -452,6 +472,45 @@ fn widest(size: Vec3) -> usize {
     } else {
         2
     }
+}
+
+/// The number `name` gives its edge among those between the same faces (`~k`).
+fn edge_number(name: &str) -> Option<u32> {
+    name.get(strip_edge_number(name).len()..)?.strip_prefix('~')?.parse().ok()
+}
+
+/// Whether edge `edge` of `b` runs exactly the way the edge `held` was kept of did; a curved one, as a
+/// curved one.
+fn runs_the_same_way(b: &Body, edge: usize, held: &EdgeRef) -> bool {
+    runs_like(b, edge, held) && runs_as_held(b, edge, held)
+}
+
+/// Whether the body whose box was `held`'s and is `now` may have been turned since, and not only
+/// resized. Turned, its edges can run as others did, and the first of them along an axis can be the
+/// last. A body only resized has one end of its box, or the middle, where it was along `along`, and of
+/// any two axes it keeps one size, or an end along both. Sizes that come back on each other's axis
+/// are a quarter turn's as well as a resize's. One moved along `along` and resized is taken for turned
+/// too; one turned about the very middle of its box isn't always.
+fn may_be_turned(held: &EdgeRef, now: &Aabb3, along: Axis, reach: f64) -> bool {
+    let close = |a: f64, b: f64| (a - b).abs() <= reach;
+    // The size along an axis then and now, and whether the box begins or ends where it did.
+    let axis = |min: f64, max: f64, now_min: f64, now_max: f64| (max - min, now_max - now_min, close(min, now_min) || close(max, now_max));
+    let centred = |min: f64, max: f64, now_min: f64, now_max: f64| close(min + max, now_min + now_max);
+    let x = axis(held.min.x, held.max.x, now.min.x, now.max.x);
+    let y = axis(held.min.y, held.max.y, now.min.y, now.max.y);
+    let z = axis(held.min.z, held.max.z, now.min.z, now.max.z);
+    let stays = match along {
+        Axis::X => x.2 || centred(held.min.x, held.max.x, now.min.x, now.max.x),
+        Axis::Y => y.2 || centred(held.min.y, held.max.y, now.min.y, now.max.y),
+        Axis::Z => z.2 || centred(held.min.z, held.max.z, now.min.z, now.max.z),
+    };
+    !stays
+        || [(x, y), (y, z), (z, x)].into_iter().any(|((was_u, now_u, u_in_place), (was_v, now_v, v_in_place))| {
+            let differ = !close(was_u, was_v);
+            let exchanged = differ && (close(now_u, was_v) || close(now_v, was_u));
+            let size_kept = differ && (close(now_u, was_u) || close(now_v, was_v));
+            exchanged || !(size_kept || (u_in_place && v_in_place))
+        })
 }
 
 /// Points on the edges picked at `picks`, where the edges are now (#33103). A pick whose edge

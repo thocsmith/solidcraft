@@ -19033,9 +19033,10 @@ pub struct EdgeRef {
     pub dir: Vec3,
     pub min: Vec3,
     pub max: Vec3,
-    /// Which it was of the edges between the same faces that run as it does, where there were
-    /// several: the edge with that place among them now is the one picked. `None` for one edge
-    /// alone, for a blend's, and in a design saved before it was kept: its name's number is used.
+    /// Which it was of the edges between the same faces that run as it does: the edge with that
+    /// place among them now is the one picked, where the pick is no longer on the one that has the
+    /// number. `None` for an edge without a number, for one level with the next, for a blend's, and
+    /// in a design saved before it was kept: its name alone is used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rank: Option<crate::naming::EdgeRank>,
 }

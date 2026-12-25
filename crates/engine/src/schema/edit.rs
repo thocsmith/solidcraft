@@ -1162,9 +1162,9 @@ fn edge_refs_schema(_: &mut SchemaGenerator) -> Schema {
     let rank = json!({
         "type": "object",
         "description": "Which it was of the edges between the same faces that run as it does: how many of them (`of`) and how many \
-                        came `before` it along the axis `along`.",
-        "properties": {"along": {"enum": ["x", "y", "z"]}, "before": count, "of": count},
-        "required": ["along", "before", "of"]
+                        came `before` it along the axis `along`. `number` is the one its name had.",
+        "properties": {"along": {"enum": ["x", "y", "z"]}, "before": count, "of": count, "number": count},
+        "required": ["along", "before", "of", "number"]
     });
     json_schema!({
         "type": "array",

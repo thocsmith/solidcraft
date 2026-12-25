@@ -1350,44 +1350,69 @@ pub enum Axis {
     Z,
 }
 
-/// Which of several edges one was when it was picked: `before` of the `of` edges came before it
-/// along `along`, the axis their middles spread widest on then. A name's number (`~k`) says the same
-/// of all the edges between the same faces, but along the axis they spread widest on now, so it
-/// goes to another edge when the proportions change, and when an edge that runs across this one
-/// passes it. Counted along the axis it was, among edges that all run one way, the place in the
-/// order changes only when those edges trade places.
+/// Which of the edges between the same faces that run its way an edge was when it was picked:
+/// `before` of the `of` edges came before it along `along`. A name's number (`~k`) says the same of all
+/// the edges between those faces, along the axis they spread widest on now, so it goes to another edge
+/// when the proportions change, and when an edge that runs across this one passes it. Counted along
+/// one axis, among edges that all run one way, the place in the order changes only when those edges
+/// trade places.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct EdgeRank {
     pub along: Axis,
     pub before: u32,
     pub of: u32,
+    /// The number the edge's name had. Of a name with another number, changed since, this isn't the rank.
+    pub number: u32,
+}
+
+impl Axis {
+    /// The coordinate of `at` along this axis.
+    fn of(self, at: Vec3) -> f64 {
+        match self {
+            Axis::X => at.x,
+            Axis::Y => at.y,
+            Axis::Z => at.z,
+        }
+    }
 }
 
 impl EdgeRank {
-    /// Which of `edges` `edge` is, by the middle of each edge (`middles`, for every edge of the
-    /// body). `None` when it isn't one of them, or the next one's middle is within `reach` of its own.
-    pub(crate) fn of(middles: &[Vec3], edges: &[usize], edge: usize, reach: f64) -> Option<EdgeRank> {
-        let centres = centres_of(middles, edges)?;
-        let along = spread_axis(&centres);
-        let order = along_axis(centres, along);
-        let before = order.iter().position(|e| *e == edge)?;
-        stands_alone(middles, &order, before, reach).then_some(EdgeRank {
-            along,
-            before: u32::try_from(before).ok()?,
-            of: u32::try_from(order.len()).ok()?,
+    /// The rank of `edge`, number `number` of `named`, the edges between the same faces, among `like`,
+    /// those of them that run its way (`dir`, zero for curved ones), by the middle of each edge of the
+    /// body (`middles`). They are counted along the first axis on which the next one isn't level with
+    /// it (within `reach`): the one the numbers count along, then the others, the widest spread first, and
+    /// last the one they run along, on which one can pass another without either moving sideways. `None`
+    /// when it is level with the next one on every axis, or isn't one of them.
+    pub(crate) fn of(middles: &[Vec3], named: &[usize], like: &[usize], edge: usize, dir: Vec3, number: u32, reach: f64) -> Option<EdgeRank> {
+        let numbered = spread_axis(&centres_of(middles, named)?);
+        let centres = centres_of(middles, like)?;
+        let spread = centres.iter().map(|(_, at)| *at).collect::<Aabb3>().size();
+        let lengthwise = |axis: Axis| dir.len() > 0.5 && [Axis::X, Axis::Y, Axis::Z].iter().all(|other| other.of(dir).abs() <= axis.of(dir).abs());
+        let mut axes = [Axis::X, Axis::Y, Axis::Z];
+        axes.sort_by(|a, b| {
+            let last = |axis: Axis| (lengthwise(axis), axis != numbered);
+            last(*a).cmp(&last(*b)).then_with(|| b.of(spread).total_cmp(&a.of(spread)))
+        });
+        axes.into_iter().find_map(|along| {
+            let order = along_axis(centres.clone(), along);
+            let before = order.iter().position(|e| *e == edge)?;
+            if !stands_alone(middles, &order, before, along, reach) {
+                return None;
+            }
+            Some(EdgeRank { along, before: u32::try_from(before).ok()?, of: u32::try_from(order.len()).ok()?, number })
         })
     }
 
-    /// The one of `edges` that has this place among them now. `None` when they aren't as many as
-    /// they were, or the next one's middle is within `reach` of its own.
-    pub(crate) fn find(self, middles: &[Vec3], edges: &[usize], reach: f64) -> Option<usize> {
-        if usize::try_from(self.of) != Ok(edges.len()) {
+    /// The one of `like` that has this place among them now. `None` when they aren't as many as they
+    /// were, or the next one is within `reach` of it along the axis.
+    pub(crate) fn find(self, middles: &[Vec3], like: &[usize], reach: f64) -> Option<usize> {
+        if usize::try_from(self.of) != Ok(like.len()) {
             return None;
         }
-        let order = along_axis(centres_of(middles, edges)?, self.along);
+        let order = along_axis(centres_of(middles, like)?, self.along);
         let before = usize::try_from(self.before).ok()?;
         let edge = order.get(before).copied()?;
-        stands_alone(middles, &order, before, reach).then_some(edge)
+        stands_alone(middles, &order, before, self.along, reach).then_some(edge)
     }
 }
 
@@ -1396,12 +1421,13 @@ fn centres_of(middles: &[Vec3], edges: &[usize]) -> Option<Vec<(usize, Vec3)>> {
     edges.iter().map(|e| Some((*e, *middles.get(*e)?))).collect()
 }
 
-/// Whether the edge at `place` of `order` has its middle further than `reach` from those of the edges
-/// before and after it: nearer ones are in an order that rounding can turn.
-fn stands_alone(middles: &[Vec3], order: &[usize], place: usize, reach: f64) -> bool {
-    let middle = |place: Option<usize>| place.and_then(|k| order.get(k)).and_then(|e| middles.get(*e));
-    let Some(own) = middle(Some(place)) else { return false };
-    [place.checked_sub(1), place.checked_add(1)].into_iter().filter_map(middle).all(|next| next.dist(*own) > reach)
+/// Whether the edge at `place` of `order` has its middle further than `reach` along `along` from those of
+/// the edges before and after it. Nearer ones are level there, and the next axis orders them: a small
+/// move of either can turn that round.
+fn stands_alone(middles: &[Vec3], order: &[usize], place: usize, along: Axis, reach: f64) -> bool {
+    let level = |place: Option<usize>| Some(along.of(*middles.get(*order.get(place?)?)?));
+    let Some(own) = level(Some(place)) else { return false };
+    [place.checked_sub(1), place.checked_add(1)].into_iter().filter_map(level).all(|next| (next - own).abs() > reach)
 }
 
 /// The items of `cs` (index, centre) ordered along `axis`, then the next two.
@@ -2104,14 +2130,19 @@ mod tests {
         [Vec3::new(0., 0., 0.5 * h), Vec3::new(0.5 * w, 0., 0.), Vec3::new(0.5 * w, 0., h), Vec3::new(w, 0., 0.5 * h)]
     }
 
+    /// The rank of side `side` among those that run its way.
+    fn side_rank(middles: &[Vec3], side: usize) -> Option<EdgeRank> {
+        let (like, dir) = if side == 0 || side == 3 { ([0, 3], Vec3::Z) } else { ([1, 2], Vec3::X) };
+        EdgeRank::of(middles, &[0, 1, 2, 3], &like, side, dir, 3, 0.2)
+    }
+
     /// The top edge is the upper of the two that run its way, in any proportions and whatever order
-    /// the edges come in, while its number among all four goes from third to fourth. `along` is kept,
-    /// so two edges apart along x and y are told apart by x when they come to lie further apart along y.
+    /// the edges come in, while its number among all four goes from third to fourth.
     #[test]
     fn an_edges_rank_does_not_change_with_the_proportions() {
-        let rank = EdgeRank::of(&side_middles(100., 60.), &[1, 2], 2, 0.2).unwrap();
-        assert_eq!(rank, EdgeRank { along: Axis::Z, before: 1, of: 2 });
-        assert_eq!(serde_json::to_value(rank).unwrap(), serde_json::json!({"along": "z", "before": 1, "of": 2}));
+        let rank = side_rank(&side_middles(100., 60.), 2).unwrap();
+        assert_eq!(rank, EdgeRank { along: Axis::Z, before: 1, of: 2, number: 3 });
+        assert_eq!(serde_json::to_value(rank).unwrap(), serde_json::json!({"along": "z", "before": 1, "of": 2, "number": 3}));
         let number = |w, h| along_spread(side_middles(w, h).into_iter().enumerate().collect()).iter().position(|e| *e == 2);
         assert_eq!((number(100., 60.), number(100., 140.)), (Some(2), Some(3)));
         for (w, h) in [(100., 140.), (50., 60.), (1., 1000.), (1000., 1.)] {
@@ -2120,26 +2151,55 @@ mod tests {
             sides.reverse();
             assert_eq!(rank.find(&sides, &[1, 2], 0.2), Some(1), "{w} by {h}, the other way round");
         }
-        let across = |x, y| [Vec3::new(0., y, 0.), Vec3::new(x, 0., 0.)];
-        let first = EdgeRank::of(&across(20., 10.), &[0, 1], 0, 0.1).unwrap();
-        assert_eq!(first, EdgeRank { along: Axis::X, before: 0, of: 2 });
-        assert_eq!(first.find(&across(20., 50.), &[0, 1], 0.1), Some(0));
+    }
+
+    /// Edges are ranked along the axis their numbers count along: two holes of a plate longer along
+    /// y, further apart along x, by y. So the rank stays right, as the number does, when the first is
+    /// moved past the second along x.
+    #[test]
+    fn an_edges_rank_counts_along_the_axis_of_the_numbers() {
+        let plate = |first: f64| {
+            let sides = [Vec3::new(50., 0., 0.), Vec3::new(100., 100., 0.), Vec3::new(50., 200., 0.), Vec3::new(0., 100., 0.)];
+            [sides.to_vec(), vec![Vec3::new(first, 50., 0.), Vec3::new(60., 60., 0.)]].concat()
+        };
+        let rank = EdgeRank::of(&plate(40.), &[0, 1, 2, 3, 4, 5], &[4, 5], 5, Vec3::ZERO, 4, 0.4).unwrap();
+        assert_eq!(rank, EdgeRank { along: Axis::Y, before: 1, of: 2, number: 4 });
+        assert_eq!(rank.find(&plate(80.), &[4, 5], 0.4), Some(5));
+    }
+
+    /// Edges that run along x are ranked across x, also where the numbers count along it: the floor of a
+    /// slot at x = 60 to 100 in the far side of a sheet 200 wide is the second of the four, and is so when
+    /// the sheet is 130 wide and the foot's middle has passed it.
+    #[test]
+    fn an_edges_rank_does_not_count_lengthwise() {
+        // The foot, the slot's floor and the far side on either side of it.
+        let sheet = |w: f64| [Vec3::new(0.5 * w, 0., 0.), Vec3::new(80., 40., 0.), Vec3::new(30., 90., 0.), Vec3::new(50. + 0.5 * w, 90., 0.)];
+        let all = [0, 1, 2, 3];
+        let rank = EdgeRank::of(&sheet(200.), &all, &all, 1, Vec3::X, 2, 0.4).unwrap();
+        assert_eq!(rank, EdgeRank { along: Axis::Y, before: 1, of: 4, number: 2 });
+        assert_eq!(rank.find(&sheet(130.), &all, 0.4), Some(1));
+        // The two parts of the far side are level across x, so they are told apart along it.
+        assert_eq!(EdgeRank::of(&sheet(200.), &all, &all, 3, Vec3::X, 4, 0.4).map(|rank| rank.along), Some(Axis::X));
     }
 
     /// No rank is given, and none is read, where there are more or fewer edges than there were, where
-    /// the next edge's middle is within reach, or for an edge that isn't one of them.
+    /// the next edge is level with this one along the axis, or for an edge that isn't one of them.
     #[test]
     fn an_edges_rank_says_nothing_where_the_order_does_not_tell() {
         let sides = side_middles(100., 60.);
-        let rank = EdgeRank::of(&sides, &[1, 2], 2, 0.2).unwrap();
+        let rank = side_rank(&sides, 2).unwrap();
         assert_eq!(rank.find(&sides, &[2], 0.2), None);
         assert_eq!(rank.find(&sides, &[0, 1, 2], 0.2), None);
         assert_eq!(rank.find(&side_middles(100., 0.1), &[1, 2], 0.2), None);
-        assert_eq!(EdgeRank::of(&side_middles(100., 0.1), &[1, 2], 2, 0.2), None);
-        assert_eq!(EdgeRank::of(&sides, &[1, 2], 3, 0.2), None);
-        assert_eq!(EdgeRank::of(&sides, &[1, 9], 1, 0.2), None);
+        assert_eq!(side_rank(&side_middles(100., 0.1), 2), None);
+        assert_eq!(EdgeRank::of(&sides, &[0, 1, 2, 3], &[1, 2], 3, Vec3::X, 4, 0.2), None);
+        assert_eq!(EdgeRank::of(&sides, &[0, 1, 2, 9], &[1, 9], 1, Vec3::X, 2, 0.2), None);
+        // Four holes at the corners of a square: each is level with one along x, and with one along y.
+        let holes = [Vec3::new(30., 90., 0.), Vec3::new(30., 110., 0.), Vec3::new(70., 90., 0.), Vec3::new(70., 110., 0.)];
+        assert_eq!(EdgeRank::of(&holes, &[0, 1, 2, 3], &[0, 1, 2, 3], 1, Vec3::ZERO, 2, 0.4), None);
         // One edge alone is that one, wherever it is.
-        assert_eq!(EdgeRank::of(&sides, &[2], 2, 0.2).and_then(|one| one.find(&side_middles(5., 7.), &[3], 0.2)), Some(3));
+        let one = EdgeRank::of(&sides, &[0, 1, 2, 3], &[2], 2, Vec3::X, 3, 0.2).unwrap();
+        assert_eq!(one.find(&side_middles(5., 7.), &[3], 0.2), Some(3));
     }
 
     fn lookup_bodies() -> ModelState {

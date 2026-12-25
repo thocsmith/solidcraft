@@ -442,7 +442,7 @@ fn rename_picks_of_linked_bodies(next: &mut Session, old: &ModelState, old_bodie
         }
         let points = f.kind.face_points();
         // A blend's picks are looked for near where they were kept. The places a surface feature
-        // keeps only judge what its names find (#37158).
+        // keeps are of the body its names are of, and don't lead to another (#37158).
         let blend = matches!(f.kind, FeatureKind::Fillet { .. } | FeatureKind::Chamfer { .. } | FeatureKind::Dogbone { .. });
         let near = |i: usize| f.edge_refs.get(i).filter(|_| blend).map_or(Vec3::ZERO, |r| r.min);
         let faces: Vec<String> = f

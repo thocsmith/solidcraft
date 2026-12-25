@@ -6604,8 +6604,8 @@ impl FeatureKind {
         }
     }
 
-    /// Whether the feature takes each edge picked for it by the point alone: the edge there now. The
-    /// `edge_names` and `edge_refs` it keeps choose nothing: they only tell whether that is still the
+    /// Whether the feature takes each edge picked for it by the point alone: the edge there now. Unlike
+    /// another surface feature's, the `edge_names` and `edge_refs` it keeps choose nothing: they only tell whether that is still the
     /// edge picked, and the feature says when it may not be (#37158).
     pub fn takes_edges_by_point(&self) -> bool {
         matches!(
@@ -7468,7 +7468,8 @@ pub struct Feature {
     /// For each picked edge (fillets, chamfers): where it sat in its body when picked, so it
     /// is found again when earlier edits move or resize the body. The surface features that keep
     /// `edge_names` and a path along edges keep it to tell whether the edge they take is still the
-    /// one picked (#37158): one a name, [`crate::EdgeRef::NONE`] for a pick with none.
+    /// one picked, and those that follow the name also to find it by its [`crate::EdgeRef::rank`]
+    /// (#37158): one a name, [`crate::EdgeRef::NONE`] for a pick with none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edge_refs: Vec<crate::EdgeRef>,
     /// Persistent names of the picked edges (resolved first; see `naming`).
