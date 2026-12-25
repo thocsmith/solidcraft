@@ -68,7 +68,7 @@ fn own(feature: &Feature) -> Option<Own<'_>> {
         FeatureKind::SurfaceOffset { faces, distance, face_distances, distances_saved_with, chain, corners, .. } if !face_distances.is_empty() => {
             // `corners` is named where it isn't what a new offset has; not saved at all, the faces move apart
             let apart = corners.unwrap_or(OffsetCorners::Apart) == OffsetCorners::Apart;
-            let settings = [("chain", chain.then(|| json!(true))), ("corners", apart.then(|| json!(OffsetCorners::Apart)))];
+            let settings = [("chain", chain.then_some(json!(true))), ("corners", apart.then(|| json!(OffsetCorners::Apart)))];
             Some(Own {
                 distance,
                 picks: crate::plain(faces),
