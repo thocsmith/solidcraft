@@ -1,0 +1,10 @@
+gate-new-sc|sc|cargo test -p solidcore-offset -p solidcore-ops --lib --test kernel_cases --no-fail-fast -- a_composed_sheet a_defined_offset_replays a_kept_offset_is_read
+gate-new|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- definition_tests
+red-reach|root|python3 -I ~/red.py reach
+red-case|root|python3 -I ~/red.py case
+red-fair|root|python3 -I ~/red.py fair
+red-edit|root|python3 -I ~/red.py edit
+red-stitch|root|python3 -I ~/red.py stitch
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_offset definition_tests rigor surfaces::tests:: fair nets thicken stitch repair
+sc-off|sc|cargo test -p solidcore-offset --lib --no-fail-fast -- offset_executive
+clean|root|git diff --exit-code --stat HEAD
