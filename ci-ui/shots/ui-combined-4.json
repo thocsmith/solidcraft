@@ -7521,7 +7521,29 @@
      "when": "after"
     },
     {
+     "scroll": {
+      "handle": "dialog:row:Corners"
+     },
+     "delta": -200,
+     "when": "after"
+    },
+    {
      "fold": "Advanced",
+     "when": "after"
+    },
+    {
+     "scroll": {
+      "handle": "dialog:row:Corners"
+     },
+     "delta": -200,
+     "when": "after"
+    },
+    {
+     "expect": {
+      "shown_handles": [
+       "dialog:Tolerance"
+      ]
+     },
      "when": "after"
     },
     {
@@ -7605,6 +7627,12 @@
    "steps": [
     {
      "edit": "Offset1"
+    },
+    {
+     "scroll": {
+      "handle": "dialog:Distance"
+     },
+     "delta": -200
     },
     {
      "shot": "offset-8-edit-saved"
@@ -10274,6 +10302,12 @@
        0
       ]
      }
+    },
+    {
+     "scroll": {
+      "handle": "dialog:Cross curves"
+     },
+     "delta": 300
     },
     {
      "wait": 0.6
