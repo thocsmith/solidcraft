@@ -92,7 +92,7 @@ fn vertex(b: &Body, v: u32) -> Result<Vec3> {
 }
 
 /// `count` points inside record edge `e` of `b`, along it.
-fn points(b: &Body, e: usize, count: usize) -> Result<Vec<Vec3>> {
+pub(crate) fn points(b: &Body, e: usize, count: usize) -> Result<Vec<Vec3>> {
     let form = b.ops_body().ok_or_else(|| failed("beside", "the sheet has no solidcore form"))?;
     let (ops, order) = &*form;
     Ok(ops.edge_points(order, e, count).map_err(|err| failed("beside", err.to_string()))?.into_iter().map(Vec3::from).collect())

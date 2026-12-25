@@ -1587,6 +1587,38 @@ pub fn sheets_meeting(_listed: &[ListedSheet<'_>], _extend: bool) -> Result<Shee
     refused("mutual trim")
 }
 
+/// The sides of the notches a trimmed sheet was continued into, to end there on nothing.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn notch_sides_left(_listed: &[ListedSheet<'_>], _kept: &[&Body]) -> Result<Vec<crate::SideLeft>> {
+    refused("mutual trim")
+}
+
+/// A sheet with its notch closed up to the sheet that ends in it, and what is kept of it.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn notch_filled(_sheet: &Body, _end: &Body, _keep: TrimKeep) -> Result<(Option<Body>, Body)> {
+    refused("mutual trim")
+}
+
+/// What a mutual trim of two leaves open that the two, continued together, would close.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn pair_left_open(_listed: &[ListedSheet<'_>], _kept: &[&Body]) -> Result<Option<(SheetsMeeting, Vec<crate::SideLeft>)>> {
+    refused("mutual trim")
+}
+
+/// The sides of trimmed sheets that stop short of each other.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn sides_left_short(_listed: &[ListedSheet<'_>], _met: &SheetsMeeting, _kept: &[&Body]) -> Result<Vec<crate::SideLeft>> {
+    refused("mutual trim")
+}
+
 /// What is cut from a continued sheet without the faces that are all new.
 ///
 /// # Errors

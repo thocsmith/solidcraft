@@ -199,6 +199,10 @@ pub(crate) fn on_surface_of(sheet: &Body, face: usize, piece: &Body, inside: &[V
     Ok(inside.iter().enumerate().filter(|(_, p)| surface.at(**p).abs() <= near).map(|(f, _)| f).collect())
 }
 
+pub(crate) fn all_faces(b: &Body) -> Vec<usize> {
+    (0..b.face_count()).collect()
+}
+
 /// A note in words.
 fn words<'a>(note: &Note, name: impl Fn(usize) -> &'a str, extend: bool) -> String {
     let [a, b] = note.sheets.map(name);

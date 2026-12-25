@@ -200,6 +200,7 @@ mod offset_curve_tests;
 pub mod ops;
 #[cfg(test)]
 mod outline_tests;
+mod pair_left_open;
 mod par;
 mod pull_side;
 #[cfg(test)]
@@ -711,6 +712,7 @@ pub use solidcraft_smlib::trace as smlib_trace;
 pub use solidcraft_smlib::write_kernel_profiles;
 
 pub use kernel_case::traced_case;
+pub use pair_left_open::{notch_filled, notch_sides_left, pair_left_open, sides_left_short};
 pub use rigor::with_rigor;
 pub use seam_ends::{SeamEndsSetApart, seam_ends_rejoined, seam_ends_set_apart};
 pub use sheet_list::{ListedSheet, SheetsMeeting, sheets_meeting, without_added_pieces};

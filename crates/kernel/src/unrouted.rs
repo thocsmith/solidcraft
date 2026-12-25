@@ -238,6 +238,19 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
     solidcraft_kernel_solidcore::sheets_meeting(listed, extend)
 }
 
+/// [`solidcraft_kernel_solidcore::notch_filled`], marking the Split operation's family used.
+pub fn notch_filled(sheet: &Body, end: &Body, keep: TrimKeep) -> Result<(Option<Body>, Body)> {
+    let _ = which(OpKind::Split);
+    solidcraft_kernel_solidcore::notch_filled(sheet, end, keep)
+}
+
+/// [`solidcraft_kernel_solidcore::pair_left_open`], marking the Split operation's family used: the
+/// sheets are continued for the trim.
+pub fn pair_left_open(listed: &[ListedSheet<'_>], kept: &[&Body]) -> Result<Option<(SheetsMeeting, Vec<crate::SideLeft>)>> {
+    let _ = which(OpKind::Split);
+    solidcraft_kernel_solidcore::pair_left_open(listed, kept)
+}
+
 /// [`solidcraft_kernel_solidcore::without_added_pieces`], marking the Split operation's family used.
 pub fn without_added_pieces(cut: &Body, drawn: &Body) -> Result<Option<Body>> {
     let _ = which(OpKind::Split);

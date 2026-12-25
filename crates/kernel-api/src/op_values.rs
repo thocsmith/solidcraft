@@ -277,6 +277,20 @@ pub struct SheetsMeeting<B> {
     pub notes: Vec<String>,
 }
 
+/// A side of a trimmed sheet that stops short of another it should have been continued to
+/// (`sides_left_short`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SideLeft {
+    /// The sheet, by its place in the list.
+    pub sheet: usize,
+    /// The one it stops short of.
+    pub other: usize,
+    /// A point on the side, near the middle of what is free of it.
+    pub at: Vec3,
+    /// How far that point is from the other, continued (mm).
+    pub gap: f64,
+}
+
 /// What a cut of one of a list of sheets by one it meets (`trim_by_met_sheet`) comes to, over a
 /// build's body `B`. A cut that fails, or is refused for another reason than these, is an error.
 #[derive(Debug)]
