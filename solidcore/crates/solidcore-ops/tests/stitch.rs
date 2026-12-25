@@ -308,13 +308,38 @@ fn a_stopped_search_for_feet_is_a_stop() {
     assert!(cancelled >= 1, "{cancelled} of {polls} cancelled");
 }
 
-/// `n` unit squares on the z axis. Sewn as the Sew command does, each two are a shell of their own
-/// on their own edge. Sharing ends, all are one shell on the axis' two vertices: n faces, an edge
-/// there for each two squares (and one for an odd one) and three more a square, two vertices more
-/// a square, and no edge with more than two faces.
+/// Sheets on one line, sewn as the Sew command does and sharing ends: no edge has more than two
+/// faces, and each further one or two sheets have an edge of their own.
+///
+/// `n` unit squares on the z axis are one shell on the axis' two vertices either way, since every
+/// vertex there is on a free edge: n faces, an edge there for each two squares (and one for an odd
+/// one) and three more a square, two vertices more a square.
+///
+/// The floor's two halves are sewn first, along y 30 with vertices at x 20 and 80, which are then
+/// on no free edge. A wall on that part of the line is a second shell, on 4 vertices of its own
+/// beside the floor's 8; sharing ends, 2 of them are the floor's and all is one shell. The edges are
+/// the floor's 6 outer ones and 3 on the line, and the wall's 4. A second wall below adds 3 edges
+/// and 2 vertices, its upper edge being the first one's foot.
 #[test]
 fn any_number_of_sheets_on_one_line_share_its_ends() {
     all_fixes();
+    let sewn_both_ways =
+        |refs: &[&Body], apart: ([usize; 3], usize), sharing: ([usize; 3], usize)| {
+            for (share, want) in [(false, apart), (true, sharing)] {
+                let body = gather(refs).unwrap();
+                let (sewn, closed) = if share {
+                    stitch_sharing_ends(body, 1e-6).unwrap()
+                } else {
+                    stitch_at_requested_tolerance(body, 1e-6).unwrap()
+                };
+                let what = format!("{} bodies, sharing {share}", refs.len());
+                assert!(!closed, "{what}");
+                let (rec, _) = sewn.to_record().unwrap();
+                assert_eq!((sewn.counts().unwrap(), rec.shells.len()), want, "{what}");
+                let uses: Vec<usize> = rec.edges.iter().map(|e| e.uses.len()).collect();
+                assert!(uses.into_iter().all(|n| n == 1 || n == 2), "{what}");
+            }
+        };
     let out = |x: f64, y: f64| sheet(&[[0.0; 3], [x, y, 0.0], [x, y, 1.0], [0.0, 0.0, 1.0]]);
     let squares = [
         out(1.0, 0.0),
@@ -325,27 +350,21 @@ fn any_number_of_sheets_on_one_line_share_its_ends() {
     ];
     for n in 2..=5 {
         let refs: Vec<&Body> = squares.iter().take(n).collect();
-        let pairs = n.div_ceil(2);
-        for sharing in [false, true] {
-            let body = gather(&refs).unwrap();
-            let (sewn, closed) = if sharing {
-                stitch_sharing_ends(body, 1e-6).unwrap()
-            } else {
-                stitch_at_requested_tolerance(body, 1e-6).unwrap()
-            };
-            assert!(!closed, "{n} squares, sharing {sharing}");
-            let (ends, shells) = if sharing { (2, 1) } else { (2 * pairs, pairs) };
-            let want = [n, 3 * n + pairs, 2 * n + ends];
-            assert_eq!(
-                sewn.counts().unwrap(),
-                want,
-                "{n} squares, sharing {sharing}"
-            );
-            let (rec, _) = sewn.to_record().unwrap();
-            assert_eq!(rec.shells.len(), shells, "{n} squares, sharing {sharing}");
-            assert!(rec.edges.iter().all(|e| (1..=2).contains(&e.uses.len())));
-        }
+        let want = ([n, 3 * n + n.div_ceil(2), 2 * n + 2], 1);
+        sewn_both_ways(&refs, want, want);
     }
+
+    let half = |y: f64| {
+        let line = [0.0, 20.0, 80.0, 100.0].map(|x| [x, 30.0, 0.0]);
+        let far = [[100.0, y, 0.0], [0.0, y, 0.0]];
+        sheet(&[line.as_slice(), far.as_slice()].concat())
+    };
+    let floor = sew(&[&half(0.0), &half(60.0)], 1e-6).unwrap().body;
+    assert_eq!(floor.counts().unwrap(), [2, 9, 8]);
+    let ends = [[20.0, 30.0], [80.0, 30.0]];
+    let (wall, below) = (upright(ends, 0.0), upright(ends, -30.0));
+    sewn_both_ways(&[&floor, &wall], ([3, 13, 12], 2), ([3, 13, 10], 1));
+    sewn_both_ways(&[&floor, &wall, &below], ([4, 16, 14], 2), ([4, 16, 12], 1));
 }
 
 /// Entity tolerances describe uncertainty, not permission to close a wider gap.
