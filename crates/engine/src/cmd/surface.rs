@@ -11221,6 +11221,24 @@ mod tests {
         assert!((area(&s, "Base") - 2_731.892_784).abs() < 1e-3, "{}", area(&s, "Base"));
     }
 
+    /// A sheet of two faces, 18 and 15 long and 10 high round the corner at (20, 10), whose one end stops 2
+    /// short of a sheet on x = 0 and whose other end 5 short of one on y = 30. Each end goes by its own
+    /// distance: 330 + 20 + 50. The one on x = 0 is cut in half, 100, and the other keeps its 20 up to
+    /// x = 20, 200. It was refused: the distances were read by the wrong numbers.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_continues_two_ends_of_a_sheet_of_two_faces_each_by_its_own_distance() {
+        let draw = |s: &mut Session| {
+            upright(s, "P", [2.0, 10.0], [20.0, 10.0], [0.0, 10.0]);
+            upright(s, "Q", [20.0, 10.0], [20.0, 25.0], [0.0, 10.0]);
+            run(s, "surface.stitch", json!({"bodies": ["P", "Q"]}));
+            upright(s, "C", [0.0, 0.0], [0.0, 20.0], [0.0, 10.0]);
+            upright(s, "D", [0.0, 30.0], [40.0, 30.0], [0.0, 10.0]);
+        };
+        let at = [("P", [10.0, 10.0, 5.0]), ("C", [0.0, 15.0, 5.0]), ("D", [10.0, 30.0, 5.0])];
+        cuts_in_every_order("two ends of two faces", draw, &at, &[400.0, 100.0, 200.0], true, |_| 1e-6);
+    }
+
     /// Two all but flat sheets that stop 6 short of their corner at 0 / 0, where the base keeps what is below
     /// the one, 80 × 40: they are continued to each other, and the other, which only comes to that corner
     /// from above, doesn't cut the base, though it is continued a little past it. It was a quarter of the

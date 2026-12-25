@@ -4719,6 +4719,24 @@ mod tests {
         assert_eq!((both.face_count(), edges(&both)), (2, edges(&s)));
     }
 
+    /// Each side goes by its own distance, also of a sheet of several faces: that L of two planes, 10 and
+    /// 10 long and 20 high, its one end 2 further and its other end 5, in either order of the two:
+    /// 27 · 20.
+    #[test]
+    fn the_sides_of_a_sheet_of_several_faces_go_by_distances_of_their_own() {
+        let l =
+            vec![Seg2::Line { a: Vec2::new(0.0, 0.0), b: Vec2::new(10.0, 0.0) }, Seg2::Line { a: Vec2::new(10.0, 0.0), b: Vec2::new(10.0, 10.0) }];
+        let s = crate::extrude_sheet(&Plane::XY, &[l], 0.0, 20.0).unwrap();
+        let (one, other) = ((Vec3::new(0.0, 0.0, 10.0), 2.0), (Vec3::new(10.0, 10.0, 10.0), 5.0));
+        for sides in [[one, other], [other, one]] {
+            let long = extend_each(&s, &sides).unwrap();
+            assert!(rel(area(&long), 540.0) < 1e-9, "{sides:?}: {}", area(&long));
+            assert_eq!((long.face_count(), edges(&long)), (2, edges(&s)), "{sides:?}");
+            let bb = measure(&long).unwrap().bbox;
+            assert!((bb.min.x + 2.0).abs() < 1e-9 && (bb.max.y - 15.0).abs() < 1e-9, "{sides:?}: {bb:?}");
+        }
+    }
+
     /// The issue's corner (#31079): a floor (the 20 square on XY), wall A on x = 0 and a spline
     /// wall B (the cubic from the origin through y < 0 to (20, 0), its first leg along (5, −4)),
     /// 10 high, sewn into one sheet of three faces meeting at the origin and trimmed by the plane
