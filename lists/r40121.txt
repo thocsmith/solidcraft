@@ -1,5 +1,0 @@
-sc-clip|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
-k-new|root|cargo test -p solidcraft-kernel-solidcore --lib -- surface_extend::curve
-k-old|root|cargo test -p solidcraft-kernel-solidcore --lib -- surface_extend splitface surface_trim boundary_network stitch point_path
-clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
-stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
