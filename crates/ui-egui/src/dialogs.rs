@@ -2760,7 +2760,7 @@ impl Dialog {
             // The spatial canvas box reads its own world-axis fields.
             return None;
         }
-        // With a distance of its own on every edge, Extend's Distance has no edge to move.
+        // With a distance of its own on every pick, Extend's or Offset's Distance has none to move.
         if !crate::pick_values::main_moves(&self.kind, crate::selection::items(&self.inputs, 0)) {
             return None;
         }
@@ -9564,6 +9564,19 @@ fn recall(app: &SolveApp, dialog: &mut Dialog) {
         // The Distance comes back; the distances of single edges were kept on that dialog's picks.
         (Kind::Surface(crate::dialogs_surface::Surf::Extend { own, saved, .. }), _) => {
             own.clear();
+            *saved = None;
+        }
+        // The Distance or Thickness comes back. What was set on single faces, and the places a
+        // size varied between, were that dialog's picks.
+        (Kind::Surface(crate::dialogs_surface::Surf::Offset { varies, end, own, saved, .. }), _) => {
+            *varies = false;
+            end.clear();
+            own.clear();
+            *saved = None;
+        }
+        (Kind::Surface(crate::dialogs_surface::Surf::Thicken { varies, end, saved, .. }), _) => {
+            *varies = false;
+            end.clear();
             *saved = None;
         }
         (

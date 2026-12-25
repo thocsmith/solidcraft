@@ -5784,7 +5784,7 @@ fn offset_surface_dialog_takes_faces_a_distance_and_the_chain() {
     let mut d = start(&mut app, vec![], "surface.offset");
     assert!(apply_commands(&app, &d).is_err(), "no faces yet");
     d.inputs[0].items = vec![Sel::Face { body: "Box".into(), index: 0, point: Vec3::new(5.0, 5.0, 10.0) }];
-    if let Kind::Surface(crate::dialogs_surface::Surf::Offset { distance, chain }) = &mut d.kind {
+    if let Kind::Surface(crate::dialogs_surface::Surf::Offset { distance, chain, .. }) = &mut d.kind {
         *distance = "5 mm".into();
         *chain = true;
     }
