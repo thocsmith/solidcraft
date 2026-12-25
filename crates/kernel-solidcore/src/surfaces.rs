@@ -445,6 +445,42 @@ impl Parts {
         Ok(source)
     }
 
+    /// These parts, each shell ([`Parts::shells`]) with a vertex of its own where several meet at
+    /// one: shells of one record come into the kernel as shells of their own even where they share
+    /// a vertex, and go out with a copy of it each. As separate sheets they are what
+    /// [`stitch_dividing`]'s sewing joins at the ends of a shared edge.
+    fn with_shells_apart(mut self) -> Result<Parts> {
+        let mut shell_of: Vec<Option<usize>> = vec![None; self.edges.len()];
+        for (shell, members) in self.shells()?.into_iter().enumerate() {
+            for (face, _) in members.into_iter().filter_map(|f| self.faces.get(f)) {
+                for e in Parts::uses_of(face) {
+                    *shell_of.get_mut(e as usize).ok_or_else(|| invalid("an edge reference"))? = Some(shell);
+                }
+            }
+        }
+        let mut owner: BTreeMap<u32, usize> = BTreeMap::new();
+        let mut copies: BTreeMap<(u32, usize), u32> = BTreeMap::new();
+        for (edge, shell) in self.edges.iter_mut().zip(shell_of) {
+            let Some(shell) = shell else { continue };
+            for v in &mut edge.vertices {
+                if *owner.entry(*v).or_insert(shell) == shell {
+                    continue;
+                }
+                *v = match copies.get(&(*v, shell)) {
+                    Some(copy) => *copy,
+                    None => {
+                        let vertex = self.vertices.get(*v as usize).cloned().ok_or_else(|| invalid("a vertex reference"))?;
+                        let copy = index(self.vertices.len())?;
+                        self.vertices.push(vertex);
+                        copies.insert((*v, shell), copy);
+                        copy
+                    }
+                };
+            }
+        }
+        Ok(self)
+    }
+
     /// The parts as one record in canonical order (docs/native-brep.md, "Canonical order"): shells
     /// as [`Parts::shells`] groups them, a closed shell enclosing a region of its own; edges in
     /// first appearance walking faces, loops and uses (backwards on a face used against its
@@ -2066,16 +2102,24 @@ fn split_where_touched(c: Canonical, apart: impl Fn(usize, usize) -> bool, tol: 
 /// The parameters to cut one edge at, from each vertex found on it: the search's parameter and
 /// the knot [`on_own_knot`] snapped it to. Two vertices apart near one knot would both snap to
 /// it and be cut as one: each keeps its own parameter then, so both junctions are cut; a lone
-/// vertex at a knot snaps to it.
+/// vertex at a knot snaps to it. Two vertices at one place, a rounding apart as two sheets' ends
+/// found by their own searches are, are one cut: between two parameters no further apart than
+/// [`CUTS_APART`] there is no edge.
 fn cut_parameters(found: &[(f64, f64)]) -> Vec<f64> {
-    found
-        .iter()
-        .map(|&(t, snapped)| {
-            let shared = snapped != t && found.iter().any(|&(u, s)| s == snapped && u != t);
-            if shared { t } else { snapped }
-        })
-        .collect()
+    let mut cuts: Vec<f64> = Vec::new();
+    for t in found.iter().map(|&(t, snapped)| {
+        let shared = snapped != t && found.iter().any(|&(u, s)| s == snapped && u != t);
+        if shared { t } else { snapped }
+    }) {
+        if cuts.iter().all(|c| (c - t).abs() > CUTS_APART) {
+            cuts.push(t);
+        }
+    }
+    cuts
 }
+
+/// The longest interval of an edge that SMLib takes for none (its absolute knot resolution).
+const CUTS_APART: f64 = 1e-12;
 
 /// `t`, the parameter the search found for `p` on `edge`, as the curve's own knot when one is
 /// as near `p` (within `tol`) and next to `t`: a vertex placed on a knot (a fill's side ending
@@ -2411,6 +2455,7 @@ fn stitch_using(bodies: &[&Body], tol: f64, sew: Sew, stays_surface: bool) -> Re
     let records: Vec<&Brep> = bodies.iter().map(|b| b.kernel_record().as_ref()).collect();
     let (parts, offsets) = Parts::joined(&records)?;
     let parts = parts.with_unchecked(&offsets, &bodies.iter().map(|b| b.unchecked_faces()).collect::<Vec<_>>());
+    let parts = if sew == Sew::SharingEnds { parts.with_shells_apart()? } else { parts };
     let c = parts.canonical()?;
     let c = if sew == Sew::SharingEnds { without_t_junctions_between_faces(c, tol)? } else { without_t_junctions(c, &offsets, tol)? };
     // Before the check left to the feature's end is kept with it: that check is of the body kept.
@@ -6958,6 +7003,8 @@ mod tests {
         assert_eq!(cut_parameters(&[(0.4999999, 0.5), (0.5000001, 0.5)]), vec![0.4999999, 0.5000001]);
         // A vertex exactly on the knot keeps it, beside another snapped there.
         assert_eq!(cut_parameters(&[(0.5, 0.5), (0.5000001, 0.5)]), vec![0.5, 0.5000001]);
+        // Two sheets that end at one place of the edge, a rounding apart, cut it once there.
+        assert_eq!(cut_parameters(&[(0.25, 0.25), (0.25 + 3e-16, 0.25 + 3e-16), (0.75, 0.75)]), vec![0.25, 0.75]);
     }
 
     /// Morph's kernel call runs under `Contract::Closed`: the result is tested by topology alone

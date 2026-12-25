@@ -1553,6 +1553,43 @@ mod tests {
         out
     }
 
+    /// A vertex a hundred thousandth past its three edges' ends, held by twice that gap as an
+    /// update leaves it. The gap is x − 1 at x = 1 + 1e-5, whose rounding is at most 2⁻⁵³, and
+    /// a tolerance 1e-15 short of twice the gap is what the same gap measured a few roundings
+    /// wider looks like (32 roundings of 1 + 1 are 1.4e-14): no fault. One 2e-11 short is a gap
+    /// past the half by 1e-11, and is reported at the vertex's three edges.
+    #[test]
+    fn a_gap_past_half_the_tolerance_by_its_rounding_is_no_fault() {
+        for (short, faulty) in [(0.0, false), (1e-15, false), (2e-11, true)] {
+            let mut k = Kernel::default();
+            let mut b = crate::primitive::api_primitives::create_box(
+                &mut k,
+                crate::math::Point3::ZERO,
+                1.0,
+                1.0,
+                1.0,
+            )
+            .unwrap();
+            let v = b
+                .vertex_list()
+                .iter()
+                .copied()
+                .find(|&v| {
+                    let p = b.vertex(v).unwrap().point;
+                    p.x > 0.5 && p.y > 0.5 && p.z > 0.5
+                })
+                .unwrap();
+            let vertex = b.vertex_mut(v).unwrap();
+            vertex.point.x += 1e-5;
+            vertex.tolerance = 2.0 * (vertex.point.x - 1.0) - short;
+            let mut reports = AssertArray::new();
+            let gaps = validate_and_update_tolerances(&mut k, &mut b, true, Some(&mut reports), 0)
+                .unwrap();
+            assert_eq!(gaps.violated_or_updated, faulty, "{short}: {gaps:?}");
+            assert_eq!(!reports.is_empty(), faulty, "{short}");
+        }
+    }
+
     /// #21105 step 1: a check never creates a UV trim on the body it was given. A body whose
     /// faces lack trims keeps its trims and tolerances through `check_brep` at levels 2 and 0
     /// and through `assert_valid` with the walk, and a second check reports what the first
