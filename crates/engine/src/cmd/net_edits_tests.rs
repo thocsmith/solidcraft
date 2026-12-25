@@ -40,21 +40,15 @@ fn count(s: &mut Session, body: &str, at: [f64; 3]) -> (u64, u64) {
     (net["count"]["u"].as_u64().unwrap(), net["count"]["v"].as_u64().unwrap())
 }
 
-/// The way the face at `at` faces there, from its control net: the control point nearest `at`,
-/// the net's chords through it in u and in v, their cross product, turned round where the face
-/// runs against its surface (`same_sense` false). Swapping u and v flips both the cross product
-/// and `same_sense`, so the result does not depend on how the face numbers its net.
-fn outward(s: &mut Session, body: &str, at: [f64; 3]) -> [f64; 3] {
-    let net = run(s, "model.control_net", json!({"body": body, "face": at}));
-    let p: Vec<Vec<[f64; 3]>> = serde_json::from_value(net["control_points"].clone()).unwrap();
-    let d = |q: [f64; 3]| (0..3).map(|k| (q[k] - at[k]) * (q[k] - at[k])).sum::<f64>();
-    let (i, j) = (0..p.len()).flat_map(|i| (0..p[i].len()).map(move |j| (i, j))).min_by(|a, b| d(p[a.0][a.1]).total_cmp(&d(p[b.0][b.1]))).unwrap();
-    let chord = |a: [f64; 3], b: [f64; 3]| [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    let du = chord(p[i.saturating_sub(1)][j], p[(i + 1).min(p.len() - 1)][j]);
-    let dv = chord(p[i][j.saturating_sub(1)], p[i][(j + 1).min(p[i].len() - 1)]);
-    let n = [du[1] * dv[2] - du[2] * dv[1], du[2] * dv[0] - du[0] * dv[2], du[0] * dv[1] - du[1] * dv[0]];
-    let sense = if net["same_sense"] == json!(false) { -1.0 } else { 1.0 };
-    n.map(|c| sense * c)
+/// The way the body's face nearest `at`, a point within 0.01 mm of it, faces there: its unit
+/// normal, on the side the face is turned to.
+fn outward(s: &Session, body: &str, at: [f64; 3]) -> [f64; 3] {
+    let state = s.world_state().unwrap();
+    let query = solidcraft_kernel::query::Query::of(&state.body(body).unwrap().body);
+    let (at, accept) = (Vec3::from(at), 0.01);
+    let (_, face) = query.faces_at(at, accept)[0];
+    let uv = query.face_uv(face, at, accept).unwrap();
+    query.face_normal(face, uv).unwrap().into()
 }
 
 /// The side of each of the body's faces, in face order: whether it runs along its surface.
@@ -211,7 +205,7 @@ fn a_dense_loft_saved_by_0_69_0_reopens_on_the_knots_it_needs() {
     assert!((area(&s, "Wave") - saved).abs() < 1e-9 * saved, "{} vs {saved}", area(&s, "Wave"));
     let saved_sides = senses(&mut s, "Wave");
     assert!(saved_sides.iter().all(|forward| *forward == saved_sides[0]), "every face faces one way: {saved_sides:?}");
-    assert!(outward(&mut s, "Wave", on)[1] < 0.0, "the way 0.69.0 turned the one at x = 50");
+    assert!(outward(&s, "Wave", on)[1] < 0.0, "the way 0.69.0 turned the one at x = 50");
 
     let mut fresh = Session::default();
     dense_loft(&mut fresh);
@@ -219,7 +213,7 @@ fn a_dense_loft_saved_by_0_69_0_reopens_on_the_knots_it_needs() {
     assert!(u == 2 && v < DENSE_UNION, "a new loft of the same sections: {u} x {v}");
     assert_eq!(face_count(&fresh, "Wave"), 1);
     assert!((area(&fresh, "Wave") - saved).abs() < 1e-6 * saved, "{} vs {saved}", area(&fresh, "Wave"));
-    assert!(outward(&mut fresh, "Wave", on)[1] < 0.0, "a new loft faces the way the saved one does at x = 50");
+    assert!(outward(&fresh, "Wave", on)[1] < 0.0, "a new loft faces the way the saved one does at x = 50");
     let sides = senses(&mut fresh, "Wave");
     assert!(sides.iter().all(|forward| *forward == sides[0]), "every face of a new loft faces one way: {sides:?}");
 }
@@ -263,7 +257,7 @@ fn a_loft_of_one_face_is_not_cut_where_its_net_gets_lighter() {
     let b = spline(&mut s, json!("Upper"), "High", points(40), false);
     run(&mut s, "surface.loft", json!({"sections": [{"sketch": "Low", "curves": [a]}, {"sketch": "High", "curves": [b]}], "body_name": "Wave"}));
     assert_eq!(face_count(&s, "Wave"), 1);
-    assert!(outward(&mut s, "Wave", [15.0, 5.0, 0.0])[1] < 0.0);
+    assert!(outward(&s, "Wave", [15.0, 5.0, 0.0])[1] < 0.0);
     run(&mut s, "surface.thicken", json!({"bodies": ["Wave"], "thickness": 0.2}));
 }
 
