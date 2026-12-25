@@ -374,8 +374,8 @@ impl Front {
         let here: Vec<&FrontEdge> = self.at_corner(corner).map(|(_, e)| e).collect();
         let faces: BTreeSet<FaceId> = here.iter().flat_map(|e| e.faces.iter().copied()).collect();
         let faces: Vec<FaceId> = faces.into_iter().collect();
-        match faces.as_slice() {
-            &[a, b, c] => {
+        match *faces.as_slice() {
+            [a, b, c] => {
                 let (a, b, c) = (
                     self.plane(a, when)?,
                     self.plane(b, when)?,
@@ -384,7 +384,7 @@ impl Front {
                 let point = datum::three_planes(&a, &b, &c, &self.datum_tol).ok()?;
                 Some([point; 2])
             }
-            &[a, b] if here.len() == 3 => {
+            [a, b] if here.len() == 3 => {
                 let reach = |f: FaceId, other: FaceId| -> Option<Point3> {
                     let rail = here.iter().find(|e| e.faces.as_slice() == [f])?;
                     let line = datum::Line {
@@ -394,9 +394,9 @@ impl Front {
                     datum::line_meets_plane(&line, &self.plane(other, when)?, &self.datum_tol).ok()
                 };
                 let (at_a, at_b) = (reach(a, b)?, reach(b, a)?);
-                Some(match edge.faces.as_slice() {
-                    &[one] if one == a => [at_a; 2],
-                    &[_] => [at_b; 2],
+                Some(match *edge.faces.as_slice() {
+                    [one] if one == a => [at_a; 2],
+                    [_] => [at_b; 2],
                     _ => [at_a, at_b],
                 })
             }
@@ -643,9 +643,9 @@ impl Front {
     /// The face across the edge `i` from `f`.
     fn across(&self, i: usize, f: FaceId) -> Option<FaceId> {
         let e = self.edges.get(i)?;
-        match e.faces.as_slice() {
-            &[a, b] if a == f => Some(b),
-            &[a, b] if b == f => Some(a),
+        match *e.faces.as_slice() {
+            [a, b] if a == f => Some(b),
+            [a, b] if b == f => Some(a),
             _ => None,
         }
     }
@@ -750,12 +750,11 @@ impl Front {
             let mut span = 0.0_f64;
             let mut in_place_of = Vec::new();
             for (i, side, x, runs_same) in [(one, a, e1, true), (two, b, e2, same)] {
-                match images.get(&i) {
-                    Some(at) => ends.extend(at),
-                    None => {
-                        ends.push(x.near);
-                        span = span.max(x.span);
-                    }
+                if let Some(at) = images.get(&i) {
+                    ends.extend(at);
+                } else {
+                    ends.push(x.near);
+                    span = span.max(x.span);
                 }
                 match x.source {
                     Some(source) => in_place_of.push((side, source, runs_same)),
