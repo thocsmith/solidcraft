@@ -156,7 +156,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     let own: Vec<crate::Position> = continuity.edges.iter().map(|e| e.edge).collect();
                     let mut doubts = Doubts::default();
                     let (held, own_held) = (Held::of(f, 0, edges.len()), Held::of(f, edges.len(), own.len()));
-                    let (edges, own) = (followed(&on, held, edges, &mut doubts), followed(&on, own_held, &own, &mut doubts));
+                    let (edges, own) = (followed(&on, held, edges, &mut doubts)?, followed(&on, own_held, &own, &mut doubts)?);
                     doubts.say(warning);
                     let spec = kernel::PatchSpec {
                         continuity: continuity.all,
@@ -607,7 +607,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             let mut doubts = Doubts::default();
             let edges: Vec<Vec3> = match into_sheet {
                 Some(m) => edges.iter().map(|p| crate::apply_point(&m, p.0)).collect(),
-                None => followed(&[&mb], Held::of(f, 0, edges.len()), edges, &mut doubts),
+                None => followed(&[&mb], Held::of(f, 0, edges.len()), edges, &mut doubts)?,
             };
             doubts.say(warning);
             let target = |name: &str| -> Result<(ModelBody, ModelBody, Option<crate::Mat>)> {
@@ -2055,7 +2055,7 @@ fn network_sources(
                 return Err(DocError::Invalid(format!("{label} needs points on the edges of {name}")));
             }
             let b = st.body(name).ok_or_else(|| DocError::Unknown(format!("body `{name}`")))?;
-            NetSource::Edges(b.body.clone(), followed(&[b], held, &c.edges, doubts))
+            NetSource::Edges(b.body.clone(), followed(&[b], held, &c.edges, doubts)?)
         } else {
             let sk = c.sketch.ok_or_else(|| DocError::Invalid(format!("{label} needs the sketch its curves are in")))?;
             if c.curves.is_empty() || c.curves.len() > MAX_CHAIN_CURVES {

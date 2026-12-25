@@ -1667,10 +1667,7 @@ impl<'a> LookupEdges<'a> {
                 Ok(Some(d)) => Ok(d < pick_reach(self.b)),
                 Err(e @ solidcraft_kernel::KernelError::Stopped(_)) => Err(e),
                 Ok(None) | Err(_) => {
-                    if solidcraft_kernel::stop_token().is_some_and(|token| token.is_cancelled())
-                        || solidcraft_kernel::watch::cancelled()
-                        || crate::progress::cancelled()
-                    {
+                    if lookup_stopped() {
                         return Err(solidcraft_kernel::KernelError::Stopped("edge lookup cancelled".into()));
                     }
                     Ok(unmeasured_edge_near(self.b, i, near))
@@ -1689,6 +1686,11 @@ impl<'a> LookupEdges<'a> {
             None => solidcraft_kernel::edge_middle(&self.b.body, i).ok().flatten(),
         }
     }
+}
+
+/// Whether the work a lookup is part of is being stopped, so what it did not find says nothing.
+pub(crate) fn lookup_stopped() -> bool {
+    solidcraft_kernel::stop_token().is_some_and(|token| token.is_cancelled()) || solidcraft_kernel::watch::cancelled() || crate::progress::cancelled()
 }
 
 /// An imported mesh body's mesh, whose edges are the body's edges; `None` for a B-rep.

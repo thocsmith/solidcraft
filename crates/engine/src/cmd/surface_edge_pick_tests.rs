@@ -259,3 +259,173 @@ fn a_patch_says_when_a_name_finds_no_edge() {
         "the edge picked is no longer found by its name, so the edge at the point is used: [5, 0, 3]; check it, or pick it again"
     );
 }
+
+/// An edge that took the number but runs across the picked one is not it, however near the pick:
+/// the pick in the middle of the top edge ends up on the right-hand edge itself once the sheet is
+/// half as wide and then higher; a pick 0.1 from the corner stays within a pick's reach of it.
+#[test]
+fn an_edge_that_runs_across_the_picked_one_is_not_it() {
+    let mut s = extended();
+    set(&mut s, "W", "50 mm");
+    set(&mut s, "H", "70 mm");
+    assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 60.0, 0.0, 70.0]);
+    assert_eq!(said(&mut s, "Extend1"), "may be on a different edge than was picked: [50, 0, 60]; check it, or pick it again");
+    let mut s = Session::default();
+    upright(&mut s);
+    run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[99.9, 0, 60]], "distance": "10 mm"}));
+    assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 100.0, 0.0, 70.0]);
+    set(&mut s, "H", "140 mm");
+    assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 110.0, 0.0, 140.0]);
+    assert!(said(&mut s, "Extend1").contains("[99.9, 0, 60]"));
+}
+
+/// A pick on the corner takes the right-hand edge and its name, so it is judged as any other: past
+/// 100 mm high that edge's number, the fourth, is the top edge's.
+#[test]
+fn a_pick_on_a_corner_is_judged_by_the_edge_it_took() {
+    let mut s = Session::default();
+    upright(&mut s);
+    run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[100, 0, 60]], "distance": "10 mm"}));
+    assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 110.0, 0.0, 60.0]);
+    assert_eq!(said(&mut s, "Extend1"), "");
+    set(&mut s, "H", "140 mm");
+    assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 100.0, 0.0, 150.0]);
+    assert!(said(&mut s, "Extend1").contains("[100, 0, 60] (now the edge through [50, 0, 140])"));
+}
+
+/// Upright walls H high (60) over a line through `points`, and a strip from the top of the wall at
+/// x = 40, y from 0 to 30, to a line at x = -50, z = 300.
+fn strip_from_walls(name: &str, value: &str, points: Value) -> Session {
+    let mut s = Session::default();
+    run(&mut s, "parameters.add", json!({"name": name, "expression": value}));
+    run(&mut s, "parameters.add", json!({"name": "H", "expression": "60 mm"}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Foot"}));
+    let made = run(&mut s, "sketch.line", json!({"points": points}));
+    run(&mut s, "sketch.finish", json!({}));
+    let curves = made["created"]["curves"].clone();
+    run(&mut s, "surface.extrude", json!({"sketch": "Foot", "curves": curves, "distance": "H", "body_name": "Walls"}));
+    strip(&mut s, "Walls", [40.0, 15.0, 60.0], "300 mm", |s| run(s, "sketch.line", json!({"points": [[-50, 0], [-50, 30]]})));
+    assert_bounds(&mut s, "Strip", [-50.0, 0.0, 60.0, 40.0, 30.0, 300.0]);
+    s
+}
+
+/// A boundary surface `Strip`, the last feature, from the edge of `body` at `pick` to the curve
+/// `draw` makes in a sketch at `height`.
+fn strip(s: &mut Session, body: &str, pick: [f64; 3], height: &str, draw: impl FnOnce(&mut Session) -> Value) {
+    run(s, "sketch.create", json!({"plane": "XY", "offset": height, "name": "Over"}));
+    let made = draw(s);
+    run(s, "sketch.finish", json!({}));
+    let over = made["created"]["curves"].clone();
+    let u = json!([{"body": body, "edges": [pick]}, {"sketch": "Over", "curves": over}]);
+    run(s, "surface.boundary", json!({"u": u, "body_name": "Strip"}));
+    assert_eq!(said_last(s), "");
+}
+
+fn said_last(s: &mut Session) -> String {
+    let name = s.doc.features.last().unwrap().name.clone();
+    said(s, &name)
+}
+
+/// The free edges of a wall between two others are its top and its foot, which no change of the
+/// other walls makes trade numbers: the strip stays on the wall it was made from, silently. In the
+/// channel the first wall's top comes to lie where the picked one, the third wall's, was.
+#[test]
+fn a_wall_between_others_keeps_its_own_edges() {
+    let mut s = strip_from_walls("P", "20 mm", json!([[0, 0], ["P", 0], ["P", 30], ["2*P", 30], ["2*P", 0], [100, 0]]));
+    set(&mut s, "P", "40 mm");
+    assert_bounds(&mut s, "Strip", [-50.0, 0.0, 60.0, 80.0, 30.0, 300.0]);
+    assert_eq!(said_last(&mut s), "");
+    // Longer, then higher than long: the body's box is widest another way.
+    let mut s = strip_from_walls("W", "100 mm", json!([[0, 0], [40, 0], [40, 30], ["W", 30]]));
+    set(&mut s, "W", "200 mm");
+    set(&mut s, "H", "210 mm");
+    assert_bounds(&mut s, "Strip", [-50.0, 0.0, 210.0, 40.0, 30.0, 300.0]);
+    assert_eq!(said_last(&mut s), "");
+    let mut s = strip_from_walls("N", "40 mm", json!([[0, 0], ["N", 0], ["N", 30], [100, 30]]));
+    set(&mut s, "N", "60 mm");
+    set(&mut s, "H", "110 mm");
+    assert_bounds(&mut s, "Strip", [-50.0, 0.0, 110.0, 60.0, 30.0, 300.0]);
+    assert_eq!(said_last(&mut s), "");
+}
+
+/// The edge of a hole of radius 5 in a 100 by 60 plate, its middle at (30, Y). At Y = 45 the plate's
+/// straight foot is nearer the old pick (12 mm) than the hole is, but no hole.
+#[test]
+fn a_round_edge_is_not_taken_for_a_straight_one() {
+    let mut s = Session::default();
+    run(&mut s, "parameters.add", json!({"name": "Y", "expression": "12 mm"}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));
+    run(&mut s, "sketch.line", json!({"points": [[0, 0], [100, 0], [100, 60], [0, 60]], "closed": true}));
+    run(&mut s, "sketch.circle.center", json!({"center": [30, "Y"], "radius": 5}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.patch", json!({"sketch": "Outline", "profiles": [0], "body_name": "Plate"}));
+    strip(&mut s, "Plate", [35.0, 12.0, 0.0], "40 mm", |s| run(s, "sketch.circle.center", json!({"center": [30, 12], "radius": 5})));
+    set(&mut s, "Y", "45 mm");
+    let [_, _, low, _, far, high] = bounds(&mut s, "Strip");
+    assert!(low.abs() < 1e-6 && (far - 50.0).abs() < 1e-6 && (high - 40.0).abs() < 1e-6, "from the hole at y = 45: {low} {far} {high}");
+    assert_eq!(said_last(&mut s), "");
+}
+
+/// The upright sheet drawn at angle A keeps its edges' numbers, whichever way its box is widest.
+/// Turned and then made higher than wide, the right-hand edge has the top edge's number: 10 mm past
+/// (50, 86.60) along the foot, at (55, 95.26).
+#[test]
+fn a_turned_sheet_says_nothing_until_the_number_moves() {
+    let mut s = Session::default();
+    for (name, value) in [("A", "0 deg"), ("H", "60 mm")] {
+        run(&mut s, "parameters.add", json!({"name": name, "expression": value}));
+    }
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Foot"}));
+    let made = run(&mut s, "sketch.line", json!({"points": [[0, 0], ["100 mm*cos(A)", "100 mm*sin(A)"]]}));
+    run(&mut s, "sketch.finish", json!({}));
+    let curves = made["created"]["curves"].clone();
+    run(&mut s, "surface.extrude", json!({"sketch": "Foot", "curves": curves, "distance": "H", "body_name": "Sheet"}));
+    run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[50, 0, 60]], "distance": "10 mm"}));
+    let (half, rise) = (0.5, 0.75_f64.sqrt());
+    for (angle, along, across) in [("30 deg", rise, half), ("90 deg", 0.0, 1.0), ("60 deg", half, rise)] {
+        set(&mut s, "A", angle);
+        assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 100.0 * along, 100.0 * across, 70.0]);
+        assert_eq!(said(&mut s, "Extend1"), "", "{angle}");
+    }
+    set(&mut s, "H", "140 mm");
+    assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 110.0 * half, 110.0 * rise, 140.0]);
+    assert!(said(&mut s, "Extend1").contains("[50, 0, 60] (now the edge through"));
+}
+
+/// The top edge of a flat 100 by 60 sheet, one end lowered by 10: it no longer runs quite as it did
+/// and the pick is off it, while the foot still runs so. It is the edge picked all the same.
+/// 100 (60 + 50) / 2 and 10 mm past an edge of sqrt(100² + 10²).
+#[test]
+fn an_edge_with_one_end_lowered_is_still_the_picked_one() {
+    let mut s = Session::default();
+    run(&mut s, "parameters.add", json!({"name": "K", "expression": "60 mm"}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));
+    run(&mut s, "sketch.line", json!({"points": [[0, 0], [100, 0], [100, "K"], [0, 60]], "closed": true}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.patch", json!({"sketch": "Outline", "body_name": "Sheet"}));
+    run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[50, 60, 0]], "distance": "10 mm"}));
+    set(&mut s, "K", "50 mm");
+    let area = run(&mut s, "inspect.measure", json!({}))["total"]["area_mm2"].as_f64().unwrap_or(f64::NAN);
+    assert!((area - 5500.0 - 10.0 * 10100.0_f64.sqrt()).abs() < 1e-6, "{area}");
+    assert_eq!(said(&mut s, "Extend1"), "");
+}
+
+/// 0.72.0 names an edge picked again and leaves the place of the one before. A pick outside its
+/// place's box, or places that aren't one a name, are not judged by.
+#[test]
+fn a_place_left_from_an_earlier_pick_is_not_used() {
+    let mut s = extended();
+    let old = s.doc.features.iter().find(|f| f.name == "Extend1").unwrap().edge_refs.clone();
+    set(&mut s, "H", "140 mm");
+    run(&mut s, "timeline.edit", json!({"feature": "Extend1", "set": {"edges": [[50, 0, 140]]}}));
+    let place = serde_json::to_value(&old[0]).unwrap();
+    for places in [vec![place.clone()], vec![place.clone(), place]] {
+        let mut left = saved_and_opened(&s, |doc| {
+            let extend = doc["features"].as_array_mut().unwrap().iter_mut().find(|f| f["name"] == "Extend1").unwrap();
+            extend["edge_refs"] = Value::Array(places.clone());
+        });
+        set(&mut left, "H", "150 mm");
+        assert_bounds(&mut left, "Sheet", [0.0, 0.0, 0.0, 100.0, 0.0, 160.0]);
+        assert_eq!(said(&mut left, "Extend1"), "");
+    }
+}

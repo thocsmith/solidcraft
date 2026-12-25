@@ -16,7 +16,7 @@ use solidcraft_geom::Aabb3;
 use super::surface::seam_point;
 use super::*;
 use crate::Position;
-use crate::name_lookup::{EdgeHit, clear_of_ends, exact_edge_through, locate_edge, pick_reach};
+use crate::name_lookup::{EdgeHit, clear_of_ends, exact_edge_through, locate_edge, lookup_stopped, pick_reach};
 use crate::naming::{edge_name_index, edge_names_at};
 use crate::piece_names::strip_edge_number;
 
@@ -34,7 +34,9 @@ pub(super) struct Held<'a> {
 impl<'a> Held<'a> {
     /// What `f` keeps of the `count` picks from its pick `first` on.
     pub(super) fn of(f: &'a Feature, first: usize, count: usize) -> Self {
-        Held { names: slots(&f.edge_names, first, count), refs: slots(&f.edge_refs, first, count) }
+        // Places that aren't one a name were kept for other picks (0.72.0 changes only the names).
+        let refs = if f.edge_refs.len() == f.edge_names.len() { slots(&f.edge_refs, first, count) } else { &[] };
+        Held { names: slots(&f.edge_names, first, count), refs }
     }
 }
 
@@ -119,40 +121,50 @@ impl<'a> PickBody<'a> {
         self.bounds().map_or(EdgeRef::NONE, |now| EdgeRef { dir, min: now.min, max: now.max })
     }
 
-    /// Whether the edge `hit`, found by `name`, is by its place too the edge picked at `p`, which
+    /// Whether the edge `hit`, found by its name, is by its place too the edge picked at `p`, which
     /// ran and lay as `held` says. An edge known by its faces' exact history alone needs no place,
-    /// and a pick that keeps none (a design saved before) has nothing to be judged by.
-    fn is_the_picked(&self, name: &str, hit: &EdgeHit, p: Vec3, held: Option<&EdgeRef>) -> bool {
-        // Clear of its ends, the pick is on this edge and no other.
-        if hit.verified || (hit.on_point && clear_of_ends(self.b, hit.edge, p)) {
+    /// and a pick that keeps none (a design saved before) has nothing to be judged by. Nor has one
+    /// outside the box it keeps: 0.72.0 names an edge picked again and leaves the old place.
+    fn is_the_picked(&self, hit: &EdgeHit, p: Vec3, held: Option<&EdgeRef>) -> bool {
+        if hit.verified {
             return true;
         }
-        let Some(held) = held.filter(|r| r.is_kept()) else { return true };
+        let Some(held) = held.filter(|r| r.is_kept() && in_ref_box(r, p)) else { return true };
+        // The edges that share the name: only they can have taken the picked one's number.
+        let all = edge_name_index(self.b);
+        let Some(name) = all.names.get(hit.edge) else { return true };
+        let shared = strip_edge_number(name);
+        let counted = || all.names.iter().enumerate().filter(|(_, n)| strip_edge_number(n) == shared).map(|(edge, _)| edge);
+        // Of those, the ones that run as the picked one did. Where none does the face was turned,
+        // and the way they run tells nothing.
+        let runs = |edge: usize| runs_like(&self.b.body, edge, held);
+        let turned = OnceCell::new();
+        let like = |edge: usize| runs(edge) || *turned.get_or_init(|| !counted().any(runs));
+        if !like(hit.edge) {
+            return false;
+        }
+        // Clear of its ends, the pick is on this edge and no other.
+        if hit.on_point && clear_of_ends(self.b, hit.edge, p) {
+            return true;
+        }
+        // A body moved or stretched as a whole carries the pick with it, onto its edge. What can't
+        // be measured raises no doubt.
         let Some(now) = self.bounds() else { return true };
-        let distance = |edge: usize, at: Vec3| kernel::edge_distance(&self.b.body, edge, at).ok().flatten().unwrap_or(f64::INFINITY);
-        // A body moved or stretched as a whole carries the pick with it, onto its edge.
         let carried = carried_in_box(held, &now, p);
-        let off = distance(hit.edge, carried);
+        let distance = |edge: usize| kernel::edge_distance(&self.b.body, edge, carried).ok().flatten();
+        let Some(off) = distance(hit.edge) else { return true };
         if off <= pick_reach(self.b) {
             return true;
         }
-        // Else its outline changed. The pick may still lie where it was, on another edge that runs
-        // as the picked one did.
-        let runs = |edge: usize| runs_as_held(&self.b.body, edge, held);
-        if exact_edge_through(self.b, p).is_some_and(|there| there != hit.edge && runs(there)) {
+        // Else its outline changed. The pick may still lie where it was, on another of them.
+        if exact_edge_through(self.b, p).is_some_and(|there| there != hit.edge && counted().any(|edge| edge == there) && like(there)) {
             return false;
         }
-        // The number is the picked edge's while it counts along the same axis, the widest, and no
-        // edge it counts that runs as the picked one did lies nearer.
-        let counted = strip_edge_number(name);
-        let all = edge_name_index(self.b);
-        counted.len() != name.len()
-            && widest(held.max - held.min) == widest(now.size())
-            && !all
-                .names
-                .iter()
-                .enumerate()
-                .any(|(edge, n)| edge != hit.edge && strip_edge_number(n) == counted && runs(edge) && distance(edge, carried) < off)
+        // The number is the picked edge's while no edge like it lies nearer and it counts along the
+        // same axis. Edges that all run one way are counted across it, whatever the body's box.
+        shared.len() != name.len()
+            && !counted().any(|edge| edge != hit.edge && like(edge) && distance(edge).is_some_and(|d| d < off))
+            && (widest(held.max - held.min) == widest(now.size()) || counted().all(like))
     }
 
     /// Whether the body is as it was when an edge was picked at `p`, and an edge there still runs
@@ -165,8 +177,10 @@ impl<'a> PickBody<'a> {
     }
 }
 
-/// The axis (0 to 2) a box of size `size` is widest along, the first of equal ones, as the edges
-/// of one name are numbered ([`crate::naming`]).
+/// The axis (0 to 2) a box of size `size` is widest along, the first of equal ones. The edges of one
+/// name are numbered along the axis their middles spread widest on ([`crate::naming`]): for a face
+/// alone in its body mostly this one, for one face of several maybe another. How the middles
+/// spread when the edge was picked isn't kept.
 fn widest(size: Vec3) -> usize {
     if size.x >= size.y && size.x >= size.z {
         0
@@ -183,7 +197,10 @@ fn widest(size: Vec3) -> usize {
 /// or whose name finds no edge of `bodies` now, is the point it was, and the edge nearest that, as
 /// before names were kept. Every named pick that may not be the edge it was goes into `doubts`,
 /// and changes no point.
-pub(super) fn followed(bodies: &[&ModelBody], held: Held, picks: &[Position], doubts: &mut Doubts) -> Vec<Vec3> {
+///
+/// # Errors
+/// A lookup that was stopped: what it didn't find is no doubt.
+pub(super) fn followed(bodies: &[&ModelBody], held: Held, picks: &[Position], doubts: &mut Doubts) -> Result<Vec<Vec3>> {
     let on = PickBody::all(bodies);
     let mut out = Vec::with_capacity(picks.len());
     for (i, p) in picks.iter().map(|p| p.0).enumerate() {
@@ -195,20 +212,27 @@ pub(super) fn followed(bodies: &[&ModelBody], held: Held, picks: &[Position], do
         let found = on.iter().find_map(|b| locate_edge(b.b, name, p).ok().map(|hit| (b, hit)));
         out.push(match found {
             Some((b, hit)) => {
-                if !b.is_the_picked(name, &hit, p, place) {
+                if !b.is_the_picked(&hit, p, place) {
+                    go_on()?;
                     doubts.may_be_another(p, &hit);
                 }
                 hit.point
             }
             None => {
                 if place.is_none_or(|r| !on.iter().any(|b| b.unchanged_at(p, r))) {
+                    go_on()?;
                     doubts.is_lost(p);
                 }
                 p
             }
         });
     }
-    out
+    Ok(out)
+}
+
+/// `Err` when the evaluation is being stopped.
+fn go_on() -> Result<()> {
+    if lookup_stopped() { Err(kernel::KernelError::Stopped("edge lookup cancelled".into()).into()) } else { Ok(()) }
 }
 
 /// What is kept of each of the edges of `bodies` picked at `picks`: its name and where it is.
