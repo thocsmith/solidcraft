@@ -811,7 +811,7 @@ fn cut_feet(
             } else {
                 match original.closest_to_point(border, &[], left, p) {
                     Ok(c) => c.map(|c| c.to),
-                    Err(Error::Cancelled) => return Err(Error::Cancelled),
+                    Err(e @ (Error::Cancelled | Error::OutOfFuel { .. })) => return Err(e),
                     Err(_) => None,
                 }
             };
