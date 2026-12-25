@@ -5802,6 +5802,425 @@ fn offset_surface_dialog_takes_faces_a_distance_and_the_chain() {
     assert_eq!(back.inputs[0].items.len(), 1);
 }
 
+/// A window of its own faces or sheets: an app with `commands` run, nothing open.
+fn harness_with(commands: &[(&str, serde_json::Value)]) -> crate::scenario::Harness {
+    let mut h = crate::scenario::Harness::new();
+    h.app.home.open = false;
+    for (command, params) in commands {
+        h.app.run(command, params.clone()).unwrap();
+    }
+    h.frames(4);
+    h
+}
+
+/// Two walls 10 high that meet square at (20, 0): `L`, one along y = 0, one along x = 20.
+fn corner_sheet() -> crate::scenario::Harness {
+    harness_with(&[
+        ("sketch.create", json!({"plane":"XY","name":"S"})),
+        ("sketch.line", json!({"points":[[0,0],[20,0],[20,20]]})),
+        ("sketch.finish", json!({})),
+        ("surface.extrude", json!({"sketch":"S","curves":["l1","l2"],"distance":10,"body_name":"L"})),
+    ])
+}
+
+/// The two walls of [`corner_sheet`], picked at their middles.
+const WALLS: [[f64; 3]; 2] = [[10.0, 0.0, 5.0], [20.0, 10.0, 5.0]];
+
+/// The Offset window opened on the faces through `faces`, at `distance`.
+fn open_offset_at(h: &mut crate::scenario::Harness, faces: &[[f64; 3]], distance: &str) {
+    h.app.session.selection = faces.iter().map(|&[x, y, z]| crate::dialogs::face_sel(&h.app.session, Vec3::new(x, y, z)).expect("a face")).collect();
+    h.app.start("surface.offset");
+    h.frames(2);
+    *size_row(h).0 = distance.into();
+    h.frames(2);
+}
+
+/// The Thicken window opened on the body `sheet`, at `thickness`.
+fn open_thicken_on(h: &mut crate::scenario::Harness, sheet: &str, thickness: &str) {
+    h.app.session.selection = vec![Sel::Body { name: sheet.into() }];
+    h.app.start("surface.thicken");
+    h.frames(2);
+    *size_row(h).0 = thickness.into();
+    h.frames(2);
+}
+
+/// The open Offset or Thicken window's size, its switch and its size at the end.
+fn size_row(h: &mut crate::scenario::Harness) -> (&mut String, &mut bool, &mut String) {
+    use crate::dialogs_surface::Surf;
+    match &mut h.app.dialog {
+        Some(Dialog {
+            kind: Kind::Surface(Surf::Offset { distance: size, varies, end, .. } | Surf::Thicken { thickness: size, varies, end, .. }),
+            ..
+        }) => (size, varies, end),
+        _ => panic!("the Offset or Thicken window is open"),
+    }
+}
+
+/// The open Offset window's faces with a distance of their own.
+fn offset_cards(h: &mut crate::scenario::Harness) -> &mut Vec<crate::pick_values::PickValue> {
+    match &mut h.app.dialog {
+        Some(Dialog { kind: Kind::Surface(crate::dialogs_surface::Surf::Offset { own, .. }), .. }) => own,
+        _ => panic!("the Offset window is open"),
+    }
+}
+
+/// Types `value` in the card of the picked face `n` (from 0), as its box does; "" empties it.
+fn type_face_card(h: &mut crate::scenario::Harness, n: usize, value: &str) {
+    let Some(Sel::Face { body, point, .. }) = h.app.dialog.as_ref().unwrap().inputs[0].items.get(n).cloned() else { panic!("face {n}") };
+    let own = offset_cards(h);
+    own.retain(|card| card.point != point);
+    own.push(crate::pick_values::PickValue { body, point, value: value.into(), ends: None, end: String::new() });
+    h.frames(2);
+}
+
+/// Picks `at` as the point of the box `label`: a place on no body, as a saved one is.
+fn pick_place(h: &mut crate::scenario::Harness, label: &str, [x, y, z]: [f64; 3]) {
+    let d = h.app.dialog.as_mut().unwrap();
+    let input = d.inputs.iter_mut().find(|i| i.label == label).expect("the point's box");
+    input.items = vec![Sel::Vertex { body: String::new(), point: Vec3::new(x, y, z) }];
+    h.frames(2);
+}
+
+/// Turns the open window's switch on, with its two points and the size at the end.
+fn vary_between(h: &mut crate::scenario::Harness, switch: &str, start: [f64; 3], end: [f64; 3], size: &str) {
+    h.step(&json!({"click": {"handle": format!("dialog:{switch}")}})).unwrap();
+    h.frames(2);
+    assert!(*size_row(h).1, "the switch is on");
+    assert_picks_placed();
+    pick_place(h, crate::varying_places::START_POINT, start);
+    pick_place(h, crate::varying_places::END_POINT, end);
+    *size_row(h).2 = size.into();
+    h.frames(2);
+}
+
+/// The last feature as it is saved.
+fn last_saved(h: &crate::scenario::Harness) -> serde_json::Value {
+    serde_json::to_value(&h.app.session.doc.features.last().expect("a feature").kind).unwrap()
+}
+
+/// OK on the last feature, opened for editing and left alone, keeps it exactly as it was saved.
+fn ok_keeps_the_last_feature(h: &mut crate::scenario::Harness) {
+    let saved = last_saved(h);
+    edit_last(h);
+    press_ok(h);
+    assert_eq!(last_saved(h), saved, "OK without a change keeps the feature");
+}
+
+/// The area of the body made last.
+fn last_area(h: &crate::scenario::Harness) -> f64 {
+    let state = h.app.session.world_state().unwrap();
+    solidcraft_engine::kernel::measure(&state.bodies.last().unwrap().body).unwrap().area
+}
+
+fn last_volume(h: &crate::scenario::Harness) -> f64 {
+    let state = h.app.session.world_state().unwrap();
+    solidcraft_engine::kernel::measure(&state.bodies.last().unwrap().body).unwrap().volume
+}
+
+const FACES_SWITCH: &str = "ui.varies_across_faces";
+const SHEET_SWITCH: &str = "ui.varies_across_sheet";
+
+/// A face follows the Distance until its card has a distance of its own. The corner sheet's walls
+/// moved by a and b meet at (20 + b, -a): 10 · (20 + b) + 10 · (20 + a) mm². 2 and 4 make 460; the
+/// Distance made 3 moves the first wall alone, 470; the card emptied, both follow it, 460, and the
+/// feature has one distance again, also when it is opened anew.
+#[test]
+fn offset_dialog_gives_a_face_a_distance_of_its_own() {
+    let section = || crate::scenario::rect_of("dialog:section:ui.distance_per_face").is_some();
+    let mut h = corner_sheet();
+    open_offset_at(&mut h, &WALLS[..1], "2 mm");
+    assert!(!section(), "one face has the Distance");
+    h.app.dialog = None;
+    open_offset_at(&mut h, &WALLS, "2 mm");
+    assert!(section());
+    assert_picks_placed();
+    assert_eq!(extend_sent(&h)["distance"], "2 mm", "one distance while both follow it");
+    type_face_card(&mut h, 1, "4 mm");
+    assert_eq!(extend_sent(&h)["distance"], json!(["2 mm", "4 mm"]));
+    press_ok(&mut h);
+    assert!((last_area(&h) - 460.0).abs() < 1e-6, "{}", last_area(&h));
+    ok_keeps_the_last_feature(&mut h);
+    assert!((last_area(&h) - 460.0).abs() < 1e-6);
+
+    edit_last(&mut h);
+    assert_eq!(size_row(&mut h).0, "2 mm");
+    assert_eq!(offset_cards(&mut h).iter().map(|c| c.value.clone()).collect::<Vec<_>>(), ["4 mm"]);
+    *size_row(&mut h).0 = "3 mm".into();
+    h.frames(2);
+    assert_eq!(extend_sent(&h)["distance"], json!(["3 mm", "4 mm"]), "only the face that follows moves");
+    press_ok(&mut h);
+    assert!((last_area(&h) - 470.0).abs() < 1e-6, "{}", last_area(&h));
+
+    edit_last(&mut h);
+    type_face_card(&mut h, 1, "");
+    assert_eq!(extend_sent(&h)["distance"], json!(["3 mm", "3 mm"]), "said for each, or the saved 4 would come back");
+    press_ok(&mut h);
+    assert!((last_area(&h) - 460.0).abs() < 1e-6, "{}", last_area(&h));
+    assert!(last_saved(&h).get("face_distances").is_none());
+    edit_last(&mut h);
+    assert!(offset_cards(&mut h).is_empty(), "turned off, it stays off");
+    assert_eq!(extend_sent(&h)["distance"], "3 mm");
+}
+
+/// The distances stay with their faces in any order, and the Distance greys, its arrow gone, while
+/// no face has it.
+#[test]
+fn offset_dialog_keeps_each_distance_on_its_face() {
+    let mut h = corner_sheet();
+    open_offset_at(&mut h, &WALLS, "2 mm");
+    type_face_card(&mut h, 0, "4 mm");
+    let picks = h.app.dialog.as_ref().unwrap().inputs[0].items.clone();
+    h.app.dialog.as_mut().unwrap().inputs[0].items = vec![picks[1].clone(), picks[0].clone()];
+    h.frames(2);
+    assert_eq!(extend_sent(&h)["distance"], json!(["2 mm", "4 mm"]));
+    let moves = |h: &mut crate::scenario::Harness| h.app.dialog.as_mut().unwrap().primary().is_some();
+    assert!(moves(&mut h));
+    type_face_card(&mut h, 0, "1 mm");
+    assert!(!moves(&mut h), "both have their own");
+    assert!(row_shown("Distance"), "greyed, not gone: nothing below it moves");
+    h.app.dialog.as_mut().unwrap().inputs[0].items = vec![picks[0].clone()];
+    h.frames(2);
+    assert_eq!(extend_sent(&h)["distance"], json!(["4 mm"]), "the face left keeps its own");
+}
+
+/// The Distance from 1 at x = 0 to 4 at x = 20 across the flat 20 × 20 sheet: a sheet that leans,
+/// 20 · √(20² + 3²) mm². OK keeps it as saved. The start made 2 leaves the end: 20 · √(20² + 2²).
+/// Turned off with the size at the start still there, it is that one distance (400) and opens so.
+#[test]
+fn offset_dialog_varies_a_distance_across_the_faces() {
+    let mut h = sheet_and_wall();
+    open_offset_at(&mut h, &[[10.0, 10.0, 0.0]], "1 mm");
+    assert_eq!(extend_sent(&h)["distance"], "1 mm");
+    h.step(&json!({"click": {"handle": format!("dialog:{FACES_SWITCH}")}})).unwrap();
+    h.frames(2);
+    let rows = ["dialog:row:Distance", "dialog:section:Options", "dialog:row:ui.varies_across_faces", "dialog:row:ui.distance_at_end"];
+    let tops = rows.map(|row| crate::scenario::rect_of(row).unwrap_or_else(|| panic!("{row}")).top());
+    assert!(tops.is_sorted(), "the new rows are the last: {tops:?}");
+    let d = h.app.dialog.as_ref().unwrap();
+    assert_eq!(d.inputs[d.active].label, crate::varying_places::START_POINT, "the next click is the start point");
+    let refused = apply_commands(&h.app, d).unwrap_err();
+    assert_eq!(refused, solidcraft_ui_text::tr_by_id("ui.varying_needs_points"), "no place yet");
+    h.step(&json!({"click": {"handle": format!("dialog:{FACES_SWITCH}")}})).unwrap();
+    h.frames(2);
+    assert_eq!(extend_sent(&h)["distance"], "1 mm", "off again");
+
+    vary_between(&mut h, FACES_SWITCH, [0.0, 0.0, 0.0], [20.0, 0.0, 0.0], "");
+    let at = |a: &str, b: &str| json!({"sizes": [{"at": [0.0, 0.0, 0.0], "size": a}, {"at": [20.0, 0.0, 0.0], "size": b}]});
+    assert_eq!(extend_sent(&h)["distance"], at("1 mm", "1 mm"), "an empty end is the Distance");
+    assert!(crate::scenario::rect_of("viewport:size:start").is_some() && crate::scenario::rect_of("viewport:size:end").is_some());
+    *size_row(&mut h).2 = "4 mm".into();
+    h.frames(2);
+    assert_eq!(extend_sent(&h)["distance"], at("1 mm", "4 mm"));
+    press_ok(&mut h);
+    let leaning = |rise: f64| 20.0 * 20f64.det_hypot(rise);
+    assert!((last_area(&h) - leaning(3.0)).abs() < 1e-6, "{}", last_area(&h));
+    ok_keeps_the_last_feature(&mut h);
+    assert!((last_area(&h) - leaning(3.0)).abs() < 1e-6);
+
+    edit_last(&mut h);
+    assert_picks_placed();
+    let (start, varies, end) = size_row(&mut h);
+    assert_eq!((start.as_str(), *varies, end.as_str()), ("1 mm", true, "4 mm"));
+    *start = "2 mm".into();
+    h.frames(2);
+    press_ok(&mut h);
+    assert!((last_area(&h) - leaning(2.0)).abs() < 1e-6, "{}", last_area(&h));
+
+    edit_last(&mut h);
+    h.step(&json!({"click": {"handle": format!("dialog:{FACES_SWITCH}")}})).unwrap();
+    h.frames(2);
+    assert_eq!(extend_sent(&h)["distance"], json!(["2 mm"]), "said as a list, or the saved one would come back");
+    press_ok(&mut h);
+    assert!((last_area(&h) - 400.0).abs() < 1e-6, "{}", last_area(&h));
+    assert!(last_saved(&h).get("varying").is_none());
+    edit_last(&mut h);
+    assert!(!*size_row(&mut h).1, "turned off, it stays off");
+    assert_eq!(extend_sent(&h)["distance"], "2 mm");
+}
+
+/// Three flat faces in a row, 40 × 40 each: 3 on the first, 3 falling to 1.5 across the middle one
+/// and 1.5 on the last. The middle one follows the Distance that varies, the others have their own.
+/// They stay one sheet of 40 · 40 + 40 · √(40² + 1.5²) + 40 · 40 mm², which OK keeps as saved.
+#[test]
+fn offset_dialog_varies_across_one_face_between_two_with_their_own() {
+    let mut h = harness_with(&[
+        ("sketch.create", json!({"plane":"XY","name":"S"})),
+        ("sketch.line", json!({"points":[[0,0],[40,0],[80,0],[120,0]]})),
+        ("sketch.finish", json!({})),
+        ("surface.extrude", json!({"sketch":"S","curves":["l1","l2","l3"],"distance":40,"body_name":"W"})),
+    ]);
+    open_offset_at(&mut h, &[[20.0, 0.0, 20.0], [60.0, 0.0, 20.0], [100.0, 0.0, 20.0]], "3 mm");
+    vary_between(&mut h, FACES_SWITCH, [40.0, 0.0, 0.0], [80.0, 0.0, 0.0], "1.5 mm");
+    // The first face's own is the size at the start: it does not vary.
+    type_face_card(&mut h, 0, "3 mm");
+    type_face_card(&mut h, 2, "1.5 mm");
+    let falling = json!({"sizes": [{"at": [40.0, 0.0, 0.0], "size": "3 mm"}, {"at": [80.0, 0.0, 0.0], "size": "1.5 mm"}]});
+    assert_eq!(extend_sent(&h)["distance"], json!(["3 mm", falling, "1.5 mm"]));
+    press_ok(&mut h);
+    let area = 40.0 * (40.0 + 40f64.det_hypot(1.5) + 40.0);
+    assert!((last_area(&h) - area).abs() < 1e-6, "{}", last_area(&h));
+    ok_keeps_the_last_feature(&mut h);
+    assert!((last_area(&h) - area).abs() < 1e-6);
+    // Opened again with another Distance, the middle face still varies between its own places.
+    edit_last(&mut h);
+    *size_row(&mut h).0 = "2 mm".into();
+    h.frames(2);
+    assert_eq!(extend_sent(&h)["distance"][1], falling);
+}
+
+/// The Thickness from 2 at x = 0 to 4 at x = 20: a wedge of 20 · 20 · 3 = 1200 mm³. OK keeps it as
+/// saved. Turned off with the same Thickness, it is 2 everywhere (800) and stays so: the command
+/// would keep the saved wedge for a plain 2, so the window says 2 at both saved places. A Thickness
+/// changed and turned off is that one, 5 (2000).
+#[test]
+fn thicken_dialog_varies_a_thickness_across_the_sheet() {
+    let at = |a: &str, b: &str| json!({"sizes": [{"at": [0.0, 0.0, 0.0], "size": a}, {"at": [20.0, 0.0, 0.0], "size": b}]});
+    for (thickness, volume) in [("2 mm", 800.0), ("5 mm", 2000.0)] {
+        let mut h = sheet_and_wall();
+        open_thicken_on(&mut h, "Sheet", "2 mm");
+        assert_eq!(extend_sent(&h)["thickness"], "2 mm");
+        vary_between(&mut h, SHEET_SWITCH, [0.0, 0.0, 0.0], [20.0, 0.0, 0.0], "4 mm");
+        assert_eq!(extend_sent(&h)["thickness"], at("2 mm", "4 mm"));
+        press_ok(&mut h);
+        assert!((last_volume(&h) - 1200.0).abs() < 1e-6, "{}", last_volume(&h));
+        ok_keeps_the_last_feature(&mut h);
+        assert!((last_volume(&h) - 1200.0).abs() < 1e-6);
+
+        edit_last(&mut h);
+        assert_picks_placed();
+        assert_eq!(extend_sent(&h)["thickness"], "2 mm", "unchanged: the saved start alone, which keeps the rest");
+        h.step(&json!({"click": {"handle": format!("dialog:{SHEET_SWITCH}")}})).unwrap();
+        *size_row(&mut h).0 = thickness.into();
+        h.frames(2);
+        assert_eq!(extend_sent(&h)["thickness"], at(thickness, thickness));
+        press_ok(&mut h);
+        assert!((last_volume(&h) - volume).abs() < 1e-6, "{thickness}: {}", last_volume(&h));
+        assert!(last_saved(&h).get("varying").is_none());
+        ok_keeps_the_last_feature(&mut h);
+        edit_last(&mut h);
+        assert!(!*size_row(&mut h).1, "turned off, it stays off");
+        assert_eq!(extend_sent(&h)["thickness"], thickness);
+    }
+}
+
+/// The switches show where the command can do it: flat faces, flat sheets. Not with nothing
+/// picked, on a curved sheet or for a solid's bodies; one that is on stays, so it can be turned off.
+#[test]
+fn a_size_varies_across_flat_picks_only() {
+    let mut h = half_cylinder_cut();
+    h.app.start("surface.thicken");
+    h.frames(2);
+    assert!(!row_shown(SHEET_SWITCH), "nothing picked");
+    h.app.dialog = None;
+    open_thicken_on(&mut h, "Sheet", "1 mm");
+    assert!(!row_shown(SHEET_SWITCH), "a curved sheet");
+    h.app.dialog = None;
+    open_offset_at(&mut h, &[[0.0, 10.0, 5.0]], "1 mm");
+    assert!(!row_shown(FACES_SWITCH), "a curved face");
+    h.app.dialog = None;
+
+    let mut h = corner_sheet();
+    open_thicken_on(&mut h, "L", "1 mm");
+    assert!(!row_shown(SHEET_SWITCH), "two walls square to each other are no flat sheet");
+    h.app.dialog = None;
+    open_offset_at(&mut h, &WALLS, "1 mm");
+    assert!(row_shown(FACES_SWITCH), "each of them is a flat face");
+    *size_row(&mut h).1 = true;
+    h.app.dialog.as_mut().unwrap().inputs[0].items.clear();
+    h.frames(2);
+    assert!(row_shown(FACES_SWITCH), "on, it stays to be turned off");
+}
+
+/// In a part moved and turned, the places are picked and shown where the model is, and OK keeps
+/// each feature as saved: an offset leaning from 1 to 4, and a wedge from 2 to 4.
+#[test]
+fn a_size_varies_in_a_moved_and_turned_part() {
+    // The part's (x, y, z) is shown at (z + 20, y + 30, 40 - x).
+    let (start, end, middle) = ([20.0, 30.0, 40.0], [20.0, 30.0, 20.0], [20.0, 40.0, 30.0]);
+    let part = || {
+        harness_with(&[
+            ("component.create", json!({"name":"Part","grounded":false})),
+            ("sketch.create", json!({"plane":"XY","name":"F"})),
+            ("sketch.rectangle.two_point", json!({"p0":[0,0],"p1":[20,20]})),
+            ("sketch.finish", json!({})),
+            ("surface.patch", json!({"sketch":"F","body_name":"Sheet"})),
+            ("occurrence.move", json!({"occurrence":"Part:1","translate":[20,30,40],"axis":[0,1,0],"angle":"90 deg"})),
+        ])
+    };
+    let shown_where_picked = |h: &crate::scenario::Harness| {
+        let d = h.app.dialog.as_ref().unwrap();
+        let places = crate::varying_places::places(&h.app.session, &d.inputs).expect("two places");
+        for (place, [x, y, z]) in places.iter().zip([start, end]) {
+            assert!(place.dist(Vec3::new(x, y, z)) < 1e-6, "{places:?}");
+        }
+    };
+    let mut h = part();
+    open_offset_at(&mut h, &[middle], "1 mm");
+    vary_between(&mut h, FACES_SWITCH, start, end, "4 mm");
+    press_ok(&mut h);
+    let area = 20.0 * 20f64.det_hypot(3.0);
+    assert!((last_area(&h) - area).abs() < 1e-6, "{}", last_area(&h));
+    ok_keeps_the_last_feature(&mut h);
+    edit_last(&mut h);
+    shown_where_picked(&h);
+
+    let mut h = part();
+    let sheet = h.app.session.world_state().unwrap().bodies[0].name.clone();
+    open_thicken_on(&mut h, &sheet, "2 mm");
+    vary_between(&mut h, SHEET_SWITCH, start, end, "4 mm");
+    press_ok(&mut h);
+    assert!((last_volume(&h) - 1200.0).abs() < 1e-6, "{}", last_volume(&h));
+    ok_keeps_the_last_feature(&mut h);
+    edit_last(&mut h);
+    shown_where_picked(&h);
+}
+
+/// Another window with remembered values has the last one's Distance or Thickness, and neither the
+/// faces' own distances nor the places it varied between.
+#[test]
+fn a_varying_size_and_faces_own_are_not_remembered() {
+    let mut h = sheet_and_wall();
+    h.app.preferences.remember_dialog_values = true;
+    open_offset_at(&mut h, &[[10.0, 10.0, 0.0]], "3 mm");
+    vary_between(&mut h, FACES_SWITCH, [0.0, 0.0, 0.0], [20.0, 0.0, 0.0], "4 mm");
+    press_ok(&mut h);
+    open_thicken_on(&mut h, "Sheet", "1 mm");
+    vary_between(&mut h, SHEET_SWITCH, [0.0, 0.0, 0.0], [20.0, 0.0, 0.0], "2 mm");
+    press_ok(&mut h);
+    for (command, pick, size) in [
+        ("surface.offset", crate::dialogs::face_sel(&h.app.session, Vec3::new(30.0, 8.0, 0.0)), "3 mm"),
+        ("surface.thicken", Some(Sel::Body { name: "Wall".into() }), "1 mm"),
+    ] {
+        h.app.session.selection = pick.into_iter().collect();
+        h.app.start(command);
+        h.frames(2);
+        let (main, varies, end) = size_row(&mut h);
+        assert_eq!((main.as_str(), *varies, end.as_str()), (size, false, ""), "{command}");
+        h.app.dialog = None;
+    }
+}
+
+/// Every size the windows hold is a length in the design's unit, the saved copies too; an empty
+/// size at the end is none.
+#[test]
+fn varying_sizes_are_lengths_and_an_empty_end_is_not() {
+    let count = |h: &crate::scenario::Harness| {
+        let mut kind = h.app.dialog.as_ref().unwrap().kind.clone();
+        crate::length_input::fields(&h.app.session.doc, &mut kind).len()
+    };
+    let mut h = sheet_and_wall();
+    open_thicken_on(&mut h, "Sheet", "2 mm");
+    vary_between(&mut h, SHEET_SWITCH, [0.0, 0.0, 0.0], [20.0, 0.0, 0.0], "");
+    assert_eq!(count(&h), 1);
+    *size_row(&mut h).2 = "4 mm".into();
+    h.frames(2);
+    assert_eq!(count(&h), 2);
+    press_ok(&mut h);
+    edit_last(&mut h);
+    // Both sizes, each with its saved copy, and the saved start that keeps the feature.
+    assert_eq!(count(&h), 5);
+}
+
 #[test]
 fn patch_dialog_fills_a_loop_of_edges_that_is_not_planar() {
     // A box with its top cut away by a sideways cylinder: its rim is a closed loop of four

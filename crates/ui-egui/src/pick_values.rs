@@ -264,8 +264,10 @@ impl SheetLines {
     /// The two ends of the edge `x`, where its distance can vary along it.
     fn ends(&self, s: &Session, x: &Sel) -> Option<[Vec3; 2]> {
         let Sel::Edge { body, index, .. } = x else { return None };
-        let read = |held: &mut ReadLines| held.bodies.entry(body.clone()).or_insert_with(|| straight_edges(s, body)).clone();
-        self.read(s, read)??.get(*index).copied()
+        self.read(s, |held| {
+            let lines = held.bodies.entry(body.clone()).or_insert_with(|| straight_edges(s, body));
+            lines.as_ref()?.get(*index).copied()
+        })?
     }
 
     /// Whether `body` is an open sheet whose faces all lie on one plane.
