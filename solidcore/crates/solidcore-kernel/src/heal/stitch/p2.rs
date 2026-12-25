@@ -34,9 +34,9 @@
 //! - `DoStitching`'s edge gluing skips a lamina pair that crosses another lamina edge on
 //!   the same curve round it, where each face there meets that curve once (`RadialGlue`;
 //!   #2506, not upstream).
-//! - `DoStitching`'s edge gluing skips a lamina pair whose faces the edges joined so far, and
-//!   those with no other partner, already turn against each other, where three or more lamina
-//!   edges lie on one curve ([`super::one_way`]; not upstream).
+//! - `DoStitching`'s edge gluing skips a lamina pair that would leave the faces no one way to
+//!   face, or other lamina edges no partner, where three or more lamina edges lie on one curve
+//!   and their faces bound no closed space ([`super::one_way`]; not upstream).
 //! - `DoStitching`'s region nesting sets the void flags by nesting
 //!   (`SM_VS_NESTEDSOLID`) where the faces came in loose (no region but the infinite
 //!   one), no lamina edge is left, every shell is closed and there are more than two
@@ -189,13 +189,10 @@ impl RadialGlue {
         })
     }
 
-    /// How far edge `e`'s curve at `t` is from [`Self::point`], and whether it runs along
-    /// [`Self::axis`] there, not against it.
-    pub(super) fn meets(&self, k: &Kernel, b: &Brep, (e, t): (EdgeId, f64)) -> Result<(f64, bool)> {
-        let curve = curve_of(b, e)?;
-        let distance = curve.evaluate_point(k, t)?.distance(self.point);
-        let runs = tangent(&curve.evaluate(k, t, 1, true, true)?)?;
-        Ok((distance, runs.dot(self.axis) >= 0.0))
+    /// Whether edge `e`'s curve runs along [`Self::axis`] at `t`, not against it.
+    pub(super) fn runs_along(&self, k: &Kernel, b: &Brep, (e, t): (EdgeId, f64)) -> Result<bool> {
+        let runs = tangent(&curve_of(b, e)?.evaluate(k, t, 1, true, true)?)?;
+        Ok(runs.dot(self.axis) >= 0.0)
     }
 
     /// Whether gluing `first` to `second` (each with its curve parameter at
@@ -259,17 +256,29 @@ impl RadialGlue {
     /// and, unless both are lines between the same vertices, stays within it over the
     /// whole edge (five samples, then the precise distance unless [`Self::fast`]). A
     /// curve that only touches `e`'s at the point is not on it.
-    pub(super) fn coincident(
+    fn coincident(
+        &self,
+        k: &mut Kernel,
+        b: &Brep,
+        first: (EdgeId, f64),
+        o: EdgeId,
+    ) -> Result<Option<f64>> {
+        let tol = smos_max(
+            self.tolerance,
+            edge::tolerance(b, o)? + edge::tolerance(b, first.0)?,
+        );
+        self.coincident_within(k, b, first, o, tol)
+    }
+
+    /// [`Self::coincident`] at the tolerance `tol`.
+    pub(super) fn coincident_within(
         &self,
         k: &mut Kernel,
         b: &Brep,
         (e, t): (EdgeId, f64),
         o: EdgeId,
+        tol: f64,
     ) -> Result<Option<f64>> {
-        let tol = smos_max(
-            self.tolerance,
-            edge::tolerance(b, o)? + edge::tolerance(b, e)?,
-        );
         let o_ivl = edge::interval(b, o)?;
         let o_curve = curve_of(b, o)?;
         let dropped = match o_curve.drop_point(
@@ -1173,9 +1182,10 @@ impl Stitch<'_> {
             // glued are connected to common vertices at both their ends.
             // (not upstream) in one run, as the vertices' (`EdgeGlues`)
             let vertices = bp1::vertices(b, None)?;
-            // (not upstream) where three or more lamina edges lie on one curve, the pairs that
-            // would leave the faces no one way to face. A stitch that lets more than two faces
-            // share an edge joins them all, and one kept to a list of edges keeps to it
+            // (not upstream) where three or more lamina edges of faces that bound no closed
+            // space lie on one curve, the pairs that leave the faces one way to face. A stitch
+            // that lets more than two faces share an edge joins them all, and one kept to a
+            // list of edges keeps to it
             let mut one_way = if self.making_manifold_solid && candidate_edges.is_none() {
                 OneWay::before_joining(k, b, tol_3d, self.fast_edge_compare, self.strict_tolerance)?
             } else {
@@ -1346,14 +1356,6 @@ impl Stitch<'_> {
                         continue;
                     }
 
-                    // (not upstream) skip a pair that would leave the faces no one way to face
-                    if one_way
-                        .as_deref()
-                        .is_some_and(|known| known.contradicts(e, test_e))
-                    {
-                        continue;
-                    }
-
                     // Skip this one if there is a Candidate list and neither the edge
                     // nor its mate is on it.
                     if restricted && !cand_edges.contains(&test_e) && !cand_edges.contains(&e) {
@@ -1485,19 +1487,17 @@ impl Stitch<'_> {
                                 others.push(o);
                             }
                         }
-                        let glue = RadialGlue {
-                            point: mid_pnt,
-                            axis: tangent(&pv)?,
-                            tolerance: tol_3d,
-                            fast: self.fast_edge_compare,
-                        };
-                        if glue.crosses(
-                            k,
-                            b,
-                            (e, e_ivl.evaluate(0.5)),
-                            (test_e, dropped.parameter),
-                            &others,
-                        )? {
+                        let middle = e_ivl.evaluate(0.5);
+                        let glue = RadialGlue::at(k, b, e, middle, tol_3d, self.fast_edge_compare)?;
+                        if glue.crosses(k, b, (e, middle), (test_e, dropped.parameter), &others)? {
+                            continue;
+                        }
+                        // (not upstream) skip a pair that would leave the faces no one way to
+                        // face, or later edges on the line no partner
+                        if one_way
+                            .as_deref_mut()
+                            .is_some_and(|known| !known.may_join(e, test_e))
+                        {
                             continue;
                         }
                     }
