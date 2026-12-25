@@ -1809,21 +1809,21 @@ fn a_fillet_that_splits_a_cut_piece_keeps_the_new_piece_tied_to_its_source() {
     }
 }
 
-/// A projected spline and projected text are refused for a live cut, with the way out named.
+/// A projected spline whose link is lost is refused for a live cut, with the way out named. With
+/// its link it is cut live since #40069.
 #[test]
 fn live_cut_refuses_what_it_cannot_follow() {
     let mut s = Session::default();
-    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Source"}));
-    run(&mut s, "sketch.spline.fit_point", json!({"points": [[0, 0], [10, 8], [20, 0], [30, 8]], "ids": ["s1"]}));
+    let (station, target) = s_station_projected(&mut s);
     run(&mut s, "sketch.finish", json!({}));
-    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Target"}));
-    run(&mut s, "sketch.project", json!({"refs": [{"sketch": "Source", "curve": "s1"}]}));
-    let sk = s.doc.sketch(s.active_sketch.unwrap()).unwrap();
-    let id = sk.curves.iter().find(|c| c.link.is_some() && c.kind.is_freeform()).unwrap().id.clone();
+    run(&mut s, "sketch.edit", json!({"sketch": station}));
+    run(&mut s, "sketch.delete", json!({"entities": ["s1"]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "sketch.edit", json!({"sketch": target}));
     let before = s.doc.to_json();
     for cmd in ["sketch.trim", "sketch.break"] {
-        let e = s.execute(cmd, &json!({"curve": id, "at": [10, 8]})).unwrap_err().to_string();
-        assert!(e.contains("Break Link"), "{cmd}: {e}");
+        let e = s.execute(cmd, &json!({"curve": "s1", "at": [0, 0]})).unwrap_err().to_string();
+        assert!(e.contains("lost") && e.contains("Break Link"), "{cmd}: {e}");
     }
     assert_eq!(s.doc.to_json(), before, "a refusal changes nothing");
 }
@@ -9753,4 +9753,529 @@ fn features_on_a_refined_projection_saved_by_0_72_0_still_build() {
     builds(&s, REFINED, "`Lower` edited, then refined");
     refine(&mut other);
     builds(&other, REFINED, "`Lower` edited, saved, opened, then refined");
+}
+
+/// The S curve `y = x - x³/900` from (-30, 0) to (30, 0), 0 to 20 higher.
+fn on_s(x: f64, up: f64) -> cad_values::Vec2 {
+    cad_values::Vec2::new(x, x - x * x * x / 900.0 + up)
+}
+
+/// The point of that curve at `x`, as a command takes it.
+fn at_s(x: f64) -> [f64; 2] {
+    let p = on_s(x, 0.0);
+    [p.x, p.y]
+}
+
+/// `Station` on XY with that curve as a control point spline `s1` of degree 3 with a knot at its
+/// middle: its control points are the cubic's polar form at three neighbouring knots of -30 (four
+/// times), 0 and 30 (four times), `x` their mean and `y` that mean less their product over 900.
+/// Then `Target`, open for editing, with the curve projected as `s1`. Returns both sketches.
+fn s_station_projected(s: &mut Session) -> (u64, u64) {
+    let station = run(s, "sketch.create", json!({"plane": "XY", "name": "Station"}))["sketch"].as_u64().unwrap();
+    run(s, "sketch.spline.control_point", json!({"points": [[-30, 0], [-20, -20], [0, 0], [20, 20], [30, 0]]}));
+    run(s, "sketch.finish", json!({}));
+    let target = run(s, "sketch.create", json!({"plane": "XY", "name": "Target"}))["sketch"].as_u64().unwrap();
+    run(s, "sketch.project", json!({"refs": [{"sketch": station, "curve": "s1"}]}));
+    (station, target)
+}
+
+/// A fixed line x = `x` with the id `id` in the open sketch.
+fn rail(s: &mut Session, id: &str, x: f64) {
+    run(s, "sketch.line", json!({"points": [[x, -60], [x, 60]], "ids": [id], "connect": false, "infer": false}));
+    run(s, "sketch.constraint.fix", json!({"entity": id, "fixed": true}));
+}
+
+/// Moves all of the station's curve and goes back to the sketch `then`.
+fn move_station(s: &mut Session, station: u64, by: [f64; 2], then: u64) {
+    if s.active_sketch.is_some() {
+        run(s, "sketch.finish", json!({}));
+    }
+    run(s, "sketch.edit", json!({"sketch": station}));
+    run(s, "sketch.move", json!({"entities": ["s1"], "translate": by}));
+    run(s, "sketch.finish", json!({}));
+    run(s, "sketch.edit", json!({"sketch": then}));
+}
+
+/// The ids of the two end points of curve `id`, start first.
+fn end_ids(sk: &solidcraft_sketch::Sketch, id: &str) -> [String; 2] {
+    let (a, b) = sk.curves[sk.curve_index(id).unwrap()].kind.ends().unwrap();
+    [sk.points[a].id.clone(), sk.points[b].id.clone()]
+}
+
+/// Thirty-three points of the control spline `id`, evenly spaced in its own parameter.
+fn along_piece(sk: &solidcraft_sketch::Sketch, id: &str) -> Vec<cad_values::Vec2> {
+    let solidcraft_sketch::CurveKind::Spline { pts, degree, nurbs: Some(nurbs), .. } = &sk.curves[sk.curve_index(id).unwrap()].kind else {
+        panic!("{id} is no spline with knots")
+    };
+    let at: Vec<cad_values::Vec2> = pts.iter().map(|p| sk.points[*p].pos).collect();
+    (0..=32).map(|i| nurbs.point(&at, *degree, f64::from(i) / 32.0).unwrap()).collect()
+}
+
+/// `id` is a live piece of the S curve `up` higher, from x = `from` to x = `to`: every point of it
+/// fulfils the curve's equation.
+fn assert_on_s(sk: &solidcraft_sketch::Sketch, id: &str, [from, to]: [f64; 2], up: f64, what: &str) {
+    let curve = &sk.curves[sk.curve_index(id).unwrap()];
+    assert_eq!(curve.cut_from.as_deref(), Some("s1"), "{what}: {id} is live");
+    let at = along_piece(sk, id);
+    assert!(at[0].dist(on_s(from, up)) < 1e-5 && at[32].dist(on_s(to, up)) < 1e-5, "{what}: {id} from {:?} to {:?}", at[0], at[32]);
+    let miss = at.iter().map(|p| p.dist(on_s(p.x, up))).fold(0.0, f64::max);
+    assert!(miss < 1e-6, "{what}: {id} is {miss} off the curve");
+}
+
+/// #40069: Trim takes the middle out of a projected spline between two lines, and both pieces stay
+/// on the spline: after it moved by 20 they end on the same lines, where the spline crosses them
+/// now, and at its own ends. The spline stays in its link, hidden, and only the ends of a piece
+/// show as points. One undo step; saved and opened again, the sketch solves to the same bits. An
+/// end that was never cut is free along the spline: one freedom each.
+#[test]
+fn trimming_a_projected_spline_leaves_pieces_that_follow_it() {
+    let mut s = Session::default();
+    let (station, target) = s_station_projected(&mut s);
+    rail(&mut s, "left", -10.0);
+    rail(&mut s, "right", 12.0);
+    let (before, undo) = (s.doc.to_json(), s.undo.len());
+    let r = run(&mut s, "sketch.trim", json!({"curve": "s1", "at": [0, 0]}));
+    let pieces = ids(&r["result"]["pieces"]);
+    assert_eq!(pieces.len(), 2, "{r}");
+    assert_eq!(r["result"]["follows"], json!("s1"), "{r}");
+    let held: Vec<Value> = r["result"]["ends"].as_array().unwrap().iter().map(|e| e["held_on"].clone()).collect();
+    assert_eq!(held, [json!([]), json!(["left"]), json!(["right"]), json!([])], "{r}");
+    assert_eq!(r["sketch"]["dof"], json!(2), "{r}");
+    assert_eq!(s.undo.len(), undo + 1, "one undo step");
+    let sk = s.doc.sketch(target).unwrap();
+    let source = sk.curve_index("s1").unwrap();
+    assert!(sk.curves[source].link.is_some() && sk.cut_source_of(source) && !crate::view::sketch_curve_visible(sk, source));
+    for id in &pieces {
+        let points = sk.curves[sk.curve_index(id).unwrap()].kind.point_ids();
+        let shown: Vec<bool> = points.iter().map(|p| crate::view::sketch_point_visible(sk, *p)).collect();
+        assert_eq!(shown, (0..points.len()).map(|i| i == 0 || i + 1 == points.len()).collect::<Vec<_>>(), "{id}");
+    }
+    let check = |sk: &solidcraft_sketch::Sketch, up: f64, what: &str| {
+        assert_on_s(sk, &pieces[0], [-30.0, -10.0], up, what);
+        assert_on_s(sk, &pieces[1], [12.0, 30.0], up, what);
+    };
+    check(sk, 0.0, "cut");
+    move_station(&mut s, station, [0.0, 20.0], target);
+    check(&evaluated(&s, target), 20.0, "moved");
+    // Saved and opened again: the same.
+    let opened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+    assert_eq!(evaluated(&opened, target), evaluated(&s, target));
+    while s.doc.to_json() != before {
+        assert!(s.undo.len() > undo, "Undo puts the spline back whole");
+        run(&mut s, "edit.undo", json!({}));
+    }
+}
+
+/// Break makes two pieces with one point between them, free along the spline: with the two outer
+/// ends that is three freedoms. The point is dragged from x = 10 to x = -10, over the spline's
+/// knot at x = 0, and then the outer end of the second piece from x = 30 to x = 20: the pointer
+/// is on the spline, so both reach it. Both pieces follow at every step with the ids and the
+/// number of points they had. A drag past the other end stops before it. In a live drag (its frames
+/// solve nothing but the sketch) and in a scripted one the same.
+#[test]
+fn the_ends_of_the_pieces_of_a_broken_projected_spline_drag_along_it() {
+    for live in [true, false] {
+        let mut s = Session::default();
+        let (_, target) = s_station_projected(&mut s);
+        let at = on_s(10.0, 0.0);
+        let r = run(&mut s, "sketch.break", json!({"curve": "s1", "points": [[at.x, at.y]]}));
+        let pieces = ids(&r["curves"]);
+        assert_eq!((pieces.len(), &r["follows"], &r["sketch"]["dof"]), (2, &json!("s1"), &json!(3)), "{r}");
+        let shape = |s: &Session| -> Vec<Vec<String>> {
+            let sk = s.doc.sketch(target).unwrap();
+            pieces
+                .iter()
+                .map(|id| sk.curves[sk.curve_index(id).unwrap()].kind.point_ids().iter().map(|p| sk.points[*p].id.clone()).collect())
+                .collect()
+        };
+        let points = shape(&s);
+        let [first, second] = [&pieces[0], &pieces[1]].map(|id| end_ids(s.doc.sketch(target).unwrap(), id));
+        assert_eq!(first[1], second[0], "one point between the two");
+        let mut drag = |s: &mut Session, point: &str, from: f64, to: f64| {
+            let (from, to) = (on_s(from, 0.0), on_s(to, 0.0));
+            let r = run(s, "sketch.drag", json!({"entity": point, "from": [from.x, from.y], "to": [to.x, to.y], "live": live}));
+            assert_eq!(shape(s), points, "live {live}: {point}");
+            cad_values::Vec2::new(r["at"][0].as_f64().unwrap(), r["at"][1].as_f64().unwrap())
+        };
+        for (from, to) in [(10.0, 4.0), (4.0, -4.0), (-4.0, -10.0)] {
+            let got = drag(&mut s, &first[1], from, to);
+            assert!(got.dist(on_s(to, 0.0)) < 1e-5, "live {live}: {got:?}, not at x = {to}");
+            assert_on_s(s.doc.sketch(target).unwrap(), &pieces[0], [-30.0, to], 0.0, "the first piece");
+            assert_on_s(s.doc.sketch(target).unwrap(), &pieces[1], [to, 30.0], 0.0, "the second piece");
+        }
+        let got = drag(&mut s, &second[1], 30.0, 20.0);
+        assert!(got.dist(on_s(20.0, 0.0)) < 1e-5, "live {live}: {got:?}");
+        assert_on_s(s.doc.sketch(target).unwrap(), &pieces[1], [-10.0, 20.0], 0.0, "shortened");
+        let got = drag(&mut s, &second[1], 20.0, -25.0);
+        assert!(got.x > -10.0, "live {live}: the end stops before the other one: {got:?}");
+        assert_on_s(s.doc.sketch(target).unwrap(), &pieces[1], [-10.0, got.x], 0.0, "stopped");
+        // A piece is the projected curve: grabbed in its middle, it stays.
+        let before = s.doc.sketch(target).unwrap().clone();
+        run(&mut s, "sketch.drag", json!({"entity": pieces[0], "from": [-20, -11.1], "to": [-20, 10], "live": live}));
+        assert_eq!(s.doc.sketch(target).unwrap().points, before.points);
+        if live {
+            let r = run(&mut s, "sketch.drag_end", json!({}));
+            assert_eq!(r["sketch"]["solved"], json!(true), "{r}");
+        }
+    }
+}
+
+/// The left half of a projected ellipse with half axes 20 and 10, cut by x = 0, and then without
+/// the line that cut it: its ends stay on the ellipse and drag along it. A quarter of an ellipse
+/// is a quarter of its length, so the piece is 1/2 of it, with its start (0, 10) dragged on to
+/// (20, 0) 3/4, back again 1/2, and at (-20, 0) 1/4. Every point fulfils `(x/20)² + (y/10)² = 1`.
+/// The start is never dragged past the end at (0, -10).
+#[test]
+fn the_end_of_a_piece_of_a_projected_ellipse_drags_over_its_start_and_back() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Station"}));
+    run(&mut s, "sketch.ellipse", json!({"center": [0, 0], "major": [20, 0], "minor_radius": 10}));
+    run(&mut s, "sketch.finish", json!({}));
+    let target = run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Target"}))["sketch"].as_u64().unwrap();
+    run(&mut s, "sketch.project", json!({"refs": [{"sketch": "Station", "curve": "e1"}]}));
+    rail(&mut s, "cut", 0.0);
+    let r = run(&mut s, "sketch.trim", json!({"curve": "e1", "at": [20, 0]}));
+    let piece = ids(&r["result"]["pieces"])[0].clone();
+    run(&mut s, "sketch.delete", json!({"entities": ["cut"]}));
+    let length = |s: &Session| {
+        let sk = s.doc.sketch(target).unwrap();
+        for p in along_piece(sk, &piece) {
+            assert!(((p.x / 20.0) * (p.x / 20.0) + (p.y / 10.0) * (p.y / 10.0) - 1.0).abs() < 1e-7, "{p:?}");
+        }
+        let [a, b] = sk.curves[sk.curve_index(&piece).unwrap()].cut_span.expect("a live piece");
+        (b - a).abs()
+    };
+    assert!((length(&s) - 0.5).abs() < 1e-6);
+    let sk = s.doc.sketch(target).unwrap();
+    let start = end_ids(sk, &piece).into_iter().find(|p| sk.points[sk.point_index(p).unwrap()].pos.y > 0.0).unwrap();
+    let d = 0.5_f64.sqrt();
+    let mut at = [0.0, 10.0];
+    for (to, share) in [
+        ([20.0 * d, 10.0 * d], None),
+        ([20.0, 0.0], Some(0.75)),
+        ([20.0 * d, 10.0 * d], None),
+        ([0.0, 10.0], Some(0.5)),
+        ([-20.0 * d, 10.0 * d], None),
+        ([-20.0, 0.0], Some(0.25)),
+    ] {
+        run(&mut s, "sketch.drag", json!({"entity": start, "from": at, "to": to, "live": true}));
+        at = to;
+        let got = length(&s);
+        assert!(share.is_none_or(|share: f64| (got - share).abs() < 1e-5), "{to:?}: {got} of the ellipse");
+    }
+    for to in [[-20.0 * d, -10.0 * d], [0.0, -10.0], [20.0 * d, -10.0 * d]] {
+        run(&mut s, "sketch.drag", json!({"entity": start, "from": at, "to": to, "live": true}));
+        at = to;
+        assert!(length(&s) < 0.25 + 1e-5, "not past the end and round again");
+    }
+    run(&mut s, "sketch.drag_end", json!({}));
+}
+
+/// The line that cuts a projected spline is itself projected, from `Rails`, and moves: the piece's
+/// end goes along, from x = -10 to x = -15. Moved to x = 100 it no longer meets the spline: the sketch
+/// says so, and the whole piece is as last solved. Moved to the line at x = 12 that holds the
+/// other end, it leaves the piece no length: a warning, and its last shape. Back at x = -10 all is
+/// as it was, with the same ids.
+#[test]
+fn a_piece_keeps_its_last_shape_while_its_cutters_give_it_none() {
+    let mut s = Session::default();
+    let rails = run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Rails"}))["sketch"].as_u64().unwrap();
+    run(&mut s, "sketch.line", json!({"points": [[-10, -60], [-10, 60]], "infer": false}));
+    run(&mut s, "sketch.finish", json!({}));
+    let (_, target) = s_station_projected(&mut s);
+    run(&mut s, "sketch.project", json!({"refs": [{"sketch": "Rails", "curve": "l1"}]}));
+    rail(&mut s, "right", 12.0);
+    run(&mut s, "sketch.trim", json!({"curve": "s1", "at": at_s(-20.0)}));
+    let r = run(&mut s, "sketch.trim", json!({"curve": pieces_of(s.doc.sketch(target).unwrap(), "s1")[0], "at": at_s(20.0)}));
+    let piece = r["result"]["trimmed"].as_str().unwrap().to_string();
+    assert_eq!(ids(&r["result"]["pieces"]), [piece.clone()], "a piece cut again keeps its id: {r}");
+    let whole = evaluated(&s, target);
+    assert_on_s(&whole, &piece, [-10.0, 12.0], 0.0, "cut twice");
+    run(&mut s, "sketch.finish", json!({}));
+    let mut x = -10.0;
+    let mut move_rail = |s: &mut Session, to: f64| {
+        run(s, "sketch.edit", json!({"sketch": rails}));
+        run(s, "sketch.move", json!({"entities": ["l1"], "translate": [to - x, 0.0]}));
+        run(s, "sketch.finish", json!({}));
+        x = to;
+        let result = s.model.result(target).unwrap();
+        (evaluated(s, target), result.warning.clone().or(result.error.as_ref().map(|e| e.to_string())).unwrap_or_default())
+    };
+    let (sk, said) = move_rail(&mut s, -15.0);
+    assert_on_s(&sk, &piece, [-15.0, 12.0], 0.0, "moved");
+    assert_eq!(said, "");
+    let (sk, said) = move_rail(&mut s, 100.0);
+    // Where it last solved: as stored, or as shown before.
+    let from = if along_piece(&sk, &piece)[0].x < -12.0 { -15.0 } else { -10.0 };
+    assert_on_s(&sk, &piece, [from, 12.0], 0.0, "ends and inside of one state");
+    assert!(!said.is_empty(), "the sketch does not solve");
+    let (_, said) = move_rail(&mut s, 12.0);
+    assert!(said.contains(&format!("the ends of {piece} met on the projected curve")), "{said}");
+    let (sk, said) = move_rail(&mut s, -10.0);
+    assert_on_s(&sk, &piece, [-10.0, 12.0], 0.0, "back");
+    assert_eq!(said, "");
+    assert_eq!(sk.points.iter().map(|p| &p.id).collect::<Vec<_>>(), whole.points.iter().map(|p| &p.id).collect::<Vec<_>>());
+}
+
+/// Deleting each constraint of a piece in turn, and the line that cut it. Without the cutter's
+/// constraint, or the line, the end stays on the spline and drags along it. Without what holds an
+/// end on the spline, the piece is an ordinary spline, which the reply names. An end is never off
+/// the spline with the piece still live. After the station moves by 20 the end that is held
+/// nowhere else is at its share of the length.
+#[test]
+fn deleting_what_holds_a_piece_leaves_it_live_or_releases_it_and_says_so() {
+    let mut s = Session::default();
+    let (station, target) = s_station_projected(&mut s);
+    rail(&mut s, "left", -10.0);
+    let r = run(&mut s, "sketch.trim", json!({"curve": "s1", "at": at_s(-20.0)}));
+    let piece = ids(&r["result"]["pieces"])[0].clone();
+    let sk = s.doc.sketch(target).unwrap();
+    let source = sk.curve_index("s1").unwrap();
+    let mut held: Vec<(String, bool)> = sk
+        .constraints
+        .iter()
+        .map(|k| (k.id.clone(), matches!(k.kind, solidcraft_sketch::ConstraintKind::PointOnCurve { c, .. } if c == source)))
+        .collect();
+    assert_eq!(held.iter().filter(|(_, tie)| *tie).count(), 2, "each end is held on the spline: {held:?}");
+    assert_eq!(held.len(), 3, "and one on the line: {held:?}");
+    held.push(("left".into(), false));
+    for (id, tie) in held {
+        let r = run(&mut s, "sketch.delete", json!({"entities": [id]}));
+        let sk = s.doc.sketch(target).unwrap();
+        if tie {
+            assert_eq!(r["sketch"]["released"], json!([piece]), "{r}");
+            let curve = &sk.curves[sk.curve_index(&piece).unwrap()];
+            assert!(curve.cut_from.is_none() && curve.kind.point_ids().iter().all(|p| !sk.points[*p].fixed));
+        } else {
+            assert!(r["sketch"].get("released").is_none(), "{r}");
+            assert_eq!(r["sketch"]["dof"], json!(2), "both ends are free along the spline: {r}");
+            assert_on_s(sk, &piece, [-10.0, 30.0], 0.0, &id);
+            move_station(&mut s, station, [0.0, 20.0], target);
+            assert_on_s(&evaluated(&s, target), &piece, [-10.0, 30.0], 20.0, &id);
+        }
+        while s.doc.sketch(target).unwrap().curve_index("left").is_none()
+            || s.doc.sketch(target).unwrap().constraints.len() < 3
+            || evaluated(&s, station).points[1].pos.y != 0.0
+        {
+            run(&mut s, "edit.undo", json!({}));
+        }
+        if s.active_sketch != Some(target) {
+            run(&mut s, "sketch.edit", json!({"sketch": target}));
+        }
+    }
+}
+
+/// What a piece of a projected spline refuses, and with what reason: whatever would shape it
+/// another way than its source does, hold one of the points computed from it, or measure its length.
+/// Each refusal leaves the design as it was.
+#[test]
+fn a_piece_of_a_projected_spline_refuses_what_its_source_decides() {
+    let mut s = Session::default();
+    let (_, target) = s_station_projected(&mut s);
+    rail(&mut s, "left", -10.0);
+    run(&mut s, "sketch.point", json!({"point": [50, 50]}));
+    let r = run(&mut s, "sketch.trim", json!({"curve": "s1", "at": at_s(-20.0)}));
+    let piece = ids(&r["result"]["pieces"])[0].clone();
+    let sk = s.doc.sketch(target).unwrap();
+    let inner = sk.points[sk.curves[sk.curve_index(&piece).unwrap()].kind.point_ids()[1]].id.clone();
+    let free = sk.points.iter().find(|p| p.pos == cad_values::Vec2::new(50.0, 50.0)).unwrap().id.clone();
+    let follows = "follows a projected curve";
+    let before = s.doc.to_json();
+    for (cmd, params, why) in [
+        ("sketch.extend", json!({"curve": piece, "at": [29, 2]}), "drag its end along the projected curve instead"),
+        ("sketch.extend", json!({"curves": [piece, "left"]}), "drag its end along the projected curve instead"),
+        ("sketch.fillet", json!({"a": piece, "b": "left", "radius": 1}), follows),
+        ("sketch.chamfer.equal_distance", json!({"a": piece, "b": "left", "distance": 1}), follows),
+        ("sketch.mirror", json!({"entities": [piece], "line": "left"}), follows),
+        ("sketch.pattern.rectangular", json!({"entities": [piece], "count": 2, "spacing": 80}), follows),
+        ("sketch.spline.control_polygon", json!({"curve": piece}), follows),
+        ("sketch.spline.reverse", json!({"curve": piece}), follows),
+        ("sketch.spline.handles", json!({"curve": piece}), follows),
+        ("sketch.spline.insert_point", json!({"curve": piece, "at": [0, 0]}), follows),
+        ("sketch.spline.remove_point", json!({"curve": piece, "point": inner}), follows),
+        ("sketch.point.divide", json!({"curve": piece, "segments": 3}), follows),
+        ("sketch.constraint.coincident", json!({"a": free, "b": inner}), "is inside"),
+        ("sketch.constraint.fix", json!({"entity": inner, "fixed": false}), "is inside"),
+        ("sketch.delete", json!({"entities": [inner]}), "is inside"),
+        ("sketch.line", json!({"points": [inner, [20, 50]], "infer": false}), "is inside"),
+        ("sketch.move", json!({"entities": [inner], "translate": [1, 1]}), "is inside"),
+        ("sketch.group.make", json!({"curves": [piece]}), "break the link"),
+        ("sketch.trim", json!({"curve": "s1", "at": [0, 0]}), "already cut into"),
+    ] {
+        let e = s.execute(cmd, &params).expect_err(cmd).to_string();
+        assert!(e.contains(why), "{cmd} {params}: {e}");
+        assert_eq!(s.doc.to_json(), before, "{cmd}: a refusal changes nothing");
+    }
+}
+
+/// A copy of a piece is an ordinary spline with free points, moved it is one too, and Break Link
+/// makes the piece one in place and takes the hidden source away. Deleting the last piece takes the
+/// source as well.
+#[test]
+fn a_copied_moved_or_unlinked_piece_is_an_ordinary_spline() {
+    let mut s = Session::default();
+    let (_, target) = s_station_projected(&mut s);
+    rail(&mut s, "left", -10.0);
+    let r = run(&mut s, "sketch.trim", json!({"curve": "s1", "at": at_s(-20.0)}));
+    let piece = ids(&r["result"]["pieces"])[0].clone();
+    let shape = along_piece(s.doc.sketch(target).unwrap(), &piece);
+    let ordinary = |s: &Session, id: &str, up: f64| {
+        let sk = s.doc.sketch(target).unwrap();
+        let curve = &sk.curves[sk.curve_index(id).unwrap()];
+        assert!(curve.cut_from.is_none() && curve.cut_span.is_none() && curve.link.is_none(), "{curve:?}");
+        assert!(curve.kind.point_ids().iter().all(|p| !sk.points[*p].fixed));
+        for (p, q) in along_piece(sk, id).iter().zip(&shape) {
+            assert!(p.dist(*q + cad_values::Vec2::new(0.0, up)) < 1e-6, "{p:?}, not {up} over {q:?}");
+        }
+    };
+    let r = run(&mut s, "sketch.move", json!({"entities": [piece], "translate": [0, 50], "copy": true}));
+    ordinary(&s, &ids(&r["curves"])[0], 50.0);
+    assert_on_s(s.doc.sketch(target).unwrap(), &piece, [-10.0, 30.0], 0.0, "the original stays live");
+    run(&mut s, "edit.undo", json!({}));
+    let r = run(&mut s, "sketch.move", json!({"entities": [piece], "translate": [0, 50]}));
+    assert!(!r["released"].as_array().unwrap().is_empty(), "the constraints that held it are named: {r}");
+    ordinary(&s, &piece, 50.0);
+    run(&mut s, "edit.undo", json!({}));
+    let link = s.doc.sketch(target).unwrap().links[0].id.clone();
+    run(&mut s, "sketch.break_link", json!({"link": link}));
+    ordinary(&s, &piece, 0.0);
+    assert!(s.doc.sketch(target).unwrap().curve_index("s1").is_none(), "the hidden source is gone");
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "sketch.delete", json!({"entities": [piece]}));
+    let sk = s.doc.sketch(target).unwrap();
+    assert_eq!(sk.curves.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["left"]);
+}
+
+/// An offset of a piece, 2 mm to its side, follows the piece when the spline moves by 20: its ends
+/// are 2 mm from the piece's, as an offset's ends lie along the curve's normal (the offset is
+/// fitted within 0.002 mm).
+#[test]
+fn an_offset_of_a_piece_follows_the_projected_spline() {
+    let mut s = Session::default();
+    let (station, target) = s_station_projected(&mut s);
+    rail(&mut s, "left", -10.0);
+    let r = run(&mut s, "sketch.trim", json!({"curve": "s1", "at": at_s(-20.0)}));
+    let piece = ids(&r["result"]["pieces"])[0].clone();
+    let r = run(&mut s, "sketch.offset", json!({"curves": [piece], "distance": 2}));
+    let offset = ids(&r["curves"])[0].clone();
+    let check = |sk: &solidcraft_sketch::Sketch, up: f64| {
+        assert_on_s(sk, &piece, [-10.0, 30.0], up, "the piece");
+        let ends = |id: &str| end_ids(sk, id).map(|p| sk.points[sk.point_index(&p).unwrap()].pos);
+        for (p, q) in ends(&offset).into_iter().zip(ends(&piece)) {
+            assert!((p.dist(q) - 2.0).abs() < 0.0021, "{p:?} from {q:?}");
+        }
+    };
+    check(&evaluated(&s, target), 0.0);
+    move_station(&mut s, station, [0.0, 20.0], target);
+    check(&evaluated(&s, target), 20.0);
+}
+
+/// A sheet lofted from a piece that a later sketch projects, up to a short line at z = 20: it stays
+/// when the piece's end is dragged from x = 12 over the spline's knot at x = 0 to x = -5, and when
+/// the spline moves by 5, which takes the end to x = 0. The sheet reaches as far as the piece.
+#[test]
+fn a_loft_on_a_projected_piece_survives_a_drag_and_a_moved_source() {
+    let mut s = Session::default();
+    let (station, target) = s_station_projected(&mut s);
+    rail(&mut s, "right", 12.0);
+    let r = run(&mut s, "sketch.trim", json!({"curve": "s1", "at": at_s(20.0)}));
+    let piece = ids(&r["result"]["pieces"])[0].clone();
+    run(&mut s, "sketch.delete", json!({"entities": ["right"]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Later"}));
+    let r = run(&mut s, "sketch.project", json!({"refs": [{"sketch": target, "curve": piece}]}));
+    let later = ids(&r["created"]["curves"])[0].clone();
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "offset": 20, "name": "Upper"}));
+    run(&mut s, "sketch.line", json!({"points": [[-30, 0], [-29, 0]], "infer": false}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.loft", json!({"sections": [{"sketch": "Later", "curves": [later]}, {"sketch": "Upper", "curves": ["l1"]}]}));
+    let reaches = |s: &Session, x: f64, what: &str| {
+        let said: Vec<String> = s.model.results.iter().flat_map(|r| [r.error.as_ref().map(|e| e.to_string()), r.warning.clone()]).flatten().collect();
+        assert_eq!(said, Vec::<String>::new(), "{what}");
+        let bounds = s.model.state().bodies[0].body.exact_bounds().unwrap();
+        assert!((bounds.max.x - x).abs() < 1e-5, "{what}: {bounds:?}, not to x = {x}");
+    };
+    reaches(&s, 12.0, "made");
+    run(&mut s, "sketch.edit", json!({"sketch": target}));
+    let end = end_ids(s.doc.sketch(target).unwrap(), &piece)[1].clone();
+    run(&mut s, "sketch.drag", json!({"entity": end, "from": at_s(12.0), "to": at_s(-5.0)}));
+    run(&mut s, "sketch.finish", json!({}));
+    reaches(&s, -5.0, "dragged");
+    move_station(&mut s, station, [5.0, 0.0], target);
+    run(&mut s, "sketch.finish", json!({}));
+    reaches(&s, 0.0, "moved");
+}
+
+/// A projected fit point spline from (-30, 0) over (0, 14) to (30, 0), the same on both sides of
+/// x = 0, broken there: at half its length. Its source gains a point and moves by (-5, 20): the
+/// outer ends go to its new ends, and the break is at half of the new length. Both pieces keep
+/// their ids and those of their ends, and a loft made on one of them still builds.
+#[test]
+fn the_pieces_of_a_projected_spline_survive_a_refined_source() {
+    let mut s = Session::default();
+    let source = station(&mut s);
+    let target = run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Target"}))["sketch"].as_u64().unwrap();
+    run(&mut s, "sketch.project", json!({"refs": [{"sketch": source, "curve": "s1"}]}));
+    let pieces = ids(&run(&mut s, "sketch.break", json!({"curve": "s1", "points": [[0, 14]]}))["curves"]);
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "offset": 20, "name": "Upper"}));
+    run(&mut s, "sketch.line", json!({"points": [[-30, 0], [0, 0]], "infer": false}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.loft", json!({"sections": [{"sketch": "Target", "curves": [pieces[0]]}, {"sketch": "Upper", "curves": ["l1"]}]}));
+    let ends = |sk: &solidcraft_sketch::Sketch| [end_ids(sk, &pieces[0]), end_ids(sk, &pieces[1])];
+    let before = ends(&evaluated(&s, target));
+    refine_and_move(&mut s, source, [-5.0, 20.0]);
+    let said: Vec<String> = s.model.results.iter().flat_map(|r| [r.error.as_ref().map(|e| e.to_string()), r.warning.clone()]).flatten().collect();
+    assert_eq!(said, Vec::<String>::new());
+    let sk = evaluated(&s, target);
+    assert_eq!(ends(&sk), before);
+    let pos = |id: &str| sk.points[sk.point_index(id).unwrap()].pos;
+    assert!(pos(&before[0][0]).dist(cad_values::Vec2::new(-35.0, 20.0)) < 1e-6 && pos(&before[1][1]).dist(cad_values::Vec2::new(25.0, 20.0)) < 1e-6);
+    let spans: Vec<[f64; 2]> = pieces.iter().map(|id| sk.curves[sk.curve_index(id).unwrap()].cut_span.expect("live")).collect();
+    assert!((spans[0][1] - 0.5).abs() < 1e-6 && (spans[1][0] - 0.5).abs() < 1e-6, "{spans:?}");
+}
+
+/// `projected-line-pieces-0.72.0.sc`, saved by the 0.72.0 release: a line projected, trimmed at
+/// x = -10 and broken near x = 10, before the line it comes from moved up by 20. It opens as before:
+/// both pieces live, on y = 20, from the cutting line to the line's end at x = 30.
+#[test]
+fn line_pieces_saved_by_0_72_0_follow_as_before() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/projected-line-pieces-0.72.0.sc");
+    let mut s = Session::default();
+    run(&mut s, "doc.open", json!({"path": path}));
+    run(&mut s, "timeline.compute_all", json!({}));
+    assert!(s.doc.load_warnings.is_empty(), "{:?}", s.doc.load_warnings);
+    let sk = evaluated(&s, 2);
+    assert_eq!(pieces_of(&sk, "l1"), ["l2", "l4"]);
+    let ([a, b], [c, d]) = (piece_ends(&sk, "l2"), piece_ends(&sk, "l4"));
+    assert!([a, b, c, d].iter().all(|p| (p[1] - 20.0).abs() < 1e-6), "{a:?} {b:?} {c:?} {d:?}");
+    assert!((a[0] + 10.0).abs() < 1e-6 && b == c && (d[0] - 30.0).abs() < 1e-6, "{a:?} {b:?} {c:?} {d:?}");
+}
+
+/// `projected-spline-piece-edited-0.72.0.sc`: a design with the piece of the S curve from x = -10,
+/// where a line cuts it, to its end, in `Target` and again in `Loose`. 0.72.0 opened it with the
+/// piece in the right shape, as a spline with fixed points, and saved it after these edits. In
+/// `Target` a point joined to an inner point, another one freed and a line drawn from a third. In
+/// `Loose` what holds the end on the spline deleted, and the end moved to (35, 5). Then the station
+/// moved up by 20. It opens with a warning for each and evaluates: in `Target` the piece follows
+/// again, and in `Loose` it is an ordinary spline where 0.72.0 left it.
+#[test]
+fn a_piece_edited_by_0_72_0_opens_and_follows_or_is_an_ordinary_spline() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/projected-spline-piece-edited-0.72.0.sc");
+    let mut s = Session::default();
+    run(&mut s, "doc.open", json!({"path": path}));
+    run(&mut s, "timeline.compute_all", json!({}));
+    let said = s.doc.load_warnings.join("\n");
+    for part in ["Target: removed constraints on points inside a piece of a projected curve", "(k1)", "Target: no longer joined", "from"] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    assert!(said.contains("Loose: no longer on the projected curve they were cut from, ordinary splines now: s2"), "{said}");
+    let failed: Vec<String> = s.model.results.iter().filter_map(|r| r.error.as_ref().map(|e| e.to_string())).collect();
+    assert_eq!(failed, Vec::<String>::new());
+    assert_on_s(&evaluated(&s, 2), "s2", [-10.0, 30.0], 20.0, "Target");
+    let loose = evaluated(&s, 3);
+    assert!(loose.curves[loose.curve_index("s2").unwrap()].cut_from.is_none());
+    let [_, end] = end_ids(&loose, "s2");
+    assert!(loose.points[loose.point_index(&end).unwrap()].pos.dist(cad_values::Vec2::new(35.0, 5.0)) < 1e-9);
 }
