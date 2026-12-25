@@ -1,0 +1,905 @@
+{
+ "models": {
+  "square": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Profile"
+    }
+   },
+   {
+    "command": "sketch.rectangle.two_point",
+    "params": {
+     "p0": [
+      0,
+      0
+     ],
+     "p1": [
+      40,
+      30
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   }
+  ],
+  "square_plate": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Profile"
+    }
+   },
+   {
+    "command": "sketch.rectangle.two_point",
+    "params": {
+     "p0": [
+      0,
+      0
+     ],
+     "p1": [
+      40,
+      30
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "solid.box",
+    "params": {
+     "corner": [
+      -10,
+      -10,
+      30
+     ],
+     "length": 60,
+     "width": 50,
+     "height": 4,
+     "body_name": "Plate"
+    }
+   }
+  ],
+  "one_side": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Profile"
+    }
+   },
+   {
+    "command": "sketch.rectangle.two_point",
+    "params": {
+     "p0": [
+      0,
+      0
+     ],
+     "p1": [
+      40,
+      30
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Profile",
+     "name": "Walls",
+     "body_name": "Sheet",
+     "distance": "20 mm"
+    }
+   }
+  ],
+  "script_two_sides": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Profile"
+    }
+   },
+   {
+    "command": "sketch.rectangle.two_point",
+    "params": {
+     "p0": [
+      0,
+      0
+     ],
+     "p1": [
+      40,
+      30
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Profile",
+     "name": "Walls",
+     "body_name": "Sheet",
+     "distance": "20 mm",
+     "distance2": "8 mm",
+     "start_offset": "5 mm"
+    }
+   }
+  ],
+  "script_object": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Profile"
+    }
+   },
+   {
+    "command": "sketch.rectangle.two_point",
+    "params": {
+     "p0": [
+      0,
+      0
+     ],
+     "p1": [
+      40,
+      30
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "solid.box",
+    "params": {
+     "corner": [
+      -10,
+      -10,
+      30
+     ],
+     "length": 60,
+     "width": 50,
+     "height": 4,
+     "body_name": "Plate"
+    }
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Profile",
+     "name": "Walls",
+     "body_name": "Sheet",
+     "to": [
+      20,
+      15,
+      30
+     ],
+     "distance2": "8 mm"
+    }
+   }
+  ],
+  "script_corner": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Profile"
+    }
+   },
+   {
+    "command": "sketch.rectangle.two_point",
+    "params": {
+     "p0": [
+      0,
+      0
+     ],
+     "p1": [
+      40,
+      30
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Profile",
+     "name": "Walls",
+     "body_name": "Sheet",
+     "distance": "20 mm",
+     "taper": "15 deg",
+     "corner": "round"
+    }
+   }
+  ],
+  "turn": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XZ",
+     "name": "Profile"
+    }
+   },
+   {
+    "command": "sketch.line",
+    "params": {
+     "points": [
+      [
+       20,
+       0
+      ],
+      [
+       45,
+       0
+      ],
+      [
+       45,
+       15
+      ]
+     ],
+     "ids": [
+      "l1",
+      "l2"
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.revolve",
+    "params": {
+     "sketch": "Profile",
+     "curves": [
+      "l1",
+      "l2"
+     ],
+     "axis": "Z",
+     "name": "Turn",
+     "body_name": "Sheet",
+     "angle": "120 deg"
+    }
+   }
+  ],
+  "script_turn": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XZ",
+     "name": "Profile"
+    }
+   },
+   {
+    "command": "sketch.line",
+    "params": {
+     "points": [
+      [
+       20,
+       0
+      ],
+      [
+       45,
+       0
+      ],
+      [
+       45,
+       15
+      ]
+     ],
+     "ids": [
+      "l1",
+      "l2"
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.revolve",
+    "params": {
+     "sketch": "Profile",
+     "curves": [
+      "l1",
+      "l2"
+     ],
+     "axis": "Z",
+     "name": "Turn",
+     "body_name": "Sheet",
+     "angle": "120 deg",
+     "angle2": "45 deg"
+    }
+   }
+  ]
+ },
+ "flows": [
+  {
+   "name": "extrude-open",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "square",
+   "view": "iso",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "profile",
+       "sketch": 1,
+       "index": 0
+      }
+     ]
+    },
+    {
+     "start": "surface.extrude"
+    },
+    {
+     "shot": "extrude-01-open"
+    },
+    {
+     "open_list": "Direction",
+     "when": "after"
+    },
+    {
+     "shot": "extrude-02-direction-choices",
+     "when": "after"
+    }
+   ],
+   "note": "New Surface Extrude, before and after."
+  },
+  {
+   "name": "extrude-two-sides",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "square",
+   "view": "iso",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "profile",
+       "sketch": 1,
+       "index": 0
+      }
+     ]
+    },
+    {
+     "start": "surface.extrude"
+    },
+    {
+     "set": {
+      "Distance": "20 mm",
+      "Direction": "Two Sides",
+      "Distance 2": "8 mm"
+     }
+    },
+    {
+     "expect": {
+      "shown_handles": [
+       "dialog:Distance 2",
+       "dialog:Reverse Direction"
+      ],
+      "hidden_handles": [
+       "dialog:Taper Angle"
+      ],
+      "ok": true
+     }
+    },
+    {
+     "shot": "extrude-03-two-sides"
+    },
+    {
+     "set": {
+      "Reverse Direction": true
+     }
+    },
+    {
+     "shot": "extrude-04-reversed"
+    },
+    {
+     "set": {
+      "Reverse Direction": true
+     }
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "extrude-05-two-sides-result"
+    }
+   ],
+   "note": "Two Sides, reversed and back, then the result."
+  },
+  {
+   "name": "extrude-start",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "square",
+   "view": "iso",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "profile",
+       "sketch": 1,
+       "index": 0
+      }
+     ]
+    },
+    {
+     "start": "surface.extrude"
+    },
+    {
+     "fold": "Advanced"
+    },
+    {
+     "open_list": "Start"
+    },
+    {
+     "shot": "extrude-06-start-choices"
+    },
+    {
+     "key": "Escape"
+    },
+    {
+     "set": {
+      "Start": "Offset",
+      "Offset": "10 mm"
+     }
+    },
+    {
+     "shot": "extrude-07-start-offset"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "extrude-08-start-result"
+    }
+   ],
+   "note": "If Escape also closes the window, drop that step and click the option from the open list."
+  },
+  {
+   "name": "extrude-corners",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "square",
+   "view": "iso",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "profile",
+       "sketch": 1,
+       "index": 0
+      }
+     ]
+    },
+    {
+     "start": "surface.extrude"
+    },
+    {
+     "set": {
+      "Distance": "20 mm",
+      "Taper Angle": "15 deg"
+     }
+    },
+    {
+     "open_list": "Corners"
+    },
+    {
+     "shot": "extrude-09-corner-choices"
+    },
+    {
+     "click": {
+      "handle": "dialog:Corners:Round"
+     }
+    },
+    {
+     "shot": "extrude-10-corner-round"
+    },
+    {
+     "set": {
+      "Corners": "ui.continuity_tangent"
+     }
+    },
+    {
+     "shot": "extrude-11-corner-tangent"
+    },
+    {
+     "set": {
+      "Corners": "ui.taper_corner_keep"
+     }
+    },
+    {
+     "shot": "extrude-12-corner-keep"
+    },
+    {
+     "set": {
+      "Corners": "Round"
+     }
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "extrude-13-corner-result"
+    }
+   ]
+  },
+  {
+   "name": "extrude-to-object",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "square_plate",
+   "view": "iso",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "profile",
+       "sketch": 1,
+       "index": 0
+      }
+     ]
+    },
+    {
+     "start": "surface.extrude"
+    },
+    {
+     "set": {
+      "Extent Type": "To Object"
+     }
+    },
+    {
+     "input": "To Object"
+    },
+    {
+     "click": {
+      "world": [
+       40,
+       30,
+       34
+      ]
+     }
+    },
+    {
+     "shot": "extrude-14-to-object"
+    },
+    {
+     "set": {
+      "Direction": "Two Sides",
+      "Distance 2": "8 mm"
+     }
+    },
+    {
+     "shot": "extrude-15-to-object-two-sides"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "extrude-23-to-object-result"
+    }
+   ],
+   "note": "To Object is the top face of the plate over the square."
+  },
+  {
+   "name": "extrude-edit-script",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "script_two_sides",
+   "view": "iso",
+   "steps": [
+    {
+     "edit": "Walls"
+    },
+    {
+     "shot": "extrude-16-edit-saved-two-sides"
+    },
+    {
+     "expect": {
+      "shown_handles": [
+       "dialog:Distance 2",
+       "dialog:Offset"
+      ]
+     },
+     "when": "after"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "extrude-17-edit-saved-unchanged"
+    }
+   ],
+   "note": "A feature saved with a second distance and a start by a script: main's window shows neither."
+  },
+  {
+   "name": "extrude-edit-off",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "script_two_sides",
+   "view": "iso",
+   "steps": [
+    {
+     "edit": "Walls"
+    },
+    {
+     "set": {
+      "Direction": "One Side",
+      "Start": "Profile Plane"
+     }
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "edit": "Walls"
+    },
+    {
+     "expect": {
+      "hidden_handles": [
+       "dialog:Distance 2",
+       "dialog:Offset"
+      ]
+     }
+    },
+    {
+     "shot": "extrude-18-edit-turned-off"
+    }
+   ]
+  },
+  {
+   "name": "extrude-edit-object",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "script_object",
+   "view": "iso",
+   "steps": [
+    {
+     "edit": "Walls"
+    },
+    {
+     "shot": "extrude-19-edit-saved-object"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "extrude-20-edit-saved-object-ok"
+    }
+   ],
+   "note": "On main, OK here drops the second distance: compare the two results."
+  },
+  {
+   "name": "extrude-edit-corner",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "script_corner",
+   "view": "iso",
+   "steps": [
+    {
+     "edit": "Walls"
+    },
+    {
+     "shot": "extrude-21-edit-saved-corner"
+    }
+   ]
+  },
+  {
+   "name": "extrude-edit-one-side",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "one_side",
+   "view": "iso",
+   "steps": [
+    {
+     "edit": "Walls"
+    },
+    {
+     "shot": "extrude-22-edit-one-side"
+    }
+   ],
+   "note": "An ordinary old feature being edited."
+  },
+  {
+   "name": "revolve-edit",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "turn",
+   "view": "iso",
+   "steps": [
+    {
+     "edit": "Turn"
+    },
+    {
+     "shot": "revolve-01-edit"
+    },
+    {
+     "set": {
+      "Direction": "Two Sides",
+      "Angle 2": "45 deg"
+     },
+     "when": "after"
+    },
+    {
+     "shot": "revolve-02-two-sides",
+     "when": "after"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "revolve-03-result",
+     "when": "after"
+    }
+   ]
+  },
+  {
+   "name": "revolve-edit-script",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "script_turn",
+   "view": "iso",
+   "steps": [
+    {
+     "edit": "Turn"
+    },
+    {
+     "shot": "revolve-04-edit-saved-second-angle"
+    }
+   ]
+  }
+ ]
+}

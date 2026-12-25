@@ -1,0 +1,519 @@
+{
+ "models": {
+  "wave": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Wave"
+    }
+   },
+   {
+    "command": "sketch.spline.fit_point",
+    "params": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       20,
+       10
+      ],
+      [
+       40,
+       0
+      ],
+      [
+       60,
+       10
+      ]
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Wave",
+     "curves": [
+      "s1"
+     ],
+     "distance": "40 mm",
+     "body_name": "Sheet"
+    }
+   },
+   {
+    "command": "select.clear"
+   }
+  ],
+  "wave-rebuilt": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Wave"
+    }
+   },
+   {
+    "command": "sketch.spline.fit_point",
+    "params": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       20,
+       10
+      ],
+      [
+       40,
+       0
+      ],
+      [
+       60,
+       10
+      ]
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Wave",
+     "curves": [
+      "s1"
+     ],
+     "distance": "40 mm",
+     "body_name": "Sheet"
+    }
+   },
+   {
+    "command": "surface.rebuild",
+    "params": {
+     "body": "Sheet",
+     "faces": [
+      [
+       20,
+       10,
+       20
+      ]
+     ],
+     "degree": {
+      "u": 3,
+      "v": 2
+     },
+     "spans": {
+      "u": 8,
+      "v": 3
+     },
+     "tolerance": "0.5 mm",
+     "continuity": "g0",
+     "name": "Rebuild1"
+    }
+   },
+   {
+    "command": "select.clear"
+   }
+  ],
+  "block": [
+   {
+    "command": "solid.box",
+    "params": {
+     "length": 60,
+     "width": 40,
+     "height": 20,
+     "corner": [
+      0,
+      0,
+      0
+     ],
+     "body_name": "Block"
+    }
+   },
+   {
+    "command": "select.clear"
+   }
+  ]
+ },
+ "flows": [
+  {
+   "name": "rebuild-menu",
+   "when": "both",
+   "model": "wave",
+   "view": "iso",
+   "note": "The Edit menu of the SURFACE tab: main has no Rebuild Surface, the branch lists it with its own icon.",
+   "steps": [
+    {
+     "click": {
+      "handle": "tab:SURFACE"
+     }
+    },
+    {
+     "click": {
+      "handle": "panel:SURFACE:EDIT"
+     }
+    },
+    {
+     "shot": "rebuild-1-menu"
+    }
+   ]
+  },
+  {
+   "name": "rebuild-menu-help",
+   "when": "after",
+   "model": "wave",
+   "view": "iso",
+   "steps": [
+    {
+     "click": {
+      "handle": "tab:SURFACE"
+     }
+    },
+    {
+     "click": {
+      "handle": "panel:SURFACE:EDIT"
+     }
+    },
+    {
+     "move": {
+      "handle": "toolbar:surface.rebuild"
+     }
+    },
+    {
+     "wait": 1.5
+    },
+    {
+     "shot": "rebuild-2a-menu-help"
+    }
+   ]
+  },
+  {
+   "name": "rebuild-search",
+   "when": "both",
+   "model": "wave",
+   "view": "iso",
+   "note": "Command search. On main the command is found by its name but has no window.",
+   "steps": [
+    {
+     "call": "ui.palette",
+     "params": {
+      "text": "rebuild surface",
+      "open": true
+     }
+    },
+    {
+     "shot": "rebuild-2b-search"
+    }
+   ]
+  },
+  {
+   "name": "rebuild-window",
+   "when": "after",
+   "model": "wave",
+   "view": "iso",
+   "note": "The whole flow. 4 spans at 0.05 mm are refused on this sheet (bound 0.674 mm); 8 spans at 0.5 mm build (bound 0.0533 mm).",
+   "steps": [
+    {
+     "start": "surface.rebuild"
+    },
+    {
+     "shot": "rebuild-3-open"
+    },
+    {
+     "click": {
+      "world": [
+       20,
+       10,
+       20
+      ]
+     }
+    },
+    {
+     "shot": "rebuild-4-start-values-refused"
+    },
+    {
+     "set": {
+      "ui.rebuild_spans_u": 8,
+      "Tolerance": "0.5 mm"
+     }
+    },
+    {
+     "expect": {
+      "ok": true
+     }
+    },
+    {
+     "shot": "rebuild-5-preview-and-distance"
+    },
+    {
+     "open_list": "Continuity"
+    },
+    {
+     "shot": "rebuild-6-continuity-choices"
+    },
+    {
+     "set": {
+      "Continuity": "ui.continuity_position"
+     }
+    },
+    {
+     "shot": "rebuild-7-position"
+    },
+    {
+     "move": {
+      "handle": "dialog:row:ui.rebuild_spans_u"
+     }
+    },
+    {
+     "wait": 1.5
+    },
+    {
+     "shot": "rebuild-8-row-help"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0,
+      "features": 3
+     }
+    },
+    {
+     "shot": "rebuild-9-result-and-status"
+    }
+   ]
+  },
+  {
+   "name": "rebuild-nothing-picked",
+   "when": "after",
+   "model": "wave",
+   "view": "iso",
+   "steps": [
+    {
+     "start": "surface.rebuild"
+    },
+    {
+     "key": "Enter"
+    },
+    {
+     "shot": "rebuild-10-nothing-picked"
+    }
+   ]
+  },
+  {
+   "name": "rebuild-flat-face",
+   "when": "after",
+   "model": "block",
+   "view": "iso",
+   "note": "A flat face has no control net: the engine's refusal as the window shows it.",
+   "steps": [
+    {
+     "start": "surface.rebuild"
+    },
+    {
+     "click": {
+      "world": [
+       30,
+       20,
+       20
+      ]
+     }
+    },
+    {
+     "shot": "rebuild-11-flat-face-refused"
+    }
+   ]
+  },
+  {
+   "name": "rebuild-edit",
+   "when": "after",
+   "model": "wave-rebuilt",
+   "view": "iso",
+   "note": "A saved feature: degree 3 and 2, spans 8 and 3, 0.5 mm, Position. The window must show exactly these.",
+   "steps": [
+    {
+     "shot": "rebuild-12-history"
+    },
+    {
+     "edit": "Rebuild1"
+    },
+    {
+     "shot": "rebuild-13-edit-saved-values"
+    },
+    {
+     "set": {
+      "Tolerance": "1 mm",
+      "ui.rebuild_spans_u": 4
+     }
+    },
+    {
+     "shot": "rebuild-14-edit-changed"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0,
+      "features": 3
+     }
+    },
+    {
+     "shot": "rebuild-15-edit-result-and-status"
+    }
+   ]
+  },
+  {
+   "name": "rebuild-inches",
+   "when": "after",
+   "model": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "Wave"
+     }
+    },
+    {
+     "command": "sketch.spline.fit_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        10
+       ],
+       [
+        40,
+        0
+       ],
+       [
+        60,
+        10
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish"
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "Wave",
+      "curves": [
+       "s1"
+      ],
+      "distance": "40 mm",
+      "body_name": "Sheet"
+     }
+    },
+    {
+     "command": "select.clear"
+    },
+    {
+     "command": "document.units",
+     "params": {
+      "units": "in"
+     }
+    }
+   ],
+   "view": "iso",
+   "note": "An inch design: the tolerance starts at 0.002 in, and the distance is in inches.",
+   "steps": [
+    {
+     "start": "surface.rebuild"
+    },
+    {
+     "click": {
+      "world": [
+       20,
+       10,
+       20
+      ]
+     }
+    },
+    {
+     "set": {
+      "ui.rebuild_spans_u": 6
+     }
+    },
+    {
+     "shot": "rebuild-16-inches"
+    }
+   ]
+  },
+  {
+   "name": "rebuild-small",
+   "when": "after",
+   "sizes": [
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "wave",
+   "view": "iso",
+   "steps": [
+    {
+     "start": "surface.rebuild"
+    },
+    {
+     "click": {
+      "world": [
+       20,
+       10,
+       20
+      ]
+     }
+    },
+    {
+     "set": {
+      "ui.rebuild_spans_u": 8,
+      "Tolerance": "0.5 mm"
+     }
+    },
+    {
+     "shot": "rebuild-17-small-window"
+    }
+   ]
+  },
+  {
+   "name": "rebuild-small-edit",
+   "when": "after",
+   "sizes": [
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "wave-rebuilt",
+   "view": "iso",
+   "steps": [
+    {
+     "edit": "Rebuild1"
+    },
+    {
+     "shot": "rebuild-18-small-window-edit"
+    }
+   ]
+  }
+ ]
+}

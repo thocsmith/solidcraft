@@ -397,7 +397,8 @@ def run_flow(exe, display, lane, flow, size, phase, out, results):
                 continue
             where = f"step {n} {json.dumps(s)}"
             step(app, s, take)
-            moved = "move" in s
+            if not {"wait", "frames", "note", "expect", "shot"} & set(s):
+                moved = "move" in s
         print(f"  done in {time.monotonic() - began:.1f} s")
         ok = True
     except Stop as e:

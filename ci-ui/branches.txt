@@ -1,3 +1,5 @@
-# Which commits this run tests. `main` first, then one branch a line: name, head, merge base with main.
-# Written by the push script; full 40-character ids only, so a run says exactly what it tested.
+# What this run tests: name, head, merge base with main. Full ids only. Written by run.sh.
 main 58411e5f98a195f30c4cb05a8adc788a4b43ab46
+ui-rebuild-surface 2674042466b8c91077f074dfdfa71962e0edf257 58411e5f98a195f30c4cb05a8adc788a4b43ab46
+ui-extend-options bb2cb280648a39bd89d8e33f9b12cee40345c93e 58411e5f98a195f30c4cb05a8adc788a4b43ab46
+ui-extrude-revolve-options 674339202357fe2fab700bb0e18f309fb6b5ef23 58411e5f98a195f30c4cb05a8adc788a4b43ab46
