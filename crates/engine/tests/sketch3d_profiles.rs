@@ -751,8 +751,8 @@ fn a_patched_saddle_moved_into_a_bow_tie_is_refused() {
     run(&mut s, "surface.patch", json!({ "sketch": "A", "profiles_3d": [0] }));
     let (saddle, _) = loop_of_a(&mut s, 0);
     let to = |wire: &str, to: [f64; 3]| ("sketch.move3d", json!({ "wire": wire, "index": 1, "to": to }));
-    // (0, 0), (20, 20), (20, 0), (0, 20).
-    edit_a(&mut s, &[to(&saddle[0], [20.0, 20.0, 0.0]), to(&saddle[1], [20.0, 0.0, 0.0]), to(&saddle[2], [0.0, 20.0, 0.0])]);
+    // (0, 0), (20, 20), (20, 0), (0, 20). The third corner first: the second goes where that was.
+    edit_a(&mut s, &[to(&saddle[1], [20.0, 0.0, 0.0]), to(&saddle[0], [20.0, 20.0, 0.0]), to(&saddle[2], [0.0, 20.0, 0.0])]);
     let si = run(&mut s, "sketch.inspect", json!({ "sketch": "A" }));
     let listed = si["profiles_3d"].as_array().unwrap();
     assert!(listed.iter().all(|l| l["area_mm2"].is_number() && l["curves"].as_array().unwrap().len() == 3), "{si}");
