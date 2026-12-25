@@ -18,7 +18,9 @@ pub(super) fn asked(kind: &FeatureKind) -> bool {
     )
 }
 
-/// The step on `st`, which the feature made from the bodies `before`.
+/// The step on `st`, which the feature made from the bodies `before`. A body the kernel can't do it
+/// on stays as the feature made it, its faces trims as without the step, and the warning says why;
+/// only stopped work fails the feature.
 pub(super) fn eval(before: &[ModelBody], st: &mut ModelState, warning: &mut Option<String>) -> Result<()> {
     // A body the feature made or changed, and what it can have been made from: the bodies of the
     // model before that are not there as they were.
@@ -27,7 +29,13 @@ pub(super) fn eval(before: &[ModelBody], st: &mut ModelState, warning: &mut Opti
     let (mut made, mut left) = (0, 0);
     let mut own: Vec<(usize, ModelBody)> = Vec::new();
     for (i, mb) in st.bodies.iter().enumerate().filter(|(_, b)| !still(b, before)) {
-        let (body, done) = kernel::nets::own_surfaces(&mb.body, &from).map_err(refused)?;
+        let (body, done) = match kernel::nets::own_surfaces(&mb.body, &from) {
+            Ok(answer) => answer,
+            Err(why) => {
+                append_warning(warning, not_done(&mb.name, why)?);
+                continue;
+            }
+        };
         made += done.made.len();
         left += done.left.len();
         if let Some(body) = body {
@@ -67,11 +75,14 @@ fn kept_whole(made: usize, left: usize) -> Option<String> {
     }
 }
 
-/// The kernel's refusal as the design's error; stopped work is passed on as stopped.
-fn refused(why: NetEditRefused) -> DocError {
+/// What to say of `body`, left as the feature made it since the kernel refused the step.
+///
+/// # Errors
+/// Stopped work, passed on as stopped.
+fn not_done(body: &str, why: NetEditRefused) -> Result<String> {
     match why {
-        NetEditRefused::Stopped(words) => DocError::Kernel(kernel::KernelError::Stopped(format!("shrinking the surface: {words}"))),
-        why => DocError::Invalid(format!("shrinking the surface to the face: {why} ({})", why.code())),
+        NetEditRefused::Stopped(words) => Err(DocError::Kernel(kernel::KernelError::Stopped(format!("shrinking the surface: {words}")))),
+        why => Ok(format!("no surface of `{body}` is shrunk to its face: {why} ({})", why.code())),
     }
 }
 
@@ -86,5 +97,14 @@ mod tests {
         assert_eq!(kept_whole(0, 0), None);
         assert!(kept_whole(0, 1).is_some_and(|s| s.starts_with("the surface is not shrunk to 1 face:")));
         assert!(kept_whole(1, 2).is_some_and(|s| s.starts_with("the surface is shrunk to 1 face and not to 2 faces:")));
+    }
+
+    /// A refusal leaves the body as the feature made it and is said; stopped work fails the feature.
+    #[test]
+    fn a_refused_step_is_said_and_a_stopped_one_is_not_done() {
+        let said = not_done("Wall", NetEditRefused::Failed("no net".into()));
+        assert!(said.is_ok_and(|s| s.starts_with("no surface of `Wall` is shrunk to its face:") && s.contains("no net")));
+        let stopped = not_done("Wall", NetEditRefused::Stopped("cancelled".into()));
+        assert!(matches!(stopped, Err(DocError::Kernel(kernel::KernelError::Stopped(_)))));
     }
 }

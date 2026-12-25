@@ -7,7 +7,7 @@
 //! its curve, every vertex, the other faces and the topology are the record's. Ops picks the faces
 //! and puts the kernel's answer in the record.
 
-use solidcore::eval::own_surface::{own_surface, reach_the_same, LoopUse};
+use solidcore::eval::own_surface::{own_surface, the_same_loops, LoopUse};
 use solidcore::eval::Curve2 as KernelCurve2;
 use solidcore_convert::{curve2, record_curve2, record_surface, surface};
 use solidcore_record::brep::{Brep, Face, Loop};
@@ -34,25 +34,30 @@ fn unmade(e: solidcore::eval::pcurve::Error) -> Error {
 /// A use of a loop: its pcurve, direction and its edge's tolerance.
 type Use = (KernelCurve2, bool, f64);
 
-/// The one edge loop of `face` for the kernel; `None` for a face with holes or none.
+/// The loops of `face` for the kernel, by their uses; `None` for a face with a loop that is no run
+/// of edges.
 ///
 /// # Errors
 /// [`Error::Argument`] for a use of an edge the record has not.
-fn uses_of(body: &Brep, face: &Face) -> Result<Option<Vec<Use>>> {
-    let [Loop::Edges { edges }] = face.loops.as_slice() else {
-        return Ok(None);
-    };
-    edges
-        .iter()
-        .map(|used| {
-            let edge = usize::try_from(used.edge)
-                .ok()
-                .and_then(|e| body.edges.get(e))
-                .ok_or(Error::Argument)?;
-            Ok((curve2(&used.pcurve), used.forward, edge.tolerance))
-        })
-        .collect::<Result<_>>()
-        .map(Some)
+fn loops_of(body: &Brep, face: &Face) -> Result<Option<Vec<Vec<Use>>>> {
+    let mut loops = Vec::new();
+    for l in &face.loops {
+        let Loop::Edges { edges } = l else {
+            return Ok(None);
+        };
+        let uses = edges
+            .iter()
+            .map(|used| {
+                let edge = usize::try_from(used.edge)
+                    .ok()
+                    .and_then(|e| body.edges.get(e))
+                    .ok_or(Error::Argument)?;
+                Ok((curve2(&used.pcurve), used.forward, edge.tolerance))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        loops.push(uses);
+    }
+    Ok(Some(loops))
 }
 
 fn loop_uses(uses: &[Use]) -> Vec<LoopUse<'_>> {
@@ -63,6 +68,10 @@ fn loop_uses(uses: &[Use]) -> Vec<LoopUse<'_>> {
             tolerance: *tolerance,
         })
         .collect()
+}
+
+fn all_uses(loops: &[Vec<Use>]) -> Vec<Vec<LoopUse<'_>>> {
+    loops.iter().map(|l| loop_uses(l)).collect()
 }
 
 /// Whether `face` lies on a spline surface it is not the whole of.
@@ -78,8 +87,9 @@ fn trimmed_spline(face: &Face) -> bool {
 /// `body` with every trimmed spline face that `before` does not have, and whose loop runs once
 /// round a box of its surface's parameters, on the surface over that box: the same points at the
 /// same parameters, a net of the face's own. Faces, edges, vertices and loops keep their places,
-/// and every edge its curve. A face `before` has on the same surface, reaching as far in its
-/// parameters, was not cut since and is left as it is, as is any face on another surface.
+/// and every edge its curve. A face `before` has, on the same surface with the same loops, was not
+/// cut since and is left as it is, as is any face on another surface. Every other trimmed spline
+/// face is in the answer, made or left.
 ///
 /// # Errors
 /// [`Error::Record`] for a record the kernel refuses or a net it cannot cut; [`Error::Argument`]
@@ -92,16 +102,16 @@ pub fn own_surfaces(body: &Brep, before: &[&Brep]) -> Result<(Brep, OwnSurfaces)
             continue;
         }
         let on = surface(&face.surface).map_err(|_| Error::Argument)?;
-        let Some(uses) = uses_of(body, face)? else {
-            if !had(before, face, &on, None)? {
-                done.left.push(n);
-            }
-            continue;
-        };
-        if had(before, face, &on, Some(&uses))? {
+        let loops = loops_of(body, face)?;
+        if had(before, face, &on, loops.as_deref())? {
             continue;
         }
-        let Some(own) = own_surface(&on, &loop_uses(&uses)).map_err(unmade)? else {
+        let own = match loops.as_deref() {
+            Some([uses]) => own_surface(&on, &loop_uses(uses)).map_err(unmade)?,
+            // a hole, or no loop of edges: no box of the surface
+            _ => None,
+        };
+        let Some(own) = own else {
             done.left.push(n);
             continue;
         };
@@ -121,21 +131,21 @@ pub fn own_surfaces(body: &Brep, before: &[&Brep]) -> Result<(Brep, OwnSurfaces)
     Ok((out, done))
 }
 
-/// Whether a body of `before` has `face`: a face on the same surface that reaches as far in its
-/// parameters, or, for a face with holes (`uses` `None`), one with the same loops.
+/// Whether a body of `before` has `face`, whose loops for the kernel are `loops`: a face on the same
+/// surface with the same loops ([`the_same_loops`]; the record's own where one is no run of edges).
 fn had(
     before: &[&Brep],
     face: &Face,
     on: &solidcore::eval::Surface,
-    uses: Option<&[Use]>,
+    loops: Option<&[Vec<Use>]>,
 ) -> Result<bool> {
     for body in before {
         for old in body.faces.iter().filter(|f| f.surface == face.surface) {
-            let same = match (uses, uses_of(body, old)?) {
+            let same = match (loops, loops_of(body, old)?) {
                 (Some(now), Some(then)) => {
-                    reach_the_same(on, &loop_uses(now), &loop_uses(&then)).map_err(unmade)?
+                    the_same_loops(on, &all_uses(now), &all_uses(&then)).map_err(unmade)?
                 }
-                (None, None) => old.loops.len() == face.loops.len(),
+                (None, None) => old.loops == face.loops,
                 _ => false,
             };
             if same {

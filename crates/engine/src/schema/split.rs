@@ -148,8 +148,8 @@ pub struct SplitFaceParams {
     pub plane: Option<PlaneParam>,
     /// Give each face split along parameter lines of its B-spline surface (u or v constant) a
     /// surface of its own: the same points, over the face alone, as a net of four sides that
-    /// `surface.edit_face`, `surface.rebuild` and `surface.match` take. A face whose edges only
-    /// nearly follow such lines keeps the whole surface under it, with a warning. The part of the
+    /// `surface.edit_face`, `surface.rebuild` and `surface.match` take. A cut face with any
+    /// other edge, or a hole, keeps the whole surface under it, with a warning. The part of the
     /// surface outside the face is then gone: a later `surface.untrim` cannot bring it back, and a
     /// later `surface.extend` continues the face's own surface. Default: false, the whole surface
     /// kept under the face.

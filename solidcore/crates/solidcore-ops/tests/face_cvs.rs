@@ -326,7 +326,7 @@ fn a_box_corner_raised_takes_its_vertical_edge_along() {
     let body = holds_its_record(&before, &after, top);
     let report = body.check(CheckLevel::Geometry).unwrap();
     assert!(report.is_valid(), "{}", report.text);
-    let v = body.volume(1e-8).unwrap();
+    let v = body.volume(1e-9).unwrap();
     assert!((v - (24.0 + 1.5)).abs() < 1e-6, "{v}");
 }
 
@@ -2337,7 +2337,7 @@ fn an_edit_face_widens_a_cylinder_s_top_and_the_cap_follows() {
     }
     let big = k * r;
     let frustum = std::f64::consts::PI * h * (r * r + r * big + big * big) / 3.0;
-    let v = body.volume(1e-8).unwrap();
+    let v = body.volume(1e-9).unwrap();
     assert!((v - frustum).abs() <= 1e-6 * frustum, "{v} {frustum}");
 }
 
@@ -2447,7 +2447,7 @@ fn an_edit_face_flattens_a_round_into_its_chamfer_and_the_ends_follow() {
     let after = field_face(&before, round, &field).unwrap();
     let body = holds_its_record(&before, &after, round);
     let chamfered = full - r * r / 2.0 * length;
-    let v = body.volume(1e-8).unwrap();
+    let v = body.volume(1e-9).unwrap();
     assert!((v - chamfered).abs() <= 1e-6 * chamfered, "{v} {chamfered}");
     // the round's sides stay on the top and the front wall
     for (a, b) in before
@@ -2603,6 +2603,24 @@ fn the_pieces_of_a_slanted_split_stay_trims() {
     assert_eq!(done.made, Vec::<usize>::new());
     assert_eq!(done.left, pieces);
     assert_eq!(own, split);
+}
+
+/// A cut that leaves a piece reaching as far each way as the wall did cuts it all the same: a
+/// corner cut off (the slanted edge from z = 1 to the wall's corner at z = 2), and the wall cut
+/// corner to corner. Every piece stays a trim, and each is said.
+#[test]
+fn a_cut_piece_that_reaches_as_far_as_the_wall_is_said() {
+    let third = 1.0 / 3.0;
+    for z in [
+        [1.0, 1.0 + third, 2.0 - third, 2.0],
+        [0.0, 2.0 * third, 4.0 * third, 2.0],
+    ] {
+        let (split, pieces) = split_wall(z);
+        let (own, done) = own_surfaces(&split, &[&wavy_wall()]).unwrap();
+        assert_eq!(done.made, Vec::<usize>::new());
+        assert_eq!(done.left, pieces);
+        assert_eq!(own, split);
+    }
 }
 
 /// A face that was a trim before the step is not cut by it: it keeps its whole surface.

@@ -515,17 +515,21 @@ pub fn own_surface(surface: &Surface, uses: &[LoopUse<'_>]) -> Result<Option<Own
     }))
 }
 
-/// Whether two loops on `surface` reach equally far in its parameters, within `SIDE_BAND`: a loop
-/// made from the other by cutting its face reaches less far where it was cut along a parameter
-/// line, so a box that reaches as far as the face it came from is that face, not cut. `false` for
-/// a loop with a pcurve whose reach its control points do not give.
+/// Whether a face with the loops `now` on `surface` is the face with the loops `then` on it, not
+/// cut since: as many loops, each lying on one of the others, within `SIDE_BAND`.
+///
+/// A face's loop is a simple closed curve of the parameters, and one that lies on another is the
+/// whole of it: so the two sets are the same, whatever edge each starts at, and where a vertex was
+/// put on an edge since. A cut's own edge lies on none of the face's old ones, however far the
+/// face still reaches. A use lies on an old one by [`lies_on`]; one whose curve does not show it
+/// (a rational one that is not the same) makes the answer `false`.
 ///
 /// # Errors
 /// [`Error::Invalid`] for a surface whose knots and net do not fit.
-pub fn reach_the_same(
+pub fn the_same_loops(
     surface: &Surface,
-    a: &[LoopUse<'_>],
-    b: &[LoopUse<'_>],
+    now: &[Vec<LoopUse<'_>>],
+    then: &[Vec<LoopUse<'_>>],
 ) -> Result<bool, Error> {
     let Some(grid) = Grid::of(surface)? else {
         return Ok(false);
@@ -533,23 +537,82 @@ pub fn reach_the_same(
     let (Some(u), Some(v)) = (grid.range(0), grid.range(1)) else {
         return Ok(false);
     };
-    let reach = |uses: &[LoopUse<'_>]| -> Option<[[f64; 2]; 2]> {
-        let runs: Vec<Run> = uses.iter().map(Run::of).collect::<Option<_>>()?;
-        let first = runs.first()?;
-        let (mut lo, mut hi) = (first.lo, first.hi);
-        for r in &runs {
-            lo = [lo[0].min(r.lo[0]), lo[1].min(r.lo[1])];
-            hi = [hi[0].max(r.hi[0]), hi[1].max(r.hi[1])];
+    let band = [u, v].map(|(lo, hi)| SIDE_BAND * (1.0 + (hi - lo)));
+    Ok(now.len() == then.len()
+        && now.iter().all(|now| {
+            !now.is_empty()
+                && then
+                    .iter()
+                    .any(|then| now.iter().all(|a| then.iter().any(|b| lies_on(a, b, band))))
+        }))
+}
+
+/// Whether the curve of `now` lies on the curve of `then`, within `band`. It does where the two are
+/// one curve, or a part of it on the same knots: the part's control points, by knot insertion,
+/// within the band of `now`'s (the difference of the two is a convex combination of theirs). Two
+/// that hold the same parameter are on one line of the parameters, whatever their knots, and there
+/// the one lies on the other where it reaches no further.
+fn lies_on(now: &LoopUse<'_>, then: &LoopUse<'_>, band: [f64; 2]) -> bool {
+    if now.pcurve == then.pcurve {
+        return true;
+    }
+    if let (Some(a), Some(b)) = (Run::of(now), Run::of(then)) {
+        if let (Some(axis), Some(other)) = (a.held(band), b.held(band)) {
+            let along = 1 - axis;
+            let (near, slack) = (at(band, axis), at(band, along));
+            return axis == other
+                && (at(a.lo, axis) - at(b.lo, axis)).abs() <= near
+                && (at(a.hi, axis) - at(b.hi, axis)).abs() <= near
+                && at(a.lo, along) >= at(b.lo, along) - slack
+                && at(a.hi, along) <= at(b.hi, along) + slack;
         }
-        Some([[lo[0], hi[0]], [lo[1], hi[1]]])
+    }
+    part_of(now.pcurve, then.pcurve, band)
+}
+
+/// Whether `now` is `then` over a part of its own knots' range, each control point within `band`.
+fn part_of(now: &Curve2, then: &Curve2, band: [f64; 2]) -> bool {
+    let (
+        Curve2::Spline { knots, points },
+        Curve2::Spline {
+            knots: whole,
+            points: net,
+        },
+    ) = (now, then)
+    else {
+        return false;
     };
-    let (Some(a), Some(b)) = (reach(a), reach(b)) else {
-        return Ok(false);
+    let degree = |knots: &[f64], count: usize| knots.len().checked_sub(count + 1);
+    let Some(p) = degree(knots, points.len()).filter(|&p| p > 0) else {
+        return false;
     };
-    Ok(a.iter().zip(&b).zip([u, v]).all(|((a, b), (lo, hi))| {
-        let near = SIDE_BAND * (1.0 + (hi - lo));
-        a.iter().zip(b).all(|(a, b)| (a - b).abs() <= near)
-    }))
+    if degree(whole, net.len()) != Some(p) {
+        return false;
+    }
+    let (Some(&a), Some(&b)) = (knots.get(p), knots.get(points.len())) else {
+        return false;
+    };
+    let (Some(&lo), Some(&hi)) = (whole.get(p), whole.get(net.len())) else {
+        return false;
+    };
+    let near = ON_KNOT * (hi - lo);
+    #[allow(clippy::neg_cmp_op_on_partial_ord)] // NaN-refusing
+    if !(a >= lo - near && b <= hi + near && b - a > near) {
+        return false;
+    }
+    let net: Vec<[f64; 4]> = net.iter().map(|&[u, v]| [u, v, 0.0, 1.0]).collect();
+    // a range the kernel does not cut there is not shown to be the same
+    let Ok((cut, part)) = segment_guide(p, whole, &net, a.max(lo), b.min(hi)) else {
+        return false;
+    };
+    let [du, dv] = band;
+    cut.len() == knots.len()
+        && part.len() == points.len()
+        && cut.iter().zip(knots).all(|(x, y)| (x - y).abs() <= near)
+        && part
+            .iter()
+            .zip(points)
+            .all(|(a, b)| (a[0] - b[0]).abs() <= du && (a[1] - b[1]).abs() <= dv)
 }
 
 /// `pcurve` with the parameter it holds exactly that of its side of `domain`, the other kept

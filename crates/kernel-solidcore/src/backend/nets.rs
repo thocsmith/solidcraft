@@ -243,8 +243,10 @@ fn own_surfaces(body: &Body, before: &[&Body]) -> Result<(Option<Body>, OwnSurfa
         return Ok((None, OwnSurfaces::default()));
     }
     let records: Vec<_> = before.iter().filter(|b| !b.is_mesh()).map(|b| b.record()).collect();
-    let made = crate::guard("own surfaces", || Ok(crate::watch::under_stop(|| ops_own_surfaces(body.record(), &records))))
-        .map_err(|e| NetEditRefused::Failed(e.to_string()))?;
+    let made = crate::guard("own surfaces", || Ok(crate::watch::under_stop(|| ops_own_surfaces(body.record(), &records)))).map_err(|e| match e {
+        crate::KernelError::Stopped(words) => NetEditRefused::Stopped(words),
+        e => NetEditRefused::Failed(e.to_string()),
+    })?;
     let (record, done) =
         made.map_err(|e| if crate::body::ops_stopped(&e) { NetEditRefused::Stopped(e.to_string()) } else { NetEditRefused::Failed(e.to_string()) })?;
     let done = OwnSurfaces { made: done.made, left: done.left };

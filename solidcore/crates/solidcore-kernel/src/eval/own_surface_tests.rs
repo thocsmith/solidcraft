@@ -379,18 +379,57 @@ fn what_is_no_spline_or_does_not_fit() {
     assert_eq!(owned(&wall(), &wild), None);
 }
 
-/// A loop reaches as far as itself run from another start, and not as far as the one it was cut
-/// from.
+/// A loop's pcurves, each with its direction.
+type Outline = Vec<(Curve2, bool)>;
+
+fn all_uses<'a>(loops: &[&'a Outline]) -> Vec<Vec<LoopUse<'a>>> {
+    loops.iter().map(|l| uses(l)).collect()
+}
+
+/// A face is the one it was from another start, with a vertex more on an edge, and with its edges
+/// on other knots; and it is another one after every cut: across (it reaches less far), a corner
+/// cut off (it reaches as far), corner to corner, or its hole filled, moved or cut into.
 #[test]
-fn a_cut_loop_does_not_reach_as_far() {
+fn a_cut_face_is_not_the_face_it_was() {
     let whole = box_loop([[0.0, 1.0], [0.0, 20.0]]);
-    let cut = box_loop([[0.0, 1.0], [0.0, 15.0]]);
+    let hole = |x: f64| outline(&[[x, 5.0], [x + 0.2, 5.0], [x + 0.1, 8.0]]);
+    let same = |a: &[&Outline], b: &[&Outline]| {
+        the_same_loops(&wall(), &all_uses(a), &all_uses(b)).unwrap()
+    };
     let mut turned = whole.clone();
     turned.rotate_left(1);
-    let same = |a: &[(Curve2, bool)], b: &[(Curve2, bool)]| {
-        reach_the_same(&wall(), &uses(a), &uses(b)).unwrap()
+    assert!(same(&[&whole], &[&turned]));
+    let more = outline(&[[0.0, 0.0], [0.3, 0.0], [1.0, 0.0], [1.0, 20.0], [0.0, 20.0]]);
+    assert!(same(&[&more], &[&whole]));
+    assert!(same(&[&whole, &hole(0.4)], &[&hole(0.4), &turned]));
+
+    let across = box_loop([[0.0, 1.0], [0.0, 15.0]]);
+    let corner = outline(&[[0.0, 0.0], [1.0, 0.0], [1.0, 8.0], [0.5, 20.0], [0.0, 20.0]]);
+    let half = outline(&[[0.0, 0.0], [1.0, 0.0], [1.0, 20.0]]);
+    for cut in [&across, &corner, &half, &Vec::new()] {
+        assert!(!same(&[cut], &[&whole]));
+        assert!(!same(&[cut, &hole(0.4)], &[&whole, &hole(0.4)]));
+    }
+    assert!(!same(&[&whole], &[&whole, &hole(0.4)]));
+    assert!(!same(&[&whole, &hole(0.4)], &[&whole, &hole(0.5)]));
+}
+
+/// A slanted edge with a vertex put on it is still the same edge, on the part's own knots; one bent
+/// a little is not.
+#[test]
+fn a_part_of_a_slanted_edge_lies_on_it() {
+    let spline = |knots: [f64; 2], points: &[[f64; 2]]| {
+        let [a, b] = knots;
+        let pcurve = Curve2::Spline {
+            knots: vec![a, a, a, b, b, b],
+            points: points.to_vec(),
+        };
+        vec![(pcurve, true)]
     };
-    assert!(same(&whole, &turned));
-    assert!(!same(&whole, &cut));
-    assert!(!same(&whole, &[]));
+    // u = t, v = 15 + 4 t (1 - t): its half to t = 1/2 has the controls (0, 15), (1/4, 16), (1/2, 16)
+    let whole = spline([0.0, 1.0], &[[0.0, 15.0], [0.5, 17.0], [1.0, 15.0]]);
+    let half = spline([0.0, 0.5], &[[0.0, 15.0], [0.25, 16.0], [0.5, 16.0]]);
+    let bent = spline([0.0, 0.5], &[[0.0, 15.0], [0.25, 16.01], [0.5, 16.0]]);
+    let on = |a: &[(Curve2, bool)]| lies_on(&uses(a)[0], &uses(&whole)[0], [1e-7, 1e-6]);
+    assert!(on(&whole) && on(&half) && !on(&bent));
 }
