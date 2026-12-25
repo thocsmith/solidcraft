@@ -1,0 +1,5 @@
+gate-fair|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- definition_tests
+red-fair|root|python3 -I ~/red.py fair
+fmt|root|cargo fmt --all --check
+clippy|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings
+clean|root|git diff --exit-code --stat HEAD
