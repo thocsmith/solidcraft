@@ -145,7 +145,7 @@ fn draw(s: &mut Session, seam: Seam) -> (&'static str, [f64; 2]) {
             ("l1", [27.5, 10.0])
         }
         Seam::Arc => {
-            let sweep = 2.0 * (1.0f64 / 3.0).asin().to_degrees();
+            let sweep = 2.0 * cad_geom::det::asin(1.0f64 / 3.0).to_degrees();
             run(s, "sketch.arc.center_point", json!({"center": [0, 10], "start": [800f64.sqrt(), 0], "sweep": sweep}));
             ("a1", [30.0, 10.0])
         }

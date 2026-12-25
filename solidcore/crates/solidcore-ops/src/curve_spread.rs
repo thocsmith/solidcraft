@@ -107,6 +107,7 @@ pub fn spread(curves: &[Piece], chain: &[Piece], how: &Reading) -> Result<Option
 #[cfg(test)]
 mod tests {
     use super::*;
+    use solidcore::math::det;
     use solidcore_record::brep::Frame;
     use std::f64::consts::PI;
 
@@ -159,11 +160,11 @@ mod tests {
             radius: 30.0,
         };
         let (from, to) = (PI / 9.0, PI / 9.0 + PI / 3.0);
-        let p = |t: f64| [30.0 * t.cos(), 30.0 * t.sin(), 0.0];
+        let p = |t: f64| [30.0 * det::cos(t), 30.0 * det::sin(t), 0.0];
         let s = spread(&[(arc, [from, to])], &[line(p(from), p(to))], &HOW)
             .unwrap()
             .unwrap();
-        let want = 30.0 * (1.0 - (PI / 6.0).cos());
+        let want = 30.0 * (1.0 - det::cos(PI / 6.0));
         let beside = s.beside.unwrap().distance;
         assert!((beside - want).abs() < 1e-3 * want, "{s:?} vs {want}");
         assert!(s.past.is_none() && s.within < 1e-3 * want, "{s:?}");
