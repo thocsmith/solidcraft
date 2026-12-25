@@ -97,6 +97,19 @@ fn a_line_that_meets_the_edge_at_its_corner_adds_the_wedge() {
     assert!(notes.is_empty(), "{notes:?}");
 }
 
+/// A curve that runs along the edge itself as far as y = 10 and then leaves it, to x = 26 at y = 20: the sheet
+/// grows by the wedge past y = 10 alone, 6 · 10 / 2 = 30, to 430, or the kernel can't cut along the edge and
+/// refuses. Never another sheet.
+#[test]
+fn a_curve_along_part_of_the_edge_adds_the_rest_or_is_refused() {
+    let curve =
+        vec![PathSeg::Line { a: at(20.0, -5.0, 0.0), b: at(20.0, 10.0, 0.0) }, PathSeg::Line { a: at(20.0, 10.0, 0.0), b: at(29.0, 25.0, 0.0) }];
+    match up_to(&sheet(), &EDGE, &[curve], ExtendMode::Natural) {
+        Ok((out, notes)) => assert!(rel(area(&out), 430.0) < 1e-6 && notes.is_empty(), "{} {notes:?}", area(&out)),
+        Err(e) => assert!(matches!(e, KernelError::Invalid(_)), "{e}"),
+    }
+}
+
 /// The quarter cylinder: its straight edge at 90° up to the upright line at 120°, 10 · 2π/3 · 20, and its
 /// top arc up to the arc 6 above it, 10 · π/2 · 26. Neither is off the surface.
 #[test]
