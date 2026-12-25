@@ -1,0 +1,3 @@
+mrg|root|bash ~/mrg.sh
+cli|root|cargo build -p solidcraft-cli
+cases|root|python3 ~/sheets/run.py target/debug/solidcraft-cli
