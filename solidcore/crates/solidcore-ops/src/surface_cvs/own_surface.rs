@@ -31,6 +31,7 @@ pub struct OwnSurfaces {
 }
 
 /// The kernel's words for a surface it cannot read or cut.
+#[allow(clippy::needless_pass_by_value)] // as `map_err` hands it over
 fn unmade(e: solidcore::eval::pcurve::Error) -> Error {
     Error::Record(e.to_string())
 }
