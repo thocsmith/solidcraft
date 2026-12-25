@@ -755,6 +755,9 @@ fn call_with_copy(
             let closed = solidcore_ops::Contract::Closed;
             let r = if op == "offset_sheet" {
                 offset::offset_sheet_with(&s.body, d, closed)
+            } else if p["lost_faces"].as_str() == Some("drop") {
+                // (#32961) the faces trimmed away completely left out
+                offset::offset_sheet_joined_dropping(&s.body, d, closed)
             } else {
                 offset::offset_sheet_joined(&s.body, d, closed)
             };

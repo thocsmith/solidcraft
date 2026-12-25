@@ -1494,7 +1494,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             stays_a_surface(st, *stays_surface);
             Ok(())
         }
-        FeatureKind::SurfaceOffset { faces, body, distance, chain, tolerance, stays_surface, shown_pick, corners } => {
+        FeatureKind::SurfaceOffset { faces, body, distance, chain, tolerance, stays_surface, shown_pick, corners, lost_faces } => {
             let d = val(vals, distance, Kind::Length)?;
             let tol = match tolerance {
                 Some(t) => val(vals, t, Kind::Length)?,
@@ -1502,7 +1502,8 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             };
             // a design saved before `corners` moves each face on its own, as it always did (#32027)
             let corners = corners.unwrap_or(kernel::OffsetCorners::Apart);
-            let (made, kept_apart) = from_shown(doc, st, f, *shown_pick, |st| {
+            let lost = lost_faces.unwrap_or(kernel::LostFaces::Keep);
+            let (made, notes) = from_shown(doc, st, f, *shown_pick, |st| {
                 let i = body_at(st, body, &crate::plain(faces))?;
                 let Some(mb) = st.bodies.get(i) else { return Err(DocError::Invalid("body".into())) };
                 let picks = if *chain { smooth_chain(mb, &crate::plain(faces)) } else { crate::plain(faces) };
@@ -1514,11 +1515,21 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                         picked.push(fi);
                     }
                 }
-                let (moved, kept_apart) = kernel::offset_surface_with(&mb.body, &picked, d, tol, corners)?;
-                Ok((Traced::step(moved, &[&mb.traced()]), kept_apart))
+                let (moved, notes) = match corners {
+                    kernel::OffsetCorners::Extended => kernel::offset_surface_losing(&mb.body, &picked, d, tol, lost)?,
+                    kernel::OffsetCorners::Apart => {
+                        let (moved, kept_apart) = kernel::offset_surface_with(&mb.body, &picked, d, tol, corners)?;
+                        (moved, kernel::OffsetNotes { kept_apart, left_out: Vec::new() })
+                    }
+                };
+                Ok((Traced::step(moved, &[&mb.traced()]), notes))
             })?;
-            // faces extended corners could not join move apart: never silently (#32027)
-            for note in kept_apart {
+            // faces extended corners could not join move apart (#32027), and faces trimmed away
+            // completely are left out where the feature says so (#32961): never silently
+            for note in notes.kept_apart {
+                append_warning(warning, format!("Offset: {note}"));
+            }
+            for note in notes.left_out {
                 append_warning(warning, format!("Offset: {note}"));
             }
             let name = new_name(st, f, 0);

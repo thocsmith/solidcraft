@@ -6016,12 +6016,19 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     }
     // The Surface Offset window has no choice of corners (#32027): an edit that names none keeps
     // the feature's, and one saved before it keeps moving each face on its own.
-    if let FeatureKind::SurfaceOffset { corners, .. } = &old.kind
+    // Nor has it one of what becomes of a face trimmed away completely (#32961): kept the same way,
+    // unless the edit moves the faces apart, where there is none.
+    if let FeatureKind::SurfaceOffset { corners, lost_faces, .. } = &old.kind
         && cid == "surface.offset"
         && let Some(parameters) = params.as_object_mut()
     {
         let kept = corners.unwrap_or(solidcraft_kernel::OffsetCorners::Apart);
         parameters.entry("corners").or_insert_with(|| json!(kept));
+        if let Some(lost) = lost_faces
+            && parameters.get("corners").and_then(Value::as_str) != Some("apart")
+        {
+            parameters.entry("lost_faces").or_insert_with(|| json!(lost));
+        }
     }
     // The Surface Offset window has no box for the tolerance: an edit that names none keeps it.
     if let FeatureKind::SurfaceOffset { tolerance: Some(tolerance), .. } = &old.kind

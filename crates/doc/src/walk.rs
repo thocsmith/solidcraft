@@ -142,6 +142,7 @@ impl Walk for crate::hardware_catalog::HardwareKind {}
 impl Walk for solidcraft_kernel::Continuity {}
 impl Walk for solidcraft_kernel::DraftCorner {}
 impl Walk for solidcraft_kernel::OffsetCorners {}
+impl Walk for solidcraft_kernel::LostFaces {}
 impl Walk for crate::MorphMapMode {}
 impl Walk for crate::document::Direction {}
 impl Walk for crate::document::HoleMeasure {}

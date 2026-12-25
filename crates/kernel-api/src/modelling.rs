@@ -267,6 +267,45 @@ pub enum OffsetCorners {
     Apart,
 }
 
+/// What Surface Offset does with a picked face its moved neighbours trim away completely, where
+/// [`OffsetCorners::Extended`] joins them (tangency-labs/solidcraft#32961).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LostFaces {
+    /// The faces move apart instead, each on its own, so every one is there, with a note
+    /// ([`OffsetKeptApart`]). Designs saved before the choice existed build this way.
+    Keep,
+    /// The face is left out and its neighbours meet each other, with a note
+    /// ([`OffsetLeftOut`]).
+    Drop,
+}
+
+/// Picked faces the joined offset left out because their moved neighbours trim them away
+/// completely ([`LostFaces::Drop`], tangency-labs/solidcraft#32961). Said with the result, never
+/// silently.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OffsetLeftOut {
+    /// The picked faces left out, by index in the body's face order, ascending.
+    pub faces: Vec<usize>,
+}
+
+impl std::fmt::Display for OffsetLeftOut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let faces: Vec<String> = self.faces.iter().map(ToString::to_string).collect();
+        let (noun, them) = if faces.len() == 1 { ("face", "it") } else { ("faces", "them") };
+        write!(f, "{noun} {} left out: the neighbouring faces' offsets trim {them} away completely", faces.join(", "))
+    }
+}
+
+/// What a joined Surface Offset has to say of the faces it could not keep as asked.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OffsetNotes {
+    /// Faces moved apart, one note per group of neighbouring faces.
+    pub kept_apart: Vec<OffsetKeptApart>,
+    /// Faces left out, one note per group of neighbouring faces.
+    pub left_out: Vec<OffsetLeftOut>,
+}
+
 /// A wall Shell left thicker than asked: a feature of the body whose faces cannot be offset by
 /// the wall stays solid, and is wider than two walls (tangency-labs/solidcraft#36479). Said with
 /// the result, never silently.
@@ -306,7 +345,7 @@ impl std::fmt::Display for ThickWall {
 /// face different ways, or three share an edge), so these faces are offset each on its own, as
 /// [`OffsetCorners::Apart`] moves them. Said with the result, never silently, and never a
 /// refusal of what the face-by-face offset builds.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct OffsetKeptApart {
     /// The picked faces moved apart, by index in the body's face order.
     pub faces: Vec<usize>,
@@ -331,6 +370,10 @@ pub struct OffsetKeptApart {
     pub face: Option<usize>,
     /// The body's edge at the gap, where the construction names one.
     pub edge: Option<usize>,
+    /// Where a face closes on the way to the distance asked: how far (in mm, unsigned) the faces
+    /// can move the same way, joined, with every one of them kept; at the value itself a face is
+    /// a line (tangency-labs/solidcraft#32962). None where no such distance was proved.
+    pub keeps_all_under: Option<f64>,
 }
 
 impl OffsetKeptApart {
@@ -356,6 +399,30 @@ impl OffsetKeptApart {
 
 impl std::fmt::Display for OffsetKeptApart {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.why(f)?;
+        // to a ten-thousandth, rounded down so that what is said is true of the number given (a
+        // value a rounding error short of one is that one)
+        match self.keeps_all_under.map(|v| (v * 1e4 * (1.0 + 1e-9)).floor() / 1e4) {
+            Some(limit) if limit > 0.0 => {
+                write!(f, "; every face is kept when they move less than {} mm this way", crate::fit::trimmed_mm(limit))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+impl OffsetKeptApart {
+    /// Whether the joined offset stopped because a face or an edge of one closes on the way to the
+    /// distance, so that a smaller one keeps every face.
+    #[must_use]
+    pub fn says_a_face_closes(&self) -> bool {
+        matches!(self.defect.as_str(), Self::FACE_VANISHES | Self::NOTHING_LEFT)
+            || self.defect.contains("collapsed")
+            || self.defect.contains("turns over")
+    }
+
+    /// The note's words without the distance that keeps every face.
+    fn why(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let faces: Vec<String> = self.faces.iter().map(ToString::to_string).collect();
         let named = |what: &str, i: Option<usize>| i.map_or_else(|| format!("one {what}"), |i| format!("{what} {i}"));
         write!(f, "faces {} kept apart: ", faces.join(", "))?;
@@ -763,6 +830,7 @@ mod tests {
                 unextended: None,
                 face,
                 edge,
+                keeps_all_under: None,
             }
             .to_string()
         };
@@ -792,6 +860,36 @@ mod tests {
         }
     }
 
+    /// #32962: the note for a face left with nothing says how far the faces can move with every one
+    /// kept, rounded down (50 tan 22.5 = 20.710678... gives 20.7106), and nothing where no
+    /// distance was proved; #32961: the note for faces left out names them.
+    #[test]
+    fn notes_for_lost_faces_name_the_distance_and_the_faces() {
+        let note = |limit: Option<f64>| {
+            OffsetKeptApart {
+                faces: vec![0, 1],
+                defect: OffsetKeptApart::FACE_VANISHES.to_owned(),
+                stage: None,
+                cause: None,
+                unextended: None,
+                face: Some(0),
+                edge: None,
+                keeps_all_under: limit,
+            }
+            .to_string()
+        };
+        let plain = "faces 0, 1 kept apart: joined, nothing of face 0's offset would be left";
+        assert_eq!(note(Some(20.710_678_118_654_75)), format!("{plain}; every face is kept when they move less than 20.7106 mm this way"));
+        assert_eq!(note(Some(3.0 - 1e-13)), format!("{plain}; every face is kept when they move less than 3 mm this way"));
+        assert_eq!(note(None), plain);
+        assert_eq!(note(Some(1e-9)), plain, "no distance worth saying");
+        assert_eq!(OffsetLeftOut { faces: vec![1] }.to_string(), "face 1 left out: the neighbouring faces' offsets trim it away completely");
+        assert_eq!(
+            OffsetLeftOut { faces: vec![1, 2, 4] }.to_string(),
+            "faces 1, 2, 4 left out: the neighbouring faces' offsets trim them away completely"
+        );
+    }
+
     /// A kept-apart note the construction's defect is recognised for keeps the readable words
     /// and adds the defect itself and the kernel error's kind (#33080: the stage and the cause
     /// are reported), and a failure found beside the gap as context after them.
@@ -805,6 +903,7 @@ mod tests {
             unextended: unextended.map(str::to_owned),
             face: Some(1),
             edge: Some(4),
+            keeps_all_under: None,
         };
         assert_eq!(
             note("trim_curve_between_points collapsed a line onto a zero-length span", Some("failed"), None).to_string(),

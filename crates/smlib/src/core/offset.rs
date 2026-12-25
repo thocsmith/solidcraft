@@ -282,6 +282,37 @@ pub(crate) fn offset_sheet_joined(body: &Body, distance: f64) -> Result<Body> {
     Ok(w)
 }
 
+/// [`offset_sheet_joined`] with the faces their moved neighbours trim away completely left out
+/// (tangency-labs/solidcraft#32961, [`solidcore_ops::offset::offset_sheet_joined_dropping`]).
+pub(crate) fn offset_sheet_joined_dropping(body: &Body, distance: f64) -> Result<Body> {
+    if !distance_ok(distance) {
+        return Err(Error::Argument);
+    }
+    const CALL: &str = "smlib_offset_sheet_joined_dropping";
+    let w = working_copy(CALL, body)?;
+    // Closed, as offset_sheet_joined
+    ops_as(CALL, &[("brep", body)], offset_error, || {
+        solidcore_ops::offset::offset_sheet_joined_dropping(&w, distance, solidcore_ops::Contract::Closed)
+    })?;
+    Ok(w)
+}
+
+/// Whether an offset by `distance` takes a round face of `body` to its axis or past it
+/// ([`solidcore_ops::offset::sheet_loses_a_round_face`]).
+pub(crate) fn sheet_loses_a_round_face(body: &Body, distance: f64) -> Result<bool> {
+    const CALL: &str = "smlib_sheet_loses_a_round_face";
+    require_finished(CALL, body)?;
+    ops_as(CALL, &[("brep", body)], offset_error, || solidcore_ops::offset::sheet_loses_a_round_face(body, distance))
+}
+
+/// The distance under which the joined offset keeps every face of `body`, for one it loses a
+/// face at ([`solidcore_ops::offset::largest_joined_offset`]).
+pub(crate) fn largest_joined_offset(body: &Body, distance: f64) -> Result<Option<f64>> {
+    const CALL: &str = "smlib_largest_joined_offset";
+    require_finished(CALL, body)?;
+    ops_as(CALL, &[("brep", body)], offset_error, || solidcore_ops::offset::largest_joined_offset(body, distance))
+}
+
 /// Whether two faces of `body` turn sharply across an edge they share, for an offset by
 /// `distance` ([`solidcore_ops::offset::sheet_turns_sharply`]): a sheet [`offset_sheet_joined`]
 /// joins.

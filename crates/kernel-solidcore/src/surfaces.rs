@@ -28,7 +28,7 @@ use solidcraft_kernel_api::refusals::NoCroppedSlab;
 use crate::body::Body;
 use crate::history::{Change, EdgeOrigin, EdgeProv, FaceOrigin, FaceProv, History};
 use crate::loft_shape::{self, LoftPoint, LoftShape, LoftShown, Pins};
-use crate::{KernelError, OffsetKeptApart, Result, record};
+use crate::{KernelError, LostFaces, OffsetKeptApart, OffsetLeftOut, OffsetNotes, Result, record};
 
 impl Body {
     /// A surface body: some shell does not close (an edge bounds a face on one side only),
@@ -2539,10 +2539,15 @@ impl Sewing {
 /// and said: one [`OffsetKeptApart`] each, with the body. So nothing the face-by-face offset
 /// (`corners: "apart"`, 0.66.0) builds is refused (#32959); only a stop or cancel, or the
 /// face-by-face offset's own refusal, is an error.
-pub fn offset_faces_joined(body: &Body, picked: &[usize], distance: f64, tolerance: f64) -> Result<(Body, Vec<OffsetKeptApart>)> {
+///
+/// A face its neighbours trim away completely is a component's loss `lost` decides
+/// (tangency-labs/solidcraft#32961): kept, the component moves apart as above; dropped, the joined
+/// sheet is made without it and an [`OffsetLeftOut`] names it. A smooth component is then also
+/// made as one sheet where a round face of it reaches its axis (`SmBrep::loses_a_round_face`).
+pub fn offset_faces_joined(body: &Body, picked: &[usize], distance: f64, tolerance: f64, lost: LostFaces) -> Result<(Body, OffsetNotes)> {
     let r = body.record();
     if distance == 0.0 {
-        return Ok((offset_faces(body, picked, distance, tolerance)?, Vec::new()));
+        return Ok((offset_faces(body, picked, distance, tolerance)?, OffsetNotes::default()));
     }
     // the picked faces in components joined by the edges they share; where they cannot be
     // grouped, all of them moved apart, said
@@ -2555,22 +2560,25 @@ pub fn offset_faces_joined(body: &Body, picked: &[usize], distance: f64, toleran
     };
     let mut made: Vec<Body> = Vec::with_capacity(components.len());
     let mut smooth: Vec<usize> = Vec::new();
-    let mut kept_apart: Vec<OffsetKeptApart> = Vec::new();
+    let mut notes = OffsetNotes::default();
     for faces in &components {
-        let joined = if faces.len() > 1 { imp::offset_sheet_joined(body, faces, distance) } else { Ok(imp::Joined::Smooth) };
+        let joined = if faces.len() > 1 { imp::offset_sheet_joined(body, faces, distance, lost) } else { Ok(imp::Joined::Smooth) };
         // the joined sheet as a body with its history over `body`
         let joined = joined.and_then(|joined| match joined {
-            imp::Joined::Made(record, unchecked, provenance) => {
+            imp::Joined::Made(record, unchecked, provenance, left_out) => {
                 let joined = Body::from_smlib_record_unchecked(record, unchecked)?;
                 let h = provenance.map(|faces| record_history(joined.record(), 1, faces, |_, between, faces| record::meeting(between, faces)));
-                Ok(Ok(joined.with_checked_history(h, &record::counts(&[body]))))
+                Ok(Ok((joined.with_checked_history(h, &record::counts(&[body])), left_out)))
             }
             imp::Joined::Smooth => Ok(Err(None)),
             imp::Joined::Apart(note) => Ok(Err(Some(note))),
         });
         let note = match joined {
-            Ok(Ok(sheet)) => {
+            Ok(Ok((sheet, left_out))) => {
                 made.push(sheet);
+                if !left_out.is_empty() {
+                    notes.left_out.push(OffsetLeftOut { faces: left_out });
+                }
                 continue;
             }
             Ok(Err(note)) => note,
@@ -2580,14 +2588,14 @@ pub fn offset_faces_joined(body: &Body, picked: &[usize], distance: f64, toleran
         // the faces move apart, as `corners: "apart"` moves them, and the caller is told
         if let Some(mut note) = note {
             note.faces.clone_from(faces);
-            kept_apart.push(note);
+            notes.kept_apart.push(note);
         }
         smooth.extend_from_slice(faces);
     }
     // With no sharp edge joined anywhere, the face-by-face offset of every picked face, exactly
     // as `corners: "apart"` gives it; otherwise the other components' faces in one such offset.
     if made.is_empty() {
-        return Ok((offset_faces(body, picked, distance, tolerance)?, kept_apart));
+        return Ok((offset_faces(body, picked, distance, tolerance)?, notes));
     }
     if !smooth.is_empty() {
         smooth.sort_unstable();
@@ -2597,7 +2605,7 @@ pub fn offset_faces_joined(body: &Body, picked: &[usize], distance: f64, toleran
     // components share no edge in `body`, so their offsets share none either. Where they cannot
     // be, every face moved apart, said.
     match side_by_side(body, made) {
-        Ok(sheet) => Ok((sheet, kept_apart)),
+        Ok(sheet) => Ok((sheet, notes)),
         Err(e) => apart_after(e, body, picked, distance, tolerance),
     }
 }
@@ -2605,10 +2613,10 @@ pub fn offset_faces_joined(body: &Body, picked: &[usize], distance: f64, toleran
 /// The faces `picked` of `body` moved apart by `distance` ([`offset_faces`]) after the joined
 /// offset of them stopped on `e` outside any one component: one note for all of them with `e`'s
 /// words. A stop or cancel passes through.
-fn apart_after(e: KernelError, body: &Body, picked: &[usize], distance: f64, tolerance: f64) -> Result<(Body, Vec<OffsetKeptApart>)> {
+fn apart_after(e: KernelError, body: &Body, picked: &[usize], distance: f64, tolerance: f64) -> Result<(Body, OffsetNotes)> {
     let mut note = unless_stopped(e)?;
     note.faces = picked.to_vec();
-    Ok((offset_faces(body, picked, distance, tolerance)?, vec![note]))
+    Ok((offset_faces(body, picked, distance, tolerance)?, OffsetNotes { kept_apart: vec![note], left_out: Vec::new() }))
 }
 
 /// The joined offset's error `e` as the note for faces moved apart ([`OffsetKeptApart::JOIN_FAILED`],
@@ -5160,9 +5168,10 @@ mod imp {
 
     /// What [`offset_sheet_joined`] made of a component of the picked faces.
     pub(super) enum Joined {
-        /// The joined sheet's record, with its unproved faces and each face's history (`None`
-        /// where SMLib's history cannot be read).
-        Made(Brep, Vec<usize>, Option<Vec<FaceProv>>),
+        /// The joined sheet's record, with its unproved faces, each face's history (`None`
+        /// where SMLib's history cannot be read) and the picked faces left out of it, ascending
+        /// (only under [`LostFaces::Drop`]).
+        Made(Brep, Vec<usize>, Option<Vec<FaceProv>>, Vec<usize>),
         /// Faces that meet only smoothly, which the caller offsets face by face.
         Smooth,
         /// Faces the joined offset cannot be made of (the construction could not close it,
@@ -5181,14 +5190,20 @@ mod imp {
     /// ([`not_joined`]): the face-by-face offset builds those (tangency-labs/solidcraft#32959).
     /// A stop or cancel passes through; any other error is the caller's to keep apart too.
     /// Checked unless the evaluation's validation mode is off (`crate::validation`).
-    pub(super) fn offset_sheet_joined(body: &Body, picked: &[usize], d: f64) -> Result<Joined> {
+    ///
+    /// Under [`LostFaces::Drop`] a face trimmed away completely is left out
+    /// (`SmBrep::offset_sheet_joined_dropping`, tangency-labs/solidcraft#32961), also of faces that
+    /// meet only smoothly when a round one reaches its axis; which faces went is read from the
+    /// result's history, so a result without one is not used.
+    pub(super) fn offset_sheet_joined(body: &Body, picked: &[usize], d: f64, lost: LostFaces) -> Result<Joined> {
         let one = Parts::of_body(body, body.record(), &picked.iter().map(|f| (*f, false)).collect::<Vec<_>>())?.canonical()?;
         let (sheet, order) = crate::native::smlib_record_ordered_unchecked(&one.brep, &one.unchecked)?;
-        let turns = match sheet.turns_sharply(d) {
-            Ok(turns) => turns,
+        let joins = sheet.turns_sharply(d).and_then(|turns| Ok(turns || (lost == LostFaces::Drop && sheet.loses_a_round_face(d)?)));
+        let joins = match joins {
+            Ok(joins) => joins,
             Err(e) => return not_joined(e, order.as_ref(), &one, picked),
         };
-        if !turns {
+        if !joins {
             return Ok(Joined::Smooth);
         }
         let picked_face = |canonical: usize| one.faces.get(canonical).and_then(|part| picked.get(*part).copied());
@@ -5208,12 +5223,25 @@ mod imp {
                 unextended: None,
                 face: None,
                 edge: shared.and_then(|c| one.edges.get(c).copied()),
+                keeps_all_under: None,
             }));
         }
         let tagged = sheet.tagged(0).map_err(sm("offset"))?;
-        let moved = match tagged.offset_sheet_joined(d) {
+        let moved = match lost {
+            LostFaces::Keep => tagged.offset_sheet_joined(d),
+            LostFaces::Drop => tagged.offset_sheet_joined_dropping(d),
+        };
+        let moved = match moved {
             Ok(moved) => moved,
-            Err(e) => return not_joined(e, order.as_ref(), &one, picked),
+            Err(e) => {
+                let mut joined = not_joined(e, order.as_ref(), &one, picked)?;
+                if let Joined::Apart(note) = &mut joined
+                    && note.says_a_face_closes()
+                {
+                    note.keeps_all_under = keeps_all_under(&sheet, d)?;
+                }
+                return Ok(joined);
+            }
         };
         if !crate::validation::skipped() {
             let check = moved.check(CheckLevel::All).map_err(sm("offset"))?;
@@ -5234,7 +5262,37 @@ mod imp {
                 })
                 .collect::<Option<Vec<_>>>()
         });
-        Ok(Joined::Made(record, unchecked, faces))
+        let left_out = match (lost, &faces) {
+            (LostFaces::Keep, _) => Vec::new(),
+            (LostFaces::Drop, Some(faces)) => {
+                let kept: std::collections::BTreeSet<usize> = faces
+                    .iter()
+                    .flat_map(|f| &f.origins)
+                    .filter_map(|o| match o {
+                        FaceOrigin::Offset { face, .. } => Some(*face),
+                        _ => None,
+                    })
+                    .collect();
+                let mut left_out: Vec<usize> = picked.iter().copied().filter(|f| !kept.contains(f)).collect();
+                left_out.sort_unstable();
+                left_out
+            }
+            // never left out in silence
+            (LostFaces::Drop, None) => return Err(failed("which faces the joined offset left out cannot be read")),
+        };
+        Ok(Joined::Made(record, unchecked, faces, left_out))
+    }
+
+    /// How far `sheet`'s faces can move the way of `d`, joined, with every one kept
+    /// (`SmBrep::largest_joined_offset`, tangency-labs/solidcraft#32962). It only adds to a note
+    /// that is said anyway, so where it cannot be found the note goes without it; a stop or cancel
+    /// passes through.
+    fn keeps_all_under(sheet: &SmBrep, d: f64) -> Result<Option<f64>> {
+        match sheet.largest_joined_offset(d) {
+            Ok(limit) => Ok(limit.map(f64::abs)),
+            Err(e) if crate::smlib_stopped(&e) => Err(sm("offset")(e)),
+            Err(_) => Ok(None),
+        }
     }
 
     /// An index into SMLib's numbering `list` as the canonical record's: the same where SMLib
@@ -5288,6 +5346,7 @@ mod imp {
                     }),
                     face: face.and_then(|f| body_face(order, one, picked, f)),
                     edge: edge.and_then(|x| body_edge(order, one, x)),
+                    keeps_all_under: None,
                 })
             }
             // a face the joined offset leaves nothing of (trimmed away by its neighbours', or
@@ -5301,6 +5360,7 @@ mod imp {
                 unextended: None,
                 face: face.and_then(|f| body_face(order, one, picked, f)),
                 edge: None,
+                keeps_all_under: None,
             }),
             // the joined offset's own refusals of the faces as they are: moved on its own each
             // face is offset as the face-by-face offset (0.66.0) offsets it (#32959)
@@ -5312,6 +5372,7 @@ mod imp {
                 unextended: None,
                 face: None,
                 edge: edge.and_then(|x| body_edge(order, one, x)),
+                keeps_all_under: None,
             }),
             Ops::OffsetRefused { face, why: Why::SheetClosedBesideOpen } => Some(OffsetKeptApart {
                 faces: Vec::new(),
@@ -5321,6 +5382,7 @@ mod imp {
                 unextended: None,
                 face: face.and_then(|f| body_face(order, one, picked, f)),
                 edge: None,
+                keeps_all_under: None,
             }),
             Ops::OffsetRefused { why: Why::SheetOffsetEmpty { .. }, .. } => Some(OffsetKeptApart {
                 faces: Vec::new(),
@@ -5330,6 +5392,7 @@ mod imp {
                 unextended: None,
                 face: None,
                 edge: None,
+                keeps_all_under: None,
             }),
             _ => None,
         }
@@ -5365,6 +5428,7 @@ mod imp {
             unextended: None,
             face: None,
             edge: None,
+            keeps_all_under: None,
         }
     }
 

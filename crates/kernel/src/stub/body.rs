@@ -2344,6 +2344,21 @@ pub fn offset_surface_with(
     refused("offset")
 }
 
+/// Faces `faces` of `body` offset by `distance`, joined across their sharp edges, with the faces
+/// trimmed away completely as `lost` says.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn offset_surface_losing(
+    _body: &Body,
+    _faces: &[usize],
+    _distance: f64,
+    _tolerance: f64,
+    _lost: solidcraft_kernel_api::LostFaces,
+) -> Result<(Body, solidcraft_kernel_api::OffsetNotes)> {
+    refused("offset")
+}
+
 /// The sheet `body` thickened.
 ///
 /// # Errors

@@ -4439,6 +4439,12 @@ pub enum FeatureKind {
         /// always did.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         corners: Option<solidcraft_kernel::OffsetCorners>,
+        /// What becomes of a face its moved neighbours trim away completely (#32961), with
+        /// extended corners: `drop` leaves it out and its neighbours meet. `None`, as every
+        /// design saved before it, moves those faces apart instead, as it always did
+        /// (`format/pending/surface-offset-lost-faces.rs`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lost_faces: Option<solidcraft_kernel::LostFaces>,
         /// The picks are where the source sheet, in another, moved component, is shown
         /// from this feature's component. Features saved before pick it where it is modelled.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]

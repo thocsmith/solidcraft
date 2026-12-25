@@ -312,6 +312,13 @@ pub struct OffsetParams {
     /// come apart there, as features saved before it build.
     #[serde(default)]
     pub corners: Option<OffsetCornersParam>,
+    /// What becomes of a face its moved neighbours trim away completely, with corners "extended".
+    /// "keep" (the default): the faces move apart instead, so every one is there, with a warning
+    /// that names the face and, where it can be told, the distance under which every face is kept.
+    /// "drop": the face is left out and its neighbours run on until they meet, with a warning
+    /// naming it.
+    #[serde(default)]
+    pub lost_faces: Option<LostFacesParam>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
 }
@@ -324,6 +331,16 @@ pub enum OffsetCornersParam {
     Extended,
     /// Each face moves on its own; across a sharp edge they come apart.
     Apart,
+}
+
+/// Surface Offset's `lost_faces`.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LostFacesParam {
+    /// Faces whose joined offset would lose one move apart instead.
+    Keep,
+    /// A face trimmed away completely is left out; its neighbours meet.
+    Drop,
 }
 
 /// Untrim's `face`: `{body, point}`, a point on a face of a body, read as the handler reads it,

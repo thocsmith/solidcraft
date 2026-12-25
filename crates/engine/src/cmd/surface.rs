@@ -112,7 +112,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("surface_offset")
         .contract(&OFFSET_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params(concat!("faces: [[x,y,z]] (points on the faces); body?; distance: expr (signed, along the faces' normals; 0 copies the faces); chain?: bool (each pick's whole smooth chain of faces); tolerance?: expr (how far apart the offsets of two neighbouring faces may lie along their shared edge and still be joined into one edge, default 0.01 mm; it does not change any face's shape; faces across a sharp edge are joined exactly, without it); corners?: extended|apart (default extended: picked faces that turn sharply across an edge they share move as one sheet, each extended until the offsets meet or trimmed where they cross; faces it cannot join (facing different ways, three on one edge, a face left with nothing) move apart, with a warning naming them; apart: each face moves on its own and they come apart there, as features saved before it build). Every face moves to its exact offset, none is fitted: a sphere stays a sphere, a spline face keeps its exact offset surface, and an offset that would fold a face over is refused. A new surface body; stays_surface?: bool (default true: a result whose shells close stays a surface body, which Stitch makes a solid; false: it becomes a solid, as features saved before it keep)", feature_common_doc!())),
+        .params(concat!("faces: [[x,y,z]] (points on the faces); body?; distance: expr (signed, along the faces' normals; 0 copies the faces); chain?: bool (each pick's whole smooth chain of faces); tolerance?: expr (how far apart the offsets of two neighbouring faces may lie along their shared edge and still be joined into one edge, default 0.01 mm; it does not change any face's shape; faces across a sharp edge are joined exactly, without it); corners?: extended|apart (default extended: picked faces that turn sharply across an edge they share move as one sheet, each extended until the offsets meet or trimmed where they cross; faces it cannot join (facing different ways, three on one edge, a face left with nothing) move apart, with a warning naming them; apart: each face moves on its own and they come apart there, as features saved before it build); lost_faces?: keep|drop (default keep: when the moved neighbours of a face trim it away completely, the faces move apart instead, with a warning that names the face and, where it can be told, the distance under which every face is kept; drop, with corners extended: that face is left out and its neighbours run on until they meet, with a warning naming it). Every face moves to its exact offset, none is fitted: a sphere stays a sphere, a spline face keeps its exact offset surface, and an offset that would fold a face over is refused. A new surface body; stays_surface?: bool (default true: a result whose shells close stays a surface body, which Stitch makes a solid; false: it becomes a solid, as features saved before it keep)", feature_common_doc!())),
     CommandSpec::new("surface.midsurface", "Midsurface", crate::checked!("surface.midsurface", midsurface)).begins_edit()
         .at("SURFACE", "CREATE")
         .icon("surface_midsurface")
@@ -835,6 +835,7 @@ fn offset(s: &mut Session, p: &Value) -> Result<Value> {
         tolerance,
         stays_surface: stays_surface(p, cmd)?,
         corners: Some(offset_corners(p, cmd)?),
+        lost_faces: offset_lost_faces(p, cmd)?,
         shown_pick: false,
     };
     add_feature(s, p, pick_frame(s, kind))
@@ -853,6 +854,26 @@ fn offset_corners(p: &Value, cmd: &str) -> Result<solidcraft_kernel::OffsetCorne
             _ => Err(bad(cmd, "`corners` must be \"extended\" or \"apart\"")),
         },
     }
+}
+
+/// Surface Offset's `lost_faces` (#32961): `"keep"` (the default, saved as nothing: faces whose
+/// joined offset would lose one move apart instead) or `"drop"` (a face its moved neighbours trim
+/// away completely is left out). Anything else is refused, and so is `"drop"` with corners
+/// `"apart"`, where no face trims another.
+fn offset_lost_faces(p: &Value, cmd: &str) -> Result<Option<solidcraft_kernel::LostFaces>> {
+    use solidcraft_kernel::{LostFaces, OffsetCorners};
+    let drops = match p.get("lost_faces") {
+        None | Some(Value::Null) => false,
+        Some(v) => match v.as_str() {
+            Some("keep") => false,
+            Some("drop") => true,
+            _ => return Err(bad(cmd, "`lost_faces` must be \"keep\" or \"drop\"")),
+        },
+    };
+    if drops && offset_corners(p, cmd)? == OffsetCorners::Apart {
+        return Err(bad(cmd, "`lost_faces: \"drop\"` needs corners \"extended\": faces moved apart trim nothing away"));
+    }
+    Ok(drops.then_some(LostFaces::Drop))
 }
 
 /// An optional length or expression under `key`: `None` when absent or null; a value given that
@@ -8321,6 +8342,80 @@ mod tests {
         let old = Session::new(solidcraft_doc::Document::from_json(&old.to_string()).unwrap());
         assert!((area(&old, "Joined") - 7200.0).abs() < 1e-9, "{}", area(&old, "Joined"));
         assert_eq!(shells(&old, "Joined"), 2);
+    }
+
+    /// Offset Surface's `lost_faces` (#32961, #32962). A floor 6 wide between two walls that lean
+    /// out at 45 degrees (20 across, 20 up), 10 high, moved up by 10. The floor closes at
+    /// 6 / (2 cot 67.5) = 7.2426, so by default the faces move apart (10 (6 + 40 √2) = 625.685,
+    /// three shells) and the warning says 7.2426. Dropped, the walls run on to where they meet over
+    /// the floor's middle, x = 3: from x = -20 + 10/√2 there, (23 - 10/√2) √2 long each, together
+    /// 20 (23 √2 - 10) = 450.538 in one shell, with a warning. An edit that names no `lost_faces`
+    /// keeps it, undo and reopening too, and moved by 7, where no face is lost, it is the default's
+    /// body without a warning. Saved without the field, the default stays the default.
+    #[test]
+    fn offset_surface_leaves_out_a_floor_its_walls_close_over() {
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "V"}));
+        run(&mut s, "sketch.line", json!({"points": [[-20, 20], [0, 0], [6, 0], [26, 20]]}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.extrude", json!({"sketch": "V", "curves": ["l1", "l2", "l3"], "distance": 10, "body_name": "Sheet"}));
+        let faces = json!([[-10, 10, 5], [3, 0, 5], [16, 10, 5]]);
+        // the way up from the floor, whichever way the sheet faces
+        let floor = json!([[3, 0, 5]]);
+        run(&mut s, "surface.offset", json!({"faces": floor, "distance": 1, "body": "Sheet", "body_name": "Probe"}));
+        let up = s.world_state().unwrap().body("Probe").unwrap().body.clone();
+        let up = if solidcraft_kernel::measure(&up).unwrap().bbox.max.y > 0.5 { 1.0 } else { -1.0 };
+        run(&mut s, "edit.undo", json!({}));
+
+        let shells = |s: &Session, name: &str| s.world_state().unwrap().body(name).unwrap().body.shell_count();
+        let warning = |s: &Session| {
+            let id = s.doc.features.last().unwrap().id;
+            s.model.result(id).unwrap().warning.clone().unwrap_or_default()
+        };
+        let rel = |a: f64, b: f64| (a - b).abs() / b.abs();
+        let r2 = 2f64.sqrt();
+        run(&mut s, "surface.offset", json!({"faces": faces, "distance": 10.0 * up, "body": "Sheet", "body_name": "Kept"}));
+        assert!(rel(area(&s, "Kept"), 10.0 * (6.0 + 40.0 * r2)) < 1e-9 && shells(&s, "Kept") == 3);
+        assert!(warning(&s).contains("less than 7.2426 mm"), "{}", warning(&s));
+        assert!(!s.doc.to_json().contains("lost_faces"));
+
+        run(
+            &mut s,
+            "surface.offset",
+            json!({"faces": faces, "distance": 10.0 * up, "body": "Sheet", "lost_faces": "drop", "body_name": "Dropped", "name": "Drop"}),
+        );
+        let want = 20.0 * (23.0 * r2 - 10.0);
+        let check = |s: &Session, what: &str| {
+            assert!(rel(area(s, "Dropped"), want) < 1e-9, "{what}: {} vs {want}", area(s, "Dropped"));
+            assert_eq!(shells(s, "Dropped"), 1, "{what}");
+            assert_eq!(s.world_state().unwrap().body("Dropped").unwrap().body.face_count(), 2, "{what}");
+        };
+        check(&s, "made");
+        assert!(warning(&s).contains("left out"), "{}", warning(&s));
+        let cold = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+        check(&cold, "reopened");
+
+        run(
+            &mut s,
+            "timeline.redefine",
+            json!({"feature": "Drop", "command": "surface.offset", "params": {"faces": faces, "distance": 7.0 * up, "body": "Sheet", "body_name": "Dropped", "name": "Drop"}}),
+        );
+        assert!(s.doc.to_json().contains("\"lost_faces\""), "an edit keeps the choice");
+        // floor 6 - 14 cot 67.5, walls from their ends to it: every face there, as by default
+        let cot = r2 - 1.0;
+        let want_7 = 10.0 * (6.0 - 14.0 * cot + 2.0 * (20.0 * r2 - 7.0 * cot));
+        assert!(rel(area(&s, "Dropped"), want_7) < 1e-9, "{} vs {want_7}", area(&s, "Dropped"));
+        assert!(!warning(&s).contains("Offset:"), "{}", warning(&s));
+        run(&mut s, "edit.undo", json!({}));
+        check(&s, "undone");
+
+        for bad in [json!({"lost_faces": "lose"}), json!({"lost_faces": 1}), json!({"lost_faces": "drop", "corners": "apart"})] {
+            let mut p = json!({"faces": faces, "distance": 10, "body": "Sheet"});
+            for (k, v) in bad.as_object().unwrap() {
+                p[k] = v.clone();
+            }
+            assert!(s.execute("surface.offset", &p).is_err(), "{p}");
+        }
     }
 
     /// A positive Offset Surface distance goes outward from the solid on a mirrored body too

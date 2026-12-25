@@ -15,7 +15,9 @@
 //!   (`SmApiOffsetBrepFull`).
 //! - [`offset_sheet_joined`]: a sheet's faces moved as one sheet, extended or trimmed to meet
 //!   across their sharp edges (the construction's one-sided thicken, #32027);
-//!   [`sheet_turns_sharply`] says whether a sheet has such an edge.
+//!   [`sheet_turns_sharply`] says whether a sheet has such an edge. [`offset_sheet_joined_dropping`]
+//!   leaves out the faces trimmed away completely, and [`largest_joined_offset`] says how far the
+//!   sheet moves with every face kept.
 //! - [`offset_solid`]: a closed solid grown or shrunk, its convex edges extended or rounded.
 //! - [`certified_offset_net`]: the certified B-spline that stands in for an implicit offset
 //!   surface where the offset cannot be kept (an export).
@@ -31,10 +33,11 @@ use solidcore::error::offset::OffsetFailure;
 use solidcore::error::{ErrorKind, Reason};
 use solidcore::geom::attribute::{ids, Attribute, Behavior};
 use solidcore::offset::construction::extract::ConstructionOptions;
+use solidcore::offset::construction::extract::LostFaces;
 use solidcore::offset::construction::extract_sheet::{
-    carry_edge_attributes, construct_offset_sheet,
+    carry_edge_attributes, construct_offset_sheet, largest_distance_keeping_faces,
 };
-use solidcore::offset::construction::mitres::sheet_meets_sharply;
+use solidcore::offset::construction::mitres::{sheet_meets_sharply, sheet_passes_an_axis};
 use solidcore::offset::draft::{draft_surfaces, Draft, DraftRefusal};
 use solidcore::offset::offset_executive::by_shell::{
     offset_by_shell, offset_faces_by_shell, shell_by_shell,
@@ -1935,12 +1938,52 @@ pub fn offset_sheet_with(body: &Body, distance: f64, contract: Contract) -> Resu
 /// found, the face and edge beside it named; a caller moves the faces apart); the
 /// construction's other refusals.
 pub fn offset_sheet_joined(body: &Body, distance: f64, contract: Contract) -> Result<()> {
+    joined_sheet(
+        "offset::offset_sheet_joined",
+        body,
+        distance,
+        LostFaces::Refuse,
+        contract,
+    )
+}
+
+/// [`offset_sheet_joined`] leaving out the faces their moved neighbours trim away completely
+/// (tangency-labs/solidcraft#32961) instead of refusing the offset: the neighbours run on until
+/// they meet each other, and one beside a lost face at the sheet's open rim ends where that
+/// face's offset crosses it ([`LostFaces::Drop`]). The faces left out are the ones no face of
+/// the result carries the attributes of.
+///
+/// # Errors
+/// Those of [`offset_sheet_joined`] but [`OffsetRefusal::SheetFaceVanishes`]; every face lost is
+/// [`OffsetRefusal::SheetOffsetEmpty`].
+pub fn offset_sheet_joined_dropping(body: &Body, distance: f64, contract: Contract) -> Result<()> {
+    joined_sheet(
+        "offset::offset_sheet_joined_dropping",
+        body,
+        distance,
+        LostFaces::Drop,
+        contract,
+    )
+}
+
+/// [`offset_sheet_joined`] and [`offset_sheet_joined_dropping`], as `lost_faces` says.
+fn joined_sheet(
+    call: &'static str,
+    body: &Body,
+    distance: f64,
+    lost_faces: LostFaces,
+    contract: Contract,
+) -> Result<()> {
     if !distance_ok(distance) {
         return Err(Error::Argument);
     }
-    with_body_proof("offset::offset_sheet_joined", body, |k, b, proof, kept| {
+    let options = ConstructionOptions {
+        lost_faces,
+        ..ConstructionOptions::default()
+    };
+    with_body_proof(call, body, |k, b, proof, kept| {
         let expect = Expect::under(k, b, proof, contract)?;
-        match construct_offset_sheet(k, b, distance, &ConstructionOptions::default()) {
+        match construct_offset_sheet(k, b, distance, &options) {
             Ok(made) => match contract {
                 Contract::Proved => replace_keeping(k, b, made, expect, kept),
                 Contract::Closed => replace_closed(k, b, made, expect),
@@ -1970,6 +2013,52 @@ pub fn sheet_turns_sharply(body: &Body, distance: f64) -> Result<bool> {
         Ok(
             match sheet_meets_sharply(k, &mut work, distance, &options) {
                 Ok(sharp) => Ok(sharp),
+                Err(e) => Err(status(e, &in_lists(b))),
+            },
+        )
+    })?
+}
+
+/// Whether an offset of the sheet `body` by `distance` takes a round face of it to its axis or
+/// centre or past it ([`sheet_passes_an_axis`]), read on a copy. That face is lost, also in a
+/// sheet with no sharp edge ([`sheet_turns_sharply`]), so [`offset_sheet_joined_dropping`] is
+/// the offset that leaves it out (tangency-labs/solidcraft#32961).
+///
+/// # Errors
+/// Those of [`sheet_turns_sharply`].
+pub fn sheet_loses_a_round_face(body: &Body, distance: f64) -> Result<bool> {
+    if !distance_ok(distance) {
+        return Err(Error::Argument);
+    }
+    let options = solidcore::offset::construction::mitres::MitreOptions::default();
+    read_body("offset::sheet_loses_a_round_face", body, |k, b| {
+        let mut work = b.clone_standing_for_self_keeping_definitions()?;
+        Ok(
+            match sheet_passes_an_axis(k, &mut work, distance, &options) {
+                Ok(passes) => Ok(passes),
+                Err(e) => Err(status(e, &in_lists(b))),
+            },
+        )
+    })?
+}
+
+/// The distance, signed as `distance`, under which [`offset_sheet_joined`] keeps every face of
+/// the sheet `body`, for a `distance` it loses one at (tangency-labs/solidcraft#32962); `None`
+/// where none is proved ([`largest_distance_keeping_faces`]). Read on a copy.
+///
+/// # Errors
+/// [`Error::Argument`] for a distance not finite, zero or past 1e6; a stop or cancel; the
+/// kernel's.
+pub fn largest_joined_offset(body: &Body, distance: f64) -> Result<Option<f64>> {
+    if !distance_ok(distance) {
+        return Err(Error::Argument);
+    }
+    read_body("offset::largest_joined_offset", body, |k, b| {
+        let mut work = b.clone_standing_for_self_keeping_definitions()?;
+        let options = ConstructionOptions::default();
+        Ok(
+            match largest_distance_keeping_faces(k, &mut work, distance, &options) {
+                Ok(limit) => Ok(limit),
                 Err(e) => Err(status(e, &in_lists(b))),
             },
         )

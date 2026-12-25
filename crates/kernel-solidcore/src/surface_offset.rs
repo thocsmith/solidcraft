@@ -10,7 +10,7 @@
 //! error, never a fitted surface.
 
 use crate::body::Body;
-use crate::{KernelError, OffsetCorners, OffsetKeptApart, Result};
+use crate::{KernelError, LostFaces, OffsetCorners, OffsetKeptApart, OffsetNotes, Result};
 
 /// The picked faces of `body` (indices in its face order) offset by `distance` along their
 /// outward normals (negative: against them) into one surface body, each on its own: across a
@@ -44,8 +44,22 @@ pub fn offset_surface_with(
     let picked = picked(body, faces, distance, tolerance)?;
     match corners {
         OffsetCorners::Apart => Ok((crate::surfaces::offset_faces(body, &picked, distance, tolerance)?, Vec::new())),
-        OffsetCorners::Extended => crate::surfaces::offset_faces_joined(body, &picked, distance, tolerance),
+        OffsetCorners::Extended => {
+            let (moved, notes) = crate::surfaces::offset_faces_joined(body, &picked, distance, tolerance, LostFaces::Keep)?;
+            Ok((moved, notes.kept_apart))
+        }
     }
+}
+
+/// [`offset_surface_with`] joined ([`OffsetCorners::Extended`]), with a face its moved neighbours
+/// trim away completely as `lost` says (tangency-labs/solidcraft#32961): the faces moved apart
+/// ([`LostFaces::Keep`], [`offset_surface_with`]'s own), or that face left out and its neighbours
+/// run on until they meet ([`LostFaces::Drop`]). Dropping also takes smooth faces: a round moved
+/// in past its radius is left out, and the faces it joined meet in a sharp edge. Where no face is
+/// lost, both give the same body.
+pub fn offset_surface_losing(body: &Body, faces: &[usize], distance: f64, tolerance: f64, lost: LostFaces) -> Result<(Body, OffsetNotes)> {
+    let picked = picked(body, faces, distance, tolerance)?;
+    crate::surfaces::offset_faces_joined(body, &picked, distance, tolerance, lost)
 }
 
 /// The faces `faces` of `body` each once, in the order given, with the distance and tolerance
@@ -355,8 +369,101 @@ mod tests {
         assert_eq!(notes.len(), 1, "{notes:?}");
         assert_eq!(
             notes.first().map(ToString::to_string).as_deref(),
-            Some(format!("faces 0, 1 kept apart: joined, nothing of face {leg_a}'s offset would be left").as_str())
+            Some(
+                format!(
+                    "faces 0, 1 kept apart: joined, nothing of face {leg_a}'s offset would be left; every face is kept when they move less than 20.7106 mm this way"
+                )
+                .as_str()
+            )
         );
+    }
+
+    /// #32961, #32962: past a leg's limit a tan(θ/2) the short leg is left out where asked, and the
+    /// long one ends where the short one's offset crosses it, b - d cot(θ/2) long: at 45° by 21,
+    /// 40 (80 - 21 cot 22.5°) = 1172.07; at 90° by 60, 40 (80 - 60) = 800. One face, the offset
+    /// of the long leg, and the note names the short one. By less than the limit, and where nothing
+    /// is lost, it is the kept offset's own body.
+    #[test]
+    fn a_leg_moved_in_past_its_limit_is_left_out() {
+        for (theta, d) in [(45.0, 21.0), (45.0, 30.0), (90.0, 60.0)] {
+            let l = l_sheet(theta);
+            let leg_b = face_at(&l, Vec3::new(40.0, 0.0, 20.0));
+            let leg_a = 1 - leg_b;
+            let (out, notes) = offset_surface_losing(&l, &[0, 1], -d, 0.01, LostFaces::Drop).unwrap();
+            assert!(notes.kept_apart.is_empty(), "{theta}° by {d}: {notes:?}");
+            assert_eq!(notes.left_out.iter().map(|n| n.faces.clone()).collect::<Vec<_>>(), [vec![leg_a]], "{theta}° by {d}");
+            let want = 40.0 * (80.0 - d / (theta.to_radians() / 2.0).det_tan());
+            let area = measure(&out).unwrap().area;
+            assert!(rel(area, want) < 1e-9, "{theta}° by {d}: {area} vs {want}");
+            assert_eq!((out.face_count(), edges(&out)), (1, 4), "{theta}° by {d}");
+            offsets_of(&out, &[leg_b]);
+        }
+        for d in [5.0, -5.0, -20.0] {
+            let l = l_sheet(45.0);
+            let (kept, _) = offset_surface_with(&l, &[0, 1], d, 0.01, OffsetCorners::Extended).unwrap();
+            let (dropping, notes) = offset_surface_losing(&l, &[0, 1], d, 0.01, LostFaces::Drop).unwrap();
+            assert_eq!(notes, OffsetNotes::default(), "by {d}");
+            assert_eq!(format!("{:?}", dropping.record()), format!("{:?}", kept.record()), "by {d}");
+        }
+    }
+
+    /// #32961: faces moved in over what lies between them, 40 high. Two walls 30 long joined
+    /// square by a 2 × 2 bevel (2√2 wide), moved into the corner by 8: the bevel closes at
+    /// 2√2 / (2 cot 67.5°) = 3.4142 and the walls, 32 long to the corner they would share, meet
+    /// 8 in from it, 24 long each. Two walls 40 tall 6 apart on a floor, moved in by 4: the walls
+    /// have passed each other, nothing is left, so the faces are kept apart, and the note says 3,
+    /// half the floor, where it closes. Both rims of a 4, 30, 5 channel moved in by 6: the floor
+    /// alone, 30 - 2 · 6 = 18 long.
+    #[test]
+    fn faces_between_moved_walls_are_left_out() {
+        // the points run so that a positive distance goes into the corner (`extruded`: the normal
+        // is the line's direction crossed with z)
+        let bevel = extruded(&[vec![(2.0, 32.0), (2.0, 2.0), (0.0, 0.0), (-30.0, 0.0)]]);
+        let small = face_at(&bevel, Vec3::new(1.0, 1.0, 20.0));
+        let large: Vec<usize> = (0..3).filter(|i| *i != small).collect();
+        let (out, notes) = offset_surface_losing(&bevel, &[0, 1, 2], 8.0, 0.01, LostFaces::Drop).unwrap();
+        assert_eq!(notes.left_out.iter().map(|n| n.faces.clone()).collect::<Vec<_>>(), [vec![small]], "{notes:?}");
+        assert!(rel(measure(&out).unwrap().area, 40.0 * 48.0) < 1e-9, "{}", measure(&out).unwrap().area);
+        assert_eq!((out.face_count(), edges(&out)), (2, 7));
+        offsets_of(&out, &large);
+
+        let u = extruded(&[vec![(6.0, 40.0), (6.0, 0.0), (0.0, 0.0), (0.0, 40.0)]]);
+        for lost in [LostFaces::Keep, LostFaces::Drop] {
+            let (out, notes) = offset_surface_losing(&u, &[0, 1, 2], 4.0, 0.01, lost).unwrap();
+            assert!(notes.left_out.is_empty() && notes.kept_apart.len() == 1, "{lost:?}: {notes:?}");
+            assert!(notes.kept_apart[0].to_string().ends_with("less than 3 mm this way"), "{lost:?}: {}", notes.kept_apart[0]);
+            assert_eq!((out.face_count(), out.shell_count()), (3, 3), "{lost:?}");
+        }
+
+        let channel = extruded(&[vec![(30.0, 5.0), (30.0, 0.0), (0.0, 0.0), (0.0, 4.0)]]);
+        let floor = face_at(&channel, Vec3::new(15.0, 0.0, 20.0));
+        let (out, notes) = offset_surface_losing(&channel, &[0, 1, 2], 6.0, 0.01, LostFaces::Drop).unwrap();
+        assert_eq!(notes.left_out.iter().map(|n| n.faces.len()).collect::<Vec<_>>(), [2], "{notes:?}");
+        assert!(rel(measure(&out).unwrap().area, 40.0 * 18.0) < 1e-9, "{}", measure(&out).unwrap().area);
+        offsets_of(&out, &[floor]);
+    }
+
+    /// #32961: two walls 30 long joined square by a tangent arc of radius 4, moved in by 6, past
+    /// the arc's axis. Smooth faces, so kept they are offset face by face, which refuses the arc;
+    /// dropped, the arc goes and the walls, 34 long to the corner they would share, meet square
+    /// 6 in from it: 28 long each, 40 high.
+    #[test]
+    fn a_round_moved_past_its_axis_is_left_out() {
+        use solidcore_record::{Plane, Seg2, Vec2};
+        let plane = Plane { origin: Vec3::ZERO, x: Vec3::X, y: Vec3::Y };
+        let quarter = std::f64::consts::FRAC_PI_2;
+        let segs = vec![
+            Seg2::Line { a: Vec2::new(-34.0, 0.0), b: Vec2::new(-4.0, 0.0) },
+            Seg2::Arc { center: Vec2::new(-4.0, 4.0), radius: 4.0, start: -quarter, sweep: quarter },
+            Seg2::Line { a: Vec2::new(0.0, 4.0), b: Vec2::new(0.0, 34.0) },
+        ];
+        let sheet = crate::surfaces::extrude_sheet(&plane, &[segs], 0.0, 40.0).unwrap();
+        let round = face_at(&sheet, Vec3::new(4.0 / 2f64.sqrt() - 4.0, 4.0 - 4.0 / 2f64.sqrt(), 20.0));
+        assert!(offset_surface_with(&sheet, &[0, 1, 2], -6.0, 0.01, OffsetCorners::Extended).is_err());
+        let (out, notes) = offset_surface_losing(&sheet, &[0, 1, 2], -6.0, 0.01, LostFaces::Drop).unwrap();
+        assert_eq!(notes.left_out.iter().map(|n| n.faces.clone()).collect::<Vec<_>>(), [vec![round]], "{notes:?}");
+        assert!(rel(measure(&out).unwrap().area, 40.0 * 56.0) < 1e-9, "{}", measure(&out).unwrap().area);
+        assert_eq!((out.face_count(), edges(&out)), (2, 7));
     }
 
     /// Row 14′ a hair past its limit (#32027): at 45° moved in by 20.7107, the limit 50 tan 22.5°

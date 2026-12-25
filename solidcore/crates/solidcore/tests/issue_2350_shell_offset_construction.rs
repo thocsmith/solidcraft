@@ -7179,6 +7179,208 @@ fn s6_check(
     assert_eq!(seen.len(), sources.len(), "{what}: every source has a face");
 }
 
+/// The joined offset of `source` by `d` with the faces trimmed away completely left out
+/// (tangency-labs/solidcraft#32961), the source tagged first.
+fn s6_offset_dropping(k: &mut Kernel, source: &mut Brep, d: f64) -> solidcore::Result<Brep> {
+    use solidcore::offset::construction::extract::{ConstructionOptions, LostFaces};
+    use solidcore::offset::construction::extract_sheet::construct_offset_sheet;
+    s6_tag(source);
+    let options = ConstructionOptions {
+        lost_faces: LostFaces::Drop,
+        ..ConstructionOptions::default()
+    };
+    construct_offset_sheet(k, source, d, &options)
+}
+
+/// tangency-labs/solidcraft#32961: faces trimmed away completely are left out and what is left of
+/// the others meets, one sheet of plane faces. Each row is a polyline swept up (its normals its
+/// direction crossed with z, so a negative distance goes to the left of it), the distance, the
+/// source faces left (by their middles' place along the polyline) and the area, worked out in the
+/// plane:
+/// - a floor 6 wide between walls leaning 45° out, in 10: each wall's offset runs from
+///   x = -20 + 10/√2 to the middle, x = 3, so (23 - 10/√2) √2 long, twice, 10 high;
+/// - the same in 7, where no face is lost: floor 6 - 14 cot 67.5° (cot 67.5° = √2 - 1), walls
+///   20 √2 - 7 cot 67.5°;
+/// - an L at 45°, legs 50 and 80, 40 high, in 21: the short leg goes (50 tan 22.5° = 20.71), the
+///   long one is 80 - 21 cot 22.5° long;
+/// - an L at 90°, in 60: 80 - 60;
+/// - both rims of a 4, 30, 5 channel, in 6: 30 - 12;
+/// - two walls 30 long joined square by a 2 × 2 bevel, in 8: 32 - 8 each;
+/// - three faces 2 long turning 22.5° each time between two walls 20 long at 90°, in 12: the walls
+///   as if they met at the corner 2 (cos 22.5° + cos 45° + cos 67.5°) = 4.0273 past their ends,
+///   so 24.0273 - 12 each.
+#[test]
+fn a_sheet_leaves_out_the_faces_its_neighbours_close_over() {
+    let r2 = 2f64.sqrt();
+    let cot675 = r2 - 1.0;
+    let run = 2.0
+        * [22.5_f64, 45.0, 67.5]
+            .iter()
+            .map(|a| det::cos(a.to_radians()))
+            .sum::<f64>();
+    let mut chain = vec![(-20.0, 0.0), (0.0, 0.0)];
+    let (mut x, mut y) = (0.0, 0.0);
+    for a in [22.5_f64, 45.0, 67.5] {
+        x += 2.0 * det::cos(a.to_radians());
+        y += 2.0 * det::sin(a.to_radians());
+        chain.push((x, y));
+    }
+    chain.push((x, y + 20.0));
+    let floor = vec![(-20.0, 20.0), (0.0, 0.0), (6.0, 0.0), (26.0, 20.0)];
+    // (points, height, distance in, the source faces left, area)
+    let rows = [
+        (
+            "floor",
+            floor.clone(),
+            10.0,
+            10.0,
+            2,
+            20.0 * (23.0 * r2 - 10.0),
+        ),
+        (
+            "floor kept",
+            floor,
+            10.0,
+            7.0,
+            3,
+            10.0 * (6.0 - 14.0 * cot675 + 2.0 * (20.0 * r2 - 7.0 * cot675)),
+        ),
+        (
+            "short leg at 45",
+            vec![(50.0 / r2, 50.0 / r2), (0.0, 0.0), (80.0, 0.0)],
+            40.0,
+            21.0,
+            1,
+            40.0 * (80.0 - 21.0 * (r2 + 1.0)),
+        ),
+        (
+            "short leg at 90",
+            vec![(0.0, 50.0), (0.0, 0.0), (80.0, 0.0)],
+            40.0,
+            60.0,
+            1,
+            40.0 * 20.0,
+        ),
+        (
+            "both rims",
+            vec![(0.0, 4.0), (0.0, 0.0), (30.0, 0.0), (30.0, 5.0)],
+            10.0,
+            6.0,
+            1,
+            10.0 * 18.0,
+        ),
+        (
+            "bevel",
+            vec![(-30.0, 0.0), (0.0, 0.0), (2.0, 2.0), (2.0, 32.0)],
+            10.0,
+            8.0,
+            2,
+            10.0 * 48.0,
+        ),
+        (
+            "three in a row",
+            chain,
+            10.0,
+            12.0,
+            2,
+            20.0 * (20.0 + run - 12.0),
+        ),
+    ];
+    for (what, points, height, d, left, want) in rows {
+        let mut k = Kernel::default();
+        let mut source = s6_polyline(&mut k, &points, height);
+        let mut made =
+            s6_offset_dropping(&mut k, &mut source, -d).unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert_eq!(
+            check_brep(&k, &made, CheckLevel::Level2)
+                .unwrap()
+                .failures()
+                .count(),
+            0,
+            "{what}: valid"
+        );
+        let faces = made.face_list().to_vec();
+        assert_eq!(faces.len(), left, "{what}: faces");
+        let tags: std::collections::BTreeSet<Vec<i64>> =
+            faces.iter().map(|&f| s6_tags(&made, f)).collect();
+        assert_eq!(tags.len(), left, "{what}: one source each, {tags:?}");
+        // faces in a row share one edge each, the others on the rim
+        assert_eq!(made.edge_list().len(), 3 * left + 1, "{what}: edges");
+        let area = s6_area(&k, &mut made);
+        assert!(
+            (area - want).abs() < 1e-9 * want,
+            "{what}: area {area} against {want}"
+        );
+    }
+}
+
+/// tangency-labs/solidcraft#32961: where every face is lost there is nothing to give: two walls
+/// 40 tall and 6 apart on a floor, moved in by 4, have passed each other.
+#[test]
+fn a_sheet_with_every_face_closed_over_is_empty() {
+    use solidcore::error::offset::OffsetFailure;
+    let mut k = Kernel::default();
+    let points = [(0.0, 40.0), (0.0, 0.0), (6.0, 0.0), (6.0, 40.0)];
+    let mut source = s6_polyline(&mut k, &points, 10.0);
+    let error = s6_offset_dropping(&mut k, &mut source, -4.0).unwrap_err();
+    assert!(
+        matches!(
+            error.offset_failure(),
+            Some(OffsetFailure::SheetOffsetEmpty { .. })
+        ),
+        "{error}"
+    );
+}
+
+/// tangency-labs/solidcraft#32962: the largest distance that keeps every face is where the first
+/// edge closes: a floor of width a between walls at angles s and t to it at
+/// a / (cot(s/2) + cot(t/2)), a leg of length a at the rim at a tan(t/2). For the floor 6 wide
+/// between walls at 135°: 6 / (2 (√2 - 1)); for the U: 3; for the L at 45° with legs 50 and 80:
+/// 50 (√2 - 1); for the channel of rims 4 and 5 at 90°: 4. The side asked for is the side
+/// answered for, and a distance that loses no face has none.
+#[test]
+fn the_largest_distance_that_keeps_every_face_is_where_the_first_edge_closes() {
+    use solidcore::offset::construction::extract::ConstructionOptions;
+    use solidcore::offset::construction::extract_sheet::largest_distance_keeping_faces;
+    let r2 = 2f64.sqrt();
+    let rows = [
+        (
+            vec![(-20.0, 20.0), (0.0, 0.0), (6.0, 0.0), (26.0, 20.0)],
+            10.0,
+            Some(3.0 / (r2 - 1.0)),
+        ),
+        (
+            vec![(0.0, 40.0), (0.0, 0.0), (6.0, 0.0), (6.0, 40.0)],
+            4.0,
+            Some(3.0),
+        ),
+        (
+            vec![(50.0 / r2, 50.0 / r2), (0.0, 0.0), (80.0, 0.0)],
+            30.0,
+            Some(50.0 * (r2 - 1.0)),
+        ),
+        (
+            vec![(0.0, 4.0), (0.0, 0.0), (30.0, 0.0), (30.0, 5.0)],
+            6.0,
+            Some(4.0),
+        ),
+        (vec![(0.0, 50.0), (0.0, 0.0), (80.0, 0.0)], 20.0, None),
+    ];
+    for (points, d, want) in rows {
+        let mut k = Kernel::default();
+        let mut source = s6_polyline(&mut k, &points, 10.0);
+        let options = ConstructionOptions::default();
+        let got = largest_distance_keeping_faces(&mut k, &mut source, -d, &options).unwrap();
+        match (got, want) {
+            (Some(got), Some(want)) => assert!(
+                (got + want).abs() < 1e-6 * want,
+                "{points:?}: {got} against -{want}"
+            ),
+            (got, want) => assert_eq!(got, want.map(|w: f64| -w), "{points:?}"),
+        }
+    }
+}
+
 /// Rows 1 to 3″, 14 and 15: the L at 90°, 45° and 135° offset by ±5 and ±2 joins at its
 /// mitre: each leg grows by d cot(θ/2) where the offsets separate and shrinks by as much where
 /// they cross, so the area is h (a + b + 2 d cot(θ/2)) (5600 / 4800 at 90° by ±5). Two faces,

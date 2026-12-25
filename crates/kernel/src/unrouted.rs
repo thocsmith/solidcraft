@@ -396,6 +396,13 @@ pub fn offset_surface_with(
     solidcraft_kernel_solidcore::offset_surface_with(body, faces, distance, tolerance, corners)
 }
 
+/// [`solidcraft_kernel_solidcore::offset_surface_losing`], marking the OffsetFaces operation's
+/// family used, as [`offset_surface`] does.
+pub fn offset_surface_losing(body: &Body, faces: &[usize], distance: f64, tolerance: f64, lost: LostFaces) -> Result<(Body, OffsetNotes)> {
+    let _ = which(OpKind::OffsetFaces);
+    solidcraft_kernel_solidcore::offset_surface_losing(body, faces, distance, tolerance, lost)
+}
+
 /// [`solidcraft_kernel_solidcore::offset_tool`], marking the OffsetFaces operation's family used.
 /// Asked first of the kernel holding the body, adopted over `[b]`; else solidcore's.
 #[allow(clippy::too_many_arguments)]

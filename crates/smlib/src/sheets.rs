@@ -82,6 +82,27 @@ impl Brep {
         r
     }
 
+    /// [`Brep::offset_sheet_joined`] with the faces their moved neighbours trim away completely
+    /// left out (tangency-labs/solidcraft#32961): the neighbours meet each other instead. A tagged
+    /// input's [`Brep::history`] tells which: no face of the result comes from them.
+    pub fn offset_sheet_joined_dropping(&self, distance: f64) -> Result<Brep> {
+        let r = core::offset::offset_sheet_joined_dropping(self.core(), distance).map(Brep::made_core);
+        trace::made("offset_sheet_joined", &[self], &r, || json!({"distance": distance, "lost_faces": "drop"}));
+        r
+    }
+
+    /// Whether an offset by `distance` takes a round face of this sheet to its axis or centre or
+    /// past it, so that nothing of it is left.
+    pub fn loses_a_round_face(&self, distance: f64) -> Result<bool> {
+        core::offset::sheet_loses_a_round_face(self.core(), distance)
+    }
+
+    /// The distance (signed as `distance`) under which [`Brep::offset_sheet_joined`] keeps every
+    /// face, for a `distance` at which it loses one; `None` where none is proved.
+    pub fn largest_joined_offset(&self, distance: f64) -> Result<Option<f64>> {
+        core::offset::largest_joined_offset(self.core(), distance)
+    }
+
     /// Whether two faces of this sheet turn sharply across an edge they share, for an offset by
     /// `distance` (as the joined offset's construction classifies the edge): a sheet
     /// [`Brep::offset_sheet_joined`] joins (one without is single or smooth faces).
