@@ -155,7 +155,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     let on = patch_pick_bodies(st, i);
                     let own: Vec<crate::Position> = continuity.edges.iter().map(|e| e.edge).collect();
                     let mut doubts = Doubts::default();
-                    let (held, own_held) = (Held::of(f, 0, edges.len()), Held::of(f, edges.len(), own.len()));
+                    let (held, own_held) = (Held::of(f, 0, edges.len()), Held::of(f, edges.len(), own.len()).each_its_own());
                     let (edges, own) = (followed(&on, held, edges, &mut doubts)?, followed(&on, own_held, &own, &mut doubts)?);
                     doubts.say(warning);
                     let spec = kernel::PatchSpec {
@@ -2003,19 +2003,18 @@ fn patch_pick_bodies(st: &ModelState, first: usize) -> Vec<&ModelBody> {
     st.bodies.get(first).into_iter().chain(others).collect()
 }
 
-/// What a patch on a loop of edges, a boundary surface through edges or an extension keeps of the
-/// edges picked for it in `st` (the model before it), so they are found again when a change before
-/// it moves them (#33103): where each is (`Feature::edge_refs`, #37158) and its name
-/// (`Feature::edge_names`), one of each a pick. A patch: its loop's edges, then the edges with a
+/// What a patch on a loop of edges, a boundary surface through edges or an extension, which follow
+/// them ([`followed`]), keeps of the edges picked for it in `st` (the model before it): where each is
+/// and its name, one of each a pick. A patch: its loop's edges, then the edges with a
 /// continuity of their own. A boundary surface: the edges of its U curves, then of its V curves.
-/// `component` is the feature's. Both empty for every other kind, and where no pick has a name.
-pub fn surface_edge_picks(doc: &Document, st: &ModelState, component: u64, kind: &FeatureKind) -> (Vec<EdgeRef>, Vec<String>) {
-    let kept = match kind {
+/// `component` is the feature's. Empty for every other kind.
+pub(super) fn followed_edges_kept(doc: &Document, st: &ModelState, component: u64, kind: &FeatureKind) -> Vec<(EdgeRef, String)> {
+    match kind {
         FeatureKind::Patch { body, edges, continuity, shown_pick, .. } if !edges.is_empty() => {
             // In the model the picks were made in, as the patch is built ([`from_shown`]).
             let shown = if *shown_pick { crate::eval::state_in_frame(doc, st, component).ok() } else { None };
             let st = shown.as_deref().unwrap_or(st);
-            let Ok(first) = body_at(st, body, &crate::plain(edges)) else { return Default::default() };
+            let Ok(first) = body_at(st, body, &crate::plain(edges)) else { return Vec::new() };
             let on = patch_pick_bodies(st, first);
             let own: Vec<crate::Position> = continuity.edges.iter().map(|e| e.edge).collect();
             let mut kept = kept_at(&on, edges);
@@ -2033,8 +2032,7 @@ pub fn surface_edge_picks(doc: &Document, st: &ModelState, component: u64, kind:
         // Only picks kept on the sheet itself: older ones are in the component's frame (#32918).
         FeatureKind::SurfaceExtend { body, edges, picks_on_bodies: true, .. } => st.body(body).map(|b| kept_at(&[b], edges)).unwrap_or_default(),
         _ => Vec::new(),
-    };
-    if kept.iter().all(|(_, name)| name.is_empty()) { Default::default() } else { kept.into_iter().unzip() }
+    }
 }
 
 /// A network curve resolved: its label, its source, its continuity and its tangent strength.

@@ -15240,8 +15240,9 @@ fn shared_evaluation_reuses_local_pipes_coils_and_construction_planes() {
 }
 
 /// #35212: a pipe along the edges of a body of its own part keeps the name of each edge
-/// (`edge_names`). The names are looked up on that body alone, which turns with the part, so they
-/// tie the pipe to nothing in another part: turning another part still evaluates nothing.
+/// (`edge_names`) and where it was in the body (`edge_refs`, #37158). Both are looked up on that body
+/// alone, which turns with the part, so they tie the pipe to nothing in another part: turning another
+/// part still evaluates nothing.
 #[test]
 fn shared_evaluation_reuses_a_pipe_along_the_named_edges_of_its_own_part() {
     let (mut doc, fixed, _) = grounded_and_turned_parts("pipe along named edges");
@@ -15265,11 +15266,12 @@ fn shared_evaluation_reuses_a_pipe_along_the_named_edges_of_its_own_part() {
         "type": "pipe", "path_sketch": 0, "path": [], "path_body": body, "path_edges": [[20.0, 0.0, 0.0]], "diameter": "4"
     }))
     .unwrap();
-    let names = crate::edge_path_names(&doc, &model.state(), fixed, &kind);
-    assert_eq!(names.len(), 1, "{names:?}");
+    let (refs, names) = crate::surface_edge_picks(&doc, &model.state(), fixed, &kind);
+    assert_eq!((names.len(), refs.iter().filter(|r| r.is_kept()).count()), (1, 1), "{names:?}");
     let pipe = doc.add_feature(kind, None).unwrap();
     let feature = doc.feature_mut(pipe).unwrap();
     feature.component = fixed;
+    feature.edge_refs = refs;
     feature.edge_names = names;
 
     let mut doc = Arc::new(doc);

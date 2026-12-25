@@ -1,14 +1,18 @@
-//! The edges a surface feature picks, found again after a change before it, and whether each is
-//! certainly the edge that was picked (#37158).
+//! The edges a feature picks on a surface, after a change before it: found again, and whether each
+//! is certainly the edge that was picked (#37158).
 //!
 //! A pick keeps the name of its edge ([`Feature::edge_names`]). The free edges of one sheet face
 //! share a name and differ only by a number, counted along the axis their middles spread widest
 //! on, so a change of the sheet's proportions or of its outline can give an edge another's number.
 //! The number alone can't tell. So a pick also keeps where it was ([`Feature::edge_refs`]): the
-//! way its edge ran and its body's box. Name and place agreeing is an edge found again; where they
-//! disagree the edge the name gives is used, as it always was, and the feature says it may be
-//! another edge.
+//! way its edge ran and its body's box. Name and place agreeing is an edge found again.
+//!
+//! Some features follow the name ([`followed`], and a path along edges). Others take the edge at
+//! the picked point, whatever it is now ([`own_doubts`]). Neither changes here: where the edge a
+//! feature takes isn't the one name and place lead to, or they disagree, it is used as it always
+//! was, and the feature says it may be another edge.
 
+use std::borrow::Cow;
 use std::cell::OnceCell;
 
 use solidcraft_geom::Aabb3;
@@ -16,8 +20,8 @@ use solidcraft_geom::Aabb3;
 use super::surface::seam_point;
 use super::*;
 use crate::Position;
-use crate::name_lookup::{EdgeHit, clear_of_ends, exact_edge_through, locate_edge, lookup_stopped, pick_reach};
-use crate::naming::{edge_name_index, edge_names_at};
+use crate::name_lookup::{EdgeHit, clear_of_ends, exact_edge_through, locate_edge, locate_projected_edge, lookup_stopped, pick_reach};
+use crate::naming::{EdgeNameIndex, edge_name_index, edge_names_at};
 use crate::piece_names::strip_edge_number;
 
 /// How many picks a warning names; the rest are counted.
@@ -29,14 +33,28 @@ const NAMED_PICKS: usize = 4;
 pub(super) struct Held<'a> {
     names: &'a [String],
     refs: &'a [EdgeRef],
+    /// Whether each pick has a value of its own, so it matters which of them is on which edge.
+    each_its_own: bool,
 }
 
 impl<'a> Held<'a> {
-    /// What `f` keeps of the `count` picks from its pick `first` on.
+    /// What `f` keeps of the `count` picks from its pick `first` on, which together are one chain
+    /// or one set of edges.
     pub(super) fn of(f: &'a Feature, first: usize, count: usize) -> Self {
         // Places that aren't one a name were kept for other picks (0.72.0 changes only the names).
         let refs = if f.edge_refs.len() == f.edge_names.len() { slots(&f.edge_refs, first, count) } else { &[] };
-        Held { names: slots(&f.edge_names, first, count), refs }
+        Held { names: slots(&f.edge_names, first, count), refs, each_its_own: false }
+    }
+
+    /// The same, of picks that each have a value of their own.
+    pub(super) fn each_its_own(self) -> Self {
+        Held { each_its_own: true, ..self }
+    }
+
+    /// The name kept of pick `i`, where there is one, and its place.
+    fn pick(&self, i: usize) -> Option<(&'a str, Option<&'a EdgeRef>)> {
+        let name = self.names.get(i).filter(|n| !n.is_empty())?;
+        Some((name, self.refs.get(i)))
     }
 }
 
@@ -107,8 +125,8 @@ struct PickBody<'a> {
 }
 
 impl<'a> PickBody<'a> {
-    fn all(bodies: &[&'a ModelBody]) -> Vec<Self> {
-        bodies.iter().map(|b| PickBody { b, bounds: OnceCell::new() }).collect()
+    fn of(b: &'a ModelBody) -> Self {
+        PickBody { b, bounds: OnceCell::new() }
     }
 
     fn bounds(&self) -> Option<Aabb3> {
@@ -121,60 +139,212 @@ impl<'a> PickBody<'a> {
         self.bounds().map_or(EdgeRef::NONE, |now| EdgeRef { dir, min: now.min, max: now.max })
     }
 
-    /// Whether the edge `hit`, found by its name, is by its place too the edge picked at `p`, which
-    /// ran and lay as `held` says. An edge known by its faces' exact history alone needs no place,
-    /// and a pick that keeps none (a design saved before) has nothing to be judged by. Nor has one
-    /// outside the box it keeps: 0.72.0 names an edge picked again and leaves the old place.
-    fn is_the_picked(&self, hit: &EdgeHit, p: Vec3, held: Option<&EdgeRef>) -> bool {
-        if hit.verified {
-            return true;
-        }
-        let Some(held) = held.filter(|r| r.is_kept() && in_ref_box(r, p)) else { return true };
-        // The edges that share the name: only they can have taken the picked one's number.
-        let all = edge_name_index(self.b);
-        let Some(name) = all.names.get(hit.edge) else { return true };
-        let shared = strip_edge_number(name);
-        let counted = || all.names.iter().enumerate().filter(move |(_, n)| strip_edge_number(n) == shared).map(|(edge, _)| edge);
-        // Of those, the ones that run as the picked one did. Where none does the face was turned,
-        // and the way they run tells nothing.
-        let runs = |edge: usize| runs_like(&self.b.body, edge, held);
-        let turned = OnceCell::new();
-        let like = |edge: usize| runs(edge) || *turned.get_or_init(|| !counted().any(runs));
-        if !like(hit.edge) {
-            return false;
+    /// Edge `edge` as the one taken for the pick at `p`: with a point on it, the pick itself while
+    /// it lies on it.
+    fn hit(&self, edge: usize, p: Vec3) -> EdgeHit {
+        let on_point = kernel::edge_distance(&self.b.body, edge, p).ok().flatten().is_some_and(|d| d < pick_reach(self.b));
+        let middle = || kernel::edge_middle(&self.b.body, edge).ok().flatten().unwrap_or(p);
+        EdgeHit { edge, point: if on_point { p } else { middle() }, verified: false, on_point }
+    }
+
+    /// Whether the name of the edge picked at `p` still leads to that edge: whether `hit`, the edge
+    /// it finds, is by its place too the one picked, which ran and lay as `same` holds. `None` where
+    /// that can't be measured.
+    fn name_leads_to_it(&self, hit: &EdgeHit, p: Vec3, same: &SameName) -> Option<bool> {
+        if !same.like(hit.edge) {
+            return Some(false);
         }
         // Clear of its ends, the pick is on this edge and no other.
         if hit.on_point && clear_of_ends(self.b, hit.edge, p) {
-            return true;
+            return Some(true);
         }
-        // A body moved or stretched as a whole carries the pick with it, onto its edge. What can't
-        // be measured raises no doubt.
-        let Some(now) = self.bounds() else { return true };
-        let carried = carried_in_box(held, &now, p);
-        let distance = |edge: usize| kernel::edge_distance(&self.b.body, edge, carried).ok().flatten();
-        let Some(off) = distance(hit.edge) else { return true };
+        // A body moved or stretched as a whole carries the pick with it, onto its edge.
+        let now = self.bounds()?;
+        let carried = carried_in_box(same.held, &now, p);
+        let off = same.distance(hit.edge, carried)?;
         if off <= pick_reach(self.b) {
-            return true;
+            return Some(true);
         }
         // Else its outline changed. The pick may still lie where it was, on another of them.
-        if exact_edge_through(self.b, p).is_some_and(|there| there != hit.edge && counted().any(|edge| edge == there) && like(there)) {
-            return false;
+        if exact_edge_through(self.b, p).is_some_and(|there| there != hit.edge && same.edges().any(|edge| edge == there) && same.like(there)) {
+            return Some(false);
         }
         // The number is the picked edge's while no edge like it lies nearer and it counts along the
-        // same axis. Edges that all run one way are counted across it, whatever the body's box.
-        shared.len() != name.len()
-            && !counted().any(|edge| edge != hit.edge && like(edge) && distance(edge).is_some_and(|d| d < off))
-            && (widest(held.max - held.min) == widest(now.size()) || counted().all(like))
+        // same axis.
+        let nearer = |edge: usize| edge != hit.edge && same.like(edge) && same.distance(edge, carried).is_some_and(|d| d < off);
+        Some(same.numbered && !same.edges().any(nearer) && same.counts_as_it_did(&now))
     }
 
-    /// Whether the body is as it was when an edge was picked at `p`, and an edge there still runs
-    /// as `held` says.
-    fn unchanged_at(&self, p: Vec3, held: &EdgeRef) -> bool {
+    /// Whether the edge a feature takes for the pick at `p` is by its place the edge picked, when
+    /// the name doesn't lead there: of the edges that can have been it, none lies as near to the
+    /// pick, where it was or where the body has carried it. Not where the number still tells and
+    /// leads to another of them (`named`): then nothing says which of the two moved.
+    fn place_leads_to_it(&self, taken: &Taken, named: Option<&EdgeHit>, p: Vec3, same: &SameName) -> bool {
+        let ours = |e: &usize| taken.with.contains(e) && same.like(*e);
+        if !same.numbered || !same.edges().any(|e| ours(&e)) {
+            return false;
+        }
+        let Some(now) = self.bounds() else { return true };
+        if named.is_some_and(|n| !taken.with.contains(&n.edge) && same.like(n.edge)) && same.counts_as_it_did(&now) {
+            return false;
+        }
+        let carried = carried_in_box(same.held, &now, p);
+        let strays = |e: usize| Some(same.distance(e, p)?.min(same.distance(e, carried)?));
+        let Some(off) = same.edges().filter(ours).filter_map(strays).reduce(f64::min) else { return true };
+        let off = off.max(pick_reach(self.b));
+        !same.edges().any(|e| !taken.with.contains(&e) && same.like(e) && strays(e).is_some_and(|d| d < off))
+    }
+
+    /// Whether the body is as it was when an edge was picked at `p`, and an edge there (one of
+    /// `taken`, where that is known) still runs as `held` says.
+    fn unchanged_at(&self, p: Vec3, held: &EdgeRef, taken: Option<&[usize]>) -> bool {
         let reach = pick_reach(self.b);
         held.is_kept()
             && self.bounds().is_some_and(|now| now.min.dist(held.min) <= reach && now.max.dist(held.max) <= reach)
-            && exact_edge_through(self.b, p).is_some_and(|edge| runs_as_held(&self.b.body, edge, held))
+            && exact_edge_through(self.b, p)
+                .is_some_and(|there| taken.is_none_or(|edges| edges.contains(&there)) && runs_as_held(&self.b.body, there, held))
     }
+}
+
+/// The edges of a body with one name but for their numbers, one of which was picked and ran and lay
+/// as `held` says: only they can have taken its number.
+struct SameName<'b> {
+    b: &'b ModelBody,
+    held: &'b EdgeRef,
+    all: std::sync::Arc<EdgeNameIndex>,
+    /// The name without a number, and whether the edge asked for had one.
+    name: String,
+    numbered: bool,
+    /// Whether none of them runs as the picked one did ([`Self::like`]), once asked.
+    turned: OnceCell<bool>,
+}
+
+impl<'b> SameName<'b> {
+    /// The edges of `b` that share `name`.
+    fn of(b: &'b ModelBody, name: &str, held: &'b EdgeRef) -> Self {
+        let shared = strip_edge_number(name);
+        SameName { b, held, all: edge_name_index(b), name: shared.to_string(), numbered: shared.len() != name.len(), turned: OnceCell::new() }
+    }
+
+    /// The edges that share the name of edge `edge`, with [`Self::of`]. `None` past the edges.
+    fn of_edge(b: &'b ModelBody, edge: usize, held: &'b EdgeRef) -> Option<Self> {
+        edge_name_index(b).names.get(edge).map(|name| Self::of(b, name, held))
+    }
+
+    fn edges(&self) -> impl Iterator<Item = usize> + '_ {
+        self.all.names.iter().enumerate().filter(move |(_, n)| strip_edge_number(n) == self.name.as_str()).map(|(edge, _)| edge)
+    }
+
+    /// Whether `edge` runs as the picked one did. Where none of them does the face was turned, and
+    /// the way they run tells nothing: then every one does.
+    fn like(&self, edge: usize) -> bool {
+        let runs = |edge: usize| runs_like(&self.b.body, edge, self.held);
+        runs(edge) || *self.turned.get_or_init(|| !self.edges().any(runs))
+    }
+
+    /// How far `at` is from `edge`; `None` where that can't be measured, which raises no doubt.
+    fn distance(&self, edge: usize, at: Vec3) -> Option<f64> {
+        kernel::edge_distance(&self.b.body, edge, at).ok().flatten()
+    }
+
+    /// Whether the numbers count along the axis they did, in the body's box `now`. Edges that all
+    /// run one way are counted across it, whatever the body's box.
+    fn counts_as_it_did(&self, now: &Aabb3) -> bool {
+        widest(self.held.max - self.held.min) == widest(now.size()) || self.edges().all(|edge| self.like(edge))
+    }
+}
+
+/// What a feature takes for one of its picks now.
+struct Taken<'b, 'a> {
+    on: &'b PickBody<'a>,
+    /// The edge the pick is on, or nearest.
+    hit: EdgeHit,
+    /// Every edge the pick stands for: that one alone, or the whole outline of a hole.
+    with: Vec<usize>,
+    /// Whether the point alone gave it, whatever the name finds.
+    by_point: bool,
+}
+
+/// One pick with a name, to be judged by what is kept of its edge.
+struct Pick<'b, 'a> {
+    at: Vec3,
+    name: &'b str,
+    place: Option<&'b EdgeRef>,
+    /// The edge the name finds now.
+    named: Option<EdgeHit>,
+    taken: Taken<'b, 'a>,
+}
+
+impl Pick<'_, '_> {
+    /// The pick's place, where one is kept that it can be judged by. One whose box doesn't hold the
+    /// pick isn't: 0.72.0 takes an edge picked again and leaves the old place.
+    fn place(&self) -> Option<&EdgeRef> {
+        self.place.filter(|r| r.is_kept() && in_ref_box(r, self.at))
+    }
+
+    /// The edges that can have been the picked one.
+    fn same_name<'s>(&'s self, held: &'s EdgeRef) -> Option<SameName<'s>> {
+        let b = self.taken.on.b;
+        match &self.named {
+            Some(hit) => SameName::of_edge(b, hit.edge, held),
+            None => Some(SameName::of(b, self.name, held)),
+        }
+    }
+
+    /// Whether the edge taken is certainly the edge picked. An edge known by its faces' exact
+    /// history alone needs no place; else a pick that keeps none has nothing to be judged by, and
+    /// neither has one of which nothing can be measured.
+    fn is_the_picked(&self) -> bool {
+        let takes_the_named = self.named.as_ref().is_some_and(|n| self.taken.with.contains(&n.edge));
+        let known = self.named.as_ref().is_some_and(|n| n.verified);
+        if known && takes_the_named {
+            return true;
+        }
+        let Some(held) = self.place() else { return true };
+        if known {
+            return false;
+        }
+        let Some(same) = self.same_name(held) else { return true };
+        let on = self.taken.on;
+        if let Some(named) = &self.named {
+            match on.name_leads_to_it(named, self.at, &same) {
+                Some(true) => return takes_the_named,
+                Some(false) => {}
+                None => return true,
+            }
+        }
+        // The one edge of its name, found by the point as well.
+        if self.taken.by_point && takes_the_named && !same.numbered && runs_like(&on.b.body, self.taken.hit.edge, held) {
+            return true;
+        }
+        (self.named.is_none() && on.unchanged_at(self.at, held, Some(&self.taken.with)))
+            || on.place_leads_to_it(&self.taken, self.named.as_ref(), self.at, &same)
+    }
+
+    /// Whether `picks` take every edge that can have been this one, so it is among them whichever
+    /// it is: all the edges of a sheet stay all its edges when they trade numbers.
+    fn is_among(&self, picks: &[Self]) -> bool {
+        let Some(same) = self.place().and_then(|held| self.same_name(held)) else { return false };
+        let taken = |edge: usize| picks.iter().any(|o| std::ptr::eq(o.taken.on.b, self.taken.on.b) && o.taken.with.contains(&edge));
+        same.numbered && same.edges().filter(|e| same.like(*e)).all(taken)
+    }
+}
+
+/// Puts into `doubts` each of `picks`, one chain or set of edges (unless `each_its_own`), whose edge
+/// may not be the one picked.
+fn judge(picks: &[Pick], each_its_own: bool, doubts: &mut Doubts) -> Result<()> {
+    for pick in picks {
+        if pick.is_the_picked() {
+            continue;
+        }
+        go_on()?;
+        if pick.named.is_none() {
+            doubts.is_lost(pick.at);
+        } else if each_its_own || !pick.is_among(picks) {
+            doubts.may_be_another(pick.at, &pick.taken.hit);
+        }
+    }
+    Ok(())
 }
 
 /// The axis (0 to 2) a box of size `size` is widest along, the first of equal ones. The edges of one
@@ -201,32 +371,26 @@ fn widest(size: Vec3) -> usize {
 /// # Errors
 /// A lookup that was stopped: what it didn't find is no doubt.
 pub(super) fn followed(bodies: &[&ModelBody], held: Held, picks: &[Position], doubts: &mut Doubts) -> Result<Vec<Vec3>> {
-    let on = PickBody::all(bodies);
+    let on: Vec<PickBody> = bodies.iter().map(|b| PickBody::of(b)).collect();
     let mut out = Vec::with_capacity(picks.len());
-    for (i, p) in picks.iter().map(|p| p.0).enumerate() {
-        let Some(name) = held.names.get(i).filter(|n| !n.is_empty()) else {
-            out.push(p);
+    let mut found = Vec::with_capacity(picks.len());
+    for (i, at) in picks.iter().map(|p| p.0).enumerate() {
+        let Some((name, place)) = held.pick(i) else {
+            out.push(at);
             continue;
         };
-        let place = held.refs.get(i);
-        let found = on.iter().find_map(|b| locate_edge(b.b, name, p).ok().map(|hit| (b, hit)));
-        out.push(match found {
-            Some((b, hit)) => {
-                if !b.is_the_picked(&hit, p, place) {
-                    go_on()?;
-                    doubts.may_be_another(p, &hit);
-                }
-                hit.point
-            }
-            None => {
-                if place.is_none_or(|r| !on.iter().any(|b| b.unchanged_at(p, r))) {
-                    go_on()?;
-                    doubts.is_lost(p);
-                }
-                p
-            }
-        });
+        if let Some((on, hit)) = on.iter().find_map(|on| locate_edge(on.b, name, at).ok().map(|hit| (on, hit))) {
+            out.push(hit.point);
+            found.push(Pick { at, name, place, named: Some(hit), taken: Taken { on, hit, with: vec![hit.edge], by_point: false } });
+            continue;
+        }
+        if place.is_none_or(|r| !on.iter().any(|on| on.unchanged_at(at, r, None))) {
+            go_on()?;
+            doubts.is_lost(at);
+        }
+        out.push(at);
     }
+    judge(&found, held.each_its_own, doubts)?;
     Ok(out)
 }
 
@@ -239,11 +403,180 @@ fn go_on() -> Result<()> {
 /// Nothing ([`EdgeRef::NONE`], an empty name) for a pick that lies on no edge with a name that
 /// finds it again.
 pub(super) fn kept_at(bodies: &[&ModelBody], picks: &[Position]) -> Vec<(EdgeRef, String)> {
-    let on = PickBody::all(bodies);
-    let kept = |b: &PickBody, at: Vec3| {
-        let name = edge_names_at(b.b, &[at]).pop().filter(|n| !n.is_empty())?;
-        let hit = locate_edge(b.b, &name, at).ok().filter(|hit| hit.on_point)?;
-        Some((b.held(hit.edge), name))
+    let on: Vec<PickBody> = bodies.iter().map(|b| PickBody::of(b)).collect();
+    let kept = |on: &PickBody, at: Vec3| {
+        let name = edge_names_at(on.b, &[at]).pop().filter(|n| !n.is_empty())?;
+        let hit = locate_edge(on.b, &name, at).ok().filter(|hit| hit.on_point)?;
+        Some((on.held(hit.edge), name))
     };
-    picks.iter().map(|p| on.iter().find_map(|b| kept(b, p.0)).unwrap_or((EdgeRef::NONE, String::new()))).collect()
+    picks.iter().map(|p| on.iter().find_map(|b| kept(b, p.0)).unwrap_or_else(nothing_kept)).collect()
+}
+
+fn nothing_kept() -> (EdgeRef, String) {
+    (EdgeRef::NONE, String::new())
+}
+
+/// How a feature takes the edges of a list of picks.
+#[derive(Clone, Copy)]
+enum Takes {
+    /// The edge nearest the point, as a chain of edges is picked ([`kernel::chain`]).
+    Nearest,
+    /// The edge a blend takes ([`kernel::blend_edges`]), as edges to open are picked.
+    Blended,
+    /// The hole of this face whose edges come nearest the point ([`kernel::untrim`]).
+    Hole(usize),
+    /// Each edge by its name, the point left where it finds none ([`edge_path_chain`]).
+    Path,
+}
+
+/// A list of picks a feature finds the edges of itself, on the body as the feature reads it.
+struct Own<'a> {
+    body: Cow<'a, ModelBody>,
+    picks: &'a [Position],
+    takes: Takes,
+}
+
+/// The lists of edge picks of a feature of `kind` in component `component` that takes its edges by
+/// the points alone ([`FeatureKind::takes_edges_by_point`]) or follows them as a path, in `st`, the
+/// model before it. Empty for any other, and for one whose body isn't there: that one says so itself.
+fn own_picks<'a>(doc: &Document, st: &'a ModelState, component: u64, kind: &'a FeatureKind) -> Vec<Own<'a>> {
+    let kept = |body: &crate::BodyName| st.body(&body.0).map(Cow::Borrowed);
+    let shown = |body: &crate::BodyName| body_shown_in(doc, st, component, body).ok();
+    let list = |body: Option<Cow<'a, ModelBody>>, picks: &'a [Position], takes| body.map(|body| Own { body, picks, takes });
+    let lists = match kind {
+        FeatureKind::SurfaceRuled { body, edges, shown_pick, .. } => {
+            vec![list(if *shown_pick { shown(body) } else { kept(body) }, edges, Takes::Nearest)]
+        }
+        FeatureKind::SurfaceBlend { from, to, .. } => {
+            [from, to].map(|side| list(shown(&side.body), &side.edges, Takes::Nearest)).into_iter().collect()
+        }
+        FeatureKind::SurfaceMatch { target, edges, .. } => vec![list(kept(target), edges, Takes::Nearest)],
+        FeatureKind::Unstitch { body, faces, edges } if faces.is_empty() => vec![list(kept(body), edges, Takes::Blended)],
+        FeatureKind::SurfaceUntrim { face, holes: Some(holes), in_place, shown_pick, .. } => {
+            // Untrimmed where it is, a surface is read in its own frame.
+            let own = kept(&face.body);
+            let stays = *in_place && own.as_ref().is_some_and(|b| b.body.is_surface());
+            let body = if *shown_pick && !stays { shown(&face.body) } else { own };
+            let on = body.as_ref().and_then(|b| crate::appearance::face_index_at(b, face.point.0));
+            vec![on.and_then(|on| list(body, holes, Takes::Hole(on)))]
+        }
+        kind => kind.edge_path().map(|(body, edges)| list(shown(body), edges, Takes::Path)).into_iter().collect(),
+    };
+    lists.into_iter().collect::<Option<Vec<_>>>().unwrap_or_default()
+}
+
+impl Takes {
+    /// The edge taken for a pick at `p` on `b`, and every edge that stands for. `None` where there is
+    /// none near enough.
+    fn at(self, b: &ModelBody, p: Vec3) -> Option<(usize, Vec<usize>)> {
+        let one = |edge: usize| (edge, vec![edge]);
+        match self {
+            Takes::Nearest | Takes::Path => Some(one(kernel::chain(&b.body, &[p]).ok()?.first()?.0)),
+            Takes::Blended => Some(one(*kernel::blend_edges(&b.body, &[p]).ok()?.first()?)),
+            Takes::Hole(face) => {
+                let loops = b.body.topology().face_edge_loops(face)?;
+                let mut best: Option<(f64, usize, &Vec<(u32, bool)>)> = None;
+                for hole in loops.get(1..)? {
+                    for edge in hole.iter().map(|(edge, _)| *edge as usize) {
+                        let Some(d) = kernel::edge_distance(&b.body, edge, p).ok().flatten() else { continue };
+                        if best.is_none_or(|(least, ..)| d < least) {
+                            best = Some((d, edge, hole));
+                        }
+                    }
+                }
+                best.map(|(_, edge, hole)| (edge, hole.iter().map(|(edge, _)| *edge as usize).collect()))
+            }
+        }
+    }
+}
+
+/// What a feature that finds its edges itself ([`own_picks`]) keeps of each of its edge picks, in
+/// order: where the edge it takes there is, and its name. Of a pick that isn't on its edge a path
+/// keeps the name alone, which it follows; any other feature keeps nothing.
+fn own_kept(doc: &Document, st: &ModelState, component: u64, kind: &FeatureKind) -> Vec<(EdgeRef, String)> {
+    let mut kept = Vec::new();
+    for Own { body, picks, takes } in &own_picks(doc, st, component, kind) {
+        let on = PickBody::of(body);
+        let names = edge_name_index(body);
+        kept.extend(picks.iter().map(|p| {
+            let found = takes.at(body, p.0).and_then(|(edge, _)| Some((edge, names.names.get(edge).filter(|n| !n.is_empty())?)));
+            let Some((edge, name)) = found else { return nothing_kept() };
+            let on_it = on.hit(edge, p.0).on_point;
+            if matches!(takes, Takes::Path) {
+                return (if on_it { on.held(edge) } else { EdgeRef::NONE }, name.clone());
+            }
+            let found_again = || locate_projected_edge(body, name, p.0).is_ok_and(|hit| hit.edge == edge);
+            if on_it && found_again() { (on.held(edge), name.clone()) } else { nothing_kept() }
+        }));
+    }
+    kept
+}
+
+/// The picks of `f`, a feature that finds its edges itself ([`own_picks`]), whose edges in `st`, the
+/// model before it, may not be the ones picked. It changes none of them.
+///
+/// # Errors
+/// A lookup that was stopped: what it didn't find is no doubt.
+pub(super) fn own_doubts(doc: &Document, st: &ModelState, f: &Feature) -> Result<Doubts> {
+    let mut doubts = Doubts::default();
+    if f.edge_names.iter().all(String::is_empty) {
+        return Ok(doubts);
+    }
+    let lists = own_picks(doc, st, f.component, &f.kind);
+    // Names that aren't one a pick were kept for other picks (0.72.0 leaves them when it changes the picks).
+    if lists.iter().map(|own| own.picks.len()).sum::<usize>() != f.edge_names.len() {
+        return Ok(doubts);
+    }
+    let mut first = 0;
+    for Own { body, picks, takes } in &lists {
+        let held = Held::of(f, first, picks.len());
+        first += picks.len();
+        let points: Vec<Vec3> = crate::plain(picks);
+        // Where a path takes its edges now: with no chain there it can't be built, and says so.
+        let taken_at = if matches!(takes, Takes::Path) {
+            match edge_path_chain(body, &points, held.names) {
+                Ok((at, _)) => at,
+                Err(_) => continue,
+            }
+        } else {
+            points.clone()
+        };
+        let on = PickBody::of(body);
+        let mut judged = Vec::with_capacity(points.len());
+        for (i, (at, taken_at)) in points.into_iter().zip(taken_at).enumerate() {
+            let Some((name, place)) = held.pick(i) else { continue };
+            let Some((edge, with)) = takes.at(body, taken_at) else { continue };
+            let named = locate_projected_edge(body, name, at).ok();
+            // A path saved before places were kept follows a lost name to the point all the same.
+            if named.is_none() && matches!(takes, Takes::Path) && !place.is_some_and(EdgeRef::is_kept) {
+                go_on()?;
+                doubts.is_lost(at);
+                continue;
+            }
+            judged.push(Pick {
+                at,
+                name,
+                place,
+                named,
+                taken: Taken { on: &on, hit: on.hit(edge, at), with, by_point: !matches!(takes, Takes::Path) },
+            });
+        }
+        judge(&judged, false, &mut doubts)?;
+    }
+    Ok(doubts)
+}
+
+/// What `kind`, a feature added to component `component` in `st` (the model before it), keeps of the
+/// edges picked for it: where each is ([`Feature::edge_refs`], #37158) and its name
+/// ([`Feature::edge_names`]), one of each a pick, in the order it lists them. By the names a patch, a
+/// boundary surface, an extension (#33103) and a path along edges (#35212) find their edges again
+/// after a change before them; the features that take their edges by the points
+/// ([`FeatureKind::takes_edges_by_point`]) only tell by both whether an edge is still the one
+/// picked. Both empty for every other kind, and where no pick has a name.
+pub fn surface_edge_picks(doc: &Document, st: &ModelState, component: u64, kind: &FeatureKind) -> (Vec<EdgeRef>, Vec<String>) {
+    let mut kept = super::surface::followed_edges_kept(doc, st, component, kind);
+    if kept.is_empty() {
+        kept = own_kept(doc, st, component, kind);
+    }
+    if kept.iter().all(|(_, name)| name.is_empty()) { Default::default() } else { kept.into_iter().unzip() }
 }

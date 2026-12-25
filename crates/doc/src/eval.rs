@@ -26525,33 +26525,16 @@ fn path_segments(ps: &SolvedSketch, ids: &[String], start: Vec3) -> Result<Vec<k
     path_segments_at(&curves_in(ps, ids), start, None)
 }
 
-/// The body of a path on a body's edges as the feature reads it: in the frame of the feature's
-/// component `comp`, where the edges are picked and the path is followed. A body of another
-/// component, moved or turned, is read where it is shown.
-fn edge_path_body<'a>(doc: &Document, st: &'a ModelState, comp: u64, body: &crate::BodyName) -> Result<std::borrow::Cow<'a, ModelBody>> {
+/// The body `body` as a feature that picks its edges where it is shown reads it (a path along them,
+/// a blend between two): in the frame of the feature's component `comp`, where the edges are picked
+/// and followed. A body of another component, moved or turned, is read where it is shown.
+fn body_shown_in<'a>(doc: &Document, st: &'a ModelState, comp: u64, body: &crate::BodyName) -> Result<std::borrow::Cow<'a, ModelBody>> {
     use std::borrow::Cow;
     let Some(found) = st.body(&body.0) else { return Err(DocError::Unknown(format!("body `{body}`"))) };
     let frame = doc.component_transform(comp);
     let inv = crate::mat_inverse(&frame).ok_or_else(|| DocError::Invalid(format!("component {comp}'s frame cannot be inverted")))?;
     let m = body_frame_in(doc, comp, &frame, &inv, &[], found);
     Ok(if crate::is_identity(&m) { Cow::Borrowed(found) } else { Cow::Owned(st.body_in_frame(found, &m)?) })
-}
-
-/// The persistent name of each edge a Sweep, Surface Sweep or Pipe follows (`FeatureKind::edge_path`),
-/// the edge each of its points picks on the path's body (#35212), in the order of the points. Empty
-/// when `kind` follows no body's edges or no edge has a name (a mesh).
-pub fn edge_path_names(doc: &Document, st: &ModelState, comp: u64, kind: &FeatureKind) -> Vec<String> {
-    let Some((body, edges)) = kind.edge_path() else { return Vec::new() };
-    let Ok(b) = edge_path_body(doc, st, comp, body) else { return Vec::new() };
-    let index = crate::naming::edge_name_index(&b);
-    let names: Vec<String> = edges
-        .iter()
-        .map(|p| {
-            let edge = kernel::chain(&b.body, &[p.0]).ok().and_then(|c| c.first().map(|(edge, _)| *edge));
-            edge.and_then(|edge| index.names.get(edge).cloned()).unwrap_or_default()
-        })
-        .collect();
-    if names.iter().all(String::is_empty) { Vec::new() } else { names }
 }
 
 /// The points of a path on a body's edges, each moved onto the edge its stored name finds on `b`
@@ -26573,13 +26556,29 @@ fn path_points_by_name(b: &ModelBody, points: &[Vec3], names: &[String]) -> Vec<
     points.iter().enumerate().map(|(i, p)| found(i, *p).unwrap_or(*p)).collect()
 }
 
+/// The chain a path along the edges of `b` picked at `points` follows now, each edge the one its name
+/// finds ([`path_points_by_name`]), and the points that pick them: where the named edges make no
+/// chain, the points as they were saved.
+fn edge_path_chain(b: &ModelBody, points: &[Vec3], names: &[String]) -> Result<(Vec<Vec3>, Vec<(usize, bool)>)> {
+    let refused = |e: kernel::KernelError| DocError::Invalid(format!("the path's edges: {e}"));
+    let named = path_points_by_name(b, points, names);
+    match kernel::chain(&b.body, &named) {
+        Ok(chain) => Ok((named, chain)),
+        Err(first) if named == points => Err(refused(first)),
+        Err(first) => match kernel::chain(&b.body, points) {
+            Ok(chain) => Ok((points.to_vec(), chain)),
+            Err(_) => Err(refused(first)),
+        },
+    }
+}
+
 /// The points of the path of `f`, a Sweep, Surface Sweep or Pipe along a body's edges, where its
 /// edges are in `st` now, in the order of its `path_edges`: what a window that edits the feature
 /// shows as picked, and sends back. Empty for any other feature.
 pub fn edge_path_points(doc: &Document, st: &ModelState, f: &Feature) -> Vec<Vec3> {
     let Some((body, edges)) = f.kind.edge_path() else { return Vec::new() };
     let points: Vec<Vec3> = crate::plain(edges);
-    match edge_path_body(doc, st, f.component, body) {
+    match body_shown_in(doc, st, f.component, body) {
         Ok(b) => path_points_by_name(&b, &points, &f.edge_names),
         Err(_) => points,
     }
@@ -26633,17 +26632,13 @@ pub(crate) fn edge_path_segments(
     start: Vec3,
     profile: Option<&Plane>,
 ) -> Result<Vec<kernel::PathSeg>> {
-    let held = edge_path_body(doc, st, comp, body)?;
+    let held = body_shown_in(doc, st, comp, body)?;
     let b: &ModelBody = &held;
     let points: Vec<Vec3> = crate::plain(edges);
     if points.is_empty() {
         return Err(DocError::Invalid("the path needs at least one edge".into()));
     }
-    let named = path_points_by_name(b, &points, names);
-    // The named edges first; where they make no chain, the points as they were saved.
-    let chain = kernel::chain(&b.body, &named)
-        .or_else(|first| if named == points { Err(first) } else { kernel::chain(&b.body, &points).map_err(|_| first) })
-        .map_err(|e| DocError::Invalid(format!("the path's edges: {e}")))?;
+    let (_, chain) = edge_path_chain(b, &points, names)?;
     // Each edge of the chain as its own path segments, in the chain's direction of travel.
     let mut groups: Vec<Vec<kernel::PathSeg>> = Vec::with_capacity(chain.len());
     for (edge, forward) in &chain {
@@ -35059,10 +35054,10 @@ pub(crate) mod solid_sweep;
 pub use shaft_spline::{shaft_radius_at, spline_start_at};
 #[path = "eval_edge_picks.rs"]
 mod edge_picks;
+pub use edge_picks::surface_edge_picks;
 #[path = "eval_surface.rs"]
 mod surface;
 pub use surface::refined_symmetric_uses_half_walls;
-pub use surface::surface_edge_picks;
 #[path = "eval_tab_slot.rs"]
 pub(crate) mod tab_slot;
 
@@ -37465,6 +37460,8 @@ fn eval_feature(
     // fillets beside 400 bodies time the same with and without it, within the run's noise).
     let before_keeping = keeping_edges.then(|| (st.clone(), warning.clone()));
     let forced = keeping_edges && keep_edges_forced_to_fail();
+    // Judged in the model before the feature, which it may change; said once it is built.
+    let doubts = edge_picks::own_doubts(doc, st, f)?;
     let mut result = if forced {
         Err(DocError::Invalid("keeping the edge failed (forced by a test)".into()))
     } else {
@@ -37528,6 +37525,9 @@ fn eval_feature(
     }
     for note in JOINED_TARGETS.with(|n| std::mem::take(&mut *n.borrow_mut())) {
         append_warning(warning, note);
+    }
+    if result.is_ok() {
+        doubts.say(warning);
     }
     if let (Ok(()), Some(before)) = (&result, pieces_before) {
         for (body, pieces) in pieces_of_bodies(st) {

@@ -196,10 +196,11 @@ fn no_attachments(f: &Feature) -> bool {
 }
 
 /// [`no_attachments`] for a Sweep or Pipe along a body's edges: it keeps the name of each edge in
-/// `edge_names` (#35212), looked up on that body alone, which its caller has found in the feature's
-/// own part and so turns with it: the names tie the feature to nothing outside it.
-fn no_attachments_but_path_names(f: &Feature) -> bool {
-    no_face_attachments(f) && f.edge_refs.is_empty()
+/// `edge_names` (#35212) and where it was in `edge_refs` (#37158), both looked up on that body alone,
+/// which its caller has found in the feature's own part and so turns with it: they tie the feature to
+/// nothing outside it.
+fn no_attachments_but_path_edges(f: &Feature) -> bool {
+    no_face_attachments(f)
 }
 
 /// What a feature did to the bodies, by position in the body lists of the state before it and
@@ -724,7 +725,7 @@ pub(super) fn placement_local_feature_in(doc: &Document, f: &Feature, before: &M
                         && path.iter().all(|entry| own_sketch(doc, components, entry.split(*path_sketch).0.0, f.component))
                 }
             };
-            no_attachments_but_path_names(f)
+            no_attachments_but_path_edges(f)
                 && target_features.is_empty()
                 && own_sketch(doc, components, sketch.0, f.component)
                 && path_ok
@@ -1193,7 +1194,7 @@ pub(super) fn placement_local_feature_in(doc: &Document, f: &Feature, before: &M
                 Some(body) => body_owned_by(doc, components, before, &body.0, f.component),
                 None => own_sketch(doc, components, path_sketch.0, f.component),
             };
-            no_attachments_but_path_names(f)
+            no_attachments_but_path_edges(f)
                 && target_features.is_empty()
                 && path_ok
                 && boolean_body_targets_local(doc, components, before, f, *operation, targets)

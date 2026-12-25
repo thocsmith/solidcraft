@@ -777,9 +777,15 @@ impl crate::Feature {
         for n in &mut self.face_names {
             *n = remap_frozen_faces(n, ids, bodies, frozen_faces)?;
         }
+        let choose_nothing = self.kind.takes_edges_by_point();
         for (i, n) in self.edge_names.iter_mut().enumerate() {
             let faces = frozen_faces.edges.get(i).map_or(frozen_faces, |body| frozen_faces.on(body));
-            *n = remap_frozen_faces(n, ids, bodies, faces)?;
+            match remap_frozen_faces(n, ids, bodies, faces) {
+                Ok(name) => *n = name,
+                // The copy takes the edge at the point all the same, and only can't tell if it is another.
+                Err(_) if choose_nothing => n.clear(),
+                Err(e) => return Err(e),
+            }
         }
         self.kind.clone_expressions(parameters);
         self.kind.remap_bodies(bodies);

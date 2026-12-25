@@ -6604,6 +6604,20 @@ impl FeatureKind {
         }
     }
 
+    /// Whether the feature takes each edge picked for it by the point alone: the edge there now. The
+    /// `edge_names` and `edge_refs` it keeps choose nothing: they only tell whether that is still the
+    /// edge picked, and the feature says when it may not be (#37158).
+    pub fn takes_edges_by_point(&self) -> bool {
+        matches!(
+            self,
+            FeatureKind::SurfaceRuled { .. }
+                | FeatureKind::SurfaceBlend { .. }
+                | FeatureKind::SurfaceMatch { .. }
+                | FeatureKind::Unstitch { .. }
+                | FeatureKind::SurfaceUntrim { .. }
+        )
+    }
+
     /// A sheet metal feature (its result depends on the sheet metal rules).
     pub fn is_sheet(&self) -> bool {
         matches!(
@@ -7452,9 +7466,9 @@ pub struct Feature {
     #[serde(default, skip_serializing_if = "is_root")]
     pub started_component: u64,
     /// For each picked edge (fillets, chamfers): where it sat in its body when picked, so it
-    /// is found again when earlier edits move or resize the body. A patch, a boundary surface and
-    /// an extension keep it to tell whether the edge `edge_names` finds is the one picked (#37158):
-    /// one a name, [`crate::EdgeRef::NONE`] for a pick with none.
+    /// is found again when earlier edits move or resize the body. The surface features that keep
+    /// `edge_names` and a path along edges keep it to tell whether the edge they take is still the
+    /// one picked (#37158): one a name, [`crate::EdgeRef::NONE`] for a pick with none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edge_refs: Vec<crate::EdgeRef>,
     /// Persistent names of the picked edges (resolved first; see `naming`).
@@ -7628,6 +7642,12 @@ fn set_request(requests: &mut Vec<String>, slot: usize, name: &str) {
 }
 
 impl Feature {
+    /// The names of the picked edges the feature finds them by: none of one that takes its edges by
+    /// the points and keeps their names only to tell whether they are still the ones picked.
+    pub fn edge_names_followed(&self) -> &[String] {
+        if self.kind.takes_edges_by_point() { &[] } else { &self.edge_names }
+    }
+
     /// The component whose bodies the feature takes part in when its `participants` are a part
     /// scope ([`PART_SCOPE`]); `None` otherwise.
     pub fn part_scope(&self) -> Option<u64> {
