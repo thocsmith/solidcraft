@@ -1465,8 +1465,12 @@ fn a_net_that_holds_the_box_but_not_a_control_point_stays() {
         .find(|&f| surface_kind(&before.faces[f].surface) == "spline")
         .unwrap();
     let f = &mut before.faces[top];
-    let around = trims_box(f).map(|[a, b]| [a - 1.0, b + 1.0]);
+    let trims = trims_box(f);
+    let around = trims.map(|[a, b]| [a - 1.0, b + 1.0]);
     on_net_over(f, around);
+    // the face's box as well: the plane's own may run past the net
+    f.domain = trims;
+    Body::from_record(&before, true).unwrap();
     let limits = EditLimits {
         tolerance: 1e-6,
         keep: None,

@@ -44482,7 +44482,7 @@ mod named_face_lookup_tests {
                 let id = doc.add_feature(kind, None).unwrap();
                 let f = doc.feature(id).unwrap();
                 let names = face_point_names(&doc, &st, &f.kind, f.component).unwrap();
-                assert_eq!(names, [want.clone()], "{} at {p}", f.kind.type_name());
+                assert_eq!(names, std::slice::from_ref(want), "{} at {p}", f.kind.type_name());
                 if want.is_empty() {
                     continue;
                 }
