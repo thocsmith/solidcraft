@@ -338,12 +338,10 @@ fn delete_face_grew(locale: Locale, text: &str) -> Option<String> {
 /// What a Stitch or a Trim says of a face left apart at an edge two others share, translated where
 /// it stands in `text`; `None` where it does not.
 fn shared_edge_note(locale: Locale, text: &str) -> Option<String> {
-    use solidcraft_engine::doc::stitch_text::{SharedEdgeText, shared_edge_parts};
-    let found = shared_edge_parts(text)?;
-    let message = match found.said {
-        SharedEdgeText::Stitch(1) => tr!(locale, "diagnostic.stitch_shared_edge_one", at = found.at),
-        SharedEdgeText::Stitch(count) => tr!(locale, "diagnostic.stitch_shared_edge", count = &count.to_string(), at = found.at),
-        SharedEdgeText::Trim => tr!(locale, "diagnostic.trim_shared_edge", at = found.at),
+    let found = solidcraft_engine::doc::stitch_text::shared_edge_parts(text)?;
+    let message = match found.count {
+        1 => tr!(locale, "diagnostic.stitch_shared_edge_one", at = found.at),
+        count => tr!(locale, "diagnostic.stitch_shared_edge", count = &count.to_string(), at = found.at),
     };
     Some(format!("{}{message}{}", found.before, found.after))
 }
@@ -1519,8 +1517,9 @@ mod tests {
         }
     }
 
-    /// The sentence that follows a Stitch's open edges, and a Trim's refusal (#24356), read in the
-    /// interface's language with their count and point, and the open-edges sentence as before.
+    /// The sentence that follows a Stitch's open edges, and stands alone in a Trim that stitches
+    /// (#24356), read in the interface's language with its count and point, and the open-edges
+    /// sentence as before.
     #[test]
     fn a_face_left_apart_at_a_shared_edge_is_said_in_the_interface_language() {
         install();
@@ -1532,13 +1531,10 @@ mod tests {
         let several = format!(
             "27 edges each lie along an edge that two other faces already share, the first near {at}: an edge joins only two faces, so the faces there are not all joined."
         );
-        let trim = format!(
-            "the trimmed surfaces meet along an edge that already joins two faces, near {at}: an edge joins only two, so they can't be stitched here. Turn stitch off in this Trim, then use Stitch on all the surfaces at the end"
-        );
         for (before, message, id, count) in [
             (format!("{open} "), &one, "diagnostic.stitch_shared_edge_one", ""),
             (format!("{open} "), &several, "diagnostic.stitch_shared_edge", "27"),
-            ("surface.trim: ".into(), &trim, "diagnostic.trim_shared_edge", ""),
+            (String::new(), &one, "diagnostic.stitch_shared_edge_one", ""),
         ] {
             let text = format!("{before}{message}; another warning");
             assert_eq!(Locale::for_language("en").diagnostic(&text), text);
