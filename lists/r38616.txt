@@ -1,8 +1,0 @@
-sc-clip|root|cargo clippy --manifest-path solidcore/Cargo.toml -p solidcore-offset -p solidcore-ops --all-targets -- -D warnings
-gate-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --tests
-ks-off|root|cargo test -p solidcraft-kernel-solidcore --lib -- offset swept_face surface_extend
-eng-new|root|cargo test -p solidcraft-engine --test integration -- offset_face_sheet_tests
-eng-off|root|cargo test -p solidcraft-engine --lib --test integration -- offset_face schema
-clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
-x-app-geometry|root|cargo xtask app-geometry
-x-layers|root|cargo xtask layers --base upstream/main
