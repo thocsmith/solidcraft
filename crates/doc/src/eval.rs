@@ -11156,12 +11156,24 @@ fn stored_placement_digest(doc: &Document, f: &Feature, st: Option<&ModelState>,
         }
         // A mutual trim, and a fillet or chamfer of two surfaces, cut the second body where it is
         // shown from the first.
-        FeatureKind::SurfaceTrim { body, with: Some(with), with_more, .. } => {
+        FeatureKind::SurfaceTrim { body, with: Some(with), with_more, extend, .. } => {
             frame = st.and_then(|st| st.body(body)).map(|b| body_world(doc, b));
             reads.placed_body(st, body);
             reads.placed_body(st, with);
             for other in with_more {
                 reads.placed_body(st, other);
+            }
+            // The sheets beside those it extends are read too, for the note that a side has left one:
+            // as Surface Extend's are, and only in a design with a body moved on its own.
+            if *extend
+                && !doc.body_offsets.is_empty()
+                && let Some(st) = st
+            {
+                for sheet in std::iter::once(&**with).chain(with_more.iter().map(|w| &**w)).chain([&**body]).filter_map(|name| st.body(name)) {
+                    for beside in surface::sheets_beside(doc, st, sheet) {
+                        reads.placed_body(Some(st), &beside.name);
+                    }
+                }
             }
         }
         // The rounds alone (`trim` none) are kept in the feature's component, so they follow where

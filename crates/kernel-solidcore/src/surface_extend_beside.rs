@@ -98,6 +98,35 @@ pub(crate) fn points(b: &Body, e: usize, count: usize) -> Result<Vec<Vec3>> {
     Ok(ops.edge_points(order, e, count).map_err(|err| failed("beside", err.to_string()))?.into_iter().map(Vec3::from).collect())
 }
 
+/// The sides at which `before` was continued to become `after`: a point half way along each boundary
+/// edge of `before` that is inside `after` now. `after` may have been trimmed since; a side cut off
+/// is none. Only read to say something of a result already made, so whatever can't be read is none.
+///
+/// # Errors
+/// The work on this thread was stopped.
+pub fn sides_run_on(before: &Body, after: &Body) -> Result<Vec<Vec3>> {
+    match run_on(before, after) {
+        Err(e) if was_stopped(&e) => Err(e),
+        found => Ok(found.unwrap_or_default()),
+    }
+}
+
+fn run_on(before: &Body, after: &Body) -> Result<Vec<Vec3>> {
+    if before.is_mesh() || after.is_mesh() {
+        return Ok(Vec::new());
+    }
+    let tol = touching(before, after);
+    let r = before.record();
+    let mut out = Vec::new();
+    for (i, _) in r.edges.iter().enumerate().filter(|(_, e)| e.uses.len() == 1) {
+        let middle = edge_middle(r, i)?;
+        if after.face_at(middle, tol).is_some() && nearest_boundary_edge(after, middle)?.is_none_or(|(_, d)| d > tol) {
+            out.push(middle);
+        }
+    }
+    Ok(out)
+}
+
 /// Whether side `side` of `b` lies on `beside` where it leaves its end at `corner`: that corner,
 /// and the quarter of the side next to it.
 fn lies_on(b: &Body, side: usize, corner: Vec3, beside: &Body, tol: f64) -> Result<bool> {

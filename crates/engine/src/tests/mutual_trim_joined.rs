@@ -1,4 +1,5 @@
-//! Mutual Trim with Extend leaves no hole beside a sheet of several surfaces or in a notch (#37038).
+//! Mutual Trim with Extend leaves no hole beside a sheet of several surfaces or in a notch, and says
+//! where a side it extends comes away from a sheet it lay on (#37038, #37041).
 
 use super::*;
 
@@ -96,6 +97,37 @@ fn a_notch_a_sheet_is_extended_into_is_closed_and_a_passage_under_one_is_not() {
             let (keep, other, keep_with) = if first == "Rib" { (&rib, "Plate", &plates) } else { (&plates, "Rib", &rib) };
             run(&mut s, "surface.trim", json!({"body": first, "with": other, "keep": keep, "keep_with": keep_with, "extend": true, "stitch": false}));
             assert!(rel(whole_area(&mut s), plate + 330.0) < 1e-9, "{top}, {first} first: {}", whole_area(&mut s));
+        }
+    }
+}
+
+/// `Base`, an arch of radius (50² + 8²) / 16 = 160.25 whose top is the line x = 0, z = 0, `Fin`, upright on
+/// y = 0 over x −40…0 and trimmed to it, and `Post`, upright on x = 30 from y = 5. Extended to `Post`,
+/// `Fin`'s foot runs on level: its corner (30, 0, 0) is √(160.25² + 30²) − 160.25 = 2.784 from the base,
+/// and the trim says so. With a base that is flat past x = 0 it says nothing: the foot stays on it.
+#[test]
+fn a_foot_that_leaves_a_curved_base_in_a_mutual_trim_is_told() {
+    for curved in [true, false] {
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"name": "B", "plane": {"origin": [0, 50, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}}));
+        let made = if curved {
+            run(&mut s, "sketch.arc.three_point", json!({"start": [-50, -8], "through": [0, 0], "end": [50, -8]}))
+        } else {
+            run(&mut s, "sketch.line", json!({"points": [[-50, 0], [50, 0]]}))
+        };
+        run(&mut s, "sketch.finish", json!({}));
+        let curve = made["created"]["curves"][0].clone();
+        run(&mut s, "surface.extrude", json!({"sketch": "B", "curves": [curve], "distance": 100, "body_name": "Base"}));
+        flat(&mut s, "Fin", FRONT, &box_of([-40, -15], [0, 40]));
+        run(&mut s, "surface.trim", json!({"body": "Fin", "tool": {"body": "Base"}, "keep": [-20, 0, 20]}));
+        flat(&mut s, "Post", across(30), &box_of([5, -15], [40, 40]));
+        let trim = json!({"body": "Fin", "with": "Post", "keep": [-20, 0, 20], "keep_with": [30, 20, 20], "extend": true, "stitch": false});
+        let made = run(&mut s, "surface.trim", trim);
+        let said = made["warning"].as_str().unwrap_or_default();
+        if curved {
+            assert!(said.contains("`Fin` no longer meets `Base`") && said.contains("2.784 mm"), "{said}");
+        } else {
+            assert!(!said.contains("no longer meets"), "{said}");
         }
     }
 }

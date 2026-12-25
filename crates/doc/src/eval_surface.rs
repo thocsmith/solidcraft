@@ -3007,7 +3007,9 @@ fn filled_where_still_closed(b: &ModelBody, made: Traced) -> Result<Traced> {
 /// kept pieces sewn into the first when `stitch`; their faces named after the faces they are
 /// pieces of. One that stops short is extended (`extend`) at `sides`, which is told what came of
 /// those besides the nearest. With `close`, a hole left where the two should meet is closed, or told
-/// of ([`closed_together`]): a Surface Trim asks for it, a Fillet or Chamfer doesn't. Gives what it keeps, where it is shown from the first: the one body
+/// of ([`closed_together`]), and so is a sheet beside them that one no longer lies on
+/// ([`sheets_left_behind`]): a Surface Trim asks for it, a Fillet or Chamfer doesn't. Gives what it
+/// keeps, where it is shown from the first: the one body
 /// sewn, or both pieces in order.
 fn mutual_trim(
     doc: &Document,
@@ -3052,8 +3054,9 @@ fn mutual_trim(
         }
     };
     let (ta, tb) = (filled_where_still_closed(&a, ta)?, filled_where_still_closed(&b, tb)?);
+    let parted = if close { sheets_left_behind(doc, st, &members, &[&ta.body, &tb.body])? } else { Vec::new() };
     let names = vec![a.name.to_string(), b.name.to_string()];
-    let mut kept = Kept { names, pieces: vec![ta.body.clone(), tb.body.clone()], sewn: None, left };
+    let mut kept = Kept { names, pieces: vec![ta.body.clone(), tb.body.clone()], sewn: None, left, parted };
     if stitch {
         let sewn = kernel::stitch(&[&ta.body, &tb.body], 0.0)?;
         // Sewn is an edge between a face of one and a face of the other. Counting edges misses
@@ -3171,6 +3174,40 @@ fn listed<'a>(members: &'a [Member<'_>]) -> Vec<kernel::ListedSheet<'a>> {
     members.iter().map(|(_, b, _, shown, picks)| kernel::ListedSheet { name: &b.name, body: &shown.body, keep: picks }).collect()
 }
 
+/// What to say where one of `members` was extended to be trimmed (what is kept of each: `pieces`) and
+/// a side of it has come away from a sheet it lay on that is not one of them, a curved base they
+/// stand on ([`side_comes_away`]): Surface Extend says the same (#37159). Read in the frame of each.
+///
+/// # Errors
+/// Only work that was stopped.
+fn sheets_left_behind(doc: &Document, st: &ModelState, members: &[Member<'_>], pieces: &[&Body]) -> Result<Vec<String>> {
+    let mut said = Vec::new();
+    for ((_, b, placed, _, _), piece) in members.iter().zip(pieces) {
+        let piece = match placed {
+            None => (*piece).clone(),
+            Some(m) => {
+                let Some(back) = crate::mat_inverse(m) else { continue };
+                let Some(piece) = unless_stopped(kernel::transform_matrix(piece, back).map_err(DocError::from))? else { continue };
+                piece
+            }
+        };
+        let extended = unless_stopped(kernel::sides_run_on(&b.body, &piece).map_err(DocError::from))?.unwrap_or_default();
+        if extended.is_empty() {
+            continue;
+        }
+        for beside in sheets_beside(doc, st, b) {
+            if members.iter().any(|(_, m, ..)| m.name == beside.name) {
+                continue;
+            }
+            let part = kernel::side_parted(&b.body, &extended, &piece, &beside.body).map_err(DocError::from);
+            if let Some(part) = unless_stopped(part)?.flatten() {
+                said.push(side_comes_away(&part, &b.name, &beside.name));
+            }
+        }
+    }
+    Ok(said)
+}
+
 /// Each of `members` trimmed by those it meets, all continued first, together
 /// ([`kernel::sheets_meeting`]), and what there is to say of it: that a cut at which one was to end is
 /// found on none of what is kept of it. One that would only take away what others do needs no word.
@@ -3264,6 +3301,8 @@ fn several_trim(
     let alone = met.alone.clone();
     let (trimmed, notes) = cut_where_they_meet(&members, met)?;
     sides.told(Vec::new(), notes);
+    let pieces: Vec<&Body> = trimmed.iter().map(|t| &t.body).collect();
+    let parted = if extend { sheets_left_behind(doc, st, &members, &pieces)? } else { Vec::new() };
     // One that meets none of the others is no piece of what they make together: no gap to tell of.
     let met_others = || members.iter().zip(&trimmed).zip(alone.iter().copied().chain(std::iter::repeat(false))).filter(|(_, lone)| !lone);
     let mut kept = Kept {
@@ -3271,6 +3310,7 @@ fn several_trim(
         pieces: met_others().map(|((_, t), _)| t.body.clone()).collect(),
         sewn: None,
         left: Vec::new(),
+        parted,
     };
     if stitch {
         // One that meets none of the others stays a body of its own.
@@ -3452,6 +3492,8 @@ struct Kept {
     sewn: Option<Body>,
     /// The sides known to stop short of another, by their places in `pieces` ([`closed_together`]).
     left: Vec<kernel::SideLeft>,
+    /// What to say of sheets beside them that one no longer lies on ([`sheets_left_behind`]).
+    parted: Vec<String>,
 }
 
 /// Adds to a Trim's warning the narrow gaps left open between what it `kept` of its surfaces, the
@@ -3482,6 +3524,9 @@ fn note_gaps_after_trim(kept: &Kept, extend: bool, warning: &mut Option<String>)
     }
     if let Some(gaps) = crate::slot_text::left_open(&gaps) {
         append_warning(warning, gaps);
+    }
+    for said in &kept.parted {
+        append_warning(warning, said.clone());
     }
     Ok(())
 }

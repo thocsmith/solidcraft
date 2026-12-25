@@ -1980,6 +1980,14 @@ pub fn side_parted(_before: &Body, _at: &[Vec3], _after: &Body, _beside: &Body) 
     refused("measuring beside an extended surface")
 }
 
+/// The sides at which a surface was continued.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn sides_run_on(_before: &Body, _after: &Body) -> Result<Vec<Vec3>> {
+    refused("measuring beside an extended surface")
+}
+
 /// [`extend_surface`] up to a whole body, with the target body's faces grown to meet it: the
 /// extended surface and the grown target.
 ///
