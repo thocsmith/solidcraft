@@ -1,8 +1,9 @@
 //! Sewing and merging: a body's faces sewn along the vertices and edges that coincide within a
 //! tolerance, then oriented; several bodies gathered into one and sewn ([`gather`], [`sew`]);
 //! the edges one face uses ([`open_edges`]); the edges lying on one two other faces share, which
-//! an edge of at most two faces leaves apart ([`edges_on_shared_edges`]); the narrow slots left
-//! open between the sheets sewn ([`open_slots`]); and faces merged across the edges between them
+//! an edge of at most two faces leaves apart ([`edges_on_shared_edges`]), or joined at that edge's
+//! ends ([`stitch_sharing_ends`]); the lines sheets stand on inside another's face
+//! ([`foot_lines`]); the narrow slots left open between the sheets sewn ([`open_slots`]); and faces merged across the edges between them
 //! ([`merge_faces`], [`merge_faces_with`]).
 //!
 //! A stitch is `SmBrep::StitchFaces` at the caller's tolerance, once, then
@@ -37,6 +38,7 @@
 
 use std::collections::BTreeMap;
 
+use solidcore::heal::stitch::shared_ends::share_ends_on_shared_edges;
 use solidcore::kernel::Kernel;
 use solidcore::mass::integrator::properties::region_material;
 use solidcore::query::brep::BrepQuery;
@@ -83,7 +85,7 @@ type Out<T> = std::result::Result<T, Error>;
 // The body is consumed: its B-rep is taken out under the kernel's lock.
 #[allow(clippy::needless_pass_by_value)]
 pub fn stitch(body: Body, tolerance: f64) -> Result<(Body, bool)> {
-    stitch_with(body, tolerance, true, false)
+    stitch_with(body, tolerance, true, false, Beside::Apart)
 }
 
 /// Sew a body with the requested tolerance as a hard pairing distance.
@@ -91,7 +93,20 @@ pub fn stitch(body: Body, tolerance: f64) -> Result<(Body, bool)> {
 /// # Errors
 /// Those of [`stitch`].
 pub fn stitch_at_requested_tolerance(body: Body, tolerance: f64) -> Result<(Body, bool)> {
-    stitch_with(body, tolerance, true, true)
+    stitch_with(body, tolerance, true, true, Beside::Apart)
+}
+
+/// [`stitch_at_requested_tolerance`] for sheets of which more than two may meet along one edge.
+/// Two of them share the edge, as in any stitch; each further one, or further pair, keeps an edge
+/// of its own there and shares the edge's end vertices, so the sheets are one shell
+/// ([`share_ends_on_shared_edges`]). Which two share the edge is the stitch's choice, not this
+/// call's. Where gluing them all to one edge would close a space, they stay a surface: nothing is
+/// refused for having more than two faces at an edge.
+///
+/// # Errors
+/// Those of [`stitch`], but for that refusal.
+pub fn stitch_sharing_ends(body: Body, tolerance: f64) -> Result<(Body, bool)> {
+    stitch_with(body, tolerance, true, true, Beside::SharingEnds)
 }
 
 /// [`stitch`] without raising the body's tolerance to cover the widest sewn item
@@ -102,13 +117,28 @@ pub fn stitch_at_requested_tolerance(body: Body, tolerance: f64) -> Result<(Body
 /// Those of [`stitch`].
 #[allow(clippy::needless_pass_by_value)]
 pub fn stitch_uncovered(body: Body, tolerance: f64) -> Result<(Body, bool)> {
-    stitch_with(body, tolerance, false, false)
+    stitch_with(body, tolerance, false, false, Beside::Apart)
+}
+
+/// What becomes of a sheet's edge that lies along an edge two other faces share.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Beside {
+    /// Glued to it where that closes a space ([`close_onto_shared_edges`]), else left apart.
+    Apart,
+    /// Never glued to it; the two edges share their end vertices.
+    SharingEnds,
 }
 
 /// [`stitch`], raising the body's tolerance over its widest item when `cover`.
 /// Explicit Sew (`requested`) uses the gap limit rather than entity uncertainty in both passes.
 #[allow(clippy::needless_pass_by_value)]
-fn stitch_with(body: Body, tolerance: f64, cover: bool, requested: bool) -> Result<(Body, bool)> {
+fn stitch_with(
+    body: Body,
+    tolerance: f64,
+    cover: bool,
+    requested: bool,
+    beside: Beside,
+) -> Result<(Body, bool)> {
     if !positive(tolerance) {
         return Err(Error::Argument);
     }
@@ -128,7 +158,9 @@ fn stitch_with(body: Body, tolerance: f64, cover: bool, requested: bool) -> Resu
             Ok(o) => o.lamina_edges,
             Err(e) => return Ok(Err(status(e))),
         };
-        if lamina != 0 {
+        if lamina != 0 && beside == Beside::SharingEnds {
+            // left as sewn: the edges there share their ends once the faces are oriented
+        } else if lamina != 0 {
             b = match close_onto_shared_edges(k, b, tolerance, &mut lamina, requested)? {
                 Ok(b) => b,
                 Err(e) => return Ok(Err(e)),
@@ -142,6 +174,12 @@ fn stitch_with(body: Body, tolerance: f64, cover: bool, requested: bool) -> Resu
         });
         if let Err(e) = oriented {
             return Ok(Err(status(e)));
+        }
+        if beside == Beside::SharingEnds {
+            b.refresh_cached_topology();
+            if let Err(e) = share_ends_on_shared_edges(k, &mut b, tolerance) {
+                return Ok(Err(status(e)));
+            }
         }
         if cover {
             if let Err(e) = cover_widest_tolerance(k, &mut b) {
@@ -354,6 +392,49 @@ pub fn edges_on_shared_edges(body: &Body, order: &Order, reach: f64) -> Result<V
     }
     read_body("stitch::edges_on_shared_edges", body, |k, b| {
         solidcore::query::shared_edges::edges_on_shared_edges(k, b, &order.edges, reach).map(Ok)
+    })?
+}
+
+/// Free edges of a sheet body that stand inside a face of another sheet ([`foot_lines`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FootLine {
+    /// The face, a record index.
+    pub face: usize,
+    /// The edges end to end, record indices, each with whether the line runs along its curve.
+    pub edges: Vec<(usize, bool)>,
+}
+
+/// The lines along which free edges of `body` (`order` its record's) stand inside faces that do
+/// not use them, at most one for each face, the longest there: where a face has to be divided for
+/// the sheets to share an edge ([`solidcore::query::foot_lines::foot_lines`], which says what
+/// counts as one). Empty where no edge stands inside a face. `reach` is the distance the sheets
+/// are to be sewn at. The body is only read.
+///
+/// # Errors
+/// [`Error::Argument`] for a `reach` that is not finite and at least 0; the kernel's error.
+pub fn foot_lines(body: &Body, order: &Order, reach: f64) -> Result<Vec<FootLine>> {
+    if !(reach.is_finite() && reach >= 0.0) {
+        return Err(Error::Argument);
+    }
+    with_body_proof("stitch::foot_lines", body, |k, b, proof, kept| {
+        // As in `open_slots`: the only edit is a UV trim a face lacks.
+        let before = RayState::of(b);
+        let found = solidcore::query::foot_lines::foot_lines(k, b, reach)?;
+        if RayState::of(b) == before {
+            *kept = proof;
+        }
+        let place = |e: EdgeId| order.edges.iter().position(|o| *o == e);
+        let named = found.iter().filter_map(|l| {
+            Some(FootLine {
+                face: order.faces.iter().position(|f| *f == l.face)?,
+                edges: l
+                    .edges
+                    .iter()
+                    .map(|&(e, forward)| Some((place(e)?, forward)))
+                    .collect::<Option<_>>()?,
+            })
+        });
+        Ok(Ok(named.collect()))
     })?
 }
 

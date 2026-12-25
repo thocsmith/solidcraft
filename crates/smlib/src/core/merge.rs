@@ -30,13 +30,19 @@ pub(crate) fn stitch_at_requested_tolerance(body: &Body, tolerance: f64) -> Resu
     stitch_by(body, tolerance, solidcore_ops::stitch::stitch_at_requested_tolerance)
 }
 
+/// [`stitch_at_requested_tolerance`] with the sheets beside an edge two others share joined at its
+/// ends ([`solidcore_ops::stitch::stitch_sharing_ends`]).
+pub(crate) fn stitch_sharing_ends(body: &Body, tolerance: f64) -> Result<(Body, bool)> {
+    stitch_by(body, tolerance, solidcore_ops::stitch::stitch_sharing_ends)
+}
+
 /// [`stitch`] without raising the body's tolerance to cover the widest sewn item
 /// ([`solidcore_ops::stitch::stitch_uncovered`]): the tolerances stay SMLib's own.
 pub(crate) fn stitch_uncovered(body: &Body, tolerance: f64) -> Result<(Body, bool)> {
     stitch_by(body, tolerance, solidcore_ops::stitch::stitch_uncovered)
 }
 
-/// The stitch `sew` runs on a copy of `body`, after the checks both stitches share.
+/// The stitch `sew` runs on a copy of `body`, after the checks the stitches share.
 fn stitch_by(body: &Body, tolerance: f64, sew: fn(Body, f64) -> solidcore_ops::Result<(Body, bool)>) -> Result<(Body, bool)> {
     if !tolerance.is_finite() || !(tolerance > 0.0) || tolerance > 1e3 {
         return Err(Error::Argument);

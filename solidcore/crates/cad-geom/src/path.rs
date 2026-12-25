@@ -180,6 +180,30 @@ impl PathSpan {
         }
     }
 
+    /// The segment run the other way: the same curve from its end to its start. `None` for a
+    /// free-form span that does not evaluate ([`PathSpan::space_bezier`]).
+    #[must_use]
+    pub fn reversed(&self) -> Option<PathSpan> {
+        match *self {
+            PathSpan::Line { a, b } => Some(PathSpan::Line { a: b, b: a }),
+            PathSpan::Arc {
+                center,
+                axis,
+                angle,
+                ..
+            } => Some(PathSpan::Arc {
+                a: self.end(),
+                center,
+                axis: -axis,
+                angle,
+            }),
+            PathSpan::Curve { .. } | PathSpan::Bezier(_) => {
+                let ctrl: Vec<HPoint> = self.space_bezier()?.ctrl().iter().rev().copied().collect();
+                SpaceBezier::new(&ctrl).map(PathSpan::Bezier)
+            }
+        }
+    }
+
     /// The segment as the rational Bézier span in space that is the same curve on the same
     /// parameter: a sketch cubic, Bézier or conic carried onto its plane (an affine image keeps
     /// the weights). `None` for a line or an arc, which have closed forms of their own, and for a
