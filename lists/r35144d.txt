@@ -1,8 +1,0 @@
-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- crv_common_knots srf_tool
-ops-lib|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- sweep
-ops-loft|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- loft
-clippy-sc|sc|cargo clippy --workspace --all-targets -- -D warnings
-clippy|root|cargo clippy --workspace --all-targets -- -D warnings
-fmt-sc|sc|cargo fmt --check
-m-merge|root|bash ~/mrg.sh
-m-panic|sc|bash ~/drafts-panic-sites.sh
