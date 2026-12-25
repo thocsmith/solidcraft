@@ -5422,7 +5422,9 @@ fn trim_dialog_takes_curves_several_keep_points_and_another_surface() {
     app.session.execute(&id, &p).unwrap();
     assert!((area(&app, "Floor") - 200.0).abs() < 1e-6 && app.session.world_state().unwrap().body("Wall").is_none());
     let fid = app.session.doc.features.last().unwrap().id;
-    let back = crate::dialogs::for_feature(&app, fid, None).unwrap();
+    // Opened as Edit Feature does, before the trim: the point kept of the wall is found on the wall.
+    app.edit_feature(fid);
+    let back = app.dialog.take().unwrap();
     assert!(matches!(back.kind, Kind::Surface(crate::dialogs_surface::Surf::Trim { stitch: true, extend: false, project: 0, direction: None })));
     let counts: Vec<usize> = back.inputs.iter().map(|i| i.items.len()).collect();
     assert_eq!(counts, [1, 0, 1, 1, 1]);
@@ -6836,7 +6838,7 @@ fn trim_dialog_chooses_what_its_curves_are_projected_along() {
     assert_eq!(trim_direction_sent(&h), Ok(Some(json!("face_normal"))));
     assert!(!shown("dialog:field:Direction"));
 
-    choose(&mut h, "Direction");
+    choose(&mut h, "ui.direction");
     assert!(shown("dialog:field:Direction"));
     assert_eq!(crate::scenario::count_of("dialog:unplaced_picks"), Some(0.0));
     assert_eq!(trim_direction_sent(&h), Err(solidcraft_ui_text::tr_by_id("ui.split_face_direction_pick").to_string()));
@@ -6854,7 +6856,7 @@ fn trim_dialog_chooses_what_its_curves_are_projected_along() {
     choose(&mut h, "ui.trim_project_sketch");
     assert!(!shown("dialog:field:Direction"));
     assert_eq!(trim_direction_sent(&h), Ok(None));
-    choose(&mut h, "Direction");
+    choose(&mut h, "ui.direction");
     assert_eq!(trim_direction_sent(&h), Ok(Some(json!([0.0, 0.0, 1.0]))));
 
     let (cmd, p) = apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap().remove(0);
