@@ -10887,7 +10887,7 @@ mod tests {
     /// - A strip 5 high, 8 or 20 above a base and 3 short of a sheet on x = 0 at its end: it goes
     ///   down to the base. 1600 + 2 · 40 (5 + gap): 2640 and 3600.
     /// - Three sheets on the sides of the triangle (0, 0), (60, 0), (20, 50), 10 high, each the
-    ///   middle fifth of its side: 10 (60 + √4100 + √2900) = 1778.8289018688. Each meets nothing
+    ///   middle fifth of its side: 10 (60 + √4100 + √2900) = 1778.8289044567. Each meets nothing
     ///   within its own length. A ring of three faces: 9 edges, 3 of them shared.
     /// - Two sheets that lean 45° toward each other over a base, from x = ∓15, drawn from z = 2 to
     ///   5: they meet at z = 15, two and a half times their own length on. 30 × 30 +
@@ -10912,7 +10912,7 @@ mod tests {
         let names = ["SheetA", "SheetB", "SheetC"];
         let draw = |s: &mut Session| names.iter().enumerate().for_each(|(k, name)| upright(s, name, on(k, 0.4), on(k, 0.6), [0.0, 10.0]));
         let at: Vec<(&str, [f64; 3])> = names.iter().enumerate().map(|(k, name)| (*name, [on(k, 0.5)[0], on(k, 0.5)[1], 5.0])).collect();
-        closes("triangle", draw, &at, 1_778.828_901_868_8, 1e-6, [3, 9, 6]);
+        closes("triangle", draw, &at, 1_778.828_904_456_7, 1e-6, [3, 9, 6]);
         let r = 0.5_f64.sqrt();
         let draw = |s: &mut Session| {
             sheet(s, "XY", "Base", [-20.0, 0.0], [20.0, 30.0]);
