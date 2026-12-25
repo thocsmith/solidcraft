@@ -1247,6 +1247,25 @@ pub fn locate_vertex(b: &ModelBody, name: &str, near: Vec3) -> Result<VertexHit,
     }
 }
 
+/// Where the vertex saved at `near` under a numbered name (`~k`) is, if it has not moved: the one
+/// vertex between the faces of `name`, whatever its number is now, at `near` to rounding
+/// ([`saved_point_tolerance`]). Such a number says only how the vertices lay among themselves, so
+/// it can pass to another vertex as the body changes ([`locate_vertex`] finds that one). Where the
+/// faces are named otherwise now, the vertex their history leads to, at the same point.
+pub(crate) fn numbered_vertex_in_place(b: &ModelBody, name: &str, near: Vec3) -> Option<Vec3> {
+    let tolerance = saved_point_tolerance(b);
+    let in_place = |p: &Vec3| solidcraft_kernel::points::points_meet((*p).into(), near.into(), tolerance).unwrap_or(false);
+    let faces = strip_edge_number(name);
+    let index = naming::vertex_name_index(b);
+    let mut on =
+        index.names.iter().enumerate().filter(|(_, n)| strip_edge_number(n) == faces).filter_map(|(v, _)| b.body.vertex_point(v)).filter(in_place);
+    match (on.next(), on.next()) {
+        (Some(p), None) => Some(p),
+        (Some(_), Some(_)) => None,
+        (None, _) => locate_vertex(b, name, near).ok().map(|hit| hit.point).filter(in_place),
+    }
+}
+
 /// Find a saved Sketch Project vertex in its body, recovering numbered face pieces when the
 /// faces around it now evaluate whole at the saved point.
 pub(crate) fn locate_projected_vertex(b: &ModelBody, name: &str, near: Vec3) -> Result<VertexHit, String> {
@@ -3776,6 +3795,9 @@ pub(crate) struct FaceNameLookup<'a> {
     /// Faces indexed by `(blend_stem(current_core), instance_suffix)` when the blend's first
     /// side is unqualified, in ascending face order.
     by_blend_stem: HashMap<OwnedStemKey<'a>, Vec<usize>>,
+    /// Faces indexed by `(inner_stem(strip_piece(current_core)), instance_suffix)`: a shell's inner
+    /// walls over a piece of a face, and their pieces, by the wall over the whole face.
+    by_inner_stem: HashMap<OwnedStemKey<'a>, Vec<usize>>,
     /// Faces indexed by raw `strip_piece` of face name, synonyms, and aliases, in ascending
     /// face order (answers [`faces_with_stem`] in `O(1)`).
     by_raw_stem: HashMap<&'a str, Vec<usize>>,
@@ -3787,6 +3809,7 @@ impl<'a> FaceNameLookup<'a> {
         let mut by_exact: HashMap<Cow<'a, str>, Vec<usize>> = HashMap::with_capacity(count);
         let mut by_core_stem: HashMap<OwnedStemKey<'a>, Vec<usize>> = HashMap::with_capacity(count);
         let mut by_blend_stem: HashMap<OwnedStemKey<'a>, Vec<usize>> = HashMap::new();
+        let mut by_inner_stem: HashMap<OwnedStemKey<'a>, Vec<usize>> = HashMap::new();
         let mut by_raw_stem: HashMap<&'a str, Vec<usize>> = HashMap::with_capacity(count);
 
         for (i, face) in names.faces.iter().enumerate() {
@@ -3820,6 +3843,9 @@ impl<'a> FaceNameLookup<'a> {
                     {
                         push_unique(by_blend_stem.entry(OwnedStemKey(Cow::Owned(bs), Cow::Borrowed(here))).or_default(), i);
                     }
+                    if let Some(is) = naming::inner_stem(current_root) {
+                        push_unique(by_inner_stem.entry(OwnedStemKey(Cow::Owned(is), Cow::Borrowed(here))).or_default(), i);
+                    }
                 }
                 Cow::Owned(current) => {
                     let (current_core, here) = crate::history_names::instance_suffix(&current);
@@ -3830,6 +3856,9 @@ impl<'a> FaceNameLookup<'a> {
                         && let Some(bs) = naming::blend_stem(current_core)
                     {
                         push_unique(by_blend_stem.entry(OwnedStemKey(Cow::Owned(bs), Cow::Owned(here.to_string()))).or_default(), i);
+                    }
+                    if let Some(is) = naming::inner_stem(current_root) {
+                        push_unique(by_inner_stem.entry(OwnedStemKey(Cow::Owned(is), Cow::Owned(here.to_string()))).or_default(), i);
                     }
                 }
             }
@@ -3848,7 +3877,7 @@ impl<'a> FaceNameLookup<'a> {
             }
         }
 
-        Self { names, by_exact, by_core_stem, by_blend_stem, by_raw_stem }
+        Self { names, by_exact, by_core_stem, by_blend_stem, by_inner_stem, by_raw_stem }
     }
 
     fn get_stem<'q>(&'q self, root: &'q str, at: &'q str) -> Option<&'q [usize]> {
@@ -3859,6 +3888,11 @@ impl<'a> FaceNameLookup<'a> {
     fn get_blend_stem<'q>(&'q self, name_core: &'q str, at: &'q str) -> Option<&'q [usize]> {
         let key = (name_core, at);
         self.by_blend_stem.get(&key as &(dyn StemKey + 'q)).map(Vec::as_slice)
+    }
+
+    fn get_inner_stem<'q>(&'q self, name_core: &'q str, at: &'q str) -> Option<&'q [usize]> {
+        let key = (name_core, at);
+        self.by_inner_stem.get(&key as &(dyn StemKey + 'q)).map(Vec::as_slice)
     }
 
     /// Every face index in `0..max_faces` for which [`face_has_name`] returns `true`, in
@@ -3894,6 +3928,14 @@ impl<'a> FaceNameLookup<'a> {
             if bs_root != root {
                 extend_opt(&mut candidates, self.get_stem(bs_root, at));
             }
+        }
+        // A shell's inner wall: over a piece of the face named whole, and over the whole face
+        // named by a piece.
+        if !self.by_inner_stem.is_empty() {
+            extend_opt(&mut candidates, self.get_inner_stem(name_core, at));
+        }
+        if let Some(is) = naming::inner_stem(name_core) {
+            extend_opt(&mut candidates, self.get_stem(&is, at));
         }
         if candidates.len() > 1 {
             candidates.sort_unstable();

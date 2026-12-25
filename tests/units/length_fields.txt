@@ -1679,6 +1679,7 @@ surface.extend .distance[].sizes[].at Point3
 surface.extend .distance[].sizes[].size LengthExpr
 surface.extend .edges[] Point3
 surface.extend .up_to.point Point3
+surface.extend .up_to.vertex Point3
 surface.extend .up_to<Plane>.origin PointExpr3
 surface.extend .up_to<Plane>.origin<PointExpr3>.x LengthExpr
 surface.extend .up_to<Plane>.origin<PointExpr3>.y LengthExpr
@@ -1783,6 +1784,7 @@ surface.tspline.replace .face Point3
 surface.tspline.replace .orders[]<FillEdgeOrder>.edge Point3
 surface.tspline.weight .points[] Point3
 surface.tspline.weight_range .points[] Point3
+surface.unstitch .edges[] Point3
 surface.unstitch .faces[] Point3
 surface.untrim .face.point Point3
 surface.untrim .holes[] Point3

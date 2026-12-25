@@ -133,7 +133,8 @@ pub struct StitchParams {
 }
 
 /// Take faces out of a body, each a surface body of its own; the rest stay together under the
-/// body's name. A solid comes apart into surfaces. One undo step.
+/// body's name. A solid comes apart into surfaces. Or, with `edges`, open the body along edges.
+/// One undo step.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct UnstitchParams {
@@ -143,8 +144,32 @@ pub struct UnstitchParams {
     /// Points on the faces to take out. Default: every face, each its own surface body.
     #[serde(default)]
     pub faces: Option<FacePoints>,
+    /// Points on edges to open instead of faces to take out.
+    #[serde(default, deserialize_with = "unstitch_edges", skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "unstitch_edges_schema")]
+    pub edges: Option<FacePoints>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
+}
+
+/// Unstitch's `edges`: 1 to 10 000 points, with the handler's message for anything else.
+fn unstitch_edges<'de, D: Deserializer<'de>>(d: D) -> Result<Option<FacePoints>, D::Error> {
+    match Value::deserialize(d)? {
+        Value::Array(points) if !points.is_empty() && points.len() <= MAX_PICKS && points.iter().all(|p| params::vec3(p).is_some()) => {
+            Ok(Some(FacePoints(points)))
+        }
+        _ => Err(D::Error::custom(whole("`edges` must list points on the edges to open"))),
+    }
+}
+
+fn unstitch_edges_schema(generator: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "description": "Points on edges to open, each shared by two or more faces: 1 to 10 000. Each becomes an open edge of every face it bounded; the faces stay one body unless the cuts separate them (each set cut off a surface body of its own). Not with `faces`.",
+        "type": "array",
+        "items": point_schema(generator),
+        "minItems": 1,
+        "maxItems": MAX_PICKS
+    })
 }
 
 /// Turn faces of a surface body over, so their normals point the other way. One undo step.
@@ -655,10 +680,25 @@ fn up_to_schema(generator: &mut SchemaGenerator) -> Schema {
         "required": ["body"],
         "additionalProperties": false
     });
+    let point = json_schema!({
+        "type": "object",
+        "properties": {"point": point_schema(generator)},
+        "required": ["point"],
+        "additionalProperties": false
+    });
+    let vertex = json_schema!({
+        "type": "object",
+        "properties": {
+            "body": {"type": "string", "description": "The body, by name."},
+            "vertex": point_schema(generator)
+        },
+        "required": ["body", "vertex"],
+        "additionalProperties": false
+    });
     let plane = generator.subschema_for::<PlaneParam>();
     json_schema!({
-        "description": "Extend up to this instead of by `distance`: `bounds`, back to the surface's own bounds (natural mode only); `each_other`, two faces extended at each other (`edges` picks exactly two edges, the end edge of each of two faces at a corner they share, such as two law strips off a base's two edges at its corner: each face is continued in its own surface past its edge until it reaches the other's surface, both are cut where they meet and sewn, the joint running from the corner up to the shorter face's top and the taller keeping its part above it; natural, tangent or curvature mode, not law; refused with the reason when they don't meet past their end edges); a face, its surface extended; a whole body, where the surface first runs into any of its faces (natural or law mode: a law strip stops there; where the body is smaller than the extension, the surfaces of the faces it meets first are extended for the cut); or a plane.",
-        "anyOf": [{"const": "bounds"}, {"const": "each_other"}, face, whole, plane]
+        "description": "Extend up to this instead of by `distance`: `bounds`, back to the surface's own bounds (natural mode only); `each_other`, two faces extended at each other (`edges` picks exactly two edges, the end edge of each of two faces at a corner they share, such as two Angle strips off a base's two edges at its corner: each face is continued in its own surface past its edge until it reaches the other's surface, both are cut where they meet and sewn, the joint running from the corner up to the shorter face's top and the taller keeping its part above it; natural, tangent or curvature mode, not Angle mode, `law`; refused with the reason when they don't meet past their end edges); a face, its surface extended; a whole body, where the surface first runs into any of its faces (natural or Angle mode, `law`: an Angle strip stops there; where the body is smaller than the extension, the surfaces of the faces it meets first are extended for the cut); a plane; or a point, `{point}`, or a vertex of a body, `{body, vertex}` (any mode: up to the plane through it square to the direction the extension leaves the picked edge nearest it in; the new edge passes through it, or stops level with it where it lies off the extension; refused when it lies behind the edge or on it, or more than a quarter turn round a cylinder, cone, sphere or torus from the edge; the extension follows a vertex as its body changes).",
+        "anyOf": [{"const": "bounds"}, {"const": "each_other"}, face, whole, point, vertex, plane]
     })
 }
 
@@ -807,7 +847,7 @@ fn keep_with_schema(generator: &mut SchemaGenerator) -> Schema {
 fn keep_points_schema(generator: &mut SchemaGenerator) -> Schema {
     let point = point_schema(generator);
     json_schema!({
-        "description": "A point on the side to keep, or points on the regions to keep: the pieces that hang together once cut. Where the cut is by a sheet whose faces lie on several surfaces (a mutual trim or a whole-sheet tool), each point keeps the connected piece nearest it, and a point on the cut is refused.",
+        "description": "A point on the side to keep, or points on the regions to keep: the pieces that hang together once cut. Where the cut is by a sheet whose faces lie on several surfaces (a mutual trim or a whole-sheet tool), each point keeps the connected piece nearest it, and a point on the cut is refused. With a whole solid as the tool, one point keeps every piece on its side of the solid, inside or outside, and a list keeps the pieces nearest its points.",
         "anyOf": [point, {"type": "array", "items": point, "minItems": 1, "maxItems": MAX_PICKS}]
     })
 }
@@ -831,7 +871,7 @@ fn trim_with_schema(_: &mut SchemaGenerator) -> Schema {
 
 fn trim_tool_schema(generator: &mut SchemaGenerator) -> Schema {
     let mut face = face_on_body(generator);
-    face.insert("description".into(), json!("The whole bounded cutting sheet (`body`), or one extended face (`body` and `point`)."));
+    face.insert("description".into(), json!("The whole bounded cutting sheet or solid (`body`), or one extended face (`body` and `point`). A solid cuts where its boundary meets the surface; one point in `keep` then keeps every part inside the solid (a point inside it) or outside it (a point outside it)."));
     face.insert("required".into(), json!(["body"]));
     face
 }

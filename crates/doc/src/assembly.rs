@@ -855,6 +855,17 @@ impl FeatureKind {
                     t.point.0 = apply_point(&d, t.point.0);
                 }
             }
+            Some(crate::ExtendTo::Vertex(t)) => {
+                if let Some(d) = moved(&t.body) {
+                    t.point.0 = apply_point(&d, t.point.0);
+                }
+            }
+            // A point given by its place is kept in the sheet's frame, as such a plane is.
+            Some(crate::ExtendTo::Point(p)) => {
+                if let Some(d) = sheet {
+                    p.0 = apply_point(&d, p.0);
+                }
+            }
             Some(crate::ExtendTo::Plane(p)) if p.found_in_component() => map_plane_ref(m, p),
             Some(crate::ExtendTo::Plane(p)) => {
                 if let Some(d) = sheet {
@@ -1014,10 +1025,13 @@ impl FeatureKind {
         }
         // So does a Move of bodies: its `translate` is how far the bodies go, in the frame it is
         // in, not a point.
-        if let FeatureKind::Move { translate, rotate_axis, .. } = self
+        if let FeatureKind::Move { translate, rotate_axis, follows_bodies, .. } = self
             && m[..3] != IDENTITY[..3]
         {
             map_vector_expr(m, translate);
+            if let Some(off) = follows_bodies {
+                *off = apply_vector(m, Vec3::from(*off)).into();
+            }
             if linear_determinant(m) < 0.0
                 && let Some(axis) = rotate_axis
             {

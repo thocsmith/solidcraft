@@ -83,7 +83,7 @@ fn schemas_and_the_key_check_agree() {
         input_schema_for::<PatchParams>(),
         &["body", "body_name", "body_names", "continuity", "crown", "edges", "name", "participants", "points", "profiles", "profiles_3d", "sketch"],
     );
-    assert_keys(input_schema_for::<UnstitchParams>(), &with(&["body", "faces"]));
+    assert_keys(input_schema_for::<UnstitchParams>(), &with(&["body", "edges", "faces"]));
     assert_keys(input_schema_for::<ReverseNormalParams>(), &with(&["body", "faces"]));
     assert_keys(
         input_schema_for::<ThickenParams>(),
@@ -448,6 +448,10 @@ fn surface_extend_and_trim_contracts_and_replies() {
             json!({"body": "Sheet", "edges": [[10, 5, 0]]}),
             json!({"body": "Sheet", "edges": [[10, 5, 0]], "distance": 5, "mode": "wavy"}),
             json!({"body": "Sheet", "edges": [[10, 5, 0]], "up_to": {"body": 3}}),
+            json!({"body": "Sheet", "edges": [[10, 5, 0]], "up_to": {"point": 3}}),
+            json!({"body": "Sheet", "edges": [[10, 5, 0]], "up_to": {"point": [8, 5, 0]}}),
+            json!({"body": "Sheet", "edges": [[10, 5, 0]], "up_to": {"body": "Sheet", "vertex": 3}}),
+            json!({"body": "Sheet", "edges": [[10, 5, 0]], "up_to": {"body": "Sheet", "vertex": [5, 5, 0]}}),
             json!({"body": "Sheet", "edges": [[10, 5, 0]], "up_to": "bounds", "mode": "tangent"}),
             json!({"body": "Sheet", "edges": [[10, 5, 0]], "up_to": "each_other"}),
             json!({"body": "Sheet", "edges": [[10, 5, 0], [5, 10, 0]], "up_to": "each_other", "mode": "law"}),
@@ -479,6 +483,8 @@ fn surface_extend_and_trim_contracts_and_replies() {
         ("surface.extend", json!({"body": "Sheet", "edges": [[10, 5, 0]], "distance": "5 mm", "name": "Out"})),
         ("surface.extend", json!({"body": "Sheet", "edges": [[10, 5, 0]], "distance": 5, "mode": "tangent", "neighbours": false})),
         ("surface.extend", json!({"body": "Sheet", "edges": [[10, 5, 0]], "up_to": {"origin": [15, 0, 0], "normal": [1, 0, 0]}})),
+        ("surface.extend", json!({"body": "Sheet", "edges": [[10, 5, 0]], "up_to": {"point": [15, 5, 0]}})),
+        ("surface.extend", json!({"body": "Sheet", "edges": [[0, 5, 0]], "mode": "law", "up_to": {"point": [-5, 5, 0]}})),
         ("surface.extend", json!({"body": "Sheet", "edges": [[10, 5, 0]], "distance": 5, "mode": "law", "angle": "30 deg"})),
         ("surface.trim", json!({"body": "Sheet", "plane": cut, "keep": [8, 5, 0], "name": "Half"})),
         ("surface.trim", json!({"body": "Sheet", "plane": cut, "keep": [[8, 5, 0]]})),

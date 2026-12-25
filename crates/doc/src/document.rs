@@ -1554,6 +1554,10 @@ impl VaryingFaceDistance {
     }
 }
 
+/// Unstitch's refusal of both `faces` and `edges`: which comes first is not said (a face picked may
+/// lie in a set of faces an edge cuts off).
+pub const UNSTITCH_FACES_OR_EDGES: &str = "Unstitch takes faces to take out or edges to open, not both";
+
 /// Feature definitions.
 // A Shaft Spline keeps every number of its teeth as an expression (28 of them), so it is larger than the
 // other variants. Boxing them would cost an allocation each, and a design holds one value per feature.
@@ -4238,10 +4242,15 @@ pub enum FeatureKind {
     },
     /// A body taken apart: each face at `faces` (every face when empty) its own surface body,
     /// the faces left one surface body under the body's name. A solid comes apart into surfaces.
+    /// With `edges` (and no `faces`), the body is opened along the edges at those points instead:
+    /// each an open edge of every face it bounded, the faces one body unless the cuts separate
+    /// them (each set cut off a surface body of its own). Designs saved before have none.
     Unstitch {
         body: BodyName,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         faces: Vec<Position>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        edges: Vec<Position>,
     },
     /// A surface body with the faces at `faces` (every face when empty) turned over.
     ReverseNormal {
@@ -4358,6 +4367,11 @@ pub enum FeatureKind {
         /// span, so their stored face names resolve.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         whole_curves: bool,
+        /// `stays_surface` is followed along a body's edges (`path_body`) too (#36288). Sweeps
+        /// saved before it say `stays_surface` there and made a solid of a result that closes
+        /// all the same: without this they still do, so what is built on them keeps its result.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        edge_path_stays: bool,
     },
     /// A surface body lofted through sections in order, each one open or closed chain of
     /// sketch curves: walls only, no caps.
@@ -4800,10 +4814,12 @@ pub enum FeatureKind {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         keep_original: bool,
     },
-    /// A surface body trimmed by a plane, a complete bounded sheet (`tool_body`), a face of a
-    /// body (`tool`, its surface extended), or sketch curves swept onto it (`curves`). A sheet
-    /// keeps the connected region of `keep`; a plane or face keeps its side. With `keep_more`,
-    /// it keeps the regions (pieces that hang together once cut) those points pick instead.
+    /// A surface body trimmed by a plane, a complete bounded sheet or a solid (`tool_body`), a face
+    /// of a body (`tool`, its surface extended), or sketch curves swept onto it (`curves`). A sheet
+    /// keeps the connected region of `keep`; a plane or face keeps its side, and a solid every
+    /// region on `keep`'s side of it, inside or outside. With `keep_more`,
+    /// it keeps the regions (pieces that hang together once cut) those points pick instead
+    /// (`keep` again there where a list of one point picks a region of a cut by a whole body).
     /// With `with`, a mutual trim: `body` and `with` (either or both of several faces) cut each
     /// other, each by the other's surface extended where the other is one face or lies on one
     /// surface, else by the other's whole sheet as it is; `with` keeps what its `keep_with`
@@ -4815,7 +4831,7 @@ pub enum FeatureKind {
         plane: PlaneRef,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<FaceAt>,
-        /// The complete bounded cutting sheet. Older designs use `tool` for one extended face.
+        /// The complete bounded cutting sheet, or the cutting solid. Older designs use `tool` for one extended face.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool_body: Option<BodyName>,
         keep: Position,
@@ -4949,6 +4965,13 @@ pub enum FeatureKind {
         /// after the source-local move. Empty in older designs, which copy local geometry.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         copy_frames: Vec<crate::Mat>,
+        /// Set when the turn is about the bodies' own centre: `origin` less the centre of their
+        /// exact bounding box as the move was made, zero for a turn made at the centre. The turn
+        /// then goes about that centre, where the earlier steps leave the bodies, plus this.
+        /// `origin` is where it was when made. Older moves have none and turn about `origin`
+        /// (`format/pending/move-follows-bodies.rs`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        follows_bodies: Option<[f64; 3]>,
     },
     /// A non-parametric base feature: bodies imported from a STEP file, or from a file read
     /// through cadmpeg as B-rep records. The STEP text or the records are kept in the design
@@ -5452,6 +5475,13 @@ pub enum ExtendTo {
     /// each face continued until it reaches the other's surface, both cut where they meet and
     /// sewn there (saved as `"each_other"`; natural, tangent or curvature).
     EachOther,
+    /// A point (#34040): the plane through it square to the direction the extension leaves the
+    /// picked edge nearest it in, so the new edge passes through it. Kept in the sheet's frame, as
+    /// a plane given by its place is.
+    Point(Position),
+    /// A vertex of a body (#34040), found again by its name as the body is now, where it is shown
+    /// from the sheet; then as [`ExtendTo::Point`].
+    Vertex(VertexAt),
 }
 
 /// How a fillet's size is given.
@@ -5607,6 +5637,59 @@ pub struct VaryingDistance {
 impl VaryingDistance {
     /// Where the two places a distance is built between go, for a message.
     pub const PLACES: &str = "one at each end of the edge";
+}
+
+/// A vertex picked by a point at it, on a named body: the one named `name` (after the faces that
+/// meet at it, [`crate::naming::vertex_names`]), so it is that vertex however the body changes;
+/// where that names several (the corners of a one-face sheet) or the body's faces have no names,
+/// the one still at the point. Never the nearest: a vertex that is gone is refused, not swapped
+/// for another.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+pub struct VertexAt {
+    pub body: BodyName,
+    /// Where the vertex lay when it was picked, in the body's own frame.
+    pub point: Position,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+impl VertexAt {
+    /// The vertex of the body `b` at `point`, within a vertex pick's reach, saved at its own point.
+    /// `None` where there is none.
+    pub fn picked(b: &crate::ModelBody, point: cad_values::Vec3) -> Option<Self> {
+        let i = crate::naming::vertex_index_at(b, point)?;
+        let name = crate::naming::vertex_names(b).into_iter().nth(i).filter(|n| !n.is_empty());
+        Some(Self { body: BodyName(b.name.clone()), point: Position(b.body.vertex_point(i)?), name })
+    }
+
+    /// Where the vertex is on `b`, the body this names, as it is now, in the body's own frame,
+    /// with what to say when it was found by geometry rather than by exact history; `point` is
+    /// its saved point there.
+    ///
+    /// # Errors
+    /// The vertex is gone, or is no longer one vertex.
+    pub fn find(&self, b: &crate::ModelBody, point: cad_values::Vec3) -> crate::Result<(cad_values::Vec3, Option<String>)> {
+        let gone = |why: String| crate::DocError::Invalid(format!("the vertex of `{}` to extend up to: {why}: pick it again", self.body));
+        match &self.name {
+            Some(name) => {
+                // A name with a number is one of several vertices between the same faces, told
+                // apart by where they lay: as the body changes the numbers can pass from one to
+                // another, so this vertex is the one of them still at its point, whatever its
+                // number is now.
+                if crate::piece_names::strip_edge_number(name).len() != name.len() {
+                    return crate::name_lookup::numbered_vertex_in_place(b, name, point)
+                        .map(|at| (at, None))
+                        .ok_or_else(|| gone("it was one of several between the same faces and has moved, so which it is now is not known".into()));
+                }
+                let hit = crate::naming::locate_vertex(b, name, point).map_err(gone)?;
+                Ok((hit.point, hit.note(name)))
+            }
+            None => crate::naming::vertex_index_at(b, point)
+                .and_then(|i| b.body.vertex_point(i))
+                .map(|at| (at, None))
+                .ok_or_else(|| gone("no vertex is at its saved point any more".into())),
+        }
+    }
 }
 
 /// One end of a blend: a body and the points that pick the edges of its boundary chain. With two
@@ -7520,6 +7603,9 @@ pub struct Feature {
     /// design opens; one that could not be stays here and is read the old way.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub old_cap_names: Vec<String>,
+    /// New recognitions refuse unaccounted material; older saved steps rebuild with a warning.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub require_sheet_faces: bool,
     /// Bodies a join/cut/intersect may change (any component); empty = the feature's own
     /// component's bodies.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -7842,8 +7928,12 @@ impl Feature {
     /// places, and its copies the next source's names once it is back. `None` when the pattern
     /// left none out (or `made` does not split evenly into the sources it copied).
     pub fn pattern_pins(&self, made: &[String], left_out: &[usize], layout: Option<&crate::PatternBodyLayout>) -> Option<(Vec<String>, Vec<usize>)> {
-        let FeatureKind::Pattern { bodies, join, .. } = &self.kind else { return None };
-        let sources = bodies.len();
+        // A feature mirror has a layout only when it left a buried rib copy out.
+        let (sources, join) = match &self.kind {
+            FeatureKind::Pattern { bodies, join, .. } => (bodies.len(), *join),
+            FeatureKind::Mirror { .. } => (0, false),
+            _ => return None,
+        };
         if let Some(layout) = self.fits_layout(made.len(), layout) {
             // Feature patterns that make separate bodies have one ordered sequence of output slots.
             let sources = sources.max(1);
@@ -7863,7 +7953,7 @@ impl Feature {
                 .collect();
             // Fewer names than places were stored for a Join's pieces one after another, so none of
             // them is a skipped copy's (#36370).
-            if *join && !self.pattern_names_by_place && self.body_names.len() < copies {
+            if join && !self.pattern_names_by_place && self.body_names.len() < copies {
                 names.iter_mut().for_each(String::clear);
             }
             for (name, &slot) in made.iter().zip(&layout.made_slots) {
@@ -10823,6 +10913,7 @@ impl Document {
             plain_face_names: false,
             piece_face_names: false,
             old_cap_names: Vec::new(),
+            require_sheet_faces: matches!(kind, FeatureKind::SheetRecognize { .. }),
             participants: Vec::new(),
             shell_piece_order: false,
             kernel_piece_order: false,

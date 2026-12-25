@@ -490,7 +490,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             let trimmed = match (tool_body, tool, curves) {
                 (Some(name), None, None) => {
                     if name == body {
-                        return Err(DocError::Invalid("the cutting sheet must be another body".into()));
+                        return Err(DocError::Invalid("the cutting body must be another body".into()));
                     }
                     let tb = tst.body(name).ok_or_else(|| DocError::Unknown(format!("body `{name}`")))?;
                     let emptied = emptied_where_closed(&mb, sheet)?;
@@ -499,7 +499,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     }
                     kernel::trim_sheet_keep(emptied.as_ref().unwrap_or(sheet), &tb.body, keeps)?
                 }
-                (Some(_), _, _) => return Err(DocError::Invalid("give a cutting sheet, a tool face or curves, not several tools".into())),
+                (Some(_), _, _) => return Err(DocError::Invalid("give a cutting body, a tool face or curves, not several tools".into())),
                 (None, Some(t), _) => {
                     let tb = tst.body(&t.body).ok_or_else(|| DocError::Unknown(format!("body `{}`", t.body)))?;
                     let (_, face) = tb
@@ -735,9 +735,37 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     let tool = kernel::SplitTool::Face { body: &shown.body, face };
                     kernel::extend_surface_noted(sheet, &edges, &at(kernel::ExtendLimit::UpTo(&tool)))?
                 }
+                // Up to a point or a vertex (#34040), by the kernel's up-to path.
+                Some(crate::ExtendTo::Point(p)) => {
+                    // A point given by its place is kept in the sheet's frame, as such a plane is.
+                    let point = match into_sheet {
+                        Some(m) => crate::apply_point(&m, p.0),
+                        None => p.0,
+                    };
+                    kernel::extend_up_to_point(sheet, &edges, point, mode, *neighbours, angle)?
+                }
+                Some(crate::ExtendTo::Vertex(t)) => {
+                    // The vertex is found on the target in its own frame, where its point is kept,
+                    // then taken to where it is shown from the sheet.
+                    let (own, _, placed) = target(&t.body)?;
+                    let point = match saved_in(&own)? {
+                        Some(m) => crate::apply_point(&m, t.point.0),
+                        None => t.point.0,
+                    };
+                    let (vertex, said) = t.find(&own, point)?;
+                    if let Some(said) = said {
+                        append_warning(warning, said);
+                    }
+                    let vertex = match placed {
+                        Some(m) => crate::apply_point(&m, vertex),
+                        None => vertex,
+                    };
+                    kernel::extend_up_to_point(sheet, &edges, vertex, mode, *neighbours, angle)?
+                }
             };
-            // Never silent: a tangent extension that bends with the surface says so.
-            for said in notes.iter().filter_map(tangent_bends) {
+            // Never silent: a tangent extension that bends with the surface says so, and a curved
+            // one that does not pass through the point it goes up to.
+            for said in notes.iter().filter_map(|n| tangent_bends(n).or_else(|| passes_the_point_by(n))) {
                 append_warning(warning, said);
             }
             if let Some(slot) = st.bodies.get_mut(i) {
@@ -1166,10 +1194,14 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             stays_a_surface(st, *stays_surface);
             Ok(())
         }
-        FeatureKind::Unstitch { body, faces } => {
+        FeatureKind::Unstitch { body, faces, edges } => {
             let i = st.bodies.iter().position(|b| &b.name == body).ok_or_else(|| DocError::Unknown(format!("body `{body}`")))?;
             let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
-            let (pieces, rest) = kernel::unstitch(&mb.body, &crate::plain(faces))?;
+            let (pieces, rest) = match (faces.is_empty(), edges.is_empty()) {
+                (_, true) => kernel::unstitch(&mb.body, &crate::plain(faces))?,
+                (true, false) => kernel::unstitch_edges(&mb.body, &crate::plain(edges))?,
+                (false, false) => return Err(DocError::Invalid(crate::UNSTITCH_FACES_OR_EDGES.into())),
+            };
             let source = mb.traced();
             // The faces left keep the body's name; each face taken out is a new surface body.
             let insert_at = match rest {
@@ -1230,6 +1262,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             spline_as_samples,
             stays_surface,
             whole_curves,
+            edge_path_stays,
         } => {
             let ss = super::require_sketch(doc, st, sketch.0, "sketch")?;
             // The path is a chain of a body's edges (#2216) or the curves of a sketch.
@@ -1249,6 +1282,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                 let body = sheet_swept(ss, &chains, &segs, &ctl, *whole_curves)?;
                 let traced = crate::lineage::ChainRoles { sketch: ss, chains: &chains }.tool(body);
                 push_sheet(st, f, traced);
+                stays_a_surface(st, *stays_surface && *edge_path_stays);
                 return Ok(());
             }
             let ps = super::require_sketch(doc, st, path_sketch.0, "sketch")?;
@@ -3603,6 +3637,18 @@ fn edge_reaches(
 fn tangent_bends(n: &kernel::ExtendNote) -> Option<String> {
     match n {
         kernel::ExtendNote::TangentFollowsSurface => Some(format!("Surface Extend: {}.", kernel::TANGENT_FOLLOWS_THE_SURFACE)),
+        _ => None,
+    }
+}
+
+/// What a Surface Extend up to a point or a vertex says where its curved extension does not pass
+/// through the point (#34040), how far by to a thousandth of a mm; nothing of another note.
+fn passes_the_point_by(n: &kernel::ExtendNote) -> Option<String> {
+    match n {
+        kernel::ExtendNote::PassesPointBy { distance } => Some(format!(
+            "Surface Extend: the point lies {} mm off the extended surface, so the new edge stops level with it and does not pass through it.",
+            super::show_mm((distance * 1000.0).round() / 1000.0)
+        )),
         _ => None,
     }
 }

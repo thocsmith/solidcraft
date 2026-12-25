@@ -492,6 +492,14 @@ pub(super) fn fixtures() -> Vec<(&'static str, Value)> {
             json!({"type": "surface_extend", "body": "B", "edges": [o], "distance": "extend.distance", "up_to": {"face": {"body": "B", "point": o}}, "neighbours": false}),
         ),
         (
+            "surface_extend_to_point",
+            json!({"type": "surface_extend", "body": "B", "edges": [o], "distance": "extend.distance", "up_to": {"point": o}}),
+        ),
+        (
+            "surface_extend_to_vertex",
+            json!({"type": "surface_extend", "body": "B", "edges": [o], "distance": "extend.distance", "up_to": {"vertex": {"body": "B", "point": o, "name": "F1:+x|F1:-y|F1:-z"}}}),
+        ),
+        (
             "surface_extend_law",
             json!({"type": "surface_extend", "body": "B", "edges": [o], "distance": "extend.distance", "mode": "law", "angle": "extend.law_angle"}),
         ),
@@ -649,7 +657,8 @@ pub(super) fn with_points(name: &str, mut v: Value) -> Value {
         "transform_face" => json!({"origin": p(8.0)}),
         "move" => json!({"rotate_axis": [0.0, 1.0, 0.0]}),
         "split_face" => json!({"wires": ["w1"], "direction": [0.0, 0.6, 0.8]}),
-        "unstitch" | "reverse_normal" => json!({"faces": [p(10.0)]}),
+        "unstitch" => json!({"faces": [p(10.0)], "edges": [p(11.0)]}),
+        "reverse_normal" => json!({"faces": [p(10.0)]}),
         _ => json!({}),
     };
     if let (Some(o), Some(e)) = (v.as_object_mut(), extra.as_object()) {
