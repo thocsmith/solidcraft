@@ -5958,6 +5958,29 @@ fn ok_changes_nothing(h: &mut crate::scenario::Harness) {
     assert_eq!(last_extend(h), saved, "OK without a change keeps the feature");
 }
 
+/// [`ok_changes_nothing`] in a part that is moved and turned: a pick goes out and back through the
+/// part's placement, which may change its last bits.
+fn ok_changes_nothing_in_a_moved_part(h: &mut crate::scenario::Harness) {
+    let saved = last_extend(h);
+    edit_last(h);
+    press_ok(h);
+    let now = last_extend(h);
+    assert!(same_but_for_rounding(&now, &saved), "OK without a change keeps the feature: {now} was {saved}");
+}
+
+/// Whether two saved features are the same, each number to a billionth.
+fn same_but_for_rounding(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    match (a, b) {
+        (Value::Number(a), Value::Number(b)) => a.as_f64().zip(b.as_f64()).is_some_and(|(a, b)| (a - b).abs() <= 1e-9),
+        (Value::Array(a), Value::Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_but_for_rounding(a, b)),
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len() && a.iter().all(|(key, a)| b.get(key).is_some_and(|b| same_but_for_rounding(a, b)))
+        }
+        _ => a == b,
+    }
+}
+
 const X20: [f64; 3] = [20.0, 10.0, 0.0];
 const Y20: [f64; 3] = [10.0, 20.0, 0.0];
 const X0: [f64; 3] = [0.0, 10.0, 0.0];
@@ -6270,7 +6293,7 @@ fn extend_dialog_shows_a_corner_where_it_has_moved_to() {
 
 /// In a part moved and turned, the sheet's edges are picked, and their ends sent, where they are shown.
 /// One edge by 5 and the other by 10: 25 × 30 = 750 mm², and 27 × 30 = 810 with the Distance made 7. One
-/// edge by 0 at one end and 10 at the other: 500. OK without a change keeps each as saved.
+/// edge by 0 at one end and 10 at the other: 500. OK without a change keeps each as saved, to rounding.
 #[test]
 fn extend_dialog_has_distances_per_edge_in_a_moved_and_turned_part() {
     // The part's (x, y, z) is shown at (z + 20, y + 30, 40 - x).
@@ -6296,7 +6319,7 @@ fn extend_dialog_has_distances_per_edge_in_a_moved_and_turned_part() {
     type_card(&mut h, 1, "10 mm");
     press_ok(&mut h);
     assert!((area_of(&h, "Sheet") - 750.0).abs() < 1e-6);
-    ok_changes_nothing(&mut h);
+    ok_changes_nothing_in_a_moved_part(&mut h);
     edit_last(&mut h);
     assert_eq!(extend_cards(&mut h).len(), 1);
     type_extend(&mut h, "7 mm", "0 deg");
@@ -6319,7 +6342,7 @@ fn extend_dialog_has_distances_per_edge_in_a_moved_and_turned_part() {
     h.frames(2);
     press_ok(&mut h);
     assert!((area_of(&h, "Sheet") - 500.0).abs() < 1e-6);
-    ok_changes_nothing(&mut h);
+    ok_changes_nothing_in_a_moved_part(&mut h);
 }
 
 /// The Distance and its arrow go while every picked edge has a distance of its own, and come back
@@ -6668,6 +6691,7 @@ fn a_new_extend_does_not_start_along_the_last_ones_direction() {
 /// 30° from the top reaches x = 30 - 10 cos 30°, z = 25. Edited, the window sends the same face.
 /// Set by Direction, the X axis turned round, it reaches x = 20 at z = 20, saved as the part's own
 /// +Y and opened again as -X.
+/// The part is active: a strip off a solid's edge is a new body, made in the solid's own component.
 #[test]
 fn extend_dialog_places_a_strip_in_a_moved_and_turned_part() {
     let mut h = crate::scenario::Harness::new();
@@ -6675,7 +6699,6 @@ fn extend_dialog_places_a_strip_in_a_moved_and_turned_part() {
     h.app.run("component.create", json!({"name": "Part", "grounded": false})).unwrap();
     h.app.run("solid.box", json!({"length": 20, "width": 20, "height": 20, "body_name": "Box"})).unwrap();
     let occurrence = h.app.session.doc.occurrences.last().map(|o| o.id).unwrap_or_default();
-    h.app.run("component.activate", json!({"component": "root"})).unwrap();
     h.app.run("occurrence.move", json!({"occurrence": occurrence, "axis": [0, 0, 1], "angle": "90 deg"})).unwrap();
     h.app.run("occurrence.move", json!({"occurrence": occurrence, "translate": [50, 0, 0]})).unwrap();
     h.frames(4);
