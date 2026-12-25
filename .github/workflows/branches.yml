@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"r35277b","sha":"147c7757e6e4d3935dc18fdd26678a0cfb740171","rows":["eng-int","doc-sheet","eng-sheet","contact","clippy","fmt","red-co","red-eng-MUST-FAIL","red-back","mrg","mrg-chk-sc","mrg-chk"]}]
+        include: [{"run":"rjoined","sha":"a7fed101a85ba9b9004fe309bca9b3708fbd575a","rows":["gate-chk","cli","first","gate-eng","new","nets","surf","blend","rv","eng-new","eng-surf","eng-edit","cases","doc","clip","pend","kstub","panic","x-app-geometry","x-layers"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -97,6 +97,38 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[11] }}
         working-directory: src
         run: $ROW 11
+      - name: ${{ matrix.rows[12] }}
+        if: ${{ !cancelled() && matrix.rows[12] }}
+        working-directory: src
+        run: $ROW 12
+      - name: ${{ matrix.rows[13] }}
+        if: ${{ !cancelled() && matrix.rows[13] }}
+        working-directory: src
+        run: $ROW 13
+      - name: ${{ matrix.rows[14] }}
+        if: ${{ !cancelled() && matrix.rows[14] }}
+        working-directory: src
+        run: $ROW 14
+      - name: ${{ matrix.rows[15] }}
+        if: ${{ !cancelled() && matrix.rows[15] }}
+        working-directory: src
+        run: $ROW 15
+      - name: ${{ matrix.rows[16] }}
+        if: ${{ !cancelled() && matrix.rows[16] }}
+        working-directory: src
+        run: $ROW 16
+      - name: ${{ matrix.rows[17] }}
+        if: ${{ !cancelled() && matrix.rows[17] }}
+        working-directory: src
+        run: $ROW 17
+      - name: ${{ matrix.rows[18] }}
+        if: ${{ !cancelled() && matrix.rows[18] }}
+        working-directory: src
+        run: $ROW 18
+      - name: ${{ matrix.rows[19] }}
+        if: ${{ !cancelled() && matrix.rows[19] }}
+        working-directory: src
+        run: $ROW 19
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
