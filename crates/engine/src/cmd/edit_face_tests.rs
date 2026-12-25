@@ -1181,3 +1181,202 @@ fn a_face_picked_on_a_mesh_body_is_refused_as_a_mesh() {
         assert!(e.contains("no face of a shown body"), "{command}: {e}");
     }
 }
+
+/// The control-point cubic of [`cubic`] on XY, its start at (0, `y`), extruded 20 mm up: the sheet
+/// `name`, its net the cubic's points at z = 0 and 20. Its curve is 32.748039594 mm long (the
+/// integral of its speed, by Simpson's rule).
+fn wall(s: &mut Session, name: &str, y: i32) {
+    let sketch = format!("{name} sketch");
+    run(s, "sketch.create", json!({"plane": "XY", "name": sketch}));
+    let r = run(s, "sketch.spline.control_point", json!({"points": [[0, y], [10, y + 10], [20, y - 10], [30, y]]}));
+    run(s, "sketch.finish", json!({}));
+    run(s, "surface.extrude", json!({"sketch": sketch, "curves": [r["curves"][0]], "distance": 20, "body_name": name}));
+}
+
+/// The length of a [`wall`]'s curve, mm.
+const WAVE: f64 = 32.748_039_594_318_76;
+
+/// `surface.trim` of `Wall` by the plane through `origin` square to `normal`, keeping the corner at
+/// (0, 0, 0), with or without a surface of its own for the face left.
+fn trim_wall(s: &mut Session, origin: [f64; 3], normal: [f64; 3], shrink: bool) -> Value {
+    let plane = json!({"origin": origin, "normal": normal});
+    run(s, "surface.trim", json!({"body": "Wall", "plane": plane, "keep": [0, 0, 0], "shrink_surface": shrink}))
+}
+
+/// Whether face `index` of `body` reads as trimmed, and the points of its net.
+fn net_of(s: &mut Session, body: &str, index: usize) -> (bool, Vec<[f64; 3]>) {
+    let r = run(s, "model.control_net", json!({"body": body, "face": {"index": index}}));
+    let rows: Vec<Vec<[f64; 3]>> = serde_json::from_value(r["control_points"].clone()).unwrap_or_else(|e| panic!("{e}: {r}"));
+    (r["trimmed"] == json!(true), rows.concat())
+}
+
+/// The net of a face of `Wall`, untrimmed, is the cubic's four points at each of `heights`.
+fn is_the_wall_at(points: &[[f64; 3]], heights: &[f64]) {
+    assert_eq!(points.len(), 4 * heights.len(), "{points:?}");
+    for [x, y] in [[0.0, 0.0], [10.0, 10.0], [20.0, -10.0], [30.0, 0.0]] {
+        for &z in heights {
+            assert!(points.iter().any(|&p| near(p, [x, y, z])), "no point at {:?}: {points:?}", [x, y, z]);
+        }
+    }
+}
+
+fn area(s: &mut Session, body: &str) -> f64 {
+    let r = run(s, "inspect.measure", json!({"bodies": [body]}));
+    r["bodies"][0]["area_mm2"].as_f64().unwrap_or_else(|| panic!("no area: {r}"))
+}
+
+/// #36722: a wall trimmed level at z = 15 is cut along a parameter line. With `shrink_surface` its
+/// net is the cubic's points at z = 0 and 15 (linear in z: the new row lies three quarters of the
+/// way up), which Edit Face moves; without, it is a trim of the whole wall, which Edit Face
+/// refuses, as before. The sheet is the same either way: 15 times the curve.
+#[test]
+fn a_wall_trimmed_level_with_a_surface_of_its_own_is_edited() {
+    let edit = json!({"face": [0, 0, 0], "moves": [{"at": [1, 0], "by": [0, 1, 0]}]});
+    for shrink in [false, true] {
+        let mut s = Session::default();
+        wall(&mut s, "Wall", 0);
+        let r = trim_wall(&mut s, [0.0, 0.0, 15.0], [0.0, 0.0, 1.0], shrink);
+        assert_eq!(r["warning"], Value::Null, "{r}");
+        assert!((area(&mut s, "Wall") - 15.0 * WAVE).abs() < 1e-6);
+        let (trimmed, points) = net_of(&mut s, "Wall", 0);
+        assert_eq!(trimmed, !shrink);
+        if shrink {
+            is_the_wall_at(&points, &[0.0, 15.0]);
+            run(&mut s, "surface.edit_face", edit.clone());
+        } else {
+            is_the_wall_at(&points, &[0.0, 20.0]);
+            assert!(refused(&mut s, edit.clone()).contains("trimmed"));
+        }
+    }
+}
+
+/// #36722: a wall extended up to the plane z = 25 lies on a surface that runs past it. With
+/// `shrink_surface` its net ends on the plane: rows at z = 0, 20 (the old end's knot) and 25.
+#[test]
+fn a_wall_extended_up_to_a_plane_ends_its_surface_there() {
+    let up_to = json!({"origin": [0, 0, 25], "normal": [0, 0, 1]});
+    for shrink in [false, true] {
+        let mut s = Session::default();
+        wall(&mut s, "Wall", 0);
+        run(&mut s, "surface.extend", json!({"body": "Wall", "edges": [[15, 0, 20]], "up_to": up_to, "shrink_surface": shrink}));
+        assert!((area(&mut s, "Wall") - 25.0 * WAVE).abs() < 1e-6);
+        let (trimmed, points) = net_of(&mut s, "Wall", 0);
+        assert_eq!(trimmed, !shrink);
+        if shrink {
+            is_the_wall_at(&points, &[0.0, 20.0, 25.0]);
+        }
+    }
+}
+
+/// #36722: both pieces of a wall split level at z = 15 get their own nets, and keep the names the
+/// split gives them without it.
+#[test]
+fn the_pieces_of_a_split_wall_get_their_own_nets_and_keep_their_names() {
+    let mut names = Vec::new();
+    for shrink in [false, true] {
+        let mut s = Session::default();
+        wall(&mut s, "Wall", 0);
+        let plane = json!({"origin": [0, 0, 15], "normal": [0, 0, 1]});
+        run(&mut s, "solid.split_face", json!({"body": "Wall", "faces": [[0, 0, 0]], "plane": plane, "shrink_surface": shrink}));
+        assert!((area(&mut s, "Wall") - 20.0 * WAVE).abs() < 1e-6);
+        let r = run(&mut s, "model.faces", json!({"body": "Wall"}));
+        let faces = r[0]["faces"].as_array().or_else(|| r["faces"].as_array()).unwrap_or_else(|| panic!("no faces: {r}")).clone();
+        assert_eq!(faces.len(), 2, "{r}");
+        names.push(faces.iter().map(|f| f["name"].clone()).collect::<Vec<_>>());
+        if shrink {
+            let mut nets: Vec<Vec<[f64; 3]>> = (0..2)
+                .map(|i| {
+                    let (trimmed, points) = net_of(&mut s, "Wall", i);
+                    assert!(!trimmed);
+                    points
+                })
+                .collect();
+            let lowest = |net: &[[f64; 3]]| net.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min);
+            nets.sort_by(|a, b| lowest(a).total_cmp(&lowest(b)));
+            is_the_wall_at(&nets[0], &[0.0, 15.0]);
+            is_the_wall_at(&nets[1], &[15.0, 20.0]);
+        }
+    }
+    assert_eq!(names[0], names[1]);
+}
+
+/// #36722: a half turn of a cubic is a rational surface. Trimmed at half the cubic's height, its
+/// own net has the radii of de Casteljau's half of 10, 20, 5, 12: 10, 15, 13.75 and 12.125, at
+/// z = 0, -5, -10 and -15, along the side the turn starts on.
+#[test]
+fn a_trimmed_half_turn_gets_a_rational_net_of_its_own() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XZ", "name": "S1"}));
+    let r = run(&mut s, "sketch.spline.control_point", json!({"points": [[10, 0], [20, 10], [5, 20], [12, 30]]}));
+    run(&mut s, "sketch.finish", json!({}));
+    let axis = json!({"origin": [0, 0, 0], "dir": [0, 0, 1]});
+    run(&mut s, "surface.revolve", json!({"sketch": "S1", "curves": [r["curves"][0]], "axis": axis, "angle": 180, "body_name": "Turn"}));
+    let plane = json!({"origin": [0, 0, -15], "normal": [0, 0, 1]});
+    run(&mut s, "surface.trim", json!({"body": "Turn", "plane": plane, "keep": [13, 0, -2], "shrink_surface": true}));
+    let r = run(&mut s, "model.control_net", json!({"body": "Turn", "face": {"index": 0}}));
+    assert_eq!(r["trimmed"], json!(false), "{r}");
+    assert!(r["weights"].is_array(), "rational: {r}");
+    let rows: Vec<Vec<[f64; 3]>> = serde_json::from_value(r["control_points"].clone()).unwrap_or_else(|e| panic!("{e}: {r}"));
+    for (x, z) in [(10.0, 0.0), (15.0, -5.0), (13.75, -10.0), (12.125, -15.0)] {
+        assert!(rows.iter().flatten().any(|&p| near(p, [x, 0.0, z])), "no point at ({x}, 0, {z}): {r}");
+    }
+}
+
+/// #36722: a slanted cut follows no parameter line: the face keeps the whole surface, and the
+/// feature says so.
+#[test]
+fn a_slanted_trim_keeps_the_whole_surface_and_says_so() {
+    let mut s = Session::default();
+    wall(&mut s, "Wall", 0);
+    let r = trim_wall(&mut s, [0.0, 0.0, 15.0], [0.1, 0.0, 1.0], true);
+    assert!(r["warning"].as_str().is_some_and(|w| w.contains("the surface is not shrunk to 1 face")), "{r}");
+    let (trimmed, points) = net_of(&mut s, "Wall", 0);
+    assert!(trimmed);
+    is_the_wall_at(&points, &[0.0, 20.0]);
+}
+
+/// #36722: the windows have no box for it, so an edit that names no `shrink_surface` keeps it, and
+/// one that says false gives the whole surface back.
+#[test]
+fn an_edit_that_names_no_shrinking_keeps_it() {
+    let mut s = Session::default();
+    wall(&mut s, "Wall", 0);
+    trim_wall(&mut s, [0.0, 0.0, 15.0], [0.0, 0.0, 1.0], true);
+    let feature = s.doc.features.last().map(|f| f.id);
+    let mut params = json!({"body": "Wall", "plane": {"origin": [0, 0, 10], "normal": [0, 0, 1]}, "keep": [0, 0, 0]});
+    run(&mut s, "timeline.redefine", json!({"feature": feature, "command": "surface.trim", "params": params}));
+    let (trimmed, points) = net_of(&mut s, "Wall", 0);
+    assert!(!trimmed);
+    is_the_wall_at(&points, &[0.0, 10.0]);
+    params["shrink_surface"] = json!(false);
+    run(&mut s, "timeline.redefine", json!({"feature": feature, "command": "surface.trim", "params": params}));
+    let (trimmed, points) = net_of(&mut s, "Wall", 0);
+    assert!(trimmed);
+    is_the_wall_at(&points, &[0.0, 20.0]);
+}
+
+/// `trimmed-spline-walls-0.72.0.sc` was saved by the 0.72.0 release CLI: four of [`wall`]'s sheets,
+/// their curves starting at y = 0, 40, 80 and 120. `Kept`, `Extended` and `Untrimmed` are trimmed
+/// at z = 15; `Extended` is then extended 5 mm at its new edge, `Untrimmed` untrimmed in place;
+/// `Split` is split at z = 15. Extend and Untrim find the whole surface under the trim, as they did
+/// in 0.72.0: a design saved without the choice builds the same, areas 15, 20, 20 and 20 times the
+/// curve, and `Kept` still reads as a trim (#36722).
+#[test]
+fn trimmed_walls_saved_by_0_72_0_keep_their_whole_surfaces() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/trimmed-spline-walls-0.72.0.sc");
+    let mut s = Session::default();
+    run(&mut s, "doc.open", json!({"path": path}));
+    for rebuilt in [false, true] {
+        if rebuilt {
+            let r = run(&mut s, "timeline.compute_all", json!({}));
+            assert_eq!(r["errors"], json!(0), "{r}");
+        }
+        for (body, height) in [("Kept", 15.0), ("Extended", 20.0), ("Untrimmed", 20.0), ("Split", 20.0)] {
+            let a = area(&mut s, body);
+            assert!((a - height * WAVE).abs() < 1e-6, "{body}: {a} mm², rebuilt: {rebuilt}");
+        }
+        assert!(net_of(&mut s, "Kept", 0).0);
+        assert!(!net_of(&mut s, "Extended", 0).0);
+        assert!(!net_of(&mut s, "Untrimmed", 0).0);
+    }
+}
