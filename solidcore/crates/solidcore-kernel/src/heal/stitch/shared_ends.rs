@@ -7,7 +7,7 @@
 //!
 //! An edge joins at most two faces in a stitch, so a third sheet on the same line, or a further
 //! pair, keeps an edge of its own beside the shared one
-//! ([`edges_on_shared_edges`](crate::query::shared_edges::edges_on_shared_edges) finds them).
+//! ([`edges_on_shared_edges_or_seams`] finds them: a closed face's seam is such an edge too).
 //! Here the ends of such an edge that lie at the shared edge's ends become its vertices: every
 //! sheet on the line is then in one shell, however many there are, and no edge has more than two
 //! faces. Which two faces share an edge is not looked at and not changed.
@@ -15,7 +15,7 @@
 //! Deviations: none (no upstream counterpart). No recursion.
 
 use crate::kernel::Kernel;
-use crate::query::shared_edges::{edges_on_shared_edges, EdgeOnShared};
+use crate::query::shared_edges::{edges_on_shared_edges_or_seams, EdgeOnShared};
 use crate::topology::brep::p1 as bp1;
 use crate::topology::brep::p3::{ready_for_next_edit, with_kernel_callbacks};
 use crate::topology::brep::p5::glue_with_notifications;
@@ -32,14 +32,14 @@ use crate::Result;
 /// shares a vertex with a closed shell is in no form a solid's record holds.
 ///
 /// # Errors
-/// Those of [`edges_on_shared_edges`] and [`glue_with_notifications`]; a dangling id; a
+/// Those of [`edges_on_shared_edges_or_seams`] and [`glue_with_notifications`]; a dangling id; a
 /// cancellation.
 pub fn share_ends_on_shared_edges(k: &mut Kernel, b: &mut Brep, reach: f64) -> Result<usize> {
     if bp1::regions(b, None)?.len() > 1 {
         return Ok(0);
     }
     let edges = bp1::edges(b, None)?;
-    let beside: Vec<(EdgeId, EdgeId)> = edges_on_shared_edges(k, b, &edges, reach)?
+    let beside: Vec<(EdgeId, EdgeId)> = edges_on_shared_edges_or_seams(k, b, &edges, reach)?
         .into_iter()
         .filter_map(|EdgeOnShared { edge, shared }| Some((*edges.get(edge)?, *edges.get(shared)?)))
         .collect();

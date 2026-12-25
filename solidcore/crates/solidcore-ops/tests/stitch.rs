@@ -281,6 +281,32 @@ fn the_foot_of_a_wall_inside_a_floor_is_listed_once() {
     }
 }
 
+/// Two flat sheets that overlap in one plane, 20 x 20 at their corners, have sides inside each other
+/// but neither stands on the other, so none is listed. A wall 1e-4 above the floor is on it for a
+/// stitch at 1e-3 and not for one at 1e-5.
+#[test]
+fn a_sheet_along_a_floor_or_farther_than_the_stitch_reaches_has_no_foot() {
+    all_fixes();
+    let f = floor();
+    let lapping = sheet(&[
+        [80.0, 40.0, 0.0],
+        [180.0, 40.0, 0.0],
+        [180.0, 100.0, 0.0],
+        [80.0, 100.0, 0.0],
+    ]);
+    assert_eq!(feet_of(&[&f, &lapping]).0.len(), 0);
+
+    let body = gather(&[&f, &upright([[20.0, 30.0], [80.0, 30.0]], 1e-4)]).unwrap();
+    let (_, order) = body.to_record().unwrap();
+    for (reach, lines) in [(1e-3, 1), (1e-5, 0)] {
+        assert_eq!(
+            foot_lines(&body, &order, reach).unwrap().len(),
+            lines,
+            "{reach}"
+        );
+    }
+}
+
 /// The search refuses a distance that is none, and stopped at any poll it answers `Cancelled`, or
 /// the same line where the poll stops nothing, and never that there is none.
 #[test]

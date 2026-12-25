@@ -3,7 +3,7 @@
 //!
 //! | Rust | Upstream |
 //! |------|----------|
-//! | [`edges_on_shared_edges`], [`EdgeOnShared`] | none |
+//! | [`edges_on_shared_edges`], [`edges_on_shared_edges_or_seams`], [`EdgeOnShared`] | none |
 //!
 //! An edge joins at most two faces in a stitch, so the edges of further faces on the same line
 //! stay beside the shared one, open or joining a pair of their own. They are found by a sweep
@@ -42,6 +42,8 @@ struct Candidate {
     index: usize,
     id: EdgeId,
     faces: Vec<FaceId>,
+    /// Whether it is a face's own seam: one face on both sides.
+    seam: bool,
     tolerance: f64,
     /// Its curve's start.
     start: Point3,
@@ -51,7 +53,7 @@ struct Candidate {
 
 impl Candidate {
     fn shared(&self) -> bool {
-        self.faces.len() > 1
+        self.faces.len() > 1 || self.seam
     }
 }
 
@@ -75,10 +77,34 @@ pub fn edges_on_shared_edges(
     edges: &[EdgeId],
     reach: f64,
 ) -> Result<Vec<EdgeOnShared>> {
+    on_shared_edges(k, brep, edges, reach, false)
+}
+
+/// [`edges_on_shared_edges`], a closed face's own seam taken as an edge two faces share: it has a
+/// face on both sides too, so a further sheet there stays beside it as beside any other.
+///
+/// # Errors
+/// Those of [`edges_on_shared_edges`].
+pub fn edges_on_shared_edges_or_seams(
+    k: &Kernel,
+    brep: &Brep,
+    edges: &[EdgeId],
+    reach: f64,
+) -> Result<Vec<EdgeOnShared>> {
+    on_shared_edges(k, brep, edges, reach, true)
+}
+
+fn on_shared_edges(
+    k: &Kernel,
+    brep: &Brep,
+    edges: &[EdgeId],
+    reach: f64,
+    seams: bool,
+) -> Result<Vec<EdgeOnShared>> {
     if !reach.is_finite() || reach < 0.0 {
         return Err(SolidError::query(OP, QueryFailure::InvalidReach));
     }
-    let mut edges = candidates(k, brep, edges)?;
+    let mut edges = candidates(k, brep, edges, seams)?;
     // Swept along x, so that only edges whose boxes meet there are compared.
     edges.sort_by(|a, c| a.start.x.total_cmp(&c.start.x));
     let mut shared: Vec<&Candidate> = edges.iter().filter(|e| e.shared()).collect();
@@ -118,8 +144,8 @@ pub fn edges_on_shared_edges(
 }
 
 /// Those of `edges` a face uses and whose curve can be proved to lie along another, but for a
-/// face's own seams.
-fn candidates(k: &Kernel, brep: &Brep, edges: &[EdgeId]) -> Result<Vec<Candidate>> {
+/// face's own seams unless `seams`.
+fn candidates(k: &Kernel, brep: &Brep, edges: &[EdgeId], seams: bool) -> Result<Vec<Candidate>> {
     let request = BoundingBoxRequest {
         normal: true,
         pseudo: false,
@@ -128,7 +154,8 @@ fn candidates(k: &Kernel, brep: &Brep, edges: &[EdgeId]) -> Result<Vec<Candidate
     let mut out = Vec::new();
     for (index, &id) in edges.iter().enumerate() {
         let faces = edge::faces(brep, id, None)?;
-        if faces.is_empty() || (faces.len() == 1 && !edge_is_lamina(brep, id)?) {
+        let seam = faces.len() == 1 && !edge_is_lamina(brep, id)?;
+        if faces.is_empty() || (seam && !seams) {
             continue;
         }
         let Some(curve) = edge::curve(brep, id)? else {
@@ -149,6 +176,7 @@ fn candidates(k: &Kernel, brep: &Brep, edges: &[EdgeId]) -> Result<Vec<Candidate
             index,
             id,
             faces,
+            seam,
             tolerance: edge::tolerance(brep, id)?,
             start,
             holds,

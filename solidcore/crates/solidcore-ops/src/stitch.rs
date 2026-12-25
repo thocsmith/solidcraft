@@ -395,6 +395,25 @@ pub fn edges_on_shared_edges(body: &Body, order: &Order, reach: f64) -> Result<V
     })?
 }
 
+/// [`edges_on_shared_edges`], a closed face's own seam taken as an edge two faces share: the edges
+/// [`stitch_sharing_ends`] joins at that edge's ends.
+///
+/// # Errors
+/// Those of [`edges_on_shared_edges`].
+pub fn edges_on_shared_edges_or_seams(
+    body: &Body,
+    order: &Order,
+    reach: f64,
+) -> Result<Vec<EdgeOnShared>> {
+    if !(reach.is_finite() && reach >= 0.0) {
+        return Err(Error::Argument);
+    }
+    read_body("stitch::edges_on_shared_edges_or_seams", body, |k, b| {
+        solidcore::query::shared_edges::edges_on_shared_edges_or_seams(k, b, &order.edges, reach)
+            .map(Ok)
+    })?
+}
+
 /// Free edges of a sheet body that stand inside a face of another sheet ([`foot_lines`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FootLine {

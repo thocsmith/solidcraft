@@ -14,8 +14,13 @@
 //! - between the first and the last of the points on `f`, the edge is proved to lie on the surface
 //!   ([`curve_closed_face_gap_bound`]). One it can't be proved of is not listed.
 //!
-//! "On" is within the distance the sheets are sewn at, or twice the edge's own tolerance where
-//! that is more.
+//! "On" the face is within the distance the sheets are to be sewn at, and no more: an edge farther
+//! off, whatever its own tolerance, would have the face divided and then not be sewn to it. An
+//! edge is on one of the face's own edges within twice its own tolerance too, where that is more, so
+//! that no sliver is cut beside one.
+//!
+//! A sheet that lies along the face where its edge does (two flat sheets that overlap in one plane)
+//! doesn't stand on it: dividing both would leave the overlap doubled. It is not listed.
 //!
 //! Edges on one face that meet end to end are one line, so that a corner is not divided as two
 //! straight cuts through each other. Where more than two meet, the two that go on straightest are
@@ -31,7 +36,11 @@ use crate::error::query::QueryFailure;
 use crate::geom::extent3d::Extent3d;
 use crate::kernel::Kernel;
 use crate::nurbs::b_spline_curve::p2::BoundingBoxRequest;
-use crate::query::api_queries::{faces_closest_distances_within, get_edges, get_faces};
+use crate::nurbs::b_spline_curve::BSplineCurve;
+use crate::query::api_queries::{
+    face_parameters_at_point, faces_closest_distances_within, get_edges, get_faces, normals_cross,
+};
+use crate::query::brep::evaluate_surface_normal;
 use crate::query::curve_surface_gap::curve_closed_face_gap_bound;
 use crate::query::edge::{calculate_bounding_box, closest_point};
 use crate::query::face_surface::face_surface_heights;
@@ -48,6 +57,14 @@ const STATIONS: u32 = 16;
 /// Two directions out of a point nearer each other than this cosine (0.8 degrees) are one line
 /// folded back on itself, not a corner.
 const FOLDED: f64 = 0.9999;
+
+/// The cosine of the angle (1 degree) up to which a sheet runs along the face its edge is on, as
+/// Split Face's sweep does.
+const ALONG: f64 = 0.999_847_695;
+
+/// Most proofs asked for one edge: more than halving down to a seam takes on both its sides
+/// ([`proved_along`]).
+const PROOFS: usize = 160;
 
 /// The part of the tolerance below which a tighter proof changes nothing.
 const FLOOR: f64 = 0.01;
@@ -111,8 +128,9 @@ pub fn foot_lines(k: &mut Kernel, brep: &mut Brep, reach: f64) -> Result<Vec<Foo
                 .unwrap_or((&[], &[]));
             rest = after;
             if !e.faces.contains(&face)
-                && stands_inside(k, brep, e, (face, sides), these)?
+                && stands_inside(k, brep, e, (face, sides), these, reach)?
                 && !lies_on_another(k, brep, e, &on)?
+                && leaves_the_face(k, brep, e, face, these, reach)?
             {
                 on.push(e);
             }
@@ -216,12 +234,13 @@ fn stands_inside(
     e: &Free,
     (face, sides): (FaceId, &[EdgeId]),
     row: &[Option<f64>],
+    reach: f64,
 ) -> Result<bool> {
     let on: Vec<(f64, Point3)> = e
         .stations
         .iter()
         .zip(row)
-        .filter(|(_, d)| d.is_some_and(|d| d <= e.tolerance))
+        .filter(|(_, d)| d.is_some_and(|d| d <= reach))
         .map(|(s, _)| *s)
         .collect();
     let (Some(first), Some(last)) = (on.first(), on.last()) else {
@@ -246,11 +265,7 @@ fn stands_inside(
     }
     let points: Vec<Point3> = e.stations.iter().map(|s| s.1).collect();
     let over = known(face_surface_heights(k, brep, face, &points))?.unwrap_or_default();
-    if over.is_empty()
-        || !over
-            .iter()
-            .all(|h| h.is_some_and(|h| h.height <= e.tolerance))
-    {
+    if over.is_empty() || !over.iter().all(|h| h.is_some_and(|h| h.height <= reach)) {
         return Ok(false);
     }
     let whole = edge::interval(brep, e.id)?;
@@ -267,11 +282,97 @@ fn stands_inside(
     let Some(curve) = known(curve.bspline_part(k))?.flatten() else {
         return Ok(false);
     };
-    let floor = FLOOR * e.tolerance;
-    let gap = known(curve_closed_face_gap_bound(
-        k, brep, face, &curve, range, floor,
-    ))?;
-    Ok(gap.flatten().is_some_and(|gap| gap <= e.tolerance))
+    proved_along(k, brep, face, &curve, range, reach)
+}
+
+/// Whether `e`'s own face stands off `face` somewhere along the part of `e` that is on it: the
+/// two are more than [`ALONG`] apart in direction there. True too where neither normal is known.
+fn leaves_the_face(
+    k: &mut Kernel,
+    brep: &mut Brep,
+    e: &Free,
+    face: FaceId,
+    row: &[Option<f64>],
+    reach: f64,
+) -> Result<bool> {
+    let Some(&own) = e.faces.first() else {
+        return Ok(false);
+    };
+    let mut along = false;
+    for ((_, p), d) in e.stations.iter().zip(row) {
+        if d.is_none_or(|d| d > reach) {
+            continue;
+        }
+        // The point is on both within the edge's tolerance; the parameters are the nearest ones.
+        let n = known(normal_there(k, brep, face, *p, e.tolerance))?.flatten();
+        let m = known(normal_there(k, brep, own, *p, e.tolerance))?.flatten();
+        if let (Some(n), Some(m)) = (n, m) {
+            if normals_cross(n, m, ALONG) {
+                return Ok(true);
+            }
+            along = true;
+        }
+    }
+    Ok(!along)
+}
+
+/// The unit normal of `face`'s surface at `p`, whichever way the face is used.
+fn normal_there(
+    k: &Kernel,
+    brep: &mut Brep,
+    face: FaceId,
+    p: Point3,
+    tolerance: f64,
+) -> Result<Option<Vec3>> {
+    let Some(uv) = face_parameters_at_point(k, brep, face, p, tolerance)? else {
+        return Ok(None);
+    };
+    let n = evaluate_surface_normal(k, brep.face(face)?.surface.as_ref(), uv)?;
+    Ok(Some(n.unitize()?))
+}
+
+/// Whether `curve` is proved to lie within `reach` of `face`'s surface over `range`.
+///
+/// A curve that runs on across a closed face's seam has no useful bound over the whole of it: the
+/// proof reads its points past the seam at the seam ([`curve_closed_face_gap_bound`]). A part that
+/// can't be proved is halved, so that the parts on both sides of the seam are proved on their own;
+/// the one across it is bounded by its own length, and passes once that is within `reach`. A
+/// curve off the face stays unproved, and is given up after [`PROOFS`].
+fn proved_along(
+    k: &Kernel,
+    brep: &Brep,
+    face: FaceId,
+    curve: &BSplineCurve,
+    range: [f64; 2],
+    reach: f64,
+) -> Result<bool> {
+    let mut parts = vec![range];
+    let mut asked = 0;
+    while let Some([from, to]) = parts.pop() {
+        k.check_cancelled(OP)?;
+        if asked == PROOFS {
+            return Ok(false);
+        }
+        asked += 1;
+        let gap = known(curve_closed_face_gap_bound(
+            k,
+            brep,
+            face,
+            curve,
+            [from, to],
+            FLOOR * reach,
+        ))?;
+        if gap.flatten().is_some_and(|gap| gap <= reach) {
+            continue;
+        }
+        let middle = 0.5 * (from + to);
+        if !(from < middle && middle < to) {
+            return Ok(false);
+        }
+        parts.push([middle, to]);
+        parts.push([from, middle]);
+    }
+    Ok(true)
 }
 
 /// Whether the box of edge `side` comes within `e`'s tolerance of `e`'s; true where the kernel has

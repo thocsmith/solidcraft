@@ -5838,6 +5838,51 @@ mod tests {
         assert!((area(&s, "Arch") - want).abs() < 1e-3, "{} for {want}", area(&s, "Arch"));
     }
 
+    /// On a tube of radius 10 and 100 long, whose seam is at x 10. A fin 20 x 60 standing on the seam
+    /// from z 20 to 80 needs no cut, the seam being an edge: it shares the seam's vertices at 20 and
+    /// 80, so 2 + 3 + 4 edges, 2 + 2 + 2 vertices, one shell, and free are the two rims and the fin's
+    /// four sides. A rib round a quarter of the tube at z 50, between radii 10 and 20 and across the
+    /// seam, cuts it into two: 3 faces, one shell. 2 pi 10 x 100, and 1200 or a quarter of
+    /// pi (400 - 100).
+    #[test]
+    fn a_fin_on_a_tubes_seam_and_a_rib_across_it_are_joined() {
+        let pi = std::f64::consts::PI;
+        let tube = |s: &mut Session| {
+            run(s, "sketch.create", json!({"name": "Ring", "plane": "XY"}));
+            run(s, "sketch.circle.center", json!({"center": [0, 0], "radius": 10}));
+            run(s, "sketch.finish", json!({}));
+            run(s, "surface.extrude", json!({"sketch": "Ring", "distance": 100, "body_name": "Tube"}));
+        };
+        let mut s = Session::default();
+        tube(&mut s);
+        rectangle(&mut s, "Fin", [[10.0, 0.0, 20.0], X, Z], 20.0, 60.0);
+        let reply = run(&mut s, "surface.stitch", json!({"bodies": ["Tube", "Fin"], "divide_faces": true}));
+        assert_eq!(reply["warning"], "Stitch result `Tube` remains open (boundary edges: 6).");
+        assert_eq!(topology(&s, "Tube"), [2, 9, 6, 1, 6]);
+        let want = 2000.0 * pi + 1200.0;
+        assert!((area(&s, "Tube") - want).abs() < 1e-3, "{} for {want}", area(&s, "Tube"));
+
+        let mut s = Session::default();
+        tube(&mut s);
+        let q = 50.0_f64.sqrt();
+        run(&mut s, "sketch.create", json!({"name": "Rib sketch", "plane": "XY", "offset": 50}));
+        for r in [q, 2.0 * q] {
+            run(&mut s, "sketch.arc.center_point", json!({"center": [0, 0], "start": [r, -r], "end": [r, r]}));
+        }
+        for y in [-q, q] {
+            run(&mut s, "sketch.line", json!({"points": [[q, y], [2.0 * q, 2.0 * y]]}));
+        }
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.patch", json!({"sketch": "Rib sketch", "body_name": "Rib"}));
+        let reply = run(&mut s, "surface.stitch", json!({"bodies": ["Tube", "Rib"], "divide_faces": true}));
+        let said = reply["warning"].as_str().unwrap();
+        assert!(said.starts_with("Stitch divided 1 face of `Tube` into 2, ") && !said.contains("not all joined"), "{said}");
+        let [faces, _, _, shells, _] = topology(&s, "Tube");
+        assert_eq!((faces, shells), (3, 1));
+        let want = 2000.0 * pi + 75.0 * pi;
+        assert!((area(&s, "Tube") - want).abs() < 1e-3, "{} for {want}", area(&s, "Tube"));
+    }
+
     /// The floor and wall already in one body, left apart by a Stitch without the option, are
     /// joined by one with it, which says what it divided, told to stay open or not. A wall below on the same line, sewn on later, is the fourth face
     /// there: the two walls' feet are one edge beside the floor's, so 13 + 3 edges, 10 + 2

@@ -78,11 +78,12 @@ impl Body {
     /// [`KernelError::Failed`] for a mesh body and the kernel's failure; [`KernelError::Stopped`]
     /// where the work was stopped.
     pub fn edges_on_shared_edges(&self, tol: f64) -> Result<Vec<usize>> {
-        Ok(self.shared_edges_lain_on(tol)?.into_iter().map(|on| on.edge).collect())
+        Ok(self.shared_edges_lain_on(tol, false)?.into_iter().map(|on| on.edge).collect())
     }
 
-    /// Those of [`Body::edges_on_shared_edges`] that share neither or only one of their ends with the
-    /// edge they lie along: where [`stitch_dividing`] left a sheet apart.
+    /// Those of [`Body::edges_on_shared_edges`], and those along a closed face's own seam, that do not
+    /// share both their ends with the edge they lie along: where [`stitch_dividing`] left a sheet
+    /// apart.
     ///
     /// # Errors
     /// Those of [`Body::edges_on_shared_edges`].
@@ -92,16 +93,18 @@ impl Body {
             (Some(edge), Some(shared)) => edge.vertices.iter().any(|v| !shared.vertices.contains(v)),
             _ => true,
         };
-        Ok(self.shared_edges_lain_on(tol)?.into_iter().filter(apart).map(|on| on.edge).collect())
+        Ok(self.shared_edges_lain_on(tol, true)?.into_iter().filter(apart).map(|on| on.edge).collect())
     }
 
-    /// [`Body::edges_on_shared_edges`], each with the shared edge it lies along.
-    fn shared_edges_lain_on(&self, tol: f64) -> Result<Vec<solidcore_ops::stitch::EdgeOnShared>> {
+    /// [`Body::edges_on_shared_edges`], each with the shared edge it lies along; with `seams`, a closed
+    /// face's own seam is one too.
+    fn shared_edges_lain_on(&self, tol: f64, seams: bool) -> Result<Vec<solidcore_ops::stitch::EdgeOnShared>> {
         const WHAT: &str = "edges on shared edges";
         let form = self.ops_body_result(WHAT, || failed(format!("{WHAT}: a mesh body has none")))?;
         let (body, order) = &*form;
-        crate::watch::under_stop(|| solidcore_ops::stitch::edges_on_shared_edges(body, order, pairing_distance(self.size(), tol)))
-            .map_err(|e| crate::body::ops_failure(WHAT, e))
+        let reach = pairing_distance(self.size(), tol);
+        let find = if seams { solidcore_ops::stitch::edges_on_shared_edges_or_seams } else { solidcore_ops::stitch::edges_on_shared_edges };
+        crate::watch::under_stop(|| find(body, order, reach)).map_err(|e| crate::body::ops_failure(WHAT, e))
     }
 }
 
