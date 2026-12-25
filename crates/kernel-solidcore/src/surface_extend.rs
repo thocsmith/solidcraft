@@ -118,7 +118,9 @@ const PICK_SAMPLES: usize = 32;
 
 pub use solidcraft_kernel_api::op_values::{ExtendMode, ExtendNote};
 
+mod curve;
 mod point;
+pub use curve::extend_up_to_curve;
 pub use point::extend_up_to_point;
 
 /// The largest law-extension angle (radians, either way) short of a right angle: at 90° the
@@ -1865,7 +1867,7 @@ fn searched<T>(first: f64, longest: f64, target: &str, mut attempt: impl FnMut(f
 /// Where an extension up to `target` (a tool of a cut) is measured to for its first length
 /// ([`first_length`]): a plane itself; a face by its body's bounds (its surface extended may
 /// reach nearer than they do, and the first length then runs past it: the cut takes it there);
-/// `None` for a tool of curves, built at the longest first, as before.
+/// 3D curves by their bounds; `None` for a tool of curves of a sketch's plane, built at the longest first, as before.
 fn toward_tool(tool: &SplitTool) -> Option<Toward> {
     match tool {
         SplitTool::Plane(plane) => {
@@ -1873,6 +1875,7 @@ fn toward_tool(tool: &SplitTool) -> Option<Toward> {
             Some(Toward::Plane { origin: [o.x, o.y, o.z], normal: [n.x, n.y, n.z] })
         }
         SplitTool::Face { body, .. } => toward_body(body),
+        SplitTool::Curves3d { .. } => curve::toward_curves(tool),
         _ => None,
     }
 }

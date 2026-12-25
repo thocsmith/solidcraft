@@ -353,6 +353,30 @@ fn chain_points(segs: &[PathSeg], tol: f64) -> Vec<Vec3> {
     pts
 }
 
+/// The bounds of a chain of segments, by its points to a thousandth of its length
+/// (at least a micrometre): where to look for it, not where it lies. `None` for no points.
+pub(crate) fn bounds_of(segs: &[PathSeg]) -> Option<([f64; 3], [f64; 3])> {
+    let tol = segs.iter().filter_map(PathSeg::length).sum::<f64>() * 1e-3;
+    bounds_of_points(&chain_points(segs, tol.max(1e-3)))
+}
+
+/// The bounds of the curves of a tool of 3D curves ([`bounds_of`]); `None` for any other tool.
+pub(crate) fn bounds_of_curves(tool: &SplitTool) -> Option<([f64; 3], [f64; 3])> {
+    let SplitTool::Curves3d { wires } = tool else { return None };
+    let mut points = Vec::new();
+    for w in wires {
+        let (lo, hi) = bounds_of(&path_segs(w).ok()?)?;
+        points.extend([v3(lo), v3(hi)]);
+    }
+    bounds_of_points(&points)
+}
+
+fn bounds_of_points(points: &[Vec3]) -> Option<([f64; 3], [f64; 3])> {
+    let first = *points.first()?;
+    let (lo, hi) = points.iter().fold((first, first), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+    (lo.is_finite() && hi.is_finite()).then_some((a3(lo), a3(hi)))
+}
+
 /// One 3D curve swept along its direction: a patch for each segment, unbounded along the sweep
 /// where its surface is (a line's plane, an arc's cylinder) or over the curve's own span, and an
 /// open curve's ends continued along their tangents past `reach`. Each patch's normal points to

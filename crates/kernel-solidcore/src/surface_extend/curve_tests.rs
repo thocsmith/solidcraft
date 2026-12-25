@@ -1,0 +1,255 @@
+//! Tests of the extension up to a curve ([`super::extend_up_to_curve`]), against hand values.
+
+use super::*;
+use crate::{measure, patch_region};
+use solidcore_record::{Loop2, Region2, Seg2, Vec2};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
+
+const MODES: [ExtendMode; 3] = [ExtendMode::Natural, ExtendMode::Tangent, ExtendMode::Curvature];
+
+fn at(x: f64, y: f64, z: f64) -> Vec3 {
+    Vec3::new(x, y, z)
+}
+fn rel(a: f64, b: f64) -> f64 {
+    (a - b).abs() / b.abs().max(1e-9)
+}
+fn area(b: &Body) -> f64 {
+    measure(b).unwrap().area
+}
+fn line(a: Vec3, b: Vec3) -> Vec<PathSeg> {
+    vec![PathSeg::Line { a, b }]
+}
+/// The arc about the upright axis through `center`, from `a` round by `angle`.
+fn arc(a: Vec3, center: Vec3, angle: f64) -> PathSeg {
+    PathSeg::Arc { a, center, axis: Vec3::Z, angle }
+}
+/// The 20 x 20 square on XY, corners (0, 0) and (20, 20).
+fn sheet() -> Body {
+    let outer = Loop2::polygon(&[Vec2::new(0.0, 0.0), Vec2::new(20.0, 0.0), Vec2::new(20.0, 20.0), Vec2::new(0.0, 20.0)]);
+    patch_region(&Plane::XY, &Region2 { outer, holes: vec![] }).unwrap()
+}
+/// The cylinder of radius 10 about Z from angle 0 round by `sweep`, heights 0 to 20.
+fn cylinder(sweep: f64) -> Body {
+    let arc = vec![Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 10.0, start: 0.0, sweep }];
+    crate::extrude_sheet(&Plane::XY, &[arc], 0.0, 20.0).unwrap()
+}
+fn up_to(body: &Body, picks: &[Vec3], curves: &[Vec<PathSeg>], mode: ExtendMode) -> Result<(Body, Vec<ExtendNote>)> {
+    extend_up_to_curve(body, picks, curves.to_vec(), mode, true)
+}
+const EDGE: [Vec3; 1] = [Vec3 { x: 20.0, y: 10.0, z: 0.0 }];
+
+/// The edge x = 20 up to the line x = 27: 27 x 20 = 540 in each mode, and nothing to say. Drawn just as
+/// long as the edge the same: its ends are the new edge's.
+#[test]
+fn a_flat_sheet_goes_up_to_a_line_on_its_plane() {
+    for mode in MODES {
+        for [from, to] in [[-1.0, 21.0], [0.0, 20.0]] {
+            let (out, notes) = up_to(&sheet(), &EDGE, &[line(at(27.0, from, 0.0), at(27.0, to, 0.0))], mode).unwrap();
+            assert!(rel(area(&out), 540.0) < 1e-9, "{mode:?}: {}", area(&out));
+            assert!(notes.is_empty(), "{mode:?}: {notes:?}");
+        }
+    }
+}
+
+/// The slanted line x = 25 + y / 4: the new edge slants with it, 20 · 27.5 = 550. The same curve given
+/// the other way round, or in two pieces in either order with one turned round, is the same extension.
+#[test]
+fn a_slanted_line_in_any_order_and_direction_is_the_same_edge() {
+    let p = |y: f64| at(25.0 + y / 4.0, y, 0.0);
+    let forms = [
+        vec![line(p(-4.0), p(24.0))],
+        vec![line(p(24.0), p(-4.0))],
+        vec![line(p(-4.0), p(9.0)), line(p(9.0), p(24.0))],
+        vec![line(p(24.0), p(9.0)), line(p(-4.0), p(9.0))],
+        vec![line(p(5.0), p(15.0)), line(p(5.0), p(-4.0)), line(p(24.0), p(15.0))],
+    ];
+    for curves in &forms {
+        let (out, notes) = up_to(&sheet(), &EDGE, curves, ExtendMode::Natural).unwrap();
+        assert!(rel(area(&out), 550.0) < 1e-9, "{curves:?}: {}", area(&out));
+        assert!((measure(&out).unwrap().bbox.max.x - 30.0).abs() < 1e-6, "{curves:?}");
+        assert!(notes.is_empty(), "{curves:?}: {notes:?}");
+    }
+}
+
+/// The arc of radius 30 about (0, 10): the new edge is x = √(900 − (y − 10)²), so the sheet is
+/// 10 √800 + 900 asin(1/3) = 588.696 in area, farthest out at x = 30.
+#[test]
+fn a_flat_sheet_goes_up_to_an_arc() {
+    let center = at(0.0, 10.0, 0.0);
+    let side = 30.0 * 0.5f64.sqrt();
+    let curve = vec![arc(at(side, 10.0 - side, 0.0), center, FRAC_PI_2)];
+    let want = 10.0 * 800f64.sqrt() + 900.0 * (1.0f64 / 3.0).asin();
+    for mode in MODES {
+        let (out, notes) = up_to(&sheet(), &EDGE, std::slice::from_ref(&curve), mode).unwrap();
+        assert!(rel(area(&out), want) < 1e-3, "{mode:?}: {} vs {want}", area(&out)); // (measured on meshes)
+        assert!((measure(&out).unwrap().bbox.max.x - 30.0).abs() < 1e-4, "{mode:?}");
+        assert!(notes.is_empty(), "{mode:?}: {notes:?}");
+    }
+}
+
+/// A line that meets the edge at its corner (20, 0) and leaves it: x = 20 + 0.3 y. The sheet grows by
+/// the wedge between them, 6 · 20 / 2 = 60, to 460.
+#[test]
+fn a_line_that_meets_the_edge_at_its_corner_adds_the_wedge() {
+    let p = |y: f64| at(20.0 + 0.3 * y, y, 0.0);
+    let (out, notes) = up_to(&sheet(), &EDGE, &[line(p(-5.0), p(25.0))], ExtendMode::Natural).unwrap();
+    assert!(rel(area(&out), 460.0) < 1e-6, "{}", area(&out));
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
+/// The quarter cylinder: its straight edge at 90° up to the upright line at 120°, 10 · 2π/3 · 20, and its
+/// top arc up to the arc 6 above it, 10 · π/2 · 26. Neither is off the surface.
+#[test]
+fn a_cylinder_strip_goes_up_to_curves_on_it() {
+    let c = cylinder(FRAC_PI_2);
+    let y = 5.0 * 3f64.sqrt();
+    let (round, notes) = up_to(&c, &[at(0.0, 10.0, 10.0)], &[line(at(-5.0, y, -1.0), at(-5.0, y, 21.0))], ExtendMode::Natural).unwrap();
+    let want = 10.0 * (2.0 * PI / 3.0) * 20.0;
+    assert!(rel(area(&round), want) < 1e-3, "{} vs {want}", area(&round)); // (measured on meshes)
+    assert!(notes.is_empty(), "{notes:?}");
+    let d = 10.0 * 0.5f64.sqrt();
+    let curve = vec![arc(at(10.0, 0.0, 26.0), at(0.0, 0.0, 26.0), FRAC_PI_2)];
+    let (up, notes) = up_to(&c, &[at(d, d, 20.0)], &[curve], ExtendMode::Natural).unwrap();
+    let want = 10.0 * FRAC_PI_2 * 26.0;
+    assert!(rel(area(&up), want) < 1e-3, "{} vs {want}", area(&up)); // (measured on meshes)
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
+/// A spline sheet, the parabola y = x² / 20 for x from 0 to 20, 20 high. Continued as itself it passes
+/// through (25, 31.25); continued straight, at its end's slope of 2, through (25, 30). The upright line
+/// there is on the extension of that mode, and 1.25 along y off the other's, whose edge is square across
+/// from it: farther than nothing and nearer than 1.25.
+#[test]
+fn a_spline_sheet_goes_up_to_a_line_on_its_own_extension() {
+    let third = 20.0 / 3.0;
+    let cubic = Seg2::Cubic { p0: Vec2::new(0.0, 0.0), p1: Vec2::new(third, 0.0), p2: Vec2::new(2.0 * third, third), p3: Vec2::new(20.0, 20.0) };
+    let s = crate::extrude_sheet(&Plane::XY, &[vec![cubic]], 0.0, 20.0).unwrap();
+    let pick = [at(20.0, 20.0, 10.0)];
+    let upright = |y: f64| line(at(25.0, y, -1.0), at(25.0, y, 21.0));
+    for (mode, on, off) in [(ExtendMode::Natural, 31.25, 30.0), (ExtendMode::Tangent, 30.0, 31.25)] {
+        let (out, notes) = up_to(&s, &pick, &[upright(on)], mode).unwrap();
+        assert!((measure(&out).unwrap().bbox.max.x - 25.0).abs() < 1e-3, "{mode:?}");
+        assert!(notes.is_empty(), "{mode:?}: {notes:?}");
+        let (_, notes) = up_to(&s, &pick, &[upright(off)], mode).unwrap();
+        assert!(
+            matches!(notes.as_slice(), [ExtendNote::PassesCurveBy { distance, .. }] if *distance > 0.1 && *distance < 1.25),
+            "{mode:?}: {notes:?}"
+        );
+    }
+}
+
+/// A line 3 above the sheet's plane: the sheet stays flat, its new edge under the line, 540, and the gap of
+/// 3 is given. A line that rises 1 in 5 over the edge's length, from 0 to 4 above it: the largest gap, at
+/// (27, 20, 0), is 20 / √26 square to the line.
+#[test]
+fn a_curve_off_the_extension_gives_the_measured_gap_and_no_bend() {
+    let (out, notes) = up_to(&sheet(), &EDGE, &[line(at(27.0, -1.0, 3.0), at(27.0, 21.0, 3.0))], ExtendMode::Natural).unwrap();
+    assert!(rel(area(&out), 540.0) < 1e-9, "{}", area(&out));
+    assert!(measure(&out).unwrap().bbox.max.z.abs() < 1e-9, "flat");
+    assert!(matches!(notes.as_slice(), [ExtendNote::PassesCurveBy { distance, .. }] if (distance - 3.0).abs() < 1e-6), "{notes:?}");
+    let slope = |y: f64| at(27.0, y, y / 5.0);
+    let (out, notes) = up_to(&sheet(), &EDGE, &[line(slope(-10.0), slope(30.0))], ExtendMode::Natural).unwrap();
+    assert!(rel(area(&out), 540.0) < 1e-9, "{}", area(&out));
+    let want = 20.0 / 26f64.sqrt();
+    assert!(
+        matches!(notes.as_slice(), [ExtendNote::PassesCurveBy { distance, at: p }]
+            if (distance - want).abs() < 1e-6 && p.dist(at(27.0, 20.0, 0.0)) < 1e-6),
+        "{notes:?}"
+    );
+}
+
+/// The line x = 27 drawn from y = 5 to 15 only: the new edge runs on straight to the sides, 540, 5 past each
+/// end, which is said, and not as a gap beside the curve. 3 above the plane as well, both are said.
+#[test]
+fn a_curve_shorter_than_the_edge_is_run_on_straight_and_said() {
+    let (out, notes) = up_to(&sheet(), &EDGE, &[line(at(27.0, 5.0, 0.0), at(27.0, 15.0, 0.0))], ExtendMode::Natural).unwrap();
+    assert!(rel(area(&out), 540.0) < 1e-9, "{}", area(&out));
+    assert!(matches!(notes.as_slice(), [ExtendNote::RunsPastCurveEnd { distance, .. }] if (distance - 5.0).abs() < 1e-6), "{notes:?}");
+    let (_, notes) = up_to(&sheet(), &EDGE, &[line(at(27.0, 5.0, 3.0), at(27.0, 15.0, 3.0))], ExtendMode::Natural).unwrap();
+    assert!(
+        matches!(notes.as_slice(), [ExtendNote::PassesCurveBy { distance, .. }, ExtendNote::RunsPastCurveEnd { distance: past, .. }]
+            if (distance - 3.0).abs() < 1e-6 && (past - 5.0).abs() < 1e-6),
+        "{notes:?}"
+    );
+}
+
+/// Curves an extension can't end on are refused, never cut the sheet back and never build something else:
+/// one across the sheet as it is (x = 15), one that crosses the edge, and one the extension runs beside
+/// (y = 30, off its side).
+#[test]
+fn a_curve_across_the_sheet_or_never_reached_is_refused() {
+    for (what, curve) in [
+        ("across the sheet", line(at(15.0, -1.0, 0.0), at(15.0, 21.0, 0.0))),
+        ("across the edge", line(at(15.0, -5.0, 0.0), at(30.0, 25.0, 0.0))),
+        ("beside", line(at(0.0, 30.0, 0.0), at(60.0, 30.0, 0.0))),
+    ] {
+        for mode in MODES {
+            let refused = up_to(&sheet(), &EDGE, std::slice::from_ref(&curve), mode);
+            assert!(matches!(refused, Err(KernelError::Invalid(_))), "{what} {mode:?}: {:?}", refused.map(|(b, n)| (area(&b), n)));
+        }
+    }
+}
+
+/// Bad input is refused with its reason: no curve, pieces that don't join, a point that is not finite, and
+/// a law extension.
+#[test]
+fn curves_that_are_not_one_curve_are_refused() {
+    let whole = line(at(27.0, -1.0, 0.0), at(27.0, 21.0, 0.0));
+    for (curves, mode, says) in [
+        (vec![], ExtendMode::Natural, "pick a curve"),
+        (vec![vec![]], ExtendMode::Natural, "no points"),
+        (vec![line(at(27.0, 0.0, 0.0), at(27.0, f64::NAN, 0.0))], ExtendMode::Natural, "no points"),
+        (vec![whole.clone(), line(at(30.0, 0.0, 0.0), at(30.0, 20.0, 0.0))], ExtendMode::Natural, "don't join"),
+        (vec![whole], ExtendMode::Law, "not supported yet"),
+    ] {
+        let e = up_to(&sheet(), &EDGE, &curves, mode).unwrap_err().to_string();
+        assert!(e.contains(says), "{says}: {e}");
+    }
+}
+
+/// A closed curve round a sheet. A disc of radius 10 goes out to the circle of radius 15 on its plane, 225 π:
+/// the picked rim lies in the circle's plane, so the circle is swept upright. A tube goes up to the circle 6
+/// above its rim, 20 π · 26: its normals cancel out round the circle, so the circle's plane cuts it. Two
+/// arcs of that circle are the same curve.
+#[test]
+fn a_closed_curve_round_a_disc_or_a_tube() {
+    let circle = |r: f64, z: f64| -> Vec<Vec<PathSeg>> {
+        let c = at(0.0, 0.0, z);
+        vec![vec![arc(at(r, 0.0, z), c, PI)], vec![arc(at(-r, 0.0, z), c, PI)]]
+    };
+    let half = |start: f64| Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 10.0, start, sweep: PI };
+    let disc = patch_region(&Plane::XY, &Region2 { outer: Loop2 { segs: vec![half(0.0), half(PI)] }, holes: vec![] }).unwrap();
+    let (out, notes) = up_to(&disc, &[at(0.0, 10.0, 0.0), at(0.0, -10.0, 0.0)], &circle(15.0, 0.0), ExtendMode::Natural).unwrap();
+    assert!(rel(area(&out), 225.0 * PI) < 1e-3, "{}", area(&out)); // (measured on meshes)
+    assert!(notes.is_empty(), "{notes:?}");
+    let (out, notes) = up_to(&cylinder(TAU), &[at(0.0, 10.0, 20.0)], &circle(10.0, 26.0), ExtendMode::Natural).unwrap();
+    assert!(rel(area(&out), 20.0 * PI * 26.0) < 1e-3, "{}", area(&out)); // (measured on meshes)
+    assert!(notes.is_empty(), "{notes:?}");
+    // A wider circle there is off the tube by 2.
+    let (_, notes) = up_to(&cylinder(TAU), &[at(0.0, 10.0, 20.0)], &circle(12.0, 26.0), ExtendMode::Natural).unwrap();
+    assert!(matches!(notes.as_slice(), [ExtendNote::PassesCurveBy { distance, .. }] if (distance - 2.0).abs() < 1e-4), "{notes:?}");
+}
+
+/// A closed curve round a tube that lies in no plane has no one direction to be swept in: refused, saying so.
+#[test]
+fn a_closed_curve_in_no_plane_is_refused() {
+    let p = |a: f64, z: f64| at(10.0 * a.cos(), 10.0 * a.sin(), z);
+    let corners = [p(FRAC_PI_4, 25.0), p(3.0 * FRAC_PI_4, 27.0), p(5.0 * FRAC_PI_4, 25.0), p(7.0 * FRAC_PI_4, 27.0)];
+    let ring: Vec<PathSeg> = (0..4).map(|i| PathSeg::Line { a: corners[i], b: corners[(i + 1) % 4] }).collect();
+    let e = up_to(&cylinder(TAU), &[at(0.0, 10.0, 20.0)], &[ring], ExtendMode::Natural).unwrap_err().to_string();
+    assert!(e.contains("lies in no plane"), "{e}");
+}
+
+/// Two sheets extended up to the one line their extensions meet on share it: the square to x = 27, 540, and
+/// the upright sheet at x = 27, 20 wide and 10 high from z = 5, down to it, 300.
+#[test]
+fn two_sheets_up_to_the_curve_they_meet_on_share_that_edge() {
+    let wall = crate::extrude_sheet(&Plane::XY, &[vec![Seg2::Line { a: Vec2::new(27.0, 0.0), b: Vec2::new(27.0, 20.0) }]], 5.0, 15.0).unwrap();
+    let seam = line(at(27.0, 0.0, 0.0), at(27.0, 20.0, 0.0));
+    let (floor, floor_says) = up_to(&sheet(), &EDGE, std::slice::from_ref(&seam), ExtendMode::Natural).unwrap();
+    let (wall, wall_says) = up_to(&wall, &[at(27.0, 10.0, 5.0)], &[seam], ExtendMode::Natural).unwrap();
+    assert!(rel(area(&floor), 540.0) < 1e-9 && rel(area(&wall), 300.0) < 1e-9, "{} {}", area(&floor), area(&wall));
+    assert!(floor_says.is_empty() && wall_says.is_empty(), "{floor_says:?} {wall_says:?}");
+    let (f, w) = (measure(&floor).unwrap().bbox, measure(&wall).unwrap().bbox);
+    assert!((f.max.x - w.min.x).abs() < 1e-6 && (f.max.z - w.min.z).abs() < 1e-6, "{f:?} {w:?}");
+}
