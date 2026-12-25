@@ -16,6 +16,8 @@
 //! Bounded: [`MOST_POINTS`] points of each polyline and [`MOST_STEPS`] halvings; past them the
 //! answer stands, with the `within` that was reached.
 
+use std::cmp::Ordering;
+
 use crate::blend::blend_corner::on_face::{bezier_spans, Hom};
 use crate::curve::curve::CurveKind;
 use crate::curve::from_parameters::EdgeCurve;
@@ -54,7 +56,8 @@ pub struct Spread {
     pub beside: Option<Stray>,
     /// The largest run found past an end of an open chain.
     pub past: Option<Stray>,
-    /// How much larger the true largest distances can be.
+    /// How much larger the true largest distance beside the chain can be. (That of a run past an end
+    /// is no larger than [`Reading::within`] or a ten-thousandth of it, where [`MOST_STEPS`] allow.)
     pub within: f64,
 }
 
@@ -67,7 +70,7 @@ pub struct Reading {
     /// past it by its distance from the line through that end along this. With none, by its
     /// distance from the end.
     pub sweep: Option<Vec3>,
-    /// A run past an end up to this is none.
+    /// A run past an end up to this is none, and no distance beside the chain either.
     pub on: f64,
     /// How closely the largest distance is wanted.
     pub within: f64,
@@ -132,7 +135,7 @@ fn pieces(k: &Kernel, c: &EdgeCurve) -> Result<Option<Vec<Vec<Hom>>>> {
     let mut out = Vec::new();
     for ([a, b], mut piece) in spans {
         let (lo, hi) = (a.max(from), b.min(to));
-        if !(lo < hi) {
+        if lo.partial_cmp(&hi) != Some(Ordering::Less) {
             continue;
         }
         if hi < b {
@@ -191,11 +194,13 @@ struct Foot {
     end: Option<Point3>,
 }
 
-/// A point of a measured curve against a chain: its foot, and how far past the chain's end.
+/// A point of a measured curve against a chain: its foot, how far beside the chain it is (its
+/// distance, less the run where the foot is an end), and how far past the chain's end.
 #[derive(Clone, Copy, Debug)]
 struct Read {
     p: Point3,
     foot: Foot,
+    beside: f64,
     past: Option<f64>,
 }
 
@@ -295,16 +300,20 @@ impl<'a> Chain<'a> {
                 }
             }
         }
-        let past = foot
-            .end
-            .map(|end| {
+        let (beside, run) = match (foot.end, self.how.sweep) {
+            (None, _) => (foot.distance, 0.0),
+            (Some(_), None) => (0.0, foot.distance),
+            (Some(end), Some(d)) => {
                 let off = p - end;
-                self.how
-                    .sweep
-                    .map_or(foot.distance, |d| (off - d * off.dot(d)).length())
-            })
-            .filter(|run| *run > self.how.on);
-        Read { p, foot, past }
+                (off.dot(d).abs(), (off - d * off.dot(d)).length())
+            }
+        };
+        Read {
+            p,
+            foot,
+            beside,
+            past: (run > self.how.on).then_some(run),
+        }
     }
 
     /// How far the chain bends from the chord between two feet.
@@ -321,8 +330,9 @@ impl<'a> Chain<'a> {
     }
 
     /// The largest distances of the polyline `points` from the chain, kept in `out` where larger
-    /// than those there, and how much larger the true ones can be: `within` or a ten-thousandth of
-    /// them, where [`MOST_STEPS`] allow.
+    /// than those there, and how much larger the true one beside the chain can be: `within` or a
+    /// ten-thousandth of it, where [`MOST_STEPS`] allow. The run past an end is found as closely, by
+    /// its own size: a long run says nothing of how near the chain the rest is.
     fn stray_along(&self, points: &[Point3], within: f64, out: &mut Spread) -> f64 {
         let mut todo: Vec<[Read; 2]> = Vec::new();
         let mut before: Option<Read> = None;
@@ -336,10 +346,10 @@ impl<'a> Chain<'a> {
         }
         let (mut steps, mut left) = (0_usize, 0.0_f64);
         while let Some([a, b]) = todo.pop() {
-            let more = self.could_be_more(&a, &b, out);
-            let largest = found(out.beside).max(found(out.past));
-            if more <= within.max(RELATIVE * largest) || steps >= MOST_STEPS {
-                left = left.max(more);
+            let [beside, past] = self.could_be_more(&a, &b, out);
+            let near = |more: f64, largest| more <= within.max(RELATIVE * found(largest));
+            if (near(beside, out.beside) && near(past, out.past)) || steps >= MOST_STEPS {
+                left = left.max(beside);
                 continue;
             }
             steps += 1;
@@ -351,14 +361,18 @@ impl<'a> Chain<'a> {
         left
     }
 
-    /// How much larger than the largest distances in `out` one between `a` and `b` can be.
-    fn could_be_more(&self, a: &Read, b: &Read, out: &Spread) -> f64 {
+    /// How much larger than the largest distances in `out`, beside the chain and past its end, one
+    /// between `a` and `b` can be.
+    fn could_be_more(&self, a: &Read, b: &Read, out: &Spread) -> [f64; 2] {
+        // One end is the foot of both, and so of all between them (the points nearest one point of
+        // the chain are a convex set). The run and what is left beside it are each a distance from
+        // one point, line or plane there, largest at an end of the stretch.
+        if a.foot.end.is_some() && a.foot.end == b.foot.end {
+            return [0.0; 2];
+        }
         let length = a.p.distance(b.p);
         let slow = 0.5 * (a.foot.distance + b.foot.distance + length);
         let beside = match (a.past, b.past) {
-            // Past one end all along: the run is a distance from one line, largest at an end of
-            // the stretch.
-            (Some(_), Some(_)) if a.foot.end == b.foot.end => return 0.0,
             (None, None) => {
                 slow.min(a.foot.distance.max(b.foot.distance) + self.bend(&a.foot, &b.foot))
             }
@@ -366,9 +380,10 @@ impl<'a> Chain<'a> {
         };
         let past = a.past.into_iter().chain(b.past).fold(0.0, f64::max);
         let past = if past > 0.0 { past + length } else { 0.0 };
-        (beside - found(out.beside))
-            .max(past - found(out.past))
-            .max(0.0)
+        [
+            (beside - found(out.beside)).max(0.0),
+            (past - found(out.past)).max(0.0),
+        ]
     }
 }
 
@@ -380,7 +395,7 @@ fn found(s: Option<Stray>) -> f64 {
 fn keep(out: &mut Spread, read: &Read) {
     let (slot, distance) = match read.past {
         Some(run) => (&mut out.past, run),
-        None => (&mut out.beside, read.foot.distance),
+        None => (&mut out.beside, read.beside),
     };
     if slot.is_none_or(|s| distance > s.distance) {
         *slot = Some(Stray {
@@ -464,6 +479,19 @@ mod tests {
             (s.past.unwrap().distance - 34f64.sqrt()).abs() < 1e-9,
             "{s:?}"
         );
+    }
+
+    /// The same line on the chain itself: it runs 5 past each end, and is nowhere beside it, not at
+    /// the points a hair past an end either.
+    #[test]
+    fn a_run_past_an_end_leaves_no_gap_beside() {
+        let line = [Vec3::new(27.0, 0.0, 0.0), Vec3::new(27.0, 20.0, 0.0)];
+        let chain = [Vec3::new(27.0, 5.0, 0.0), Vec3::new(27.0, 15.0, 0.0)];
+        for sweep in [Some(Vec3::Z), None] {
+            let s = stray(&line, &chain, false, sweep);
+            assert!(found(s.beside) < 1e-12 && s.within <= 1e-6, "{s:?}");
+            assert!((s.past.unwrap().distance - 5.0).abs() < 1e-9, "{s:?}");
+        }
     }
 
     /// Against the slanted line z = y / 5 the gap grows along the curve: at y = 20 it is

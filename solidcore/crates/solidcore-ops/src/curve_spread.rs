@@ -29,7 +29,7 @@ pub struct Spread {
     pub beside: Option<Stray>,
     /// The largest run found past an end of an open chain.
     pub past: Option<Stray>,
-    /// How much larger the true largest distances can be.
+    /// How much larger the true largest distance beside the chain can be.
     pub within: f64,
 }
 
@@ -40,7 +40,7 @@ pub struct Reading {
     pub closed: bool,
     /// The unit direction the chain is swept along, where it is.
     pub sweep: Option<[f64; 3]>,
-    /// A run past an end up to this is none.
+    /// A run past an end up to this is none, and no distance beside the chain either.
     pub on: f64,
     /// How closely the largest distance is wanted.
     pub within: f64,

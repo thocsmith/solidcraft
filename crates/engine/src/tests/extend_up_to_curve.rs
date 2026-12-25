@@ -198,7 +198,7 @@ fn sheets_up_to_one_curve_stitch() {
         assert!(world.body("Wall").is_none(), "{seam:?}: one body");
         let joined = &world.body("Sheet").unwrap().body;
         assert_eq!(joined.face_count(), 2, "{seam:?}");
-        let r = joined.record();
+        let r = joined.try_record().unwrap();
         for e in joined.edges(1e-3).unwrap().iter().filter(|e| r.edges[e.index].uses.len() == 1) {
             let p = e.mid;
             let side = p.x.abs() < 1e-3 || p.y.abs() < 1e-3 || (p.y - 20.0).abs() < 1e-3 || (p.z - 10.0).abs() < 1e-3;
