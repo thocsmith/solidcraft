@@ -1,2 +1,0 @@
-sc-loops|sc|cargo test -p solidcore-offset --lib -- construction
-clip-sc|sc|cargo clippy -p solidcore-offset -p solidcore-ops --all-targets -- -D warnings

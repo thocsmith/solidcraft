@@ -1,0 +1,2 @@
+eng-new|root|cargo test -p solidcraft-engine --lib -- edge_pick_tests::
+clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
