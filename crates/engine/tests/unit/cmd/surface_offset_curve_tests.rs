@@ -1521,8 +1521,8 @@ fn an_edit_keeps_the_second_side_at_its_parameters_value() {
 /// Both sides follow the design together (#37157). The line x = `xc` = 20 with the face point at x =
 /// 22, `A` = 5 to its side and `B` = 3 to the other: x = 25 and x = 17. At `xc` = 28, past the point,
 /// 33 and 25: each on its own side, with its own id, though the second is now where the first was. `B` =
-/// 30 is off the plate: the curves stay as they were, and `B` = 4 has both again under their ids, x = 33
-/// and x = 24. Renamed, `B` is still followed.
+/// 30 is off the plate: the sketch says so and shows both curves as it was drawn, x = 25 and x = 17, and
+/// `B` = 4 has both again under their ids, x = 33 and x = 24. Renamed, `B` is still followed.
 #[test]
 fn an_offset_curve_to_both_sides_follows_its_curve_and_parameters() {
     let mut s = Session::default();
@@ -1556,7 +1556,9 @@ fn an_offset_curve_to_both_sides_follows_its_curve_and_parameters() {
     set(&mut s, "xc", 28);
     at(&s, [33.0, 25.0]);
     set(&mut s, "B", 30);
-    at(&s, [33.0, 25.0]);
+    let said = sketch_warning(&s, "C");
+    assert!(said.contains("on the second side") && said.contains("last geometry retained"), "{said}");
+    at(&s, [25.0, 17.0]);
     set(&mut s, "B", 4);
     at(&s, [33.0, 24.0]);
     run(&mut s, "parameters.rename", json!({"name": "B", "new_name": "other"}));

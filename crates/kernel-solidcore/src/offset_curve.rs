@@ -728,15 +728,51 @@ fn on_second_side(e: KernelError) -> KernelError {
     }
 }
 
-/// The edge of face `face` nearest `at`, its point there, and the face across it: the one other face
-/// that meets `face` smoothly all along that edge.
+/// The edge of face `face` nearest `at`, its point there, and the face across it ([`face_across`]).
+/// Where `at` is as near to other edges of the face (a corner, where a saved point also lands once its
+/// edge has become shorter), the first of them that has a face across.
+///
+/// # Errors
+/// Those of [`face_across`] of the nearest edge, where none of them has one.
+fn across_edge(body: &Body, face: usize, at: Vec3) -> Result<(PickedEdge, usize)> {
+    let size = body.size().max(1e-9);
+    let (_, on_edge, edge) = edge_source(body, face, at, size)?;
+    let refusal = match face_across(body, face, edge) {
+        Err(e @ KernelError::Invalid(_)) => e,
+        across => return Ok((PickedEdge { edge, at: on_edge }, across?)),
+    };
+    let r = body.record();
+    let loops = r.faces.get(face).map(|f| f.loops.as_slice()).unwrap_or_default();
+    let mut others: Vec<usize> = Vec::new();
+    for wire in loops {
+        let brep::Loop::Edges { edges } = wire else { continue };
+        others.extend(edges.iter().map(|u| u.edge as usize).filter(|&other| other != edge));
+    }
+    for other in others {
+        let Some(e) = r.edges.get(other) else { continue };
+        let near = match solidcore_ops::curve::closest_point_over(e.parameters(), e.interval, at.into(), size * 1e-9) {
+            Ok(Some(near)) => near,
+            Err(e) if crate::body::ops_stopped(&e) => return Err(refused(e)),
+            Ok(None) | Err(_) => continue,
+        };
+        if near.distance > at.dist(on_edge) + size * 1e-6 {
+            continue;
+        }
+        match face_across(body, face, other) {
+            Err(KernelError::Invalid(_)) => {}
+            across => return Ok((PickedEdge { edge: other, at: Vec3::from(near.point) }, across?)),
+        }
+    }
+    Err(refusal)
+}
+
+/// The face across the edge `edge` of face `face`: the one other face that meets `face` smoothly all
+/// along that edge.
 ///
 /// # Errors
 /// [`KernelError::Invalid`] where there is none: the face's border, a seam (the face meets itself), an
 /// edge of more than two faces and a crease, each by name.
-fn across_edge(body: &Body, face: usize, at: Vec3) -> Result<(PickedEdge, usize)> {
-    let size = body.size().max(1e-9);
-    let (_, on_edge, edge) = edge_source(body, face, at, size)?;
+fn face_across(body: &Body, face: usize, edge: usize) -> Result<usize> {
     let none = |why: &str| KernelError::Invalid(format!("offset curve: {why}"));
     let e = body.record().edges.get(edge).ok_or_else(|| none("a loop names a missing edge"))?;
     let mut others: Vec<usize> = e.uses.iter().map(|u| u.face as usize).filter(|&f| f != face).collect();
@@ -762,7 +798,7 @@ fn across_edge(body: &Body, face: usize, at: Vec3) -> Result<(PickedEdge, usize)
             "the faces do not meet smoothly at this edge, so the offset cannot go on to its other side; offset one side only, or pick the edge again on the other face",
         ));
     }
-    Ok((PickedEdge { edge, at: on_edge }, across))
+    Ok(across)
 }
 
 /// An edge picked by its index in the body, and its point nearest the pick.

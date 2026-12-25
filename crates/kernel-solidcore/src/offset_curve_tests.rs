@@ -327,8 +327,8 @@ fn an_offset_to_both_sides_of_an_edge_needs_a_face_across_it() {
             assert!((length(&side.curves[0]) - 10.0).abs() < 1e-3);
         }
     }
-    // picked at its very end, where the next edges start, it is the same edge; what both sides stop
-    // at, its two ends, is said once
+    // picked at its very end, where the borders start, it is this edge, the only one there with a face
+    // across; what both sides stop at, its two ends, is said once
     let face = face_at(&body, on[0]);
     let at = OffsetFrom::Edge(Vec3::new(20.0, 0.0, 0.0));
     let r = offset_on_face_both(&body, face, at, [5.0, 5.0], on[0], TOL, false, OffsetMeasure::Surface).unwrap();
