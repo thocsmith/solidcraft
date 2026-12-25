@@ -145,6 +145,7 @@ impl FeatureKind {
                 }
             }
             FeatureKind::SurfaceTrim { curves: Some(t), .. } => ids(t.sketch.0, &mut t.curves),
+            FeatureKind::SurfaceExtend { up_to: Some(crate::ExtendTo::Curves(t)), .. } => ids(t.sketch.0, &mut t.curves),
             // A T-spline side along sketch curves keeps its whole run: the pieces take the cut
             // curve's place, and the kernel puts them end to end.
             FeatureKind::SurfaceTspline { attached, .. } => {

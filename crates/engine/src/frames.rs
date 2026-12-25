@@ -1218,6 +1218,8 @@ impl Mapper<'_> {
             Value::String(word) if matches!(word.trim(), "bounds" | "each_other") => return None,
             // A plane the design names stays its name: a copy of where it is now would not follow it.
             Value::String(_) | Value::Number(_) => return None,
+            // Curves of a sketch: named, and read where the sketch is shown.
+            Value::Object(o) if o.contains_key("sketch") => return None,
             Value::Object(o) if o.contains_key("body") => o,
             _ => return self.limit(v, body),
         };

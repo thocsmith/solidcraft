@@ -719,10 +719,18 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     };
                     kernel::extend_up_to_point(sheet, &edges, vertex, mode, *neighbours, angle)?
                 }
+                Some(crate::ExtendTo::Curves(c)) => {
+                    // The sketch is read where it is shown from the sheet, as Split Face reads one.
+                    let ss = crate::eval::require_sketch(doc, st, c.sketch.0, "sketch")?;
+                    let shown = crate::eval::sketch_from_body(doc, ss, &mb)?;
+                    let in_space = crate::eval::sketch_splits_with_wires(st, c.sketch.0);
+                    let curves = curves_to_extend_to(&shown, &c.curves, in_space)?;
+                    kernel::extend_up_to_curve(sheet, &edges, curves, mode, *neighbours)?
+                }
             };
             // Never silent: a tangent extension that bends with the surface says so, and a curved
-            // one that does not pass through the point it goes up to.
-            for said in notes.iter().filter_map(|n| tangent_bends(n).or_else(|| passes_the_point_by(n))) {
+            // one that does not pass through the point, or along the curve, it goes up to.
+            for said in notes.iter().filter_map(|n| tangent_bends(n).or_else(|| passes_the_point_by(n)).or_else(|| off_the_curve(n))) {
                 append_warning(warning, said);
             }
             if let Some(slot) = st.bodies.get_mut(i) {
@@ -3068,6 +3076,46 @@ pub(super) fn curve_chains(ss: &SolvedSketch, ids: &[String]) -> Result<Vec<Vec<
     Ok(chains)
 }
 
+/// The curves of `ss` a Surface Extend goes up to, each as its exact segments end to end: those
+/// named by `ids`, planar or in space; none named, its 3D curves with `in_space`, else every planar
+/// curve that is not construction geometry. A curve known only as points is refused: the new edge
+/// would not be the curve's.
+fn curves_to_extend_to(ss: &SolvedSketch, ids: &[String], in_space: bool) -> Result<Vec<Vec<kernel::PathSeg>>> {
+    if ids.len() > MAX_CHAIN_CURVES {
+        return Err(DocError::Invalid(format!("at most {MAX_CHAIN_CURVES} curves")));
+    }
+    let planar = |i: usize| -> Vec<kernel::PathSeg> {
+        let segs = ss.sketch.exact_segs(i).unwrap_or_else(|| ss.sketch.segs(i));
+        segs.iter().map(|seg| kernel::PathSeg::of_sketch(&ss.plane, seg)).collect()
+    };
+    let space = |w: &solidcraft_sketch::Wire| -> Result<Vec<kernel::PathSeg>> {
+        crate::eval::wire_path(w)?.ok_or_else(|| {
+            DocError::Invalid(match w.fit.len() {
+                1 => format!("3D point `{}` is no curve to extend up to (give its place as `up_to: {{point}}`)", w.id),
+                _ => format!("not supported yet: extending up to 3D curve `{}`, which is known only as points (a projected or iso curve)", w.id),
+            })
+        })
+    };
+    let curves: Vec<Vec<kernel::PathSeg>> = if !ids.is_empty() {
+        ids.iter()
+            .map(|id| match (ss.sketch.curve_index(id), ss.sketch.wire_index(id).and_then(|i| ss.sketch.wires.get(i))) {
+                (Some(i), _) => Ok(planar(i)),
+                (None, Some(w)) => space(w),
+                (None, None) => Err(DocError::Unknown(format!("curve `{id}` in sketch `{}`", ss.name))),
+            })
+            .collect::<Result<_>>()?
+    } else if in_space {
+        ss.sketch.wires.iter().map(space).collect::<Result<_>>()?
+    } else {
+        ss.sketch.curves.iter().enumerate().filter(|(_, c)| !c.construction).map(|(i, _)| planar(i)).collect()
+    };
+    let curves: Vec<_> = curves.into_iter().filter(|segs| !segs.is_empty()).collect();
+    if curves.is_empty() {
+        return Err(DocError::Invalid(format!("sketch `{}` has no curve to extend up to", ss.name)));
+    }
+    Ok(curves)
+}
+
 /// Whether a loft section names a curve of a 3D sketch (a wire), not only planar curves.
 pub(super) fn section_in_space(st: &ModelState, sec: &SheetSection) -> bool {
     sec.body.is_none() && st.sketch(sec.sketch.0).is_some_and(|ss| sec.curves.iter().any(|id| ss.sketch.wire_index(id).is_some()))
@@ -3498,6 +3546,31 @@ fn passes_the_point_by(n: &kernel::ExtendNote) -> Option<String> {
         kernel::ExtendNote::PassesPointBy { distance } => Some(format!(
             "Surface Extend: the point lies {} mm off the extended surface, so the new edge stops level with it and does not pass through it.",
             super::show_mm((distance * 1000.0).round() / 1000.0)
+        )),
+        _ => None,
+    }
+}
+
+/// What a Surface Extend up to a curve says where its new edge is not that curve: how far they are
+/// apart at the most and where, to a thousandth of a mm (below that, in full); nothing of another
+/// note.
+fn off_the_curve(n: &kernel::ExtendNote) -> Option<String> {
+    let mm = |v: f64| super::show_mm((v * 1000.0).round() / 1000.0 + 0.0);
+    let apart = |v: f64| if v >= 0.0005 { mm(v) } else { format!("{v:.1e}") };
+    match n {
+        kernel::ExtendNote::PassesCurveBy { distance, at } => Some(format!(
+            "Surface Extend: the curve does not lie on the extended surface: the new edge is up to {} mm from it, at [{}, {}, {}]. The surface is not bent to reach it.",
+            apart(*distance),
+            mm(at.x),
+            mm(at.y),
+            mm(at.z)
+        )),
+        kernel::ExtendNote::RunsPastCurveEnd { distance, at } => Some(format!(
+            "Surface Extend: the curve ends short of the extension's side: the new edge runs on straight past its end by up to {} mm, to [{}, {}, {}].",
+            apart(*distance),
+            mm(at.x),
+            mm(at.y),
+            mm(at.z)
         )),
         _ => None,
     }
