@@ -6293,7 +6293,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     let extend_dropped =
-        extend_picks.as_ref().filter(|_| extend_box_kept).and_then(|(given, kept)| dropped_edge_distances(&trial, &old.kind, given, kept));
+        extend_picks.as_ref().filter(|_| extend_box_kept).and_then(|(given, kept)| dropped_edge_distances(&trial, &old, given, kept));
     // The edited feature keeps its name. Its temporary replacement needs a fresh one while
     // the original remains in the trial as a placeholder (including construction planes).
     if let Some(parameters) = params.as_object_mut() {
@@ -6964,10 +6964,17 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
 /// point instead of its saved one takes the window's distance. A pick taken away, its edge picked
 /// nowhere else, is the edit's own choice and says nothing. `given` are the edit's picks and
 /// `kept` which saved ones they are, both in the sheet's own frame; `trial` holds the model
-/// before the feature. A point is said where the sheet that was picked is shown. As
-/// `dropped_face_distances` does for Surface Offset's faces (#34044), when that lands.
-fn dropped_edge_distances(trial: &Session, old: &FeatureKind, given: &[cad_values::Vec3], kept: &crate::frames::KeptPicks) -> Option<String> {
-    let FeatureKind::SurfaceExtend { distance, edge_distances, varying, edges, body, .. } = old else { return None };
+/// before the feature. A saved pick's edge is looked for where it is now, as the extension finds it
+/// (#37145): a change before the feature may have moved it off the point. A point is said where the
+/// sheet that was picked is shown. As `dropped_face_distances` does for Surface Offset's faces
+/// (#34044), when that lands.
+fn dropped_edge_distances(
+    trial: &Session,
+    old: &solidcraft_doc::Feature,
+    given: &[cad_values::Vec3],
+    kept: &crate::frames::KeptPicks,
+) -> Option<String> {
+    let FeatureKind::SurfaceExtend { distance, edge_distances, varying, edges, body, .. } = &old.kind else { return None };
     let new: Vec<cad_values::Vec3> = given.iter().zip(&kept.from).filter(|(_, from)| from.is_none()).map(|(p, _)| *p).collect();
     let still: std::collections::BTreeSet<usize> = kept.from.iter().flatten().copied().collect();
     // a stored bare number is millimetres, whatever the design's units
@@ -6980,13 +6987,13 @@ fn dropped_edge_distances(trial: &Session, old: &FeatureKind, given: &[cad_value
             None => (start != distance).then(|| length(start)),
         }
     };
-    let gone: Vec<(String, cad_values::Vec3)> =
-        edges.iter().enumerate().filter(|(i, _)| !still.contains(i)).filter_map(|(i, at)| Some((own(i)?, at.0))).collect();
+    let gone: Vec<(String, usize)> = (0..edges.len()).filter(|i| !still.contains(i)).filter_map(|i| Some((own(i)?, i))).collect();
     if new.is_empty() || gone.is_empty() {
         return None;
     }
     let before = trial.model.state();
-    let sheet = &before.body(body)?.body;
+    let sheet = before.body(body)?;
+    let now = solidcraft_doc::followed_edges(&[sheet], &old.edge_names, edges);
     // (`None` where no part is moved)
     let shown = given.iter().find_map(|p| crate::frames::picked_frame(*p));
     let point = |p: cad_values::Vec3| {
@@ -6996,9 +7003,10 @@ fn dropped_edge_distances(trial: &Session, old: &FeatureKind, given: &[cad_value
     };
     let dropped: Vec<String> = gone
         .into_iter()
-        .filter(|(_, at)| new.iter().any(|p| on_one_edge(sheet, *at, *p)))
-        .map(|(own, at)| {
-            format!("the edge picked at {} is picked at another point now: its own distance, {own}, is dropped for {}", point(at), length(distance))
+        .filter(|(_, i)| now.get(*i).is_some_and(|at| new.iter().any(|p| on_one_edge(&sheet.body, *at, *p))))
+        .filter_map(|(own, i)| {
+            let at = point(edges.get(i)?.0);
+            Some(format!("the edge picked at {at} is picked at another point now: its own distance, {own}, is dropped for {}", length(distance)))
         })
         .collect();
     (!dropped.is_empty()).then(|| dropped.join("; "))

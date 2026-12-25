@@ -2005,7 +2005,7 @@ fn patch_pick_bodies(st: &ModelState, first: usize) -> Vec<&ModelBody> {
 /// change before the feature has moved it: the pick itself while it still lies on the edge, else
 /// the edge's middle. A pick with no name, or whose name finds no edge of `bodies` now, is the
 /// point it was, and the edge nearest that, as before names were kept.
-fn followed(bodies: &[&ModelBody], names: &[String], picks: &[crate::Position]) -> Vec<Vec3> {
+pub fn followed(bodies: &[&ModelBody], names: &[String], picks: &[crate::Position]) -> Vec<Vec3> {
     let now = |name: &String, at: Vec3| bodies.iter().find_map(|b| crate::naming::find_edge(b, name, at).ok());
     picks.iter().enumerate().map(|(i, p)| names.get(i).filter(|n| !n.is_empty()).and_then(|n| now(n, p.0)).unwrap_or(p.0)).collect()
 }

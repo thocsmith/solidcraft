@@ -9918,7 +9918,7 @@ mod tests {
             run(s, "timeline.redefine", json!({"feature": "Each", "command": "surface.extend", "params": params}))
         };
         let reply = edit(&mut s, json!([x20.clone(), near_y20]));
-        assert!(reply["warning"].as_str().unwrap_or_default().contains("its own distance, 10, is dropped"), "{reply}");
+        assert!(reply["warning"].as_str().unwrap_or_default().contains("its own distance, 10 mm, is dropped for 5 mm"), "{reply}");
         // said where it is shown: (10, 20, 0) turned a quarter turn is (−20, 10, 0), moved by (37, −12, 5)
         assert!(reply["warning"].as_str().unwrap_or_default().contains("the edge picked at (17, -2, 5) is"), "{reply}");
         assert!((own_area_and_box(&s, "Sheet").0 - 625.0).abs() < 1e-6);
@@ -9926,6 +9926,42 @@ mod tests {
         let reply = edit(&mut s, json!([x20, x0]));
         assert!(reply.get("warning").is_none(), "{reply}");
         assert!((own_area_and_box(&s, "Sheet").0 - 600.0).abs() < 1e-6);
+    }
+
+    /// Each edge keeps its own distance where a change before the extension moves it (#37145): a
+    /// wall 40 high standing on z = `z0`, its top picked at 10 mm and its bottom at 4 mm, runs from
+    /// `z0` − 4 to `z0` + 50. At `z0` = 40 the bottom lies where the top was picked. An edit at
+    /// `z0` = 20 that leaves the box at 10 mm and picks both edges where they are now has no pick
+    /// left on the saved points: both take the box's 10 (10 to 70), with a warning that the
+    /// bottom's 4 is dropped.
+    #[test]
+    fn extend_distances_follow_their_edges_through_a_parameter_change() {
+        let mut s = Session::default();
+        run(&mut s, "parameters.add", json!({"name": "z0", "expression": "0 mm"}));
+        for (name, offset) in [("S1", "z0"), ("S2", "z0+20"), ("S3", "z0+40")] {
+            run(&mut s, "sketch.create", json!({"plane": "XY", "offset": offset, "name": name}));
+            run(&mut s, "sketch.spline.fit_point", json!({"points": [[0, 0], [50, 8], [100, 0]]}));
+            run(&mut s, "sketch.finish", json!({}));
+        }
+        let sections = json!([{"sketch": "S1", "curves": ["s1"]}, {"sketch": "S2", "curves": ["s1"]}, {"sketch": "S3", "curves": ["s1"]}]);
+        run(&mut s, "surface.loft", json!({"sections": sections, "body_name": "Sheet"}));
+        let edges = json!([[50, 8, 40], [50, 8, 0]]);
+        run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": edges, "distance": ["10 mm", "4 mm"], "name": "Each"}));
+        let stands = |s: &Session, low: f64, high: f64| {
+            let b = bbox(s, "Sheet");
+            assert!((b.min.z - low).abs() < 1e-6 && (b.max.z - high).abs() < 1e-6, "{low} to {high}: {b:?}");
+        };
+        stands(&s, -4.0, 50.0);
+        for (z0, z) in [("40 mm", 40.0), ("20 mm", 20.0)] {
+            let r = run(&mut s, "parameters.change", json!({"name": "z0", "expression": z0}));
+            assert_eq!(r["errors"], json!([]), "z0 = {z0}: {r}");
+            stands(&s, z - 4.0, z + 50.0);
+        }
+        let params = json!({"body": "Sheet", "edges": [[50, 8, 60], [50, 8, 20]], "distance": "10 mm"});
+        let reply = run(&mut s, "timeline.redefine", json!({"feature": "Each", "command": "surface.extend", "params": params}));
+        let said = "the edge picked at (50, 8, 0) is picked at another point now: its own distance, 4 mm, is dropped for 10 mm";
+        assert!(reply["warning"].as_str().unwrap_or_default().contains(said), "{reply}");
+        stands(&s, 10.0, 70.0);
     }
 
     /// `surface-extend-two-features-0.69.0.sc`, saved by the 0.69.0 release CLI: #34041's 20 × 20
