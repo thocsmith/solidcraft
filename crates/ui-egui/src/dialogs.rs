@@ -1318,10 +1318,13 @@ fn adopt_dialog(app: &mut SolveApp, mut prepared: solidcraft_engine::ComputedCom
             .flatten();
         let feature = reply.get("feature").and_then(Value::as_u64);
         app.command_completed(&id, Ok(reply))?;
-        // How far a rebuilt surface's faces can have moved, for a new feature and an edited one.
-        let rebuilt = feature
-            .filter(|_| matches!(d.kind, Kind::Surface(crate::dialogs_surface::Surf::Rebuild { .. })))
-            .and_then(|id| crate::dialogs_surface::rebuild_status(app, id));
+        // How far a rebuilt surface's faces can have moved, and what a knot edit did to its face's
+        // control points, for a new feature and an edited one.
+        let rebuilt = feature.and_then(|id| match &d.kind {
+            Kind::Surface(crate::dialogs_surface::Surf::Rebuild { .. }) => crate::dialogs_surface::rebuild_status(app, id),
+            Kind::Surface(k) => crate::dialogs_knots::status(app, k, id),
+            _ => None,
+        });
         if let Some(error) = failed {
             app.set_localized_status(tr!("ui.kept_failed_feature", error = &crate::i18n::tr_diagnostic(&error)), true);
         } else if let Some(why) = stop.or(offset).or(edited).or(rebuilt) {
@@ -7187,9 +7190,13 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
     if let Some(note) = parting_draft_core_note(app, d) {
         render_region(ui, [Field::content("may_need_core", Content::Note(&note))]);
     }
-    // A Rebuild Surface says how far its faces can have moved, before OK.
+    // A Rebuild Surface and a Remove Knots say how far their faces can have moved, before OK.
     if let Some(note) = crate::dialogs_surface::rebuild_note(app, d) {
         render_region(ui, [Field::status("rebuild_within", &note)]);
+    }
+    // A knot edit says how its face's control points change.
+    if let Some(note) = crate::dialogs_knots::note(app, d) {
+        render_region(ui, [Field::status("knot_points", &note)]);
     }
     if let Some(error) = d.error.as_ref().or(app.preview.error.as_ref()).cloned() {
         // "Select the curves to offset first" is not a failure: nothing is picked yet. The header hint
@@ -9617,6 +9624,17 @@ fn recall(app: &SolveApp, dialog: &mut Dialog) {
         // curve, so a new Offset Curve adds one of its own.
         (Kind::Surface(crate::dialogs_surface::Surf::OffsetCurve(o)), _) => o.link = None,
         (Kind::Surface(crate::dialogs_surface::Surf::Helix(o)), _) => o.link = None,
+        // Direction and Times come back; a position belonged to that face, so the next one is where
+        // its own face is clicked. Times that come back open the section they are in.
+        (Kind::Surface(crate::dialogs_surface::Surf::InsertKnot { position, times, show_advanced, .. }), _) => {
+            position.clear();
+            *show_advanced = *times != 1;
+        }
+        // The knots chosen belonged to that face too.
+        (Kind::Surface(crate::dialogs_surface::Surf::RemoveKnots { knots, hover, .. }), _) => {
+            knots.clear();
+            *hover = None;
+        }
         // The Continuity row and Join come back; each curve's or side's own continuity and strength
         // were kept on that dialog's picks, so a new one starts with its own (#24168 review).
         (

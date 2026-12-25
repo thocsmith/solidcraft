@@ -407,11 +407,13 @@ suppress	false
 surface	false
 surface_blend	false
 surface_boundary	false
+surface_convert_to_nurbs	false
 surface_extend	false
 surface_extend_law	false
 surface_extrude	false
 surface_fair	false
 surface_fillet	false
+surface_insert_knot	false
 surface_loft	false
 surface_midsurface	false
 surface_morph	false
@@ -419,6 +421,7 @@ surface_offset	false
 surface_offset_curve	false
 surface_patch	false
 surface_rebuild	false
+surface_remove_knots	false
 surface_reverse_normal	false
 surface_revolve	false
 surface_ruled	false

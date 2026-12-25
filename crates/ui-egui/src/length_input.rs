@@ -387,7 +387,7 @@ pub(crate) fn fields<'a>(doc: &Document, kind: &'a mut crate::dialogs::Kind) -> 
             Surf::Fillet { radius, .. } => vec![radius],
             // The chamfer's angle is not a length.
             Surf::Chamfer { distance, distance2, .. } => vec![distance, distance2],
-            Surf::Rebuild { tolerance, .. } => vec![tolerance],
+            Surf::Rebuild { tolerance, .. } | Surf::RemoveKnots { tolerance, .. } => vec![tolerance],
             _ => vec![],
         },
         D::Sheet(k) => match k {

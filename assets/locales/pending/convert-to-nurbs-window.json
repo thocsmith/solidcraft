@@ -1,0 +1,34 @@
+{
+  "en": {
+    "help.surface.convert_to_nurbs": "Turns flat, round, conical and ring-shaped faces into spline faces without changing their shape, so you can edit their control points and knots. Do this before Insert Knot, Remove Knots or Edit Face on such a face. A round face also needs Rebuild Surface after this before its knots can be edited.",
+    "select the faces to convert first": "select the faces to convert first"
+  },
+  "de": {
+    "help.surface.convert_to_nurbs": "Macht aus ebenen, runden, kegel- und ringförmigen Flächen Spline-Flächen, ohne ihre Form zu ändern, damit Sie ihre Kontrollpunkte und Knoten bearbeiten können. Nötig, bevor Sie Knoten einfügen, Knoten entfernen oder Fläche bearbeiten auf eine solche Fläche anwenden. Eine runde Fläche braucht danach noch Fläche neu aufbauen, bevor sich ihre Knoten bearbeiten lassen.",
+    "select the faces to convert first": "zuerst die umzuwandelnden Flächen auswählen"
+  },
+  "ar": {
+    "help.surface.convert_to_nurbs": "يحوّل الأوجه المستوية والدائرية والمخروطية والحلقية إلى أوجه سبلاين دون تغيير شكلها، لتتمكن من تعديل نقاط التحكم والعقد فيها. نفّذه قبل إدراج عقدة أو إزالة العقد أو تحرير الوجه على وجه كهذا. يحتاج الوجه المستدير بعد ذلك إلى إعادة بناء السطح قبل أن يمكن تعديل عقده.",
+    "select the faces to convert first": "حدد الأوجه المراد تحويلها أولًا"
+  },
+  "he": {
+    "help.surface.convert_to_nurbs": "הופך פאות שטוחות, עגולות, חרוטיות וטבעתיות לפאות ספליין בלי לשנות את צורתן, כדי שאפשר יהיה לערוך את נקודות הבקרה והקשרים שלהן. יש לעשות זאת לפני הוספת קשר, הסרת קשרים או עריכת פאה על פאה כזו. פאה עגולה צריכה אחר כך גם בנייה מחדש של משטח לפני שאפשר לערוך את הקשרים שלה.",
+    "select the faces to convert first": "יש לבחור תחילה את הפאות להמרה"
+  },
+  "ja": {
+    "help.surface.convert_to_nurbs": "平面、円筒、円錐、リング状の面を、形を変えずにスプライン面にして、制御点とノットを編集できるようにします。このような面でノット挿入、ノット削除、面を編集を使う前に実行します。丸い面のノットを編集するには、この後にサーフェス再構築も必要です。",
+    "select the faces to convert first": "変換する面を先に選択してください"
+  },
+  "ko": {
+    "help.surface.convert_to_nurbs": "평면, 원통, 원뿔, 고리 모양 면을 모양을 바꾸지 않고 스플라인 면으로 만들어 제어점과 노트를 편집할 수 있게 합니다. 이런 면에 노트 삽입, 노트 제거, 면 편집을 쓰기 전에 실행하세요. 둥근 면은 그다음에 서피스 재구성도 해야 노트를 편집할 수 있습니다.",
+    "select the faces to convert first": "변환할 면을 먼저 선택하세요"
+  },
+  "vi": {
+    "help.surface.convert_to_nurbs": "Biến các mặt phẳng, tròn, côn và hình vành thành mặt spline mà không đổi hình dạng, để bạn sửa được điểm điều khiển và nút của chúng. Hãy làm việc này trước khi dùng Chèn nút, Xóa nút hoặc Sửa mặt trên mặt như vậy. Mặt tròn còn cần Dựng lại mặt cong sau bước này thì mới sửa được nút.",
+    "select the faces to convert first": "hãy chọn các mặt cần chuyển trước"
+  },
+  "zh": {
+    "help.surface.convert_to_nurbs": "将平面、圆柱、圆锥和环形面变为样条面而不改变形状，这样就能编辑它们的控制点和节点。在对这类面使用插入节点、删除节点或编辑面之前，请先执行此操作。圆形面在此之后还需要使用重建曲面，才能编辑其节点。",
+    "select the faces to convert first": "请先选择要转换的面"
+  }
+}
