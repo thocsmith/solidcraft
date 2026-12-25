@@ -3075,7 +3075,9 @@ fn a_piece_of_a_projected_spline_or_conic_is_that_curve_between_its_ends() {
 /// start of the ellipse at (20, 0), the other doesn't. The quarters of an ellipse are equally
 /// long, so the cuts are at 1/4 and 3/4 of it. Every point fulfils `(x/20)² + (y/10)² = 1` on its
 /// own side of x = 0, and both have the same number of control points. The ellipse then gets twice
-/// the size about (50, 0): the ends go to its quarters, as nothing else holds them.
+/// the size about (50, 0): the ends go to its quarters, as nothing else holds them. A place is found
+/// from its length, here up to 145 mm, span by span and each to 1e-8 of it, so up to four spans of
+/// 1.5e-6 mm off along the curve: within 1e-5.
 #[test]
 fn the_pieces_of_a_projected_ellipse_run_over_its_start_and_follow_it() {
     let ellipse = |c: Vec2, k: f64| LinkGeom::Ellipse { c, major: c + Vec2::new(20.0 * k, 0.0), minor: 10.0 * k };
@@ -3083,35 +3085,36 @@ fn the_pieces_of_a_projected_ellipse_run_over_its_start_and_follow_it() {
     let (low, high) = (Vec2::new(0.0, -10.0), Vec2::new(0.0, 10.0));
     let right = cut(&mut sk, source, (low, 0.75), (high, 1.25));
     let left = cut(&mut sk, source, (high, 0.25), (low, 0.75));
-    let check = |sk: &Sketch, c: Vec2, k: f64| {
+    let check = |sk: &Sketch, c: Vec2, k: f64, near: f64| {
         for (id, side, from) in [(&right, 1.0, low), (&left, -1.0, high)] {
             let at = along(sk, id);
-            assert!(at[0].dist(c + from * k) < 1e-6 && at[16].dist(c - from * k) < 1e-6, "{id}: {at:?}");
+            assert!(at[0].dist(c + from * k) < near && at[16].dist(c - from * k) < near, "{id}: {at:?}");
             for p in &at {
                 let q = (*p - c) * (1.0 / k);
                 let miss = (q.x / 20.0) * (q.x / 20.0) + (q.y / 10.0) * (q.y / 10.0) - 1.0;
-                assert!(miss.abs() < 1e-9 && q.x * side > -1e-6, "{id}: {p:?}");
+                assert!(miss.abs() < 1e-9 && q.x * side > -near, "{id}: {p:?}");
             }
         }
         let count = |id: &str| sk.curves[sk.curve_index(id).unwrap()].kind.point_ids().len();
         assert_eq!(count(&right), count(&left));
         assert_refreshed(sk, "ellipse");
     };
-    check(&sk, Vec2::ZERO, 1.0);
+    check(&sk, Vec2::ZERO, 1.0, 1e-6);
     let update = sk.update_link_detail(&link, &[ellipse(Vec2::new(50.0, 0.0), 2.0)]).unwrap();
     assert!(update.released.is_empty() && update.dropped.is_empty(), "{update:?}");
-    check(&sk, Vec2::new(50.0, 0.0), 2.0);
+    check(&sk, Vec2::new(50.0, 0.0), 2.0, 1e-5);
     assert!(solve(&mut sk).ok());
 }
 
 /// A piece of a closed projected spline that runs over its start is the spline there too, as
-/// measured to the spline's own Bézier spans. The spline has one control point per span and is the
-/// same after half a turn, so a half from its start's opposite place has every span once or cut.
+/// measured to the spline's own Bézier spans. The spline has one fit point per span and is the same
+/// after half a turn, so from the middle of its fifth span to that of its second is half of it, over
+/// its start.
 #[test]
 fn a_piece_of_a_closed_projected_spline_runs_over_its_start() {
     let ring = [[20.0, 0.0], [14.0, 9.0], [-3.0, 12.0], [-20.0, 0.0], [-14.0, -9.0], [3.0, -12.0]];
     let pts: Vec<Vec2> = ring.iter().map(|p| Vec2::new(p[0], p[1])).collect();
-    let (mut sk, _, source) = projected(LinkGeom::Spline { pts, control: true, degree: 3, periodic: true, nurbs: None });
+    let (mut sk, _, source) = projected(LinkGeom::Spline { pts, control: false, degree: 3, periodic: true, nurbs: None });
     let segs = sk.exact_segs(source).unwrap();
     assert_eq!(segs.len(), 6);
     let (start, half) = (segs[0].point_at(0.0), segs[3].point_at(0.0));
@@ -3156,6 +3159,7 @@ fn the_free_ends_of_a_piece_stay_at_their_share_of_a_changed_projected_spline() 
         let last = cut(&mut sk, source, (on_s(12.0), 0.7), (on_s(30.0), 1.0));
         // A line of the sketch's own from a fixed point to the second piece's cut end.
         let line = sk.add_line(Vec2::new(0.0, -40.0), on_s(12.0), None, None, None).unwrap();
+        let line_id = sk.curves[line].id.clone();
         let (fixed, joined) = sk.curves[line].kind.ends().unwrap();
         sk.points[fixed].fixed = true;
         let (cut_end, _) = sk.curves[sk.curve_index(&last).unwrap()].kind.ends().unwrap();
@@ -3186,7 +3190,7 @@ fn the_free_ends_of_a_piece_stay_at_their_share_of_a_changed_projected_spline() 
                 assert!(q.dist(on_s(q.x)) < 1e-8 && q.x > from - 1e-5 && q.x < to + 1e-5, "{what}, {id}: {p:?}");
             }
         }
-        let [_, joined] = ends_of(&sk, &sk.curves[line].id.clone());
+        let [_, joined] = ends_of(&sk, &line_id);
         assert!(joined.dist(place(on_s(12.0))) < 1e-5, "{what}: the line follows the end: {joined:?}");
         assert_refreshed(&sk, what);
     }

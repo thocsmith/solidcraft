@@ -1809,12 +1809,13 @@ fn a_fillet_that_splits_a_cut_piece_keeps_the_new_piece_tied_to_its_source() {
     }
 }
 
-/// A projected spline whose link is lost is refused for a live cut, with the way out named. With
-/// its link it is cut live since #40069.
+/// A projected spline whose link is lost is refused for a live cut, here where a line crosses it,
+/// with the way out named. With its link it is cut live since #40069.
 #[test]
 fn live_cut_refuses_what_it_cannot_follow() {
     let mut s = Session::default();
     let (station, target) = s_station_projected(&mut s);
+    rail(&mut s, "cut", 12.0);
     run(&mut s, "sketch.finish", json!({}));
     run(&mut s, "sketch.edit", json!({"sketch": station}));
     run(&mut s, "sketch.delete", json!({"entities": ["s1"]}));
@@ -9989,7 +9990,7 @@ fn a_piece_keeps_its_last_shape_while_its_cutters_give_it_none() {
     let piece = pieces_of(s.doc.sketch(target).unwrap(), "s1")[0].clone();
     let r = run(&mut s, "sketch.trim", json!({"curve": piece, "at": at_s(20.0)}));
     let piece = r["result"]["trimmed"].as_str().unwrap().to_string();
-    assert_eq!(ids(&r["result"]["pieces"]), [piece.clone()], "a piece cut again keeps its id: {r}");
+    assert_eq!(ids(&r["result"]["pieces"]), std::slice::from_ref(&piece), "a piece cut again keeps its id: {r}");
     let whole = evaluated(&s, target);
     assert_on_s(&whole, &piece, [-10.0, 12.0], 0.0, "cut twice");
     run(&mut s, "sketch.finish", json!({}));
@@ -10332,12 +10333,15 @@ fn holding(sk: &solidcraft_sketch::Sketch, ids: &[String]) -> Vec<String> {
     sk.constraints.iter().filter(holds).map(|k| k.id.clone()).collect()
 }
 
-/// The right half of the projected S curve, cut at x = 0 by a line. Its control points are the polar
-/// form at the knots 0 (four times) and 30 (four times): (0, 0), (10, 10), (20, 20), (30, 0). The two
-/// in the middle show nowhere, and nor do the hidden curve's own, one of them also at (20, 20) and
-/// one at (30, 0). A line from the first and a rectangle on the second are drawn there without being
-/// tied to them. No snap and no `near` finds them. A line drawn from the free end at (30, 0) is
-/// joined to the piece, not to the hidden curve's end: it goes along when the end is dragged.
+/// The right half of the projected S curve, cut at x = 0 by a line. It has as many control points as
+/// the whole curve, five, with a knot that changes nothing in its middle, at x = 15. They are the
+/// polar form at three neighbouring knots of 0 (four times), 15 and 30 (four times), `x` their mean
+/// and `y` that mean less their product over 900: (0, 0), (5, 5), (15, 15), (25, 10), (30, 0). The
+/// three in the middle show nowhere, and nor do the hidden curve's own, one of them at (20, 20) and
+/// one at (30, 0). A line from the piece's (5, 5) and a rectangle on the curve's (20, 20) are drawn
+/// there without being tied to them. No snap and no `near` finds them. A line drawn from the free end
+/// at (30, 0) is joined to the piece, not to the hidden curve's end: it goes along when the end is
+/// dragged.
 #[test]
 fn drawing_over_the_hidden_points_of_a_piece_joins_only_what_shows() {
     let mut s = Session::default();
@@ -10347,8 +10351,8 @@ fn drawing_over_the_hidden_points_of_a_piece_joins_only_what_shows() {
     let piece = ids(&r["result"]["pieces"])[0].clone();
     let sk = s.doc.sketch(target).unwrap();
     let hidden = hidden_points(sk);
-    assert_eq!(hidden.len(), 2 + 5, "two of the piece and the hidden curve's five: {hidden:?}");
-    for at in [[10.0, 10.0], [20.0, 20.0], [30.0, 0.0]] {
+    assert_eq!(hidden.len(), 3 + 5, "three of the piece and the hidden curve's five: {hidden:?}");
+    for at in [[5.0, 5.0], [15.0, 15.0], [25.0, 10.0], [20.0, 20.0], [30.0, 0.0]] {
         let at = cad_values::Vec2::new(at[0], at[1]);
         assert!(hidden.iter().any(|p| sk.points[sk.point_index(p).unwrap()].pos.dist(at) < 1e-9), "{at:?}");
     }
@@ -10357,13 +10361,15 @@ fn drawing_over_the_hidden_points_of_a_piece_joins_only_what_shows() {
         let r = run(s, "sketch.snap", json!({"at": at, "radius": 0.5}));
         r["snaps"].as_array().unwrap().iter().filter_map(|x| Some(x["point"].as_str()?.to_string())).collect()
     };
-    assert_eq!(snaps(&mut s, [20.0, 20.0]), Vec::<String>::new());
+    for at in [[15.0, 15.0], [20.0, 20.0]] {
+        assert_eq!(snaps(&mut s, at), Vec::<String>::new(), "{at:?}");
+    }
     let [_, end] = end_ids(s.doc.sketch(target).unwrap(), &piece);
-    assert_eq!(snaps(&mut s, [30.0, 0.0]), [end.clone()]);
+    assert_eq!(snaps(&mut s, [30.0, 0.0]), std::slice::from_ref(&end));
     let e = s.execute("sketch.move_points", &json!({"moves": [{"near": [20, 20], "to": [25, 25]}]})).unwrap_err().to_string();
     assert!(e.contains("no sketch point within"), "{e}");
 
-    run(&mut s, "sketch.line", json!({"points": [[10, 10], [10, 40]], "ids": ["up"], "infer": false}));
+    run(&mut s, "sketch.line", json!({"points": [[5, 5], [5, 40]], "ids": ["up"], "infer": false}));
     run(&mut s, "sketch.rectangle.two_point", json!({"p0": [20, 20], "p1": [40, 50]}));
     run(&mut s, "sketch.line", json!({"points": [[30, 0], [50, 0]], "ids": ["on"], "infer": false}));
     let sk = s.doc.sketch(target).unwrap();
@@ -10381,7 +10387,7 @@ fn drawing_over_the_hidden_points_of_a_piece_joins_only_what_shows() {
 
 /// Auto Constrain joins what shows and lies together, here a point 0.005 mm from the free end of
 /// the same half of the S curve, and leaves out the hidden points: another point is as near to
-/// the piece's own control point at (10, 10). So of the freedoms, 1 of the end along the curve and
+/// the piece's own control point at (15, 15). So of the freedoms, 1 of the end along the curve and
 /// 2 of each point, the joined point's 2 go.
 #[test]
 fn auto_constrain_passes_over_the_hidden_points_of_a_piece() {
@@ -10390,7 +10396,7 @@ fn auto_constrain_passes_over_the_hidden_points_of_a_piece() {
     rail(&mut s, "cut", 0.0);
     let r = run(&mut s, "sketch.trim", json!({"curve": "s1", "at": at_s(-20.0)}));
     let piece = ids(&r["result"]["pieces"])[0].clone();
-    for at in [[10.005, 10.0], [30.005, 0.0]] {
+    for at in [[15.005, 15.0], [30.005, 0.0]] {
         run(&mut s, "sketch.point", json!({"point": at}));
     }
     let sk = s.doc.sketch(target).unwrap();
