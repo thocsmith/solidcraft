@@ -1090,7 +1090,8 @@ mod tests {
     }
 
     /// One edge of a block closing alone leaves all six faces: the two faces at its ends share a
-    /// new edge, each of its own two has one edge fewer, and every corner still has three edges.
+    /// new edge and have five, each of its own two has one edge fewer, the two opposite those keep
+    /// their four, and every corner still has three edges.
     #[test]
     fn an_edge_that_closes_hands_its_place_to_the_faces_at_its_ends() {
         let mut k = Kernel::default();
@@ -1111,7 +1112,14 @@ mod tests {
         assert_eq!(front.between(met[0].0), met[0].1.faces);
         for &f in &front.faces {
             let (_, left) = front.sides(f, &BTreeSet::new());
-            assert_eq!(left.len(), if own.contains(&f) { 3 } else { 5 });
+            let want = if own.contains(&f) {
+                3
+            } else if met[0].1.faces.contains(&f) {
+                5
+            } else {
+                4
+            };
+            assert_eq!(left.len(), want);
         }
         for c in e.ends {
             assert_eq!(front.at_corner(c).count(), 3);
