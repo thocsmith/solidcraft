@@ -1,0 +1,21 @@
+gate-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-sketch -p solidcraft-doc -p solidcraft-feature-weld --all-targets --keep-going
+kernel|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- offset_curve
+versions|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions
+sketch|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- link wire blend
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- offset_ on_face link wire constraint format clipboard cache newer
+weld|root|cargo test -p solidcraft-feature-weld --lib --no-fail-fast -- spot
+ops|sc|cargo test -p solidcore-ops --lib --test curve_offset_on_surface --no-fail-fast -- tangent offset
+geodesic|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- geodesic face_part
+fmt|root|cargo fmt --all --check
+x-app-geometry|root|cargo xtask app-geometry
+x-maths-copies|root|cargo xtask maths-copies
+x-layers|root|cargo xtask layers --base upstream/main
+x-lists|root|cargo xtask lists
+x-assets|root|cargo xtask assets
+pend-format|root|bash scripts/test-format-pending.sh
+pend-versions|root|bash scripts/test-result-versions-pending.sh
+mrg-fetch|root|git fetch -q upstream main
+mrg|root|bash ~/mrg.sh
+mrg-head|root|git log -1 --format=%H:%P
+mchk|root|cargo check -p solidcraft-sketch -p solidcraft-engine -p solidcraft-ui-egui --all-targets
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- offset_curve

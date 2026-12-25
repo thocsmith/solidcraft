@@ -1,0 +1,5 @@
+gate-chk|root|cargo check -p solidcraft-engine --all-targets --keep-going
+eng-new|root|cargo test -p solidcraft-engine --lib --test integration --no-fail-fast -- saved_by_0_ across_smooth_edges_is_an_option of_a_drawn_line_is_cut added_to_the_timeline_is_read a_copied_offset_curve_is_cut paste_new_keeps_the_ids
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- offset_curve offset_curves spline_is_reversed spline_reverse offset_rings repair_link sketch_3d inset an_offset saved_by_0_72_0
+englib|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- component_clone sketch_project sketch_links blend_curve3d face_offset surface_offset schema contract params script::
+clippy|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-sketch -p solidcraft-doc -p solidcraft-feature-weld -p solidcraft-engine --all-targets -- -D warnings
