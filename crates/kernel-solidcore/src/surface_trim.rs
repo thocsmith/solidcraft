@@ -1199,7 +1199,7 @@ fn both_grown(
 /// where it has several, `one` false), each its edges' middles ([`run_from`]); where none does, the
 /// side nearest it by offset. By the offset from the surface, not the distance from the sheet, by
 /// which the bottom of a sheet much taller than the other is nearer it than the side facing it.
-fn sides_toward(x: &Body, y: &Body, one: bool) -> Result<Vec<Vec<Vec3>>> {
+pub(crate) fn sides_toward(x: &Body, y: &Body, one: bool) -> Result<Vec<Vec<Vec3>>> {
     let (rim, record) = (boundary(x)?, crate::native::brep_record(x)?);
     let faces = if one { 0..1 } else { 0..y.face_count() };
     let gaps: Vec<Gap> = faces.map(|face| Ok(Gap::Surface(ToolSide::of(&SplitTool::Face { body: y, face }, x)?))).collect::<Result<_>>()?;
@@ -1222,9 +1222,48 @@ fn sides_toward(x: &Body, y: &Body, one: bool) -> Result<Vec<Vec<Vec3>>> {
     Ok(sides)
 }
 
+/// The sides of `x` that face the surface of `y` ([`sides_toward`], which takes any side that heads
+/// toward it): short of it, with the line the two would meet along within half a right angle of the
+/// side. There the other surface comes nearer faster straight out across the side than along it. A side
+/// that stands across that line, such as an upright side of a wall over a floor, only runs on beside
+/// it. Read at the middle of each edge; a closed edge (a tube's end) is a side all round, so it only
+/// has to head toward the other. None where `x` has no boundary (a solid, a closed surface).
+pub(crate) fn sides_facing(x: &Body, y: &Body, one: bool) -> Result<Vec<Vec<Vec3>>> {
+    let (rim, record) = (boundary(x)?, crate::native::brep_record(x)?);
+    let faces = if one { 0..1 } else { 0..y.face_count() };
+    let gaps: Vec<Gap> = faces.map(|face| Ok(Gap::Surface(ToolSide::of(&SplitTool::Face { body: y, face }, x)?))).collect::<Result<_>>()?;
+    let mut sides: Vec<Vec<Vec3>> = Vec::new();
+    for (k, ((mid, ends), edge)) in rim.edges.iter().zip(&rim.edge_ids).enumerate() {
+        if sides.iter().any(|side| side.contains(mid)) {
+            continue;
+        }
+        for gap in &gaps {
+            if heads_toward(x, &record, *edge, *mid, gap)? && (ends[0] == ends[1] || nearer_across(x, &record, *edge, *mid, gap)?) {
+                sides.push(run_from(&rim, k));
+                break;
+            }
+        }
+    }
+    Ok(sides)
+}
+
+/// Whether the target `gap` measures comes nearer straight out across edge `edge` of `x` (its middle
+/// `mid`) at least as fast as it does along the edge ([`gap_across`]).
+fn nearer_across(x: &Body, record: &solidcore_record::brep::Brep, edge: usize, mid: Vec3, gap: &Gap) -> Result<bool> {
+    let (Some(([here, out], step)), Some(e)) = (gap_across(x, record, edge, mid, gap)?, record.edges.get(edge)) else { return Ok(false) };
+    let curve = ExactCurve::read(e.parameters()).map_err(|err| KernelError::Failed(format!("trim: an edge's curve: {err}")))?;
+    // A point of the edge about one step along it: the step's share of the tangent over the edge.
+    let Some((_, tangent)) = curve.at(e.interval, 0.5) else { return Ok(false) };
+    let share = (step / tangent.len().max(1e-12)).min(0.25);
+    let Some((there, _)) = curve.at(e.interval, 0.5 + share) else { return Ok(false) };
+    let moved = (there - mid).len();
+    // Multiplied out, so no step is divided by.
+    Ok(moved > 0.0 && (here - out) * moved >= (here - gap.at(there)?).abs() * step)
+}
+
 /// Of the sides of two surfaces, by their edges' middles, the one of each that lie nearest each
 /// other, taken out of the lists.
-fn nearest_pair(of_a: &mut Vec<Vec<Vec3>>, of_b: &mut Vec<Vec<Vec3>>) -> Option<[Vec<Vec3>; 2]> {
+pub(crate) fn nearest_pair(of_a: &mut Vec<Vec<Vec3>>, of_b: &mut Vec<Vec<Vec3>>) -> Option<[Vec<Vec3>; 2]> {
     let apart = |x: &[Vec3], y: &[Vec3]| x.iter().flat_map(|p| y.iter().map(move |q| (*p - *q).len())).fold(f64::INFINITY, f64::min);
     let (xs, ys) = (&*of_a, &*of_b);
     let pairs = xs.iter().enumerate().flat_map(|(i, x)| ys.iter().enumerate().map(move |(j, y)| (apart(x, y), i, j)));
@@ -1269,7 +1308,7 @@ fn joined_where(all: &(Body, Body), part: &(Body, Body)) -> Result<bool> {
 /// How far a side is extended to tell whether it is left short ([`left_short`]): the size of the
 /// smaller surface. A side that would meet the other only farther off is not beside it, and
 /// however large the other is, telling costs no more than the smaller one's own extension.
-fn near_reach([a, b]: [&Body; 2]) -> f64 {
+pub(crate) fn near_reach([a, b]: [&Body; 2]) -> f64 {
     a.size().min(b.size())
 }
 
@@ -1365,7 +1404,7 @@ fn both_stop_short(why: Option<&str>) -> KernelError {
 /// Whether every face of surface `x` lies on the surface of its first face (one face, or
 /// coplanar stitched patches), by the exact surfaces: the same analytic surface within a
 /// millionth of its size inside its box, or the same exact surface definition.
-fn on_one_surface(x: &Body) -> bool {
+pub(crate) fn on_one_surface(x: &Body) -> bool {
     let tol = touch_of(x);
     let region = x.outline_bounds();
     let first = (crate::face_surface_kind(x, 0), x.face_exact(0));
@@ -1767,7 +1806,7 @@ fn every_short_side(
 }
 
 /// A failure as a note says it: a refusal's reason alone, anything else as the kernel says it.
-fn said(e: &KernelError) -> String {
+pub(crate) fn said(e: &KernelError) -> String {
     match e {
         KernelError::Invalid(why) => why.clone(),
         e => e.to_string(),
@@ -1980,24 +2019,30 @@ fn short_side_facing(
 }
 
 /// Whether `x`, continued across its boundary edge `edge` (of `record`, its middle `mid`), comes
-/// nearer the target `gap` measures: one [`STEP`] out across the edge, square to it within the
-/// surface (back along the direction into its face, [`Body::edge_inward`], read from the face's
-/// loop), the gap falls by more than [`touch_of`]. The step is at most half the gap at the edge,
-/// so the point stepped to never lies past the target, where its gap would grow again: an end a
-/// hair above the target still heads toward it. An edge of a hole (not its face's first loop,
-/// as SMLib keeps them), which Extend refuses, or an edge with no direction into its face there,
-/// heads nowhere.
+/// nearer the target `gap` measures: a step out across the edge ([`gap_across`]), the gap falls by
+/// more than [`touch_of`]. An edge of a hole (not its face's first loop, as SMLib keeps them), which
+/// Extend refuses, or an edge with no direction into its face there, heads nowhere.
 fn heads_toward(x: &Body, record: &solidcore_record::brep::Brep, edge: usize, mid: Vec3, gap: &Gap) -> Result<bool> {
-    let Some(e) = record.edges.get(edge) else { return Ok(false) };
-    let Some(face) = e.uses.first().filter(|u| u.r#loop == 0).map(|u| u.face as usize) else { return Ok(false) };
+    Ok(gap_across(x, record, edge, mid, gap)?.is_some_and(|([here, out], _)| out < here - touch_of(x)))
+}
+
+/// The gap of the target `gap` measures at the middle `mid` of the boundary edge `edge` of `x` (of
+/// `record`) and a step out across it, and the step's length: one [`STEP`], square to the edge within
+/// the surface (back along the direction into its face, [`Body::edge_inward`], read from the face's
+/// loop). The step is at most half the gap at the edge, so the point stepped to never lies past the
+/// target, where its gap would grow again: an end a hair above the target still heads toward it.
+/// `None` for an edge of a hole and one with no direction into its face there.
+fn gap_across(x: &Body, record: &solidcore_record::brep::Brep, edge: usize, mid: Vec3, gap: &Gap) -> Result<Option<([f64; 2], f64)>> {
+    let Some(e) = record.edges.get(edge) else { return Ok(None) };
+    let Some(face) = e.uses.first().filter(|u| u.r#loop == 0).map(|u| u.face as usize) else { return Ok(None) };
     let inward = match x.edge_inward(edge, face) {
         Ok(v) => Vec3::from(v),
-        Err(KernelError::Invalid(_) | KernelError::Failed(_)) => return Ok(false),
+        Err(KernelError::Invalid(_) | KernelError::Failed(_)) => return Ok(None),
         Err(e) => return Err(e),
     };
     let here = gap.at(mid)?;
     let step = (x.size() * STEP).min(0.5 * here);
-    Ok(gap.at(mid - inward * step)? < here - touch_of(x))
+    Ok(Some(([here, gap.at(mid - inward * step)?], step)))
 }
 
 /// What a mutual trim keeps of `x`, which met the other as `m` ([`meet`]): `x` extended, where it
@@ -2145,9 +2190,9 @@ fn relation(x: &Body, tool: &SplitTool) -> Result<Relation> {
 /// index (`ids`, every such edge), and the points its interval ends at (`ends`, the corners);
 /// the vertices where an edge two faces share ends (`joins`), and the middle of each such edge
 /// (`seams`) with the faces that use it (`seam_faces`, one list each).
-struct Boundary {
-    edges: Vec<(Vec3, [u32; 2])>,
-    edge_ids: Vec<usize>,
+pub(crate) struct Boundary {
+    pub(crate) edges: Vec<(Vec3, [u32; 2])>,
+    pub(crate) edge_ids: Vec<usize>,
     ids: Vec<usize>,
     ends: Vec<Vec3>,
     joins: Vec<u32>,
@@ -2155,7 +2200,7 @@ struct Boundary {
     seam_faces: Vec<Vec<usize>>,
 }
 
-fn boundary(x: &Body) -> Result<Boundary> {
+pub(crate) fn boundary(x: &Body) -> Result<Boundary> {
     let record = crate::native::brep_record(x)?;
     let mut b = Boundary {
         edges: Vec::new(),
@@ -2224,7 +2269,7 @@ fn nearest_boundary_run(x: &Body, gap: impl Fn(Vec3) -> Result<f64>) -> Result<V
 
 /// The boundary edge `first` of `b` (its place in `b.edges`) and the boundary edges that run on
 /// from it across the joins of its faces ([`nearest_boundary_run`]): the middle of each.
-fn run_from(b: &Boundary, first: usize) -> Vec<Vec3> {
+pub(crate) fn run_from(b: &Boundary, first: usize) -> Vec<Vec3> {
     let mut run = vec![first];
     let mut open: Vec<(usize, u32)> = b.edges.get(first).map(|(_, [s, e])| vec![(first, *s), (first, *e)]).unwrap_or_default();
     while let Some((from, v)) = open.pop() {

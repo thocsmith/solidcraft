@@ -128,6 +128,9 @@ mod inset_tests;
 mod intersection;
 #[cfg(test)]
 mod intersection_curve_tests;
+mod intersection_past;
+#[cfg(test)]
+mod intersection_past_tests;
 mod iso;
 #[cfg(test)]
 mod issue_1038_tests;
@@ -526,6 +529,7 @@ pub use iges_out::iges_export_bodies;
 pub use inset::inset_face;
 pub use intersection::MeetingEdge;
 pub use intersection::meeting_edges;
+pub use intersection_past::{MeetingPast, meeting_edges_past};
 pub use iso::IsoLine;
 pub use iso::MAX_ISO_COUNT;
 pub use iso::iso_curves;

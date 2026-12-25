@@ -1841,6 +1841,20 @@ pub fn meeting_edges(
     refused("meeting edges")
 }
 
+/// Where `a` and `b` would meet if each ran on past its edges.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn meeting_edges_past(
+    _a: &Body,
+    _a_face: Option<&[usize]>,
+    _b: &Body,
+    _b_face: Option<&[usize]>,
+    _chord: f64,
+) -> Result<solidcraft_kernel_api::op_values::MeetingPast> {
+    refused("meeting edges past")
+}
+
 /// A ruled surface along the picked edges, with the interior control points of free strips' far
 /// curves given.
 ///

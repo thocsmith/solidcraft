@@ -1969,23 +1969,29 @@ pub(crate) fn extend_in_turn(body: &Body, at: &[Vec3], limit: ExtendLimit, turn:
 }
 
 /// Whether an extension of `body` `length` past the edges `picked` runs past every point of the
-/// box `toward`, turning up to half round on the way: it is longer than [`HALF_ROUND`] times the
-/// distance to the farthest corner of the box from the ends and the middle of each edge. No, with
-/// no box to measure to.
+/// box `toward`, turning up to half round on the way ([`length_past`]). No, with no box to measure
+/// to.
 fn passes_all_of(body: &Body, picked: &[(usize, usize)], toward: Option<Toward>, length: f64) -> Result<bool> {
-    let Some(Toward::Box { lo, hi }) = toward else { return Ok(false) };
+    Ok(length_past(body, picked, toward)?.is_some_and(|past| length >= past))
+}
+
+/// The length at which an extension of `body` past the edges `picked` has run past every point of
+/// the box `toward`, turning up to half round on the way: [`HALF_ROUND`] times the distance to the
+/// farthest corner of the box from the ends and the middle of each edge. `None` with no box to
+/// measure to.
+fn length_past(body: &Body, picked: &[(usize, usize)], toward: Option<Toward>) -> Result<Option<f64>> {
+    let Some(Toward::Box { lo, hi }) = toward else { return Ok(None) };
     let r = body.record();
+    let mut past = 0.0f64;
     for (e, _) in picked {
         let mid = edge_middle(r, *e)?;
         let ends = record_edge(r, *e)?.vertices.iter().filter_map(|v| r.vertices.get(*v as usize)).map(|v| v.point);
         for p in ends.chain([[mid.x, mid.y, mid.z]]) {
             let far = solidcore_ops::measure::box_max_distance_to_point(lo, hi, p).map_err(|e| failed("target distance", e.to_string()))?;
-            if length < HALF_ROUND * far {
-                return Ok(false);
-            }
+            past = past.max(HALF_ROUND * far);
         }
     }
-    Ok(true)
+    Ok(Some(past))
 }
 
 /// The up-to search over `attempt` ([`solidcore_ops::ruled_strip::up_to_target`]), first
@@ -3408,6 +3414,104 @@ fn extended_to_meet(a: &Facing, b: &Facing, within: f64, turn: &mut MeetingTurn,
     }
 }
 
+/// A surface as [`continued_until`] shows it: continued, with the far edges of its extension, or as it
+/// is, with none.
+pub(crate) struct Shown {
+    pub(crate) body: Body,
+    pub(crate) far: Vec<usize>,
+}
+
+/// What two surfaces, continued so far, have in common ([`continued_until`]).
+pub(crate) enum Common<T> {
+    /// Nothing yet, or something a longer extension gives more of.
+    TooShort,
+    /// What they are asked for, once.
+    Once(T),
+    /// What they are asked for, more than once: a shorter length may give the nearest alone.
+    More(T),
+}
+
+/// The surfaces of `a` and `b` continued naturally past their edges, both by the same length, until
+/// `common` finds in them what it looks for; `None` where it doesn't at any length they can be
+/// continued by. One with no points to grow at stays as it is. The length is searched for as an
+/// extension up to a target is ([`searched`]): from a little past the least that can reach the other's
+/// bounds, at most `within`, and at most [`REACH`] sizes of the larger; where one alone grows, no
+/// further than it takes to run past all of the other ([`length_past`]). Where `common` finds
+/// more than one, the length is halved toward the last that was too short ([`CROSSING_HALVINGS`]
+/// times), as [`extend_to_meet`] tells crossings apart: the shortest length that has any is the answer.
+/// So the answer is the same whichever is `a`.
+pub(crate) fn continued_until<T>([a, b]: [&Facing; 2], within: f64, mut common: impl FnMut([&Shown; 2]) -> Result<Common<T>>) -> Result<Option<T>> {
+    let picks = |x: &Facing| -> Result<Vec<(usize, usize)>> {
+        if x.at.is_empty() { Ok(Vec::new()) } else { picked_edges(&crate::native::brep_record(x.body)?, x.body.size(), x.at) }
+    };
+    let (pa, pb) = (picks(a)?, picks(b)?);
+    let mut longest = within.min(a.body.size().max(b.body.size()).max(1e-6) * REACH);
+    let alone = match (pa.is_empty(), pb.is_empty()) {
+        (true, true) => return Ok(None),
+        (false, true) => length_past(a.body, &pa, toward_body(b.body))?,
+        (true, false) => length_past(b.body, &pb, toward_body(a.body))?,
+        (false, false) => None,
+    };
+    if let Some(past) = alone {
+        longest = longest.min(past);
+    }
+    let mut first = 0.0f64;
+    for (x, picked, other) in [(a, &pa, b), (b, &pb, a)] {
+        if !picked.is_empty() {
+            first = first.max(first_length(x.body, x.body.record(), picked.iter().map(|(e, _)| *e), toward_body(other.body), longest));
+        }
+    }
+    let (for_a, for_b) = (Builds::default(), Builds::default());
+    let show = |x: &Facing, builds: &Builds, picked: &[(usize, usize)], length: f64| -> Attempted<Shown> {
+        if picked.is_empty() {
+            return Ok(Shown { body: x.body.clone(), far: Vec::new() });
+        }
+        let long = x.continued(builds, picked, length)?;
+        let tol = far_tolerance(x.body.size(), long.length);
+        let edges = edges_of_grown(&long.body, &grown_in(&long.body, &long.grown)?);
+        let mut far = Vec::new();
+        for e in long.body.edges(tol)? {
+            if let Some(was) = edges.get(&e.index)
+                && is_far_edge(x.body, &e, was, tol)?
+            {
+                far.push(e.index);
+            }
+        }
+        Ok(Shown { body: long.body, far })
+    };
+    let mut at_length = |length: f64| -> Attempted<Common<T>> { Ok(common([&show(a, &for_a, &pa, length)?, &show(b, &for_b, &pb, length)?])?) };
+    let mut short = 0.0f64;
+    let found = searched(first, longest, "other surface", |length| {
+        Ok(match at_length(length)? {
+            Common::TooShort => {
+                short = short.max(length);
+                None
+            }
+            found => Some((length, found)),
+        })
+    });
+    let (mut long, mut nearest) = match found {
+        Ok(Reach::Cut((_, Common::Once(found)))) => return Ok(Some(found)),
+        Ok(Reach::Cut((length, Common::More(found)))) => (length, found),
+        // A stop seen only as a point not found is no answer.
+        Ok(_) | Err(Unmet::Short(_) | Unmet::Yet) if stopped() => return Err(KernelError::Stopped("extend: stopped".into())),
+        Ok(_) | Err(Unmet::Short(_) | Unmet::Yet) => return Ok(None),
+        Err(Unmet::Other(e)) => return Err(e),
+    };
+    for _ in 0..CROSSING_HALVINGS {
+        let length = 0.5 * (short + long);
+        match at_length(length) {
+            Ok(Common::TooShort) => short = length,
+            Ok(Common::Once(found)) => return Ok(Some(found)),
+            Ok(Common::More(found)) => (long, nearest) = (length, found),
+            Err(e) if e.halts() => return Err(e.into()),
+            // No shorter one is looked for past a length that can't be built.
+            Err(_) => break,
+        }
+    }
+    Ok(Some(nearest))
+}
+
 /// Whether `x`, continued past its edges, ends on `other` as it is, cut by it all along
 /// ([`Facing::ended_at`]), extended no more than `within`.
 pub(crate) fn reaches_all_along(x: &Facing, other: &Body, within: f64) -> Result<bool> {
@@ -3707,8 +3811,24 @@ fn reached_body<T>(reach: Reach<T>, refused: Option<KernelError>) -> Result<T> {
 /// `body`, each a query over all its faces: asked of every edge of `long`, a sheet of many faces
 /// cost their square.
 fn keeps_far_edge(body: &Body, long: &Body, faces: &BTreeMap<usize, Option<usize>>, cut: &Body, tol: f64) -> Result<bool> {
+    let edges = edges_of_grown(long, faces);
+    for e in long.edges(tol)? {
+        let Some(was) = edges.get(&e.index) else { continue };
+        if !is_far_edge(body, &e, was, tol)? {
+            continue;
+        }
+        let on = |x: &Body, p: Vec3| x.face_at(p, 2.0 * tol).is_some();
+        if e.points.iter().chain([&e.mid]).any(|p| on(cut, *p) && (was.is_empty() || !on(body, *p))) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Each edge of the faces `faces` of `long` that grew, with the faces of the surface as it was that
+/// those are ([`keeps_far_edge`]).
+fn edges_of_grown(long: &Body, faces: &BTreeMap<usize, Option<usize>>) -> BTreeMap<usize, BTreeSet<usize>> {
     let r = long.record();
-    // Each edge of those faces, with the faces of `body` they are.
     let mut edges: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
     for (f, was) in faces {
         for l in r.faces.get(*f).into_iter().flat_map(|f| &f.loops) {
@@ -3718,21 +3838,17 @@ fn keeps_far_edge(body: &Body, long: &Body, faces: &BTreeMap<usize, Option<usize
             }
         }
     }
-    for e in long.edges(tol)? {
-        let Some(was) = edges.get(&e.index) else { continue };
-        let (Some(a), Some(b)) = (e.points.first(), e.points.last()) else { continue };
-        if body.face_at(*a, tol).is_some() || body.face_at(*b, tol).is_some() {
-            continue;
-        }
-        if !was.is_empty() && body.faces_within(e.mid, tol)?.iter().any(|(f, _)| was.contains(f)) {
-            continue;
-        }
-        let on = |x: &Body, p: Vec3| x.face_at(p, 2.0 * tol).is_some();
-        if e.points.iter().chain([&e.mid]).any(|p| on(cut, *p) && (was.is_empty() || !on(body, *p))) {
-            return Ok(true);
-        }
+    edges
+}
+
+/// Whether `e`, an edge of a face that grew ([`edges_of_grown`]: of the faces `was` of `body`), is a
+/// far edge of the extension ([`keeps_far_edge`]).
+fn is_far_edge(body: &Body, e: &crate::EdgeInfo, was: &BTreeSet<usize>, tol: f64) -> Result<bool> {
+    let (Some(a), Some(b)) = (e.points.first(), e.points.last()) else { return Ok(false) };
+    if body.face_at(*a, tol).is_some() || body.face_at(*b, tol).is_some() {
+        return Ok(false);
     }
-    Ok(false)
+    Ok(was.is_empty() || !body.faces_within(e.mid, tol)?.iter().any(|(f, _)| was.contains(f)))
 }
 
 fn failed(what: &str, e: impl crate::Cause) -> KernelError {
