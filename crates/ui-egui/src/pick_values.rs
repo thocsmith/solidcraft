@@ -13,7 +13,6 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 use solidcraft_engine::doc::Expr;
-use solidcraft_engine::geom::prelude::*;
 use solidcraft_engine::{Sel, Session};
 use solidcraft_theme::Tokens;
 use solidcraft_ui_intent::form::{CardDelete, Quantity};
