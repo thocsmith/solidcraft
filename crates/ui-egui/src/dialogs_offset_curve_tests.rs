@@ -449,7 +449,7 @@ fn an_offset_curve_opened_and_closed_with_ok_keeps_its_measure() {
     // (all but the picked points, which are found again on the face and the edge)
     let held = |(link, source, wires): &(String, LinkSource, Vec<String>)| match source {
         LinkSource::FaceOffset { distance, tolerance, flip, side, distance_expr, measure, .. } => {
-            (link.clone(), wires.clone(), *distance, *tolerance, *flip, side.clone(), distance_expr.clone(), *measure)
+            (link.clone(), wires.clone(), *distance, *tolerance, *flip, *side, distance_expr.clone(), *measure)
         }
         other => panic!("{other:?}"),
     };
