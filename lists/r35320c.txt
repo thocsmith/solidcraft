@@ -1,0 +1,18 @@
+gate-chk|root|cargo check -p solidcraft-sketch -p solidcraft-engine --all-targets --keep-going
+sketch-new|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- a_curve_joined_from_several_goes_on_as_the_longest an_edit_gives_an_id_back_to_the_curve
+sketch|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- link wire blend
+eng-new|root|cargo test -p solidcraft-engine --lib --test integration --no-fail-fast -- a_repaired_link_drops_what_named_a_piece an_offset_curve_that_is_there_again_at_another_distance
+englib|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- component_clone sketch_project sketch_links blend_curve3d face_offset
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- offset_curve offset_curves spline_is_reversed spline_reverse offset_rings repair_link sketch_3d inset
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- offset_ on_face link wire constraint
+clippy|root|cargo clippy -p solidcraft-sketch -p solidcraft-engine --all-targets -- -D warnings
+fmt|root|cargo fmt --all --check
+x-app-geometry|root|cargo xtask app-geometry
+x-maths-copies|root|cargo xtask maths-copies
+x-layers|root|cargo xtask layers --base upstream/main
+red-sketch-MUST-FAIL|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- a_curve_joined_from_several_goes_on_as_the_longest an_edit_gives_an_id_back_to_the_curve
+red-eng-MUST-FAIL|root|cargo test -p solidcraft-engine --lib --test integration --no-fail-fast -- a_repaired_link_drops_what_named_a_piece an_offset_curve_that_is_there_again_at_another_distance
+mrg-fetch|root|git fetch -q upstream main
+mrg|root|bash ~/mrg.sh
+mrg-head|root|git log -1 --format=%H:%P
+mchk|root|cargo check -p solidcraft-sketch -p solidcraft-engine -p solidcraft-ui-egui --all-targets
