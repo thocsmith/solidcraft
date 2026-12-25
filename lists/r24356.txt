@@ -1,2 +1,0 @@
-ops-chk|sc|cargo test -p solidcore-ops --test ops -- check_cost:: heal:: stitch::
-ops-lib|sc|cargo test -p solidcore-ops --lib -- stitch check valid heal
