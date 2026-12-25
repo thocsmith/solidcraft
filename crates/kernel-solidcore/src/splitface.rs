@@ -106,31 +106,10 @@ pub fn curves3d_tool(body: &Body, faces: &[usize], wires: Vec<Vec<PathSeg>>, alo
         if !pts.iter().all(|p| p.is_finite()) {
             return Err(invalid(format!("3D curve {n} has a point that is not finite")));
         }
-        let step = pts.len().div_ceil(MAX_DIRECTION_SAMPLES).max(1);
-        let picked: Vec<Vec3> = pts.iter().step_by(step).chain(pts.last()).copied().collect();
         // Why a face the curve lies over has no normal there (a pole, an apex, material on both
         // sides): kept to name the cause when no face gives a normal at all.
         let mut no_normal: Option<String> = None;
-        let samples: Vec<cs::Sample> = picked
-            .iter()
-            .map(|p| cs::Sample {
-                at: a3(*p),
-                feet: faces
-                    .iter()
-                    .filter_map(|f| {
-                        let foot = body.point_lies_on_face(*f, *p, reach).ok().flatten()?;
-                        let normal = match body.face_normal_at(*f, foot) {
-                            Ok(n) => n?,
-                            Err(e) => {
-                                no_normal.get_or_insert_with(|| e.to_string());
-                                return None;
-                            }
-                        };
-                        Some((a3(foot), a3(normal)))
-                    })
-                    .collect(),
-            })
-            .collect();
+        let samples = direction_samples(body, faces, &pts, reach, &mut no_normal);
         let dir = cs::sweep_direction(&samples, along.map(a3)).map_err(|e| {
             invalid(match e {
                 SweepRefusal::NoFace => match &no_normal {
@@ -154,6 +133,72 @@ pub fn curves3d_tool(body: &Body, faces: &[usize], wires: Vec<Vec<PathSeg>>, alo
         out.push(SweptCurve { segs: segs.iter().map(space_seg).collect(), along: v3(dir), span: None });
     }
     Ok(SplitTool::Curves3d { wires: out })
+}
+
+/// The points `pts` of a curve, [`MAX_DIRECTION_SAMPLES`] of them at the most, each with its feet on
+/// the faces `faces` of `body` within `reach` and their normals there. `no_normal` is set to why a
+/// face has none, the first time one has none.
+fn direction_samples(
+    body: &Body,
+    faces: &[usize],
+    pts: &[Vec3],
+    reach: f64,
+    no_normal: &mut Option<String>,
+) -> Vec<solidcore_ops::curve_sweep::Sample> {
+    let step = pts.len().div_ceil(MAX_DIRECTION_SAMPLES).max(1);
+    let mut foot_on = |f: usize, p: Vec3| {
+        let foot = body.point_lies_on_face(f, p, reach).ok().flatten()?;
+        match body.face_normal_at(f, foot) {
+            Ok(n) => n.map(|normal| (a3(foot), a3(normal))),
+            Err(e) => {
+                no_normal.get_or_insert_with(|| e.to_string());
+                None
+            }
+        }
+    };
+    let picked = pts.iter().step_by(step).chain(pts.last());
+    picked.map(|p| solidcore_ops::curve_sweep::Sample { at: a3(*p), feet: faces.iter().filter_map(|f| foot_on(*f, *p)).collect() }).collect()
+}
+
+/// Whether the faces `faces` of `body` turn back from the sweep of a tool of 3D curves somewhere on
+/// one of its curves ([`solidcore_ops::curve_sweep::turns_back`]), asked at the points its direction
+/// was read at. No for any other tool.
+pub(crate) fn sweep_turns_back(body: &Body, faces: &[usize], tool: &SplitTool) -> Result<bool> {
+    let SplitTool::Curves3d { wires } = tool else { return Ok(false) };
+    let (reach, tol) = (reach_of(body).diagonal().max(1.0), (body.size() * 1e-2).max(1e-6));
+    for w in wires {
+        let samples = direction_samples(body, faces, &chain_points(&path_segs(w)?, tol), reach, &mut None);
+        if solidcore_ops::curve_sweep::turns_back(&samples, a3(w.along)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// `tool` with the sheet of each 3D curve whose sweep meets `sheet` kept to half way there: asked by
+/// rays both ways along the sweep, from points all along the curve. A curve that lies on `sheet`
+/// itself keeps its whole sweep, and so does any other tool.
+pub(crate) fn sweep_clear_of(sheet: &Body, tool: SplitTool<'static>) -> Result<SplitTool<'static>> {
+    let SplitTool::Curves3d { mut wires } = tool else { return Ok(tool) };
+    let on = (sheet.size() * 1e-6).max(1e-6);
+    for w in &mut wires {
+        let segs = path_segs(w)?;
+        // As many points of each segment as keep a curve of one to the most a span is measured at.
+        let each = (MAX_SPAN_SAMPLES / segs.len().max(1)).max(1);
+        let points = segs.iter().flat_map(|s| (0..=each).filter_map(|i| s.along(i as f64 / each as f64)).map(|(p, _)| p));
+        let nearest =
+            |p: Vec3, d: Vec3| -> Result<f64> { Ok(sheet.face_hits_by_ray(a3(p), a3(d))?.iter().map(|h| h.distance).fold(f64::INFINITY, f64::min)) };
+        let (mut ahead, mut behind) = (f64::INFINITY, f64::INFINITY);
+        for p in points {
+            ahead = ahead.min(nearest(p, w.along)?);
+            behind = behind.min(nearest(p, -w.along)?);
+        }
+        let near = ahead.min(behind);
+        if near.is_finite() && near > on {
+            w.span = Some([-0.5 * near, 0.5 * near]);
+        }
+    }
+    Ok(SplitTool::Curves3d { wires })
 }
 
 /// Most points of one closed 3D curve the span of its sheet is measured at.

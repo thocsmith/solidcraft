@@ -34,14 +34,24 @@ pub fn sweep_direction(
     samples: &[Sample],
     given: Option<[f64; 3]>,
 ) -> Result<[f64; 3], SweepRefusal> {
-    let samples: Vec<k::Sample> = samples
+    k::sweep_direction(&kernel_samples(samples), given.map(vec)).map(arr)
+}
+
+fn kernel_samples(samples: &[Sample]) -> Vec<k::Sample> {
+    samples
         .iter()
         .map(|s| k::Sample {
             at: vec(s.at),
             feet: s.feet.iter().map(|(p, n)| (vec(*p), vec(*n))).collect(),
         })
-        .collect();
-    k::sweep_direction(&samples, given.map(vec)).map(arr)
+        .collect()
+}
+
+/// Whether the faces turn back from the sweep along the unit direction `dir` somewhere on the
+/// curve ([`k::turns_back`]).
+#[must_use]
+pub fn turns_back(samples: &[Sample], dir: [f64; 3]) -> bool {
+    k::turns_back(&kernel_samples(samples), vec(dir))
 }
 
 /// A line swept along a direction: the plane strip through `origin` spanned by the unit `u`

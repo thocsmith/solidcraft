@@ -52,18 +52,7 @@ pub struct Sample {
 /// every sample: the swept sheet would touch the face, or cross it so shallowly that where it
 /// crosses is not reliable (see [`ALONG_FACE`]).
 pub fn sweep_direction(samples: &[Sample], given: Option<Vec3>) -> Result<Vec3, SweepRefusal> {
-    let normals: Vec<Vec3> = samples
-        .iter()
-        .filter_map(|s| {
-            s.feet
-                .iter()
-                .filter(|(p, n)| {
-                    p.x.is_finite() && p.y.is_finite() && p.z.is_finite() && n.length().is_finite()
-                })
-                .min_by(|a, b| s.at.distance(a.0).total_cmp(&s.at.distance(b.0)))
-                .and_then(|(_, n)| n.unitize().ok())
-        })
-        .collect();
+    let normals = normals_at(samples);
     let finite = |v: Vec3| v.x.is_finite() && v.y.is_finite() && v.z.is_finite();
     if normals.is_empty() {
         // No face under the curve to measure against: a given direction stands as it is.
@@ -86,6 +75,32 @@ pub fn sweep_direction(samples: &[Sample], given: Option<Vec3>) -> Result<Vec3, 
         return Err(SweepRefusal::AlongFace);
     }
     Ok(dir)
+}
+
+/// The unit normal at each sample's nearest foot; none for a sample with no usable foot.
+fn normals_at(samples: &[Sample]) -> Vec<Vec3> {
+    samples
+        .iter()
+        .filter_map(|s| {
+            s.feet
+                .iter()
+                .filter(|(p, n)| {
+                    p.x.is_finite() && p.y.is_finite() && p.z.is_finite() && n.length().is_finite()
+                })
+                .min_by(|a, b| s.at.distance(a.0).total_cmp(&s.at.distance(b.0)))
+                .and_then(|(_, n)| n.unitize().ok())
+        })
+        .collect()
+}
+
+/// Whether the faces turn back from the sweep along the unit direction `dir` somewhere on the
+/// curve: at one of its samples the normal at the nearest foot is a right angle from `dir` or
+/// more, or within [`ALONG_FACE`] of one. The curve then goes half way round the faces or
+/// further (a curve round most of a tube), and its swept sheet runs along them there or lies
+/// over itself.
+#[must_use]
+pub fn turns_back(samples: &[Sample], dir: Vec3) -> bool {
+    normals_at(samples).iter().any(|n| dir.dot(*n) < ALONG_FACE)
 }
 
 /// How a curve lies to the faces it splits at one of its points: how far it is from them there,
@@ -581,6 +596,28 @@ mod tests {
         assert_eq!(
             sweep_direction(&s, Some(Vec3::new(0.0, 0.0, -4.0))).unwrap(),
             -Vec3::Z
+        );
+    }
+
+    /// Round a cylinder about z, the sweep along x: a curve from -80° to 80° does not turn back;
+    /// one to 90° does, where the sweep runs along the face, and so does one to 135°.
+    #[test]
+    fn a_curve_more_than_half_way_round_turns_back() {
+        let round = |to: f64| -> Vec<Sample> {
+            (-4..=4)
+                .map(|i| {
+                    let (s, c) = det::sin_cos((to * f64::from(i) / 4.0).to_radians());
+                    let n = Vec3::new(c, s, 0.0);
+                    sample(n * 10.0, &[(n * 10.0, n)])
+                })
+                .collect()
+        };
+        assert!(!turns_back(&round(80.0), Vec3::X));
+        assert!(turns_back(&round(90.0), Vec3::X));
+        assert!(turns_back(&round(135.0), Vec3::X));
+        assert!(
+            !turns_back(&[sample(Vec3::ZERO, &[])], Vec3::X),
+            "no foot, nothing to turn"
         );
     }
 

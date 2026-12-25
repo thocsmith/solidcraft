@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::{measure, patch_region};
+use cad_geom::det::DetMath;
 use solidcore_record::{Loop2, Region2, Seg2, Vec2};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
@@ -78,7 +79,7 @@ fn a_flat_sheet_goes_up_to_an_arc() {
     let center = at(0.0, 10.0, 0.0);
     let side = 30.0 * 0.5f64.sqrt();
     let curve = vec![arc(at(side, 10.0 - side, 0.0), center, FRAC_PI_2)];
-    let want = 10.0 * 800f64.sqrt() + 900.0 * (1.0f64 / 3.0).asin();
+    let want = 10.0 * 800f64.sqrt() + 900.0 * (1.0f64 / 3.0).det_asin();
     for mode in MODES {
         let (out, notes) = up_to(&sheet(), &EDGE, std::slice::from_ref(&curve), mode).unwrap();
         assert!(rel(area(&out), want) < 1e-3, "{mode:?}: {} vs {want}", area(&out)); // (measured on meshes)
@@ -243,10 +244,28 @@ fn a_closed_curve_round_a_disc_or_a_tube() {
     assert!(matches!(notes.as_slice(), [ExtendNote::PassesCurveBy { distance, .. }] if (distance - 2.0).abs() < 1e-4), "{notes:?}");
 }
 
+/// A tube open along one side: the cylinder from 0° round to 270°. Its straight edge at 270° goes up to the
+/// upright line at 300°, 10 · 300° · 20, though the line's sweep passes through the sheet at 120° too. Its
+/// top goes up to the arc 6 above it, 10 · 270° · 26, though that arc's ends turn back from its middle.
+#[test]
+fn a_tube_open_along_one_side_goes_up_to_curves_on_it() {
+    let c = cylinder(1.5 * PI);
+    let y = -5.0 * 3f64.sqrt();
+    let (round, notes) = up_to(&c, &[at(0.0, -10.0, 10.0)], &[line(at(5.0, y, -1.0), at(5.0, y, 21.0))], ExtendMode::Natural).unwrap();
+    let want = 10.0 * (5.0 * PI / 3.0) * 20.0;
+    assert!(rel(area(&round), want) < 1e-3, "{} vs {want}", area(&round)); // (measured on meshes)
+    assert!(notes.is_empty(), "{notes:?}");
+    let curve = vec![arc(at(10.0, 0.0, 26.0), at(0.0, 0.0, 26.0), 1.5 * PI)];
+    let (up, notes) = up_to(&c, &[at(-10.0, 0.0, 20.0)], &[curve], ExtendMode::Natural).unwrap();
+    let want = 10.0 * 1.5 * PI * 26.0;
+    assert!(rel(area(&up), want) < 1e-3, "{} vs {want}", area(&up)); // (measured on meshes)
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
 /// A closed curve round a tube that lies in no plane has no one direction to be swept in: refused, saying so.
 #[test]
 fn a_closed_curve_in_no_plane_is_refused() {
-    let p = |a: f64, z: f64| at(10.0 * a.cos(), 10.0 * a.sin(), z);
+    let p = |a: f64, z: f64| at(10.0 * a.det_cos(), 10.0 * a.det_sin(), z);
     let corners = [p(FRAC_PI_4, 25.0), p(3.0 * FRAC_PI_4, 27.0), p(5.0 * FRAC_PI_4, 25.0), p(7.0 * FRAC_PI_4, 27.0)];
     let ring: Vec<PathSeg> = (0..4).map(|i| PathSeg::Line { a: corners[i], b: corners[(i + 1) % 4] }).collect();
     let e = up_to(&cylinder(TAU), &[at(0.0, 10.0, 20.0)], &[ring], ExtendMode::Natural).unwrap_err().to_string();

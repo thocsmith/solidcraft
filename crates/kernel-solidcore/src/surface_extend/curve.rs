@@ -7,8 +7,10 @@
 //!
 //! The tool is the curve swept square to the extension, along the mean normal of the extension where
 //! the curve lies over it ([`crate::splitface::curves3d_tool`], as Split Face sweeps a 3D curve): a
-//! curve on the extension cuts it along itself, whatever sketch it was drawn in. A closed curve that
-//! goes round a sheet (a tube's end) has no one normal: its tool is the plane it lies in.
+//! curve on the extension cuts it along itself, whatever sketch it was drawn in. Where the sweep would
+//! meet the sheet as it was (the far side of a tube open along one side), it is kept to half way there. A
+//! curve that goes round a sheet, closed (a tube's end) or more than half way, has no one normal: its
+//! tool is the plane it lies in.
 //!
 //! The new edge is then measured against the curve, at the kernel's points of it. Where it is off
 //! the curve by more than the kernel places a cut, that is said: how far, and where. An edge that runs on past
@@ -26,7 +28,7 @@ use super::{
     continued, edge_middle, extend_surface, extend_surface_noted, failed, grown_in, nearest_boundary_edge, off_seams, picked_edges, searched,
 };
 use crate::body::Body;
-use crate::splitface::{ToolSide, curves3d_tool};
+use crate::splitface::{ToolSide, curves3d_tool, sweep_clear_of, sweep_turns_back};
 use crate::{KernelError, PathSeg, Result, SplitTool};
 
 /// `body`'s boundary edges picked by `at` extended up to the curve `curves`, one or more pieces that
@@ -125,7 +127,8 @@ fn tool_of(body: &Body, at: &[Vec3], chain: &[PathSeg], mode: ExtendMode) -> Res
     let found = searched((FIRST_ROOM * far).max(super::FIRST_REACH * size).min(longest), longest, "curve", |length| {
         let (long, faces) = lengthened(body, at, &picked, length, mode)?;
         match curves3d_tool(&long, &faces, vec![chain.to_vec()], None) {
-            Ok(tool) => Ok(Some(tool)),
+            // Round most of a tube there is no one way to sweep the curve either: its plane, again.
+            Ok(tool) => Ok(Some((!sweep_turns_back(&long, &faces, &tool)?).then_some(tool))),
             Err(e @ KernelError::Invalid(_)) => {
                 over_none.get_or_insert(e);
                 Ok(None)
@@ -134,7 +137,11 @@ fn tool_of(body: &Body, at: &[Vec3], chain: &[PathSeg], mode: ExtendMode) -> Res
         }
     })?;
     match found {
-        Reach::Cut(tool) => Ok(tool),
+        Reach::Cut(Some(tool)) => sweep_clear_of(body, tool),
+        Reach::Cut(None) => {
+            let plane = plane_round(chain, &middles, body.size() * 1e-6)?;
+            plane.map(SplitTool::Plane).ok_or_else(|| KernelError::Invalid(NO_PLANE.into()))
+        }
         Reach::Missed => {
             let why = over_none.map(|e| format!(" ({})", why(&e))).unwrap_or_default();
             Err(KernelError::Invalid(format!("the extension never comes to lie under the curve{why}")))
@@ -142,6 +149,9 @@ fn tool_of(body: &Body, at: &[Vec3], chain: &[PathSeg], mode: ExtendMode) -> Res
         Reach::Folded => Err(KernelError::Invalid("the extension folds over itself or leaves its surface before it reaches the curve".into())),
     }
 }
+
+/// Why a curve round the sheet is refused.
+const NO_PLANE: &str = "not supported yet: extending up to a curve that goes round the sheet and lies in no plane";
 
 /// The reason a refusal gives, alone.
 fn why(e: &KernelError) -> String {
@@ -170,19 +180,18 @@ fn lengthened(body: &Body, at: &[Vec3], picked: &[(usize, usize)], length: f64, 
     }
 }
 
-/// The plane the closed curve `chain` lies in, where the sheet comes at it from outside that plane: no
-/// middle of a picked edge (`middles`) lies in it, within `on`. So the curve goes round the sheet's
-/// extension. `None` where one does: the curve lies round the edge on the sheet's own plane, as a circle
-/// round a disc does.
+/// The plane the curve `chain`, closed or round most of the sheet, lies in, where the sheet comes at it
+/// from outside that plane: no middle of a picked edge (`middles`) lies in it, within `on`. So the curve
+/// goes round the sheet's extension. `None` where one does: the curve lies round the edge on the sheet's
+/// own plane, as a circle round a disc does.
 ///
 /// # Errors
 /// [`KernelError::Invalid`] where it lies in no plane.
 fn plane_round(chain: &[PathSeg], middles: &[Vec3], on: f64) -> Result<Option<Plane>> {
     let curves: Vec<brep::Curve> = crate::point_path::record_curves(chain)?.into_iter().map(|(curve, _)| curve).collect();
     let found = solidcore_ops::curve_plane::plane_of(&curves).map_err(|e| failed("the curve's plane", e.to_string()))?;
-    let plane = found
-        .and_then(|p| Plane::from_normal(Vec3::from(p.origin), Vec3::from(p.normal)))
-        .ok_or_else(|| KernelError::Invalid("not supported yet: extending up to a closed curve that lies in no plane".into()))?;
+    let plane =
+        found.and_then(|p| Plane::from_normal(Vec3::from(p.origin), Vec3::from(p.normal))).ok_or_else(|| KernelError::Invalid(NO_PLANE.into()))?;
     Ok(middles.iter().all(|p| plane.height(*p).abs() > on).then_some(plane))
 }
 
@@ -207,12 +216,11 @@ fn off_the_curve(body: &Body, out: &Body, tool: &SplitTool, chain: &[PathSeg]) -
         }
     }
     let curves = crate::point_path::record_curves(chain)?;
-    // The curve's ends, and the way it is swept there; none for a closed one.
-    let ends: Vec<(Vec3, Vec3)> = match (tool, chain.first(), chain.last()) {
-        (SplitTool::Curves3d { wires }, Some(a), Some(b)) if !closes(chain) => {
-            wires.iter().flat_map(|w| [(a.start(), w.along), (b.end(), w.along)]).collect()
-        }
-        _ => Vec::new(),
+    // The curve's ends, none for a closed one, and the way it is swept, none for its plane.
+    let ends = chain.first().zip(chain.last()).filter(|_| !closes(chain)).map(|(a, b)| [a.start(), b.end()]);
+    let along = match tool {
+        SplitTool::Curves3d { wires } => wires.first().map(|w| w.along),
+        _ => None,
     };
     let (mut beside, mut past): (Option<(f64, Vec3)>, Option<(f64, Vec3)>) = (None, None);
     let distance = |p: Vec3, curve: &brep::Curve, interval: [f64; 2]| -> Result<f64> {
@@ -232,10 +240,15 @@ fn off_the_curve(body: &Body, out: &Body, tool: &SplitTool, chain: &[PathSeg]) -
         // Nearest an end of the curve: past it, by its distance from the line the end is swept along,
         // or on that line and so beside it.
         let mut run = 0.0;
-        if let Some((end, along)) = ends.iter().find(|(e, _)| e.dist(p) <= nearest + 0.1 * on) {
-            let [a, b] = [*end - *along * (2.0 * nearest), *end + *along * (2.0 * nearest)];
-            let line = brep::Curve::Line { start: [a.x, a.y, a.z], end: [b.x, b.y, b.z] };
-            run = distance(p, &line, [0.0, 1.0])?;
+        if let Some(end) = ends.iter().flatten().find(|e| e.dist(p) <= nearest + 0.1 * on) {
+            run = match along {
+                Some(along) => {
+                    let [a, b] = [*end - along * (2.0 * nearest), *end + along * (2.0 * nearest)];
+                    let line = brep::Curve::Line { start: [a.x, a.y, a.z], end: [b.x, b.y, b.z] };
+                    distance(p, &line, [0.0, 1.0])?
+                }
+                None => nearest,
+            };
         }
         let (most, by) = if run > on { (&mut past, run) } else { (&mut beside, nearest) };
         if most.is_none_or(|(d, _)| by > d) {
