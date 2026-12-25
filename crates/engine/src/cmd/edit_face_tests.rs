@@ -1457,7 +1457,7 @@ fn an_own_surface_is_kept_in_a_moved_component_and_through_a_save() {
         let net = crate::kernel::nets::face_net(&body, 0, usize::MAX).unwrap();
         assert!(!net.trimmed && net.points.len() == 8);
         // the ends of its rulings are 15 mm apart, wherever the component put them
-        let long = |p: &[f64; 3], q: &[f64; 3]| (p.iter().zip(q).map(|(a, b)| (a - b).powi(2)).sum::<f64>().sqrt() - 15.0).abs() < 1e-9;
+        let long = |p: &[f64; 3], q: &[f64; 3]| (p.iter().zip(q).map(|(a, b)| (a - b) * (a - b)).sum::<f64>().sqrt() - 15.0).abs() < 1e-9;
         assert!(net.points.iter().all(|p| net.points.iter().any(|q| long(p, q))), "{:?}", net.points);
     };
     kept(&mut s);
