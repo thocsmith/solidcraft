@@ -60,9 +60,9 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
     Ok(SheetsMeeting { grown, cut_by, one_surface, ends_at, alone, notes })
 }
 
-/// How the sheets `bodies`, to keep the points of `listed`, meet as solidcore decides it, only the
-/// pairs `among` where it is given.
-fn decided(listed: &[ListedSheet<'_>], bodies: &[&Body], one_surface: &[bool], extend: bool, among: Option<&[[usize; 2]]>) -> Result<Meeting> {
+/// How the sheets `bodies`, to keep the points of `listed`, meet as solidcore decides it, with only the
+/// cuts `among`: the sheet that is cut and the one that cuts it.
+fn decided(listed: &[ListedSheet<'_>], bodies: &[&Body], one_surface: &[bool], extend: bool, among: &[[usize; 2]]) -> Result<Meeting> {
     let mut breps = Vec::with_capacity(bodies.len());
     for (sheet, body) in listed.iter().zip(bodies) {
         breps.push((crate::native::smlib_body(body)?, sheet.keep.iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(), touch_of(body)));
@@ -75,7 +75,7 @@ fn decided(listed: &[ListedSheet<'_>], bodies: &[&Body], one_surface: &[bool], e
         .zip(straight)
         .map(|(((body, keep, near), one), straight)| Listed { body, keep, near: *near, one: *one, straight })
         .collect();
-    solidcraft_smlib::trim::sheets_meeting(&given, extend, among).map_err(|e| crate::smlib_error("trim: how the surfaces meet", e))
+    solidcraft_smlib::trim::sheets_meeting(&given, extend, Some(among)).map_err(|e| crate::smlib_error("trim: how the surfaces meet", e))
 }
 
 /// The decision how the sheets `listed` meet, and each of them continued as it says; `None` for one that
@@ -83,18 +83,18 @@ fn decided(listed: &[ListedSheet<'_>], bodies: &[&Body], one_surface: &[bool], e
 ///
 /// With `extend` it says first who is brought to whom, and how far. How a sheet on a surface that
 /// ends then cuts is only known of the sheet as it was continued, so where there is one, the decision is
-/// that of the continued sheets as they are. Only the pairs of the first, and those that touch as
-/// listed, may meet in it: a sheet is continued a little farther than it has to, where it may touch
-/// another. Two that were brought to each other and then don't meet are let go, and the rest is
-/// decided and continued without them.
+/// that of the continued sheets as they are. A sheet is continued a little farther than it has to, and
+/// what it comes to there it isn't to cut. So only the cuts of the first may be made in it, and those by
+/// a sheet that touches the other as listed and is as it was. Two that were brought to each other and
+/// then don't meet are let go, and the rest is decided and continued without them.
 fn met_as_grown(listed: &[ListedSheet<'_>], one_surface: &[bool], extend: bool) -> Result<(Meeting, Vec<Option<Body>>)> {
     let as_listed: Vec<&Body> = listed.iter().map(|s| s.body).collect();
     let ends = |(body, one): (&&Body, &bool)| *one && !crate::splitface::tool_runs_on(body, 0);
     let again = extend && as_listed.iter().zip(one_surface).any(ends);
     let n = listed.len();
-    let mut among: Vec<[usize; 2]> = (0..n).flat_map(|i| (i + 1..n).map(move |j| [i, j])).collect();
+    let mut among: Vec<[usize; 2]> = (0..n).flat_map(|i| (0..n).filter(move |j| *j != i).map(move |j| [i, j])).collect();
     loop {
-        let met = decided(listed, &as_listed, one_surface, extend, Some(&among))?;
+        let met = decided(listed, &as_listed, one_surface, extend, &among)?;
         let mut grown = Vec::with_capacity(listed.len());
         for (sheet, meets) in listed.iter().zip(&met.sheets) {
             grown.push(if meets.lengths.is_empty() { None } else { Some(continued(sheet, meets)?) });
@@ -102,12 +102,15 @@ fn met_as_grown(listed: &[ListedSheet<'_>], one_surface: &[bool], extend: bool) 
         if !again {
             return Ok((met, grown));
         }
-        let brought = pairs(&met);
-        let may: Vec<[usize; 2]> = among.iter().copied().filter(|p| brought.contains(p) || met.touching.contains(p)).collect();
+        let brought = cuts(&met);
+        let touch = |[i, j]: &[usize; 2]| met.touching.contains(&[*i.min(j), *i.max(j)]);
+        let as_it_was = |j: usize| grown.get(j).is_some_and(Option::is_none);
+        let may: Vec<[usize; 2]> = among.iter().copied().filter(|c| brought.contains(c) || touch(c) && as_it_was(c[1])).collect();
         let now: Vec<&Body> = as_listed.iter().zip(&grown).map(|(b, g)| g.as_ref().unwrap_or(b)).collect();
-        let mut last = decided(listed, &now, one_surface, false, Some(&may))?;
-        let meet = pairs(&last);
-        let let_go = |p: &[usize; 2]| brought.contains(p) && !met.touching.contains(p) && !meet.contains(p);
+        let mut last = decided(listed, &now, one_surface, false, &may)?;
+        let made = cuts(&last);
+        let either = |all: &[[usize; 2]], [i, j]: &[usize; 2]| all.contains(&[*i, *j]) || all.contains(&[*j, *i]);
+        let let_go = |p: &[usize; 2]| either(&brought, p) && !touch(p) && !either(&made, p);
         if !among.iter().any(let_go) {
             // What stays apart, and what ends short, is what could not be brought together.
             last.notes.retain(|n| n.kind == Kind::Open);
@@ -118,10 +121,10 @@ fn met_as_grown(listed: &[ListedSheet<'_>], one_surface: &[bool], extend: bool) 
     }
 }
 
-/// The pairs of which one cuts the other, the lower place first.
-fn pairs(met: &Meeting) -> Vec<[usize; 2]> {
-    let cuts = met.sheets.iter().enumerate().flat_map(|(i, s)| s.cut_by.iter().map(move |j| [i.min(*j), i.max(*j)]));
-    cuts.collect()
+/// The cuts of `met`: the sheet that is cut, and the one that cuts it.
+fn cuts(met: &Meeting) -> Vec<[usize; 2]> {
+    let of = met.sheets.iter().enumerate().flat_map(|(i, s)| s.cut_by.iter().map(move |j| [i, *j]));
+    of.collect()
 }
 
 /// `sheet` continued as `meets` says, and checked against it.

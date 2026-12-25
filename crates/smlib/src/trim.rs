@@ -240,7 +240,7 @@ pub struct Listed<'a> {
 pub use solidcore_ops::sheets_meeting::{Kind, Meeting, Meets, Note};
 
 /// How the sheets of a list trimmed by one another meet, and how far each is continued first
-/// (`extend`), only the pairs `among` meeting where it is given: solidcore's `sheets_meeting`.
+/// (`extend`), with only the cuts `among` where it is given: solidcore's `sheets_meeting`.
 pub fn sheets_meeting(listed: &[Listed<'_>], extend: bool, among: Option<&[[usize; 2]]>) -> Result<Meeting> {
     core::trim::sheets_meeting(listed, extend, among)
 }

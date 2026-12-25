@@ -10,7 +10,7 @@
 //!
 //! How a sheet cuts depends on how far it was continued where its surface ends, as a B-spline one's
 //! does. So the caller asks again of the continued sheets, as they then are and without `extend`, and
-//! only of the pairs that were to meet (`among`): that answer is about the very sheets that are cut.
+//! only of the cuts that were to be made (`among`): that answer is about the very sheets that are cut.
 
 use std::collections::BTreeSet;
 
@@ -93,9 +93,9 @@ pub struct Meeting {
 impl Answer for Drawn {}
 impl Answer for Meeting {}
 
-/// How the sheets `listed` meet; without `extend` as they are drawn. With `among`, only those pairs
-/// may meet (the lower place first), and any other two leave each other alone. The answer is the same
-/// in every order of the list.
+/// How the sheets `listed` meet; without `extend` as they are drawn. With `among`, a sheet may only be
+/// cut by another where that names the two, the one that is cut first. The answer is the same in every
+/// order of the list.
 ///
 /// # Errors
 /// The kernel's: a face without a surface, a curve that can't be found, a stop.
@@ -132,10 +132,17 @@ pub fn sheets_meeting(
             let [a, b] = [s.on[0].sheet, s.on[1].sheet];
             [a.min(b), a.max(b)]
         };
-        let may = |s: &Stretch| among.is_none_or(|all| all.contains(&pair(s)));
         let as_they_are = |s: &Stretch| s.on.iter().all(|x| x.beyond.is_empty());
         let mut asked = taken.stretches.clone();
-        asked.retain(|s| may(s) && (extend || as_they_are(s)));
+        asked.retain(|s| extend || as_they_are(s));
+        if let Some(among) = among {
+            for s in &mut asked {
+                let [a, b] = &mut s.on;
+                a.uncut |= !among.contains(&[a.sheet, b.sheet]);
+                b.uncut |= !among.contains(&[b.sheet, a.sheet]);
+            }
+            asked.retain(|s| s.on.iter().any(|x| !x.uncut));
+        }
         let met = settle(&taken.cells, &asked, &mut poll)?;
         // One that isn't cut with another may stop short of it, and no note could say so.
         if let Some((on, why)) = as_drawn {
