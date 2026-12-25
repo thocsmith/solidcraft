@@ -1211,7 +1211,7 @@ impl<'a> Toward<'a> {
     fn of(x: &'a Body, y: &Body, one: bool) -> Result<Self> {
         let (rim, record) = (boundary(x)?, crate::native::brep_record(x)?);
         let faces = if one { 0..1 } else { 0..y.face_count() };
-        let gaps = faces.map(|face| Ok(Gap::Surface(ToolSide::of(&SplitTool::Face { body: y, face }, x)?))).collect::<Result<_>>()?;
+        let gaps: Vec<Gap> = faces.map(|face| Ok(Gap::Surface(ToolSide::of(&SplitTool::Face { body: y, face }, x)?))).collect::<Result<_>>()?;
         Ok(Toward { x, rim, record, gaps })
     }
 
