@@ -7354,7 +7354,6 @@ fn a_sheet_leaves_out_the_faces_its_neighbours_close_over() {
 /// every face closed: nothing is left.
 #[test]
 fn faces_with_no_place_to_meet_over_a_lost_one_are_not_joined() {
-    use solidcore::error::offset::OffsetFailure;
     use solidcore::math::Point3;
     use solidcore::primitive::api_primitives::create_box;
     let mut k = Kernel::default();
