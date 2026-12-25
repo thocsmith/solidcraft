@@ -588,11 +588,14 @@ fn rectangle(h: &mut Harness) -> Vec<Sel> {
     ["s1", "s2", "s3", "s4"].map(|id| crate::selection::curve_pick(id, sketch, None)).to_vec()
 }
 
-/// A quarter disc of radius 40 about (10, 0): its round side, and the id of its corner's point.
+/// A quarter disc of radius 40 about (10, 0), its straight sides `x` and `y`: its round side, and the
+/// point of its corner.
 fn fan(h: &mut Harness) -> (Sel, Sel) {
     h.app.run("sketch.create", json!({"plane":"XY","name":"Fan"})).unwrap();
     let c = 40.0 * std::f64::consts::FRAC_1_SQRT_2;
     h.app.run("sketch.arc.three_point", json!({"start":[50, 0],"end":[10, 40],"through":[10.0 + c, c],"id":"arc"})).unwrap();
+    h.app.run("sketch.line", json!({"points":[[10, 0], [50, 0]],"ids":["x"]})).unwrap();
+    h.app.run("sketch.line", json!({"points":[[10, 40], [10, 0]],"ids":["y"]})).unwrap();
     h.app.run("sketch.finish", json!({})).unwrap();
     let sketch = h.app.session.doc.find_feature("Fan").unwrap().id;
     (crate::selection::curve_pick("arc", sketch, None), Sel::SketchPoint { id: format!("{sketch}:arc.center") })
@@ -809,4 +812,61 @@ fn a_moved_parts_boundary_takes_no_point_in_an_edit() {
     let takes_points = |frame| window("Strip", frame).unwrap().1.iter().map(|i| i.accept & crate::selection::VERTICES != 0).collect::<Vec<_>>();
     assert_eq!(takes_points(&still), [true, true]);
     assert_eq!(takes_points(&moved), [false, false]);
+}
+
+/// The three-sided surface: the round side and the corner one way, the two straight sides across.
+/// The straight sides meet in the corner and are still two curves (V1 and V2), whichever input the
+/// corner is in. Without the corner picked they are one chain, as before.
+#[test]
+fn the_curves_across_from_a_point_stay_apart() {
+    let mut h = Harness::new();
+    let (arc, centre) = fan(&mut h);
+    let sketch = h.app.session.doc.find_feature("Fan").unwrap().id;
+    let [x, y] = ["x", "y"].map(|id| crate::selection::curve_pick(id, sketch, None));
+    let two = json!([{"sketch": sketch, "curves": ["x"]}, {"sketch": sketch, "curves": ["y"]}]);
+    started(&mut h, vec![x.clone(), y.clone()], vec![arc.clone(), centre.clone()]);
+    assert_eq!(sent_list(&h, "u"), two, "the corner among the cross curves");
+
+    // The list and its names go by the points as well: the same picks, with and without the corner.
+    let d = h.app.dialog.as_mut().unwrap();
+    d.inputs[0].items = vec![arc.clone()];
+    d.inputs[1].items = vec![x, y];
+    h.frames(2);
+    click(&mut h, "dialog:list_toggle:Cross curves");
+    assert!(shown("dialog:list:Cross curves:V1:remove") && !shown("dialog:list:Cross curves:V2:remove"), "one chain");
+    assert_eq!(sent_list(&h, "v"), json!([{"sketch": sketch, "curves": ["x", "y"]}]));
+    h.app.dialog.as_mut().unwrap().inputs[0].items.push(centre);
+    h.frames(2);
+    assert!(shown("dialog:list:Cross curves:V1:remove") && shown("dialog:list:Cross curves:V2:remove"), "two curves");
+    assert_eq!(sent_list(&h, "v"), two);
+
+    ok(&mut h);
+    let name = h.app.session.doc.features.last().unwrap().name.clone();
+    let FeatureKind::SurfaceNetwork { u, v, .. } = kind_of(&h, &name) else { panic!("not a network") };
+    assert_eq!((u.len(), v.len()), (2, 2));
+    let body = h.app.session.world_state().unwrap().bodies[0].name.clone();
+    let area = h.app.run("model.faces", json!({"body": body})).unwrap()["faces"][0]["area"].as_f64().unwrap();
+    assert!((area - std::f64::consts::PI * 400.0).abs() < 0.1, "a quarter disc of radius 40: {area}");
+}
+
+/// A three-sided surface a script saved opens and closes with OK as it was, on sketch curves and on
+/// the edges of a body.
+#[test]
+fn a_saved_three_sided_boundary_is_unchanged_by_ok() {
+    let mut h = Harness::new();
+    let _ = fan(&mut h);
+    h.app.run("surface.boundary", json!({"sketch":"Fan","u":["arc", {"point":[10, 0, 0]}],"v":["x", "y"],"name":"Disc"})).unwrap();
+    h.app.run("sketch.create", json!({"plane":"XY","name":"Tri"})).unwrap();
+    h.app.run("sketch.line", json!({"points":[[100, 0], [130, 0], [100, 30]],"closed":true})).unwrap();
+    h.app.run("sketch.finish", json!({})).unwrap();
+    h.app.run("solid.extrude", json!({"sketch":"Tri","distance":10,"body_name":"Prism"})).unwrap();
+    let edge = |x: i32, y: i32| json!({"body":"Prism","edges":[[x, y, 10]]});
+    h.app.run("surface.boundary", json!({"u":[edge(115, 15), {"point":[100, 0, 10]}],"v":[edge(115, 0), edge(100, 15)],"name":"Lid"})).unwrap();
+    for name in ["Disc", "Lid"] {
+        let saved = kind_of(&h, name);
+        edited(&mut h, name);
+        assert_eq!(sent_list(&h, "v").as_array().map(Vec::len), Some(2), "{name}");
+        ok(&mut h);
+        assert_eq!(kind_of(&h, name), saved, "{name}: opened and closed, nothing changes");
+    }
 }

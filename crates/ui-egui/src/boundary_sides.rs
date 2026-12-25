@@ -11,7 +11,8 @@
 //! after a side was set).
 //!
 //! A point picked as a curve is a side of no length, with curves running from it to the side
-//! across. It makes the picks a network, and is one of its curves in the list and in the tags.
+//! across. It makes the picks a network, and is one of its curves in the list and in the tags. The
+//! curves that run from it meet there and are still two curves, not one that turns the corner.
 
 use crate::SolveApp;
 use crate::dialogs::tool_body::{ToolBody, render};
@@ -65,6 +66,12 @@ pub(crate) fn point_of(s: &Session, pick: &Sel) -> Option<Vec3> {
         }
         _ => None,
     }
+}
+
+/// Where the picks that stand for a side are, in either input. The curves across meet there, and
+/// each stays a curve of its own.
+pub(crate) fn points(s: &Session, inputs: &[SelInput]) -> Vec<Vec3> {
+    inputs.iter().flat_map(|inp| &inp.items).filter_map(|pick| point_of(s, pick)).collect()
 }
 
 /// The setting kept for a side, if it has one.

@@ -69,7 +69,9 @@ pub(crate) struct Listed {
 }
 
 type Grouping = Result<Vec<(Chain, Vec<usize>)>, String>;
-type Memo = (u64, u64, Vec<Sel>, Grouping);
+/// The design's uid and revision, the picks, the points that stand for a side (in either input),
+/// and the curves they make.
+type Memo = (u64, u64, Vec<Sel>, Vec<Vec3>, Grouping);
 type GroupCache = std::sync::Arc<std::sync::Mutex<[Option<Memo>; 2]>>;
 
 /// Viewport tags and panel references share the grouping for this revision and selection.
@@ -80,19 +82,21 @@ pub(crate) struct Groups(std::sync::OnceLock<GroupCache>);
 impl Groups {
     fn grouped(&self, s: &Session, inputs: &[SelInput], i: usize) -> Grouping {
         let picks = items(inputs, i);
+        let points = crate::boundary_sides::points(s, inputs);
         let entries = self.0.get_or_init(Default::default);
         if let Ok(cache) = entries.lock()
-            && let Some(Some((uid, revision, held, result))) = cache.get(i)
+            && let Some(Some((uid, revision, held, apart, result))) = cache.get(i)
             && (*uid, *revision) == (s.uid, s.revision)
             && held == picks
+            && *apart == points
         {
             return result.clone();
         }
-        let result = crate::dialogs_surface::grouped(s, picks);
+        let result = crate::dialogs_surface::grouped_apart(s, picks, &points);
         if let Ok(mut cache) = entries.lock()
             && let Some(slot) = cache.get_mut(i)
         {
-            *slot = Some((s.uid, s.revision, picks.to_vec(), result.clone()));
+            *slot = Some((s.uid, s.revision, picks.to_vec(), points, result.clone()));
         }
         result
     }

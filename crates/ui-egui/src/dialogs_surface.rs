@@ -1380,6 +1380,12 @@ pub(crate) enum Chain {
 /// chain comes with the picks it holds (indices into `picks`, in pick order), so a list of
 /// curves and the command group the picks alike.
 pub(crate) fn grouped(s: &solidcraft_engine::Session, picks: &[Sel]) -> Result<Vec<(Chain, Vec<usize>)>, String> {
+    grouped_apart(s, picks, &[])
+}
+
+/// [`grouped`], with picks that meet at one of `sides` left apart: a point that stands for a side of
+/// a boundary is where the curves across start, each a curve of its own.
+pub(crate) fn grouped_apart(s: &solidcraft_engine::Session, picks: &[Sel], sides: &[Vec3]) -> Result<Vec<(Chain, Vec<usize>)>, String> {
     let st = crate::open_meshing::session_world(s);
     // Each pick: what it belongs to (a sketch or a body), its ends, and how it joins a chain.
     let mut parts: Vec<(Chain, [Vec3; 2])> = Vec::with_capacity(picks.len());
@@ -1425,7 +1431,8 @@ pub(crate) fn grouped(s: &solidcraft_engine::Session, picks: &[Sel]) -> Result<V
         (Chain::Edges { body: x, .. }, Chain::Edges { body: y, .. }) => x == y,
         _ => false,
     };
-    let meet = |a: &[Vec3; 2], b: &[Vec3; 2]| a.iter().any(|p| b.iter().any(|q| p.dist(*q) <= 1e-6 * (1.0 + p.len())));
+    let near = |p: Vec3, q: Vec3| p.dist(q) <= 1e-6 * (1.0 + p.len());
+    let meet = |a: &[Vec3; 2], b: &[Vec3; 2]| a.iter().any(|p| !sides.iter().any(|side| near(*p, *side)) && b.iter().any(|q| near(*p, *q)));
     // Union the picks that meet, keeping the first pick of each chain in front.
     let mut group: Vec<usize> = (0..parts.len()).collect();
     fn root(group: &[usize], mut i: usize) -> usize {
@@ -1464,6 +1471,8 @@ pub(crate) fn grouped(s: &solidcraft_engine::Session, picks: &[Sel]) -> Result<V
                 }
                 held.push(i);
             }
+            // A point joins nothing.
+            Some((_, Chain::Point(_), held)) => held.push(i),
             None => out.push((r, part, vec![i])),
         }
     }
@@ -1632,6 +1641,7 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                 None => {
                     // Each curve as the list names it (U1…, V1…): a curve on a body's edges with
                     // its own continuity and tangent strength, else the Continuity row's.
+                    let points = crate::boundary_sides::points(&app.session, inputs);
                     let side = |input: usize| -> Result<Vec<Value>, String> {
                         let picks = items(inputs, input);
                         let curve = |(c, held): (Chain, Vec<usize>)| match c {
@@ -1650,7 +1660,7 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                                 v
                             }
                         };
-                        Ok(grouped(&app.session, picks)?.into_iter().map(curve).collect())
+                        Ok(grouped_apart(&app.session, picks, &points)?.into_iter().map(curve).collect())
                     };
                     let u: Vec<Value> = side(0)?;
                     let v: Vec<Value> = side(1)?;
