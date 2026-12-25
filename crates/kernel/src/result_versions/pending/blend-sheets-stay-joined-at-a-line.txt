@@ -1,1 +1,1 @@
-blend: a round or a chamfer on a surface body whose sheets meet at a line leaves the sheets it does not reach sharing their corners, and builds on an edge at that line however the body was made
+blend: a round or a chamfer on a surface body whose sheets meet at a line leaves the sheets it does not reach sharing their corners, and builds on an edge at that line however the body was made (#40112)
