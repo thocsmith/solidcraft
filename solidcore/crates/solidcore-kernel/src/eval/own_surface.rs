@@ -7,9 +7,9 @@
 //! makes that surface; everything that reads a face as a net of four sides then reads this one.
 //!
 //! The proof is on the pcurves' control points, so it holds along the whole of each curve (convex
-//! hull): every use holds one parameter within [`SIDE_BAND`], the held values are one low and one
+//! hull): every use holds one parameter within `SIDE_BAND`, the held values are one low and one
 //! high value each way, the uses go once round the box, and putting them exactly on its sides moves
-//! no point of the surface under them by more than [`SIDE_GAP`] or half their edge's tolerance. A
+//! no point of the surface under them by more than `SIDE_GAP` or half their edge's tolerance. A
 //! loop without that proof keeps its trim.
 use super::pcurve::{segment_guide, Error, SIDE_BAND, SIDE_GAP};
 use super::vec::VecExt;
@@ -515,7 +515,7 @@ pub fn own_surface(surface: &Surface, uses: &[LoopUse<'_>]) -> Result<Option<Own
     }))
 }
 
-/// Whether two loops on `surface` reach equally far in its parameters, within [`SIDE_BAND`]: a loop
+/// Whether two loops on `surface` reach equally far in its parameters, within `SIDE_BAND`: a loop
 /// made from the other by cutting its face reaches less far where it was cut along a parameter
 /// line, so a box that reaches as far as the face it came from is that face, not cut. `false` for
 /// a loop with a pcurve whose reach its control points do not give.

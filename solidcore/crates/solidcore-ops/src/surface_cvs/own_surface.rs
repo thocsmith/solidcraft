@@ -31,14 +31,14 @@ fn unmade(e: solidcore::eval::pcurve::Error) -> Error {
     Error::Record(e.to_string())
 }
 
-/// A loop's uses: each one's pcurve, direction and its edge's tolerance.
-type Uses = Vec<(KernelCurve2, bool, f64)>;
+/// A use of a loop: its pcurve, direction and its edge's tolerance.
+type Use = (KernelCurve2, bool, f64);
 
 /// The one edge loop of `face` for the kernel; `None` for a face with holes or none.
 ///
 /// # Errors
 /// [`Error::Argument`] for a use of an edge the record has not.
-fn uses_of(body: &Brep, face: &Face) -> Result<Option<Uses>> {
+fn uses_of(body: &Brep, face: &Face) -> Result<Option<Vec<Use>>> {
     let [Loop::Edges { edges }] = face.loops.as_slice() else {
         return Ok(None);
     };
@@ -55,7 +55,7 @@ fn uses_of(body: &Brep, face: &Face) -> Result<Option<Uses>> {
         .map(Some)
 }
 
-fn loop_uses(uses: &Uses) -> Vec<LoopUse<'_>> {
+fn loop_uses(uses: &[Use]) -> Vec<LoopUse<'_>> {
     uses.iter()
         .map(|(pcurve, forward, tolerance)| LoopUse {
             pcurve,
@@ -82,7 +82,8 @@ fn trimmed_spline(face: &Face) -> bool {
 /// parameters, was not cut since and is left as it is, as is any face on another surface.
 ///
 /// # Errors
-/// [`Error::Record`] for a record the kernel refuses or a net it cannot cut; [`Error::Argument`] for a record whose loops name no edge of it.
+/// [`Error::Record`] for a record the kernel refuses or a net it cannot cut; [`Error::Argument`]
+/// for a record whose loops name no edge of it.
 pub fn own_surfaces(body: &Brep, before: &[&Brep]) -> Result<(Brep, OwnSurfaces)> {
     let mut out = body.clone();
     let mut done = OwnSurfaces::default();
@@ -126,7 +127,7 @@ fn had(
     before: &[&Brep],
     face: &Face,
     on: &solidcore::eval::Surface,
-    uses: Option<&Uses>,
+    uses: Option<&[Use]>,
 ) -> Result<bool> {
     for body in before {
         for old in body.faces.iter().filter(|f| f.surface == face.surface) {
