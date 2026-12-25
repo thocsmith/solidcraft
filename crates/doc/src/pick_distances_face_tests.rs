@@ -198,6 +198,30 @@ fn distances_given_on_their_own_are_kept_or_said_to_be_dropped() {
     }
 }
 
+/// Distances of a Surface Offset that only a newer build can read, and what they go with, go back
+/// into the file as they came, whatever this build changes of the feature: that build then sees
+/// that they are not the feature's any more. Nothing was dropped here, and nothing says so.
+#[test]
+fn a_note_on_distances_this_build_cannot_read_goes_back_with_them() {
+    let mut one = each();
+    if let FeatureKind::SurfaceOffset { face_distances, .. } = &mut one.features[0].kind {
+        face_distances.clear();
+    }
+    let mut file = saved(&one);
+    file["format"] = json!(format_string(FORMAT + 2));
+    let sloped = json!([{"slope": "4"}]);
+    let note = json!({"distance": "5", "picks": [[10.0, 0.0, 5.0], [20.0, 10.0, 5.0]]});
+    file["features"][0]["sloped"] = sloped.clone();
+    file["features"][0]["distances_saved_with"] = note.clone();
+    let mut opened = Document::from_json(&file.to_string()).unwrap();
+    assert!(opened.load_warnings.is_empty(), "{:?}", opened.load_warnings);
+    if let FeatureKind::SurfaceOffset { distance, .. } = &mut opened.features[0].kind {
+        *distance = "7".into();
+    }
+    let back = &saved(&opened)["features"][0];
+    assert_eq!((&back["distance"], &back["sloped"], &back["distances_saved_with"]), (&json!("7"), &sloped, &note));
+}
+
 /// `each` with its second face's distance going from 10 at x = 20, y = 0 to 4 at y = 20, or
 /// without distances of its picks' own, one going from 5 to 4 over every face.
 fn varying(of_one_pick: bool) -> Document {
