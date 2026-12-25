@@ -228,3 +228,26 @@ fn parallel_sheets_are_refused() {
         }
     }
 }
+
+/// Two sheets of two flat faces each, over the polylines (5, 0) (10, 0) (15, 3) and (0, 5) (0, 10)
+/// (3, 15), 10 high: their near faces run on to the z axis.
+#[test]
+fn sheets_of_several_faces_run_on_past_their_near_faces() {
+    let bent = |points: [[f64; 2]; 3]| {
+        let at = points.map(|p| Vec2::new(p[0], p[1]));
+        crate::extrude_sheet(&Plane::XY, &[vec![Seg2::Line { a: at[0], b: at[1] }, Seg2::Line { a: at[1], b: at[2] }]], 0.0, 10.0).unwrap()
+    };
+    let (a, b) = (bent([[5.0, 0.0], [10.0, 0.0], [15.0, 3.0]]), bent([[0.0, 5.0], [0.0, 10.0], [3.0, 15.0]]));
+    assert_eq!((a.face_count(), b.face_count()), (2, 2));
+    meets_along("bent", &a, &b, &[[Vec3::ZERO, Vec3::new(0.0, 0.0, 10.0)]]);
+}
+
+/// A floor over y = 0…10 and a wall over y = 20…30 pass beside each other: past the edges that face the
+/// other they come to the same line, x = 0, z = 0, but to no point of it both have. Refused.
+#[test]
+fn sheets_that_pass_beside_each_other_are_refused() {
+    let (a, b) = (level([-30.0, 0.0], [-5.0, 10.0]), wall([20.0, 30.0], [4.0, 24.0]));
+    for (x, y) in [(&a, &b), (&b, &a)] {
+        assert!(matches!(meeting_edges_past(x, None, y, None, 1e-3), Err(KernelError::Invalid(_))));
+    }
+}
