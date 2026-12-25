@@ -1458,7 +1458,7 @@ fn faces_along(b: &Body, e: usize) -> Option<usize> {
 }
 
 /// Points along record edges `edges` of `b` ([`CROSSING_SAMPLES`] inside each), added to `out`.
-fn curve_points(b: &Body, edges: Vec<usize>, out: &mut Vec<Vec3>) -> Result<()> {
+pub(crate) fn curve_points(b: &Body, edges: Vec<usize>, out: &mut Vec<Vec3>) -> Result<()> {
     for i in edges {
         let e = b.record().edges.get(i).ok_or_else(|| failed("crossing", "a meeting edge is missing"))?;
         let c = ExactCurve::read(e.parameters()).map_err(|err| failed("crossing", err.to_string()))?;
