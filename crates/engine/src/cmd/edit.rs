@@ -2947,8 +2947,7 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
         nf.edge_refs = solidcraft_doc::edge_refs(&before, body, &solidcraft_doc::plain(a));
         nf.edge_names = solidcraft_doc::edge_names_for(&before, body, &solidcraft_doc::plain(a));
     }
-    // A patch's or a boundary surface's edges picked anew: their names now (#33103), each with
-    // where its edge is, which stays with the name it is kept for (#37158). An edit of
+    // A patch's or a boundary surface's edges picked anew: their names now (#33103). An edit of
     // anything else leaves the names alone, the picks being where the edges were, not where they are.
     // Picks sent again at the same coordinates are named anew too, as a blend's are. A pick the
     // edit leaves as it was keeps the name it has: its point may be where the edge was, where no
@@ -2981,8 +2980,8 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
                 .collect()
         };
         let (now_flat, was_flat) = (flat(&now), flat(&was));
-        // The name a pick has from before the edit, with where its edge was, when the edit left the
-        // pick as it was.
+        // The name a pick has from before the edit, when the edit left the pick as it was. With each
+        // name goes where its edge was when it was named (#37158).
         let named = |(_, name): &(EdgeRef, String)| !name.is_empty();
         let kept = |pick: &(Option<String>, cad_values::Vec3)| {
             (now.0 == was.0)
