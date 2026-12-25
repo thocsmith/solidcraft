@@ -1,3 +1,7 @@
+check|root|cargo check -p solidcraft-ui-egui --all-targets
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- surface_extrude surface_revolve to_object_carried surf_rows surface_sides
+ui-all|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- dialogs_all_tests primitive_units
+clippy|root|cargo clippy -p solidcraft-ui-egui --all-targets -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
@@ -18,4 +22,3 @@ x-ui-text-ids|root|cargo xtask ui-text-ids
 x-skills|root|cargo xtask skills
 x-format-pending|root|bash scripts/test-format-pending.sh
 x-versions-pending|root|bash scripts/test-result-versions-pending.sh
-chk-ui|root|cargo check -p solidcraft-ui-egui --all-targets --message-format short
