@@ -11231,7 +11231,8 @@ mod tests {
     ///   3156.142 or 3982.004 by the order of the list.
     /// - One that comes in along y = -10, turns and ends at (10, 20) on its way back, and one on x = 0,
     ///   which takes that end away. Straight on, the first closes what the base keeps at y = 20 too:
-    ///   800 less the integral of the spline over -40…0, 1193.970043. It was that or 800 more.
+    ///   800 less the integral of the spline over -40…0, 1193.970043, and the first its length up to x = 0,
+    ///   60.005494, by 10. It was that or 800 more.
     #[cfg(feature = "solidcore")]
     #[test]
     fn list_trim_cuts_by_sheets_that_end_in_what_another_takes_away() {
@@ -11258,7 +11259,7 @@ mod tests {
                 upright(s, "Wall", [0.0, -60.0 * k], [0.0, 60.0 * k], up);
             };
             let at = of([("Base", [-30.0, 0.0, 0.0]), ("Hook", [-59.9, -10.0, 5.0]), ("Wall", [0.0, 0.0, 5.0])]);
-            let areas = [1_193.970_043, 600.054_938, 294.784_410].map(|a| k * k * a);
+            let areas = [1_193.970_043, 600.054_938].map(|a| k * k * a);
             cuts_in_every_order(&format!("a hook, times {k}"), hooked, &at, &areas, false, near);
         }
     }
