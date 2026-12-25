@@ -415,13 +415,14 @@ fn surface_extend_and_trim_contracts_and_replies() {
     let params = json!({"body": "Sheet", "edges": [[22, 20, 1], [20, 24, 1]], "up_to": "each_other"});
     assert!(conforms(extend_schema, extend_schema, &params), "{params}");
     // Several bodies and faces, a list of `{body}` and `{body, point}`, and nothing else in it.
+    // Read on that alternative alone: `conforms` reads no `const`, and lets any value be a word.
+    let lists = extend_schema["properties"]["up_to"]["anyOf"].as_array().and_then(|a| a.iter().find(|t| t["type"] == "array")).unwrap();
     for (list, fits) in [
         (json!([{"body": "A"}, {"body": "B", "point": [1, 2, 3]}]), true),
         (json!([]), false),
         (json!([{"body": "A"}, {"origin": [0, 0, 0], "normal": [0, 0, 1]}]), false),
     ] {
-        let params = json!({"body": "Sheet", "edges": [[22, 20, 1]], "up_to": list});
-        assert_eq!(conforms(extend_schema, extend_schema, &params), fits, "{params}");
+        assert_eq!(conforms(extend_schema, lists, &list), fits, "{list}");
     }
     // `conforms` reads no `const`, so the words `up_to` takes are read from the schema itself:
     // its alternatives' consts are the two words, and no other.
