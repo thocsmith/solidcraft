@@ -999,6 +999,9 @@ crates/solidcore-kernel/src/query/poly.rs	PolyBrep::face_normal	int-rem	2	proven
 crates/solidcore-kernel/src/query/poly.rs	PolyBrep::face_normal	int-rem	3	proven	(ii + 2) % total	inside total > 3 branch
 crates/solidcore-kernel/src/query/poly.rs	PolyBrep::link_radials	int-rem	1	proven	(i + 1) % n	inside edges.iter().enumerate(), so n = edges.len() > 0
 crates/solidcore-kernel/src/query/poly.rs	PolyBrep::link_radials	int-rem	2	proven	(i + n - 1) % n	inside edges.iter().enumerate(), so n = edges.len() > 0
+crates/solidcore-kernel/src/query/sheet_layout.rs	Drawn::face	rotate	1	proven	rotate_left(i)	i is a position found in runs, so below its length
+crates/solidcore-kernel/src/query/sheet_layout.rs	Own::chart	Vec::swap_remove	1	proven	swap_remove(outer)	outer is taken from 0..rings.len()
+crates/solidcore-kernel/src/query/sheet_layout.rs	Own::join	Vec::swap_remove	1	proven	swap_remove(i)	i is taken from 0..open.len()
 crates/solidcore-kernel/src/query/tess.rs	TessSrfCache::implant_uv_segment	Vec::insert	1	proven	insert(0, TessHandle::PolyEdge(segment))	index 0 is never past the end
 crates/solidcore-kernel/src/surface/bspline_coincide.rs	AxisExtraction::apply	Vec::insert	1	proven	insert(k, k_pole)	work.get(k)? established k < len without an intervening mutation. Initial capacity reserves input.len() + insertions.len() using checked_add and try_reserve_exact, and exactly one pole is added per insertion.
 crates/solidcore-kernel/src/surface/bspline_coincide.rs	AxisExtraction::new	Vec::insert	1	proven	insert(at, t)	at = k.checked_add(1)?; the preceding guard rejects at > knots.len(), and knots.try_reserve(1) succeeds before insertion.

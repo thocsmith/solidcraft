@@ -13767,8 +13767,9 @@ mod tests {
 
     /// A sheet of two faces, 18 and 15 long and 10 high round the corner at (20, 10), whose one end stops 2
     /// short of a sheet on x = 0 and whose other end 5 short of one on y = 30. Each end goes by its own
-    /// distance: 330 + 20 + 50. The one on x = 0 is cut in half, 100, and the other keeps its 20 up to
-    /// x = 20, 200. It was refused: the distances were read by the wrong numbers.
+    /// distance: 330 + 20 + 50. The one on x = 0, 20 long, is cut at y = 10 and stops 10 short of the
+    /// other, which starts at x = 0: it is continued to y = 30 there, 20 · 10. The other keeps its 20 up
+    /// to x = 20, 200. It was refused: the distances were read by the wrong numbers.
     #[cfg(feature = "solidcore")]
     #[test]
     fn list_trim_continues_two_ends_of_a_sheet_of_two_faces_each_by_its_own_distance() {
@@ -13780,7 +13781,7 @@ mod tests {
             upright(s, "D", [0.0, 30.0], [40.0, 30.0], [0.0, 10.0]);
         };
         let at = [("P", [10.0, 10.0, 5.0]), ("C", [0.0, 15.0, 5.0]), ("D", [10.0, 30.0, 5.0])];
-        cuts_in_every_order("two ends of two faces", draw, &at, &[400.0, 100.0, 200.0], true, |_| 1e-6);
+        cuts_in_every_order("two ends of two faces", draw, &at, &[400.0, 200.0, 200.0], true, |_| 1e-6);
     }
 
     /// Two all but flat sheets that stop 6 short of their corner at 0 / 0, where the base keeps what is below
@@ -13904,7 +13905,7 @@ mod tests {
             let mut trim = list_trim(&order.map(|i| at[i]), false);
             trim["stitch"] = json!(false);
             run(&mut s, "surface.trim", trim);
-            for (name, want) in [("One", 3_253.0185), ("Two", 3_438.1819), ("Dome", 594.8984)] {
+            for (name, want) in [("One", 3_253.018_5), ("Two", 3_438.181_9), ("Dome", 594.8984)] {
                 assert!((area(&s, name) - want).abs() < 1e-3, "{order:?}: {name} {} against {want}", area(&s, name));
             }
         }
