@@ -46,30 +46,36 @@ crate::dialog_descriptor::dialog_descriptors! {
         } => json!({"thickness": thickness, "symmetric": symmetric, "operation": OPS.get(*operation).copied().unwrap_or("new")});
         // `to_object`: the edges go up to the plane, face or body in the To Object input, not a
         // distance; `each_other`: the end edges of two faces at a corner are extended at each
-        // other (Each Other, #31078), no distance either. An extension back to the surface's own
-        // bounds shows as Distance (its `up_to` kept as stored).
+        // other (Each Other, #31078), no distance either; `bounds`: the face goes back to its
+        // surface's own bounds (Back to Bounds), with no distance, Type or Continuity to choose.
         // `mode`: how the surface goes on past its edges: 0 natural (the default, not sent), 1
         // tangent (G1, flat), 2 curvature (G2), as the Continuity row shows them, 3 a law
         // extension (Type: Angle), which leaves the edges at `angle` to the surface (#22415), or 4
         // a perpendicular one (Type: Perpendicular): a law extension at a right angle, toward the
         // side the face's normal points to, or the other side with `flip`. The angle is sent with
-        // a law extension only: the command refuses it with any other mode.
+        // a law extension only: the command refuses it with any other mode. An extent that can't
+        // take the mode chosen for another one sends natural ([`extend_sent_mode`]).
+        // `extend_target`: up to a whole surface body, that body grows to meet the extension too
+        // (Extend the target too, [`extend_options`]); sent with a whole body only (`commands`).
         Extend("surface.extend", "EXTEND", [("Edges", EDGES, true)],
-            FeatureKind::SurfaceExtend { distance, up_to, mode, angle, .. }) {
+            FeatureKind::SurfaceExtend { distance, up_to, mode, angle, extend_target, .. }) {
             distance: String = "10 mm".into() => distance.to_string(),
             to_object: bool = false => matches!(up_to, Some(ExtendTo::Plane(_) | ExtendTo::Face(_) | ExtendTo::Body(_))),
             each_other: bool = false => matches!(up_to, Some(ExtendTo::EachOther)),
+            bounds: bool = false => matches!(up_to, Some(ExtendTo::Bounds)),
             mode: usize = 0 => extend_mode_index(*mode, angle.as_ref().map(ToString::to_string).as_deref()),
             angle: String = EXTEND_ANGLE.into() => angle.as_ref().map_or_else(|| EXTEND_ANGLE.to_string(), ToString::to_string),
             flip: bool = false => angle.as_ref().is_some_and(|a| a.to_string().trim() == EXTEND_RIGHT_ANGLES[1]),
+            extend_target: bool = false => *extend_target,
         } => {
-            let mut p = if *to_object || *each_other { json!({}) } else { json!({"distance": distance}) };
-            if let Some(word) = EXTEND_MODES.get(*mode).filter(|_| *mode > 0) {
+            let mut p = if *to_object || *each_other || *bounds { json!({}) } else { json!({"distance": distance}) };
+            let mode = extend_sent_mode(*mode, *each_other, *bounds);
+            if let Some(word) = EXTEND_MODES.get(mode).filter(|_| mode > 0) {
                 p["mode"] = json!(word);
             }
-            if *mode == EXTEND_LAW {
+            if mode == EXTEND_LAW {
                 p["angle"] = json!(angle);
-            } else if *mode == EXTEND_PERPENDICULAR {
+            } else if mode == EXTEND_PERPENDICULAR {
                 p["mode"] = json!("law");
                 p["angle"] = json!(EXTEND_RIGHT_ANGLES[usize::from(*flip)]);
             }
@@ -275,8 +281,9 @@ impl Surf {
     pub fn primary(&mut self) -> Option<(&'static str, ValueKind, &mut String)> {
         Some(match self {
             Surf::Thicken { thickness, .. } => ("Thickness", ValueKind::Length, thickness),
-            // Extending to an object, or two faces at each other, has no distance to drag.
-            Surf::Extend { to_object: true, .. } | Surf::Extend { each_other: true, .. } => return None,
+            // Extending to an object, two faces at each other, or back to the surface's bounds has
+            // no distance to drag.
+            Surf::Extend { to_object: true, .. } | Surf::Extend { each_other: true, .. } | Surf::Extend { bounds: true, .. } => return None,
             Surf::Extrude { to_object: true, to_offset, .. } => ("To Offset", ValueKind::Length, to_offset),
             // To Next has no length to type or drag: the bodies in the way end the walls.
             Surf::Extrude { to_next: true, .. } => return None,
@@ -545,22 +552,43 @@ const BOUNDARY_OPS: [&str; 2] = ["New Body", "Join"];
 /// Which holes Untrim takes away: every one, the picked ones, or none (the outer boundary only).
 const UNTRIM_HOLES: [&str; 3] = ["All", "Picked", "None"];
 
-/// How far Extend goes: a distance, up to a picked plane, face or body, or two faces' end edges
-/// at each other.
-const EXTENTS: [&str; 3] = ["ui.distance", "ui.to_object", "ui.extend_each_other"];
+/// How far Extend goes: a distance, up to a picked plane, face or body, two faces' end edges at
+/// each other, or back to the surface's own bounds.
+const EXTENTS: [&str; 4] = ["ui.distance", "ui.to_object", "ui.extend_each_other", "ui.extend_bounds"];
 
 /// Whether Extend's kept `up_to` (in the window's `extra`) is a plane, face or body the window
-/// couldn't pick, which To Object keeps: not a null (one already dropped), nor `bounds`, which
-/// goes with Distance as stored, nor `each_other`, which Each Other shows.
+/// couldn't pick, which To Object keeps: not a null (one already dropped), nor `bounds` or
+/// `each_other`, which are extents of their own.
 pub(crate) fn extend_kept_target(v: &Value) -> bool {
     !v.is_null() && v != "bounds" && v != "each_other"
 }
 
-/// Whether Extend's Distance drops the kept `up_to` (in the window's `extra`): a plane, face or
-/// body the window couldn't pick ([`extend_kept_target`]), or a stored Each Other, so the edit
-/// clears it from the feature; `bounds` goes with Distance as stored.
+/// Whether Extend's Distance drops the kept `up_to` (in the window's `extra`), so the edit clears
+/// it from the feature: a plane, face or body the window couldn't pick ([`extend_kept_target`]),
+/// or a stored Each Other or Back to Bounds.
 pub(crate) fn extend_dropped_by_distance(v: &Value) -> bool {
-    extend_kept_target(v) || v == "each_other"
+    !v.is_null()
+}
+
+/// The `mode` an extension sends, as the dialog's index: the one its rows show. Each Other only
+/// continues the faces and Back to Bounds is the surface itself, so a Type or Continuity chosen
+/// for another extent waits there, unsent, until that extent is chosen again.
+fn extend_sent_mode(mode: usize, each_other: bool, bounds: bool) -> usize {
+    if bounds || (each_other && mode >= EXTEND_LAW) { 0 } else { mode }
+}
+
+/// Extend's Options, the last of its rows. Extend the target too shows with a whole surface body in
+/// To Object: a solid's faces can't grow, and a plane or one face has nothing to. Turned on, it
+/// stays shown while a body is picked, so it can be turned off.
+pub(crate) fn extend_options(app: &SolveApp, host: &mut impl ToolBody, k: &mut Surf, inputs: &[SelInput]) {
+    let Surf::Extend { to_object: true, extend_target, .. } = k else { return };
+    let Some(Sel::Body { name }) = inputs.iter().find(|i| i.label == EXTEND_TO).and_then(|i| i.items.first()) else { return };
+    let solid = crate::open_meshing::session_world(&app.session).body(name).is_some_and(|b| !b.is_surface());
+    if solid && !*extend_target {
+        return;
+    }
+    let target = Field::toggle("extend_target", "ui.extend_target_too", extend_target).with_help(tr!("ui.extend_target_too_tip"));
+    render(host, [Field::options("extend_options", vec![target])]);
 }
 
 /// Extend's `mode` words by the dialog's index: natural, then tangent (G1) and curvature (G2), the
@@ -805,25 +833,42 @@ pub(crate) fn rows(
                 [Field::choice("th_op", "Operation", operation, &crate::dialogs_new_component::LABELS).reveals(&[crate::dialogs::targets::TARGETS])],
             );
         }
-        Surf::Extend { distance, to_object, each_other, mode, angle, flip } => {
-            let mut extent = if *each_other { 2 } else { usize::from(*to_object) };
-            render(host, [Field::choice("sx_ext", "Extent Type", &mut extent, &EXTENTS).reveals(&[EXTEND_TO])]);
+        Surf::Extend { distance, to_object, each_other, bounds, mode, angle, flip, .. } => {
+            let mut extent = if *bounds {
+                3
+            } else if *each_other {
+                2
+            } else {
+                usize::from(*to_object)
+            };
+            render(
+                host,
+                [Field::choice("sx_ext", "Extent Type", &mut extent, &EXTENTS).reveals(&[EXTEND_TO]).with_help(tr!("ui.extend_extent_tip"))],
+            );
             *to_object = extent == 1;
             *each_other = extent == 2;
+            *bounds = extent == 3;
             drafts.pick(inputs, active, EXTEND_TO, EXTEND_TARGETS, *to_object);
-            // Each Other has no distance: the two faces go as far as they need to meet.
+            // Each Other has no distance: the two faces go as far as they need to meet. Nor has
+            // Back to Bounds: the face goes as far as its surface does.
             if extent == 0 {
                 enter |= render(host, [Field::expr("distance", "Distance", distance, "")]);
             }
+            // Back to Bounds is the surface itself: no Type or Continuity to choose.
+            if *bounds {
+                return enter;
+            }
             // Type: the surface goes on, as the Continuity row says, a strip stands square to the
             // surface (Flip: on the other side), or a law strip leaves the edges at the Angle. Each
-            // shows its own row.
+            // shows its own row. Each Other only continues the faces: it has no Type row.
             let mut kind = match *mode {
-                EXTEND_PERPENDICULAR => 1,
-                EXTEND_LAW => 2,
+                EXTEND_PERPENDICULAR if !*each_other => 1,
+                EXTEND_LAW if !*each_other => 2,
                 _ => 0,
             };
-            render(host, [Field::choice("sx_type", "Type", &mut kind, &EXTEND_TYPES).with_help(tr!("ui.extend_type_tip"))]);
+            if !*each_other {
+                render(host, [Field::choice("sx_type", "Type", &mut kind, &EXTEND_TYPES).with_help(tr!("ui.extend_type_tip"))]);
+            }
             if kind == 1 {
                 *mode = EXTEND_PERPENDICULAR;
                 render(host, [Field::toggle("sx_flip", "Flip", flip)]);
@@ -831,16 +876,20 @@ pub(crate) fn rows(
                 *mode = EXTEND_LAW;
                 enter |= render(host, [Field::expr("angle", "Angle", angle, "")]);
             } else {
-                if *mode >= EXTEND_LAW {
+                if *mode >= EXTEND_LAW && !*each_other {
                     *mode = 0;
                 }
-                // The shared continuity picker, with Natural (the surface itself) first.
-                let mut level = (*mode > 0).then_some(*mode);
+                // The shared continuity picker, with Natural (the surface itself) first. A strip's
+                // Type waiting for another extent shows as Natural, which Each Other sends.
+                let mut level = (*mode > 0 && *mode < EXTEND_LAW).then_some(*mode);
+                let shown = level;
                 // Natural's own hover line first, then a line per level.
                 let levels = extend_levels(level);
                 let help = format!("{}\n{}", tr!("ui.extend_natural_tip"), continuity_help(levels, None));
                 continuity::field_with_own("sx_cont", "Continuity", "ui.extend_natural", &mut level, levels, &help, |field| render(host, [field]));
-                *mode = level.unwrap_or(0);
+                if level != shown {
+                    *mode = level.unwrap_or(0);
+                }
             }
         }
         Surf::Revolve { angle, symmetric, .. } => {
@@ -1800,7 +1849,16 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             need(0, "a body or some of its faces")?;
             let (body, faces) = body_and_faces(items(inputs, 0))?;
             let cmd = if matches!(k, Surf::Unstitch) { "surface.unstitch" } else { "surface.reverse_normal" };
-            (cmd, json!({"body": body, "faces": faces}))
+            let mut p = json!({"body": body, "faces": faces});
+            // Edges an Unstitch opens, kept from the feature (Edit Feature): on the body they were
+            // picked on, while no faces are picked instead.
+            if let (Surf::Unstitch, Some(edges)) = (k, extra.get("edges"))
+                && p["faces"].as_array().is_none_or(Vec::is_empty)
+                && extra.get("edges_body") == Some(&p["body"])
+            {
+                p["edges"] = edges.clone();
+            }
+            (cmd, p)
         }
         Surf::Stitch { tolerance } => {
             need(0, "the surfaces to stitch")?;
@@ -1840,27 +1898,32 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             crate::dialogs::put_bodies_and_features(&mut p, items(inputs, 0), "bodies", "body_features", None);
             ("surface.thicken", p)
         }
-        Surf::Extend { to_object, each_other, .. } => {
+        Surf::Extend { to_object, each_other, bounds, extend_target, .. } => {
             need(0, "the edges to extend")?;
             let body =
                 items(inputs, 0).iter().find_map(|x| if let Sel::Edge { body, .. } = x { Some(body.clone()) } else { None }).unwrap_or_default();
             let edges: Vec<Value> = items(inputs, 0).edge_points().into_iter().map(pt).collect();
             let mut p = json!({"body": body, "edges": edges});
             let picked = inputs.iter().find(|i| i.label == EXTEND_TO).and_then(|i| i.items.first());
-            // A plane or face kept from the feature (one the dialog can't pick); a stored "bounds"
-            // goes with Distance, and a null is one Distance dropped. Distance drops a kept target
-            // or a stored Each Other.
+            // A plane or face kept from the feature (one the dialog can't pick); a null is one
+            // Distance dropped. Distance drops a kept target, or a stored Each Other or Back to
+            // Bounds.
             let kept = extra.get("up_to").is_some_and(extend_kept_target);
             let dropped = extra.get("up_to").is_some_and(extend_dropped_by_distance);
-            // Each Other sends its word, whatever was stored.
+            // Back to Bounds and Each Other send their words, whatever was stored.
             match (*each_other, *to_object, picked) {
+                _ if *bounds => p["up_to"] = json!("bounds"),
                 (true, ..) => p["up_to"] = json!("each_other"),
                 (_, true, Some(Sel::Plane { name, feature })) => p["up_to"] = json!(Sel::pick_key(name, *feature)),
                 (_, true, Some(Sel::Face { body, point, .. })) => p["up_to"] = json!({"body": body, "point": pt(*point)}),
-                (_, true, Some(Sel::Body { name })) => p["up_to"] = json!({"body": name}),
+                (_, true, Some(Sel::Body { name })) => {
+                    p["up_to"] = json!({"body": name});
+                    // Said when it is off too: an edit that leaves it out keeps the feature's own.
+                    p["extend_target"] = json!(extend_target);
+                }
                 (_, true, None) if kept => {}
                 (_, true, _) => return Err("select the plane, face or body to extend up to first".into()),
-                // A distance replaces the kept target, or the stored Each Other.
+                // A distance replaces the kept target, or the stored Each Other or Back to Bounds.
                 (_, false, _) if dropped => p["up_to"] = Value::Null,
                 (_, false, _) => {}
             }
@@ -1871,25 +1934,23 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                 if items(inputs, i).is_empty() { Err(app.tr(message).to_string()) } else { Ok(()) }
             };
             need_trim(0, msg!("ui.trim_select_surface"))?;
-            need_trim(2, msg!("ui.trim_select_keep"))?;
             let body = items(inputs, 0).body_names().into_iter().next().ok_or_else(|| tr!(app, "ui.trim_select_surface").to_string())?;
-            // One point keeps its side, several the regions they pick.
-            let points = |i: usize| -> Option<Value> {
-                let pts: Vec<Value> =
-                    items(inputs, i).iter().filter_map(|x| if let Sel::Face { point, .. } = x { Some(pt(*point)) } else { None }).collect();
-                match pts.as_slice() {
-                    [] => None,
-                    [one] => Some(one.clone()),
-                    _ => Some(json!(pts)),
+            // The points the box shows, or all the feature has while the box is as Edit Feature
+            // filled it: points off every face are not shown ([`TRIM_SAVED_KEEPS`]).
+            let points = |i: usize, saved: &str| -> Option<Value> {
+                let picked = trim_keep_picks(items(inputs, i));
+                match extra.get(saved) {
+                    Some(saved) if saved.get("picks") == Some(&json!(picked)) => saved.get("points").cloned(),
+                    _ => picked,
                 }
             };
+            let [saved_keep, saved_keep_with] = TRIM_SAVED_KEEPS;
             let mut p = Map::from_iter([
                 ("body".into(), json!(body)),
-                ("keep".into(), points(2).ok_or_else(|| tr!(app, "ui.trim_select_keep").to_string())?),
+                ("keep".into(), points(2, saved_keep).ok_or_else(|| tr!(app, "ui.trim_select_keep").to_string())?),
             ]);
             if let Some(other) = items(inputs, 3).body_names().into_iter().next() {
-                need_trim(4, msg!("ui.trim_select_other_keep"))?;
-                let keep_with = points(4).ok_or_else(|| tr!(app, "ui.trim_select_other_keep").to_string())?;
+                let keep_with = points(4, saved_keep_with).ok_or_else(|| tr!(app, "ui.trim_select_other_keep").to_string())?;
                 // The further surfaces of a trim of three or more, as the feature had them (a
                 // surface now picked as the first other, or as the trimmed one, is not named twice).
                 let more: Vec<(&Value, &Value)> =
@@ -2056,9 +2117,15 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
         // A ruled surface's kept direction is used above, or dropped with its mode.
         // The Component name goes with New Component only (`dialogs_new_component::apply`).
         // A kept plane is sent above, and only while nothing else is picked in its place.
-        let replaced = |k: &str| k == "plane" && matches!(cmd, "solid.split_face" | "surface.trim");
+        // An Unstitch's kept edges are sent above, and only on their body with no faces picked.
+        let replaced = |k: &str| {
+            (k == "plane" && matches!(cmd, "solid.split_face" | "surface.trim")) || (matches!(k, "edges" | "edges_body") && cmd == "surface.unstitch")
+        };
         for (k, v) in extra.iter().filter(|(k, _)| {
-            !(cmd == "surface.ruled" && k.as_str() == "direction") && k.as_str() != crate::dialogs_new_component::NAME && !replaced(k)
+            !(cmd == "surface.ruled" && k.as_str() == "direction")
+                && k.as_str() != crate::dialogs_new_component::NAME
+                && !TRIM_SAVED_KEEPS.contains(&k.as_str())
+                && !replaced(k)
         }) {
             m.entry(k.clone()).or_insert_with(|| v.clone());
         }
@@ -2084,6 +2151,41 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
     Ok(vec![(cmd.to_string(), p)])
 }
 
+/// What Edit Feature keeps of a Trim whose points to keep are not all on a face, for the trimmed
+/// sheet and for the first other one: `picks`, what its box shows of them, and `points`, all of
+/// them. Sent back until the box changes ([`drop_changed_trim_keeps`]); never command fields
+/// themselves.
+const TRIM_SAVED_KEEPS: [&str; 2] = ["saved_keep_points", "saved_keep_with_points"];
+
+/// Called after a change to a dialog's picks: a Trim box to keep that no longer shows what Edit
+/// Feature filled it with loses its saved points for good, so taking the new pick out again does
+/// not bring them back. The other box keeps its own.
+pub(crate) fn drop_changed_trim_keeps(kind: &Kind, inputs: &[SelInput], extra: &mut Map<String, Value>) {
+    if !matches!(kind, Kind::Surface(Surf::Trim { .. })) {
+        return;
+    }
+    for (i, key) in [2, 4].into_iter().zip(TRIM_SAVED_KEEPS) {
+        if extra.get(key).is_some_and(|saved| saved.get("picks") != Some(&json!(trim_keep_picks(items(inputs, i))))) {
+            extra.remove(key);
+        }
+    }
+}
+
+/// The points of the faces picked for Trim to keep, as `keep` takes them: one point keeps its side,
+/// several the regions they pick.
+fn trim_keep_picks(picks: &[Sel]) -> Option<Value> {
+    one_or_list(picks.iter().filter_map(|x| if let Sel::Face { point, .. } = x { Some(pt(*point)) } else { None }).collect())
+}
+
+/// `points` as a command takes them: one by itself, several as a list.
+fn one_or_list(points: Vec<Value>) -> Option<Value> {
+    match points.as_slice() {
+        [] => None,
+        [one] => Some(one.clone()),
+        _ => Some(json!(points)),
+    }
+}
+
 /// A tool as a selection again: a plane, else the face at the stored point.
 fn tool_sel(app: &SolveApp, plane: &PlaneRef, tool: Option<&FaceAt>) -> Option<Sel> {
     match tool {
@@ -2092,11 +2194,11 @@ fn tool_sel(app: &SolveApp, plane: &PlaneRef, tool: Option<&FaceAt>) -> Option<S
     }
 }
 
-/// The frame body `name`'s own points are kept in, to where it is shown; `frame` (the feature's
-/// component's) when no body has that name.
+/// The frame body `name`'s own points are kept in, to where it is shown (with moves not captured
+/// yet, as `frame` has them); `frame` (the feature's component's) when no body has that name.
 fn body_frame(s: &solidcraft_engine::Session, name: &str, frame: &Mat) -> Mat {
     let st = s.model.state();
-    s.doc.body_frames(&st).into_iter().find(|(world, ..)| world == name).map_or(*frame, |(.., m)| m)
+    s.placed_document().body_frames(&st).into_iter().find(|(world, ..)| world == name).map_or(*frame, |(.., m)| m)
 }
 
 /// The dialog for editing a surface feature.
@@ -2472,7 +2574,17 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             }
             return Some((Kind::Surface(k), ins, extra));
         }
-        FeatureKind::Unstitch { body, faces } | FeatureKind::ReverseNormal { body, faces } => {
+        FeatureKind::Unstitch { body, faces, .. } | FeatureKind::ReverseNormal { body, faces } => {
+            // Edges an Unstitch opens have no box: they are kept where they are shown on their
+            // body (kept in its frame, as its faces are) and sent back unchanged while the body
+            // stays the one picked and no faces are picked in their place.
+            if let FeatureKind::Unstitch { edges, .. } = kind
+                && !edges.is_empty()
+            {
+                let on_body = body_frame(s, body.as_ref(), frame);
+                kept.insert("edges".into(), edges.iter().map(|p| pt(solidcraft_engine::doc::apply_point(&on_body, p.0))).collect());
+                kept.insert("edges_body".into(), json!(body.to_string()));
+            }
             let sels: Vec<Sel> = if faces.is_empty() {
                 vec![Sel::Body { name: body.to_string() }]
             } else {
@@ -2520,11 +2632,11 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                 _ => None,
             };
             match up_to {
+                // Back to the bounds shows as Back to Bounds, and two faces at each other as Each
+                // Other; kept here too, so that choosing Distance drops it from the feature.
                 Some(ExtendTo::Bounds) => {
                     extra.insert("up_to".into(), json!("bounds"));
                 }
-                // Two faces at each other show as Each Other; kept here too, so that choosing
-                // Distance drops it from the feature.
                 Some(ExtendTo::EachOther) => {
                     extra.insert("up_to".into(), json!("each_other"));
                 }
@@ -2594,10 +2706,21 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             // saved in the trimmed sheet's frame: they are looked up where that frame shows them,
             // a move not captured yet included. Placed by each body's saved frame instead, a point
             // on a sheet a pending move took off its own plane would miss it.
-            let shown_faces = |pts: &mut dyn Iterator<Item = &Position>| -> Vec<Sel> {
+            // A point on no face (one a script gave off the sheet) can't be shown: the points are
+            // then kept whole, and sent back while the box is left as it is.
+            let mut shown_faces = |key: &str, pts: &mut dyn Iterator<Item = &Position>| -> Vec<Sel> {
                 let placed = sheet_frame();
-                pts.filter_map(|p| crate::dialogs::face_sel_shown(s, solidcraft_engine::doc::apply_point(&placed, p.0))).collect()
+                let at: Vec<Vec3> = pts.map(|p| solidcraft_engine::doc::apply_point(&placed, p.0)).collect();
+                let found: Vec<Sel> = at.iter().filter_map(|p| crate::dialogs::face_sel_shown(s, *p)).collect();
+                if found.len() < at.len() {
+                    let points = one_or_list(at.into_iter().map(pt).collect());
+                    kept.insert(key.into(), json!({"picks": trim_keep_picks(&found), "points": points}));
+                }
+                found
             };
+            let [saved_keep, saved_keep_with] = TRIM_SAVED_KEEPS;
+            let keep_picks = shown_faces(saved_keep, &mut std::iter::once(keep).chain(keep_more));
+            let keep_with_picks = shown_faces(saved_keep_with, &mut keep_with.iter());
             // A trim of three or more surfaces (#34049): the dialog shows the first other surface;
             // the rest, with what to keep of each, are kept and sent back with it, where they are
             // shown, as the first other surface's points are.
@@ -2658,9 +2781,9 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                 vec![
                     vec![Sel::Body { name: body.to_string() }],
                     tools,
-                    shown_faces(&mut std::iter::once(keep).chain(keep_more)),
+                    keep_picks,
                     with.iter().map(|n| Sel::Body { name: n.to_string() }).collect(),
-                    shown_faces(&mut keep_with.iter()),
+                    keep_with_picks,
                 ],
             )
         }
