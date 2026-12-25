@@ -193,12 +193,19 @@ class App:
         name = target.get("handle", "") if isinstance(target, dict) else ""
         if not name:
             return self.ask("ui.at", target)
-        for _ in range(30):
+        looked = 0
+        for _ in range(70):
             shown = self.handles()
             if name in shown and not (name.startswith("dialog:section:") and not self.in_card(shown, shown[name])):
                 return shown[name]
             row = shown.get(name) or shown.get("dialog:row:" + name.removeprefix("dialog:"))
             foot = shown.get("dialog:ok") or shown.get("dialog:cancel")
+            if foot and not row and name.startswith("dialog:") and looked < 36:
+                # a row far out of sight isn't drawn at all: look down the window, then up
+                looked += 1
+                self.ask("ui.scroll", {"x": foot[0], "y": max(foot[1] - 60, 60), "delta": -90 if looked <= 12 else 90})
+                self.settle(0.3)
+                continue
             if not (row and foot):
                 break
             self.ask("ui.scroll", {"x": row[0], "y": max(foot[1] - 60, 60), "delta": -60 if row[1] > foot[1] - 30 else 60})
@@ -276,6 +283,13 @@ def expect(app, want):
         elif key in ("shown_handles", "hidden_handles"):
             shown = app.handles()
             got = [n for n in value if (n in shown) != (key == "shown_handles")]
+            if key == "shown_handles":
+                for n in [n for n in got if n.startswith("dialog:")]:
+                    try:
+                        app.at({"handle": n})
+                        got.remove(n)
+                    except Stop:
+                        pass
             good = not got
         elif key == "bodies":
             got = len(doc.get("bodies", []))
