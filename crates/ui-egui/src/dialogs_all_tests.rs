@@ -1174,6 +1174,7 @@ fn control_role(command: &str, label: &str) -> Option<egui::accesskit::Role> {
         "Target" if command == "mesh.reduce" => return None, // segmented target modes
         "ui.fair_strength" | "ui.fair_iterations" => return None,
         "ui.rebuild_degree_u" | "ui.rebuild_degree_v" | "ui.rebuild_spans_u" | "ui.rebuild_spans_v" => return None,
+        "ui.knot_times" => return None,
         "Size" if matches!(command, "solid.cylinder" | "solid.sphere" | "solid.cone") => return None, // Diameter | Radius
         "Continuity" | "Start continuity" | "End continuity" | "Corners" | "Cells" | "Profile" => return None,
         "Operation" if command == "solid.mirror" => return None,
@@ -2469,6 +2470,24 @@ form_case!(
     "surface.rebuild",
     ["ui.rebuild_degree_u", "ui.rebuild_degree_v", "ui.rebuild_spans_u", "ui.rebuild_spans_v", "Tolerance", "Continuity"]
 );
+#[test]
+fn surface_insert_knot() {
+    // Times is in the closed Advanced section, until a saved knot has more than one.
+    check_form_with("surface.insert_knot", &["Direction", "Position"], &["ui.knot_times"], typed_position);
+    check_form_with("surface.insert_knot", &["Direction", "Position", "ui.knot_times"], &[], |d| {
+        typed_position(d);
+        if let Kind::Surface(crate::dialogs_surface::Surf::InsertKnot { times, .. }) = &mut d.kind {
+            *times = 2;
+        }
+    });
+}
+
+/// The fixture's faces have no knots to read a click on, so Position is typed.
+fn typed_position(d: &mut Dialog) {
+    if let Kind::Surface(crate::dialogs_surface::Surf::InsertKnot { position, .. }) = &mut d.kind {
+        *position = "0.5".into();
+    }
+}
 form_case!(surface_convert_to_nurbs, "surface.convert_to_nurbs", []);
 form_case!(surface_fillet, "surface.fillet", ["Type", "Radius", "ui.trim"]);
 form_case!(surface_chamfer, "surface.chamfer", ["Chamfer Type", "Distance", "ui.trim"]);

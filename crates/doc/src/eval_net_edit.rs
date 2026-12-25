@@ -174,6 +174,16 @@ impl From<&FaceNet> for NetMadeOn {
     }
 }
 
+impl NetMadeOn {
+    /// Whether the face, on the net `now`, has the u and v of this net swapped: a knot saved along
+    /// u is along its v, as the feature's evaluation reads it ([`net_runs`]). For a window that
+    /// shows a saved knot edit on the face as it is.
+    #[must_use]
+    pub fn is_swapped_on(&self, now: &FaceNet) -> bool {
+        net_runs(self, &NetMadeOn::from(now)) == Some(NetRuns::Transposed)
+    }
+}
+
 /// How a face's u and v lie now against the net an edit was made on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NetRuns {

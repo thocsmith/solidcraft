@@ -3948,6 +3948,83 @@ fn rebuild_surface_reopens_with_its_saved_values() {
     }
 }
 
+/// Insert Knot takes the position from the click: the middle of the wave, (30, 5, 20), is U 1.5 of
+/// 0 to 3 and V 20 of 0 to 40. A typed number, with a point or a comma, takes its place, and each
+/// value changes its own parameter alone. A face with no knots, a position that is no number and a
+/// missing face each say what to do.
+#[test]
+fn insert_knot_dialog_reads_its_position_from_the_click() {
+    use crate::dialogs_surface::Surf;
+    let (mut app, _) = wavy_sheet();
+    let middle = crate::dialogs::face_sel(&app.session, Vec3::new(30.0, 5.0, 20.0)).unwrap();
+    let mut d = start(&mut app, vec![middle.clone()], "surface.insert_knot");
+    assert_eq!((d.inputs.len(), d.inputs[0].accept, d.inputs[0].multi), (1, crate::selection::FACES, false));
+    assert_eq!(d.inputs[0].items, vec![middle]);
+    let set = |d: &mut Dialog, v: usize, typed: &str, n: u32| {
+        let Kind::Surface(Surf::InsertKnot { direction, position, times }) = &mut d.kind else { panic!("expected the Insert Knot dialog") };
+        (*direction, *position, *times) = (v, typed.into(), n);
+    };
+    let sent = |app: &SolveApp, d: &Dialog| apply_commands(app, d).unwrap().remove(0);
+    let expected = |direction: &str, value: f64, times: u32| json!({"body": "Sheet", "face": [30.0, 5.0, 20.0], "direction": direction, "value": value, "times": times});
+    assert_eq!(sent(&app, &d), ("surface.insert_knot".to_string(), expected("u", 1.5, 1)));
+    for (v, typed, n, params) in [
+        (1, "", 1, expected("v", 20.0, 1)),
+        (0, "0.75", 1, expected("u", 0.75, 1)),
+        (0, " 0,75 ", 1, expected("u", 0.75, 1)),
+        (0, "", 2, expected("u", 1.5, 2)),
+    ] {
+        set(&mut d, v, typed, n);
+        assert_eq!(sent(&app, &d).1, params, "{v} {typed:?} {n}");
+    }
+
+    set(&mut d, 0, "half", 1);
+    assert_eq!(apply_commands(&app, &d).unwrap_err(), crate::dialogs_knots::NO_POSITION);
+    set(&mut d, 0, "", 1);
+    d.inputs[0].items.clear();
+    assert_eq!(apply_commands(&app, &d).unwrap_err(), "select the face for the new knot first");
+    app.session.execute("solid.box", &json!({"length": 5, "width": 5, "height": 5, "corner": [100, 0, 0], "body_name": "Block"})).unwrap();
+    d.inputs[0].items = vec![crate::dialogs::face_sel(&app.session, Vec3::new(102.0, 2.0, 5.0)).unwrap()];
+    assert_eq!(apply_commands(&app, &d).unwrap_err(), crate::dialogs_knots::NO_KNOTS);
+}
+
+/// Edit Feature of an Insert Knot shows the saved position as a typed one: OK on the unchanged
+/// window leaves the feature exactly as it was saved, and one value changed changes that value
+/// alone. The status after OK counts the control points before and after.
+#[test]
+fn insert_knot_reopens_with_its_saved_values() {
+    use crate::dialogs_surface::Surf;
+    use solidcraft_engine::doc::FeatureKind;
+    for (direction, value, times, after) in [("u", 0.123_456_789_f64, 2, "12 × 2"), ("v", 10.0, 1, "10 × 3")] {
+        let (mut app, _) = wavy_sheet();
+        let made = app
+            .session
+            .execute("surface.insert_knot", &json!({"body": "Sheet", "face": [30, 5, 20], "direction": direction, "value": value, "times": times}))
+            .unwrap();
+        let id = made["feature"].as_u64().unwrap();
+        let saved = app.session.doc.feature(id).unwrap().kind.clone();
+
+        app.edit_feature(id);
+        let d = app.dialog.take().unwrap();
+        let Kind::Surface(Surf::InsertKnot { position, .. }) = &d.kind else { panic!("expected the Insert Knot dialog") };
+        assert_eq!(*position, value.to_string());
+        crate::dialogs::run_dialog(&mut app, &d).unwrap();
+        assert_eq!(app.session.doc.feature(id).unwrap().kind, saved, "{direction}: an unchanged OK");
+        let Kind::Surface(k) = &d.kind else { panic!("expected the Insert Knot dialog") };
+        let said = crate::dialogs_knots::status(&app, k, id).unwrap();
+        assert!(said.contains(&format!("10 × 2 → {after}")), "{said}");
+
+        app.edit_feature(id);
+        let mut d = app.dialog.take().unwrap();
+        let Kind::Surface(Surf::InsertKnot { position, .. }) = &mut d.kind else { panic!("expected the Insert Knot dialog") };
+        *position = "0.5".into();
+        crate::dialogs::run_dialog(&mut app, &d).unwrap();
+        let mut expected = saved;
+        let FeatureKind::SurfaceInsertKnot { value, .. } = &mut expected else { panic!("an Insert Knot") };
+        *value = 0.5;
+        assert_eq!(app.session.doc.feature(id).unwrap().kind, expected, "{direction}: one value changed");
+    }
+}
+
 /// Convert to NURBS has the faces and nothing else: it sends the picked faces of one body, and
 /// says what to pick when there are none.
 #[test]

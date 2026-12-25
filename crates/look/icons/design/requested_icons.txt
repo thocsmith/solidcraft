@@ -413,6 +413,7 @@ surface_extend_law	false
 surface_extrude	false
 surface_fair	false
 surface_fillet	false
+surface_insert_knot	false
 surface_loft	false
 surface_midsurface	false
 surface_morph	false
