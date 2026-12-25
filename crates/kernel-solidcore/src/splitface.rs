@@ -1347,7 +1347,7 @@ fn split_or_none(body: &Body, faces: &[usize], tool: &SplitTool, continued: bool
 pub(crate) enum Crossing {
     /// It splits them: the split, the body face each result face came from, and for each listed face
     /// how many faces it became besides itself.
-    Split(Body, Vec<usize>, Vec<usize>),
+    Split(Box<Body>, Vec<usize>, Vec<usize>),
     /// It misses every one.
     Missed,
     /// It runs into them and ends inside them, in words ([`stops_short`]).
@@ -1357,7 +1357,7 @@ pub(crate) enum Crossing {
 /// [`split_or_none`] with the tool as it is given.
 fn split_as_given(body: &Body, faces: &[usize], tool: &SplitTool, continued: bool) -> Result<Option<(Body, Vec<usize>, Vec<usize>)>> {
     match crossing(body, faces, tool, continued)? {
-        Crossing::Split(split, map, made) => Ok(Some((split, map, made))),
+        Crossing::Split(split, map, made) => Ok(Some((*split, map, made))),
         Crossing::Missed => Ok(None),
         Crossing::Inside(why) => Err(invalid(why)),
     }
@@ -1404,7 +1404,7 @@ pub(crate) fn crossing(body: &Body, faces: &[usize], tool: &SplitTool, continued
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| failed(NAME, "a face of the result comes from no face of the body"))?;
         let out = with_split_boundary(out, body, &h)?.with_checked_history(Some(h), &record::counts(&[body]));
-        Ok(Crossing::Split(out, map, made))
+        Ok(Crossing::Split(Box::new(out), map, made))
     })
 }
 
