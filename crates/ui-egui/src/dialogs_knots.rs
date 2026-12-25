@@ -516,12 +516,12 @@ fn points(report: &Value, key: &str) -> Option<String> {
 }
 
 /// What a knot tool's window says of its preview, or `None` for another window and while the
-/// preview is refused or not built: how many control points the face has before and after.
+/// preview is refused or not built for the window's values: how many control points the face has before and after.
 pub(crate) fn note(app: &SolveApp, d: &crate::dialogs::Dialog) -> Option<String> {
     if !matches!(d.kind, Kind::Surface(Surf::InsertKnot { .. } | Surf::RemoveKnots { .. })) || d.error.is_some() || app.preview.error.is_some() {
         return None;
     }
-    let report = app.preview.report.as_ref()?;
+    let report = app.preview.report.as_ref().filter(|_| crate::dialogs_surface::previewed(app, d))?;
     Some(solidcraft_ui_text::format("ui.knot_points", &[("before", &points(report, BEFORE)?), ("after", &points(report, AFTER)?)]))
 }
 

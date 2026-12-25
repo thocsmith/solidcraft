@@ -1338,18 +1338,25 @@ fn rebuild_face(s: &solidcraft_engine::Session, body: &str, name: Option<&String
     }
 }
 
-/// What a Rebuild Surface or Remove Knots window says of its preview, or `None` for another window and while the
-/// preview is refused or not built: how far the faces can have moved ([`rebuilt_within`]).
-/// The preview keeps its last report while the next one computes, and it is polled before the
-/// window draws, so `busy` is not set yet in the frame a value changes. The distance is said only
-/// when the preview ran exactly the commands the window gives now.
+/// Whether the preview's report is of the values the window `d` has now. The preview keeps its last
+/// report while the next one computes, and it is polled before the window draws, so `busy` is not
+/// set yet in the frame a value changes: only a preview that ran exactly the commands the window
+/// gives now counts.
+pub(crate) fn previewed(app: &SolveApp, d: &crate::dialogs::Dialog) -> bool {
+    crate::dialogs::preview_commands(app, d).is_ok_and(|cmds| app.preview.evaluated_for(&cmds, app.session.revision).is_some())
+}
+
+/// What a Rebuild Surface or Remove Knots window says of its preview, or `None` for another window
+/// and while the preview is refused or not built for the window's values ([`previewed`]): how far
+/// the faces can have moved ([`rebuilt_within`]).
 pub(crate) fn rebuild_note(app: &SolveApp, d: &crate::dialogs::Dialog) -> Option<String> {
     if !matches!(d.kind, Kind::Surface(Surf::Rebuild { .. } | Surf::RemoveKnots { .. })) || d.error.is_some() || app.preview.error.is_some() {
         return None;
     }
     let mm = app.preview.report.as_ref()?.get(REBUILT_WITHIN)?.as_f64()?;
-    let cmds = crate::dialogs::preview_commands(app, d).ok()?;
-    app.preview.evaluated_for(&cmds, app.session.revision)?;
+    if !previewed(app, d) {
+        return None;
+    }
     Some(solidcraft_ui_text::format("ui.rebuild_within", &[("distance", &crate::length_input::shown_at_most(&app.session.doc, mm))]))
 }
 

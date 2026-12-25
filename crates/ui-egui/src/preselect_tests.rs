@@ -3986,6 +3986,38 @@ fn rebuild_surface_hides_its_distance_until_the_preview_has_the_new_values() {
     assert!(h.widget(before).is_none());
 }
 
+/// The control points a knot tool's window counts are for the values it shows: a changed value
+/// takes the line away at once, and the new preview brings the new one.
+#[test]
+fn knot_windows_hide_their_count_until_the_preview_has_the_new_values() {
+    use crate::dialogs_surface::Surf;
+    let mut h = crate::scenario::Harness::new();
+    let (app, _) = wavy_sheet();
+    *h.app = app;
+    let face = crate::dialogs::face_sel(&h.app.session, Vec3::new(30.0, 5.0, 20.0)).unwrap();
+    start(&mut h.app, vec![face.clone()], "surface.insert_knot");
+    wait_feature_preview(&mut h);
+    assert!(h.widget("Control points: 10 × 2 → 11 × 2").is_some());
+    let Some(Kind::Surface(Surf::InsertKnot { times, .. })) = h.app.dialog.as_mut().map(|d| &mut d.kind) else {
+        panic!("expected the Insert Knot dialog")
+    };
+    *times = 2;
+    assert_eq!(crate::dialogs_knots::note(&h.app, h.app.dialog.as_ref().unwrap()), None);
+    wait_feature_preview(&mut h);
+    assert!(h.widget("Control points: 10 × 2 → 12 × 2").is_some());
+
+    h.app.dialog = None;
+    h.frames(2);
+    start(&mut h.app, vec![face], "surface.remove_knots");
+    wait_feature_preview(&mut h);
+    assert!(h.widget("Control points: 10 × 2 → 6 × 2").is_some());
+    let Some(Kind::Surface(Surf::RemoveKnots { which, .. })) = h.app.dialog.as_mut().map(|d| &mut d.kind) else {
+        panic!("expected the Remove Knots dialog")
+    };
+    *which = 1;
+    assert_eq!(crate::dialogs_knots::note(&h.app, h.app.dialog.as_ref().unwrap()), None, "no knot is chosen yet");
+}
+
 /// Insert Knot takes the position from the click: the middle of the wave, (30, 5, 20), is U 1.5 of
 /// 0 to 3 and V 20 of 0 to 40. A typed number, with a point or a comma, takes its place, and each
 /// value changes its own parameter alone. A face with no knots, a position that is no number and a
