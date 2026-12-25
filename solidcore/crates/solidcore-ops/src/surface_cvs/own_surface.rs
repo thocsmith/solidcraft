@@ -7,13 +7,16 @@
 //! its curve, every vertex, the other faces and the topology are the record's. Ops picks the faces
 //! and puts the kernel's answer in the record.
 
-use solidcore::eval::own_surface::{own_surface, reach_the_same, LoopUse};
+use solidcore::eval::own_surface::{
+    own_surface, parameter_line as line_of, past_line, reach_the_same, Held, LoopUse, NoLine,
+};
 use solidcore::eval::Curve2 as KernelCurve2;
 use solidcore_convert::{curve2, record_curve2, record_surface, surface};
 use solidcore_record::brep::{Brep, Face, Loop};
 
-use super::{solid_verdict, stays_solid, untrimmed_face, Surface};
+use super::{solid_verdict, stays_solid, untrimmed_face, Direction, Surface};
 use crate::body::Body;
+use crate::sweep::Curve;
 use crate::{Error, Result};
 
 /// What [`own_surfaces`] did, by face of the record.
@@ -144,4 +147,81 @@ fn had(
         }
     }
     Ok(false)
+}
+
+/// Why [`parameter_line`] has no line for a face.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LineRefusal {
+    /// The face is not on a B-spline surface of its own.
+    NotSpline,
+    /// The value is not strictly between the face's ends that way, which these are.
+    Outside([f64; 2]),
+}
+
+/// The parameter `along` a knot vector, as the one its line holds.
+///
+/// # Errors
+/// [`Error::Argument`] for both at once.
+fn held(along: Direction) -> Result<Held> {
+    match along {
+        Direction::U => Ok(Held::U),
+        Direction::V => Ok(Held::V),
+        Direction::UV => Err(Error::Argument),
+    }
+}
+
+/// The line on face `face` of `body` where its parameter `along` is `value`: a row of the
+/// surface's own net ([`solidcore::eval::own_surface::parameter_line`]), as far as the face
+/// reaches, for [`crate::trim::split_face_by_curves`] to split the face along.
+///
+/// # Errors
+/// [`Error::Argument`] for a face the body has not, loops that name no edge of it or both ways at
+/// once; [`Error::Record`] for a net the kernel cannot read or cut.
+pub fn parameter_line(
+    body: &Brep,
+    face: usize,
+    along: Direction,
+    value: f64,
+) -> Result<std::result::Result<Curve, LineRefusal>> {
+    let face = body.faces.get(face).ok_or(Error::Argument)?;
+    if face.nurbs.is_some() {
+        return Ok(Err(LineRefusal::NotSpline));
+    }
+    let on = surface(&face.surface).map_err(|_| Error::Argument)?;
+    // A face with holes is cut over its whole surface: the split keeps what lies in the face.
+    let uses = uses_of(body, face)?.unwrap_or_default();
+    Ok(
+        match line_of(&on, &loop_uses(&uses), held(along)?, value).map_err(unmade)? {
+            Ok(line) => Ok(Curve::Nurbs {
+                degree: line.degree,
+                points: line.points,
+                knots: line.knots,
+            }),
+            Err(NoLine::NotSpline) => Err(LineRefusal::NotSpline),
+            Err(NoLine::Outside(ends)) => Err(LineRefusal::Outside(ends)),
+        },
+    )
+}
+
+/// Which of `faces` of `body`, the pieces of a face split along [`parameter_line`], lie past the
+/// line (the larger parameter), by place; `None` where a piece's loops do not tell.
+///
+/// # Errors
+/// [`Error::Argument`] for a face the body has not, loops that name no edge of it or both ways at
+/// once.
+pub fn past_parameter_line(
+    body: &Brep,
+    faces: &[usize],
+    along: Direction,
+    value: f64,
+) -> Result<Vec<Option<bool>>> {
+    let held = held(along)?;
+    faces
+        .iter()
+        .map(|&f| {
+            let face = body.faces.get(f).ok_or(Error::Argument)?;
+            let uses = uses_of(body, face)?;
+            Ok(uses.and_then(|u| past_line(&loop_uses(&u), held, value)))
+        })
+        .collect()
 }

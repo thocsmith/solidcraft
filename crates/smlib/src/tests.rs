@@ -237,6 +237,7 @@ const ANSWERING: &[&str] = &[
     "draft",
     "draft_faces",
     "split_faces",
+    "split_face_along",
     "split_body",
     "split_body_by_sheet",
     "trim_sheet",
@@ -441,6 +442,9 @@ fn every_entry_point_answers() {
     let tool =
         says("Surface::plane", ssi::Surface::plane(p(0.0, 0.0, 5.0), p(1.0, 0.0, 0.0), p(0.0, 1.0, 0.0), [-50.0, 50.0], [-50.0, 50.0])).unwrap();
     says("split_faces", a.split_faces(&[0], &[&tool]));
+    let across = Curve::Line { start: p(5.0, 0.0, 10.0), end: p(5.0, 10.0, 10.0) };
+    says("split_face_along", a.split_face_along(0, &across, 1e-6));
+    assert!(a.split_face_along(usize::MAX, &across, 1e-6).is_err());
     says("split_body", a.split_body(&tool));
     let square = [p(0.0, 0.0, 5.0), p(10.0, 0.0, 5.0), p(10.0, 10.0, 5.0), p(0.0, 10.0, 5.0)];
     let lines: Vec<Curve> = (0..4).map(|i| Curve::Line { start: square[i], end: square[(i + 1) % 4] }).collect();

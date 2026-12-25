@@ -11,6 +11,9 @@
 //! high value each way, the uses go once round the box, and putting them exactly on its sides moves
 //! no point of the surface under them by more than `SIDE_GAP` or half their edge's tolerance. A
 //! loop without that proof keeps its trim.
+//!
+//! [`parameter_line`] is the same cut's other half: the line a face is split along to make two such
+//! faces, as the row of the net it is.
 use super::pcurve::{segment_guide, Error, SIDE_BAND, SIDE_GAP};
 use super::vec::VecExt;
 use super::{Curve2, Surface};
@@ -533,16 +536,6 @@ pub fn reach_the_same(
     let (Some(u), Some(v)) = (grid.range(0), grid.range(1)) else {
         return Ok(false);
     };
-    let reach = |uses: &[LoopUse<'_>]| -> Option<[[f64; 2]; 2]> {
-        let runs: Vec<Run> = uses.iter().map(Run::of).collect::<Option<_>>()?;
-        let first = runs.first()?;
-        let (mut lo, mut hi) = (first.lo, first.hi);
-        for r in &runs {
-            lo = [lo[0].min(r.lo[0]), lo[1].min(r.lo[1])];
-            hi = [hi[0].max(r.hi[0]), hi[1].max(r.hi[1])];
-        }
-        Some([[lo[0], hi[0]], [lo[1], hi[1]]])
-    };
     let (Some(a), Some(b)) = (reach(a), reach(b)) else {
         return Ok(false);
     };
@@ -550,6 +543,147 @@ pub fn reach_the_same(
         let near = SIDE_BAND * (1.0 + (hi - lo));
         a.iter().zip(b).all(|(a, b)| (a - b).abs() <= near)
     }))
+}
+
+/// How far a loop reaches in its surface's parameters, `[[u0, u1], [v0, v1]]`, by its pcurves'
+/// control points; `None` for a loop with a pcurve whose reach they do not give.
+fn reach(uses: &[LoopUse<'_>]) -> Option<[[f64; 2]; 2]> {
+    let runs: Vec<Run> = uses.iter().map(Run::of).collect::<Option<_>>()?;
+    let first = runs.first()?;
+    let (mut lo, mut hi) = (first.lo, first.hi);
+    for r in &runs {
+        lo = [lo[0].min(r.lo[0]), lo[1].min(r.lo[1])];
+        hi = [hi[0].max(r.hi[0]), hi[1].max(r.hi[1])];
+    }
+    Some([[lo[0], hi[0]], [lo[1], hi[1]]])
+}
+
+/// The parameter a parameter line holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Held {
+    /// u: the line runs along v.
+    U,
+    /// v: the line runs along u.
+    V,
+}
+
+impl Held {
+    const fn axis(self) -> usize {
+        match self {
+            Held::U => 0,
+            Held::V => 1,
+        }
+    }
+}
+
+/// A parameter line of a spline surface, exactly: a row of the surface's own net with the knot
+/// inserted up to the degree there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParameterLine {
+    /// Its degree, the surface's along it.
+    pub degree: usize,
+    /// Its clamped knots, the surface's along it.
+    pub knots: Vec<f64>,
+    /// Its control points (x, y, z) and weights.
+    pub points: Vec<[f64; 4]>,
+    /// The parameter it holds: the one asked for, or the knot within rounding of it.
+    pub value: f64,
+}
+
+/// Why a face has no parameter line at a value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NoLine {
+    /// Its surface is not a spline.
+    NotSpline,
+    /// The value is not strictly between the face's ends, which these are.
+    Outside([f64; 2]),
+}
+
+/// The line of `surface` that holds `held` at `value`, as far as the face reaches whose outer loop
+/// is `uses` (the whole surface where the loop's pcurves do not give its reach).
+///
+/// The surface up to `value` is a net of its own (Boehm's insertion), and that net's last row is
+/// the line: a tensor product spline is the curve of its boundary row there, so the curve lies on
+/// the surface at every parameter, by rounding only.
+///
+/// # Errors
+/// [`Error::Invalid`] for a surface whose knots and net do not fit, or a value that is not finite;
+/// [`Error::Failed`] when the kernel cannot cut the net.
+pub fn parameter_line(
+    surface: &Surface,
+    uses: &[LoopUse<'_>],
+    held: Held,
+    value: f64,
+) -> Result<Result<ParameterLine, NoLine>, Error> {
+    if !value.is_finite() {
+        return Err(Error::Invalid("the parameter is not finite".into()));
+    }
+    let Some(mut grid) = Grid::of(surface)? else {
+        return Ok(Err(NoLine::NotSpline));
+    };
+    let axis = held.axis();
+    let along = 1 - axis;
+    let (Some(across), Some(length)) = (grid.range(axis), grid.range(along)) else {
+        return Err(Error::Invalid(
+            "a surface's knots span no parameters".into(),
+        ));
+    };
+    let reach = reach(uses);
+    // `x` of `axis`, the knot within rounding of it if there is one: a cut beside a knot would
+    // leave a span of rounding only.
+    let on_knot = |axis: usize, (lo, hi): (f64, f64), x: f64| {
+        let near = ON_KNOT * (1.0 + (hi - lo));
+        at(grid.knots, axis)
+            .iter()
+            .copied()
+            .filter(|k| (k - x).abs() <= near)
+            .min_by(|a, b| (a - x).abs().total_cmp(&(b - x).abs()))
+            .unwrap_or(x)
+    };
+    let ends = |axis: usize, (lo, hi): (f64, f64)| {
+        reach.map_or([lo, hi], |r| {
+            let [a, b] = at(r, axis);
+            [a, b].map(|x| on_knot(axis, (lo, hi), x).clamp(lo, hi))
+        })
+    };
+    let [low, high] = ends(axis, across);
+    let [from, to] = ends(along, length);
+    let value = on_knot(axis, across, value);
+    let near = ON_KNOT * (1.0 + (across.1 - across.0));
+    if !(value - low > near && high - value > near) {
+        return Ok(Err(NoLine::Outside([low, high])));
+    }
+    let (_, rows) = grid.cut(axis, across.0, value)?;
+    grid.rows = rows;
+    let last = grid.lines(along).pop().unwrap_or_default();
+    let degree = at(grid.degree, along);
+    let (knots, row) = segment_guide(degree, at(grid.knots, along), &last, from, to)
+        .map_err(|e| Error::Failed(format!("the surface's parameter line: {e}")))?;
+    let points = row
+        .into_iter()
+        .map(|[x, y, z, w]| {
+            if grid.rational {
+                [x / w, y / w, z / w, w]
+            } else {
+                [x, y, z, 1.0]
+            }
+        })
+        .collect();
+    Ok(Ok(ParameterLine {
+        degree,
+        knots,
+        points,
+        value,
+    }))
+}
+
+/// Whether a piece of a face cut along the line that holds `held` at `value`, its outer loop
+/// `uses`, lies past the line (its parameter there the larger); `None` where its pcurves do not
+/// give its reach.
+#[must_use]
+pub fn past_line(uses: &[LoopUse<'_>], held: Held, value: f64) -> Option<bool> {
+    let [lo, hi] = at(reach(uses)?, held.axis());
+    Some((lo + hi) / 2.0 > value)
 }
 
 /// `pcurve` with the parameter it holds exactly that of its side of `domain`, the other kept

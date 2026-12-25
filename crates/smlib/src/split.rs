@@ -30,6 +30,15 @@ impl Brep {
         r
     }
 
+    /// `self` with face `face` (an index in SMLib's face order) cut along `curve`, which lies on
+    /// the face's surface within `tolerance`: the pieces share the curve as their edge. `None` when
+    /// it cuts nothing off the face. A tagged operand ([`Brep::tagged`]) gives the pieces' history.
+    pub fn split_face_along(&self, face: usize, curve: &crate::sweeps::Curve, tolerance: f64) -> Result<Option<Brep>> {
+        let r = core::split::split_face_along(self.core(), face, curve, tolerance).map(|r| r.map(Brep::made_core));
+        trace::maybe("split_face_along", &[self], &r, || json!({"face": face, "tolerance": tolerance}));
+        r
+    }
+
     /// The manifold solid `self` cut in two by `tool` (whose domain must reach past it): the
     /// part behind the surface (its normal points away) and the part in front, each closed by
     /// the tool's piece inside the body and each possibly several solids. A tool that misses

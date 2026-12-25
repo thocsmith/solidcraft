@@ -12,7 +12,8 @@ use solidcraft_kernel_api::OpKind;
 pub use solidcraft_kernel_api::nets::{
     BoxSide, Continuity, CreaseRun, EdgeEdit, EdgeEdited, EditLimits, FaceEdit, FaceEdited, FaceField, FaceNet, FieldLock, FieldLocks, GapLaw,
     GapOutlier, GapTrend, KnotCheck, KnotSkip, MAX_NET_LINE_POINTS, MAX_NET_POINTS, NearPair, NetCheck, NetCrease, NetDirection, NetEdit,
-    NetEditRefused, NetEdited, NetInput, NetRefused, NetShape, NetSheet, NetSheetRefused, OwnSurfaces, PointMove, RemovedKnot, RunGap, WeightedMove,
+    NetEditRefused, NetEdited, NetInput, NetRefused, NetShape, NetSheet, NetSheetRefused, OwnSurfaces, ParameterSplit, ParameterSplitRefused,
+    PointMove, RemovedKnot, RunGap, WeightedMove,
 };
 
 use crate::{Which, which};
@@ -111,6 +112,31 @@ pub fn own_surfaces(body: &crate::Body, before: &[&crate::Body]) -> Result<(Opti
         Which::Stub => {
             let _ = (body, before);
             Err(NetEditRefused::Unsupported)
+        }
+    }
+}
+
+/// `body` with face `face` split along the line where its parameter `along` is `value`
+/// ([`ControlNets::split_at_parameter`]). The result counts in the Split family, as the other
+/// splits of a face do.
+///
+/// # Errors
+/// [`ParameterSplitRefused`]: a face with no net of its own, a value not strictly between its ends,
+/// a line that does not cross it.
+pub fn split_at_parameter(
+    body: &crate::Body,
+    face: usize,
+    along: NetDirection,
+    value: f64,
+) -> Result<ParameterSplit<crate::Body>, ParameterSplitRefused> {
+    crate::result_versions::mark_family(crate::result_versions::Family::Split);
+    match which(OpKind::ControlNets) {
+        #[cfg(feature = "solidcore")]
+        Which::Solidcore => Solidcore.split_at_parameter(body, face, along, value),
+        #[cfg(not(feature = "solidcore"))]
+        Which::Stub => {
+            let _ = (body, face, along, value);
+            Err(ParameterSplitRefused::Unsupported)
         }
     }
 }

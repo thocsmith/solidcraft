@@ -1,4 +1,4 @@
-use super::super::SurfaceEval;
+use super::super::{Curve, CurveEval, SurfaceEval};
 use super::*;
 
 /// The control heights of a cubic along u, in x and y.
@@ -393,4 +393,101 @@ fn a_cut_loop_does_not_reach_as_far() {
     assert!(same(&whole, &turned));
     assert!(!same(&whole, &cut));
     assert!(!same(&whole, &[]));
+}
+
+/// The line that holds u = 1/2 of the wall is the ruling over the middle of its cubic, by de
+/// Casteljau (P0 + 3 P1 + 3 P2 + P3) / 8 = (12, 4), and the one that holds v = 15 is the cubic
+/// itself at z = 15, on its own knots.
+#[test]
+fn a_parameter_line_is_a_row_of_the_net() {
+    let whole = box_loop([[0.0, 1.0], [0.0, 20.0]]);
+    let line = |held, value| {
+        parameter_line(&wall(), &uses(&whole), held, value)
+            .unwrap()
+            .unwrap()
+    };
+    let up = line(Held::U, 0.5);
+    assert_eq!((up.degree, up.value), (1, 0.5));
+    assert_eq!(up.knots, [0.0, 0.0, 20.0, 20.0]);
+    for (&[x, y, z, w], height) in up.points.iter().zip([0.0, 20.0]) {
+        near([x, y, z], [12.0, 4.0, height]);
+        assert_eq!(w, 1.0);
+    }
+    let level = line(Held::V, 15.0);
+    assert_eq!(level.degree, 3);
+    assert_eq!(level.knots, [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
+    assert_eq!(level.points.len(), 4);
+    for (&[x, y, z, _], [cx, cy]) in level.points.iter().zip(CUBIC) {
+        near([x, y, z], [cx, cy, 15.0]);
+    }
+}
+
+/// A face that reaches only to v = 15 has its line over that, and no line at 15, at 17 or at 0;
+/// a value that is no number, and a surface that is no spline, have none anywhere.
+#[test]
+fn a_parameter_line_stays_inside_its_face() {
+    let part = box_loop([[0.0, 1.0], [0.0, 15.0]]);
+    let line = |held, value| parameter_line(&wall(), &uses(&part), held, value);
+    assert_eq!(
+        line(Held::U, 0.25).unwrap().unwrap().knots,
+        [0.0, 0.0, 15.0, 15.0]
+    );
+    for past in [0.0, 15.0, 17.0, -1.0] {
+        assert_eq!(
+            line(Held::V, past).unwrap(),
+            Err(NoLine::Outside([0.0, 15.0]))
+        );
+    }
+    assert!(line(Held::V, f64::NAN).is_err());
+    let plane = Surface::Plane {
+        origin: [0.0; 3],
+        u_axis: [1.0, 0.0, 0.0],
+        v_axis: [0.0, 1.0, 0.0],
+    };
+    assert_eq!(
+        parameter_line(&plane, &uses(&part), Held::U, 0.5).unwrap(),
+        Err(NoLine::NotSpline)
+    );
+    let low = box_loop([[0.0, 1.0], [0.0, 5.0]]);
+    let high = box_loop([[0.0, 1.0], [5.0, 15.0]]);
+    assert_eq!(past_line(&uses(&low), Held::V, 5.0), Some(false));
+    assert_eq!(past_line(&uses(&high), Held::V, 5.0), Some(true));
+}
+
+/// The rational quarter turn's line at its middle: the arc's weights are the net's, so its points
+/// are still on the circle, and a value a rounding off a knot is that knot.
+#[test]
+fn a_rational_parameter_line_keeps_its_weights() {
+    let Surface::RationalSpline {
+        u_knots, v_knots, ..
+    } = quarter()
+    else {
+        panic!("a rational surface");
+    };
+    let end = |k: &[f64]| [k[0], k[k.len() - 1]];
+    let on = [end(&u_knots), end(&v_knots)];
+    for (held, axis) in [(Held::U, 0), (Held::V, 1)] {
+        let at = f64::midpoint(on[axis][0], on[axis][1]);
+        let line = parameter_line(&quarter(), &uses(&box_loop(on)), held, at)
+            .unwrap()
+            .unwrap();
+        let curve = Curve::RationalSpline {
+            knots: line.knots.clone(),
+            homogeneous: line
+                .points
+                .iter()
+                .map(|&[x, y, z, w]| [x * w, y * w, z * w, w])
+                .collect(),
+        };
+        let (curve, surface) = (
+            CurveEval::new(&curve).unwrap(),
+            SurfaceEval::new(&quarter()).unwrap(),
+        );
+        for i in 0..=8 {
+            let [a, b] = on[1 - axis];
+            let t = a + (b - a) * f64::from(i) / 8.0;
+            let uv = if axis == 0 { [at, t] } else { [t, at] };
+            assert!(curve.point(t).unwrap().dist(surface.point(uv).unwrap()) < 1e-12);
+        }
+    }
 }

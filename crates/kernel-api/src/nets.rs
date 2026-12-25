@@ -734,6 +734,56 @@ pub struct OwnSurfaces {
     pub left: Vec<usize>,
 }
 
+/// A face split along a parameter line of its surface ([`ControlNets::split_at_parameter`]).
+#[derive(Clone, Debug)]
+pub struct ParameterSplit<B> {
+    /// The body, the pieces sharing the line as an edge; its history is over the body split.
+    pub body: B,
+    /// For each face of the result, the face it came from.
+    pub from: Vec<usize>,
+    /// For each face of the result, for a piece of the face split: whether it lies past the line
+    /// (at the larger parameters). `None` for every other face, and where it can't be told.
+    pub past: Vec<Option<bool>>,
+}
+
+/// Why a face is not split along a parameter line.
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum ParameterSplitRefused {
+    /// The face's net does not read: no such face, a face not on a B-spline surface of its own, a
+    /// body with no exact faces.
+    #[error("{0}")]
+    Net(NetRefused),
+    /// The value is not strictly between the face's ends that way.
+    #[error("the value must lie strictly between {} and {}, the ends of the face", ends[0], ends[1])]
+    Outside { ends: [f64; 2] },
+    /// The line cuts nothing off the face.
+    #[error("the line there does not cross the face")]
+    NoCut,
+    /// The kernel has no such split.
+    #[error("this kernel does not split a face along its parameter lines")]
+    Unsupported,
+    /// The kernel failed: why.
+    #[error("the split failed: {0}")]
+    Failed(String),
+    /// The work stopped before it gave an answer (cancelled, or out of fuel).
+    #[error("the split was stopped: {0}")]
+    Stopped(String),
+}
+
+impl ParameterSplitRefused {
+    /// The refusal's stable code, for a reply a client reads.
+    pub const fn code(&self) -> &'static str {
+        match self {
+            ParameterSplitRefused::Net(why) => why.code(),
+            ParameterSplitRefused::Outside { .. } => "knot_outside",
+            ParameterSplitRefused::NoCut => "no_cut",
+            ParameterSplitRefused::Unsupported => "unsupported",
+            ParameterSplitRefused::Failed(_) => "failed",
+            ParameterSplitRefused::Stopped(_) => "stopped",
+        }
+    }
+}
+
 /// A kernel's control nets ([`crate::OpKind::ControlNets`]).
 pub trait ControlNets: Backend {
     /// The control net of the B-spline surface face `face` of `body` lies on (its index in the
@@ -779,6 +829,27 @@ pub trait ControlNets: Backend {
     fn edit_nets(&self, body: &Self::Form, edits: &[FaceEdit], limits: &EditLimits) -> Result<(Self::Form, NetEdited), NetEditRefused> {
         let _ = (body, edits, limits);
         Err(NetEditRefused::Unsupported)
+    }
+
+    /// `body` with face `face` split along the line where its parameter `along` (`u` or `v`, as
+    /// [`ControlNets::face_net`] reads its knots) is `value`: a row of the surface's own net, so it
+    /// lies on the surface by rounding only, not a fitted intersection. The pieces share it as
+    /// an edge and lie on the whole surface still ([`ControlNets::own_surfaces`] gives each its
+    /// own). The other faces stay as they are.
+    ///
+    /// A kernel without it refuses every split ([`ParameterSplitRefused::Unsupported`]).
+    ///
+    /// # Errors
+    /// [`ParameterSplitRefused`].
+    fn split_at_parameter(
+        &self,
+        body: &Self::Form,
+        face: usize,
+        along: NetDirection,
+        value: f64,
+    ) -> Result<ParameterSplit<Self::Form>, ParameterSplitRefused> {
+        let _ = (body, face, along, value);
+        Err(ParameterSplitRefused::Unsupported)
     }
 
     /// A sheet body of one face on the B-spline surface `net` gives, over the surface's whole

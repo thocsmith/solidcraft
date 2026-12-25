@@ -7,14 +7,15 @@ use solidcore_ops::continuity::ContinuityTolerances as OpsTolerances;
 use solidcore_ops::net_sheet::{NetSheet as OpsNetSheet, NetSheetRefusal as OpsSheetRefusal, Side as OpsSide};
 use solidcore_ops::surface_cvs::{
     CreaseRun as OpsRun, Direction, EdgeKind, EditLimits as OpsLimits, EditRefusal, EditReport, FaceNet as OpsNet, FaceRebuild, FieldLock as OpsLock,
-    FieldLocks as OpsLocks, GapTrend as OpsTrend, KnotCheck as OpsKnots, KnotSkip as OpsSkip, NetCheck as OpsCheck, NetRefusal, NetShape as OpsShape,
-    OffsetField, RemovedKnot as OpsRemoved, edit_faces, face_edit_net, face_net_check, face_surface_net, field_face as ops_field_face,
-    field_of_moves, field_plus as ops_field_plus, offset_field, own_surfaces as ops_own_surfaces,
+    FieldLocks as OpsLocks, GapTrend as OpsTrend, KnotCheck as OpsKnots, KnotSkip as OpsSkip, LineRefusal, NetCheck as OpsCheck, NetRefusal,
+    NetShape as OpsShape, OffsetField, RemovedKnot as OpsRemoved, edit_faces, face_edit_net, face_net_check, face_surface_net,
+    field_face as ops_field_face, field_of_moves, field_plus as ops_field_plus, offset_field, own_surfaces as ops_own_surfaces, parameter_line,
+    past_parameter_line,
 };
 use solidcraft_kernel_api::nets::{
     BoxSide, Continuity, CreaseRun, EdgeEdit, EdgeEdited, EditLimits, FaceEdit, FaceEdited, FaceField, FieldLock, FieldLocks, GapLaw, GapOutlier,
     GapTrend, KnotCheck, KnotSkip, NearPair, NetCheck, NetCrease, NetDirection, NetEdit, NetEditRefused, NetEdited, NetInput, NetShape, NetSheet,
-    NetSheetRefused, OwnSurfaces, PointMove, RemovedKnot, RunGap, WeightedMove,
+    NetSheetRefused, OwnSurfaces, ParameterSplit, ParameterSplitRefused, PointMove, RemovedKnot, RunGap, WeightedMove,
 };
 use solidcraft_kernel_api::{ControlNets, FaceNet, NetRefused};
 
@@ -260,6 +261,46 @@ fn own_surfaces(body: &Body, before: &[&Body]) -> Result<(Option<Body>, OwnSurfa
     Ok((Some(result), done))
 }
 
+/// How close (mm) the line a face is split along must lie to it: it is on the face by rounding, and
+/// the split works at the body's tolerance where that is larger.
+const LINE_TOLERANCE: f64 = 1e-6;
+
+/// `body` with face `face` split along its surface's own line at `value`
+/// ([`ControlNets::split_at_parameter`]): the line as a row of the net of the body's record, the
+/// split and its history as Split Face's.
+fn split_at_parameter(body: &Body, face: usize, along: NetDirection, value: f64) -> Result<ParameterSplit<Body>, ParameterSplitRefused> {
+    const NAME: &str = "split at a knot";
+    let failed = |e: crate::KernelError| match e {
+        crate::KernelError::Stopped(words) => ParameterSplitRefused::Stopped(words),
+        e => ParameterSplitRefused::Failed(e.to_string()),
+    };
+    let ops_failed = |e: solidcore_ops::Error| failed(crate::body::ops_failure(NAME, e));
+    // a face with no net of its own is refused in the words its net is
+    crate::backend::Solidcore.face_net(body, face, usize::MAX).map_err(ParameterSplitRefused::Net)?;
+    let along = match along {
+        NetDirection::U => Direction::U,
+        NetDirection::V => Direction::V,
+    };
+    let line = crate::guard(NAME, || Ok(crate::watch::under_stop(|| parameter_line(body.record(), face, along, value))))
+        .map_err(failed)?
+        .map_err(ops_failed)?
+        .map_err(|why| match why {
+            LineRefusal::NotSpline => ParameterSplitRefused::Net(NetRefused::Unreadable),
+            LineRefusal::Outside(ends) => ParameterSplitRefused::Outside { ends },
+        })?;
+    let made = crate::guard(NAME, || crate::splitface::split_face_along(NAME, body, face, &line, LINE_TOLERANCE)).map_err(failed)?;
+    let Some((split, from)) = made else { return Err(ParameterSplitRefused::NoCut) };
+    let pieces: Vec<usize> = from.iter().enumerate().filter(|(_, f)| **f == face).map(|(i, _)| i).collect();
+    let sides = past_parameter_line(split.record(), &pieces, along, value).map_err(ops_failed)?;
+    let mut past = vec![None; from.len()];
+    for (piece, side) in pieces.into_iter().zip(sides) {
+        if let Some(slot) = past.get_mut(piece) {
+            *slot = side;
+        }
+    }
+    Ok(ParameterSplit { body: split, from, past })
+}
+
 /// `record`, the record of `body` with some faces' surfaces changed in place, as a body: its faces
 /// and edges are `body`'s, in their places, and its history says so, the faces `changed` modified.
 fn taken_back(body: &Body, record: &solidcore_record::brep::Brep, changed: &[usize]) -> Result<Body, NetEditRefused> {
@@ -456,6 +497,10 @@ impl ControlNets for Solidcore {
 
     fn field_plus(&self, field: &FaceField, moves: &[WeightedMove]) -> Result<FaceField, NetEditRefused> {
         moves_added(field, moves)
+    }
+
+    fn split_at_parameter(&self, body: &Body, face: usize, along: NetDirection, value: f64) -> Result<ParameterSplit<Body>, ParameterSplitRefused> {
+        split_at_parameter(body, face, along, value)
     }
 
     fn own_surfaces(&self, body: &Body, before: &[&Body]) -> Result<(Option<Body>, OwnSurfaces), NetEditRefused> {

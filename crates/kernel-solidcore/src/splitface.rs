@@ -1345,16 +1345,41 @@ fn split_as_given(body: &Body, faces: &[usize], tool: &SplitTool, continued: boo
         else {
             return Ok(None);
         };
-        let (out, h) = brought_back(NAME, body, &ob, &r)?;
-        let map = h
-            .faces
-            .iter()
-            .map(|f| f.origins.iter().find_map(|o| if let FaceOrigin::Face { face, .. } = o { Some(*face) } else { None }))
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| failed(NAME, "a face of the result comes from no face of the body"))?;
-        let out = with_split_boundary(out, body, &h)?.with_checked_history(Some(h), &record::counts(&[body]));
+        let (out, map) = split_brought_back(NAME, body, &ob, &r)?;
         Ok(Some((out, map, made)))
     })
+}
+
+/// `body` with face `face` split along `curve`, which lies on its surface within `tolerance` (mm),
+/// and the body face each face of the result came from: `None` where the curve cuts nothing off the
+/// face. The history is [`split_faces_with_map`]'s, and the line is kept as a split line as there.
+pub(crate) fn split_face_along(
+    name: &str,
+    body: &Body,
+    face: usize,
+    curve: &solidcraft_smlib::sweeps::Curve,
+    tolerance: f64,
+) -> Result<Option<(Body, Vec<usize>)>> {
+    body.require_brep(name)?;
+    let (sb, ob) = tagged(name, body)?;
+    let at = if ob.faces.is_empty() { Some(face) } else { ob.faces.iter().position(|c| *c == face) }
+        .ok_or_else(|| failed(name, "the face is not in SMLib's body"))?;
+    let Some(r) = sb.split_face_along(at, curve, tolerance).map_err(|e| failed(name, e))? else { return Ok(None) };
+    split_brought_back(name, body, &ob, &r).map(Some)
+}
+
+/// A split `r` of `body`'s faces in SMLib as a body with its history and split lines, and the body
+/// face each of its faces came from.
+fn split_brought_back(name: &str, body: &Body, ob: &solidcraft_smlib::history::Order, r: &solidcraft_smlib::Brep) -> Result<(Body, Vec<usize>)> {
+    let (out, h) = brought_back(name, body, ob, r)?;
+    let map = h
+        .faces
+        .iter()
+        .map(|f| f.origins.iter().find_map(|o| if let FaceOrigin::Face { face, .. } = o { Some(*face) } else { None }))
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| failed(name, "a face of the result comes from no face of the body"))?;
+    let out = with_split_boundary(out, body, &h)?.with_checked_history(Some(h), &record::counts(&[body]));
+    Ok((out, map))
 }
 
 /// The refusal for a tool that runs into the faces and ends inside them, so it cuts nothing off.

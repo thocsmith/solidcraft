@@ -20,9 +20,10 @@ use solidcore::nurbs::srf_rebuild::{knots_onto, uniform_on};
 use solidcore_ops::continuity::ContinuityTolerances;
 use solidcore_ops::stitch::{open_edges, sew};
 use solidcore_ops::surface_cvs::{
-    edit_faces, face_net, falloff_weight, move_face_cvs, move_face_net, own_surfaces, tied_points,
-    EdgeKind, EditLimits, EditRefusal, EditReport, FacePoint, FaceRebuild, Falloff, Net,
-    NetRefusal, OwnSurfaces, Picks, SeamMismatch, Shape, EDIT_MAX_SAMPLES, REBUILD_MAX_SAMPLES,
+    edit_faces, face_net, falloff_weight, move_face_cvs, move_face_net, own_surfaces,
+    parameter_line, past_parameter_line, tied_points, Direction, EdgeKind, EditLimits, EditRefusal,
+    EditReport, FacePoint, FaceRebuild, Falloff, LineRefusal, Net, NetRefusal, OwnSurfaces, Picks,
+    SeamMismatch, Shape, EDIT_MAX_SAMPLES, REBUILD_MAX_SAMPLES,
 };
 use solidcore_ops::sweep::{extrude, loft, Curve as Curve3, DraftCorner};
 use solidcore_ops::trim::split_face_by_curves;
@@ -2612,4 +2613,68 @@ fn a_face_that_was_a_trim_before_is_left_alone() {
     let (own, done) = own_surfaces(&split, &[&split]).unwrap();
     assert_eq!(done, OwnSurfaces::default());
     assert_eq!(own, split);
+}
+
+/// [`wavy_wall`]'s spline wall split along its own parameter line a quarter of the way up its 2:
+/// the line is the wave at z = 1/2, the lower piece lies before it and the upper one past it, and
+/// each gets the net over its own box. The volume stays.
+#[test]
+fn a_wall_is_split_along_a_line_of_its_own_net() {
+    let whole = wavy_wall();
+    let wall = wall_face(&whole);
+    let net = face_net(&whole, wall).unwrap();
+    // the way the rulings run: degree 1
+    let (along, knots) = if net.degree[1] == 1 {
+        (Direction::V, &net.knots[1])
+    } else {
+        (Direction::U, &net.knots[0])
+    };
+    let (low, high) = (knots[0], knots[knots.len() - 1]);
+    let rising = net.points[0][2] < 1.0;
+    let share = if rising { 0.25 } else { 0.75 };
+    let value = low + share * (high - low);
+    let line = parameter_line(&whole, wall, along, value).unwrap().unwrap();
+    let Curve3::Nurbs { degree, points, .. } = &line else {
+        panic!("a row of a net is a spline");
+    };
+    assert_eq!((*degree, points.len()), (3, 4));
+    assert!(points.iter().all(|p| (p[2] - 0.5).abs() < 1e-12));
+
+    let (body, order) = Body::from_record(&whole, true).unwrap();
+    let (split, regions) = split_face_by_curves(&body, &order, wall, &[line], 1e-6).unwrap();
+    let split = record(&split);
+    let pieces: Vec<usize> = regions.iter().map(|r| r.face).collect();
+    let past = past_parameter_line(&split, &pieces, along, value).unwrap();
+    for (region, past) in regions.iter().zip(past) {
+        assert_eq!(past, Some((region.inside[2] > 0.5) == rising));
+    }
+    let (own, done) = own_surfaces(&split, &[&whole]).unwrap();
+    assert_eq!(done.made, pieces);
+    for &f in &pieces {
+        assert_eq!(face_net(&own, f).unwrap().points.len(), 8);
+    }
+    let volume = |r: &Brep| Body::from_record(r, true).unwrap().0.volume(1e-8).unwrap();
+    assert!((volume(&own) - volume(&whole)).abs() < 1e-6);
+}
+
+/// No line at the ends of a face, past them, or on a flat face; a face the body has not is an
+/// argument.
+#[test]
+fn a_face_has_no_parameter_line_at_its_ends() {
+    let whole = wavy_wall();
+    let wall = wall_face(&whole);
+    let net = face_net(&whole, wall).unwrap();
+    let ends = [net.knots[0][0], net.knots[0][net.knots[0].len() - 1]];
+    for value in [ends[0], ends[1], ends[1] + 1.0] {
+        assert_eq!(
+            parameter_line(&whole, wall, Direction::U, value).unwrap(),
+            Err(LineRefusal::Outside(ends))
+        );
+    }
+    let flat = (0..whole.faces.len()).find(|&f| f != wall).unwrap();
+    assert_eq!(
+        parameter_line(&whole, flat, Direction::U, 0.5).unwrap(),
+        Err(LineRefusal::NotSpline)
+    );
+    assert!(parameter_line(&whole, whole.faces.len(), Direction::U, 0.5).is_err());
 }
