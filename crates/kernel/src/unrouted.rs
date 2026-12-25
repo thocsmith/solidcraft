@@ -409,6 +409,33 @@ pub fn offset_surface_with(
     solidcraft_kernel_solidcore::offset_surface_with(body, faces, distance, tolerance, corners)
 }
 
+/// [`solidcraft_kernel_solidcore::offset_surface_each`], marking the OffsetFaces operation's
+/// family used, as [`offset_surface`] does.
+pub fn offset_surface_each(
+    body: &Body,
+    faces: &[usize],
+    distances: &[f64],
+    tolerance: f64,
+    corners: OffsetCorners,
+) -> Result<(Body, Vec<OffsetKeptApart>)> {
+    let _ = which(OpKind::OffsetFaces);
+    solidcraft_kernel_solidcore::offset_surface_each(body, faces, distances, tolerance, corners)
+}
+
+/// [`solidcraft_kernel_solidcore::offset_surface_varying`], marking the OffsetFaces operation's
+/// family used, as [`offset_surface`] does: faces each by its own distance, which may change at a
+/// constant rate across a flat one (tangency-labs/solidcraft#34045).
+pub fn offset_surface_varying(
+    body: &Body,
+    faces: &[usize],
+    distances: &[FaceDistance],
+    tolerance: f64,
+    corners: OffsetCorners,
+) -> Result<(Body, Vec<OffsetKeptApart>)> {
+    let _ = which(OpKind::OffsetFaces);
+    solidcraft_kernel_solidcore::offset_surface_varying(body, faces, distances, tolerance, corners)
+}
+
 /// [`solidcraft_kernel_solidcore::offset_tool`], marking the OffsetFaces operation's family used.
 /// Asked first of the kernel holding the body, adopted over `[b]`; else solidcore's.
 #[allow(clippy::too_many_arguments)]
@@ -458,6 +485,16 @@ pub fn match_surface(body: &Body, faces: &[Vec3], target: &Body, target_pick: &[
 pub fn thicken_opposite_sides(body: &Body, thickness: f64) -> Result<(Body, History)> {
     let _ = which(OpKind::Thicken);
     solidcraft_kernel_solidcore::thicken_opposite_sides(body, thickness)
+}
+
+/// [`solidcraft_kernel_solidcore::thicken_tapered`], marking the Thicken operation's family used:
+/// a sheet thickened `from_thickness` at `from` changing at a constant rate to `to_thickness` at
+/// `to` (tangency-labs/solidcraft#34045). The Boolean operation's too: the slab is cut back by one, so
+/// a change to what a boolean makes must rebuild a saved tapered Thicken as well.
+pub fn thicken_tapered(body: &Body, from: Vec3, from_thickness: f64, to: Vec3, to_thickness: f64, symmetric: bool) -> Result<Body> {
+    let _ = which(OpKind::Thicken);
+    let _ = which(OpKind::Boolean);
+    solidcraft_kernel_solidcore::thicken_tapered(body, from, from_thickness, to, to_thickness, symmetric)
 }
 
 /// [`solidcraft_kernel_solidcore::draft_corners`], marking the Draft operation's family used.
@@ -521,10 +558,12 @@ mod tests {
         assert_eq!(take_used().families().collect::<Vec<_>>(), vec![Family::Offset]);
         let (with, kept_apart) = offset_surface_with(&cube, &all, 1.0, 0.01, OffsetCorners::Apart).expect("offset");
         assert_eq!(take_used().families().collect::<Vec<_>>(), vec![Family::Offset]);
+        let (each, _) = offset_surface_each(&cube, &all, &vec![1.0; all.len()], 0.01, OffsetCorners::Apart).expect("offset");
+        assert_eq!(take_used().families().collect::<Vec<_>>(), vec![Family::Offset]);
         let direct = solidcraft_kernel_solidcore::offset_surface(&cube, &all, 1.0, 0.01).expect("offset");
         assert!(take_used().is_empty(), "solidcore's own marks nothing");
         assert!(kept_apart.is_empty());
-        for b in [&moved, &with] {
+        for b in [&moved, &with, &each] {
             assert_eq!((b.face_count(), b.shell_count()), (6, 6));
             assert_eq!((b.face_count(), b.shell_count()), (direct.face_count(), direct.shell_count()));
         }

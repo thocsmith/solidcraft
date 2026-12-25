@@ -9,9 +9,12 @@
 //! Nothing changes while every placement is the identity (the common case, and every design
 //! without moved components).
 
+use std::collections::{BTreeMap, BinaryHeap, VecDeque};
+
 use cad_values::Vec3;
 use serde_json::{Map, Value};
 use solidcraft_doc::{Mat, apply_point, apply_vector, is_identity, map_dir_expr, map_point_expr, map_vector_expr, mat_inverse};
+use solidcraft_geom::Vec3Geom;
 
 use crate::Session;
 
@@ -31,6 +34,9 @@ enum K {
     ActiveTool,
     /// A point that places new geometry: into the active component's frame.
     Make,
+    /// Surface Thicken's `thickness` (#34045): a length, which stays, or one that varies
+    /// (`schema::sizes`), each of its places into the active component's frame, where the slab is made.
+    ThickenThickness,
     /// A point on the object an extrude or a revolve runs to or from: as `Make`, after a point
     /// on a part whose move is not captured goes from where the part is shown to where the design
     /// has it ([`pending_pick_frame`]), which is where the feature measures to it.
@@ -267,6 +273,8 @@ fn table(id: &str) -> &'static [(&'static str, K)] {
         // plane given by points.
         // Its tool face and curves it reads in its own component, as the whole trim was taken.
         "surface.trim" => &[("keep", Picks), ("keep_with", Picks), ("plane", Plane), ("tool", ActiveTool), ("curves", ActiveTool)],
+        // A Thicken makes its slab in the active component's frame: a varying thickness's places go there.
+        "surface.thicken" => &[("thickness", ThickenThickness)],
         // Each of the two faces is kept on its own body, so it stays on it when a part moves (#37978).
         "surface.fillet" | "surface.chamfer" => &[("a", Picks), ("b", Picks)],
         // An extension grows its sheet in the sheet's own frame, as a trim cuts it (#32918): the
@@ -358,6 +366,163 @@ pub(crate) fn picks_stay_world(id: &str) -> bool {
             | "surface.reverse_normal"
             | "solid.pipe"
     )
+}
+
+/// The placements that take a point saved in `feature` to where Edit Feature shows it. A pick
+/// saved `on_body` is in the frame of the body it is on (`body`, else any body), one frame per
+/// placement of that body, which is looked for in the model before the feature: a later one may
+/// have removed it. The feature's own component's frame comes last there, for a command given the
+/// point as it is saved. Any other pick is in the component's frame alone.
+///
+/// `named` is what the edit calls that body. Where it is one of its placements by its world name
+/// (`Sheet`, `Sheet (Part:2)`), the edit's picks are read there and nowhere else ([`frame_at`]),
+/// so that placement is the only one, without the component's either: a point can be one pick
+/// through it and another through the next.
+pub(crate) fn saved_pick_frames(s: &Session, feature: &solidcraft_doc::Feature, body: Option<&str>, named: Option<&str>, on_body: bool) -> Vec<Mat> {
+    let mut frames: Vec<Mat> = Vec::new();
+    if on_body {
+        let mut placed = s.placed_document().body_frames_with_source(&s.model.state_before(feature.id));
+        placed.retain(|(world, own, ..)| body.is_none_or(|body| body == own || body == world));
+        if let Some((.., m)) = placed.iter().find(|(world, ..)| Some(world.as_str()) == named) {
+            return vec![*m];
+        }
+        for (.., m) in placed {
+            if !frames.contains(&m) {
+                frames.push(m);
+            }
+        }
+    }
+    let m = component_frame(s, feature.component);
+    if !frames.contains(&m) {
+        frames.push(m);
+    }
+    frames
+}
+
+/// Where `component` is shown: at the placement it is edited in while it is the active one, else
+/// at its first.
+pub fn component_frame(s: &Session, component: u64) -> Mat {
+    if component == s.active_component { s.active_component_frame() } else { s.placed_document().component_transform(component) }
+}
+
+/// Which saved pick each given pick is ([`match_saved_picks`]).
+pub(crate) struct KeptPicks {
+    /// For each given pick, the index of the saved pick it is; `None` for a new one. No saved
+    /// pick is named twice.
+    pub from: Vec<Option<usize>>,
+    /// The placement the saved picks are shown through: a point saved with them is shown at
+    /// `apply_point(&frame, point)`.
+    pub frame: Mat,
+}
+
+/// Match the picks an edit gives, as shown in the world, to the feature's saved ones, one to one
+/// and by point, so that what was set on a pick (a distance of its own) stays with it when picks
+/// are added, taken away or reordered. `frames` are the placements the saved points may be shown
+/// through ([`saved_pick_frames`]): the one under which most picks are found is taken, the first
+/// of equals, never one for one pick and another for the next.
+///
+/// Two points are one pick when they differ by no more than the rounding of taking a point into
+/// a frame and back: each coordinate is a sum of four products, so a trip loses a few
+/// `f64::EPSILON` of the sizes added, and 64 of them bound the trips there are (saved, shown by
+/// the window, shown here); never less than 1e-9 mm. The nearest pair is matched first, so saved
+/// picks close together each keep their own.
+pub(crate) fn match_saved_picks(given: &[Vec3], saved: &[Vec3], frames: &[Mat]) -> KeptPicks {
+    let mut best: Option<(usize, KeptPicks)> = None;
+    for m in frames {
+        let shown: Vec<Vec3> = saved.iter().map(|p| apply_point(m, *p)).collect();
+        let from = if given == shown.as_slice() { (0..given.len()).map(Some).collect() } else { nearest_picks(given, saved, &shown, m) };
+        let found = from.iter().flatten().count();
+        if best.as_ref().is_none_or(|(most, _)| found > *most) {
+            best = Some((found, KeptPicks { from, frame: *m }));
+        }
+        if found == given.len().min(saved.len()) {
+            break;
+        }
+    }
+    best.map_or_else(|| KeptPicks { from: vec![None; given.len()], frame: solidcraft_doc::IDENTITY }, |(_, kept)| kept)
+}
+
+/// [`match_saved_picks`] with the saved picks `shown` through `m`: the pairs within rounding,
+/// nearest first, each pick in one pair. Picks at the very same point are matched together, in
+/// order, and each given point holds only the nearest saved one still free, never every pair: a
+/// point picked thousands of times costs what one does.
+fn nearest_picks(given: &[Vec3], saved: &[Vec3], shown: &[Vec3], m: &Mat) -> Vec<Option<usize>> {
+    use std::cmp::Reverse;
+    let placed = Vec3::new(m[3][0], m[3][1], m[3][2]).len();
+    let (given_points, mut given_left) = picks_by_point(given);
+    let (saved_points, mut saved_left) = picks_by_point(saved);
+    // (where it is shown, saved point, reach), by x: a given point is compared only with those
+    // near it along x
+    let mut by_x: Vec<(Vec3, usize, f64)> = saved_points
+        .iter()
+        .zip(&saved_left)
+        .enumerate()
+        .filter_map(|(i, (p, picks))| {
+            let q = *shown.get(*picks.front()?)?;
+            Some((q, i, (64.0 * f64::EPSILON * (p.len() + q.len() + placed)).max(1e-9)))
+        })
+        .collect();
+    by_x.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
+    let widest = by_x.iter().map(|(_, _, reach)| *reach).fold(0.0, f64::max);
+    // The nearest saved point with a pick left, for given point `j`. Distances are not negative,
+    // so their bits sort as they do.
+    let nearest = |j: usize, left: &[VecDeque<usize>]| -> Option<Reverse<(u64, usize, usize)>> {
+        let p = *given_points.get(j)?;
+        let start = by_x.partition_point(|(q, _, _)| q.x < p.x - widest);
+        by_x.iter()
+            .skip(start)
+            .take_while(|(q, _, _)| q.x <= p.x + widest)
+            .filter(|(_, i, _)| left.get(*i).is_some_and(|picks| !picks.is_empty()))
+            .filter_map(|(q, i, reach)| Some(q.dist(p)).filter(|d| d <= reach).map(|d| (d.to_bits(), j, *i)))
+            .min()
+            .map(Reverse)
+    };
+    let mut next: BinaryHeap<_> = (0..given_points.len()).filter_map(|j| nearest(j, &saved_left)).collect();
+    let mut from = vec![None; given.len()];
+    while let Some(Reverse((_, j, i))) = next.pop() {
+        let (Some(new), Some(old)) = (given_left.get_mut(j), saved_left.get_mut(i)) else { continue };
+        while let (Some(&a), Some(&b)) = (new.front(), old.front()) {
+            if let Some(slot) = from.get_mut(a) {
+                *slot = Some(b);
+            }
+            new.pop_front();
+            old.pop_front();
+        }
+        // picks left over once that saved point's are taken go to the next nearest
+        if !new.is_empty() {
+            next.extend(nearest(j, &saved_left));
+        }
+    }
+    from
+}
+
+/// The points of `picks`, each once, in the order they first come, and the picks at each.
+fn picks_by_point(picks: &[Vec3]) -> (Vec<Vec3>, Vec<VecDeque<usize>>) {
+    let mut seen: BTreeMap<[u64; 3], usize> = BTreeMap::new();
+    let (mut points, mut at) = (Vec::new(), Vec::<VecDeque<usize>>::new());
+    for (k, p) in picks.iter().enumerate() {
+        let i = *seen.entry([p.x, p.y, p.z].map(f64::to_bits)).or_insert(points.len());
+        match at.get_mut(i) {
+            Some(here) => here.push_back(k),
+            None => {
+                points.push(*p);
+                at.push(VecDeque::from([k]));
+            }
+        }
+    }
+    (points, at)
+}
+
+/// Whether world points `a` and `b` pick one face of `body` (any placement of it), or without a
+/// body named, of a body both lie on. `world` is the placed model of `s`.
+pub(crate) fn on_one_face(s: &Session, world: &solidcraft_doc::ModelState, body: Option<&str>, a: Vec3, b: Vec3) -> bool {
+    let frames = s.body_frames();
+    let picked = |wb: &solidcraft_doc::ModelBody| match body {
+        Some(body) => wb.name == body || frames.iter().any(|(world, own, _)| *world == wb.name && own == body),
+        None => body_distance(wb, a).is_some() && body_distance(wb, b).is_some(),
+    };
+    let face = |wb: &solidcraft_doc::ModelBody, p: Vec3| solidcraft_doc::appearance::one_face_at(wb, p).ok();
+    world.bodies.iter().filter(|wb| picked(wb)).any(|wb| face(wb, a).is_some_and(|f| face(wb, b) == Some(f)))
 }
 
 /// The world placement of bodies (name → frame), with moves not captured yet.
@@ -1917,14 +2082,14 @@ fn to_local_unchecked(s: &Session, id: &str, params: &Value) -> crate::Result<Op
     if !picks || (!placed(s) && !axis_edit && grouped_thread.is_none() && !copying && !copy_edit) {
         return Ok(None);
     }
-    // Commands whose entries only map into the active component's frame (Make, Dir, PrimitiveAxis,
-    // ActivePicks) never read world geometry: an identity active frame needs no mapping at all,
-    // and a moved active frame needs no `world_state()` build.
+    // Commands whose entries only map into the active component's frame (Make, ThickenThickness, Dir,
+    // PrimitiveAxis, ActivePicks) never read world geometry: an identity active frame needs no
+    // mapping at all, and a moved active frame needs no `world_state()` build.
     let active_only = !table(id).is_empty()
         && !matches!(id, "library.apply" | "timeline.redefine" | "sketch.redefine" | "solid.move")
         && !PICKED_PLANES.contains(&id)
         && grouped_thread.is_none()
-        && table(id).iter().all(|(_, k)| matches!(k, Make | Dir | PrimitiveAxis | ActivePicks));
+        && table(id).iter().all(|(_, k)| matches!(k, Make | ThickenThickness | Dir | PrimitiveAxis | ActivePicks));
     if active_only && is_identity(&s.active_component_frame()) {
         return Ok(None);
     }
@@ -2237,6 +2402,16 @@ fn map_local_with_input(
             if params.get("params").and_then(|p| p.get(key)).is_some_and(|given| same_coordinates(given, &saved)) {
                 inner[key] = saved;
             }
+        }
+        // A Thicken's varying thickness given back with every place as saved (`timeline.inspect`
+        // reports them in the feature's frame) stays there too, whatever its sizes, each place read
+        // as the command reads it, `[x, y, z]` or `{x, y, z}` (#34045).
+        if let (solidcraft_doc::FeatureKind::Thicken { varying: Some(saved), .. }, "surface.thicken") = (&feature.kind, cmd)
+            && let Some(given) = params.get("params").and_then(|p| p.get("thickness"))
+            && let Some(places) = given.get("sizes").and_then(Value::as_array)
+            && places.iter().map(|place| place.get("at").and_then(crate::params::vec3)).eq(saved.points().into_iter().map(Some))
+        {
+            inner["thickness"] = given.clone();
         }
         // Edit Feature gives a reference edge or circle it finds nowhere in the world back at its
         // saved point (`hole_refs::restore`, `cylinder_references_now`), which is in the feature's
@@ -2582,6 +2757,10 @@ fn map_local_with_input(
                 // A new box's corner or centre went with its sizes.
                 Make if box_done => None,
                 Make => m.make(v),
+                ThickenThickness => {
+                    let frame = m.f.active;
+                    crate::schema::sizes::map_places(v, &mut |at| m.local_point(&frame, crate::params::vec3(at)?))
+                }
                 Object if face_profile(obj) => m.object_point(v, true),
                 Object => m.object_point(v, false),
                 SheetPoints => m.sheet_points(v, body.as_deref()),

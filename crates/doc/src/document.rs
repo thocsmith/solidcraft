@@ -85,6 +85,9 @@ pub struct PlaneTrim {
     pub keep_piece: Option<PlaneTrimPiece>,
 }
 
+/// Where the two places a thickness is built between go, for a message ([`crate::SizePlaces`]).
+pub const VARYING_THICKNESS_PLACES: &str = "between which the thickness changes";
+
 /// A piece of a body trim, independent of the order in which the preview lists the pieces.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
 pub struct PlaneTrimPiece {
@@ -1533,6 +1536,27 @@ impl FoldSide {
 /// Unstitch's refusal of both `faces` and `edges`: which comes first is not said (a face picked may
 /// lie in a set of faces an edge cuts off).
 pub const UNSTITCH_FACES_OR_EDGES: &str = "Unstitch takes faces to take out or edges to open, not both";
+
+/// A Surface Offset distance that changes across the faces it moves (#34045): the pick's own
+/// distance at `places.at` and the others at theirs, changing at a constant rate along the line
+/// between them, and on at that rate past them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+pub struct VaryingFaceDistance {
+    /// The pick it is for, an index into the feature's `faces`; none, every pick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<usize>,
+    pub places: crate::SizePlaces,
+}
+
+impl VaryingFaceDistance {
+    /// Where the two places a distance is built between go, for a message.
+    pub const PLACES: &str = "between which the distance changes";
+
+    /// The one of `varying` that pick `pick` moves by, if its distance changes.
+    pub fn of(varying: &[VaryingFaceDistance], pick: usize) -> Option<&VaryingFaceDistance> {
+        varying.iter().find(|v| v.face.is_none_or(|face| face == pick))
+    }
+}
 
 /// Feature definitions.
 // A Shaft Spline keeps every number of its teeth as an expression (28 of them), so it is larger than the
@@ -4173,6 +4197,16 @@ pub enum FeatureKind {
         body_features: Vec<FeatureId>,
         #[walk(length = "Thickness")]
         thickness: Expr,
+        /// A thickness that varies across the sheet (#34045): `thickness` at its first place,
+        /// changing at a constant rate along the line to the next, and on at that rate past them,
+        /// measured along the sheet's normal. The places are in the feature's component's frame,
+        /// where the slab is made. None: `thickness` everywhere, as features saved before it
+        /// (`format/pending/thicken-varying.rs`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        varying: Option<crate::SizePlaces>,
+        /// What that goes with, in the file only ([`crate::SavedWith`]): `None` in an open design.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        distances_saved_with: Option<crate::SavedWith>,
         #[serde(default)]
         symmetric: bool,
         /// Construction chosen at authoring, in source body order. A true slot
@@ -4429,6 +4463,26 @@ pub enum FeatureKind {
         body: Option<BodyName>,
         #[walk(length = "Distance")]
         distance: Expr,
+        /// Each pick's own distance (#34044), one per point of `faces` in its order (with
+        /// `chain`, for the pick's whole chain); `distance` is then the first. Empty, every face
+        /// moves by `distance`, as features saved before it do
+        /// (`format/pending/surface-offset-face-distances.rs`).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[walk(length = |_i: usize, _n: usize| "Face distance")]
+        face_distances: Vec<Expr>,
+        /// Distances that change across their faces (#34045), each between places in the frame of
+        /// `faces`; the distance at the first place is the pick's own one above
+        /// (`format/pending/surface-offset-varying.rs`).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        varying: Vec<VaryingFaceDistance>,
+        /// What those distances go with, in the file only ([`crate::SavedWith`]): `None` in an open
+        /// design.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        distances_saved_with: Option<crate::SavedWith>,
+        /// What `varying` goes with, in the file only ([`crate::VaryingSavedWith`]): `None` in an
+        /// open design.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        varying_saved_with: Option<crate::VaryingSavedWith>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         chain: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -8377,7 +8431,7 @@ pub struct Document {
         deserialize_with = "crate::params::deserialize_user_parameter_groups"
     )]
     pub user_parameter_groups: crate::params::UserParameterGroups,
-    #[serde(deserialize_with = "crate::format::deserialize_features")]
+    #[serde(deserialize_with = "crate::format::deserialize_features", serialize_with = "crate::pick_distances::serialize_features")]
     pub features: Vec<Feature>,
     /// Timeline marker: features at or after this index are rolled back (not evaluated).
     #[serde(default, skip_serializing_if = "Option::is_none")]
