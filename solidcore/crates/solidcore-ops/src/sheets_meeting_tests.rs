@@ -230,10 +230,10 @@ fn of_three_sheets_round_a_triangle_the_one_left_out_is_named() {
     }
 }
 
-/// Two walls through a floor, at x = 10 and x = 30, of which the part at x < 10 is kept: both cut it,
-/// and what stays of it ends at the first alone. All touch as drawn but the walls. Where only the floor
-/// and the second may cut each other, the first is left alone, and where only the floor may be cut by
-/// it, so is the second.
+/// Two walls through a floor, at x = 10 and x = 30, of which the part at x < 10 is kept: the first cuts
+/// it, and what stays of it ends there; the second doesn't come to that, and is only cut by the floor
+/// itself. All touch as drawn but the walls. Where only the floor and the second may cut each other, the
+/// first is left alone, and where only the floor may be cut by it, so is the second.
 #[test]
 fn only_the_cuts_asked_for_are_made() {
     let (floor, one, two) = (floor(), wall(10.0, -5.0), wall(30.0, -5.0));
@@ -254,7 +254,7 @@ fn only_the_cuts_asked_for_are_made() {
     };
     let met = sheets_meeting(&list, false, None).unwrap();
     assert_eq!(met.touching, [[0, 1], [0, 2]]);
-    assert_eq!(of(&met, |s| &s.cut_by), [vec![1, 2], vec![0], vec![0]]);
+    assert_eq!(of(&met, |s| &s.cut_by), [vec![1], vec![0], vec![0]]);
     assert_eq!(of(&met, |s| &s.ends_at), [vec![1], vec![0], vec![0]]);
     let met = sheets_meeting(&list, false, Some(&[[0, 2]])).unwrap();
     assert_eq!(of(&met, |s| &s.cut_by), [vec![2], vec![], vec![]]);
