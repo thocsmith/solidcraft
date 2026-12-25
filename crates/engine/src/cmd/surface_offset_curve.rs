@@ -61,8 +61,7 @@ fn offset_curve(s: &mut Session, p: &Value) -> Result<Value> {
         None | Some(Value::Null) => None,
         Some(v) => Some(v.as_str().filter(|l| !l.is_empty()).ok_or_else(|| bad(cmd, "`link` must be the id of an offset curve's link"))?.to_string()),
     };
-    // Along the face, or in a straight line; left out on an edit, the link's own (the dialog
-    // has no field for it).
+    // Along the face, or in a straight line; left out on an edit, the link's own.
     let measure = match p.get("measure") {
         None | Some(Value::Null) => link.as_deref().and_then(|l| linked_measure(s, l)).unwrap_or_default(),
         Some(Value::String(m)) if m == "surface" => FaceOffsetMeasure::Surface,

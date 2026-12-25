@@ -1,0 +1,50 @@
+{
+  "en": {
+    "ui.offset_curve_measure": "Measure",
+    "ui.offset_curve_measure_straight": "Straight line",
+    "ui.offset_curve_measure_surface": "Along the surface",
+    "ui.offset_curve_measure_tip": "How the distance is measured.\nAlong the surface: over the face, square to the edge or curve, as a tape laid on it.\nStraight line: from the edge or curve through space to the point on the face, as a pair of dividers set to the distance."
+  },
+  "ar": {
+    "ui.offset_curve_measure": "طريقة القياس",
+    "ui.offset_curve_measure_straight": "خط مستقيم",
+    "ui.offset_curve_measure_surface": "على طول السطح",
+    "ui.offset_curve_measure_tip": "كيفية قياس المسافة.\nعلى طول السطح: فوق الوجه، عموديًا على الحافة أو المنحنى، كشريط قياس موضوع عليه.\nخط مستقيم: من الحافة أو المنحنى عبر الفراغ إلى النقطة على الوجه، كفرجار مضبوط على المسافة."
+  },
+  "de": {
+    "ui.offset_curve_measure": "Messung",
+    "ui.offset_curve_measure_straight": "Gerade Linie",
+    "ui.offset_curve_measure_surface": "Entlang der Fläche",
+    "ui.offset_curve_measure_tip": "Wie der Abstand gemessen wird.\nEntlang der Fläche: über die Fläche, senkrecht zur Kante oder Kurve, wie mit einem aufgelegten Maßband.\nGerade Linie: von der Kante oder Kurve durch den Raum zum Punkt auf der Fläche, wie mit einem auf den Abstand eingestellten Stechzirkel."
+  },
+  "he": {
+    "ui.offset_curve_measure": "אופן המדידה",
+    "ui.offset_curve_measure_straight": "קו ישר",
+    "ui.offset_curve_measure_surface": "לאורך המשטח",
+    "ui.offset_curve_measure_tip": "איך נמדד המרחק.\nלאורך המשטח: על פני הפאה, בניצב למקצוע או לעקומה, כמו סרט מדידה המונח עליה.\nקו ישר: מהמקצוע או מהעקומה דרך החלל אל הנקודה שעל הפאה, כמו מחוגה המכוונת למרחק."
+  },
+  "ja": {
+    "ui.offset_curve_measure": "測定方法",
+    "ui.offset_curve_measure_straight": "直線",
+    "ui.offset_curve_measure_surface": "サーフェスに沿って",
+    "ui.offset_curve_measure_tip": "距離の測り方です。\nサーフェスに沿って: 面の上を、エッジまたは曲線に直角に、巻尺を当てるように測ります。\n直線: エッジまたは曲線から面上の点まで、距離に合わせたディバイダーのように空間をまっすぐ測ります。"
+  },
+  "ko": {
+    "ui.offset_curve_measure": "측정 방법",
+    "ui.offset_curve_measure_straight": "직선",
+    "ui.offset_curve_measure_surface": "서피스를 따라",
+    "ui.offset_curve_measure_tip": "거리를 재는 방법입니다.\n서피스를 따라: 면 위에서 모서리나 곡선에 직각으로, 줄자를 대듯이 잽니다.\n직선: 모서리나 곡선에서 면 위의 점까지, 거리에 맞춘 디바이더처럼 공간에서 곧게 잽니다."
+  },
+  "vi": {
+    "ui.offset_curve_measure": "Cách đo",
+    "ui.offset_curve_measure_straight": "Đường thẳng",
+    "ui.offset_curve_measure_surface": "Dọc theo bề mặt",
+    "ui.offset_curve_measure_tip": "Cách đo khoảng cách.\nDọc theo bề mặt: trên mặt, vuông góc với cạnh hoặc đường cong, như đặt thước dây lên mặt.\nĐường thẳng: từ cạnh hoặc đường cong xuyên qua không gian tới điểm trên mặt, như compa đo mở đúng khoảng cách."
+  },
+  "zh": {
+    "ui.offset_curve_measure": "测量方式",
+    "ui.offset_curve_measure_straight": "直线",
+    "ui.offset_curve_measure_surface": "沿曲面",
+    "ui.offset_curve_measure_tip": "距离的测量方式。\n沿曲面：在面上垂直于边或曲线测量，如同将卷尺贴在面上。\n直线：从边或曲线穿过空间直达面上的点，如同张开到该距离的分规。"
+  }
+}

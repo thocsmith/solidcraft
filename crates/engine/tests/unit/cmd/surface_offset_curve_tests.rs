@@ -1226,7 +1226,7 @@ fn offset_curve_straight_on_a_cylinder_is_the_chord() {
 
 /// On a plane the straight line between two points of it is the path along it: the issue's sheet
 /// offset 5 in a straight line from its edge y = 0 is the line y = 5, as along the face. Editing
-/// that curve with no `measure` (as the dialog does) keeps it straight: distance 6 gives y = 6.
+/// that curve with no `measure` keeps it straight: distance 6 gives y = 6.
 #[test]
 fn offset_curve_straight_on_a_plane_is_the_surface_offset() {
     let mut s = crate::session();
