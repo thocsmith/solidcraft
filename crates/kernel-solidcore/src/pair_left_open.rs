@@ -172,7 +172,7 @@ fn gap_to_end(free: &[Vec3], piece: &Body, facing: &Facing<'_>) -> Result<Option
         }
         before = off;
         for t in BETWEEN {
-            let way = Vec3::new(p.x + t * (to.x - p.x), p.y + t * (to.y - p.y), p.z + t * (to.z - p.z));
+            let way = *p + (to - *p) * t;
             if distance_to(way, piece, Members::Faces(&mine))? <= facing.near {
                 return Ok(None);
             }
@@ -290,7 +290,8 @@ mod tests {
     /// A floor 40 by 30 sewn to a wall y = 0, x 0..25, z 0..20, trimmed with a sheet x = 32, y 5..30,
     /// that stands on the floor or 4 over it: the wall's side at x = 25 stays 32 - 25 = 7 short of it, on
     /// a side of 20. Cut as a list of two, the wall gains the strip 25..32 and no more: the strip past
-    /// the cut, which the sheet was continued by for room, goes though the floor there stays. So the first
+    /// the cut, which the sheet was continued by for room, goes though the floor there stays, with the
+    /// cut or after it. So the first
     /// keeps 1200 + 32 * 20 and the second 30 * 20.
     #[test]
     fn a_wall_sewn_to_a_floor_is_continued_to_what_stands_on_the_floor() {
@@ -309,7 +310,7 @@ mod tests {
             assert!(met.notes.is_empty(), "{:?}", met.notes);
             let [ga, gb] = [met.grown[0].as_ref().unwrap(), met.grown[1].as_ref().unwrap()];
             let MetCut::Cut(right) = trim_by_met_sheet(ga, ga, gb, TrimKeep::Regions(&keep)).unwrap() else { panic!("not cut") };
-            let right = without_added_pieces(&right, &joined).unwrap().unwrap();
+            let right = without_added_pieces(&right, &joined).unwrap().unwrap_or(right);
             assert!((area(&right) - 1840.0).abs() < 1e-6, "{}", area(&right));
             let MetCut::Cut(b) = trim_by_met_sheet(gb, gb, ga, TrimKeep::Regions(&keep_b)).unwrap() else { panic!("not cut") };
             assert!((area(&b) - 600.0).abs() < 1e-6, "{}", area(&b));

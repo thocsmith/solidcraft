@@ -5647,13 +5647,12 @@ mod tests {
         s.world_state().unwrap().bodies.iter().map(|b| solidcraft_kernel::measure(&b.body).unwrap().area).sum()
     }
 
-    /// #37038: SheetB trimmed to a base SheetA is already sewn to. Both sheets grow down to the base
-    /// (40 x 40, and 2 of 37 x 20: 3080) and neither to the z axis, so both sides, middles
-    /// (3, 0, 10) and (0, 3, 10), stay 3 from the corner of the base. The Trim says so once, stitched
-    /// or not, from a cold start too, and where SheetB is shown from a part moved 7 along x. The first
-    /// Trim, which leaves nothing open, says nothing.
+    /// #37038: SheetB trimmed to a base SheetA is already sewn to. Both sheets are 3 short of each other
+    /// beside the corner of the base, and the Trim continues both: 40 x 40, and 2 of 40 x 20, 3200, and
+    /// nothing is said, stitched or not, from a cold start too, and where SheetB is shown from a part
+    /// moved 7 along x.
     #[test]
-    fn a_trim_names_the_two_sides_it_leaves_short_of_a_corner() {
+    fn a_trim_closes_a_corner_beside_a_sheet_sewn_before() {
         for (stitch, moved) in [(true, 0.0), (false, 0.0), (true, 7.0), (false, 7.0)] {
             let mut s = Session::default();
             if moved == 0.0 {
@@ -5671,14 +5670,12 @@ mod tests {
             assert!(reply["warning"].is_null(), "{reply}");
             let second = json!({"body": "Base", "with": "SheetB", "keep": [[20, 20, 0], [20, 0, 12]], "keep_with": [0, 20, 12], "extend": true, "stitch": stitch});
             let reply = run(&mut s, "surface.trim", second);
-            let said = reply["warning"].as_str().unwrap_or_else(|| panic!("{reply}"));
-            let (sides, width) = gap_named(said);
-            assert_eq!(sides, [("Base".to_string(), [3.0, 0.0, 10.0]), ("SheetB".to_string(), [0.0, 3.0, 10.0])], "{said}");
-            assert_eq!(width, 3.0, "{said}");
-            assert!((total_area(&s) - 3080.0).abs() < 1e-6, "{}", total_area(&s));
+            assert!(reply["warning"].is_null(), "stitch {stitch}, moved {moved}: {reply}");
+            assert!((total_area(&s) - 3200.0).abs() < 1e-6, "{}", total_area(&s));
             let id = s.doc.features.last().unwrap().id;
             let cold = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
-            assert_eq!(cold.model.result(id).unwrap().warning.as_deref(), Some(said), "stitch {stitch}, moved {moved}");
+            assert_eq!(cold.model.result(id).unwrap().warning, None, "stitch {stitch}, moved {moved}");
+            assert!((total_area(&cold) - 3200.0).abs() < 1e-6, "{}", total_area(&cold));
         }
     }
 
