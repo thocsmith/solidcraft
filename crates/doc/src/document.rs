@@ -4401,6 +4401,13 @@ pub enum FeatureKind {
         /// tolerance.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         union_knots: bool,
+        /// The same for the columns of the sections with a rational curve (an arc, a conic) alone:
+        /// designs saved before #35142 united the knots of those exactly
+        /// (`format/pending/surface-loft-union-rational-knots.rs`). It says nothing more where
+        /// `union_knots` is on, and goes with it: off for a new surface loft and after an edit that
+        /// changes its sections.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        union_rational_knots: bool,
         /// An end above g0 between two circles leaves at speeds measured between points on them
         /// (#38055), as in every loft made since, so about one axis the loft is round. Off in a
         /// loft saved before: its speeds are its control points', which crease it at the quarters,

@@ -3143,9 +3143,8 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
     keep_scale_thread_records(&f, &mut nf);
     keep_connectors_nearest_for_the_same_points(&f.kind, &mut nf.kind);
     let on_its_rails = !sets_path(set, "rails_leaning") && keep_rails_leaning_for_the_same_loft(&f, &mut nf);
-    if !sets_path(set, "union_knots") {
-        keep_union_knots_for_the_same_sections(s, id, &f.kind, &mut nf.kind);
-    }
+    let united = [sets_path(set, "union_knots"), sets_path(set, "union_rational_knots")];
+    keep_united_knots_for_the_same_sections(s, id, &f.kind, &mut nf.kind, united);
     if !sets_path(set, "extent.pick_clamped") {
         keep_pick_clamped_for_the_same_picks(&f, &mut nf);
     }
@@ -5412,20 +5411,26 @@ pub(super) fn keep_loft_spacing(before: &FeatureKind, after: &mut FeatureKind) {
     }
 }
 
-/// A surface loft saved on the exact union of its sections' knots (`union_knots`, #34057) keeps
-/// it through an edit or a redefine of the loft `id` that leaves its sections as they were,
-/// whatever else changes (a rail, an end): the knots come from the sections alone, and an Edit
-/// Face that moves a side needs the net it was made on. New sections bring new knots, so those
-/// are the ones they need.
+/// A surface loft saved on the exact union of its sections' knots (`union_knots`, #34057, or in the
+/// columns with a rational curve `union_rational_knots`, #35142) keeps it through an edit or a
+/// redefine of the loft `id` that leaves its sections as they were, whatever else changes (a rail, an
+/// end): the knots come from the sections alone, and an Edit Face that moves a side needs the net it
+/// was made on. New sections bring new knots, so those are the ones they need. A mark the edit sets
+/// itself (`given`, in that order) is left as it says.
 ///
 /// Two sections are the same curves when they are the same pick, or profiles of one sketch that
 /// come to the same outline in different words ([`reworded`], [`same_outline`]).
-pub(super) fn keep_union_knots_for_the_same_sections(s: &Session, id: u64, before: &FeatureKind, after: &mut FeatureKind) {
-    let (FeatureKind::SurfaceLoft { sections: saved, union_knots: true, .. }, FeatureKind::SurfaceLoft { sections, union_knots, .. }) =
-        (before, after)
+pub(super) fn keep_united_knots_for_the_same_sections(s: &Session, id: u64, before: &FeatureKind, after: &mut FeatureKind, given: [bool; 2]) {
+    let (
+        FeatureKind::SurfaceLoft { sections: saved, union_knots: every, union_rational_knots: rational, .. },
+        FeatureKind::SurfaceLoft { sections, union_knots, union_rational_knots, .. },
+    ) = (before, after)
     else {
         return;
     };
+    if !(*every || *rational) {
+        return;
+    }
     let pairs = || sections.iter().zip(saved.iter());
     let mut st = s.model.state();
     // Rolled back to before a sketch, what its profiles come to is read where the loft is made.
@@ -5434,7 +5439,14 @@ pub(super) fn keep_union_knots_for_the_same_sections(s: &Session, id: u64, befor
     {
         st = built.model.state();
     }
-    *union_knots = sections.len() == saved.len() && pairs().all(|(now, was)| now == was || (reworded(now, was) && same_outline(&st, now, was)));
+    let same = sections.len() == saved.len() && pairs().all(|(now, was)| now == was || (reworded(now, was) && same_outline(&st, now, was)));
+    let [every_given, rational_given] = given;
+    if *every && !every_given {
+        *union_knots = same;
+    }
+    if *rational && !rational_given {
+        *union_rational_knots = same;
+    }
 }
 
 /// Whether two sections of a surface loft differ only in how they name profiles of one sketch. A
@@ -6508,7 +6520,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     keep_connectors_nearest_for_the_same_points(&old.kind, &mut new.kind);
     let on_its_rails = keep_rails_leaning_for_the_same_loft(&old, &mut new);
     keep_loft_spacing(&old.kind, &mut new.kind);
-    keep_union_knots_for_the_same_sections(s, id, &old.kind, &mut new.kind);
+    keep_united_knots_for_the_same_sections(s, id, &old.kind, &mut new.kind, [false; 2]);
     keep_pick_clamped_for_the_same_picks(&old, &mut new);
     let resized = keep_saved_radii_for_the_same_round(s, &old, &mut new);
     keep_to_snapped_face_on_the_same_pick(&old, &mut new);

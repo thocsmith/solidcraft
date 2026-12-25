@@ -13303,6 +13303,7 @@ fn planar_surface_loft_rail_in_moved_component_recomputes_and_matches_fresh() {
                 rails_leaning: false,
                 measured_spacing: true,
                 union_knots: false,
+                union_rational_knots: false,
                 measured_ends: true,
             },
             None,

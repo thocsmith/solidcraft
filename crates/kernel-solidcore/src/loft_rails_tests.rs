@@ -1471,7 +1471,7 @@ fn loft_sheet_space_through_closed_sections_follows_them_exactly() {
 /// test that fails there.
 #[test]
 fn loft_sheet_space_runs_a_closed_sections_points_on_as_the_curve_they_are() {
-    use crate::{PointPath, PointPiece, SpaceLoftSection, loft_sheet_space_with_rails_joined};
+    use crate::{PointPath, PointPiece, SpaceLoftSection, UnitedKnots, loft_sheet_space_with_rails_joined};
 
     let quad = [Vec3::new(0.0, 0.0, 0.0), Vec3::new(20.0, 0.0, 4.0), Vec3::new(20.0, 20.0, 0.0), Vec3::new(0.0, 20.0, 4.0)];
     // Each side's points, these fractions of the way along it, at height z.
@@ -1490,7 +1490,7 @@ fn loft_sheet_space_runs_a_closed_sections_points_on_as_the_curve_they_are() {
             &[],
             RailFit::Scale,
             false,
-            false,
+            UnitedKnots::No,
         )
         .unwrap();
         assert_eq!(b.face_count(), 4, "{what}: a wall a side");

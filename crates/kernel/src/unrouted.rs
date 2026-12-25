@@ -77,7 +77,7 @@ pub fn loft_sheet_space_with_rails_joined(
     rails: &[Vec<Vec3>],
     fit: crate::RailFit,
     homogeneous_spacing: bool,
-    united_knots: bool,
+    united_knots: crate::UnitedKnots,
 ) -> Result<Body> {
     let _ = which(OpKind::Loft);
     solidcraft_kernel_solidcore::loft_sheet_space_with_rails_joined(sections, joins, rails, fit, homogeneous_spacing, united_knots)
@@ -91,7 +91,7 @@ pub fn loft_sheet_space_connected(
     connectors: &[Vec<SpaceLoftPoint>],
     faced: bool,
     homogeneous_spacing: bool,
-    united_knots: bool,
+    united_knots: crate::UnitedKnots,
 ) -> Result<Body> {
     let _ = which(OpKind::Loft);
     solidcraft_kernel_solidcore::loft_sheet_space_connected(sections, joins, connectors, faced, homogeneous_spacing, united_knots)
@@ -105,7 +105,7 @@ pub fn loft_sheet_space_with_rails_legacy_sides(
     rails: &[Vec<Vec3>],
     fit: crate::RailFit,
     homogeneous_spacing: bool,
-    united_knots: bool,
+    united_knots: crate::UnitedKnots,
 ) -> Result<Body> {
     let _ = which(OpKind::Loft);
     solidcraft_kernel_solidcore::loft_sheet_space_with_rails_legacy_sides(sections, joins, rails, fit, homogeneous_spacing, united_knots)
@@ -120,7 +120,7 @@ pub fn loft_sheet_square_ends(
     continuity: [crate::Continuity; 2],
     crown: [f64; 2],
     homogeneous_spacing: bool,
-    united_knots: bool,
+    united_knots: crate::UnitedKnots,
     control_point_ends: bool,
 ) -> Result<Body> {
     let _ = which(OpKind::Loft);

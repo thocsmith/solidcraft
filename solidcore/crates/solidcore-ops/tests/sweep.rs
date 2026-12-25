@@ -2675,6 +2675,92 @@ fn a_loft_sheet_between_sections_cut_apart_is_skinned_on_the_knots_they_need() {
     assert_eq!(got, ends);
 }
 
+/// A quarter of the circle of radius `r` about the z axis at `z`, from (r, 0) to (0, r): the
+/// rational quadratic on the weights 1, cos 45° and 1, all of them times `scale`.
+fn quarter_circle(r: f64, z: f64, scale: f64) -> Curve {
+    let w = std::f64::consts::FRAC_1_SQRT_2;
+    Curve::Nurbs {
+        degree: 2,
+        points: vec![[r, 0.0, z, scale], [r, r, z, w * scale], [0.0, r, z, scale]],
+        knots: vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+    }
+}
+
+/// tangency-labs/solidcraft#35142: a ruled sheet between a quarter circle and a cubic cut at 0.25,
+/// 0.5 and 0.75 is skinned on the knots its sections need too. The circle has none of its own and
+/// the cubic is one cubic, so every knot goes but the first and the last: 2 × 6 on v knots
+/// 0⁴, 0.25, 0.75, 1⁴, where the exact union gives 2 × 7, which a loft saved before keeps
+/// (`UnitedKnots::Rational`, as `UnitedKnots::Every`). The net's corners are the union's, points
+/// and weights bit for bit, on any scale of the circle's weights, and the circle's row is still
+/// the circle: x² + y² = 100 at every parameter.
+#[test]
+fn a_loft_sheet_between_an_arc_and_a_curve_cut_apart_is_skinned_on_the_knots_they_need() {
+    use solidcore_ops::sweep::{loft_sheet_leaving, UnitedKnots};
+    let high = [
+        [10.0, 0.0, 5.0],
+        [9.0, 6.0, 5.0],
+        [4.0, 11.0, 5.0],
+        [0.0, 9.0, 5.0],
+    ];
+    for scale in [1.0, 2.0] {
+        let sections = [
+            vec![quarter_circle(10.0, 0.0, scale)],
+            vec![cut_cubic(high, &[0.25, 0.5, 0.75])],
+        ];
+        let net = |united: UnitedKnots| {
+            let leaves = [LoftLeave::default(); 2];
+            let (b, _) = loft_sheet_leaving(&sections, 1, leaves, false, united).unwrap();
+            let (record, _) = b.to_record().unwrap();
+            assert_eq!(record.faces.len(), 1);
+            solidcore_ops::surface_cvs::face_net(&record, 0).unwrap()
+        };
+        for united in [UnitedKnots::Rational, UnitedKnots::Every] {
+            let n = net(united);
+            assert_eq!([n.rows, n.cols], [2, 7], "{united:?}");
+        }
+        let n = net(UnitedKnots::No);
+        assert_eq!([n.rows, n.cols], [2, 6]);
+        assert_eq!(
+            n.knots[1],
+            [0.0, 0.0, 0.0, 0.0, 0.25, 0.75, 1.0, 1.0, 1.0, 1.0]
+        );
+        let weights = &n.weights;
+        assert_eq!(weights.len(), 12);
+        let corners = |n: &solidcore_ops::surface_cvs::Net| {
+            let last = n.points.len() - 1;
+            [0, n.cols - 1, last + 1 - n.cols, last].map(|i| (n.points[i], n.weights[i]))
+        };
+        assert_eq!(corners(&n), corners(&net(UnitedKnots::Every)), "{scale}");
+        // the circle's row, whichever of the two it is
+        let row = if n.points[0][2] == 0.0 { 0 } else { 6 };
+        let span = |t: f64| {
+            // de Boor on the row's homogeneous points, the span found on the knots
+            let u = &n.knots[1];
+            let k = (3..6).rev().find(|&k| u[k] <= t).unwrap_or(3);
+            let mut d: Vec<[f64; 4]> = (k - 3..=k)
+                .map(|i| {
+                    let (p, w) = (n.points[row + i], weights[row + i]);
+                    [p[0] * w, p[1] * w, p[2] * w, w]
+                })
+                .collect();
+            for r in 1..=3 {
+                for j in (r..=3).rev() {
+                    let i = k - 3 + j;
+                    let a = (t - u[i]) / (u[i + 4 - r] - u[i]);
+                    for c in 0..4 {
+                        d[j][c] = (1.0 - a) * d[j - 1][c] + a * d[j][c];
+                    }
+                }
+            }
+            (d[3][0] / d[3][3]).hypot(d[3][1] / d[3][3])
+        };
+        for i in 0..=40 {
+            let r = span(f64::from(i) / 40.0);
+            assert!((r - 10.0).abs() <= 5e-6, "{i}: {r}");
+        }
+    }
+}
+
 /// tangency-labs/solidcraft#34057: sections whose joints nearly agree, which a loft has moved
 /// onto one knot, make one face. Two C2 cubics with x = 10 t, one with inner knots 0.2, 0.5 and
 /// 0.8, the other with 0.4, 0.5 + 8e-7 and 0.6, are given as `loft_runs` hands them on: Bezier
@@ -2684,13 +2770,13 @@ fn a_loft_sheet_between_sections_cut_apart_is_skinned_on_the_knots_they_need() {
 /// section is as smooth as it was, but halfway between them the speed jumps by 2.7e-5 and the
 /// curvature by 4e-6, past the 1.1e-5 and 1e-7 within which a skin takes a knot as smooth: it cuts
 /// its faces there. So the sheet on the exact union of the knots, which a loft saved before keeps
-/// (`united_knots`), has several faces. On the knots the sections need there is no full knot
+/// ([`solidcore_ops::sweep::UnitedKnots::Every`]), has several faces. On the knots the sections need there is no full knot
 /// left to cut at.
 #[test]
 fn a_loft_sheet_between_joints_moved_onto_one_knot_is_one_face() {
     use solidcore::nurbs::crv_basic::Curve as Nurb;
     use solidcore::nurbs::math::{CPoint, NOW};
-    use solidcore_ops::sweep::{loft_sheet_end_frames, loft_sheet_leaving};
+    use solidcore_ops::sweep::{loft_sheet_end_frames, loft_sheet_leaving, UnitedKnots};
     let shared = 0.5 + 4e-7;
     let section = |inner: [f64; 3], y: [f64; 7], z: f64| {
         let mut u = vec![0.0; 4];
@@ -2725,32 +2811,35 @@ fn a_loft_sheet_between_joints_moved_onto_one_knot_is_one_face() {
     let faces = |b: &Body| b.to_record().unwrap().0.faces.len();
     let (sheet, _) = loft_sheet(&sections, 1).unwrap();
     assert_eq!(faces(&sheet), 1);
-    let leaving = |united_knots: bool| {
+    let leaving = |united: UnitedKnots| {
         let leaves = [LoftLeave::default(); 2];
-        loft_sheet_leaving(&sections, 1, leaves, false, united_knots)
+        loft_sheet_leaving(&sections, 1, leaves, false, united)
             .unwrap()
             .0
     };
-    assert_eq!(faces(&leaving(false)), 1);
-    let united = leaving(true);
+    assert_eq!(faces(&leaving(UnitedKnots::No)), 1);
+    let united = leaving(UnitedKnots::Every);
     assert!(faces(&united) > 1, "{}", faces(&united));
 
     // The frames are read off the rows each is skinned on. At t = 0.5 the rows are at x = 5 on
     // their own knots. As given, the lower has 0.3 of its piece's 0.3 + 4e-7 behind it and the
     // upper 0.1 of its 0.1 + 4e-7, whose end is at 5 + 8e-6: 4e-6 short of 5 and 4e-6 past it.
-    let feet = |united_knots: bool| {
+    let feet = |united: UnitedKnots| {
         let middle = LoftEndAt {
             curve: 0,
             fraction: 0.5,
         };
-        loft_sheet_end_frames(&sections, 1, [middle; 2], false, united_knots)
+        loft_sheet_end_frames(&sections, 1, [middle; 2], false, united)
             .unwrap()
             .map(|f| f.foot[0])
     };
-    for (x, want) in feet(false).into_iter().zip([5.0, 5.0]) {
+    for (x, want) in feet(UnitedKnots::No).into_iter().zip([5.0, 5.0]) {
         assert!((x - want).abs() < 1e-7, "{x}");
     }
-    for (x, want) in feet(true).into_iter().zip([5.0 - 4e-6, 5.0 + 4e-6]) {
+    for (x, want) in feet(UnitedKnots::Every)
+        .into_iter()
+        .zip([5.0 - 4e-6, 5.0 + 4e-6])
+    {
         assert!((x - want).abs() < 1e-7, "{x}");
     }
 }

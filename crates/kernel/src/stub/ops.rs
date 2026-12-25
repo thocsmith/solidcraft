@@ -1652,7 +1652,7 @@ pub fn loft_sheet_square_ends(
     _continuity: [Continuity; 2],
     _crown: [f64; 2],
     _homogeneous_spacing: bool,
-    _united_knots: bool,
+    _united_knots: crate::UnitedKnots,
     _control_point_ends: bool,
 ) -> Result<Body> {
     refused("loft sheet square ends")
@@ -2169,7 +2169,7 @@ pub fn loft_sheet_space_with_rails_joined(
     _rails: &[Vec<Vec3>],
     _fit: RailFit,
     _homogeneous_spacing: bool,
-    _united_knots: bool,
+    _united_knots: crate::UnitedKnots,
 ) -> Result<Body> {
     refused("loft sheet space with rails joined")
 }
@@ -2184,7 +2184,7 @@ pub fn loft_sheet_space_connected(
     _connectors: &[Vec<SpaceLoftPoint>],
     _faced: bool,
     _homogeneous_spacing: bool,
-    _united_knots: bool,
+    _united_knots: crate::UnitedKnots,
 ) -> Result<Body> {
     refused("loft sheet space connected")
 }
@@ -2232,7 +2232,7 @@ pub fn loft_sheet_space_with_rails_legacy_sides(
     _rails: &[Vec<Vec3>],
     _fit: RailFit,
     _homogeneous_spacing: bool,
-    _united_knots: bool,
+    _united_knots: crate::UnitedKnots,
 ) -> Result<Body> {
     refused("loft sheet space with rails legacy sides")
 }

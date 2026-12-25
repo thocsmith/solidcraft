@@ -337,10 +337,24 @@ pub struct LoftShape {
     /// points, as before #38055, so a loft made then keeps the shape it had, creased at the arcs'
     /// ends. Off, it leaves by the distances between the circles' points: round about one axis.
     pub control_point_ends: bool,
-    /// A Surface Loft is skinned on the exact union of its sections' knots, as before #34057, so
-    /// what was made on the net of a loft made then (an Edit Face) still finds it. Off, on the
-    /// knots its sections need. No effect on a solid loft.
-    pub united_knots: bool,
+    /// Which columns of a Surface Loft's sections are skinned on the exact union of their knots, so
+    /// what was made on the net of a loft made before (an Edit Face) still finds it. No effect on a
+    /// solid loft.
+    pub united_knots: UnitedKnots,
+}
+
+/// Which columns of a Surface Loft's sections (the curves that make one strip of it) keep the
+/// exact union of their knots, as older versions skinned them, instead of the knots their curves
+/// need.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UnitedKnots {
+    /// None, as in a new loft.
+    #[default]
+    No,
+    /// Those with a rational curve (an arc, a conic), as before #35142.
+    Rational,
+    /// Every one, as before #34057.
+    Every,
 }
 
 impl Default for LoftShape {
@@ -352,7 +366,7 @@ impl Default for LoftShape {
             draft: [0.0; 2],
             homogeneous_spacing: false,
             control_point_ends: false,
-            united_knots: false,
+            united_knots: UnitedKnots::No,
         }
     }
 }
@@ -361,7 +375,7 @@ impl LoftShape {
     /// Whether it changes nothing: no connector, both ends at their default and at `g0`, the
     /// sections spaced, and their knots put together, as a new loft's.
     pub fn is_plain(&self) -> bool {
-        self.connectors.is_empty() && self.leaves_default() && self.free_ends() && !self.homogeneous_spacing && !self.united_knots
+        self.connectors.is_empty() && self.leaves_default() && self.free_ends() && !self.homogeneous_spacing && self.united_knots == UnitedKnots::No
     }
 
     /// Whether both ends only pass through their sections (`g0`).

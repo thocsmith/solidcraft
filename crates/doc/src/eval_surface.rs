@@ -1266,13 +1266,14 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             rails_leaning,
             measured_spacing,
             union_knots,
+            union_rational_knots,
             measured_ends,
         } => {
             // How its sections are spaced (#33625): a loft saved before keeps the spacing it had.
             let homogeneous_spacing = !*measured_spacing;
-            // A loft saved before #34057 keeps the exact union of its sections' knots, so an Edit
-            // Face made on its net still finds it.
-            let united_knots = *union_knots;
+            // A loft saved before #34057 (or #35142, through arcs) keeps the exact union of its
+            // sections' knots, so an Edit Face made on its net still finds it.
+            let united_knots = super::loft_shape::united_knots(*union_knots, *union_rational_knots);
             use kernel::Continuity::{G0, G1};
             let in_space = sections.iter().any(|s| section_in_space(st, s));
             let sketch_only = sections.iter().all(|s| s.body.is_none());
