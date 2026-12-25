@@ -137,6 +137,10 @@ pub struct SolveReport {
     /// the planar sketch's, which planar edits measure themselves by.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wires: Option<crate::WireReport>,
+    /// Pieces the edit took off the projected spline, ellipse or conic they were cut from, by id
+    /// ([`Sketch::settle_cut_pieces`]): ordinary splines now.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub released: Vec<String>,
 }
 
 impl SolveReport {
@@ -5204,6 +5208,7 @@ fn solve_inner(
             oversized: None,
             oversized_group: false,
             wires: None,
+            released: Vec::new(),
         };
     }
     sk.prune_patterns();
@@ -5948,6 +5953,7 @@ fn solve_inner(
         oversized: too_large,
         oversized_group,
         wires: None,
+        released: Vec::new(),
     }
 }
 

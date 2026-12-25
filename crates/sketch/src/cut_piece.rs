@@ -481,13 +481,14 @@ impl Sketch {
         stuck
     }
 
-    /// Did a step from `before` bring the ends of a piece together, or past each other? A drag
+    /// Did a step from the positions `before`, at which the pieces were computed, bring the ends of
+    /// a piece together, past each other or more than once round a closed curve? A drag
     /// stops before it, as it does before a line has no length. Only pieces with an end that moved
     /// are looked at.
-    pub fn cut_pieces_met(&self, before: &Sketch) -> bool {
+    pub fn cut_pieces_met(&self, before: &[Vec2]) -> bool {
         self.cut_splines().into_iter().any(|(ci, source)| {
             let Some((a, b)) = self.curves.get(ci).and_then(|c| c.kind.ends()) else { return false };
-            if self.point(a) == before.point(a) && self.point(b) == before.point(b) {
+            if self.point(a) == before.get(a).copied() && self.point(b) == before.get(b).copied() {
                 return false;
             }
             Source::of(self, source).is_some_and(|shape| matches!(self.piece_now(ci, &shape), Err(Why::Met | Why::Refused(_))))

@@ -562,6 +562,7 @@ pub(super) fn solve_info(rep: &SolveReport) -> SketchSolve {
         dof: rep.shown_dof(),
         planar_dof: (rep.wires.is_some() || rep.sliding > 0).then_some(rep.dof),
         wires_solved: rep.wires.is_some().then(|| rep.wires_ok()),
+        released: rep.released.clone(),
     }
 }
 
@@ -717,6 +718,8 @@ impl EditSteps {
         if !matches!(left, Left::MovedFrom(_)) {
             sk.prune_groups_and_axes();
         }
+        // A piece whose end the edit let off its projected curve is an ordinary spline from here.
+        let released = sk.settle_cut_pieces();
         let strictness = match before {
             Some(Unedited { points, curves, constraints, groups, wires, wire_constraints, held, was_big }) => Strict {
                 planar: sk.points != points || sk.curves != curves || sk.constraints != constraints || sk.groups != groups,
@@ -783,6 +786,11 @@ impl EditSteps {
         };
         if let Some(r) = rep.as_mut() {
             doc.discount_traces(id, sk, r);
+            r.released = released;
+            // The other pieces, where the solve left their ends.
+            if r.keeps_orientation() {
+                sk.refresh_cut_pieces();
+            }
         }
         // What `sketch_store::write` checks too.
         sketch_store::checked(sk)?;
