@@ -250,10 +250,10 @@ impl Catalog {
 /// or stage frames rather than camera framing, `ui.tab_slot.layout` / `ui.drawing_panel.layout`
 /// are sub-section layouts rather than the Layout tab, `update.button` is the app updater
 /// rather than a document update action, `ui.sheet_jog.measure` (how a jog's offset is
-/// measured) and `ui.model_gdt.measure` (what a model dimension measures) are rows of their
-/// dialogs rather than the Measure command (#28027), and the joint plate's and its fabrication
-/// rules' words are read by id only so its "Arc" (a plate outline) doesn't replace shared
-/// labels (#21885).
+/// measured), `ui.offset_curve_measure` (how an offset curve's distance is) and
+/// `ui.model_gdt.measure` (what a model dimension measures) are rows of their dialogs rather
+/// than the Measure command (#28027), and the joint plate's and its fabrication rules' words
+/// are read by id only so its "Arc" (a plate outline) doesn't replace shared labels (#21885).
 const READ_BY_ID_ONLY: &[&str] = &[
     "ui.joint_plate_title",
     "ui.joint_plate.",
@@ -265,6 +265,7 @@ const READ_BY_ID_ONLY: &[&str] = &[
     "ui.properties.frame",
     "ui.sheet_jog.measure",
     "ui.model_gdt.measure",
+    "ui.offset_curve_measure",
     "render.stage_frame",
     "ui.tab_slot.layout",
     "ui.drawing_panel.layout",
