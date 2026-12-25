@@ -1693,12 +1693,12 @@ fn a_taller_wall_ending_on_a_lower_one_reaches_its_sheet_as_high_as_that_goes() 
 /// there, whatever its angle, so the two sheets end together. A plate whose end runs from (0, 0)
 /// to (45, 90) meets the wall's halfway plane y = 30 at x = 15: the wall from x = 0 to 90 is on it
 /// for 75. One whose end leans in from x = 0 at its bottom to 4 at its top has its sheet from
-/// x = 2 on, and the step leans with it: 88 x 2 and the triangle 2 x 2 / 2.
+/// x = 2 on, and the step leans with it: 86 long at z = 4 and 88 at z = 2.
 #[test]
 fn a_wall_steps_along_the_plates_own_end() {
     let slanted = (json!("XY"), json!([[0, 0], [90, 0], [90, 90], [45, 90]]), 4, 0.0, 6_075.0 + 90.0 * 20.0 + 75.0 * 2.0);
     let side = json!({"origin": [0, 90, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]});
-    let bevelled = (side, json!([[0, 0], [90, 0], [90, 4], [4, 4]]), 90, -10.0, 88.0 * 90.0 + 100.0 * 20.0 + 88.0 * 2.0 + 2.0);
+    let bevelled = (side, json!([[0, 0], [90, 0], [90, 4], [4, 4]]), 90, -10.0, 88.0 * 90.0 + 100.0 * 20.0 + (86.0 + 88.0) / 2.0 * 2.0);
     for (plane, points, distance, from, want) in [slanted, bevelled] {
         let mut s = design(&[
             ("sketch.create", json!({"name": "SPlate", "plane": plane})),
