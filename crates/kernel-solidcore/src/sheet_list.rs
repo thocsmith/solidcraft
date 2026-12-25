@@ -91,8 +91,8 @@ fn met_as_grown(listed: &[ListedSheet<'_>], one_surface: &[bool], extend: bool) 
     let as_listed: Vec<&Body> = listed.iter().map(|s| s.body).collect();
     let ends = |(body, one): (&&Body, &bool)| *one && !crate::splitface::tool_runs_on(body, 0);
     let again = extend && as_listed.iter().zip(one_surface).any(ends);
-    let all = |n: usize| (0..n).flat_map(|i| (i + 1..n).map(move |j| [i, j]));
-    let mut among: Vec<[usize; 2]> = all(listed.len()).collect();
+    let n = listed.len();
+    let mut among: Vec<[usize; 2]> = (0..n).flat_map(|i| (i + 1..n).map(move |j| [i, j])).collect();
     loop {
         let met = decided(listed, &as_listed, one_surface, extend, Some(&among))?;
         let mut grown = Vec::with_capacity(listed.len());
