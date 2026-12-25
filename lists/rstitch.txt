@@ -1,3 +1,0 @@
-cli|root|cargo build -p solidcraft-cli
-cases|root|python3 ~/stitch-order/cases.py target/debug/solidcraft-cli check
-orders|root|python3 ~/stitch-order/compare_orders.py ~/stitch-order/rel-0.72.0.json target/debug/solidcraft-cli

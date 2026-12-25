@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"rstitch","sha":"ff8f8baa3bd20c39757bc58a0ee0be377e702f1f","rows":["cli","cases","orders"]}]
+        include: [{"run":"r35277b","sha":"397cb63a18fcd173e7b355c09c0c816b15f0767a","rows":["eng-int","contact","clippy","fmt","red-co","red-eng-MUST-FAIL","red-back","mrg","mrg-chk-sc","mrg-chk"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -61,6 +61,34 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[2] }}
         working-directory: src
         run: $ROW 2
+      - name: ${{ matrix.rows[3] }}
+        if: ${{ !cancelled() && matrix.rows[3] }}
+        working-directory: src
+        run: $ROW 3
+      - name: ${{ matrix.rows[4] }}
+        if: ${{ !cancelled() && matrix.rows[4] }}
+        working-directory: src
+        run: $ROW 4
+      - name: ${{ matrix.rows[5] }}
+        if: ${{ !cancelled() && matrix.rows[5] }}
+        working-directory: src
+        run: $ROW 5
+      - name: ${{ matrix.rows[6] }}
+        if: ${{ !cancelled() && matrix.rows[6] }}
+        working-directory: src
+        run: $ROW 6
+      - name: ${{ matrix.rows[7] }}
+        if: ${{ !cancelled() && matrix.rows[7] }}
+        working-directory: src
+        run: $ROW 7
+      - name: ${{ matrix.rows[8] }}
+        if: ${{ !cancelled() && matrix.rows[8] }}
+        working-directory: src
+        run: $ROW 8
+      - name: ${{ matrix.rows[9] }}
+        if: ${{ !cancelled() && matrix.rows[9] }}
+        working-directory: src
+        run: $ROW 9
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
