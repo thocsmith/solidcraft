@@ -1814,9 +1814,12 @@ fn a_wall_narrower_than_the_side_it_meets_is_joined_over_its_width() {
 fn a_wall_steps_down_where_the_plates_sheet_ends_between_two_end_walls() {
     let walls = [([0.0, 60.0, -20.0], [4.0, 30.0, 20.0]), ([0.0, 0.0, -20.0], [3.0, 20.0, 20.0]), ([-10.0, 28.0, 4.0], [110.0, 4.0, 20.0])];
     let (area, warning) = midsurface_area(&mut plate_with_walls([90.0, 90.0], &[], &walls), "Part", json!({}));
-    // The plate from x = 2 over 30, 1.5 over 20 and `end` over the 40 between; the two end walls
-    // 22 high; the wall 110 x 20 and 2 more from `end` to 90.
-    let want = |end: f64| 8_100.0 - 30.0 * 2.0 - 20.0 * 1.5 - 40.0 * end + 50.0 * 22.0 + 110.0 * 20.0 + 2.0 * (90.0 - end);
+    // The plate's sheet starts at x = 2 over the 30 of the one end wall and at 1.5 over the 20 of the
+    // other. Halfway between them, at y = 40, the line of its end changes. The wall along x divides it
+    // at y = 30: the part from there to 40 is beside neither end wall and keeps the plate's end, x = 0;
+    // the 20 past it start at 2, and the 10 on the other side at `end`. The two end walls are 22 high; the
+    // wall is 110 x 20 and 2 more from `end` to 90.
+    let want = |end: f64| 8_100.0 - 30.0 * 2.0 - 20.0 * 1.5 - 20.0 * 2.0 - 10.0 * end + 50.0 * 22.0 + 110.0 * 20.0 + 2.0 * (90.0 - end);
     assert!((area - want(2.0)).abs() < 1e-6 || (area - want(1.5)).abs() < 1e-6, "{area}, not {} or {}: {warning}", want(2.0), want(1.5));
 }
 
