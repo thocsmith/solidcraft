@@ -179,6 +179,8 @@ pub(super) fn section(
     let (mut at, mut way, mut run) = (from, heading, 0.0_f64);
     let mut under: Option<FaceId> = None;
     let mut ended = false;
+    // the last curve: its place among its face's, and where it left off from
+    let mut last: Option<(usize, f64, Point3, f64)> = None;
     while run < reach {
         if out.len() >= MAX_PIECES {
             return Err(unsupported(
@@ -237,12 +239,25 @@ pub(super) fn section(
             // nowhere to go on from the corner; farther on, as far as it went
             return if out.is_empty() { Err(none()) } else { Ok(out) };
         };
-        let curve = run_from(k, &leaving, to, at, near, tol)?;
+        let place = shared
+            .iter()
+            .find(|(g, _)| *g == f)
+            .and_then(|(_, curves)| curves.iter().position(|c| std::ptr::eq(c, leaving.curve)));
+        // past the sheet's end along the same curve it is one curve, not two
+        let (start, from, near, before) = match last {
+            Some((i, from, start, before)) if ended && under == Some(f) && place == Some(i) => {
+                out.pop();
+                (start, from, beside.within.max(10.0 * tol), before)
+            }
+            _ => (at, leaving.from, near, run),
+        };
+        let curve = run_from(k, &Leaving { from, ..leaving }, to, start, near, tol)?;
+        last = place.map(|i| (i, from, start, before));
         under = Some(f);
         let span = curve.natural_interval();
         at = curve.evaluate_point(k, span.max())?;
         way = heading_at(k, &curve, span.max(), true, 1.0)?;
-        run += length(k, &curve)?;
+        run = before + length(k, &curve)?;
         out.push(curve);
     }
     Ok(out)

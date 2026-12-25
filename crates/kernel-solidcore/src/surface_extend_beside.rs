@@ -29,7 +29,7 @@ const AHEAD_POINTS: usize = 15;
 /// How near two sheets touch, as a share of the larger one's size: SMLib's curves of a cut lie
 /// within a millionth of the size of each of the two surfaces, so a side cut by a sheet lies
 /// within two millionths of it.
-const TOUCH: f64 = 2e-6;
+pub(crate) const TOUCH: f64 = 2e-6;
 
 /// Where `after` (`before` extended past its edges picked at `at`) has come away from `beside`, a
 /// sheet that a side of `before` next to a picked edge lay on: the point of that side's new
@@ -81,13 +81,13 @@ fn parted(before: &Body, at: &[Vec3], after: &Body, beside: &Body) -> Result<Opt
 }
 
 /// The point of record vertex `v` of `b`.
-fn vertex(b: &Body, v: u32) -> Result<Vec3> {
+pub(crate) fn vertex(b: &Body, v: u32) -> Result<Vec3> {
     let v = b.record().vertices.get(v as usize).ok_or_else(|| failed("beside", format!("no vertex {v}")))?;
     Ok(Vec3::from(v.point))
 }
 
 /// `count` points inside record edge `e` of `b`, along it.
-fn points(b: &Body, e: usize, count: usize) -> Result<Vec<Vec3>> {
+pub(crate) fn points(b: &Body, e: usize, count: usize) -> Result<Vec<Vec3>> {
     let form = b.ops_body().ok_or_else(|| failed("beside", "the sheet has no solidcore form"))?;
     let (ops, order) = &*form;
     Ok(ops.edge_points(order, e, count).map_err(|err| failed("beside", err.to_string()))?.into_iter().map(Vec3::from).collect())
@@ -95,7 +95,7 @@ fn points(b: &Body, e: usize, count: usize) -> Result<Vec<Vec3>> {
 
 /// Whether side `side` of `b` lies on `beside` where it leaves its end at `corner`: that corner,
 /// and the quarter of the side next to it.
-fn lies_on(b: &Body, side: usize, corner: Vec3, beside: &Body, tol: f64) -> Result<bool> {
+pub(crate) fn lies_on(b: &Body, side: usize, corner: Vec3, beside: &Body, tol: f64) -> Result<bool> {
     if beside.face_at(corner, tol).is_none() {
         return Ok(false);
     }
@@ -113,7 +113,7 @@ fn lies_on(b: &Body, side: usize, corner: Vec3, beside: &Body, tol: f64) -> Resu
 /// `after` through `corner` that has one end on `before` and one off it (the side lengthened, or a
 /// piece carried on from the corner), those off `before`, its end with them. An edge with both ends
 /// off it is the extension's far end, and one with neither is an edge it had.
-fn ahead(before: &Body, after: &Body, corner: Vec3, tol: f64) -> Result<Vec<Vec3>> {
+pub(crate) fn ahead(before: &Body, after: &Body, corner: Vec3, tol: f64) -> Result<Vec<Vec3>> {
     let form = after.ops_body().ok_or_else(|| failed("beside", "the extension has no solidcore form"))?;
     let (ops, order) = &*form;
     let mut out = Vec::new();

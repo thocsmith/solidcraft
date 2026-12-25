@@ -265,6 +265,16 @@ pub enum ExtendNote {
         /// past the edge of the face.
         on_face: bool,
     },
+    /// A side kept on the body it lies on runs on past where that body ends, over its last face
+    /// continued.
+    SidePastItsSheet {
+        /// Which of the bodies the sides are kept on.
+        sheet: usize,
+        /// The point of the side farthest from that body.
+        at: Vec3,
+        /// How far it is from it, in mm.
+        by: f64,
+    },
 }
 
 /// Where an extended surface has come away from a sheet a side of it lay on (`side_parted`).

@@ -288,6 +288,22 @@ pub fn extend_surface_noted(body: &Body, at: &[Vec3], opts: &adapter::ExtendOpti
     adapter::extend_surface_noted(body, at, opts)
 }
 
+/// [`extend_surface_noted`] with the sides beside the extended edges kept on what they lie on, one of
+/// `sheets` or a face beside their own, and those a plane cut in that plane
+/// ([`adapter::extend_surface_keeping`]).
+///
+/// # Errors
+/// Those of [`extend_surface`], one of `sheets` that no side lies on, and sides that can't be kept.
+pub fn extend_surface_keeping(
+    body: &Body,
+    at: &[Vec3],
+    opts: &adapter::ExtendOptions<'_>,
+    sheets: &[(&Body, Option<usize>)],
+) -> Result<(Body, Vec<crate::ExtendNote>)> {
+    crate::result_versions::mark_family(crate::result_versions::Family::Offset);
+    adapter::extend_surface_keeping(body, at, opts, sheets)
+}
+
 /// A blend surface between edge chains of two bodies, sewn to them when `stitch` says, with the
 /// largest gap left at its boundaries ([`adapter::blend_between`]).
 ///

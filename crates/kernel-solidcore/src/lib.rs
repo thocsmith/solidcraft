@@ -257,6 +257,7 @@ mod step_out;
 mod stitch_split;
 mod surface_extend;
 mod surface_extend_beside;
+mod surface_extend_keeping;
 #[cfg(test)]
 mod surface_extend_curved_ends_tests;
 #[cfg(test)]
@@ -817,6 +818,8 @@ pub use surface_extend::extend_surface_growing_target;
 pub use surface_extend::extend_surface_noted;
 pub use surface_extend::extend_targets;
 pub use surface_extend_beside::side_parted;
+pub use surface_extend::extend_surface_keeping;
+pub use surface_extend_keeping::{MAX_SIDE_SHEETS, side_lies_on};
 pub use surface_extend_beside::target_run_through;
 pub use surface_kind::AxialPiece;
 pub use surface_kind::AxisSpread;

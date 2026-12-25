@@ -1800,6 +1800,30 @@ pub fn extend_surface_noted(_body: &Body, _at: &[Vec3], _opts: &ExtendOptions) -
     refused("extend surface")
 }
 
+/// [`extend_surface_noted`] with the sides beside the extended edges kept on what they lie on.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn extend_surface_keeping(
+    _body: &Body,
+    _at: &[Vec3],
+    _opts: &ExtendOptions,
+    _sheets: &[(&Body, Option<usize>)],
+) -> Result<(Body, Vec<crate::ExtendNote>)> {
+    refused("extend surface")
+}
+
+/// The most bodies and faces the sides of one extension are kept on, as the real kernel's.
+pub const MAX_SIDE_SHEETS: usize = 64;
+
+/// Whether an extended surface has a side that lies on a body.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn side_lies_on(_body: &Body, _at: &[Vec3], _sheet: &Body, _face: Option<usize>) -> Result<bool> {
+    refused("extend surface")
+}
+
 /// The most bodies and faces one extension goes up to, as the real kernel's.
 pub const MAX_EXTEND_TARGETS: usize = 64;
 
