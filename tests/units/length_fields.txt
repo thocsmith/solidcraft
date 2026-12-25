@@ -1682,6 +1682,7 @@ surface.extend .up_to<Plane>.origin<PointExpr3>.x LengthExpr
 surface.extend .up_to<Plane>.origin<PointExpr3>.y LengthExpr
 surface.extend .up_to<Plane>.origin<PointExpr3>.z LengthExpr
 surface.extend .up_to<Plane>.origin<PointExpr3>[] LengthExpr
+surface.extend .up_to[].point Point3
 surface.extrude .distance LengthExpr
 surface.extrude .distance2 LengthExpr
 surface.extrude .profiles<Profiles>[].point Point2
