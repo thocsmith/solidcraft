@@ -1,0 +1,1 @@
+int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- midsurface unit::schema
