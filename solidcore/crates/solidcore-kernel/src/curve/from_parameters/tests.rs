@@ -360,6 +360,63 @@ fn a_trim_runs_over_its_edges_kernel_interval() {
     assert_eq!((p.x, p.y), (1.0, 2.0));
 }
 
+/// The pcurve of the line u = 1/4 of a twisted bilinear patch over [0, 1] x [0, 2]: straight in the
+/// surface's parameters, over the line's own interval, its ends exact. The same patch with u and v
+/// exchanged gives it with them exchanged; a line of another patch has none.
+#[test]
+fn a_parameter_line_s_pcurve_is_straight_and_exact() {
+    use crate::eval::Surface as RecordSurface;
+    let k = k();
+    // corners (0, 0, 0), (0, 2, 1) at u = 0 and (4, 0, 0), (4, 2, 5) at u = 1
+    let (low, high) = (
+        [[0.0, 0.0, 0.0], [0.0, 2.0, 1.0]],
+        [[4.0, 0.0, 0.0], [4.0, 2.0, 5.0]],
+    );
+    let (one, two) = (vec![0.0, 0.0, 1.0, 1.0], vec![0.0, 0.0, 2.0, 2.0]);
+    let made = |record: &RecordSurface, domain: [[f64; 2]; 2]| {
+        crate::surface::from_parameters::from_parameters(&k, record, domain)
+            .unwrap()
+            .0
+    };
+    let patch = made(
+        &RecordSurface::Spline {
+            u_knots: one.clone(),
+            v_knots: two.clone(),
+            points: vec![low.to_vec(), high.to_vec()],
+        },
+        [[0.0, 1.0], [0.0, 2.0]],
+    );
+    let exchanged = made(
+        &RecordSurface::Spline {
+            u_knots: two.clone(),
+            v_knots: one,
+            points: vec![vec![low[0], high[0]], vec![low[1], high[1]]],
+        },
+        [[0.0, 2.0], [0.0, 1.0]],
+    );
+    let line = |z: f64| {
+        let record = Record::Spline {
+            knots: two.clone(),
+            points: vec![[1.0, 0.0, 0.0], [1.0, 2.0, z]],
+        };
+        from_parameters(&k, &record, [0.0, 2.0]).unwrap().curve
+    };
+    let ends = [[0.25, 0.0], [0.25, 2.0]];
+    for (surface, turned) in [(&patch, false), (&exchanged, true)] {
+        let uv = uv_line_on(&k, surface, &line(2.0), ends, 1e-9)
+            .unwrap()
+            .expect("the line is on the patch");
+        for t in [0.0, 0.5, 2.0] {
+            let p = at(&k, &uv, t);
+            let want = if turned { (t, 0.25) } else { (0.25, t) };
+            assert_eq!((p.x, p.y), want);
+        }
+        assert!(uv_line_on(&k, surface, &line(2.1), ends, 1e-9)
+            .unwrap()
+            .is_none());
+    }
+}
+
 /// A kernel line goes to the record as the kernel holds it, its point and its point plus its
 /// vector, over the STEP parameters of its interval (#3137: as SolidCraft's flat export wrote
 /// it), and back again unchanged.

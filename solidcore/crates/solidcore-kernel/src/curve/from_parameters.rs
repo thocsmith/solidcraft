@@ -39,6 +39,7 @@ use crate::eval::{Curve as Record, Curve2 as Record2, Frame};
 use crate::geom::axis2_placement::{axes_are_orthonormal, Axis2Placement};
 use crate::geom::extent1d::{Extent1d, ExtentPointType};
 use crate::geom::tol::scaled_zero2;
+use crate::geom::vector2d::Point2;
 use crate::geom::vector3d::{Point3, Vec3};
 use crate::kernel::Kernel;
 use crate::math::EFF_ZERO;
@@ -49,6 +50,7 @@ use crate::nurbs::nurbs_crv::drop_empty_basis;
 #[cfg(test)]
 use crate::surface::implicit::curve_on_quadrics;
 use crate::surface::implicit::{conic_turn, curve_on_quadrics_with_constants, QuadricEquation};
+use crate::surface::surface::Surface;
 
 const OP: &str = "curve::from_parameters::from_parameters";
 const OP_TRIM: &str = "curve::from_parameters::uv_trim";
@@ -346,6 +348,56 @@ pub fn uv_trim_on_edge(
             .collect()
     };
     Ok(Curve::from(spline(&mapped, &rows, 2, rational, OP_TRIM)?))
+}
+
+/// The pcurve of `line` on `surface`: the straight run of the record surface's parameters from
+/// `ends[0]` to `ends[1]`, over `line`'s own interval and in even step with it, as a parameter line
+/// of the surface runs. Its points hold the ends' values exactly. A sheet's face that is turned over
+/// holds its surface with u and v exchanged; the pcurve then has them exchanged too. Which it is,
+/// is read off the surface: the ends and three points between lie on `line` within `within` one way
+/// round only, as a surface that does not fold onto itself has each point at one place. `None`
+/// where they lie on it neither way: `line` is not that run of `surface`.
+///
+/// # Errors
+///
+/// `InvalidInput` for a line of no length; those of the evaluations.
+pub fn uv_line_on(
+    k: &Kernel,
+    surface: &Surface,
+    line: &Curve,
+    ends: [[f64; 2]; 2],
+    within: f64,
+) -> Result<Option<Curve>> {
+    let interval = line.natural_interval();
+    let (lo, hi) = (interval.min(), interval.max());
+    let domain = surface.natural_uv_domain_if_built();
+    let runs = |[a, b]: [[f64; 2]; 2]| -> Result<bool> {
+        for share in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let uv = Point2::new(a[0] + share * (b[0] - a[0]), a[1] + share * (b[1] - a[1]));
+            if !domain.contains_point(uv, EFF_ZERO) {
+                return Ok(false);
+            }
+            let on = surface.evaluate_point(k, uv)?;
+            let off = on.distance(line.evaluate_point(k, lo + share * (hi - lo))?);
+            if !(off <= within) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    };
+    let exchanged = ends.map(|[u, v]| [v, u]);
+    let ends = if runs(ends)? {
+        ends
+    } else if runs(exchanged)? {
+        exchanged
+    } else {
+        return Ok(None);
+    };
+    let straight = Record2::Spline {
+        knots: vec![0.0, 0.0, 1.0, 1.0],
+        points: ends.to_vec(),
+    };
+    uv_trim(&straight, &interval, [1.0, 1.0]).map(Some)
 }
 
 /// The intersection tolerance of an entity whose zone tolerance is `zone`: twice it, the

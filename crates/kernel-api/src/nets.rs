@@ -922,8 +922,9 @@ pub trait ControlNets: Backend {
     /// follow parameter lines of its surface round one box of it, on the surface over that box:
     /// the same points at the same parameters, a control net of the face's own that the net edits
     /// take. The same faces, edges, vertices and loops in the same order, every edge on its curve;
-    /// nothing moves. `None` for the body when no face was put on such a surface. A face that only
-    /// nearly follows parameter lines stays a trim and is listed in [`OwnSurfaces::left`].
+    /// nothing moves. `None` for the body when no face was put on such a surface. Every
+    /// other trimmed B-spline face that no body of `before` has, on the same surface with the same
+    /// loops, stays a trim and is listed in [`OwnSurfaces::left`].
     ///
     /// A kernel without net edits refuses ([`NetEditRefused::Unsupported`]).
     ///

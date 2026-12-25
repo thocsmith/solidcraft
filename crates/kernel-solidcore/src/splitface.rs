@@ -1350,21 +1350,22 @@ fn split_as_given(body: &Body, faces: &[usize], tool: &SplitTool, continued: boo
     })
 }
 
-/// `body` with face `face` split along `curve`, which lies on its surface within `tolerance` (mm),
-/// and the body face each face of the result came from: `None` where the curve cuts nothing off the
-/// face. The history is [`split_faces_with_map`]'s, and the line is kept as a split line as there.
+/// `body` with face `face` split along `line`, a parameter line of its surface on it within
+/// `tolerance` (mm), and the body face each face of the result came from: `None` where the line cuts
+/// nothing off the face. The history is [`split_faces_with_map`]'s, and the line is kept as a split
+/// line as there.
 pub(crate) fn split_face_along(
     name: &str,
     body: &Body,
     face: usize,
-    curve: &solidcraft_smlib::sweeps::Curve,
+    line: &solidcraft_smlib::LineOnFace,
     tolerance: f64,
 ) -> Result<Option<(Body, Vec<usize>)>> {
     body.require_brep(name)?;
     let (sb, ob) = tagged(name, body)?;
     let at = if ob.faces.is_empty() { Some(face) } else { ob.faces.iter().position(|c| *c == face) }
         .ok_or_else(|| failed(name, "the face is not in SMLib's body"))?;
-    let Some(r) = sb.split_face_along(at, curve, tolerance).map_err(|e| failed(name, e))? else { return Ok(None) };
+    let Some(r) = sb.split_face_along(at, line, tolerance).map_err(|e| failed(name, e))? else { return Ok(None) };
     split_brought_back(name, body, &ob, &r).map(Some)
 }
 

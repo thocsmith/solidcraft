@@ -133,16 +133,16 @@ pub(crate) fn split_body_by_sheet(body: &Body, sheet: &Body, face: usize) -> Res
     })
 }
 
-/// A copy of `body` with face `face` (an index in its face order) cut along `curve`, which lies on
-/// the face's surface ([`solidcore_ops::trim::split_face_by_curves`]). `None` when the curve cuts
-/// nothing off the face: it leaves the face whole or ends inside it.
-pub(crate) fn split_face_along(body: &Body, face: usize, curve: &solidcore_ops::sweep::Curve, tolerance: f64) -> Result<Option<Body>> {
+/// A copy of `body` with face `face` (an index in its face order) cut along `line`, a parameter
+/// line of the face's surface ([`solidcore_ops::trim::split_face_along_line`]). `None` when the line
+/// cuts nothing off the face: it leaves the face whole or ends inside it.
+pub(crate) fn split_face_along(body: &Body, face: usize, line: &solidcore_ops::trim::LineOnFace, tolerance: f64) -> Result<Option<Body>> {
     if body.kernel_left_unfinished() {
         return Err(Error::Internal("split_face_along: the body was left unfinished by an earlier panic".to_owned()));
     }
     let order = body.own_order();
     let made = ops_as("split_face_along", &[("brep", body)], along_error, || {
-        solidcore_ops::trim::split_face_by_curves(body, &order, face, std::slice::from_ref(curve), tolerance)
+        solidcore_ops::trim::split_face_along_line(body, &order, face, line, tolerance)
     });
     match made {
         Ok((cut, _)) => Ok(Some(cut)),
