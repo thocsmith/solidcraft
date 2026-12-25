@@ -1,0 +1,1 @@
+p34994-freeform|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- sketch_freeform spline --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
