@@ -10483,7 +10483,8 @@ fn a_stroke_over_an_uncrossed_projected_edge_goes_on_after_it() {
 
 /// The rest of a cut projected edge is hidden, so nothing of the user's own stops there: a spline
 /// over it at (6, 0), where the edge was cut away up to x = 10, is crossed by nothing that shows
-/// and goes whole. 0.72.0 trimmed it back to the hidden rest.
+/// and goes whole. Another one, below the edge, extends over it to the next line that shows, at
+/// y = 8. 0.72.0 stopped both at the hidden rest, at y = 0.
 #[test]
 fn trimming_an_own_spline_passes_over_the_hidden_rest_of_a_projected_edge() {
     let mut s = Session::default();
@@ -10495,6 +10496,13 @@ fn trimming_an_own_spline_passes_over_the_hidden_rest_of_a_projected_edge() {
     let sk = s.doc.sketch(sid).unwrap();
     assert!(sk.curves.iter().all(|c| !matches!(c.kind, solidcraft_sketch::CurveKind::Spline { .. })), "{:?}", sk.curves);
     assert_eq!(pieces_of(sk, &bottom).len(), 1, "the edge's piece stays");
+    run(&mut s, "sketch.line", json!({"points": [[3, 8], [7, 8]], "ids": ["stop"], "connect": false, "infer": false}));
+    let spline = ids(&run(&mut s, "sketch.spline.fit_point", json!({"points": [[4, -20], [5, -12], [5, -5]]}))["curves"])[0].clone();
+    run(&mut s, "sketch.extend", json!({"curve": spline, "at": [5, -5]}));
+    let sk = s.doc.sketch(sid).unwrap();
+    let [_, end] = end_ids(sk, &spline);
+    let end = sk.points[sk.point_index(&end).unwrap()].pos;
+    assert!((end.y - 8.0).abs() < 1e-5, "{end:?}");
 }
 
 /// The rim of a cylinder of radius 20 on a plane turned by 60 degrees is an ellipse with half axes
