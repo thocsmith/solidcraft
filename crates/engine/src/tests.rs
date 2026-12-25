@@ -2552,6 +2552,7 @@ mod import_loose_edge_saved;
 mod imported_band_rims_wind_alike_saved;
 mod imported_face_with_branched_slit_saved;
 mod imported_strips_on_two_rounds_saved;
+mod intersection_curve_past_edge;
 mod join_beside_chamfered_bore;
 mod join_copies_saved;
 mod join_touching_cylinders_saved;

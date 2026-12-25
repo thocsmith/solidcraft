@@ -1,0 +1,129 @@
+use super::*;
+
+/// A level sheet `Floor`, z = 0 over x from -30 to -5, `width` wide about y = 0, and an upright one,
+/// `Wall`, on x = 0 over y from -30 to 30 and z from `foot` up 20. With `foot` 4 mm they stop 5 and 4
+/// short of the line x = 0, z = 0. Leaves a sketch `Curve` open.
+fn sheets(s: &mut Session, width: &str, foot: &str) {
+    run(s, "parameters.add", json!({"name": "width", "expression": width}));
+    run(s, "parameters.add", json!({"name": "foot", "expression": foot}));
+    run(s, "sketch.create", json!({"plane": "XZ", "name": "F"}));
+    run(s, "sketch.line", json!({"points": [[-30, 0], [-5, 0]]}));
+    run(s, "sketch.finish", json!({}));
+    run(s, "surface.extrude", json!({"sketch": "F", "curves": ["l1"], "distance": "width", "body_name": "Floor", "direction": "symmetric"}));
+    run(s, "sketch.create", json!({"plane": "XY", "name": "W"}));
+    run(s, "sketch.line", json!({"points": [[0, -30], [0, 30]]}));
+    run(s, "sketch.finish", json!({}));
+    run(s, "surface.extrude", json!({"sketch": "W", "curves": ["l1"], "distance": 20, "start_offset": "foot", "body_name": "Wall"}));
+    run(s, "sketch.create", json!({"plane": "XY", "name": "Curve"}));
+}
+
+/// The ends' y of the curve of the sketch `Curve`, the lower first, and its wire's id: one curve, on
+/// x = 0, z = 0 all along.
+fn curve_of(s: &Session, what: &str) -> ([f64; 2], String) {
+    let st = s.model.state();
+    let sk = &st.sketches.iter().find(|k| k.name == "Curve").unwrap().sketch;
+    assert!(sk.links.iter().all(|l| !l.lost), "{what}: the link is kept");
+    let [wire] = sk.wires.as_slice() else { panic!("{what}: {} curves", sk.wires.len()) };
+    assert!(wire.pts.iter().all(|p| p.x.abs().max(p.z.abs()) < 1e-5), "{what}: {:?}", wire.pts);
+    let (p, q) = (wire.pts.first().unwrap().y, wire.pts.last().unwrap().y);
+    ([p.min(q), p.max(q)], wire.id.clone())
+}
+
+fn runs(s: &Session, half: f64, what: &str) -> String {
+    let ([from, to], id) = curve_of(s, what);
+    assert!((from + half).abs().max((to - half).abs()) < 1e-5, "{what}: y from {from} to {to}, not {half} either way");
+    id
+}
+
+/// Two sheets that stop short of each other are refused without `past_edge`, the design left as it was,
+/// and meet along x = 0, z = 0 with it, whichever is given first: the same curve, as wide as the
+/// narrower one.
+#[test]
+fn two_sheets_short_of_each_other_give_the_line_they_would_meet_along() {
+    for (a, b) in [("Floor", "Wall"), ("Wall", "Floor")] {
+        let mut s = Session::default();
+        sheets(&mut s, "40 mm", "4 mm");
+        for as_is in [json!({"a": {"body": a}, "b": {"body": b}}), json!({"a": {"body": a}, "b": {"body": b}, "past_edge": false})] {
+            let e = s.execute("sketch.intersection_curve", &as_is).unwrap_err().to_string();
+            assert!(e.contains("projects to nothing"), "{e}");
+        }
+        assert!(s.model.state().sketch(s.active_sketch.unwrap()).unwrap().sketch.links.is_empty());
+        let r = run(&mut s, "sketch.intersection_curve", json!({"a": {"body": a}, "b": {"body": b}, "past_edge": true}));
+        assert!(r.get("cut_at_edge").is_none(), "{r}");
+        runs(&s, 20.0, a);
+    }
+}
+
+/// The curve follows a parameter: 40 wide, then 30, then with the wall crossing the floor's level
+/// rather than short of it. It keeps its id throughout, through Undo and Redo, and saved and opened.
+/// Without the option the link saves no `past_edge`.
+#[test]
+fn a_curve_past_the_edges_follows_a_parameter_and_is_saved() {
+    let mut s = Session::default();
+    sheets(&mut s, "40 mm", "4 mm");
+    run(&mut s, "sketch.intersection_curve", json!({"a": {"body": "Floor"}, "b": {"body": "Wall"}, "past_edge": true}));
+    run(&mut s, "sketch.finish", json!({}));
+    let id = runs(&s, 20.0, "made");
+    run(&mut s, "parameters.change", json!({"name": "width", "expression": "30 mm"}));
+    assert_eq!(runs(&s, 15.0, "narrower"), id);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(runs(&s, 20.0, "undone"), id);
+    run(&mut s, "edit.redo", json!({}));
+    assert_eq!(runs(&s, 15.0, "redone"), id);
+    run(&mut s, "parameters.change", json!({"name": "foot", "expression": "-6 mm"}));
+    assert_eq!(runs(&s, 15.0, "only the floor short"), id);
+
+    let saved = s.doc.to_json();
+    assert_eq!(saved.matches("\"past_edge\"").count(), 1, "{saved}");
+    let mut opened = Session::new(solidcraft_doc::Document::from_json(&saved).unwrap());
+    assert_eq!(runs(&opened, 15.0, "opened"), id);
+    run(&mut opened, "parameters.change", json!({"name": "width", "expression": "50 mm"}));
+    assert_eq!(runs(&opened, 25.0, "opened and wider"), id);
+}
+
+/// A sketch curve has no edge to continue past here, and `past_edge` is true or false: both refused,
+/// and nothing is linked.
+#[test]
+fn past_edge_takes_bodies_and_faces_and_a_yes_or_no() {
+    let mut s = Session::default();
+    sheets(&mut s, "40 mm", "4 mm");
+    let refused = |s: &mut Session, p: Value| s.execute("sketch.intersection_curve", &p).unwrap_err().to_string();
+    let e = refused(&mut s, json!({"a": {"body": "Floor"}, "b": {"sketch": "W", "curve": "l1"}, "past_edge": true}));
+    assert!(e.contains("continues bodies and faces"), "{e}");
+    let e = refused(&mut s, json!({"a": {"body": "Floor"}, "b": {"body": "Wall"}, "past_edge": "yes"}));
+    assert!(e.contains("past_edge"), "{e}");
+    assert!(s.model.state().sketch(s.active_sketch.unwrap()).unwrap().sketch.links.is_empty());
+}
+
+/// `intersection-curve-0.72.0.sc` was saved by SolidCraft 0.72.0: a level sheet whose far side slants
+/// across an upright one on x = 0, from (2, -20) to (-2, 20), their intersection curve, from y = -20 to
+/// where that side crosses, y = 0, and a rod of radius 1 along it: 20π. Opened, rebuilt, and made
+/// again after the wall is made taller, it stays there. A curve made now past the edge runs on to
+/// y = 20.
+#[test]
+fn an_intersection_curve_saved_by_0_72_0_stays_as_saved() {
+    let as_saved = |s: &mut Session, what: &str| {
+        let ([from, to], _) = curve_of(s, what);
+        assert!((from + 20.0).abs().max(to.abs()) < 1e-5, "{what}: y from {from} to {to}");
+        let m = run(s, "inspect.measure", json!({}));
+        let rod = m["bodies"].as_array().unwrap().iter().find(|b| b["name"] == "Rod").unwrap()["volume_mm3"].as_f64().unwrap();
+        assert!((rod / (20.0 * PI) - 1.0).abs() < 1e-6, "{what}: {rod}");
+    };
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/intersection-curve-0.72.0.sc");
+    let mut s = Session::default();
+    run(&mut s, "doc.open", json!({"path": path}));
+    as_saved(&mut s, "opened");
+    let said = s.settle_recheck(true);
+    assert!(said.is_empty(), "nothing came out differently: {said:?}");
+    as_saved(&mut s, "rebuilt");
+    run(&mut s, "parameters.change", json!({"name": "wall_h", "expression": "30 mm"}));
+    as_saved(&mut s, "made again");
+
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Past"}));
+    run(&mut s, "sketch.intersection_curve", json!({"a": {"body": "Floor"}, "b": {"body": "Wall"}, "past_edge": true}));
+    let st = s.model.state();
+    let wires = &st.sketch(s.active_sketch.unwrap()).unwrap().sketch.wires;
+    assert_eq!(wires.len(), 1);
+    let (p, q) = (wires[0].pts.first().unwrap().y, wires[0].pts.last().unwrap().y);
+    assert!((p.min(q) + 20.0).abs().max((p.max(q) - 20.0).abs()) < 1e-5, "y from {p} to {q}");
+}
