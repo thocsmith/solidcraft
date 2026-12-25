@@ -1454,6 +1454,68 @@ fn offset_curve_to_both_sides_of_a_smooth_edge_is_on_both_faces() {
         assert!(p.iter().all(|q| (q.x - x).abs() < 1e-3 && (q.y - y).abs() < 1e-3), "{p:?}");
         assert!((length(p) - 10.0).abs() < 1e-3);
     }
+    // the edge's two ends, where both sides stop, once
+    assert_eq!(r["stopped_at"].as_array().map(Vec::len), Some(2), "{r}");
+}
+
+/// An edit that leaves the second side out keeps it at what its expression comes to now, not at the
+/// distance it was last stored with (#37157). The line x = `xc` = 20, 5 toward x = 30 and `B` = 15 the
+/// other way: x = 25 and x = 5. `B` = 8 and `xc` = 12: x = 17 and x = 4. The first distance changed to 6
+/// is x = 18 and x = 4, where 15 would run off the plate; `both_sides` true says no more. The
+/// expression is kept: `B` = 9 has the second at x = 3. An edge at the plate's border picked instead has no other side:
+/// refused, naming what makes the curve one side, which then does.
+#[test]
+fn an_edit_keeps_the_second_side_at_its_parameters_value() {
+    let mut s = Session::default();
+    for (name, value) in [("xc", "20 mm"), ("B", "15 mm")] {
+        run(&mut s, "parameters.add", json!({"name": name, "expression": value}));
+    }
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Rect"}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [40, 30]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.patch", json!({"sketch": "Rect", "body_name": "Plate"}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Mark"}));
+    let line =
+        run(&mut s, "sketch.spline.fit_point", json!({"points": [["xc", 0], ["xc", 15], ["xc", 30]]}))["curves"][0].as_str().unwrap().to_string();
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "sketch.create3d", json!({"name": "C"}));
+    let mark = json!({"sketch": "Mark", "curve": line});
+    let made = run(&mut s, "surface.offset_curve", json!({"face": [30, 15, 0], "body": "Plate", "from": mark, "distance": 5, "distance2": "B"}));
+    run(&mut s, "sketch.finish", json!({}));
+    let at = |s: &Session, xs: [f64; 2]| {
+        let wires = sketch_wires(s, "C");
+        assert_eq!(json!(wires.iter().map(|w| w.id.clone()).collect::<Vec<_>>()), made["wires"]);
+        for (w, x) in wires.iter().zip(xs) {
+            assert!(w.pts.iter().all(|p| (p.x - x).abs() < 1e-6), "not at x = {x}: {:?}", w.pts);
+        }
+    };
+    at(&s, [25.0, 5.0]);
+    run(&mut s, "parameters.change", json!({"name": "B", "expression": "8 mm"}));
+    run(&mut s, "parameters.change", json!({"name": "xc", "expression": "12 mm"}));
+    at(&s, [17.0, 4.0]);
+    run(&mut s, "sketch.edit", json!({"sketch": "C"}));
+    let link = made["link"].clone();
+    for more in [json!({}), json!({"both_sides": true})] {
+        let mut c = json!({"face": [30, 15, 0], "body": "Plate", "from": mark, "distance": 6, "link": link});
+        for (k, v) in more.as_object().unwrap() {
+            c[k.as_str()] = v.clone();
+        }
+        let r = run(&mut s, "surface.offset_curve", c);
+        assert_eq!((&r["wires"], &r["second_side"]), (&made["wires"], &made["second_side"]), "{r}");
+        at(&s, [18.0, 4.0]);
+    }
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "parameters.change", json!({"name": "B", "expression": "9 mm"}));
+    at(&s, [18.0, 3.0]);
+
+    run(&mut s, "sketch.edit", json!({"sketch": "C"}));
+    let mut border = json!({"face": [30, 15, 0], "body": "Plate", "from": {"edge": [20, 0, 0]}, "distance": 5, "link": link});
+    let e = s.execute("surface.offset_curve", &border).unwrap_err().to_string();
+    assert!(e.contains("the face ends at this edge") && e.contains("`both_sides` false"), "{e}");
+    border["both_sides"] = json!(false);
+    let r = run(&mut s, "surface.offset_curve", border);
+    assert_eq!(r["wires"].as_array().map(Vec::len), Some(1), "{r}");
+    assert!(wire_points(&s, &r, 4).iter().flatten().all(|p| (p.y - 5.0).abs() < 1e-6), "{r}");
 }
 
 /// Both sides follow the design together (#37157). The line x = `xc` = 20 with the face point at x =

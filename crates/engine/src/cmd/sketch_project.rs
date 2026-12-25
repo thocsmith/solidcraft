@@ -1849,6 +1849,8 @@ pub(super) fn relink<T>(
         let reading = solidcraft_sketch::Link { source: src.clone(), sketch_placements: sketch_placements.clone(), ..old.clone() };
         let st = solidcraft_doc::project::state_for_link(captured, &st, &reading, frame.as_ref()).map_err(|e| bad(cmd, format!("{what}: {e}")))?;
         let checked = check(&st, &old.source, &mut src).map_err(|e| bad(cmd, e.to_string()))?;
+        // with what it carried over
+        let what = src.describe();
         let r = resolve_at(&doc, &vals, &st, &plane, old.kind, &src, frame.as_ref()).map_err(|e| bad(cmd, format!("{what}: {e}")))?;
         if !r.geom.is_empty() {
             return Err(bad(cmd, format!("{what} makes sketch curves, which this change does not keep")));

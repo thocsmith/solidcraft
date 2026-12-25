@@ -620,7 +620,7 @@ pub fn offset_on_face(body: &Body, face: usize, from: OffsetFrom<'_>, distance: 
 /// smooth edge, and an edge's offset is that edge's, not its tangent chain's. For a caller that
 /// lays something on the face picked (a row of spots along one edge of it).
 pub fn offset_on_face_alone(body: &Body, face: usize, from: OffsetFrom<'_>, distance: f64, toward: Vec3, tolerance: f64) -> Result<FaceOffset> {
-    offset(body, face, from, distance, toward.into(), tolerance, false, OffsetMeasure::Surface, false)
+    offset(body, face, from.into(), distance, toward.into(), tolerance, false, OffsetMeasure::Surface, false)
 }
 
 /// [`offset_on_face`], to the side of curves lying on the face that `toward` gives (the side a
@@ -659,7 +659,7 @@ pub fn offset_on_face_measured(
     flip: bool,
     measure: OffsetMeasure,
 ) -> Result<FaceOffset> {
-    offset(body, face, from, distance, toward.into(), tolerance, flip, measure, true)
+    offset(body, face, from.into(), distance, toward.into(), tolerance, flip, measure, true)
 }
 
 /// The offsets of one source to both sides of it (#37157): [`offset_on_face_measured`] by the first
@@ -668,7 +668,10 @@ pub fn offset_on_face_measured(
 ///
 /// From curves lying on the face the second goes to the side opposite the one the first read. From
 /// an edge of the face the first goes into the face, and the second into the face across the edge,
-/// which must meet the face smoothly there ([`across_edge`]).
+/// which must meet the face smoothly there ([`across_edge`]). Both are of that edge alone, not of the
+/// edges that carry on from it round the joined faces, as one side's are: such an edge may bound one
+/// face only and have no other side, and bound the face across, where its offset would lie on the
+/// second side.
 ///
 /// # Errors
 /// Those of [`offset_on_face_measured`], the second side's saying so: one side alone is never given
@@ -687,13 +690,16 @@ pub fn offset_on_face_both(
     let toward = toward.into();
     let [first, second] = distances;
     // from an edge: where its other side is, before anything is made
-    let across = match from {
-        OffsetFrom::Edge(at) => Some(across_edge(body, face, at).map_err(on_second_side)?),
-        OffsetFrom::Curves(_) => None,
+    let (from, across) = match from {
+        OffsetFrom::Edge(at) => {
+            let (edge, across) = across_edge(body, face, at).map_err(on_second_side)?;
+            (Start::Edge(edge), Some(across))
+        }
+        OffsetFrom::Curves(curves) => (Start::Curves(curves), None),
     };
     let mut out = offset(body, face, from, first, toward, tolerance, flip, measure, true)?;
     let other = match across {
-        Some((across, on_edge)) => offset(body, across, OffsetFrom::Edge(on_edge), second, toward, tolerance, false, measure, true),
+        Some(across) => offset(body, across, from, second, toward, tolerance, false, measure, true),
         // the side the first read, where all of the source has one: the point is not asked again
         None => {
             let toward = out.side.map_or(toward, OffsetToward::Side);
@@ -701,7 +707,9 @@ pub fn offset_on_face_both(
         }
     };
     let mut other = other.map_err(on_second_side)?;
-    // what is said of both is said once
+    // what is said of both is said once: the ends of an edge, where both stop
+    let same = body.size() * 1e-6 + 1e-6;
+    other.stopped_at.retain(|p| !out.stopped_at.iter().any(|q| q.dist(*p) <= same));
     other.warnings.retain(|w| !out.warnings.contains(w));
     for w in &mut other.warnings {
         *w = format!("on the second side: {w}");
@@ -720,14 +728,13 @@ fn on_second_side(e: KernelError) -> KernelError {
     }
 }
 
-/// The face across the edge of face `face` nearest `at`, and the edge's point there: the one other
-/// face that meets `face` smoothly all along that edge.
+/// The edge of face `face` nearest `at`, its point there, and the face across it: the one other face
+/// that meets `face` smoothly all along that edge.
 ///
 /// # Errors
 /// [`KernelError::Invalid`] where there is none: the face's border, a seam (the face meets itself), an
-/// edge of more than two faces and a crease, each by name; and where the point is at the end of the
-/// edge, nearer another edge of the face across.
-fn across_edge(body: &Body, face: usize, at: Vec3) -> Result<(usize, Vec3)> {
+/// edge of more than two faces and a crease, each by name.
+fn across_edge(body: &Body, face: usize, at: Vec3) -> Result<(PickedEdge, usize)> {
     let size = body.size().max(1e-9);
     let (_, on_edge, edge) = edge_source(body, face, at, size)?;
     let none = |why: &str| KernelError::Invalid(format!("offset curve: {why}"));
@@ -755,11 +762,35 @@ fn across_edge(body: &Body, face: usize, at: Vec3) -> Result<(usize, Vec3)> {
             "the faces do not meet smoothly at this edge, so the offset cannot go on to its other side; offset one side only, or pick the edge again on the other face",
         ));
     }
-    let (_, _, found) = edge_source(body, across, on_edge, size)?;
-    if found != edge {
-        return Err(none("the edge point is at the end of the edge, where another edge starts; pick a point along the edge"));
+    Ok((PickedEdge { edge, at: on_edge }, across))
+}
+
+/// An edge picked by its index in the body, and its point nearest the pick.
+#[derive(Clone, Copy)]
+struct PickedEdge {
+    edge: usize,
+    at: Vec3,
+}
+
+/// What [`offset`] offsets.
+#[derive(Clone, Copy)]
+enum Start<'a> {
+    /// The face's edge nearest the point, and the edges that carry on from it smoothly round the
+    /// joined faces.
+    Chain(Vec3),
+    /// This edge of the face and no other.
+    Edge(PickedEdge),
+    /// Curves lying on the face.
+    Curves(&'a [(brep::Curve, [f64; 2])]),
+}
+
+impl<'a> From<OffsetFrom<'a>> for Start<'a> {
+    fn from(from: OffsetFrom<'a>) -> Self {
+        match from {
+            OffsetFrom::Edge(at) => Self::Chain(at),
+            OffsetFrom::Curves(curves) => Self::Curves(curves),
+        }
     }
-    Ok((across, on_edge))
 }
 
 /// The offset of the edge `edge` of face `face` of `body` into the face by `distance` (mm, > 0)
@@ -803,7 +834,7 @@ pub(crate) fn parts_on_face(body: &Body, face: usize, curve: &brep::Curve, range
 fn offset(
     body: &Body,
     face: usize,
-    from: OffsetFrom<'_>,
+    from: Start<'_>,
     distance: f64,
     toward: OffsetToward,
     tolerance: f64,
@@ -811,7 +842,7 @@ fn offset(
     measure: OffsetMeasure,
     runs_on: bool,
 ) -> Result<FaceOffset> {
-    if flip && matches!(from, OffsetFrom::Edge(_)) {
+    if flip && !matches!(from, Start::Curves(_)) {
         return Err(KernelError::Invalid(
             "offset curve: from an edge of the face the curve always goes into the face; Flip is for a curve lying on the face".into(),
         ));
@@ -898,15 +929,19 @@ fn offset(
     let mut asked = None;
     let mut pick = OffsetPiece::Face(face);
     // whether some of the source is the edge picked or lies on the face picked
-    let edges = matches!(from, OffsetFrom::Edge(_));
+    let edges = !matches!(from, Start::Curves(_));
     let mut picked = edges;
     let sources = match from {
-        OffsetFrom::Edge(at) => {
-            let (first, on_edge, index) = edge_source(body, face, at, size)?;
+        Start::Chain(at) | Start::Edge(PickedEdge { at, .. }) => {
+            let by_index = if let Start::Edge(picked) = from { Some(picked.edge) } else { None };
+            let (first, on_edge, index) = match by_index {
+                Some(edge) => (Source { chained: false, piece: OffsetPiece::Picked, ..edge_piece(body, face, edge)? }, at, edge),
+                None => edge_source(body, face, at, size)?,
+            };
             edge_at = Some(on_edge);
             pick = OffsetPiece::Edge(index);
             // the tangent chain of edges bounding the joined faces, each piece into its own face
-            let pieces = match &form {
+            let pieces = match form.as_ref().filter(|_| by_index.is_none()) {
                 Some(form) => {
                     let (ops, order) = &**form;
                     match solidcore_ops::tangent::across::boundary_chain(ops, order, face, index, crate::smooth_edges::ANGLE) {
@@ -951,7 +986,7 @@ fn offset(
             }
             out
         }
-        OffsetFrom::Curves(curves) => {
+        Start::Curves(curves) => {
             if curves.is_empty() {
                 return Err(KernelError::Invalid("offset curve: no curve to offset".into()));
             }

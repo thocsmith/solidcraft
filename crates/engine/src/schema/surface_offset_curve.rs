@@ -99,10 +99,10 @@ pub struct OffsetCurveParams {
     #[serde(default, deserialize_with = "distance2")]
     #[schemars(schema_with = "distance2_schema")]
     pub distance2: Option<Value>,
-    /// Whether to offset to both sides of the source: true, the second side as far as `distance`
-    /// unless `distance2` says how far; false, one side only (not with `distance2`). Default: true
-    /// when `distance2` is given, else false. Changing an offset curve (`link`), left out: as the
-    /// curve is.
+    /// Whether to offset to both sides of the source: true, the second side as far as `distance2`
+    /// says, else as far as `distance`; false, one side only (not with `distance2`). Default: true
+    /// when `distance2` is given, else false. Changing an offset curve (`link`) that has a second
+    /// side, true without `distance2` keeps that side's distance. Left out then: as the curve is.
     #[serde(default)]
     pub both_sides: Option<bool>,
     /// How the distance is measured: `surface` (along the face, the default) or `straight` (each

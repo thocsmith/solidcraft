@@ -3,6 +3,7 @@
 //! that names a parameter. The 3D curves on that side save `second: true` in their `source`, beside the
 //! piece and the places they come from, which are the same for both sides. Older designs have neither:
 //! their offset curves have one side, as before, and nothing in them is rewritten. The last release
-//! opens a design that has them with a warning about the newer format naming the fields it does not
-//! know, builds the first side alone (what is built on a curve of the second side is not found there)
-//! and saves the fields back as they came (`crates/doc/src/newer_file.rs`).
+//! opens a design that has them with a warning about the newer format, which names the curve's
+//! `source`, and saves the fields and both curves back as they came (`crates/doc/src/newer_file.rs`).
+//! It builds the first side alone: once the offset curve is edited there, the second curve goes, which
+//! the next save says, and here the second side comes back as a new curve.

@@ -327,6 +327,14 @@ fn an_offset_to_both_sides_of_an_edge_needs_a_face_across_it() {
             assert!((length(&side.curves[0]) - 10.0).abs() < 1e-3);
         }
     }
+    // picked at its very end, where the next edges start, it is the same edge; what both sides stop
+    // at, its two ends, is said once
+    let face = face_at(&body, on[0]);
+    let at = OffsetFrom::Edge(Vec3::new(20.0, 0.0, 0.0));
+    let r = offset_on_face_both(&body, face, at, [5.0, 5.0], on[0], TOL, false, OffsetMeasure::Surface).unwrap();
+    let second = r.second.as_deref().unwrap();
+    assert!(points(&second.curves[0], 16).iter().all(|p| (p.x - round.x).det_hypot(p.y - round.y) < 1e-4), "{second:?}");
+    assert_eq!((r.stopped_at.len(), second.stopped_at.len()), (2, 0), "{r:?}");
     let both = |body: &Body, face: usize, at: Vec3| {
         offset_on_face_both(body, face, OffsetFrom::Edge(at), [2.0, 2.0], at, TOL, false, OffsetMeasure::Surface).unwrap_err().to_string()
     };
@@ -341,6 +349,56 @@ fn an_offset_to_both_sides_of_an_edge_needs_a_face_across_it() {
     let middle = ExactCurve::read(seam.parameters()).unwrap().point(0.5 * (seam.interval[0] + seam.interval[1])).unwrap();
     let e = both(&tube, seam.uses[0].face as usize, middle);
     assert!(e.contains("meets itself"), "{e}");
+}
+
+/// Both sides of an edge are of that edge alone (#37157). The sheet of the test above 20 high, its
+/// plane taken away above z = 10: from the edge they share, x = 20 up to z = 10, one side runs on along
+/// the cylinder's own border above it, z 10 to 20, whose offset lies on the cylinder. To both sides
+/// that is the second side's place, and has no other side: the first is x = 15 alone and the second
+/// 0.5 rad round the cylinder, each 10 long, from either face.
+#[test]
+fn both_sides_of_an_edge_do_not_run_on_along_the_border_beyond_it() {
+    let quarter = Seg2::Arc { center: Vec2::new(20.0, 10.0), radius: 10.0, start: -PI / 2.0, sweep: PI / 2.0 };
+    let whole = extrude_sheet(&Plane::XY, &[vec![Seg2::Line { a: Vec2::new(0.0, 0.0), b: Vec2::new(20.0, 0.0) }, quarter]], 0.0, 20.0).unwrap();
+    let level = Plane { origin: Vec3::new(0.0, 0.0, 10.0), ..Plane::XY };
+    let split = split_faces(&whole, &[face_at(&whole, Vec3::new(10.0, 0.0, 15.0))], &SplitTool::Plane(level)).unwrap();
+    let body = remove_faces(&split, &[face_at(&split, Vec3::new(10.0, 0.0, 15.0))]).unwrap();
+    let edge = OffsetFrom::Edge(Vec3::new(20.0, 0.0, 5.0));
+    let on = [Vec3::new(10.0, 0.0, 5.0), Vec3::new(30.0, 10.0, 5.0)];
+    let one = offset_on_face_measured(&body, face_at(&body, on[0]), edge, 5.0, on[0], TOL, false, OffsetMeasure::Surface).unwrap();
+    assert_eq!(one.curves.len(), 2, "one side runs on: {one:?}");
+    let round = Vec3::new(20.0 + 10.0 * 0.5f64.det_sin(), 10.0 - 10.0 * 0.5f64.det_cos(), 0.0);
+    let flat = Vec3::new(15.0, 0.0, 0.0);
+    for (toward, want) in [(on[0], [flat, round]), (on[1], [round, flat])] {
+        let r = offset_on_face_both(&body, face_at(&body, toward), edge, [5.0, 5.0], toward, TOL, false, OffsetMeasure::Surface).unwrap();
+        for (side, at) in [&r, r.second.as_deref().unwrap()].into_iter().zip(want) {
+            assert_eq!(side.curves.len(), 1, "{side:?}");
+            assert!(points(&side.curves[0], 16).iter().all(|p| (p.x - at.x).det_hypot(p.y - at.y) < 1e-4), "{at:?} {side:?}");
+            assert!((length(&side.curves[0]) - 10.0).abs() < 1e-3, "{side:?}");
+        }
+    }
+}
+
+/// Both sides of a curve on curved faces (#37157), 5 toward the point and 3 away:
+/// - on a tube R10 the upright line 0.2 rad round, 16 long: 0.7 rad and, over the seam at 0, -0.1;
+/// - on the spline sheet the upright line 15 along its profile: at 20 and 12 along it.
+#[test]
+fn an_offset_to_both_sides_on_a_cylinder_and_a_spline_face() {
+    let tube = cylinder(Vec3::ZERO, Vec3::Z, 10.0, 20.0).unwrap();
+    let round = |t: f64| Vec2::new(10.0 * t.det_cos(), 10.0 * t.det_sin());
+    let (sheet, cubic) = spline_sheet();
+    let along = |s: f64| cubic_at_length(cubic, s);
+    let cases = [(&tube, round(0.2), round(0.7), round(-0.1), 18.0), (&sheet, along(15.0), along(20.0), along(12.0), 28.0)];
+    for (body, from, toward, away, top) in cases {
+        let line = [(brep::Curve::Line { start: [from.x, from.y, 2.0], end: [from.x, from.y, top] }, [0.0, 1.0])];
+        let side = Vec3::new(toward.x, toward.y, 10.0);
+        let r =
+            offset_on_face_both(body, face_at(body, side), OffsetFrom::Curves(&line), [5.0, 3.0], side, TOL, false, OffsetMeasure::Surface).unwrap();
+        for (side, at) in [&r, r.second.as_deref().unwrap()].into_iter().zip([toward, away]) {
+            assert!(side.curves.iter().flat_map(|c| points(c, 16)).all(|p| (p.x - at.x).det_hypot(p.y - at.y) < 1e-3), "{at:?} {side:?}");
+            assert!((side.curves.iter().map(length).sum::<f64>() - (top - 2.0)).abs() < 1e-3, "{side:?}");
+        }
+    }
 }
 
 /// A named side is one side of the curves on every face joined to the one picked, whichever way round

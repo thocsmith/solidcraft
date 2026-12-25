@@ -2,6 +2,7 @@
 //! planar geometry — included 3D edges, curves projected onto surfaces, intersection curves.
 //! They are reference geometry: drawn and usable as paths, not part of profiles or the solver.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use cad_geom::det::DetMath;
@@ -816,8 +817,12 @@ fn places_on_side<'a>(all: impl Iterator<Item = &'a WireSource>, second: bool) -
     all.enumerate().filter(|(_, s)| s.second == second).map(|(k, _)| k).collect()
 }
 
-/// Those of `all` at the places `at`; none of a list that is empty (not known).
-fn at_places<T: Clone>(all: &[T], at: &[usize]) -> Vec<T> {
+/// Those of `all` at the places `at`, which go up; none of a list that is empty (not known). The list
+/// itself where that is all of it, as for a link with one side: nothing is copied.
+fn at_places<'a, T: Clone>(all: &'a [T], at: &[usize]) -> Cow<'a, [T]> {
+    if at.len() == all.len() && at.iter().enumerate().all(|(k, &place)| k == place) {
+        return Cow::Borrowed(all);
+    }
     at.iter().filter_map(|&k| all.get(k).cloned()).collect()
 }
 
@@ -1129,7 +1134,7 @@ impl Sketch {
                 let (held, sources) = (at_places(&held, had), at_places(sources, on));
                 if along {
                     ids_by_piece(&held, &at_places(&ws, on), &sources, &at_places(pieces, on))
-                } else if let ([one], [source]) = (held.as_slice(), sources.as_slice())
+                } else if let ([one], [source]) = (&*held, &*sources)
                     && one.source.piece == source.piece
                     && whole(source)
                 {

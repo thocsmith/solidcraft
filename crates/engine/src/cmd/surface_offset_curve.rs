@@ -23,7 +23,7 @@ pub static COMMANDS: &[CommandSpec] = &[CommandSpec::new("surface.offset_curve",
     .contract(&OFFSET_CURVE_CONTRACT)
     .output(output_schema_for::<OffsetCurveResult>)
     .params(concat!(
-        "face: [x,y,z] (a point on the face; from a sketch curve the offset goes toward the side of the curve that the point is on, and a point on the curve is refused; the offset stays on that side when the curve moves past the point later), body? (the face's body; default: the body nearest the point); from: {edge: [x,y,z], body?} (the edge of the face nearest this edge point: the offset always goes into the face; body, if given, must be the face's body, default the face's body) | {sketch, curve} (a curve or 3D curve of another, earlier sketch lying on the face);distance: mm (> 0) or an expression over the design's parameters as a string (\"L / 2\": the curve keeps it and follows the parameters), measured along the face: each point that far along the straightest path on the face leaving the source square to it (a plane: the ordinary offset; a cylinder, cone or extrusion: the offset in the face unrolled); measure?: \"surface\" (default) | \"straight\" (each point that far from the source in a straight line, on the face, as a ball of that radius rolled along the source touches it; refused where the face turns back nearer the source than the distance; on an edit, left out: the curve's own); distance2?: mm (> 0) or an expression as `distance` (offset to the other side of the source too, this far, measured the same way: one link with both curves; from an edge, onto the face across it, which must meet the face smoothly there; refused where either side can't be made); both_sides?: bool (true: both sides, the second as far as `distance` unless distance2 says; false: one side; default: both when distance2 is given, on an edit left out: as the curve is, its second distance kept); tolerance?: mm (default 0.01: how far the fitted cubic spline through the offset's points may be from the true offset, measured between them); flip?: bool (default false: from a curve on the face, offset to the other side of it than the face point; refused from an edge, whose offset always goes into the face); link?: id (an offset curve's link in the active sketch: change it to these values, keeping its id and its 3D curves' ids, instead of adding one; with the same face point and curve it stays on its side). Across an edge where the face meets another of its body smoothly (tangent all along it) the offset runs on along that face, and from an edge the source runs on along the edges continuing it tangentially round those faces; it stops at a crease, a corner or the faces' outline, and the reply's stopped_at gives where; an offset that leaves the face's surface, one that folds over itself (the distance past the source's radius of curvature on the face), a source not on the face and a pole on the way are refused. Needs an active sketch: a linked 3D curve that follows the face and the source; the reply gives the deviation, whether the faces' outline cut it, where it stopped, for both sides which of the wires are on the second (second_side), and in warnings why it did not run on where carrying on failed",
+        "face: [x,y,z] (a point on the face; from a sketch curve the offset goes toward the side of the curve that the point is on, and a point on the curve is refused; the offset stays on that side when the curve moves past the point later), body? (the face's body; default: the body nearest the point); from: {edge: [x,y,z], body?} (the edge of the face nearest this edge point: the offset always goes into the face; body, if given, must be the face's body, default the face's body) | {sketch, curve} (a curve or 3D curve of another, earlier sketch lying on the face);distance: mm (> 0) or an expression over the design's parameters as a string (\"L / 2\": the curve keeps it and follows the parameters), measured along the face: each point that far along the straightest path on the face leaving the source square to it (a plane: the ordinary offset; a cylinder, cone or extrusion: the offset in the face unrolled); measure?: \"surface\" (default) | \"straight\" (each point that far from the source in a straight line, on the face, as a ball of that radius rolled along the source touches it; refused where the face turns back nearer the source than the distance; on an edit, left out: the curve's own); distance2?: mm (> 0) or an expression as `distance` (offset to the other side of the source too, this far, measured the same way: one link with both curves; from an edge, onto the face across it, which must meet the face smoothly there, and both of that edge alone, not of the edges continuing it; refused where either side can't be made); both_sides?: bool (true: both sides, the second as far as distance2 says, else on an edit of a curve that has a second side as far as it is, else as far as `distance`; false: one side; default: both when distance2 is given, on an edit left out: as the curve is, its second distance kept); tolerance?: mm (default 0.01: how far the fitted cubic spline through the offset's points may be from the true offset, measured between them); flip?: bool (default false: from a curve on the face, offset to the other side of it than the face point; refused from an edge, whose offset always goes into the face); link?: id (an offset curve's link in the active sketch: change it to these values, keeping its id and its 3D curves' ids, instead of adding one; with the same face point and curve it stays on its side). Across an edge where the face meets another of its body smoothly (tangent all along it) the offset runs on along that face, and from an edge the source runs on along the edges continuing it tangentially round those faces; it stops at a crease, a corner or the faces' outline, and the reply's stopped_at gives where; an offset that leaves the face's surface, one that folds over itself (the distance past the source's radius of curvature on the face), a source not on the face and a pole on the way are refused. Needs an active sketch: a linked 3D curve that follows the face and the source; the reply gives the deviation, whether the faces' outline cut it, where it stopped, for both sides which of the wires are on the second (second_side), and in warnings why it did not run on where carrying on failed",
         created_doc!()
     ))];
 
@@ -70,14 +70,16 @@ fn offset_curve(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::String(m)) if m == "straight" => FaceOffsetMeasure::Straight,
         Some(_) => return Err(bad(cmd, "`measure` must be \"surface\" or \"straight\"")),
     };
-    // The second side (#37157): left out on an edit, the link's own, as the measure.
-    let own = || link.as_deref().and_then(|l| linked_second(s, l));
+    // The second side (#37157): left out on an edit, the link's own, as the measure. It is taken
+    // over from the link as the edit reads it, not as it is stored, whose distance may be an older
+    // value of its expression.
+    let keeps_second = link.is_some() && distance2.is_none() && both_sides != Some(false);
     let second = match (both_sides, distance2) {
         (Some(false), Some(_)) => return Err(bad(cmd, "`distance2` is the second side's distance: give it, or `both_sides` false, not both")),
         (Some(false), None) => None,
         (_, Some((distance, distance_expr))) => Some(SecondOffset { distance, distance_expr }),
-        (Some(true), None) => own().or_else(|| Some(SecondOffset { distance, distance_expr: distance_expr.clone() })),
-        (None, None) => own(),
+        (Some(true), None) => Some(SecondOffset { distance, distance_expr: distance_expr.clone() }),
+        (None, None) => None,
     };
     let src = LinkSource::FaceOffset { body, at, from: Box::new(from), distance, tolerance, flip, side: None, distance_expr, measure, second };
     let report = |st: &solidcraft_doc::ModelState, src: &LinkSource| solidcraft_doc::project::face_offset(st, src).map(|r| r.2);
@@ -113,7 +115,15 @@ fn offset_curve(s: &mut Session, p: &Value) -> Result<Value> {
             |old| matches!(old, LinkSource::FaceOffset { .. }),
             |st, old, src| {
                 solidcraft_doc::project::keep_offset_side(old, src);
-                report(st, src)
+                let kept = keeps_second && keep_second_side(old, src);
+                report(st, src).map_err(|e| match e {
+                    // the edit said nothing of a second side (the window has no field for it): what
+                    // takes it away, as the way out
+                    solidcraft_doc::DocError::Kernel(solidcraft_kernel::KernelError::Invalid(why)) if kept => solidcraft_doc::DocError::Invalid(
+                        format!("{why}. This offset curve goes to both sides; `both_sides` false makes it one side"),
+                    ),
+                    e => e,
+                })
             },
         )?,
     };
@@ -150,13 +160,11 @@ fn linked_measure(s: &Session, link: &str) -> Option<FaceOffsetMeasure> {
     }
 }
 
-/// The second side of the offset curve `link` of the sketch being edited, when it has one.
-fn linked_second(s: &Session, link: &str) -> Option<SecondOffset> {
-    let sk = super::sketch_store::read(&s.doc, super::sketch_store::active(s)?).ok()?;
-    match &sk.link(link)?.source {
-        LinkSource::FaceOffset { second, .. } => second.clone(),
-        _ => None,
-    }
+/// Give `src`, the new values of the offset curve `old`, the second side `old` has; whether it has one.
+fn keep_second_side(old: &LinkSource, src: &mut LinkSource) -> bool {
+    let (LinkSource::FaceOffset { second: Some(had), .. }, LinkSource::FaceOffset { second, .. }) = (old, src) else { return false };
+    *second = Some(had.clone());
+    true
 }
 
 /// The 3D curves of the offset curve `link` of the sketch being edited that are on the second side of
