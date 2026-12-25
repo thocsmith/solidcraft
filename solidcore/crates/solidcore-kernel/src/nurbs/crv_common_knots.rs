@@ -142,6 +142,17 @@ pub struct CommonKnots {
     pub bound: f64,
 }
 
+/// The control points of `curve` as `(x, y, z)` and weight: the points a weight was multiplied into
+/// divided by it, and those of a polynomial curve with the weight `scale`.
+#[must_use]
+pub fn points_and_weights(curve: &Curve, scale: f64) -> Vec<[f64; 4]> {
+    let row = |p: &CPoint| {
+        let (at, w) = p.to_euclid_and_w();
+        [at.x, at.y, at.z, if w == NOW { scale } else { w }]
+    };
+    curve.cpts().iter().map(row).collect()
+}
+
 /// `curves` (at least two, each moved onto `[0, 1]` affinely) on one degree and one knot
 /// vector: the exact union of their knots ([`make_compatible_exact`]) less every knot all of
 /// them let go of within `tol`, the first and last distinct interior knots kept (module docs).

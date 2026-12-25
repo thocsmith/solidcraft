@@ -30,7 +30,7 @@ use solidcore::geom::tol::{context_approx_tol_3d, SmallTopoType};
 use solidcore::geom::vector3d::Vec3;
 use solidcore::kernel::{CancelToken, Kernel};
 use solidcore::nurbs::crv_basic::Curve as NurbCurve;
-use solidcore::nurbs::crv_common_knots::common_knots_within;
+use solidcore::nurbs::crv_common_knots::{common_knots_within, points_and_weights};
 use solidcore::nurbs::math::{CPoint, NOW};
 use solidcore::sweep::skin_ends::chord_length_section_params;
 use solidcore::SolidError;
@@ -205,14 +205,7 @@ fn on_common_knots(
         let rows = common.get_or_insert_with(|| all.to_vec());
         let column = rows.iter_mut().skip(col).step_by(columns);
         for ((slot, c), &scale) in column.zip(&made.curves).zip(&scales) {
-            let mut points: Vec<[f64; 4]> = c
-                .cpts()
-                .iter()
-                .map(|p| {
-                    let ([x, y, z], w) = euclid(p, scale);
-                    [x, y, z, w]
-                })
-                .collect();
+            let mut points = points_and_weights(c, scale);
             if let Curve::Nurbs { points: given, .. } = &*slot {
                 // (the reduction leaves the ends; dividing by the weight here may round them)
                 if let (Some(to), Some(from)) = (points.first_mut(), given.first()) {
@@ -239,13 +232,6 @@ fn has_weights(c: &Curve) -> bool {
         Curve::Arc { .. } => true,
         Curve::Nurbs { points, .. } => points.iter().any(|p| p[3] != 1.0),
     }
-}
-
-/// The point and the weight of `p`, a control point of a curve [`nurb_of`] gave with `scale`.
-fn euclid(p: &CPoint, scale: f64) -> ([f64; 3], f64) {
-    let at = p.to_euclid();
-    let weight = if p.w == NOW { scale } else { p.w };
-    ([at.x, at.y, at.z], weight)
 }
 
 /// The kernel's curve of a [`Curve::Nurbs`] the parse takes ([`nurbs`]: its degree, size,
