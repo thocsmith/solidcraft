@@ -1725,6 +1725,7 @@ fn compute_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors) -> Wor
                 | "sketch.pattern.circular"
                 | "sketch.offset"
                 | "sketch.point.divide"
+                | "sketch.spline.rebuild"
                 | "sketch.fillet"
                 | "sketch.chamfer.equal_distance"
                 | "sketch.chamfer.two_distance"
@@ -1745,6 +1746,7 @@ fn compute_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors) -> Wor
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let mut built = build(&preview.before, &preview.after, colors);
                 built.bounds = state_bounds(&preview.after);
+                built.report = report(cmds, &preview.replies);
                 built
             }))
             .map_err(|_| "the preview failed".to_string()),
@@ -1944,7 +1946,7 @@ fn plates(after: &ModelState, report: Option<&Value>) -> Vec<(String, Arc<Mesh>)
 }
 
 /// The commands whose preview reply a dialog reports on ([`Built::report`]).
-const REPORTS: &[&str] = &["solid.tab_slot", "frame.end_plate.inspect", "solid.living_hinge"];
+const REPORTS: &[&str] = &["solid.tab_slot", "frame.end_plate.inspect", "solid.living_hinge", "sketch.spline.rebuild"];
 
 /// The reply a dialog reports on. An Endplate Connector's inspect reply also carries the ends
 /// its feature command (the first) left out.

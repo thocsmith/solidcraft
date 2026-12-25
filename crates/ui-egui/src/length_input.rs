@@ -188,6 +188,20 @@ pub(crate) fn shown(doc: &Document, mm: f64) -> String {
     format!("{} {unit}", if text == "-0" || text.is_empty() { "0" } else { text })
 }
 
+/// [`shown`] of a length nothing may exceed ("at most 0.0124 mm"): three significant figures,
+/// rounded up, so the text never promises less than `mm`.
+pub(crate) fn shown_at_most(doc: &Document, mm: f64) -> String {
+    let scale = unit_info(unit(doc)).map(|(_, scale)| scale).unwrap_or(1.0);
+    let value = mm / scale;
+    if !(value > 0.0) || !value.is_finite() {
+        return shown(doc, mm);
+    }
+    // `shown` writes six decimals; a step finer than those would be rounded away again. The
+    // factor keeps a value that is already round (0.1) from going one step up by float noise.
+    let step = 10f64.det_powf(value.det_log10().floor() - 2.0).max(1e-6);
+    shown(doc, (value / step * (1.0 - 1e-12)).ceil() * step * scale)
+}
+
 /// A computed length written into an editable field that is saved as it stands, in the design's
 /// unit: twelve decimals with trailing zeros dropped, so the saved value is the computed one to
 /// well under a nanometre and float noise such as 2.8000000000000003 never shows (#6794).
@@ -444,6 +458,7 @@ pub(crate) fn fields<'a>(doc: &Document, kind: &'a mut crate::dialogs::Kind) -> 
                 Mod::Move { x, y, .. } => vec![x, y],
                 Mod::PatternRect { spacing, spacing2, extent, extent2, .. } => vec![spacing, spacing2, extent, extent2],
                 Mod::Corner { size, distance2, .. } => vec![size, distance2],
+                Mod::RebuildSpline { tolerance, .. } => vec![tolerance],
                 _ => vec![],
             }
         }

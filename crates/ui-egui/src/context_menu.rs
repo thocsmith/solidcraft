@@ -3005,6 +3005,11 @@ fn sketch_entity_items(app: &SolveApp) -> Vec<Item> {
             .is_some_and(|c| matches!(c.kind, CurveKind::Spline { .. }) && c.link.is_none())
     {
         v.push(cmd(app, "sketch.spline.reverse", "Reverse Spline Direction").with(json!({ "curve": curve })));
+        // An equation curve follows its formulas, so it can't be rebuilt. Without parameters the
+        // item opens the Rebuild Spline window on the selected spline.
+        if ss.sketch.equation_of(curve).is_none() {
+            v.push(cmd(app, "sketch.spline.rebuild", "Rebuild Spline"));
+        }
     }
     if let [curve] = curves.as_slice()
         && ss

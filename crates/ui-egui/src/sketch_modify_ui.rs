@@ -23,6 +23,9 @@
 //! The equation curve (#8352) has no picks: its window is the form for the formulas, the range and
 //! the tolerance, and reopens on an existing equation curve to edit them.
 //!
+//! Rebuild Spline takes one spline and how close or how simple the new one should be, and says how
+//! far the curve moves, before OK and after it.
+//!
 //! The Chamfer Type choice is a row of icon buttons rather than a drop-down: the modes differ
 //! in shape, and a picture of each shape names it better than a line of text.
 
@@ -33,7 +36,7 @@ use solidcraft_engine::Sel;
 use solidcraft_engine::doc::Document;
 use solidcraft_engine::doc::expr::Kind as ValueKind;
 use solidcraft_engine::geom::prelude::*;
-use solidcraft_engine::sketch::{PatternAlignment, PatternDistance, VariableUnit};
+use solidcraft_engine::sketch::{CurveKind, PatternAlignment, PatternDistance, VariableUnit};
 
 use crate::SolveApp;
 use crate::dialogs::tool_body::{ToolBody, render};
@@ -65,6 +68,8 @@ pub const MODIFIERS: &[ToolModifiers] = &[
     ToolModifiers { tool: "sketch.equation_curve", scopes: SELECT_ONLY, bindings: &[], audit: Audit::VerifiedNoOp },
     // Divide Curve: curves and a count; no viewport modifier chords.
     ToolModifiers { tool: "sketch.point.divide", scopes: SELECT_ONLY, bindings: &[], audit: Audit::VerifiedNoOp },
+    // Rebuild Spline: one spline and typed values; no viewport modifier chords.
+    ToolModifiers { tool: "sketch.spline.rebuild", scopes: SELECT_ONLY, bindings: &[], audit: Audit::VerifiedNoOp },
 ];
 
 /// The equation curve's two forms: x(t) and y(t), or y = f(x).
@@ -77,6 +82,14 @@ const CHAMFER_TYPE_ICONS: [&str; 3] = ["sketch_chamfer_equal", "sketch_chamfer_t
 const MAX_COPIES: f64 = 500.0;
 /// The engine's own cap on the pieces Divide Curve cuts one curve into.
 const DIVIDE_MAX: i64 = 500;
+/// The tolerance a new Rebuild Spline window starts with (mm): the Equation Curve window's.
+const REBUILD_TOLERANCE: &str = "0.01";
+/// The numbers of control points `sketch.spline.rebuild` takes.
+const REBUILD_POINTS: std::ops::RangeInclusive<f64> = 2.0..=500.0;
+/// Rebuild Spline's Degree choices: the spline's own (no degree is sent), then the degree itself.
+const REBUILD_DEGREES: [&str; 10] = ["ui.rebuild_spline_own_degree", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+/// Rebuild Spline with neither a tolerance nor a number of points: what to type, not a failure.
+const REBUILD_NEEDS_A_VALUE: &str = "Type a tolerance, a number of points, or both";
 
 /// The engine's own cap on the offsets `sketch.offset` stacks one behind the other.
 const MAX_OFFSET_INSTANCES: i64 = 100;
@@ -188,6 +201,11 @@ pub enum Mod {
     /// `sketch.point.divide` (#8969): the curves picked are each divided into `count` pieces of equal
     /// length by points held at their shares of it.
     Divide { count: String },
+    /// `sketch.spline.rebuild` (#34065): the picked spline is replaced by a control point spline.
+    /// `tolerance` is how far it may be from the old one and `points` the most control points it
+    /// may have, or how many it has when no tolerance is typed. Either may be empty, not both.
+    /// `degree` is an index into [`REBUILD_DEGREES`].
+    RebuildSpline { tolerance: String, points: String, degree: usize },
     /// `sketch.group.make`, or `sketch.group.properties` on the group the window's `group` extra names
     /// (`editing`): the group's name and whether its scale is free. The Curves input holds its
     /// members; Make Group also takes an optional Origin point.
@@ -205,6 +223,7 @@ impl Mod {
                 | Self::Offset { .. }
                 | Self::Corner { .. }
                 | Self::Divide { .. }
+                | Self::RebuildSpline { .. }
         )
     }
 
@@ -241,6 +260,7 @@ impl Mod {
             Mod::Corner { .. } => "CHAMFER",
             Mod::Equation { .. } => "EQUATION CURVE",
             Mod::Divide { .. } => "DIVIDE CURVE",
+            Mod::RebuildSpline { .. } => "REBUILD SPLINE",
             Mod::Group { editing: false, .. } => "MAKE GROUP",
             Mod::Group { .. } => "GROUP PROPERTIES",
         }
@@ -269,7 +289,7 @@ impl Mod {
             Mod::PatternCirc { angle, .. } => Some(("Angle", ValueKind::Angle, angle)),
             Mod::Corner { chamfer: false, size, .. } => Some(("Radius", ValueKind::Length, size)),
             Mod::Corner { size, .. } => Some(("Distance", ValueKind::Length, size)),
-            Mod::Equation { .. } | Mod::Divide { .. } | Mod::Group { .. } => None,
+            Mod::Equation { .. } | Mod::Divide { .. } | Mod::RebuildSpline { .. } | Mod::Group { .. } => None,
         }
     }
 }
@@ -310,6 +330,7 @@ fn inputs(k: &Mod) -> Vec<SelInput> {
         Mod::Corner { .. } => vec![SelInput::new("Corners", SKETCH_POINTS | CURVES, true)],
         Mod::Equation { .. } => Vec::new(),
         Mod::Divide { .. } | Mod::Group { editing: true, .. } => vec![SelInput::new("Curves", CURVES, true)],
+        Mod::RebuildSpline { .. } => vec![SelInput::new("ui.spline", CURVES, false)],
         // The origin is optional: without it the group's origin goes at its curves' box centre.
         Mod::Group { .. } => vec![SelInput::new("Curves", CURVES, true), SelInput::new("ui.group_origin", SKETCH_POINTS, false)],
     }
@@ -394,6 +415,10 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
             three_d: sketch_is_3d(app),
         },
         "sketch.point.divide" => Mod::Divide { count: "4".into() },
+        // 0.01 mm is a real size: an inch design starts with about as much, not with 0.01 in.
+        "sketch.spline.rebuild" => {
+            Mod::RebuildSpline { tolerance: crate::length_input::default(&app.session.doc, REBUILD_TOLERANCE), points: String::new(), degree: 0 }
+        }
         "sketch.group.make" => Mod::Group { name: String::new(), free: false, show: false, editing: false },
         _ => return None,
     };
@@ -563,6 +588,8 @@ pub fn candidate(d: &Dialog, session: &solidcraft_engine::Session, hit: &Hit) ->
             }
             d.active_input()?.accepts(hit, Some(active), |_, _| false)
         }
+        // Rebuild Spline takes splines only: another curve neither highlights nor picks.
+        Hit::SketchCurve { id, .. } if matches!(d.kind, Kind::SketchModify(Mod::RebuildSpline { .. })) && !is_spline(session, id) => None,
         // Once the picked curves close a shape, Offset takes no curve that meets it at a corner:
         // such a curve neither highlights nor picks. A picked curve still does, so clicking it
         // opens the shape again, and so does a curve of a shape apart from the closed one.
@@ -576,6 +603,20 @@ pub fn candidate(d: &Dialog, session: &solidcraft_engine::Session, hit: &Hit) ->
         }
         _ => d.active_input()?.accepts(hit, Some(active), |_, _| false),
     }
+}
+
+/// Whether `id` is a spline of the sketch being edited.
+fn is_spline(session: &solidcraft_engine::Session, id: &str) -> bool {
+    let state = crate::open_meshing::session_world(session);
+    let Some(sk) = session.active_sketch.and_then(|active| state.sketch(active)).map(|ss| &ss.sketch) else { return false };
+    sk.curve_index(id).and_then(|i| sk.curves.get(i)).is_some_and(|c| matches!(c.kind, CurveKind::Spline { .. }))
+}
+
+/// Whether a sketch modify window leaves `sel`, selected before it opened, out of its inputs: an
+/// item of another sketch, or a curve Rebuild Spline cannot rebuild.
+pub(crate) fn leaves_out(session: &solidcraft_engine::Session, k: &Mod, sel: &Sel) -> bool {
+    let not_a_spline = matches!(k, Mod::RebuildSpline { .. }) && matches!(sel, Sel::SketchCurve { id, .. } if !is_spline(session, id));
+    not_a_spline || from_other_sketch(session, sel)
 }
 
 /// Reopen the same pattern window with its stored parameters. OK reaches the same engine
@@ -828,6 +869,7 @@ pub(crate) fn command(k: &Mod) -> &'static str {
         Mod::Corner { .. } => "sketch.chamfer.equal_distance",
         Mod::Equation { .. } => "sketch.equation_curve",
         Mod::Divide { .. } => "sketch.point.divide",
+        Mod::RebuildSpline { .. } => "sketch.spline.rebuild",
         Mod::Group { editing: false, .. } => "sketch.group.make",
         Mod::Group { .. } => "sketch.group.properties",
     }
@@ -835,7 +877,36 @@ pub(crate) fn command(k: &Mod) -> &'static str {
 
 /// Repeatable operations offer Apply for another selection, with the same typed values.
 pub(crate) fn repeatable(k: &Mod) -> bool {
-    matches!(k, Mod::Offset { .. } | Mod::Mirror | Mod::PatternRect { .. } | Mod::PatternCirc { .. } | Mod::Divide { .. })
+    matches!(k, Mod::Offset { .. } | Mod::Mirror | Mod::PatternRect { .. } | Mod::PatternCirc { .. } | Mod::Divide { .. } | Mod::RebuildSpline { .. })
+}
+
+/// What a Rebuild Spline window says of its preview, or `None` for another window and while the
+/// preview is refused or not built: the new spline's control points and how far the curve moves.
+pub(crate) fn rebuild_note(app: &SolveApp, d: &Dialog) -> Option<String> {
+    if !matches!(d.kind, Kind::SketchModify(Mod::RebuildSpline { .. })) || d.error.is_some() || app.preview.error.is_some() {
+        return None;
+    }
+    rebuilt(&app.session.doc, app.preview.report.as_ref()?, "ui.rebuild_spline_within")
+}
+
+/// The status line after Rebuild Spline, from the command's reply.
+pub(crate) fn rebuild_status(doc: &Document, reply: &Value) -> Option<String> {
+    rebuilt(doc, reply, "ui.rebuild_spline_done")
+}
+
+/// The message `id` with a Rebuild Spline reply's number of control points and its bound: the
+/// command certifies that the curve moved by no more than that.
+fn rebuilt(doc: &Document, reply: &Value, id: &str) -> Option<String> {
+    let points = reply.get("points")?.as_u64()?.to_string();
+    let distance = crate::length_input::shown_at_most(doc, reply.get("bound")?.as_f64()?);
+    Some(solidcraft_ui_text::format(id, &[("points", &points), ("distance", &distance)]))
+}
+
+/// Whether `error` only says that Rebuild Spline's values do not fit this spline (none typed, too
+/// few points for the tolerance, no simpler spline within it): guidance, not a failure to report.
+pub(crate) fn rebuild_guidance(k: &Mod, error: &str) -> bool {
+    matches!(k, Mod::RebuildSpline { .. })
+        && (error == REBUILD_NEEDS_A_VALUE || error.contains("the spline already has ") || error.contains("the rebuild's search reaches "))
 }
 
 fn quantity<'a>(id: &'a str, label: &'a str, value: &'a mut String, min: i64, max: i64, evaluate: &'a dyn Fn(&str) -> Option<f64>) -> Field<'a> {
@@ -1111,6 +1182,17 @@ pub fn rows(
         Mod::Divide { count } => {
             render(host, [quantity("segments", "Segments", count, 2, DIVIDE_MAX, &evaluate), Field::hint("divide", tr!("sketch.divide_hint"))])
         }
+        Mod::RebuildSpline { tolerance, points, degree } => render(
+            host,
+            [
+                Field::positive("tolerance", "Tolerance", tolerance, tr!("ui.rebuild_spline_any")).with_help(tr!("ui.rebuild_spline_tolerance_tip")),
+                Field::positive("points", "ui.points", points, tr!("ui.rebuild_spline_fewest")).with_help(tr!("ui.rebuild_spline_points_tip")),
+                Field::advanced(
+                    "rebuild_spline_advanced",
+                    vec![Field::choice("degree", "ui.spline_degree", degree, &REBUILD_DEGREES).with_help(tr!("ui.rebuild_spline_degree_tip"))],
+                ),
+            ],
+        ),
         Mod::Group { name, free, show, .. } => {
             let mut scale = usize::from(*free);
             let options = [tr!("ui.group_scale_fixed"), tr!("ui.group_scale_free")];
@@ -1885,6 +1967,32 @@ pub fn commands(app: &SolveApp, k: &Mod, inputs: &[SelInput], extra: &Map<String
                 return Err(format!("Segments must be a whole number from 2 to {DIVIDE_MAX}"));
             }
             ("sketch.point.divide", json!({"curves": curves, "segments": v.round()}))
+        }
+        Mod::RebuildSpline { tolerance, points, degree } => {
+            let curves = curve_ids(&app.session, inputs, 0);
+            let Some(curve) = curves.first() else { return Err("Select the spline to rebuild first".into()) };
+            let mut p = json!({ "curve": curve });
+            if !tolerance.trim().is_empty() {
+                let tol = length(app, "Tolerance", tolerance)?;
+                if !(1e-4..=10.0).contains(&tol) {
+                    return Err("Tolerance must be from 0.0001 mm to 10 mm".into());
+                }
+                p["tolerance"] = json!(tol);
+            }
+            if !points.trim().is_empty() {
+                let n = app.session.doc.eval(points.trim(), ValueKind::Unitless).map_err(|e| format!("Points: {e}"))?;
+                if !REBUILD_POINTS.contains(&n) || (n - n.round()).abs() > 1e-9 {
+                    return Err(format!("Points must be a whole number from {} to {}", REBUILD_POINTS.start(), REBUILD_POINTS.end()));
+                }
+                p["points"] = json!(n.round() as u64);
+            }
+            if p.get("tolerance").is_none() && p.get("points").is_none() {
+                return Err(REBUILD_NEEDS_A_VALUE.into());
+            }
+            if *degree > 0 {
+                p["degree"] = json!(degree);
+            }
+            ("sketch.spline.rebuild", p)
         }
         Mod::PatternCirc { count, angle, alignment, reversed } => {
             let entities = entity_ids(app, inputs, 0);
