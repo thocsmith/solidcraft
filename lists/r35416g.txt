@@ -1,0 +1,19 @@
+app-geom|root|cargo xtask app-geometry --base upstream/main
+gate-sc|sc|cargo check -p solidcore-kernel -p solidcore-ops --tests
+kern-sc|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- surface::ruled_strip
+gate-ks|root|cargo check -p solidcraft-kernel-solidcore --tests
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_ruled
+fmt-sc|sc|cargo fmt --all --check
+fmt|root|cargo fmt --all --check
+panic|sc|bash ~/drafts-panic-sites.sh
+x-layers|root|cargo xtask layers --base upstream/main
+x-maths-copies|root|cargo xtask maths-copies
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clip-ks|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings
+cli|root|bash ~/keep.sh cli-new
+sweep|root|python3 -I ~/verify.py run ~/cli-new ~/cases.json --vary all --timeout 120
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend ruled
+red-bump|root|bash ~/redbump.sh
+mrg|root|bash ~/mrg.sh
+mrg-geom|root|cargo xtask app-geometry --base upstream/main
+mrg-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-engine --tests
