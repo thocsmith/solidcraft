@@ -1,0 +1,7 @@
+gate-chk|root|cargo check -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc --tests
+eng-new|root|cargo test -p solidcraft-engine --lib -- mutual_trim
+eng-surf|root|cargo test -p solidcraft-engine --lib -- list_trim extend_beside cmd::surface:: surface_fillet
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+clip-sc|sc|cargo clippy -p solidcore-kernel --all-targets -- -D warnings
+x-app-geometry|root|cargo xtask app-geometry
+int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema midsurface delete_face offset_face_sheet mutual_trim
