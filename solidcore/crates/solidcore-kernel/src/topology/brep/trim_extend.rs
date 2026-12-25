@@ -21,6 +21,7 @@
 //!
 //! Deviations: none (no upstream counterpart). No recursion.
 
+pub mod beside;
 pub mod corner;
 pub mod curved;
 mod ends;
@@ -54,6 +55,8 @@ use crate::topology::face::p2 as fp2;
 use crate::topology::loopuse::{self, notify_ref};
 use crate::topology::{Brep, EdgeId, FaceId};
 use crate::EntityRef;
+
+use beside::{Beside, SideOn};
 
 const OP: &str = "topology::brep::trim_extend::extend_trim";
 
@@ -365,13 +368,38 @@ pub fn extend_trim(
     e: EdgeId,
     distance: f64,
 ) -> Result<TrimExtension> {
+    extend_trim_beside(k, b, f, e, distance, &[])
+}
+
+/// [`extend_trim`] with the neighbours that lie on a sheet beside the face, `on`, each carried on
+/// along that sheet, by the curve the plane shares with it (module [`beside`]).
+///
+/// # Errors
+///
+/// As [`extend_trim`], and `ExtendRefused`, naming no distance, where two sides, one of them on a
+/// sheet, meet before the distance ([`ExtendRefusal::SidesMeet`]) or one on a sheet does not reach the
+/// moved edge along it ([`ExtendRefusal::LeavesTheSheet`]); `Unsupported` where the plane and the
+/// sheet share no curve that goes on past the side's end, and for a loop of fewer than three edges
+/// with a side on a sheet.
+pub fn extend_trim_beside(
+    k: &mut Kernel,
+    b: &Brep,
+    f: FaceId,
+    e: EdgeId,
+    distance: f64,
+    on: &[SideOn<'_>],
+) -> Result<TrimExtension> {
     if !(distance.is_finite() && distance > 0.0) {
         return Err(SolidError::invalid_input(
             OP,
             "a distance not finite and positive",
         ));
     }
-    let g = grown(k, b, f, e, Move::By(distance))?;
+    let mut beside = Vec::with_capacity(on.len());
+    for side in on {
+        beside.extend(Beside::of(k, on, side.edge, b.tolerance())?.map(|sheet| (side.edge, sheet)));
+    }
+    let g = grown_beside(k, b, f, e, Move::By(distance), &beside)?;
     let mut nb = new_brep(k, USE_DEFAULT, USE_DEFAULT)?;
     nb.set_tolerance(g.tol);
     let Built { face, edges, added } = build_into(k, &mut nb, g)?;
@@ -511,6 +539,19 @@ pub fn through_distance(k: &Kernel, b: &Brep, f: FaceId, e: EdgeId, p: Point3) -
 /// Face `f` of `b` with its edge `e` moved as `how` says and its neighbours carried (module
 /// docs): the grown trim's curves and the plane that holds them. `b` is only read.
 pub(crate) fn grown(k: &Kernel, b: &Brep, f: FaceId, e: EdgeId, how: Move) -> Result<Grown> {
+    grown_beside(k, b, f, e, how, &[])
+}
+
+/// [`grown`] with the sheets some edges lie on, `beside`: a neighbour of `e` among them is carried
+/// on along its sheet.
+fn grown_beside(
+    k: &Kernel,
+    b: &Brep,
+    f: FaceId,
+    e: EdgeId,
+    how: Move,
+    beside: &[(EdgeId, Beside)],
+) -> Result<Grown> {
     let surface = b
         .face(f)?
         .surface
@@ -609,6 +650,30 @@ pub(crate) fn grown(k: &Kernel, b: &Brep, f: FaceId, e: EdgeId, how: Move) -> Re
             .cloned()
             .ok_or_else(|| SolidError::invalid_input(OP, "the edge before"))?;
         let (v0, v1) = (picked.start(k)?, picked.end(k)?);
+        let sheet_of = |u: &Use| beside.iter().find(|(e, _)| *e == u.edge).map(|(_, s)| s);
+        let sheets = [sheet_of(&before), sheet_of(&after)];
+        let held = sheets.iter().any(Option::is_some);
+        if held && n == 2 {
+            return Err(unsupported(
+                "a side held to a sheet beside a face of two edges",
+            ));
+        }
+        // the plane, wide enough for the sides held to a sheet
+        let wide = if held {
+            let (origin, scale) = (plane.position().canonical().0, plane.uv_scale());
+            let own = surface.natural_uv_domain_with_nurb(k)?;
+            let by = 2.0 * (size + ends::SHEET_REACH * distance);
+            let (u, v) = (by / scale.x.abs(), by / scale.y.abs());
+            let dom = Extent2d::from_bounds(
+                own.u_min() - u,
+                own.v_min() - v,
+                own.u_max() + u,
+                own.v_max() + v,
+            );
+            Some(Surface::from(Plane::new(origin, x, y, scale, &dom)))
+        } else {
+            None
+        };
         // the moved edge far enough along to meet the neighbours: a line extended both ways;
         // a curve as its offset over its own interval
         let target = match &moved {
@@ -626,8 +691,16 @@ pub(crate) fn grown(k: &Kernel, b: &Brep, f: FaceId, e: EdgeId, how: Move) -> Re
                 Err(e) => Err(ends::not_offset(k, &picked, normal, distance, tol, e)?),
             }
         };
-        let met0 = meets(v0, before.direction(k, true)?)?;
-        let met1 = meets(v1, -after.direction(k, false)?)?;
+        // (a neighbour held to a sheet is met along that, by `ends::outline`)
+        let [sheet0, sheet1] = sheets;
+        let met0 = match sheet0 {
+            Some(_) => None,
+            None => meets(v0, before.direction(k, true)?)?,
+        };
+        let met1 = match sheet1 {
+            Some(_) => None,
+            None => meets(v1, -after.direction(k, false)?)?,
+        };
         // a curved moved edge met the wrong way round: the neighbours have crossed before it
         let crossed = |t0: f64, t1: f64| !straight && (t1 > t0) != picked.same;
         let both = met0
@@ -654,6 +727,8 @@ pub(crate) fn grown(k: &Kernel, b: &Brep, f: FaceId, e: EdgeId, how: Move) -> Re
                     },
                     normal,
                     axes: [x, y],
+                    beside: sheets,
+                    wide: wide.as_ref(),
                     distance,
                     size,
                     tol,

@@ -219,6 +219,15 @@ pub enum ExtendRefusal {
     /// moves out: [`crate::topology::brep::trim_extend::extend_trim`]). A shorter distance may
     /// meet it. Names no distance.
     NeverMeets,
+    /// Two sides of a trimmed face, one of them at least held to a sheet beside it, meet before the
+    /// moved edge ([`crate::topology::brep::trim_extend::beside`]). A shorter distance may stop
+    /// short of there. Names no distance.
+    SidesMeet,
+    /// A side held to a sheet beside the face does not reach the moved edge along it: the curve the
+    /// two surfaces share ends, or turns away, before it
+    /// ([`crate::topology::brep::trim_extend::beside`]). A shorter distance may meet it. Names no
+    /// distance.
+    LeavesTheSheet,
 }
 
 /// An extended surface and its certified bounds.

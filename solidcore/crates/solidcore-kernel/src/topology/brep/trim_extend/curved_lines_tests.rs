@@ -262,7 +262,7 @@ fn a_neighbour_whose_corner_is_shared_keeps_it() {
     let (side, rim) = (on.edge(&k, &b, 7.0, 5.0), on.edge(&k, &b, 0.0, 0.0));
     let beside = Neighbours {
         kept: &[rim],
-        all_carried: false,
+        ..Neighbours::default()
     };
     let how = Continuity::Natural;
     let out = extend_trim_keeping_on_surface(&mut k, &b, f, side, 2.0, how, beside);
@@ -410,6 +410,7 @@ fn lines_past_the_built_surface_are_not_followed() {
         distance: 2.0,
         left: winds_left(&k, &b, f, true).expect("its winding"),
         all_carried: false,
+        beside: [None, None],
         tol: 1e-6,
     };
     let ways = ways_of(&k, &asked, |_| Ok(false)).expect("read");

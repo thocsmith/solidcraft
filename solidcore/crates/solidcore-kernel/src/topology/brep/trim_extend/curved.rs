@@ -101,6 +101,7 @@ use crate::topology::face::p3::compute_loop_orientation_3d;
 use crate::topology::loopuse::{self, notify_ref};
 use crate::topology::{Brep, EdgeId, FaceId};
 
+use super::beside::{plane_of, section, Beside, SideOn};
 use super::ends::{self, Along, Runs};
 use super::{
     build_into, crossings, is_straight, loops_of, Built, Grown, NewCurve, TrimExtension, Use,
@@ -182,6 +183,13 @@ pub struct Neighbours<'a> {
     /// a caller that has another extension for a face this one does not fit so (one that is its
     /// surface's whole box), whose result there stays what it was.
     pub all_carried: bool,
+    /// The neighbours that lie on a sheet beside the face: each is carried on along that sheet, by
+    /// the curve the two surfaces share (module `beside`), whatever it runs along on its own.
+    pub on: &'a [SideOn<'a>],
+    /// Where given, a curved neighbour on none of those sheets that lies in a plane within this
+    /// (never less than the body's tolerance), runs along no parameter line of the surface and is no
+    /// other face's, is carried on in that plane, which cut it.
+    pub planes: Option<f64>,
 }
 
 /// How a neighbour of the picked edge is carried on (module docs).
@@ -223,6 +231,9 @@ struct Asked<'a> {
     left: bool,
     /// As [`Neighbours::all_carried`].
     all_carried: bool,
+    /// What the neighbour before the picked edge, and the one after, is carried on along beside its
+    /// own surface ([`Neighbours::on`], [`Neighbours::planes`]).
+    beside: [Option<Beside>; 2],
     tol: f64,
 }
 
@@ -423,7 +434,7 @@ pub fn extend_trim_keeping_on_surface(
     // the face lies to its outer loop's left about the surface's normal where the loop winds
     // counter-clockwise about it
     let left = winds_left(k, b, f, old_same)?;
-    let asked = Asked {
+    let mut asked = Asked {
         own: &own,
         whole: &whole,
         outer,
@@ -431,6 +442,7 @@ pub fn extend_trim_keeping_on_surface(
         distance,
         left,
         all_carried: beside.all_carried,
+        beside: sheets_of(k, outer, at, beside.on, tol)?,
         tol,
     };
     let stays = |e: EdgeId| -> Result<bool> {
@@ -438,6 +450,13 @@ pub fn extend_trim_keeping_on_surface(
         Ok(uses > 1 || beside.kept.contains(&e) || faces_of(b, e)?.iter().any(|g| *g != f))
     };
     let mut ways = ways_of(k, &asked, stays)?;
+    if let Some(within) = beside.planes {
+        let planes = planes_of(k, &asked, ways, within.max(tol))?;
+        for (sheet, plane) in asked.beside.iter_mut().zip(planes) {
+            *sheet = sheet.take().or(plane);
+        }
+    }
+    let asked = asked;
 
     // the sides the grown trim crosses, found on the surface continued as itself
     let probe = grown(
@@ -647,7 +666,7 @@ fn winds_left(k: &Kernel, b: &Brep, f: FaceId, old_same: bool) -> Result<bool> {
 /// by it: a point farther round than half is nearer the face's other side, so [`sides_crossed`]
 /// reads it as past that one, and no trim that reaches it is built. (A tube of one arc runs on for
 /// nine tenths of half: at half its parameters are infinite, and no trim is built close to there.)
-fn grown(
+pub(super) fn grown(
     k: &Kernel,
     s: &Surface,
     sides: &[BoxSide],
@@ -948,7 +967,7 @@ fn geodesic(
 }
 
 /// `c` over its parameters from `from` to `to`, either way round.
-fn piece(k: &Kernel, c: &Curve, from: f64, to: f64) -> Result<Curve> {
+pub(super) fn piece(k: &Kernel, c: &Curve, from: f64, to: f64) -> Result<Curve> {
     let mut c = c.copy(k)?;
     let mut ivl = Extent1d::from_raw(from.min(to), from.max(to));
     c.trim(k, &mut ivl, TrimMode::Silent)?;
@@ -1010,6 +1029,12 @@ fn ways_of(
         if stays(u.edge)? {
             return Ok(Way::Piece);
         }
+        // one on a sheet beside the face goes on along that ([`trimmed`])
+        let [first, second] = &asked.beside;
+        let sheet = if before { first } else { second };
+        if sheet.is_some() {
+            return Ok(Way::Geodesic);
+        }
         // a straight one's line is its geodesic too
         if !lined || is_straight(&u.curve, tol)? {
             return Ok(Way::Geodesic);
@@ -1044,6 +1069,52 @@ fn ways_of(
     let mut round = asked.outer.iter().cycle().skip(asked.at + 1).take(others);
     let after = way(round.next(), false)?;
     Ok([way(round.last(), true)?, after])
+}
+
+/// The sheets of `on` that the neighbour before the edge at `at` of the loop `outer`, and the one
+/// after, lie on.
+fn sheets_of(
+    k: &mut Kernel,
+    outer: &[Use],
+    at: usize,
+    on: &[SideOn<'_>],
+    tol: f64,
+) -> Result<[Option<Beside>; 2]> {
+    let n = outer.len();
+    let mut of = |i: usize| match outer.iter().cycle().nth(i) {
+        Some(u) => Beside::of(k, on, u.edge, tol),
+        None => Ok(None),
+    };
+    Ok([of((at + n).saturating_sub(1))?, of(at + 1)?])
+}
+
+/// The plane each neighbour of `asked` that is to be carried on along its geodesic (`ways`) lies in
+/// within `within`, if any ([`plane_of`]).
+fn planes_of(
+    k: &Kernel,
+    asked: &Asked<'_>,
+    ways: [Way; 2],
+    within: f64,
+) -> Result<[Option<Beside>; 2]> {
+    let n = asked.outer.len();
+    let of = |i: usize, before: bool, way: Way| -> Result<Option<Beside>> {
+        let Some(u) = asked
+            .outer
+            .iter()
+            .cycle()
+            .nth(i)
+            .filter(|_| way == Way::Geodesic)
+        else {
+            return Ok(None);
+        };
+        let corner = if before { u.end(k)? } else { u.start(k)? };
+        plane_of(k, u, normal_at(k, asked.own, asked.whole, corner)?, within)
+    };
+    let [way0, way1] = ways;
+    Ok([
+        of((asked.at + n).saturating_sub(1), true, way0)?,
+        of(asked.at + 1, false, way1)?,
+    ])
 }
 
 /// The parameter held along the line of `s` (over its box `dom`) that the neighbour of corner `c`
@@ -1184,6 +1255,22 @@ impl Carry {
         }
     }
 
+    /// `curve`, one a neighbour on a sheet runs on along ([`section`]), from its start. As a
+    /// parameter line's, its corners are where it meets the moved edge within the tolerance.
+    fn on_a_sheet(k: &Kernel, curve: Curve) -> Result<Self> {
+        let from = curve.natural_interval().min();
+        let speed = curve
+            .evaluate(k, from, 1, false, true)?
+            .get(1)
+            .map_or(0.0, |d| d.length());
+        Ok(Self {
+            curve,
+            from,
+            rate: speed,
+            line: true,
+        })
+    }
+
     /// `line` past its corner, about `reach` long (its chords added up) or to its end; `None` where it ends at the corner.
     fn along(k: &Kernel, line: &Line, reach: f64, tol: f64) -> Result<Option<Self>> {
         let span = line.whole.natural_interval();
@@ -1247,6 +1334,9 @@ struct Corner {
     along: Option<Along>,
     added: Option<Curve>,
     whole: Option<Along>,
+    /// Of a neighbour on a sheet beside the face, the curves it runs on along from its corner before
+    /// `along` ([`section`]), each away from the corner; `None` for any other.
+    passed: Option<Vec<Curve>>,
 }
 
 impl Corner {
@@ -1259,6 +1349,7 @@ impl Corner {
             along: Some(along),
             added,
             whole: None,
+            passed: None,
         }
     }
 }
@@ -1401,7 +1492,7 @@ fn corner(
 }
 
 /// The B-spline that curve `c` is, the way it runs; `None` for a kind that is none.
-fn spline_of(k: &Kernel, c: &Curve, tol: f64) -> Result<Option<BSplineCurve>> {
+pub(super) fn spline_of(k: &Kernel, c: &Curve, tol: f64) -> Result<Option<BSplineCurve>> {
     let Some(b) = bspline_with_nurb(k, c)? else {
         return Ok(None);
     };
@@ -1432,7 +1523,7 @@ const JOINT_HALVINGS: u32 = 3;
 const LEAST_HANDLE: f64 = 10.0;
 
 /// Control point `i` of `c`, of the weights `weights`, moved to `point`.
-fn put(c: &mut BSplineCurve, weights: &[f64], i: usize, point: Point3) -> Result<()> {
+pub(super) fn put(c: &mut BSplineCurve, weights: &[f64], i: usize, point: Point3) -> Result<()> {
     match weights.get(i) {
         Some(&w) => c.set_control_point(ControlPointForm::EuclideanRational, i, point, w),
         None => c.set_control_point(ControlPointForm::NonRational, i, point, 1.0),
@@ -1637,6 +1728,7 @@ fn settled(
             }),
             added: None,
             whole: None,
+            passed: None,
         }),
         Runs::Into => on_neighbour(k, s, dom, c, tip, distance, tol),
     }
@@ -1818,6 +1910,7 @@ fn on_neighbour(
         along: None,
         added,
         whole: None,
+        passed: None,
     })
 }
 
@@ -1961,6 +2054,7 @@ fn trimmed(
         distance,
         left,
         all_carried,
+        ref beside,
         tol,
     } = asked;
     let dom = on.natural_uv_domain_with_nurb(k)?;
@@ -2057,6 +2151,14 @@ fn trimmed(
     // where the neighbour of `c`, carried on `way`, meets the moved edge; `way` off its line where
     // that does not
     let meets = |c: &ends::Corner<'_>, tip: Tip<'_>, way: &mut Way| -> Result<Option<Corner>> {
+        let [first, second] = beside;
+        let sheet = if c.before { first } else { second };
+        if let Some(sheet) = sheet {
+            // no other way: it is to stay on that sheet
+            return met_beside(k, on, &dom, c, sheet, tip, reach, tol)?
+                .ok_or_else(|| too_long(ExtendRefusal::LeavesTheSheet))
+                .map(Some);
+        }
         if let Way::Line(held) = *way {
             let met = met_on_line(k, on, &dom, whole, c, held, tip, reach, tol)?;
             if met.is_some() {
@@ -2079,6 +2181,11 @@ fn trimmed(
                 if in_order(&a, &z) || ways.iter().any(|way| way.is_line()) =>
             {
                 (a, z)
+            }
+            // two sides held to the sheets beside them, or one and the other neighbour, that have met
+            // before the moved edge
+            (Ok(Some(_)), Ok(Some(_))) if beside.iter().any(Option::is_some) => {
+                return Err(too_long(ExtendRefusal::SidesMeet));
             }
             (a, z) if all_carried => (a?.ok_or_else(never)?, z?.ok_or_else(never)?),
             (a, z) => {
@@ -2148,10 +2255,23 @@ fn trimmed(
             |way: Way, side: &ends::Side| way != Way::Piece && matches!(side, ends::Side::Carried);
         // the edge before and what joins it to the first corner
         let first = new_outer.len();
-        let made = ends::joined(k, &c0, e0.point, &e0.side, e0.along.clone(), tol)?;
+        let made = ends::joined(
+            k,
+            &c0,
+            e0.point,
+            &e0.side,
+            e0.passed.as_deref(),
+            e0.along.clone(),
+            tol,
+        )?;
         if as_one(way0, &e0.side) {
-            let edge = lengthened(k, &c0, &made, e0.whole.clone(), tol)?;
-            one.extend(edge.map(|edge| (first, made.len(), edge)));
+            if e0.passed.is_some() {
+                let edge = run_on(k, &made, true, tol)?;
+                one.extend(edge.map(|(from, count, edge)| (first + from, count, edge)));
+            } else {
+                let edge = lengthened(k, &c0, &made, e0.whole.clone(), tol)?;
+                one.extend(edge.map(|edge| (first, made.len(), edge)));
+            }
         }
         new_outer.extend(made);
         // the moved edge carried back from its start to the first corner, run toward it
@@ -2180,10 +2300,23 @@ fn trimmed(
         new_outer.extend(run);
         // the edge after and what joins it to the last corner
         let first = new_outer.len();
-        let made = ends::joined(k, &c1, e1.point, &e1.side, e1.along.clone(), tol)?;
+        let made = ends::joined(
+            k,
+            &c1,
+            e1.point,
+            &e1.side,
+            e1.passed.as_deref(),
+            e1.along.clone(),
+            tol,
+        )?;
         if as_one(way1, &e1.side) {
-            let edge = lengthened(k, &c1, &made, e1.whole.clone(), tol)?;
-            one.extend(edge.map(|edge| (first, made.len(), edge)));
+            if e1.passed.is_some() {
+                let edge = run_on(k, &made, false, tol)?;
+                one.extend(edge.map(|(from, count, edge)| (first + from, count, edge)));
+            } else {
+                let edge = lengthened(k, &c1, &made, e1.whole.clone(), tol)?;
+                one.extend(edge.map(|edge| (first, made.len(), edge)));
+            }
         }
         new_outer.extend(made);
         Ok(Trim {
@@ -2297,6 +2430,60 @@ fn met_on_line(
         });
     }
     Ok(Some(met))
+}
+
+/// The corner where the neighbour of `c`, carried on over `s` (its box `dom`) along the sheet it
+/// lies on, `beside` ([`section`]), meets the moved edge at its end `tip` ([`corner`]); `None`
+/// where it does not.
+#[allow(clippy::too_many_arguments)]
+fn met_beside(
+    k: &Kernel,
+    s: &Surface,
+    dom: &Extent2d,
+    c: &ends::Corner<'_>,
+    beside: &Beside,
+    tip: Tip<'_>,
+    reach: f64,
+    tol: f64,
+) -> Result<Option<Corner>> {
+    let mut passed = Vec::new();
+    let mut from = c.at;
+    for curve in section(k, s, beside, c.at, c.carried, reach, tol)? {
+        let carry = Carry::on_a_sheet(k, curve)?;
+        if let Some(mut met) = corner(k, s, dom, from, &carry, tip, reach, tol)? {
+            met.passed = Some(passed);
+            return Ok(Some(met));
+        }
+        from = carry
+            .curve
+            .evaluate_point(k, carry.curve.natural_interval().max())?;
+        passed.push(carry.curve);
+    }
+    Ok(None)
+}
+
+/// Of `made`, a neighbour on a sheet and the curves it is carried on by, in the loop's order
+/// ([`ends::joined`]), those that run on from the neighbour as one edge: the first one's place, how
+/// many, and the edge ([`one_edge`]). As many of them as turn nowhere: across a crease of the
+/// sheet the side turns, and the rest stay edges of their own. `None` where not even the first
+/// joins it. `before`: whether the neighbour is the edge before the picked one, first in `made`.
+pub(super) fn run_on(
+    k: &Kernel,
+    made: &[(NewCurve, bool)],
+    before: bool,
+    tol: f64,
+) -> Result<Option<(usize, usize, NewCurve)>> {
+    for count in (2..=made.len()).rev() {
+        let first = if before { 0 } else { made.len() - count };
+        let base = if before { 0 } else { count - 1 };
+        let Some(parts) = made.get(first..first + count) else {
+            continue;
+        };
+        if let Some(edge) = one_edge(k, parts, base, tol)? {
+            return Ok(Some((first, count, edge)));
+        }
+    }
+    Ok(None)
 }
 
 /// The neighbour of corner `c` carried on as one edge: `made`, its curve and the piece it is
