@@ -31,8 +31,9 @@ use crate::{KernelError, Result};
 pub use solidcraft_kernel_api::op_values::MeetingPast;
 
 /// How often the ends of a line are looked at again for a side that stops it ([`Past::run_on`]): each
-/// time takes in at least one side more, and a line has two ends on two surfaces.
-const ROUNDS: usize = 4;
+/// time takes in at least one side more, a line has two ends on two surfaces, and the last look
+/// finds none.
+const ROUNDS: usize = 5;
 
 /// How much of the way along the curve a point of it may stand off a side the curve runs along: the
 /// sine of half a right angle ([`Past::sides_at_ends`]).
