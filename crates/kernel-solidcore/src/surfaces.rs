@@ -17,7 +17,7 @@
 
 use cad_geom::det::DetMath;
 use solidcraft_geom::prelude::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use solidcore_ops::eval_curve::ExactCurve;
 use solidcore_record::brep::{self as b, Brep, Curve2};
@@ -285,6 +285,42 @@ impl Parts {
             }
         }
         Ok(shells)
+    }
+
+    /// These parts, each shell ([`Parts::shells`]) with a vertex of its own where several meet at
+    /// one: shells of one record come into the kernel as shells of their own even where they share
+    /// a vertex, and go out with a copy of it each. As separate sheets they are what
+    /// [`stitch_dividing`]'s sewing joins at the ends of a shared edge.
+    fn with_shells_apart(mut self) -> Result<Parts> {
+        let mut shell_of: Vec<Option<usize>> = vec![None; self.edges.len()];
+        for (shell, members) in self.shells()?.into_iter().enumerate() {
+            for (face, _) in members.into_iter().filter_map(|f| self.faces.get(f)) {
+                for e in Parts::uses_of(face) {
+                    *shell_of.get_mut(e as usize).ok_or_else(|| invalid("an edge reference"))? = Some(shell);
+                }
+            }
+        }
+        let mut owner: BTreeMap<u32, usize> = BTreeMap::new();
+        let mut copies: BTreeMap<(u32, usize), u32> = BTreeMap::new();
+        for (edge, shell) in self.edges.iter_mut().zip(shell_of) {
+            let Some(shell) = shell else { continue };
+            for v in &mut edge.vertices {
+                if *owner.entry(*v).or_insert(shell) == shell {
+                    continue;
+                }
+                *v = match copies.get(&(*v, shell)) {
+                    Some(copy) => *copy,
+                    None => {
+                        let vertex = self.vertices.get(*v as usize).cloned().ok_or_else(|| invalid("a vertex reference"))?;
+                        let copy = index(self.vertices.len())?;
+                        self.vertices.push(vertex);
+                        copies.insert((*v, shell), copy);
+                        copy
+                    }
+                };
+            }
+        }
+        Ok(self)
     }
 
     /// The parts as one record in canonical order (docs/native-brep.md, "Canonical order"): shells
@@ -2126,6 +2162,7 @@ fn stitch_using(bodies: &[&Body], tol: f64, sew: Sew, stays_surface: bool) -> Re
     let records: Vec<&Brep> = bodies.iter().map(|b| b.kernel_record().as_ref()).collect();
     let (parts, offsets) = Parts::joined(&records)?;
     let parts = parts.with_unchecked(&offsets, &bodies.iter().map(|b| b.unchecked_faces()).collect::<Vec<_>>());
+    let parts = if sew == Sew::SharingEnds { parts.with_shells_apart()? } else { parts };
     let c = parts.canonical()?;
     let c = if sew == Sew::SharingEnds { without_t_junctions_between_faces(c, tol)? } else { without_t_junctions(c, &offsets, tol)? };
     // Before the check left to the feature's end is kept with it: that check is of the body kept.

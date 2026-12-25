@@ -5810,9 +5810,11 @@ mod tests {
         }
     }
 
-    /// A round tube of radius 10 on the floor cuts out its disc and nothing else: 3 faces; the
-    /// floor's 4 edges, the disc's circle, and the tube's lower and upper circles and seam, 8;
-    /// vertices 4, and one on each circle, the lower one shared. 6000 + 2 pi 10 x 30. And a wall on
+    /// A round tube of radius 10 on the floor cuts out its disc and nothing else: 3 faces. The rim
+    /// is held as four quarter arcs, and the floor is cut along each, so the disc has 4 edges and
+    /// the tube's lower circle 4 beside them; with the floor's 4 and the tube's upper circle and
+    /// seam 14. Vertices: 4, the 4 shared ones of the rim, and one on the upper circle. Free are the
+    /// floor's 4, the lower circle's 4 and the upper circle. 6000 + 2 pi 10 x 30. And a wall on
     /// top of an arch of radius 50, 100 long, along it from 20 to 80: as on the flat floor.
     #[test]
     fn a_stitch_divides_a_floor_under_a_tube_and_a_curved_one_under_a_wall() {
@@ -5824,7 +5826,7 @@ mod tests {
         run(&mut s, "sketch.finish", json!({}));
         run(&mut s, "surface.extrude", json!({"sketch": "Ring", "distance": 30, "body_name": "Tube"}));
         run(&mut s, "surface.stitch", json!({"bodies": ["Floor", "Tube"], "divide_faces": true}));
-        assert_eq!(topology(&s, "Floor"), [3, 8, 6, 1, 6]);
+        assert_eq!(topology(&s, "Floor"), [3, 14, 9, 1, 9]);
         let want = 6000.0 + 600.0 * pi;
         assert!((area(&s, "Floor") - want).abs() < 1e-3, "{} for {want}", area(&s, "Floor"));
 
