@@ -5737,11 +5737,13 @@ mod tests {
     }
 
     /// #37041: a base arched 4 over 50 and two flat sheets 3 short of the corner x 0, y 0, where the
-    /// base is at z 4 - R + sqrt(R^2 - 15^2), R = 641 / 8. A sheet's foot
-    /// runs on from x 3 straight along the arch's slope there, 12 / sqrt(R^2 - 12^2), and so
-    /// misses the arch at x 0 by a little: 0.0578, square to the foot. The gap named is at that corner.
+    /// base is at z0 = 4 - R + sqrt(R^2 - 15^2), R = 641 / 8. Run on straight along the arch's slope
+    /// at x 3, 12 / sqrt(R^2 - 12^2), SheetA's foot would miss the arch at x 0 by 0.0578, square to
+    /// it. The list trim continues each sheet until it meets the others and cuts it on the arch
+    /// itself, so the corner closes and nothing is said: 7 vertices, and the arch from x 0 to 40
+    /// (40 times its length), SheetA over it up to z 20 and SheetB, 40 x (20 - z0).
     #[test]
-    fn a_list_trim_names_a_gap_of_hundredths_at_a_curved_base() {
+    fn a_list_trim_of_sheets_short_at_a_curved_base_closes_the_corner() {
         let mut s = Session::default();
         let arch = ("sketch.arc.three_point", json!({"start": [0, 0], "end": [50, 0], "through": [25, 4]}));
         wall(&mut s, "Base", [[-10.0, 40.0, 0.0], X, Z], arch, 50.0);
@@ -5750,14 +5752,18 @@ mod tests {
         let trim = json!({"body": "Base", "with": ["SheetA", "SheetB"], "keep": [20, 20, 3.84],
             "keep_with": [[20, 0, 14], [0, 20, 14]], "extend": true, "stitch": true});
         let reply = run(&mut s, "surface.trim", trim);
-        let said = reply["warning"].as_str().unwrap_or_else(|| panic!("{reply}"));
-        let (sides, width) = gap_named(said);
+        assert!(reply["warning"].is_null(), "{reply}");
         let r = 641.0_f64 / 8.0;
-        let (at_0, at_3) = ((r * r - 225.0).sqrt(), (r * r - 144.0).sqrt());
-        let missed = (at_3 - 36.0 / at_3 - at_0).abs() * at_3 / r;
-        let corner = [0.0, 0.0, 4.0 - r + at_0];
-        assert!(sides.iter().all(|(_, at)| at.iter().zip(corner).all(|(a, c)| (a - c).abs() < 0.5)), "{said}");
-        assert!((width - missed).abs() < 1e-3, "{said}, {missed} wanted");
+        let turn = |u: f64| (u / r).det_asin();
+        // Under sqrt(R^2 - u^2) from the arch's middle, x 15, to u.
+        let under = |u: f64| (u * (r * r - u * u).sqrt() + r * r * turn(u)) / 2.0;
+        let z0 = 4.0 - r + (r * r - 225.0).sqrt();
+        let base = 40.0 * r * (turn(25.0) - turn(-15.0));
+        let sheet_a = 40.0 * (20.0 - 4.0 + r) - (under(25.0) - under(-15.0));
+        let want = base + sheet_a + 40.0 * (20.0 - z0);
+        let got = area(&s, "Base");
+        assert!((got - want).abs() < 1e-5, "{got} for {want}");
+        assert_eq!(topology(&s, "Base")[2], 7);
     }
 
     /// Trims that leave no gap, or one nobody asked to close, say nothing. The corner of #37038 closed
