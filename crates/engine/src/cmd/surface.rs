@@ -8676,6 +8676,34 @@ mod tests {
         assert!((area(&s, "Past") - 285.0).abs() < 1e-6, "{}", area(&s, "Past"));
     }
 
+    /// `extend-past-a-body-0.72.0.sc`, saved by SolidCraft 0.72.0: `Slotted`, the 20 × 20 square
+    /// extended 10 up to a wall from y = −5 to 19.9 with a slot 1 wide, which said nothing of its
+    /// end, and `Down`, an upright sheet 15 × 16 whose end stands 5 past the flat sheet below it
+    /// (moved there by `X`), which was refused. The rebuild on open makes both again: the square is as
+    /// it was (600) and now said to end up to 0.5 from the wall; the upright sheet reaches the flat
+    /// one's plane (15 · 20 = 300), so it is kept as saved (240), said, and shown rebuilt by Undo.
+    #[test]
+    fn extensions_past_a_body_saved_by_0_72_0_are_made_again_on_open() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/extend-past-a-body-0.72.0.sc");
+        let mut s = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
+        run(&mut s, "doc.open", json!({"path": path.to_string_lossy()}));
+        let [slotted, down] = ["Slotted", "Down"].map(|n| s.doc.find_feature(n).unwrap().id);
+        let warned = |s: &Session, id| s.model.result(id).unwrap().warning.clone().unwrap_or_default();
+        assert!((area(&s, "Square") - 600.0).abs() < 1e-6 && (area(&s, "Upright") - 240.0).abs() < 1e-6);
+        assert_eq!(warned(&s, slotted), "", "as saved");
+        assert!(s.model.result(down).unwrap().error.as_ref().is_some_and(|e| e.contains("never meets the body")));
+        let said = s.settle_recheck(true).join(" ");
+        assert!(said.contains("Upright came out differently") && !said.contains("Square"), "{said}");
+        assert!((area(&s, "Square") - 600.0).abs() < 1e-6 && (area(&s, "Upright") - 240.0).abs() < 1e-6, "kept as saved");
+        let w = warned(&s, slotted);
+        assert!(w.contains("ends past `Wall` near [30, 20, 0] mm") && w.contains("up to 0.5 mm from the body"), "{w}");
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(s.model.result(down).unwrap().error, None);
+        let w = warned(&s, down);
+        assert!(w.contains("ends past `Flat` near [130, 17.5, 0] mm") && w.contains("up to 5 mm from the body"), "{w}");
+        assert!((area(&s, "Upright") - 300.0).abs() < 1e-6, "{}", area(&s, "Upright"));
+    }
+
     /// A spline sheet's surface is not continued to an upright sheet that stands wholly past its end:
     /// refused up to the whole body, as it is up to its face. One that starts over the sheet
     /// and runs on past that end stops on it either way, alike.

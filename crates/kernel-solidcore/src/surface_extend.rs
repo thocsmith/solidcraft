@@ -2491,12 +2491,12 @@ fn far_end(out: &Body, body: &Body, on: &mut Extended, faces: &[usize], tol: f64
 
 /// Where `out`, `body` extended up to `target` and cut by the surfaces, extended, of its faces
 /// `faces`, ends past the target ([`ExtendNote::EndsPastBody`]): the edges of its far end
-/// ([`far_end`]) with a point off the target. The note names the middle one of the first such
-/// edge's points off it and the farthest any of them lies from the target. An edge whose evenly
-/// spaced points all lie on the target is asked between the target's free edges too
-/// ([`places_between`], a target with up to [`MAX_BORDER_EDGES`] of them), where a slot narrower
-/// than the spacing shows: the place farthest from the target is then the one named. `None` where
-/// the extension ends on the target all along.
+/// ([`far_end`]) with a point off the target. Each is asked at its evenly spaced points and at the
+/// places by the target's free edges ([`places_between`], a target with up to
+/// [`MAX_BORDER_EDGES`] of them), where a slot narrower than the spacing shows. The note names the
+/// middle one of the first such edge's evenly spaced points off the target, or, where those all
+/// lie on it, the place farthest from it, and says the farthest any point or place lies from it.
+/// `None` where the extension ends on the target all along.
 fn ends_past(body: &Body, out: &Body, target: &Body, faces: &[usize]) -> Result<Option<ExtendNote>> {
     let tol = on_tolerance(out, target);
     let whole: Vec<usize> = (0..target.face_count()).collect();
@@ -2515,13 +2515,21 @@ fn ends_past(body: &Body, out: &Body, target: &Body, faces: &[usize]) -> Result<
     };
     let (mut named, mut farthest, mut edges) = (None, 0.0_f64, 0_usize);
     for (edge, points) in far_end(out, body, &mut Extended::of(target, out), faces, tol)? {
-        let mut past = off(points)?;
-        if past.is_empty() && border.len() <= MAX_BORDER_EDGES {
-            let between = places_between(out, edge, target, &border)?.into_iter().filter(|p| body.face_at(*p, tol).is_none()).collect();
-            past = off(between)?.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).into_iter().collect();
+        let past = off(points)?;
+        let mut between = Vec::new();
+        if border.len() <= MAX_BORDER_EDGES {
+            between = match places_between(out, edge, target, &border) {
+                Ok(places) => places,
+                // What the evenly spaced points say stands without them.
+                Err(e) if halts(&e) || past.is_empty() => return Err(e),
+                Err(_) => Vec::new(),
+            };
+            between.retain(|p| body.face_at(*p, tol).is_none());
         }
-        let Some(&(middle, _)) = past.get(past.len() / 2) else { continue };
-        farthest = past.iter().fold(farthest, |far, (_, d)| far.max(*d));
+        let between = off(between)?;
+        let middle = past.get(past.len() / 2).or_else(|| between.iter().max_by(|a, b| a.1.total_cmp(&b.1)));
+        let Some(&(middle, _)) = middle else { continue };
+        farthest = past.iter().chain(&between).fold(farthest, |far, (_, d)| far.max(*d));
         named = named.or(Some(middle));
         edges += 1;
     }
@@ -5298,6 +5306,8 @@ mod tests {
     /// up to an upright sheet:
     /// - at x = 30, y −5…25, z −5…5, with a slot y 13…14, z −3…3, narrower than the points an edge is
     ///   asked at lie apart: 600, open across the slot, 0.5 from its sides at the middle;
+    /// - the same wall only to y = 19.9: the corner (30, 20) is off it as well, by 0.1, and is the one
+    ///   named, while the farthest is still the slot's 0.5;
     /// - on the plane from the square's own corner (20, 0) along (1, 2), there only from 8 to 14 of the
     ///   √500 to (30, 20): 400 + 10 · 20 / 2 = 500. Of its points every eighth, those at 1, 2, 6 and 7
     ///   eighths and the end are off the sheet: 6 is the middle one, (27.5, 15), the end the
@@ -5306,15 +5316,20 @@ mod tests {
     fn an_end_that_leaves_the_body_between_two_points_or_starts_on_the_sheet_is_said() {
         let (s, at) = (square20(), Vec3::new(20.0, 10.0, 0.0));
         let rect = |x0, y0, x1, y1| Loop2::polygon(&[Vec2::new(x0, y0), Vec2::new(x1, y0), Vec2::new(x1, y1), Vec2::new(x0, y1)]);
-        let wall = |holes| {
+        let wall = |to: f64, holes| {
             let plane = Plane { origin: Vec3::new(30.0, 0.0, 0.0), x: Vec3::Y, y: Vec3::Z };
-            patch_region(&plane, &Region2 { outer: rect(-5.0, -5.0, 25.0, 5.0), holes }).unwrap()
+            patch_region(&plane, &Region2 { outer: rect(-5.0, -5.0, to, 5.0), holes }).unwrap()
         };
-        let (a, past) = up_to_whole(&s, at, &wall(vec![rect(13.0, -3.0, 14.0, 3.0)]));
+        let slot = || vec![rect(13.0, -3.0, 14.0, 3.0)];
+        let (a, past) = up_to_whole(&s, at, &wall(25.0, slot()));
         assert!(rel(a, 600.0) < 1e-9, "{a}");
         let (p, far, edges) = past.unwrap();
         assert!(p.dist(Vec3::new(30.0, 13.5, 0.0)) < 1e-6 && (far - 0.5).abs() < 1e-6 && edges == 1, "{p:?} {far} {edges}");
-        assert!(up_to_whole(&s, at, &wall(vec![])).1.is_none());
+        assert!(up_to_whole(&s, at, &wall(25.0, vec![])).1.is_none());
+        let (a, past) = up_to_whole(&s, at, &wall(19.9, slot()));
+        assert!(rel(a, 600.0) < 1e-9, "{a}");
+        let (p, far, edges) = past.unwrap();
+        assert!(p.dist(Vec3::new(30.0, 20.0, 0.0)) < 1e-6 && (far - 0.5).abs() < 1e-6 && edges == 1, "{p:?} {far} {edges}");
 
         let along = Vec3::new(1.0, 2.0, 0.0) * (1.0 / 5f64.sqrt());
         let part = upright_from(Vec3::new(20.0, 0.0, 0.0) + along * 8.0, along, 6.0, [-2.0, 2.0]);
