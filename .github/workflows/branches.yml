@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"r35416g","sha":"1e7b6630481dee8de4d85a795b10862e38d09dd5","rows":["gate-sc","kern-sc","gate-ks","ks","fmt-sc","panic","clip-sc","clip-ks","cli","sweep","eng","red-bump"]},{"run":"r35416h","sha":"1e7b6630481dee8de4d85a795b10862e38d09dd5","rows":["clip-sc","clip-ks","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","mrg-chk","mrg-ks"]}]
+        include: [{"run":"r35416g","sha":"d613f7aa63aecca3fd23f029e2373677f2b60e93","rows":["gate-sc","kern-sc","gate-ks","ks","fmt-sc","panic","clip-sc","clip-ks","cli","sweep","eng","red-bump"]},{"run":"r35416h","sha":"d613f7aa63aecca3fd23f029e2373677f2b60e93","rows":["clip-sc","clip-ks","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","mrg-chk","mrg-ks"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
