@@ -1,9 +1,9 @@
-//! The last step of a Trim, Split Face or Extend that asks for it (`shrink_surface`): each face
-//! the feature cut along parameter lines of its spline surface gets a surface of its own, the
-//! same points over the face alone ([`kernel::nets::own_surfaces`]), so the features after it
-//! find a net of four sides. One step after the feature, whatever way it cut, so every way does
-//! the same. Bodies keep their names, and faces and edges theirs: nothing but the surfaces under
-//! those faces changes.
+//! The last step of a Trim, Split Face or Extend that asks for it (`shrink_surface`), and of
+//! every Split at Knot: each face the feature cut along parameter lines of its spline surface gets
+//! a surface of its own, the same points over the face alone ([`kernel::nets::own_surfaces`]), so
+//! the features after it find a net of four sides. One step after the feature, whatever way it cut,
+//! so every way does the same. Bodies keep their names, and faces and edges theirs: nothing but the
+//! surfaces under those faces changes.
 
 use super::*;
 use kernel::nets::NetEditRefused;
@@ -15,6 +15,8 @@ pub(super) fn asked(kind: &FeatureKind) -> bool {
         FeatureKind::SurfaceTrim { shrink_surface: true, .. }
             | FeatureKind::SurfaceExtend { shrink_surface: true, .. }
             | FeatureKind::SplitFace { shrink_surface: true, .. }
+            // its pieces always get their own nets: that is what it is for
+            | FeatureKind::SurfaceSplitAtKnot { .. }
     )
 }
 

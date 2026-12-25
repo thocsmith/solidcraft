@@ -4711,6 +4711,21 @@ pub enum FeatureKind {
     SurfaceFromNet {
         net: SharedNet,
     },
+    /// The B-spline face at `face` of `body` split in two along one of its parameter lines
+    /// (`surface.split_at_knot`): where its parameter `direction` is `value`, on the face's own
+    /// parameters, as `model.control_net` reads its knots. The new edge is a row of the face's own
+    /// net with the knot inserted there, and each piece lies on a surface of its own over its part,
+    /// the same points at the same parameters, where its other edges allow it. The pieces are named
+    /// after the face, `+` for the one at the larger values. `made_on` is the net `direction` and
+    /// `value` were read on ([`NetMadeOn`]): a face an edit upstream hands on with u and v swapped
+    /// is split along the same line, and one whose u and v can't be told is refused.
+    SurfaceSplitAtKnot {
+        body: BodyName,
+        face: FacePick,
+        direction: KnotDirection,
+        value: f64,
+        made_on: NetMadeOn,
+    },
     /// The B-spline face at `face` of `body` edited in place (Edit Face, `surface.edit_face`): its
     /// surface displaced by `field`, an offset field over the face's normalised parameter box,
     /// added again every time the design is evaluated, so an upstream change to the face carries
@@ -5281,7 +5296,7 @@ pub struct NetData {
 }
 
 /// A net's full knot vectors along u and v.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct NetKnots {
     pub u: Vec<f64>,
     pub v: Vec<f64>,
@@ -5348,6 +5363,20 @@ pub struct EditFaceBase {
     pub same_sense: Option<bool>,
 }
 
+/// The net of the face an edit that names u and v was made on: what an [`EditFaceBase`] says of
+/// it, under the same names, and its knots. A later evaluation tells from it whether the face it
+/// finds has the same u and v, them swapped, or a net on which that can't be told
+/// (`eval_net_edit::net_runs`): the sense alone does not say, since Reverse Normal turns it and
+/// keeps u and v.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct NetMadeOn {
+    pub degree: NetCounts,
+    pub count: NetCounts,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_sense: Option<bool>,
+    pub knots: NetKnots,
+}
+
 /// What a face next to a rebuilt one keeps with it across their shared edge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -5363,6 +5392,15 @@ impl NetContinuity {
     pub fn is_keep(&self) -> bool {
         *self == NetContinuity::Keep
     }
+}
+
+/// Which knot vector of a face's net a knot is in: the u knots or the v knots (as
+/// `model.control_net` reads them).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KnotDirection {
+    U,
+    V,
 }
 
 /// How Extend continues a surface past its edges.
@@ -6780,6 +6818,7 @@ impl FeatureKind {
             FeatureKind::SurfaceMatch { .. } => "MatchFeature",
             FeatureKind::SurfaceFair { .. } => "FairFeature",
             FeatureKind::SurfaceRebuild { .. } => "RebuildFeature",
+            FeatureKind::SurfaceSplitAtKnot { .. } => "SplitAtKnotFeature",
             FeatureKind::SurfaceFromNet { .. } => "NetSurfaceFeature",
             FeatureKind::EditFace { .. } => "EditFaceFeature",
             FeatureKind::SurfaceMorph { .. } => "MorphFeature",
@@ -6907,6 +6946,7 @@ impl FeatureKind {
             FeatureKind::SurfaceMatch { .. } => "surface_match",
             FeatureKind::SurfaceFair { .. } => "surface_fair",
             FeatureKind::SurfaceRebuild { .. } => "surface_rebuild",
+            FeatureKind::SurfaceSplitAtKnot { .. } => "surface_split_at_knot",
             FeatureKind::SurfaceFromNet { .. } => "surface_from_net",
             FeatureKind::EditFace { .. } => "edit_face",
             FeatureKind::SurfaceMorph { .. } => "surface_morph",
@@ -7021,6 +7061,7 @@ impl FeatureKind {
             "MatchFeature" => "surface_match",
             "FairFeature" => "surface_fair",
             "RebuildFeature" => "surface_rebuild",
+            "SplitAtKnotFeature" => "surface_split_at_knot",
             "NetSurfaceFeature" => "surface_from_net",
             "EditFaceFeature" => "edit_face",
             "MorphFeature" => "surface_morph",
@@ -7155,6 +7196,7 @@ impl FeatureKind {
             FeatureKind::SurfaceMatch { .. } => DefaultFeatureKind::Match,
             FeatureKind::SurfaceFair { .. } => DefaultFeatureKind::Fair,
             FeatureKind::SurfaceRebuild { .. } => DefaultFeatureKind::Rebuild,
+            FeatureKind::SurfaceSplitAtKnot { .. } => DefaultFeatureKind::SplitAtKnot,
             FeatureKind::SurfaceFromNet { .. } => DefaultFeatureKind::NetSurface,
             FeatureKind::EditFace { .. } => DefaultFeatureKind::EditFace,
             FeatureKind::SurfaceMorph { .. } => DefaultFeatureKind::Morph,
@@ -7416,6 +7458,7 @@ define_default_feature_kinds!(
     Match => ("Match", "feature_name.Match", Some("cmd.surface_match")),
     Fair => ("Fair", "feature_name.Fair", Some("cmd.surface_fair")),
     Rebuild => ("Rebuild", "feature_name.Rebuild", Some("cmd.surface_rebuild")),
+    SplitAtKnot => ("SplitAtKnot", "feature_name.SplitAtKnot", Some("cmd.surface_split_at_knot")),
     NetSurface => ("NetSurface", "feature_name.NetSurface", Some("cmd.surface_from_net")),
     EditFace => ("EditFace", "feature_name.EditFace", Some("cmd.surface_edit_face")),
     Morph => ("Morph", "feature_name.Morph", Some("cmd.surface.morph")),

@@ -16146,6 +16146,7 @@ fn track_altered_sheets(before: &ModelState, after: &mut ModelState, f: &Feature
             | FeatureKind::Rest { .. }
             | FeatureKind::BodyTransfer { .. }
             | FeatureKind::SplitFace { .. }
+            | FeatureKind::SurfaceSplitAtKnot { .. }
             // (a cosmetic thread only marks faces, unless it chamfers its ends)
             | FeatureKind::Thread { modeled: false, tip: crate::thread_forms::ThreadTip::None, .. }
             | FeatureKind::CapturePosition { .. }
@@ -30755,7 +30756,9 @@ fn with_named_face_points(doc: &Document, vals: &BTreeMap<String, Value>, state:
         }
         let body = f.kind.face_slot_body(k).or_else(|| f.kind.face_body());
         // Only a thread may find a numbered piece of a round side again as its whole face (#16602).
-        let hit = if let FeatureKind::TransformFace { body, .. } = &f.kind {
+        // A split at a knot too: its value is read on that face's own net, so on another body's it
+        // would split another face.
+        let hit = if let FeatureKind::TransformFace { body, .. } | FeatureKind::SurfaceSplitAtKnot { body, .. } = &f.kind {
             crate::name_lookup::locate_owned_face(input, body, n, from)
         } else if matches!(f.kind, FeatureKind::SurfaceOffset { .. }) {
             crate::name_lookup::locate_offset_face_on_body(doc, input, body, n, from).map(|(hit, whole_wall)| {
@@ -35090,6 +35093,8 @@ mod release;
 mod shaft_spline;
 #[path = "eval_solid_sweep.rs"]
 pub(crate) mod solid_sweep;
+#[path = "eval_split_at_knot.rs"]
+mod split_at_knot;
 pub use shaft_spline::{shaft_radius_at, spline_start_at};
 #[path = "eval_surface.rs"]
 mod surface;
@@ -37977,6 +37982,7 @@ fn eval_feature_kind(
         | FeatureKind::SurfaceRuled { .. }
         | FeatureKind::SurfaceUntrim { .. } => surface::eval(doc, vals, f, st, warning),
         FeatureKind::SurfaceRebuild { .. } => net_edit::eval(vals, f, st, warning),
+        FeatureKind::SurfaceSplitAtKnot { .. } => split_at_knot::eval(f, st),
         FeatureKind::SurfaceFromNet { .. } => net_edit::eval_from_net(f, st),
         FeatureKind::EditFace { .. } => edit_face::eval(vals, f, st, warning),
         FeatureKind::Emboss { .. }
