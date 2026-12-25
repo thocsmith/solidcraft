@@ -1158,12 +1158,20 @@ fn names_schema(_: &mut SchemaGenerator) -> Schema {
 
 fn edge_refs_schema(_: &mut SchemaGenerator) -> Schema {
     let point = json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3});
+    let count = json!({"type": "integer", "minimum": 0});
+    let rank = json!({
+        "type": "object",
+        "description": "Which it was of the edges between the same faces that run as it does: how many of them (`of`) and how many \
+                        came `before` it along the axis `along`.",
+        "properties": {"along": {"enum": ["x", "y", "z"]}, "before": count, "of": count},
+        "required": ["along", "before", "of"]
+    });
     json_schema!({
         "type": "array",
         "items": {
             "type": "object",
             "description": "The edge's direction (zero for a curved edge), and the corners of its body's bounding box then.",
-            "properties": {"dir": point, "min": point, "max": point},
+            "properties": {"dir": point, "min": point, "max": point, "rank": rank},
             "required": ["dir", "min", "max"]
         }
     })

@@ -5,7 +5,10 @@
 //! share a name and differ only by a number, counted along the axis their middles spread widest
 //! on, so a change of the sheet's proportions or of its outline can give an edge another's number.
 //! The number alone can't tell. So a pick also keeps where it was ([`Feature::edge_refs`]): the
-//! way its edge ran and its body's box. Name and place agreeing is an edge found again.
+//! way its edge ran, its body's box, and which it was of the edges of that name that run its way
+//! ([`crate::naming::EdgeRank`]). That last finds the edge ([`PickBody::find`]) whatever became of
+//! the number; a pick kept without it goes by the number, as it did. Name and place agreeing is an
+//! edge found again.
 //!
 //! Some features follow the name ([`followed`], and a path along edges). Others take the edge at
 //! the picked point, whatever it is now ([`own_doubts`]). Neither changes here: where the edge a
@@ -22,7 +25,7 @@ use super::surface::seam_point;
 use super::*;
 use crate::Position;
 use crate::name_lookup::{EdgeHit, clear_of_ends, locate_edge, locate_projected_edge, lookup_stopped, pick_reach};
-use crate::naming::{EdgeNameIndex, edge_name_index, edge_names_at};
+use crate::naming::{EdgeNameIndex, EdgeRank, edge_name_index, edge_names_at, middle_of};
 use crate::piece_names::strip_edge_number;
 
 /// How many picks a warning names; the rest are counted.
@@ -39,6 +42,9 @@ pub(super) struct Held<'a> {
 }
 
 impl<'a> Held<'a> {
+    /// What is kept of picks that keep nothing.
+    pub(super) const NOTHING: Held<'static> = Held { names: &[], refs: &[], each_its_own: false };
+
     /// What `f` keeps of the `count` picks from its pick `first` on, which together are one chain
     /// or one set of edges.
     pub(super) fn of(f: &'a Feature, first: usize, count: usize) -> Self {
@@ -53,7 +59,7 @@ impl<'a> Held<'a> {
     }
 
     /// The name kept of pick `i`, where there is one, and its place.
-    fn pick(&self, i: usize) -> Option<(&'a str, Option<&'a EdgeRef>)> {
+    pub(super) fn pick(&self, i: usize) -> Option<(&'a str, Option<&'a EdgeRef>)> {
         let name = self.names.get(i).filter(|n| !n.is_empty())?;
         Some((name, self.refs.get(i)))
     }
@@ -120,24 +126,65 @@ fn listed(mut items: Vec<String>) -> String {
 }
 
 /// A body picks are looked for on, its exact box measured once, when a pick first needs it.
-struct PickBody<'a> {
+pub(super) struct PickBody<'a> {
     b: &'a ModelBody,
     bounds: OnceCell<Option<Aabb3>>,
+    middles: OnceCell<Vec<Vec3>>,
 }
 
+/// How a feature looks for the edge of a name.
+type ByName = fn(&ModelBody, &str, Vec3) -> std::result::Result<EdgeHit, String>;
+
 impl<'a> PickBody<'a> {
-    fn of(b: &'a ModelBody) -> Self {
-        PickBody { b, bounds: OnceCell::new() }
+    pub(super) fn of(b: &'a ModelBody) -> Self {
+        PickBody { b, bounds: OnceCell::new(), middles: OnceCell::new() }
+    }
+
+    /// The edge picked at `p` that is kept by its name and its place: the one with its rank now
+    /// ([`Self::ranked`]), else the one `by_name` finds. By its rank it comes with a point that
+    /// picks no other edge: the pick while that is on it and clear of its ends, else its middle.
+    pub(super) fn find(&self, (name, place): (&str, Option<&EdgeRef>), p: Vec3, by_name: ByName) -> Option<EdgeHit> {
+        let Some(edge) = place.and_then(|held| self.ranked(name, held)) else { return by_name(self.b, name, p).ok() };
+        let hit = self.hit(edge, p);
+        if hit.on_point && !away_from_ends(self.b, edge, p) {
+            return Some(EdgeHit { point: kernel::edge_middle(&self.b.body, edge).ok().flatten().unwrap_or(p), ..hit });
+        }
+        Some(hit)
+    }
+
+    /// The edges that share the name `name` but for its number and run as `held` says.
+    fn alike(&self, name: &str, held: &EdgeRef) -> Vec<usize> {
+        let shared = strip_edge_number(name);
+        let names = edge_name_index(self.b);
+        let alike = |(edge, n): &(usize, &String)| strip_edge_number(n) == shared && runs_like(&self.b.body, *edge, held);
+        names.names.iter().enumerate().filter(alike).map(|(edge, _)| edge).collect()
+    }
+
+    /// The edge that now has the rank `held` keeps, among the edges like the one of that name
+    /// `name`. `None` where no rank is kept or it no longer tells, as there are more or fewer of them.
+    fn ranked(&self, name: &str, held: &EdgeRef) -> Option<usize> {
+        held.rank?.find(self.middles(), &self.alike(name, held), pick_reach(self.b))
+    }
+
+    /// Each edge's middle, by which edges of one name are put in order.
+    fn middles(&self) -> &[Vec3] {
+        self.middles.get_or_init(|| self.b.body.edge_faces_and_points().iter().map(|(_, points)| middle_of(points)).collect())
     }
 
     fn bounds(&self) -> Option<Aabb3> {
         *self.bounds.get_or_init(|| self.b.body.exact_bounds().ok())
     }
 
-    /// The way edge `edge` runs and the body's box, to know the edge by later.
+    /// The way edge `edge` runs, the body's box, and its rank where its name has a number, to know
+    /// the edge by later.
     fn held(&self, edge: usize) -> EdgeRef {
         let dir = self.b.body.edge_line(edge).map_or(Vec3::ZERO, |line| line.direction);
-        self.bounds().map_or(EdgeRef::NONE, |now| EdgeRef { dir, min: now.min, max: now.max })
+        let Some(now) = self.bounds() else { return EdgeRef::NONE };
+        let held = EdgeRef { dir, min: now.min, max: now.max, rank: None };
+        let names = edge_name_index(self.b);
+        let numbered = names.names.get(edge).filter(|name| strip_edge_number(name).len() != name.len());
+        let rank = numbered.and_then(|name| EdgeRank::of(self.middles(), &self.alike(name, &held), edge, pick_reach(self.b)));
+        EdgeRef { rank, ..held }
     }
 
     /// Edge `edge` as the one taken for the pick at `p`: with a point on it, the pick itself while
@@ -173,7 +220,13 @@ impl<'a> PickBody<'a> {
         // The number is the picked edge's while no edge like it lies nearer and it counts along the
         // same axis.
         let nearer = |edge: usize| edge != hit.edge && same.like(edge) && same.distance(edge, carried).is_some_and(|d| d < off);
-        Some(same.numbered && !same.edges().any(nearer) && same.counts_as_it_did(&now))
+        Some(same.numbered && !same.edges().any(nearer) && self.still_counts(hit.edge, same, &now))
+    }
+
+    /// Whether what counted edge `edge` among those of its name still does: its rank, or its number along
+    /// the axis it was counted on.
+    fn still_counts(&self, edge: usize, same: &SameName, now: &Aabb3) -> bool {
+        self.ranked(&same.name, same.held) == Some(edge) || same.counts_as_it_did(now)
     }
 
     /// Whether the edge a feature takes for the pick at `p` is by its place the edge picked, when
@@ -186,7 +239,7 @@ impl<'a> PickBody<'a> {
             return false;
         }
         let Some(now) = self.bounds() else { return true };
-        if named.is_some_and(|n| !taken.with.contains(&n.edge) && same.like(n.edge)) && same.counts_as_it_did(&now) {
+        if named.is_some_and(|n| !taken.with.contains(&n.edge) && same.like(n.edge) && self.still_counts(n.edge, same, &now)) {
             return false;
         }
         let carried = carried_in_box(same.held, &now, p);
@@ -402,11 +455,11 @@ fn widest(size: Vec3) -> usize {
 }
 
 /// Points on the edges picked at `picks`, where the edges are now (#33103). A pick whose edge
-/// was named when it was picked is that edge wherever a change before the feature has moved it:
-/// the pick itself while it still lies on the edge, else the edge's middle. A pick with no name,
-/// or whose name finds no edge of `bodies` now, is the point it was, and the edge nearest that, as
-/// before names were kept. Every named pick that may not be the edge it was goes into `doubts`,
-/// and changes no point.
+/// was named when it was picked is that edge wherever a change before the feature has moved it
+/// ([`PickBody::find`]): the pick itself while it still lies on the edge, else the edge's middle.
+/// A pick with no name, or whose name finds no edge of `bodies` now, is the point it was, and the
+/// edge nearest that, as before names were kept. Every named pick that may not be the edge it was
+/// goes into `doubts`, and changes no point.
 ///
 /// # Errors
 /// A lookup that was stopped: what it didn't find is no doubt.
@@ -419,7 +472,7 @@ pub(super) fn followed(bodies: &[&ModelBody], held: Held, picks: &[Position], do
             out.push(at);
             continue;
         };
-        if let Some((on, hit)) = on.iter().find_map(|on| locate_edge(on.b, name, at).ok().map(|hit| (on, hit))) {
+        if let Some((on, hit)) = on.iter().find_map(|on| Some((on, on.find((name, place), at, locate_edge)?))) {
             out.push(hit.point);
             found.push(Pick { at, name, place, named: Some(hit), taken: Taken { on, hit, with: vec![hit.edge], by_point: false } });
             continue;
@@ -556,18 +609,21 @@ fn own_kept(doc: &Document, st: &ModelState, component: u64, kind: &FeatureKind)
     kept
 }
 
-/// Whether the feature `kind` still takes, for each of its picks in order, the edge its name in `names`
-/// finds now. An edit that sends a pick as it was, a little off its edge since that moved, keeps
-/// that name and its place. `kind` takes its edges by the point ([`FeatureKind::takes_edges_by_point`]).
-pub fn edge_names_still_taken(doc: &Document, st: &ModelState, component: u64, kind: &FeatureKind, names: &[String]) -> Vec<bool> {
+/// Whether the feature `kind` still takes, for each of its picks in order, the edge that what it keeps
+/// of the pick (its place and its name, in `kept`) finds now. An edit that sends a pick as it was, a
+/// little off its edge since that moved, keeps that name and its place. `kind` takes its edges by
+/// the point ([`FeatureKind::takes_edges_by_point`]).
+pub fn edge_names_still_taken(doc: &Document, st: &ModelState, component: u64, kind: &FeatureKind, kept: &[Option<(EdgeRef, String)>]) -> Vec<bool> {
     let lists = own_picks(doc, st, component, kind);
-    let picks = lists.iter().flat_map(|own| own.picks.iter().map(move |p| (own, p.0)));
+    let bodies: Vec<PickBody> = lists.iter().map(|own| PickBody::of(&own.body)).collect();
+    let picks = lists.iter().zip(&bodies).flat_map(|(own, on)| own.picks.iter().map(move |p| (own, on, p.0)));
     picks
-        .zip(names)
-        .map(|((own, p), name)| {
+        .zip(kept)
+        .map(|((own, on, p), kept)| {
+            let Some((place, name)) = kept.as_ref().filter(|(_, name)| !name.is_empty()) else { return false };
             let taken = || own.takes.at(&own.body, p);
-            let named = || locate_projected_edge(&own.body, name, p).ok();
-            !name.is_empty() && taken().zip(named()).is_some_and(|((_, with), named)| with.contains(&named.edge))
+            let named = || on.find((name.as_str(), Some(place)), p, locate_projected_edge);
+            taken().zip(named()).is_some_and(|((_, with), named)| with.contains(&named.edge))
         })
         .collect()
 }
@@ -594,7 +650,7 @@ pub(super) fn own_doubts(doc: &Document, st: &ModelState, f: &Feature) -> Result
         let points: Vec<Vec3> = crate::plain(picks);
         // Where a path takes its edges now: with no chain there it can't be built, and says so.
         let taken_at = if matches!(takes, Takes::Path) {
-            match edge_path_chain(body, &points, held.names) {
+            match edge_path_chain(body, &points, held) {
                 Ok((at, _)) => at,
                 Err(_) => continue,
             }
@@ -606,7 +662,7 @@ pub(super) fn own_doubts(doc: &Document, st: &ModelState, f: &Feature) -> Result
         for (i, (at, taken_at)) in points.into_iter().zip(taken_at).enumerate() {
             let Some((name, place)) = held.pick(i) else { continue };
             let Some((edge, with)) = takes.at(body, taken_at) else { continue };
-            let named = locate_projected_edge(body, name, at).ok();
+            let named = on.find((name, place), at, locate_projected_edge);
             // A path saved before places were kept follows a lost name to the point all the same.
             if named.is_none() && matches!(takes, Takes::Path) && !place.is_some_and(EdgeRef::is_kept) {
                 if !on.has_piece_at(at, name, None) {

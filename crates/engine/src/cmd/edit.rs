@@ -3025,8 +3025,7 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
         // it was, the pick keeps what it had while that is still the edge taken: of another, it would
         // only say that it is another than before.
         if resent && !unbuilt_before && nf.kind.takes_edges_by_point() {
-            let names: Vec<String> = old.iter().map(|old| old.as_ref().map_or_else(String::new, |(_, name)| name.clone())).collect();
-            let still = solidcraft_doc::edge_names_still_taken(&s.doc, &s.model.state_before(id), nf.component, &nf.kind, &names);
+            let still = solidcraft_doc::edge_names_still_taken(&s.doc, &s.model.state_before(id), nf.component, &nf.kind, &old);
             for (k, ((sent, _), old)) in now_flat.iter().zip(&mut old).enumerate() {
                 if *sent && !still.get(k).is_some_and(|still| *still) {
                     *old = None;

@@ -19033,11 +19033,16 @@ pub struct EdgeRef {
     pub dir: Vec3,
     pub min: Vec3,
     pub max: Vec3,
+    /// Which it was of the edges between the same faces that run as it does, where there were
+    /// several: the edge with that place among them now is the one picked. `None` for one edge
+    /// alone, for a blend's, and in a design saved before it was kept: its name's number is used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rank: Option<crate::naming::EdgeRank>,
 }
 
 impl EdgeRef {
     /// The slot of a pick of which no place is kept, in a list with one a pick.
-    pub const NONE: EdgeRef = EdgeRef { dir: Vec3::ZERO, min: Vec3::ZERO, max: Vec3::ZERO };
+    pub const NONE: EdgeRef = EdgeRef { dir: Vec3::ZERO, min: Vec3::ZERO, max: Vec3::ZERO, rank: None };
 
     /// Whether a place is kept: a body with an edge has a box.
     pub fn is_kept(&self) -> bool {
@@ -19115,7 +19120,7 @@ pub fn edge_refs(st: &ModelState, body: &Option<crate::BodyName>, pts: &[Vec3]) 
         for (i, e) in idx.into_iter().zip(edges) {
             let dir = e.and_then(|e| kernel::datum::edge_line(&b.body, e).ok()).map_or(Vec3::ZERO, |(_, along)| along);
             if let Some(slot) = out.get_mut(i) {
-                *slot = Some(EdgeRef { dir, min: bb.min, max: bb.max });
+                *slot = Some(EdgeRef { dir, min: bb.min, max: bb.max, rank: None });
             }
         }
     }
@@ -25762,7 +25767,7 @@ fn feature_tools_with_constructor(
                 let regions = solidcraft_sketch::merge_regions(&select_profiles(ss, profiles)?);
                 let start = regions.first().map(|r| ss.plane.to_world(r.centroid())).unwrap_or_default();
                 let tool = |r: &Region2, body: Body| crate::lineage::ProfileRoles::swept(Some(ss), Some(r)).tool(body, None);
-                let segs = edge_path_segments(doc, st, f.component, body, path_edges, &f.edge_names, start, Some(&ss.plane))?;
+                let segs = edge_path_segments(doc, st, f.component, body, path_edges, Held::of(f, 0, path_edges.len()), start, Some(&ss.plane))?;
                 let path_start = segs.first().map(kernel::PathSeg::start).unwrap_or(start);
                 let rails = rail_polylines(doc, st, rails, f.component, path_start)?;
                 let ctl = sweep_control(vals, orientation, twist, scale, rails, *rail_fit)?;
@@ -25818,9 +25823,16 @@ fn feature_tools_with_constructor(
             // The path is a chain of a body's edges (#16084), in the chain's own order, or the
             // curves of a sketch.
             let segs = match path_body {
-                Some(body) => {
-                    edge_path_segments(doc, st, f.component, body, path_edges, &f.edge_names, Vec3::new(f64::NAN, f64::NAN, f64::NAN), None)?
-                }
+                Some(body) => edge_path_segments(
+                    doc,
+                    st,
+                    f.component,
+                    body,
+                    path_edges,
+                    Held::of(f, 0, path_edges.len()),
+                    Vec3::new(f64::NAN, f64::NAN, f64::NAN),
+                    None,
+                )?,
                 None => {
                     let ps = require_sketch(doc, st, path_sketch.0, "sketch")?;
                     // The path is read through the frame captured when the pipe was made, as a
@@ -26537,14 +26549,14 @@ fn body_shown_in<'a>(doc: &Document, st: &'a ModelState, comp: u64, body: &crate
     Ok(if crate::is_identity(&m) { Cow::Borrowed(found) } else { Cow::Owned(st.body_in_frame(found, &m)?) })
 }
 
-/// The points of a path on a body's edges, each moved onto the edge its stored name finds on `b`
-/// now (#35212): an edge that an earlier feature moved, further than a pick reaches, is still the
-/// edge the path follows. A point whose name is missing or finds no edge stays where it is, as the
-/// points of a design saved without names always did.
-fn path_points_by_name(b: &ModelBody, points: &[Vec3], names: &[String]) -> Vec<Vec3> {
+/// The points of a path on a body's edges, each moved onto the edge that what the path keeps of it
+/// (`held`) finds on `b` now (#35212): an edge that an earlier feature moved, further than a pick
+/// reaches, is still the edge the path follows. A point whose name is missing or finds no edge
+/// stays where it is, as the points of a design saved without names always did.
+fn path_points_by_name(b: &ModelBody, points: &[Vec3], held: Held) -> Vec<Vec3> {
+    let on = PickBody::of(b);
     let found = |i: usize, p: Vec3| {
-        let name = names.get(i).filter(|n| !n.is_empty())?;
-        let hit = crate::name_lookup::locate_projected_edge(b, name, p).ok()?;
+        let hit = on.find(held.pick(i)?, p, crate::name_lookup::locate_projected_edge)?;
         // The saved point stands while it still picks this edge. Another edge may run nearer to it
         // now, though this one is within reach: then the edge's middle, which picks no other.
         let picked = kernel::chain(&b.body, &[hit.point]).ok().and_then(|c| c.first().map(|(edge, _)| *edge));
@@ -26559,9 +26571,9 @@ fn path_points_by_name(b: &ModelBody, points: &[Vec3], names: &[String]) -> Vec<
 /// The chain a path along the edges of `b` picked at `points` follows now, each edge the one its name
 /// finds ([`path_points_by_name`]), and the points that pick them: where the named edges make no
 /// chain, the points as they were saved.
-fn edge_path_chain(b: &ModelBody, points: &[Vec3], names: &[String]) -> Result<(Vec<Vec3>, Vec<(usize, bool)>)> {
+fn edge_path_chain(b: &ModelBody, points: &[Vec3], held: Held) -> Result<(Vec<Vec3>, Vec<(usize, bool)>)> {
     let refused = |e: kernel::KernelError| DocError::Invalid(format!("the path's edges: {e}"));
-    let named = path_points_by_name(b, points, names);
+    let named = path_points_by_name(b, points, held);
     match kernel::chain(&b.body, &named) {
         Ok(chain) => Ok((named, chain)),
         Err(first) if named == points => Err(refused(first)),
@@ -26579,7 +26591,7 @@ pub fn edge_path_points(doc: &Document, st: &ModelState, f: &Feature) -> Vec<Vec
     let Some((body, edges)) = f.kind.edge_path() else { return Vec::new() };
     let points: Vec<Vec3> = crate::plain(edges);
     match body_shown_in(doc, st, f.component, body) {
-        Ok(b) => path_points_by_name(&b, &points, &f.edge_names),
+        Ok(b) => path_points_by_name(&b, &points, Held::of(f, 0, points.len())),
         Err(_) => points,
     }
 }
@@ -26618,17 +26630,17 @@ pub(crate) fn weld_path(st: &ModelState, path: &crate::weld::WeldPath) -> Result
 /// make, each edge as the curve it is, reversed where the chain runs against it. An open chain
 /// runs from the end nearest the profile, so the profile is swept from where it stands. A
 /// closed chain begins at the profile instead: the edge the profile's plane crosses there
-/// split in two, the chain rejoined from that point. Each edge is the one its name `names` (the
-/// feature's `edge_names`, one for each of `edges`, or none) finds on the body now, else the one
-/// nearest its point.
+/// split in two, the chain rejoined from that point. Each edge is the one that what the feature keeps
+/// of it (`kept`, of each of `edges`, or nothing) finds on the body now, else the one nearest its
+/// point.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn edge_path_segments(
+fn edge_path_segments(
     doc: &Document,
     st: &ModelState,
     comp: u64,
     body: &crate::BodyName,
     edges: &[crate::Position],
-    names: &[String],
+    kept: Held,
     start: Vec3,
     profile: Option<&Plane>,
 ) -> Result<Vec<kernel::PathSeg>> {
@@ -26638,7 +26650,7 @@ pub(crate) fn edge_path_segments(
     if points.is_empty() {
         return Err(DocError::Invalid("the path needs at least one edge".into()));
     }
-    let (_, chain) = edge_path_chain(b, &points, names)?;
+    let (_, chain) = edge_path_chain(b, &points, kept)?;
     // Each edge of the chain as its own path segments, in the chain's direction of travel.
     let mut groups: Vec<Vec<kernel::PathSeg>> = Vec::with_capacity(chain.len());
     for (edge, forward) in &chain {
@@ -29453,7 +29465,7 @@ fn source_pattern_transforms(
             let (mut segs, normal) = match path_body {
                 Some(body) => {
                     let start = path_edges.first().map(|p| p.0).unwrap_or(Vec3::new(f64::NAN, f64::NAN, f64::NAN));
-                    let segs = kernel::PathSeg::flattened(&edge_path_segments(doc, st, component, body, path_edges, &[], start, None)?);
+                    let segs = kernel::PathSeg::flattened(&edge_path_segments(doc, st, component, body, path_edges, Held::NOTHING, start, None)?);
                     let normal = kernel::path_plane_normal(&segs, 1e-6);
                     if *orient && normal.is_none() {
                         return Err(DocError::Invalid("copies turn with the path only along a path in one plane".into()));
@@ -35054,6 +35066,7 @@ pub(crate) mod solid_sweep;
 pub use shaft_spline::{shaft_radius_at, spline_start_at};
 #[path = "eval_edge_picks.rs"]
 mod edge_picks;
+use edge_picks::{Held, PickBody};
 pub use edge_picks::{edge_names_still_taken, surface_edge_picks};
 #[path = "eval_surface.rs"]
 mod surface;
@@ -43348,7 +43361,7 @@ mod chain_tests {
             overflow: crate::FilletOverflow::NEW_CHAMFER,
         };
         let last = doc.add_feature(chamfer, None).unwrap();
-        let saved = EdgeRef { dir: Vec3::X, min: Vec3::ZERO, max: Vec3::new(40.0, 40.0, 10.0) };
+        let saved = EdgeRef { dir: Vec3::X, min: Vec3::ZERO, max: Vec3::new(40.0, 40.0, 10.0), rank: None };
         doc.feature_mut(last).unwrap().edge_refs = vec![saved.clone(), saved];
         doc.change_param("w", "60", Some("mm"), None).unwrap();
         let mut m = Model::new();
@@ -45388,7 +45401,7 @@ mod blend_reference_hardening_tests {
         assert!(resolve_edges(&solid, &[Vec3::new(40.0, 15.0, 5.0)], &[], true, &mut warn, &mut Vec::new()).is_err());
 
         // An EdgeRef recorded on a disjoint body at x = 500..540 must not remap onto x = 0..40.
-        let disjoint = EdgeRef { dir: Vec3::Y, min: Vec3::new(500.0, 0.0, 0.0), max: Vec3::new(540.0, 30.0, 10.0) };
+        let disjoint = EdgeRef { dir: Vec3::Y, min: Vec3::new(500.0, 0.0, 0.0), max: Vec3::new(540.0, 30.0, 10.0), rank: None };
         assert!(resolve_edges(&solid, &[Vec3::new(540.0, 15.0, 10.0)], &[Some(&disjoint)], false, &mut warn, &mut Vec::new()).is_err());
         assert!(resolve_edges(&solid, &[Vec3::new(540.0, 15.0, 10.0)], &[Some(&disjoint)], true, &mut warn, &mut Vec::new()).is_err());
 
