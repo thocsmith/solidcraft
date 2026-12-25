@@ -8677,7 +8677,7 @@ mod tests {
     }
 
     /// `extend-past-a-body-0.72.0.sc`, saved by SolidCraft 0.72.0: `Slotted`, the 20 × 20 square
-    /// extended 10 up to a wall from y = −5 to 19.9 with a slot 1 wide, which said nothing of its
+    /// extended 10 up to a wall from y = −5 to 19.9 with a slot 1 × 6, which said nothing of its
     /// end, and `Down`, an upright sheet 15 × 16 whose end stands 5 past the flat sheet below it
     /// (moved there by `X`), which was refused. The rebuild on open makes both again: the square is as
     /// it was (600) and now said to end up to 0.5 from the wall; the upright sheet reaches the flat
@@ -8690,6 +8690,7 @@ mod tests {
         let [slotted, down] = ["Slotted", "Down"].map(|n| s.doc.find_feature(n).unwrap().id);
         let warned = |s: &Session, id| s.model.result(id).unwrap().warning.clone().unwrap_or_default();
         assert!((area(&s, "Square") - 600.0).abs() < 1e-6 && (area(&s, "Upright") - 240.0).abs() < 1e-6);
+        assert!((area(&s, "Wall") - 243.0).abs() < 1e-6, "24.9 × 10 less the slot, 1 × 6: {}", area(&s, "Wall"));
         assert_eq!(warned(&s, slotted), "", "as saved");
         assert!(s.model.result(down).unwrap().error.as_ref().is_some_and(|e| e.contains("never meets the body")));
         let said = s.settle_recheck(true).join(" ");
