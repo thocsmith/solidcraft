@@ -1669,7 +1669,7 @@ fn face_meet_or_inside(x: &Body, tool: &SplitTool, probe: bool) -> Result<std::r
     let split = match crate::splitface::crossing(x, &all, tool, !probe) {
         Err(KernelError::Invalid(_)) if probe => None,
         crossed => match crossed? {
-            Crossing::Split(split, ..) => Some(split),
+            Crossing::Split(split, ..) => Some(*split),
             Crossing::Inside(why) if !probe => return Ok(Err(Inside(why))),
             Crossing::Inside(_) | Crossing::Missed => None,
         },
