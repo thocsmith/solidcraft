@@ -1,0 +1,11 @@
+sc-shape|root|cargo test --manifest-path solidcore/Cargo.toml -p solidcore-offset --lib -- offset_faces::
+sc-sheet|root|cargo test --manifest-path solidcore/Cargo.toml -p solidcore-ops --test ops -- offset_face_sheet:: every_test_file_is_built
+sc-clip|root|cargo clippy --manifest-path solidcore/Cargo.toml -p solidcore-offset -p solidcore-ops --all-targets -- -D warnings
+gate-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --tests
+eng-new|root|cargo test -p solidcraft-engine --test integration -- offset_face_sheet_tests
+eng-off|root|cargo test -p solidcraft-engine --lib --test integration -- offset_face schema
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+kstub|root|cargo xtask kernel-stub
+x-app-geometry|root|cargo xtask app-geometry
+x-maths-copies|root|cargo xtask maths-copies
+x-layers|root|cargo xtask layers --base upstream/main
