@@ -1679,6 +1679,7 @@ surface.extend .distance[].sizes[].at Point3
 surface.extend .distance[].sizes[].size LengthExpr
 surface.extend .edges[] Point3
 surface.extend .up_to.point Point3
+surface.extend .up_to.vertex Point3
 surface.extend .up_to<Plane>.origin PointExpr3
 surface.extend .up_to<Plane>.origin<PointExpr3>.x LengthExpr
 surface.extend .up_to<Plane>.origin<PointExpr3>.y LengthExpr
