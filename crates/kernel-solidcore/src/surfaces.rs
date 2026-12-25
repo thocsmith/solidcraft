@@ -1302,7 +1302,7 @@ fn sewn_from(sewn: &Body, face: usize) -> Option<usize> {
 /// faces, so that the stitch left the two apart there ([`Body::edges_on_shared_edges`]). `None`
 /// where there is none, and where the history does not say which body the faces came from.
 pub fn sewn_beside_shared_edge(sewn: &Body, tol: f64) -> Result<Option<usize>> {
-    let on = sewn.shared_edges_lain_on(tol)?;
+    let on = sewn.shared_edges_lain_on(tol, false)?;
     let edges = &sewn.record().edges;
     let from = |e: usize| -> Vec<usize> {
         edges.get(e).map(|e| e.uses.iter().filter_map(|u| sewn_from(sewn, u.face as usize)).collect()).unwrap_or_default()
