@@ -7350,24 +7350,47 @@ fn a_sheet_leaves_out_the_faces_its_neighbours_close_over() {
 
 /// tangency-labs/solidcraft#32961: the faces round a lost one that have no place to meet are not
 /// joined, and that is what is said: two walls 40 tall and 6 apart on a floor, moved in by 4,
-/// have passed each other, and being parallel meet nowhere. A block 10 across moved in by 6 has
-/// every face closed: nothing is left.
+/// have passed each other, and being parallel meet nowhere. A groove 6 wide and 3 deep in a flat,
+/// moved to its side by 8, closes, and the two halves of the flat are one plane, which has no line
+/// to meet in. A step of uneven height past the distance (9.387) where its upper end has closed
+/// too leaves the wall leaning on it a loop that crosses itself; the part turned over lies
+/// against the other wall. A block 10 across moved in by 6 has every face closed: nothing is left.
 #[test]
 fn faces_with_no_place_to_meet_over_a_lost_one_are_not_joined() {
     use solidcore::math::Point3;
     use solidcore::primitive::api_primitives::create_box;
     let mut k = Kernel::default();
-    let points = [(0.0, 40.0), (0.0, 0.0), (6.0, 0.0), (6.0, 40.0)];
-    let mut source = s6_polyline(&mut k, &points, 10.0);
-    let error = s6_offset_dropping(&mut k, &mut source, -4.0).unwrap_err();
-    assert!(
-        matches!(
-            error.offset_failure(),
-            Some(OffsetFailure::SheetNotJoined { defect, .. })
-                if defect.contains("no one place to meet")
-        ),
-        "{error}"
-    );
+    let channel = vec![(0.0, 40.0), (0.0, 0.0), (6.0, 0.0), (6.0, 40.0)];
+    let groove = vec![
+        (0.0, 0.0),
+        (20.0, 0.0),
+        (23.0, -3.0),
+        (26.0, 0.0),
+        (46.0, 0.0),
+    ];
+    for (points, d) in [(channel, -4.0), (groove, -8.0)] {
+        let mut source = s6_polyline(&mut k, &points, 10.0);
+        let error = s6_offset_dropping(&mut k, &mut source, d).unwrap_err();
+        assert!(
+            matches!(
+                error.offset_failure(),
+                Some(OffsetFailure::SheetNotJoined { defect, .. })
+                    if defect.contains("no one place to meet")
+            ),
+            "{points:?}: {error}"
+        );
+    }
+    for d in [11.0, 12.0] {
+        let mut source = s6_polygons(&mut k, &s6_uneven_step());
+        let error = s6_offset_dropping(&mut k, &mut source, d).unwrap_err();
+        assert!(
+            matches!(
+                error.offset_failure(),
+                Some(OffsetFailure::SheetNotJoined { .. })
+            ),
+            "{d}: {error}"
+        );
+    }
     let mut block = create_box(&mut k, Point3::new(0.0, 0.0, 0.0), 10.0, 10.0, 10.0).unwrap();
     let error = s6_offset_dropping(&mut k, &mut block, -6.0).unwrap_err();
     assert!(
@@ -7426,6 +7449,52 @@ fn s6_polygons(k: &mut Kernel, faces: &[Vec<Vec<[f64; 3]>>]) -> Brep {
     b
 }
 
+/// A wall along x, a step 2 high at its bottom and 6 at its top, and a wall leaning on, 10 high.
+fn s6_uneven_step() -> Vec<Vec<Vec<[f64; 3]>>> {
+    vec![
+        vec![vec![
+            [20.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0],
+            [0.0, 0.0, 10.0],
+            [20.0, 0.0, 10.0],
+        ]],
+        vec![vec![
+            [20.0, 2.0, 0.0],
+            [20.0, 0.0, 0.0],
+            [20.0, 0.0, 10.0],
+            [20.0, 6.0, 10.0],
+        ]],
+        vec![vec![
+            [40.0, 22.0, 0.0],
+            [20.0, 2.0, 0.0],
+            [20.0, 6.0, 10.0],
+            [40.0, 26.0, 10.0],
+        ]],
+    ]
+}
+
+/// The strips between a polyline at z = 0 and the same at `top` over each point's x, each facing
+/// the left of the polyline, all `size` times as large.
+fn s6_strips(
+    points: &[(f64, f64)],
+    top: impl Fn(f64) -> f64,
+    size: f64,
+) -> Vec<Vec<Vec<[f64; 3]>>> {
+    points
+        .windows(2)
+        .map(|w| {
+            let at = |p: (f64, f64), z: f64| [p.0 * size, p.1 * size, z * size];
+            let (p, q) = (w[0], w[1]);
+            vec![vec![
+                at(q, 0.0),
+                at(p, 0.0),
+                at(p, top(p.0)),
+                at(q, top(q.0)),
+            ]]
+        })
+        .collect()
+}
+
 /// The vector area of the polygon `points`: along the side it turns left about, as long as its
 /// area.
 fn s6_newell(points: &[[f64; 3]]) -> [f64; 3] {
@@ -7461,7 +7530,14 @@ fn s6_polygon_area(points: &[[f64; 3]]) -> f64 {
 ///   the cut closes at 2 / (3 - √3), the walls meet 4 in, 3 · 16²;
 /// - a step 2 high at one end and 6 at the other between a wall along x and one leaning on, in 6:
 ///   its lower end has closed (at 3.8), its upper has not, so it is a triangle above the place
-///   the three meet, and below that the two others share an edge.
+///   the three meet, and below that the two others share an edge;
+/// - strips whose top slants (z = 60 + x/2), so that the ends of a corner's two free edges come
+///   apart: two short faces closing one after the other (at 3.414 and 3.536), in 4, at three
+///   sizes, and three (at 5.03, 5.84 and 6.62), in 12. Each wall keeps its own top edge, moved
+///   along its normal, up to the line the walls meet in;
+/// - a plate 40 × 50 with a triangular tab 10 high square to it, in 11, and with a lip 4 high at
+///   one end and 6 at the other, in 5 and 7: the plate ends under the tab's or lip's offset, and
+///   by 5 the lip still has the triangle past the middle, 20 wide and 1 high.
 #[test]
 fn corners_round_a_lost_face_are_solved_again() {
     let r2 = 2f64.sqrt();
@@ -7518,26 +7594,7 @@ fn corners_round_a_lost_face_are_solved_again() {
         ]],
         vec![vec![[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 2.0]]],
     ];
-    let step = vec![
-        vec![vec![
-            [20.0, 0.0, 0.0],
-            [0.0, 0.0, 0.0],
-            [0.0, 0.0, 10.0],
-            [20.0, 0.0, 10.0],
-        ]],
-        vec![vec![
-            [20.0, 2.0, 0.0],
-            [20.0, 0.0, 0.0],
-            [20.0, 0.0, 10.0],
-            [20.0, 6.0, 10.0],
-        ]],
-        vec![vec![
-            [40.0, 22.0, 0.0],
-            [20.0, 2.0, 0.0],
-            [20.0, 6.0, 10.0],
-            [40.0, 26.0, 10.0],
-        ]],
-    ];
+    let step = s6_uneven_step();
     // the step by 6: the wall is y = 6, the step x = 14, the leaning wall -10x + 10y - 4z = c,
     // its own points moved along (-10, 10, -4) / √216
     let long = 216f64.sqrt();
@@ -7559,7 +7616,66 @@ fn corners_round_a_lost_face_are_solved_again() {
             [40.0 - side, 22.0 + side, dz],
             [40.0 - side, 26.0 + side, 10.0 + dz],
         ]);
+    let slant = |x: f64| 60.0 + 0.5 * x;
+    // the area under the slanted top over x from a to b
+    let under = |a: f64, b: f64| 60.0 * (b - a) + 0.25 * (b * b - a * a);
+    let two = [
+        (-20.0, 0.0),
+        (0.0, 0.0),
+        (2.0, 2.0),
+        (2.0, 5.0),
+        (-15.0, 22.0),
+    ];
+    let met = 3.0 - 4.0 * r2;
+    let slanted = under(-20.0, met) + r2 * under(-15.0, met + 2.0 * r2);
+    let mut three = vec![(-20.0, 0.0), (0.0, 0.0)];
+    let (mut x, mut y) = (0.0, 0.0);
+    for (width, a) in [(2.0, 22.5_f64), (2.5, 45.0), (3.0, 67.5)] {
+        x += width * det::cos(a.to_radians());
+        y += width * det::sin(a.to_radians());
+        three.push((x, y));
+    }
+    three.push((x, y + 20.0));
+    let slanted_three = under(-20.0, x - 12.0) + (y + 8.0) * slant(x);
+    let plate = |other: Vec<[f64; 3]>| {
+        let flat = [
+            [0.0, 0.0, 0.0],
+            [40.0, 0.0, 0.0],
+            [40.0, 50.0, 0.0],
+            [0.0, 50.0, 0.0],
+        ];
+        let mut upright = vec![[40.0, 0.0, 0.0], [0.0, 0.0, 0.0]];
+        upright.extend(other);
+        vec![vec![flat.to_vec()], vec![upright]]
+    };
+    let tab = plate(vec![[20.0, 0.0, 10.0]]);
+    let lip = plate(vec![[0.0, 0.0, 4.0], [40.0, 0.0, 6.0]]);
     let rows = [
+        ("slanted top", s6_strips(&two, slant, 1.0), 4.0, 2, slanted),
+        (
+            "slanted top x0.01",
+            s6_strips(&two, slant, 0.01),
+            0.04,
+            2,
+            slanted * 1e-4,
+        ),
+        (
+            "slanted top x100",
+            s6_strips(&two, slant, 100.0),
+            400.0,
+            2,
+            slanted * 1e4,
+        ),
+        (
+            "slanted top, three",
+            s6_strips(&three, slant, 1.0),
+            12.0,
+            2,
+            slanted_three,
+        ),
+        ("tab", tab, 11.0, 1, 1560.0),
+        ("uneven lip", lip.clone(), 5.0, 2, 1810.0),
+        ("uneven lip", lip, 7.0, 1, 1720.0),
         ("tray", tray(6.0, 20.0, false), 10.0, 4, roof(10.0, 7.0)),
         ("tray", tray(6.0, 20.0, false), 30.0, 4, roof(30.0, 7.0)),
         (
@@ -7608,6 +7724,32 @@ fn corners_round_a_lost_face_are_solved_again() {
             (area - want).abs() < 1e-8 * want,
             "{what} by {d}: area {area} against {want}"
         );
+    }
+}
+
+/// How long a corrugation takes whose floors, 6 to 8 wide, close one after another
+/// (tangency-labs/solidcraft#32961): 99 and 499 faces moved by 11, with walls at 45° 20 high. Every
+/// floor on the side moved to closes, at 1.2071 times its width.
+#[test]
+#[ignore = "prints times"]
+fn many_uneven_floors_close() {
+    for faces in [99_usize, 499] {
+        let mut points = vec![(0.0, 20.0), (20.0, 0.0)];
+        let mut x = 20.0;
+        for i in 0..faces / 2 {
+            x += 6.0 + 2.0 * det::sin(i as f64 * 1.7).abs();
+            let low = i % 2 == 0;
+            points.push((x, if low { 0.0 } else { 20.0 }));
+            x += 20.0;
+            points.push((x, if low { 20.0 } else { 0.0 }));
+        }
+        let mut k = Kernel::default();
+        let mut source = s6_polyline(&mut k, &points, 10.0);
+        let start = std::time::Instant::now();
+        let made = s6_offset_dropping(&mut k, &mut source, -11.0).unwrap();
+        println!("{faces} faces, dropping: {:?}", start.elapsed());
+        assert_eq!(source.face_list().len(), faces);
+        assert_eq!(made.face_list().len(), faces - faces.div_ceil(4));
     }
 }
 
