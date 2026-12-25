@@ -798,6 +798,14 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
     Some((crate::length_input::defaults(&app.session.doc, Kind::Surface(k)), i))
 }
 
+/// A direction to be read, four figures of each part: the feature keeps it exactly.
+fn short_direction(d: Vec3) -> String {
+    let parts = [d.x, d.y, d.z];
+    let longest = parts.iter().fold(0.0_f64, |most, v| most.max(v.abs()));
+    let short = |v: f64| if v.abs() <= longest * 1e-6 { 0.0 } else { format!("{v:.3e}").parse().unwrap_or(v) };
+    parts.map(|v| short(v).to_string()).join(", ")
+}
+
 /// The rows after the inputs; true when Enter was pressed in a field. A choice that adds or
 /// removes a pick input (To Object of Extend and Surface Extrude) changes `inputs` and `active`.
 pub(crate) fn rows(
@@ -846,7 +854,7 @@ pub(crate) fn rows(
             // A saved direction no pick stands for (Edit Feature): used while no direction is
             // picked. Shown whatever the Direction box holds, so a pick moves no row.
             let along = *projection == 1;
-            let saved = direction.filter(|_| along).map(|d| format!("{}, {}, {}", d.x, d.y, d.z));
+            let saved = direction.filter(|_| along).map(short_direction);
             let mut options = vec![
                 Field::toggle("flip_u", "ui.morph_flip_u", flip_u),
                 Field::toggle("flip_v", "ui.morph_flip_v", flip_v),
@@ -2968,6 +2976,14 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_direction_is_shown_short() {
+        let shown = |x, y, z| short_direction(Vec3::new(x, y, z));
+        assert_eq!(shown(0.4472135954999579, 1e-17, -0.8944271909999159), "0.4472, 0, -0.8944");
+        assert_eq!(shown(0.5, 0.0, 1.0), "0.5, 0, 1");
+        assert_eq!(shown(0.0, -0.0001, 0.0), "0, -0.0001, 0");
+    }
 
     #[test]
     fn refined_weld_dialog_uses_two_saved_refined_forms_in_pick_order() {
