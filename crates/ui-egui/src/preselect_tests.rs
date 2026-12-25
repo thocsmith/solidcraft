@@ -4183,7 +4183,7 @@ fn insert_knot_reads_its_position_in_a_turned_part() {
         {"command": "sketch.spline.fit_point", "params": {"points": [[0, 0], [20, 10], [40, 0], [60, 10]]}},
         {"command": "sketch.finish", "params": {}},
     ]));
-    let sketch = app.session.doc.features.iter().find_map(|f| app.session.doc.sketch(f.id)).unwrap();
+    let sketch = app.session.doc.features.iter().find_map(|f| app.session.doc.sketch(f.id).ok()).unwrap();
     let curve = sketch.curves[0].id.clone();
     app.session.execute("surface.extrude", &json!({"sketch": "Wave", "curves": [curve], "distance": 40, "body_name": "Sheet"})).unwrap();
     app.session.execute("component.activate", &json!({"component": "root"})).unwrap();
@@ -4232,7 +4232,7 @@ fn insert_knot_dialog_reads_its_position_from_the_click() {
     assert_eq!((d.inputs.len(), d.inputs[0].accept, d.inputs[0].multi), (1, crate::selection::FACES, false));
     assert_eq!(d.inputs[0].items, vec![middle]);
     let set = |d: &mut Dialog, v: usize, typed: &str, n: u32| {
-        let Kind::Surface(Surf::InsertKnot { direction, position, times }) = &mut d.kind else { panic!("expected the Insert Knot dialog") };
+        let Kind::Surface(Surf::InsertKnot { direction, position, times, .. }) = &mut d.kind else { panic!("expected the Insert Knot dialog") };
         (*direction, *position, *times) = (v, typed.into(), n);
     };
     let sent = |app: &SolveApp, d: &Dialog| apply_commands(app, d).unwrap().remove(0);
