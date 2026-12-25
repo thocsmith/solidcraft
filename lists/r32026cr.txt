@@ -1,0 +1,2 @@
+panic|sc|bash ~/drafts-panic-sites.sh
+red|root|bash ~/red.sh
