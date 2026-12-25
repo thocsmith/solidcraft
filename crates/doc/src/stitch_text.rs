@@ -23,6 +23,14 @@ pub(crate) fn stitch_divided_faces(name: &str, faces: usize, pieces: usize) -> S
     format!("Stitch divided {said} of `{name}` into {pieces}, along the edges of other surfaces that stand on it")
 }
 
+/// A Stitch's sentence for `count` edges (one at least) that seem to end inside a face and can't be
+/// proved to lie on it, `at` a point on the first.
+pub(crate) fn stitch_feet_left(count: usize, at: Vec3) -> String {
+    let said = if count == 1 { "1 edge seems".to_string() } else { format!("{count} edges seem") };
+    let near = if count == 1 { "near" } else { "the first near" };
+    format!("{said} to stand on a face, {near} {}, but could not be shown to lie on it, so the face was not divided there", point(at))
+}
+
 /// Why a Trim can't stitch its surfaces where they meet along an edge that already joins two
 /// faces, `at` a point on it, and what builds instead.
 pub(crate) fn trim_shared_edge(at: Vec3) -> String {
@@ -90,6 +98,9 @@ mod tests {
     fn divided_faces_are_counted() {
         let on = "along the edges of other surfaces that stand on it";
         assert_eq!(stitch_divided_faces("Floor", 1, 2), format!("Stitch divided 1 face of `Floor` into 2, {on}"));
+        let left =
+            "1 edge seems to stand on a face, near (1.000, 2.000, 0.000), but could not be shown to lie on it, so the face was not divided there";
+        assert_eq!(stitch_feet_left(1, Vec3::new(1.0, 2.0, 0.0)), left);
         assert_eq!(stitch_divided_faces("Hull", 3, 8), format!("Stitch divided 3 faces of `Hull` into 8, {on}"));
     }
 

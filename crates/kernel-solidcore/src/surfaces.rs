@@ -23,7 +23,7 @@ use solidcore_ops::eval_curve::ExactCurve;
 use solidcore_record::brep::{self as b, Brep, Curve2};
 use solidcore_record::{Plane, Region2, Seg2, Vec2, Vec3};
 use solidcraft_geom::bspline::{HPoint, NurbsSurface};
-use solidcraft_kernel_api::op_values::{DividedFaces, OpenSlot};
+use solidcraft_kernel_api::op_values::{DividedFaces, FeetDivided, OpenSlot};
 use solidcraft_kernel_api::refusals::NoCroppedSlab;
 
 use crate::body::Body;
@@ -1914,13 +1914,13 @@ enum Sew {
 /// same end vertices, so all are one shell. Which two share it is the stitch's choice.
 ///
 /// The history is over `bodies`: each piece of a divided face is Split from it. The lines the
-/// faces were divided along are kept, as Split Face's are. With the result, the faces divided, a
-/// line for each body that has any.
+/// faces were divided along are kept, as Split Face's are. With the result, the faces divided, and
+/// the edges that look to stand inside a face and can't be proved to, whose faces are left whole.
 ///
 /// # Errors
 /// A solid among `bodies`: a sheet can't share a vertex with one. A face that can't be divided
 /// along an edge that stands inside it, with the point. Those of [`stitch`].
-pub fn stitch_dividing(bodies: &[&Body], tol: f64, stays_surface: bool) -> Result<(Body, Vec<DividedFaces>)> {
+pub fn stitch_dividing(bodies: &[&Body], tol: f64, stays_surface: bool) -> Result<(Body, FeetDivided)> {
     crate::checks::stitch(bodies.len())?;
     for (k, b) in bodies.iter().enumerate() {
         b.require_brep("stitch")?;
@@ -1933,7 +1933,7 @@ pub fn stitch_dividing(bodies: &[&Body], tol: f64, stays_surface: bool) -> Resul
         }
     }
     let tol = stitch_distance(bodies, tol);
-    let divided = divided_along_feet(bodies, tol)?;
+    let (divided, left) = divided_along_feet(bodies, tol)?;
     let pieces: Vec<&Body> = divided.iter().zip(bodies).map(|(d, b)| d.as_ref().map_or(*b, |d| &d.body)).collect();
     let sewn = stitch_using(&pieces, tol, Sew::SharingEnds, stays_surface)?;
     // The stitch's history, with each divided body's own in its place.
@@ -1955,8 +1955,8 @@ pub fn stitch_dividing(bodies: &[&Body], tol: f64, stays_surface: bool) -> Resul
         let cut: Vec<usize> = pieces_of.into_values().filter(|n| *n > 1).collect();
         Some(DividedFaces { body, faces: cut.len(), pieces: cut.iter().sum() })
     });
-    let said = said.collect();
-    Ok((sewn, said))
+    let faces = said.collect();
+    Ok((sewn, FeetDivided { faces, left }))
 }
 
 /// A body some of whose faces were divided ([`divided_along_feet`]), its history over the body it was.
@@ -1969,14 +1969,14 @@ struct Divided {
 
 /// Each of `bodies` with its faces divided along the free edges of the bodies that stand inside
 /// them ([`solidcore_ops::stitch::foot_lines`] at `tol`), its history over the body; `None` for a
-/// body that needs none.
+/// body that needs none. With the middles of the edges that can't be proved to stand on a face.
 ///
 /// A line is cut as Split Face cuts an open 3D curve: carried straight on from its ends to the
 /// face's sides, so that the face has no edge that ends inside it, which its offset could not be
 /// made of. Only the face the line stands on is cut. One line for each face is cut at a time and
 /// the lines are looked for again on what it became: two walls in one line need one cut, and
 /// where walls cross, each piece of a cut face is cut by what stands on it.
-fn divided_along_feet(bodies: &[&Body], tol: f64) -> Result<Vec<Option<Divided>>> {
+fn divided_along_feet(bodies: &[&Body], tol: f64) -> Result<(Vec<Option<Divided>>, Vec<Vec3>)> {
     let mut divided: Vec<Option<Divided>> = vec![None; bodies.len()];
     // No face needs more cuts than there are free edges to stand on it.
     let free: usize = bodies.iter().map(|b| b.record().edges.iter().filter(|e| e.uses.len() == 1).count()).sum();
@@ -1987,11 +1987,17 @@ fn divided_along_feet(bodies: &[&Body], tol: f64) -> Result<Vec<Option<Divided>>
         let parts = parts.with_unchecked(&offsets, &now.iter().map(|b| b.unchecked_faces()).collect::<Vec<_>>());
         let c = parts.canonical()?;
         let feet = foot_lines(&c.body()?, tol)?;
-        if feet.is_empty() {
-            return Ok(divided);
+        if feet.lines.is_empty() {
+            let middle = |e: &usize| {
+                let edge = c.brep.edges.get(*e)?;
+                let [a, z] = edge.interval;
+                ExactCurve::read(edge.parameters()).ok()?.point(0.5 * (a + z))
+            };
+            let left = feet.unproved.iter().filter_map(middle).collect();
+            return Ok((divided, left));
         }
         let mut cuts: Vec<Vec<(usize, Vec<crate::PathSeg>)>> = vec![Vec::new(); bodies.len()];
-        for foot in feet {
+        for foot in feet.lines {
             let (k, face) = c.faces.get(foot.face).and_then(|p| owner(&offsets, *p, 0)).ok_or_else(|| failed("stitch: a face reference"))?;
             let mut line = Vec::new();
             for (e, forward) in foot.edges {
@@ -2080,7 +2086,7 @@ fn divided_face(body: &Body, face: usize, line: Vec<crate::PathSeg>) -> Result<(
 
 /// The lines free edges of `body` stand on inside its faces, one for each such face
 /// ([`solidcore_ops::stitch::foot_lines`]).
-fn foot_lines(body: &Body, tol: f64) -> Result<Vec<solidcore_ops::stitch::FootLine>> {
+fn foot_lines(body: &Body, tol: f64) -> Result<solidcore_ops::stitch::Feet> {
     const WHAT: &str = "edges that stand on faces";
     let form = body.ops_body_result(WHAT, || failed(format!("{WHAT}: a mesh body has none")))?;
     let (ops, order) = &*form;

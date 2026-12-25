@@ -234,7 +234,7 @@ pub fn stitch_as_surface(bodies: &[&Body], tol: f64, requested: bool) -> Result<
 /// # Errors
 /// The kernel's refusal: a solid among the bodies, a face that cannot be divided, or bodies that
 /// cannot be sewn.
-pub fn stitch_dividing(bodies: &[&Body], tol: f64, stays_surface: bool) -> Result<(Body, Vec<crate::DividedFaces>)> {
+pub fn stitch_dividing(bodies: &[&Body], tol: f64, stays_surface: bool) -> Result<(Body, crate::FeetDivided)> {
     let _ = crate::which(solidcraft_kernel_api::OpKind::Loft);
     checks::stitch(bodies.len())?;
     crate::held_kernel::reran("stitch", || adapter::surfaces::stitch_dividing(bodies, tol, stays_surface))

@@ -423,6 +423,16 @@ pub struct FootLine {
     pub edges: Vec<(usize, bool)>,
 }
 
+/// What [`foot_lines`] finds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Feet {
+    /// At most one line for each face.
+    pub lines: Vec<FootLine>,
+    /// Edges that look to stand inside a face and can't be proved to, record indices: no line is
+    /// given for them.
+    pub unproved: Vec<usize>,
+}
+
 /// The lines along which free edges of `body` (`order` its record's) stand inside faces that do
 /// not use them, at most one for each face, the longest there: where a face has to be divided for
 /// the sheets to share an edge ([`solidcore::query::foot_lines::foot_lines`], which says what
@@ -431,7 +441,7 @@ pub struct FootLine {
 ///
 /// # Errors
 /// [`Error::Argument`] for a `reach` that is not finite and at least 0; the kernel's error.
-pub fn foot_lines(body: &Body, order: &Order, reach: f64) -> Result<Vec<FootLine>> {
+pub fn foot_lines(body: &Body, order: &Order, reach: f64) -> Result<Feet> {
     if !(reach.is_finite() && reach >= 0.0) {
         return Err(Error::Argument);
     }
@@ -443,7 +453,7 @@ pub fn foot_lines(body: &Body, order: &Order, reach: f64) -> Result<Vec<FootLine
             *kept = proof;
         }
         let place = |e: EdgeId| order.edges.iter().position(|o| *o == e);
-        let named = found.iter().filter_map(|l| {
+        let lines = found.lines.iter().filter_map(|l| {
             Some(FootLine {
                 face: order.faces.iter().position(|f| *f == l.face)?,
                 edges: l
@@ -453,7 +463,10 @@ pub fn foot_lines(body: &Body, order: &Order, reach: f64) -> Result<Vec<FootLine
                     .collect::<Option<_>>()?,
             })
         });
-        Ok(Ok(named.collect()))
+        Ok(Ok(Feet {
+            lines: lines.collect(),
+            unproved: found.unproved.iter().filter_map(|&e| place(e)).collect(),
+        }))
     })?
 }
 

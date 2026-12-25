@@ -205,7 +205,9 @@ fn floor() -> Body {
 fn feet_of(sheets: &[&Body]) -> (Vec<Vec<[f64; 2]>>, usize) {
     let body = gather(sheets).unwrap();
     let (rec, order) = body.to_record().unwrap();
-    let found = foot_lines(&body, &order, 1e-6).unwrap();
+    let feet = foot_lines(&body, &order, 1e-6).unwrap();
+    assert!(feet.unproved.is_empty(), "{feet:?}");
+    let found = feet.lines;
     let faces: std::collections::BTreeSet<usize> = found.iter().map(|l| l.face).collect();
     let lines = found.iter().map(|l| {
         let at = |v: u32| {
@@ -300,7 +302,7 @@ fn a_sheet_along_a_floor_or_farther_than_the_stitch_reaches_has_no_foot() {
     let (_, order) = body.to_record().unwrap();
     for (reach, lines) in [(1e-3, 1), (1e-5, 0)] {
         assert_eq!(
-            foot_lines(&body, &order, reach).unwrap().len(),
+            foot_lines(&body, &order, reach).unwrap().lines.len(),
             lines,
             "{reach}"
         );
@@ -321,7 +323,7 @@ fn a_stopped_search_for_feet_is_a_stop() {
     let search = || foot_lines(&body, &order, 1e-6);
     let counted = CancelToken::after_polls(u64::MAX);
     let want = cancel::within(&counted, search).unwrap();
-    assert_eq!(want.len(), 1, "{want:?}");
+    assert_eq!(want.lines.len(), 1, "{want:?}");
     let mut cancelled = 0;
     let polls = counted.polls().unwrap();
     for n in 1..=polls {

@@ -193,7 +193,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             // into the result as the others' are.
             let transferred = mb.transferred || mb.component != f.component;
             let baked = transferred && doc.model_body_offset(&mb).is_some();
-            let mut cut = Vec::new();
+            let mut cut = kernel::FeetDivided::default();
             let (sewn, distance) = {
                 let placed: Vec<Option<kernel::Body>> = idx
                     .iter()
@@ -2880,9 +2880,12 @@ fn kept_cells(shown: &Traced, picks: &[Vec3], tools: &[(&Traced, &[Vec3])], exte
 
 /// Says of each body whose faces a Stitch divided (`cut`, `name` giving a body's name) how many
 /// they were and are, whether the result is open or not and whatever the Stitch allows: the body
-/// has faces it did not have.
-pub(super) fn note_divided_faces(cut: &[kernel::DividedFaces], name: impl Fn(usize) -> Option<String>, warning: &mut Option<String>) {
-    for c in cut {
+/// has faces it did not have. And of the edges that seem to stand on a face it could not divide.
+pub(super) fn note_divided_faces(cut: &kernel::FeetDivided, name: impl Fn(usize) -> Option<String>, warning: &mut Option<String>) {
+    if let Some(&at) = cut.left.first() {
+        append_warning(warning, crate::stitch_text::stitch_feet_left(cut.left.len(), at));
+    }
+    for c in &cut.faces {
         if let Some(name) = name(c.body) {
             append_warning(warning, crate::stitch_text::stitch_divided_faces(&name, c.faces, c.pieces));
         }

@@ -3,7 +3,7 @@
 //!
 //! | Rust | Upstream |
 //! |------|----------|
-//! | [`foot_lines`], [`FootLine`] | none |
+//! | [`foot_lines`], [`Feet`], [`FootLine`] | none |
 //!
 //! A free edge `e` stands on a face `f` that does not use it where
 //!
@@ -12,7 +12,7 @@
 //! - some of its [`STATIONS`] points lie on `f` as it is trimmed, and on none of `f`'s own edges:
 //!   an edge along a side of `f`, or along a line `f` is already divided on, needs no new one;
 //! - between the first and the last of the points on `f`, the edge is proved to lie on the surface
-//!   ([`curve_closed_face_gap_bound`]). One it can't be proved of is not listed.
+//!   ([`curve_closed_face_gap_bound`]). One it can't be proved of is no line, and is named apart.
 //!
 //! "On" the face is within the distance the sheets are to be sewn at, and no more: an edge farther
 //! off, whatever its own tolerance, would have the face divided and then not be sewn to it. An
@@ -78,6 +78,15 @@ pub struct FootLine {
     pub edges: Vec<(EdgeId, bool)>,
 }
 
+/// What [`foot_lines`] finds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Feet {
+    /// At most one line for each face, in the faces' order.
+    pub lines: Vec<FootLine>,
+    /// Edges that look to stand inside a face and can't be proved to, each once.
+    pub unproved: Vec<EdgeId>,
+}
+
 /// A free edge, sampled.
 struct Free {
     id: EdgeId,
@@ -91,22 +100,22 @@ struct Free {
     holds: Extent3d,
 }
 
-/// The lines free edges of `brep` stand on inside faces of others, at most one for each face, in
-/// the faces' order; empty where no edge stands inside a face. `reach` is the distance the
+/// The lines free edges of `brep` stand on inside faces of others, with the edges that can't be
+/// proved to; empty where no edge stands inside a face. `reach` is the distance the
 /// sheets are to be sewn at. Missing UV trims may be created on `brep`, as a face classification
 /// does.
 ///
 /// # Errors
 /// [`QueryFailure::InvalidReach`] for a `reach` that is not finite and at least zero; a dangling
 /// id; a cancellation.
-pub fn foot_lines(k: &mut Kernel, brep: &mut Brep, reach: f64) -> Result<Vec<FootLine>> {
+pub fn foot_lines(k: &mut Kernel, brep: &mut Brep, reach: f64) -> Result<Feet> {
     if !reach.is_finite() || reach < 0.0 {
         return Err(SolidError::query(OP, QueryFailure::InvalidReach));
     }
     let free = free_edges(k, brep, reach)?;
     let faces = known(get_faces(brep))?.unwrap_or_default();
     if free.is_empty() || faces.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Feet::default());
     }
     let points: Vec<Point3> = free
         .iter()
@@ -116,7 +125,7 @@ pub fn foot_lines(k: &mut Kernel, brep: &mut Brep, reach: f64) -> Result<Vec<Foo
     let id = BrepId::from_index(0);
     let rows = faces_closest_distances_within(k, brep, id, &faces, &points, widest)?;
     let own = edges_of_faces(brep)?;
-    let mut lines = Vec::new();
+    let mut feet = Feet::default();
     for (&face, row) in faces.iter().zip(&rows) {
         k.check_cancelled(OP)?;
         let sides = own.get(&face).map_or(&[][..], Vec::as_slice);
@@ -127,19 +136,26 @@ pub fn foot_lines(k: &mut Kernel, brep: &mut Brep, reach: f64) -> Result<Vec<Foo
                 .split_at_checked(e.stations.len())
                 .unwrap_or((&[], &[]));
             rest = after;
-            if !e.faces.contains(&face)
-                && stands_inside(k, brep, e, (face, sides), these, reach)?
+            if e.faces.contains(&face) {
+                continue;
+            }
+            let stands = stands_inside(k, brep, e, (face, sides), these, reach)?;
+            if stands != Stands::Not
                 && !lies_on_another(k, brep, e, &on)?
                 && leaves_the_face(k, brep, e, face, these, reach)?
             {
-                on.push(e);
+                if stands == Stands::Proved {
+                    on.push(e);
+                } else if !feet.unproved.contains(&e.id) {
+                    feet.unproved.push(e.id);
+                }
             }
         }
         if let Some(edges) = longest_line(&on, reach) {
-            lines.push(FootLine { face, edges });
+            feet.lines.push(FootLine { face, edges });
         }
     }
-    Ok(lines)
+    Ok(feet)
 }
 
 /// `answer`, or `None` where the kernel has none; a cancellation is passed on.
@@ -226,6 +242,15 @@ fn point_and_tangent(k: &Kernel, brep: &Brep, id: EdgeId, t: f64) -> Result<(Poi
     }
 }
 
+/// Whether an edge stands inside a face ([`stands_inside`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stands {
+    Not,
+    Proved,
+    /// Every point looked at says it does, and the proof was not found.
+    Unproved,
+}
+
 /// Whether `e` stands inside `face`, whose edges are `sides` and whose distance from each of `e`'s
 /// stations is `row` (the module's rule).
 fn stands_inside(
@@ -235,7 +260,7 @@ fn stands_inside(
     (face, sides): (FaceId, &[EdgeId]),
     row: &[Option<f64>],
     reach: f64,
-) -> Result<bool> {
+) -> Result<Stands> {
     let on: Vec<(f64, Point3)> = e
         .stations
         .iter()
@@ -244,7 +269,7 @@ fn stands_inside(
         .map(|(s, _)| *s)
         .collect();
     let (Some(first), Some(last)) = (on.first(), on.last()) else {
-        return Ok(false);
+        return Ok(Stands::Not);
     };
     // Only the face's own edges whose box meets this edge's can have one of its points on them.
     let mut near = Vec::new();
@@ -261,12 +286,12 @@ fn stands_inside(
         }
     }
     if !inside {
-        return Ok(false);
+        return Ok(Stands::Not);
     }
     let points: Vec<Point3> = e.stations.iter().map(|s| s.1).collect();
     let over = known(face_surface_heights(k, brep, face, &points))?.unwrap_or_default();
     if over.is_empty() || !over.iter().all(|h| h.is_some_and(|h| h.height <= reach)) {
-        return Ok(false);
+        return Ok(Stands::Not);
     }
     let whole = edge::interval(brep, e.id)?;
     // One point on the face has the stretch to its neighbours; more have the stretch between them.
@@ -277,12 +302,17 @@ fn stands_inside(
         [first.0 - half, first.0 + half]
     };
     let Some(curve) = edge::curve(brep, e.id)? else {
-        return Ok(false);
+        return Ok(Stands::Unproved);
     };
     let Some(curve) = known(curve.bspline_part(k))?.flatten() else {
-        return Ok(false);
+        return Ok(Stands::Unproved);
     };
-    proved_along(k, brep, face, &curve, range, reach)
+    let proved = proved_along(k, brep, face, &curve, range, reach)?;
+    Ok(if proved {
+        Stands::Proved
+    } else {
+        Stands::Unproved
+    })
 }
 
 /// Whether `e`'s own face stands off `face` somewhere along the part of `e` that is on it: the

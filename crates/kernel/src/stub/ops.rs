@@ -693,7 +693,7 @@ pub fn stitch_as_surface(_bodies: &[&Body], _tol: f64, _requested: bool) -> Resu
 ///
 /// # Errors
 /// Always, in the stub build.
-pub fn stitch_dividing(_bodies: &[&Body], _tol: f64, _stays_surface: bool) -> Result<(Body, Vec<crate::DividedFaces>)> {
+pub fn stitch_dividing(_bodies: &[&Body], _tol: f64, _stays_surface: bool) -> Result<(Body, crate::FeetDivided)> {
     refused("stitch")
 }
 

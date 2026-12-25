@@ -48,6 +48,16 @@ pub struct DividedFaces {
     pub pieces: usize,
 }
 
+/// What a stitch that divides faces did about the edges that stand inside one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FeetDivided {
+    /// The faces divided, an entry for each body that has any.
+    pub faces: Vec<DividedFaces>,
+    /// The middle of each edge that looks to stand inside a face and can't be proved to: the face
+    /// was not divided there.
+    pub left: Vec<Vec3>,
+}
+
 /// One piece of an isoparametric curve of a face, inside the face.
 #[derive(Clone, Debug, PartialEq)]
 pub struct IsoLine {
