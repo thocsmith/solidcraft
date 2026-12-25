@@ -215,13 +215,11 @@ fn on_common_knots(
                 .collect();
             if let Curve::Nurbs { points: given, .. } = &*slot {
                 // (the reduction leaves the ends; dividing by the weight here may round them)
-                for (to, from) in [
-                    (points.first_mut(), given.first()),
-                    (points.last_mut(), given.last()),
-                ] {
-                    if let (Some(to), Some(from)) = (to, from) {
-                        *to = *from;
-                    }
+                if let (Some(to), Some(from)) = (points.first_mut(), given.first()) {
+                    *to = *from;
+                }
+                if let (Some(to), Some(from)) = (points.last_mut(), given.last()) {
+                    *to = *from;
                 }
             }
             *slot = Curve::Nurbs {

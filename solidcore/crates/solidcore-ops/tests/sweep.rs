@@ -32,7 +32,7 @@ use solidcore_ops::sweep::{
     join_profile_arcs, loft, loft_row_params, loft_sheet, loft_to_point, loft_to_point_tangent,
     loft_to_point_through, planar_faces, project_curves, revolve, screw_sweep, sweep_placed,
     sweep_stations, Affine, CornerRefusal, Curve, DraftCorner, Ends, Join, PathCheck, SweepFrame,
-    SweepRoute, Verdict,
+    SweepRoute, UnitedKnots, Verdict,
 };
 use solidcore_ops::sweep::{
     loft_end_frames, loft_leaving, loft_sheet_with_ends, loft_with_ends, screw_sweep_faces_with,
@@ -2695,7 +2695,7 @@ fn quarter_circle(r: f64, z: f64, scale: f64) -> Curve {
 /// the circle: x² + y² = 100 at every parameter.
 #[test]
 fn a_loft_sheet_between_an_arc_and_a_curve_cut_apart_is_skinned_on_the_knots_they_need() {
-    use solidcore_ops::sweep::{loft_sheet_leaving, UnitedKnots};
+    use solidcore_ops::sweep::loft_sheet_leaving;
     let high = [
         [10.0, 0.0, 5.0],
         [9.0, 6.0, 5.0],
@@ -3615,7 +3615,7 @@ fn a_loft_sheet_with_square_ends_is_the_loft_s_skin() {
         [order(1.0, 2), order(1.0, 2)],
         [LoftEnd::Free, order(0.5, 3)],
     ] {
-        let (b, sources) = loft_sheet_with_ends(&stacked, ends, false, false).unwrap();
+        let (b, sources) = loft_sheet_with_ends(&stacked, ends, false, UnitedKnots::No).unwrap();
         assert!(b.check(CheckLevel::All).unwrap().is_valid(), "{ends:?}");
         assert!(rel(b.area(1e-8).unwrap(), 280.0) < 1e-9, "{ends:?}");
         let mut sides: Vec<Vec<usize>> = sources.expect("traced");
@@ -3630,7 +3630,8 @@ fn a_loft_sheet_with_square_ends_is_the_loft_s_skin() {
     let flare = [centred(5.0, 0.0), centred(10.0, 12.0)];
     let mut areas = Vec::new();
     for o in 1..=3 {
-        let (sheet, _) = loft_sheet_with_ends(&flare, [order(1.0, o); 2], false, false).unwrap();
+        let (sheet, _) =
+            loft_sheet_with_ends(&flare, [order(1.0, o); 2], false, UnitedKnots::No).unwrap();
         let solid = lofted(&flare, [order(1.0, o); 2]);
         let caps = 10.0 * 10.0 + 20.0 * 20.0;
         let area = sheet.area(1e-9).unwrap();
@@ -3645,7 +3646,7 @@ fn a_loft_sheet_with_square_ends_is_the_loft_s_skin() {
         "{areas:?}"
     );
     assert!(matches!(
-        loft_sheet_with_ends(&stacked, [LoftEnd::Free; 2], false, false),
+        loft_sheet_with_ends(&stacked, [LoftEnd::Free; 2], false, UnitedKnots::No),
         Err(Error::Argument)
     ));
     for bad in [
@@ -3655,7 +3656,7 @@ fn a_loft_sheet_with_square_ends_is_the_loft_s_skin() {
         order(1.0, 4),
     ] {
         assert!(matches!(
-            loft_sheet_with_ends(&stacked, [bad, LoftEnd::Free], false, false),
+            loft_sheet_with_ends(&stacked, [bad, LoftEnd::Free], false, UnitedKnots::No),
             Err(Error::Argument)
         ));
     }
@@ -3700,7 +3701,7 @@ fn an_open_planar_loft_sheet_with_square_ends_leaves_square_to_its_planes() {
         [sq(1.0, 2), sq(1.0, 2)],
         [sq(1.0, 3), LoftEnd::Free],
     ] {
-        let (b, sources) = loft_sheet_with_ends(&stacked, ends, false, false).unwrap();
+        let (b, sources) = loft_sheet_with_ends(&stacked, ends, false, UnitedKnots::No).unwrap();
         assert!(b.check(CheckLevel::All).unwrap().is_valid(), "{ends:?}");
         assert!(rel(b.area(1e-8).unwrap(), want_area) < 1e-9, "{ends:?}");
         let (rec, _) = b.to_record().unwrap();
@@ -3749,7 +3750,7 @@ fn an_open_planar_loft_sheet_with_square_ends_leaves_square_to_its_planes() {
         ([sq(1.0, 3), LoftEnd::Free], Some(3), None),
         ([LoftEnd::Free, sq(1.0, 3)], None, Some(3)),
     ] {
-        let (b, sources) = loft_sheet_with_ends(&pair, ends, false, false).unwrap();
+        let (b, sources) = loft_sheet_with_ends(&pair, ends, false, UnitedKnots::No).unwrap();
         assert!(b.check(CheckLevel::All).unwrap().is_valid(), "{ends:?}");
         let (rec, _) = b.to_record().unwrap();
         assert_eq!(
@@ -3831,7 +3832,7 @@ fn an_open_planar_loft_sheet_with_square_ends_leaves_square_to_its_planes() {
         &[spline_z0, spline_z50],
         [sq(1.0, 1), LoftEnd::Free],
         false,
-        false,
+        UnitedKnots::No,
     )
     .unwrap();
     assert!(spline_pair.check(CheckLevel::All).unwrap().is_valid());
@@ -3871,7 +3872,7 @@ fn an_open_planar_loft_sheet_with_square_ends_leaves_square_to_its_planes() {
         &[quarter(0.0), tilted_wide_arc],
         [sq(1.0, 1), LoftEnd::Free],
         false,
-        false,
+        UnitedKnots::No,
     )
     .unwrap();
     assert!(tilted.check(CheckLevel::All).unwrap().is_valid());
@@ -3908,7 +3909,7 @@ fn an_open_planar_loft_sheet_with_square_ends_leaves_square_to_its_planes() {
             &[straight, arc_z50.clone()],
             [sq(1.0, 1), LoftEnd::Free],
             false,
-            false
+            UnitedKnots::No
         )),
         "an end square to its section needs planar sections"
     );
@@ -3927,7 +3928,7 @@ fn an_open_planar_loft_sheet_with_square_ends_leaves_square_to_its_planes() {
             &[non_planar, arc_z50],
             [sq(1.0, 1), LoftEnd::Free],
             false,
-            false
+            UnitedKnots::No
         )),
         "an end square to its section needs planar sections"
     );
@@ -3944,7 +3945,7 @@ fn an_open_planar_loft_sheet_with_square_ends_leaves_square_to_its_planes() {
             &[quarter(0.0), shifted_arc_z0],
             [sq(1.0, 1), LoftEnd::Free],
             false,
-            false
+            UnitedKnots::No
         )),
         "the next section's centre lies in the end section's plane: no side to leave to"
     );
@@ -3958,7 +3959,7 @@ fn an_open_planar_loft_sheet_with_square_ends_leaves_square_to_its_planes() {
             &stacked,
             [drafted, LoftEnd::Free],
             false,
-            false
+            UnitedKnots::No
         )),
         "a drafted end needs a closed section"
     );
