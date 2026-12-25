@@ -67,6 +67,9 @@ struct Run {
 /// A side of the face's box: the parameter it holds (0 u, 1 v), and whether at the high end.
 type Side = (usize, bool);
 
+/// Control points `(wx, wy, wz, w)`, row by row.
+type Rows = Vec<Vec<[f64; 4]>>;
+
 /// `pair[axis]`, for an axis that is 0 or 1.
 fn at<T: Copy>(pair: [T; 2], axis: usize) -> T {
     let [u, v] = pair;
@@ -235,7 +238,7 @@ impl<'a> Grid<'a> {
     }
 
     /// This grid over `[a, b]` along `axis`, the other way untouched.
-    fn cut(&self, axis: usize, a: f64, b: f64) -> Result<(Vec<f64>, Vec<Vec<[f64; 4]>>), Error> {
+    fn cut(&self, axis: usize, a: f64, b: f64) -> Result<(Vec<f64>, Rows), Error> {
         let mut knots = Vec::new();
         let mut lines = Vec::new();
         for line in self.lines(axis) {
