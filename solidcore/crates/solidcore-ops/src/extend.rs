@@ -72,7 +72,7 @@ use solidcore::surface::surface::Surface;
 use solidcore::topology::brep::p1 as brep_p1;
 use solidcore::topology::brep::sheet::{merged_faces, one_surface, sheet_of, sheet_on, Pieces};
 use solidcore::topology::brep::side_extend::extended_side;
-use solidcore::topology::brep::trim_extend::beside::SideOn;
+use solidcore::topology::brep::trim_extend::beside::{carried, SideOn};
 use solidcore::topology::brep::trim_extend::corner::corner_distances;
 use solidcore::topology::brep::trim_extend::curved::{extend_trim_keeping_on_surface, Neighbours};
 use solidcore::topology::brep::trim_extend::extend_trim_beside;
@@ -640,6 +640,45 @@ pub fn side_is_uniform(
             Err(_) => Ok(None),
         }
     })
+}
+
+/// How far the body of `side`, a record edge next to `edge` of the one-face `sheet`, carries it on
+/// past their corner before that body ends, up to about `reach`, and points along that way
+/// ([`solidcore::topology::brep::trim_extend::beside::carried`]). For a side that lies on several
+/// bodies, to choose between them. Nothing is built.
+///
+/// # Errors
+/// [`Error::Argument`] for edges past the record's list or a reach or `within` that is not finite and
+/// positive; [`Error::Unsupported`] for a sheet of several faces; the kernel's errors.
+pub fn side_carried(
+    sheet: &Body,
+    order: &Order,
+    edge: usize,
+    side: SideBeside<'_>,
+    reach: f64,
+) -> Result<(f64, Vec<[f64; 3]>)> {
+    let positive = |x: f64| x.is_finite() && x > 0.0;
+    if !(positive(reach) && positive(side.within)) {
+        return Err(Error::Argument);
+    }
+    let picked = *order.edges.get(edge).ok_or(Error::Argument)?;
+    let beside = *order.edges.get(side.edge).ok_or(Error::Argument)?;
+    // a copy of its own: it may be the sheet itself
+    let on = side.on.copy()?.into_inner();
+    read_body("side_carried", sheet, |k, b| {
+        let faces = brep_p1::faces(b, None)?;
+        let [f] = faces.as_slice() else {
+            return Ok(Err(Error::Unsupported("a sheet of several faces")));
+        };
+        let side = SideOn {
+            edge: beside,
+            sheet: &on,
+            within: side.within,
+        };
+        let found = carried(k, b, *f, picked, side, reach)?;
+        let along = found.along.iter().map(|p| [p.x, p.y, p.z]).collect();
+        Ok(Ok((found.length, along)))
+    })?
 }
 
 /// An extension with nothing to say about it.

@@ -12,7 +12,8 @@
 //!   the one that turns least. Across a crease of the sheet the side turns with it, and is two
 //!   curves;
 //! - where no face goes on, the sheet has ended: on along the last face's surface, continued. The
-//!   side then has no kink at the sheet's end. The caller says that it ended.
+//!   side then has no kink at the sheet's end. The caller says that it ended. Past a gap in the
+//!   sheet it stays on that surface: it is not taken up by the faces behind the gap.
 //!
 //! A side cut by a plane goes on in that plane the same way, a plane that never ends
 //! ([`plane_of`]).
@@ -151,11 +152,6 @@ pub(super) fn section(
     reach: f64,
     tol: f64,
 ) -> Result<Vec<Curve>> {
-    let none = || {
-        unsupported(
-            "the face's surface and the sheet its side lies on share no curve that goes on past the side's end",
-        )
-    };
     let sheet = match &beside.on {
         On::Plane(origin, normal) => {
             // twice as wide as the side can go
@@ -166,32 +162,82 @@ pub(super) fn section(
                 2.0 * reach,
             )?;
             let shared = shared_curves(k, s, &plane, tol)?;
-            let way =
-                best(ways_on(k, &shared, from, heading, beside.within, tol)?).ok_or_else(none)?;
+            let way = best(ways_on(k, &shared, from, heading, beside.within, tol)?)
+                .ok_or_else(no_way_on)?;
             return Ok(vec![run_from(k, &way, way.to, from, beside.within, tol)?]);
         }
         On::Sheet(sheet) => sheet,
     };
+    let walk = walk(k, s, sheet, beside.within, from, heading, reach, tol)?;
+    if walk.curves.is_empty() {
+        return Err(no_way_on());
+    }
+    Ok(walk.curves)
+}
+
+fn no_way_on() -> SolidError {
+    unsupported(
+        "the face's surface and the body its side lies on share no curve that goes on past the side's end (one ends there, or they cross at too small an angle to tell)",
+    )
+}
+
+/// Where a side goes over a sheet ([`walk`]).
+struct Walk {
+    /// The curves it runs on along, each from the end of the one before it.
+    curves: Vec<Curve>,
+    /// Points along those of them that are on the sheet, and how long they are together.
+    on: Vec<Point3>,
+    length: f64,
+}
+
+/// The last curve of a [`walk`].
+struct Last {
+    /// Its face, and its place among the curves shared with that.
+    face: FaceId,
+    place: usize,
+    /// The parameters it runs between there.
+    from: f64,
+    to: f64,
+    /// Where it starts, and how long the curves before it are.
+    start: Point3,
+    before: f64,
+}
+
+/// The way over `sheet` of a side that lies within `within` of it ([`section`]). It ends whatever the
+/// curves are: every step but one that lengthens the last curve adds a curve, every step makes the
+/// way longer or is the last, and there are at most [`MAX_PIECES`].
+#[allow(clippy::too_many_arguments)]
+fn walk(
+    k: &Kernel,
+    s: &Surface,
+    sheet: &RefCell<Brep>,
+    within: f64,
+    from: Point3,
+    heading: Vec3,
+    reach: f64,
+    tol: f64,
+) -> Result<Walk> {
     // each face's surface, continued as itself as far as the side can go, met with the face's
     let faces = sheet.borrow().face_list().to_vec();
     let mut shared: Vec<(FaceId, Vec<Curve>)> = Vec::new();
-    let mut out: Vec<Curve> = Vec::new();
+    let mut out = Walk {
+        curves: Vec::new(),
+        on: Vec::new(),
+        length: 0.0,
+    };
     let (mut at, mut way, mut run) = (from, heading, 0.0_f64);
-    let mut under: Option<FaceId> = None;
     let mut ended = false;
-    // the last curve: its place among its face's, and where it left off from
-    let mut last: Option<(usize, f64, Point3, f64)> = None;
-    while run < reach {
-        if out.len() >= MAX_PIECES {
-            return Err(unsupported(
-                "a side over more faces of a sheet than are followed",
-            ));
+    let mut last: Option<Last> = None;
+    for _ in 0..MAX_PIECES {
+        if run >= reach {
+            return Ok(out);
         }
-        let near = if out.is_empty() {
-            beside.within.max(10.0 * tol)
+        let near = if out.curves.is_empty() {
+            within.max(10.0 * tol)
         } else {
             10.0 * tol
         };
+        let under = last.as_ref().map(|l| l.face);
         let mut here: Vec<FaceId> = Vec::new();
         for &f in &faces {
             if ended {
@@ -236,31 +282,135 @@ pub(super) fn section(
         }
         ended = on.is_none();
         let Some((f, leaving, to)) = on.or(past) else {
-            // nowhere to go on from the corner; farther on, as far as it went
-            return if out.is_empty() { Err(none()) } else { Ok(out) };
+            // nowhere to go on: as far as it went
+            return Ok(out);
         };
         let place = shared
             .iter()
             .find(|(g, _)| *g == f)
-            .and_then(|(_, curves)| curves.iter().position(|c| std::ptr::eq(c, leaving.curve)));
-        // past the sheet's end along the same curve it is one curve, not two
-        let (start, from, near, before) = match last {
-            Some((i, from, start, before)) if ended && under == Some(f) && place == Some(i) => {
-                out.pop();
-                (start, from, beside.within.max(10.0 * tol), before)
-            }
-            _ => (at, leaving.from, near, run),
+            .and_then(|(_, curves)| curves.iter().position(|c| std::ptr::eq(c, leaving.curve)))
+            .ok_or_else(|| SolidError::invalid_input(super::OP, "a shared curve of no face"))?;
+        // past the sheet's end along the same curve it is one curve, not two; from a closed curve's
+        // seam, where the way on starts at the curve's other end, it is a new one
+        let whole = leaving.curve.natural_interval();
+        let half = 0.5 * (whole.max() - whole.min());
+        let goes_on = |l: &Last| {
+            l.face == f
+                && l.place == place
+                && (l.to - leaving.from).abs() < half
+                && (l.to > l.from) == (to > leaving.from)
+        };
+        let joined = last.take().filter(|l| ended && goes_on(l));
+        let lengthens = joined.is_some();
+        let (start, from, near, before) = match joined {
+            Some(l) => (l.start, l.from, within.max(10.0 * tol), l.before),
+            None => (at, leaving.from, near, run),
         };
         let curve = run_from(k, &Leaving { from, ..leaving }, to, start, near, tol)?;
-        last = place.map(|i| (i, from, start, before));
-        under = Some(f);
+        let long = before + length(k, &curve)?;
+        if long <= run + tol {
+            // no farther than it was
+            return Ok(out);
+        }
+        if lengthens {
+            out.curves.pop();
+        }
+        if !ended {
+            out.on.extend(along(k, &curve)?);
+            out.length = long;
+        }
+        last = Some(Last {
+            face: f,
+            place,
+            from,
+            to,
+            start,
+            before,
+        });
         let span = curve.natural_interval();
         at = curve.evaluate_point(k, span.max())?;
         way = heading_at(k, &curve, span.max(), true, 1.0)?;
-        run = before + length(k, &curve)?;
-        out.push(curve);
+        run = long;
+        out.curves.push(curve);
     }
-    Ok(out)
+    if run >= reach {
+        return Ok(out);
+    }
+    Err(unsupported(
+        "a side over more faces of a sheet than are followed",
+    ))
+}
+
+/// How far a sheet carries a side ([`carried`]).
+#[derive(Clone, Debug)]
+pub struct Carried {
+    /// How long the side runs on over the sheet from its corner before the sheet ends.
+    pub length: f64,
+    /// Points along that, from the corner on; none where the sheet ends at the corner.
+    pub along: Vec<Point3>,
+}
+
+/// How far the sheet of `side`, an edge next to `e` on the outer loop of face `f` of `b`, carries it
+/// on past their corner before the sheet ends, up to about `reach` ([`section`]'s way, nothing
+/// built). For a side that lies on several, to choose between them.
+///
+/// # Errors
+///
+/// `InvalidInput` for a face without a surface or edges not next to each other on its outer loop;
+/// `Unsupported` for a sheet of too many faces under the side; those of the intersections.
+pub fn carried(
+    k: &mut Kernel,
+    b: &Brep,
+    f: FaceId,
+    e: EdgeId,
+    side: SideOn<'_>,
+    reach: f64,
+) -> Result<Carried> {
+    let tol = b.tolerance();
+    let own = b
+        .face(f)?
+        .surface
+        .as_ref()
+        .ok_or_else(|| SolidError::invalid_input(super::OP, "a face without a surface"))?;
+    let loops = super::loops_of(k, b, f)?;
+    let outer = loops
+        .first()
+        .ok_or_else(|| SolidError::invalid_input(super::OP, "a face without loops"))?;
+    let n = outer.len();
+    let next_to = |i: usize| outer.get(i % n).filter(|u| u.edge == side.edge);
+    let at = outer.iter().position(|u| u.edge == e);
+    let found = at.and_then(|at| {
+        let before = next_to(at + n - 1).map(|u| (u, true));
+        before.or_else(|| next_to(at + 1).map(|u| (u, false)))
+    });
+    let Some((u, before)) = found else {
+        return Err(SolidError::invalid_input(
+            super::OP,
+            "a side not next to the edge on the face's outer loop",
+        ));
+    };
+    let (from, heading) = if before {
+        (u.end(k)?, u.direction(k, true)?)
+    } else {
+        (u.start(k)?, -u.direction(k, false)?)
+    };
+    let whole = native_failure(grown(k, own, &BoxSide::ALL, Continuity::Natural, reach))?;
+    let s = whole.as_ref().unwrap_or(own);
+    let sheet = RefCell::new(brep_copy(k, side.sheet)?);
+    let walk = walk(
+        k,
+        s,
+        &sheet,
+        side.within.max(tol),
+        from,
+        heading,
+        reach,
+        tol,
+    )?;
+    Ok(Carried {
+        length: walk.length,
+        along: walk.on,
+    })
 }
 
 /// A plane face `half` wide each way about `at`, of unit normal `normal`.
@@ -414,11 +564,9 @@ fn stays_to(
             let mut curve = curve.copy(k)?;
             let mut span = edge.interval;
             curve.trim(k, &mut span, TrimMode::Silent)?;
-            stops.extend(
-                crossings(k, leaving.curve, &curve, at, tol)?
-                    .into_iter()
-                    .map(|(_, _, t)| t),
-            );
+            // (one the side runs along, a border of the sheet, can have no crossing to find)
+            let found = native_failure(crossings(k, leaving.curve, &curve, at, tol))?;
+            stops.extend(found.into_iter().flatten().map(|(_, _, t)| t));
         }
     }
     let forward = leaving.to > leaving.from;
@@ -484,17 +632,19 @@ fn run_from(
     Ok(Curve::from(spline))
 }
 
+/// Points along `c`, its ends among them, [`LENGTH_STEPS`] chords.
+fn along(k: &Kernel, c: &Curve) -> Result<Vec<Point3>> {
+    let span = c.natural_interval();
+    (0..=LENGTH_STEPS)
+        .map(|i| c.evaluate_point(k, span.evaluate(f64::from(i) / f64::from(LENGTH_STEPS))))
+        .collect()
+}
+
 /// About how long `c` is: its chords added up.
 fn length(k: &Kernel, c: &Curve) -> Result<f64> {
-    let span = c.natural_interval();
-    let mut last = c.evaluate_point(k, span.min())?;
-    let mut sum = 0.0;
-    for i in 1..=LENGTH_STEPS {
-        let p = c.evaluate_point(k, span.evaluate(f64::from(i) / f64::from(LENGTH_STEPS)))?;
-        sum += (p - last).length();
-        last = p;
-    }
-    Ok(sum)
+    let points = along(k, c)?;
+    let chords = points.iter().zip(points.iter().skip(1));
+    Ok(chords.map(|(a, z)| (*z - *a).length()).sum())
 }
 
 #[cfg(test)]

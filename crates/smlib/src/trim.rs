@@ -4,6 +4,13 @@
 
 use serde_json::json;
 pub use solidcore_ops::extend::{ExtendNote, Measure};
+/// What [`Brep::untrim_face`] does with the face's outer boundary (`true` and `false` convert:
+/// back on the surface's box, kept).
+pub use solidcore_ops::untrim::Outer;
+
+use crate::sweeps::Curve;
+use crate::trace;
+use crate::{Brep, Result, core};
 
 /// The sides of a sheet that stay on what they lie on when it is extended
 /// ([`Brep::extend_sheet_beside`]).
@@ -14,13 +21,6 @@ pub struct Sides<'a> {
     /// Where given, a curved side on none of them that lies in a plane within this stays in it.
     pub planes: Option<f64>,
 }
-/// What [`Brep::untrim_face`] does with the face's outer boundary (`true` and `false` convert:
-/// back on the surface's box, kept).
-pub use solidcore_ops::untrim::Outer;
-
-use crate::sweeps::Curve;
-use crate::trace;
-use crate::{Brep, Result, core};
 
 /// How [`Brep::extend_sheet`] continues a surface past its side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,6 +198,16 @@ impl Brep {
     /// several sides and has to choose their order.
     pub fn side_is_uniform(&self, point: [f64; 3], tolerance: f64, how: Continuation) -> Result<Option<bool>> {
         core::trim::side_is_uniform(self.core(), point, tolerance, how)
+    }
+
+    /// How far the body of `side` (a point on a side of `self`, that body, how near the side lies to
+    /// it) carries it on past its corner with the edge nearest `point` before the body ends, up to
+    /// about `reach`, and points along that way: solidcore-ops'
+    /// [`solidcore_ops::extend::side_carried`]. Nothing is built. For a side that lies on several
+    /// bodies, to choose between them.
+    pub fn side_carried(&self, point: [f64; 3], side: ([f64; 3], &Brep, f64), tolerance: f64, reach: f64) -> Result<(f64, Vec<[f64; 3]>)> {
+        let (at, on, within) = side;
+        core::trim::side_carried(self.core(), point, at, on.core(), within, tolerance, reach)
     }
 
     /// How far each edge of `self` nearest one of `points` (within `tolerance`) moves across its

@@ -141,3 +141,31 @@ fn sides_that_meet_before_the_distance_are_refused() {
         "{refused:?}"
     );
 }
+
+/// Along (3, 1) a sheet that ends at (6, 2) carries the lower side √40, one that ends at (60, 20) ten
+/// times as far, and one that ends at the corner not at all.
+#[test]
+fn how_far_a_sheet_carries_a_side_is_told() {
+    let mut k = Kernel::default();
+    let b = face(&mut k);
+    let f = *b.face_list().first().expect("a face");
+    let (e, edge) = (
+        edge_at(&k, &b, [0.0, 10.0, 0.0]),
+        edge_at(&k, &b, [-15.0, 0.0, 0.0]),
+    );
+    for (from, far, want) in [
+        ([0.0, 0.0], [6.0, 2.0], 40.0_f64.sqrt()),
+        ([0.0, 0.0], [60.0, 20.0], 4000.0_f64.sqrt()),
+        ([-30.0, 0.0], [0.0, 0.0], 0.0),
+    ] {
+        let sheet = wall(&mut k, from, far);
+        let side = SideOn {
+            edge,
+            sheet: &sheet,
+            within: 1e-6,
+        };
+        let got = carried(&mut k, &b, f, e, side, 100.0).expect("read");
+        assert!((got.length - want).abs() < 1e-6, "{far:?}: {got:?}");
+        assert_eq!(got.along.is_empty(), want == 0.0, "{far:?}");
+    }
+}

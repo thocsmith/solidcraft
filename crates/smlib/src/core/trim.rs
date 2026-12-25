@@ -178,6 +178,30 @@ pub(crate) fn side_is_uniform(sheet: &Body, point: [f64; 3], tol: f64, how: Cont
     ops_as(CALL, &[("sheet", sheet)], extend_error, || solidcore_ops::extend::side_is_uniform(sheet, &order, edge, how))
 }
 
+/// How far `on` carries the side of `sheet` nearest `side`, next to its edge nearest `point`, past
+/// their corner before it ends, and points along that way: solidcore-ops'
+/// [`solidcore_ops::extend::side_carried`]. Both are picked within `tol`.
+pub(crate) fn side_carried(
+    sheet: &Body,
+    point: [f64; 3],
+    side: [f64; 3],
+    on: &Body,
+    within: f64,
+    tol: f64,
+    reach: f64,
+) -> Result<(f64, Vec<[f64; 3]>)> {
+    const CALL: &str = "smlib_side_carried";
+    if !point.iter().chain(&side).all(|x| x.is_finite()) || !tol.is_finite() || !(tol > 0.0) {
+        return Err(Error::Argument);
+    }
+    let order = sheet.own_order();
+    let candidates = extend_candidates(CALL, sheet, &order)?;
+    let nearest = |p, i| nearest_edge(CALL, sheet, &order, &candidates, p, tol)?.ok_or(Error::NoMatch { point: i });
+    let edge = nearest(point, 0)?;
+    let beside = solidcore_ops::extend::SideBeside { edge: nearest(side, 1)?, on, within };
+    ops_as(CALL, &[("sheet", sheet)], extend_error, || solidcore_ops::extend::side_carried(sheet, &order, edge, beside, reach))
+}
+
 /// The edges of `sheet` an extension may pick, in the order the capi met them: one face's loops in
 /// its loop order, so a pick at a corner keeps the edge it always kept.
 fn extend_candidates(call: &'static str, sheet: &Body, order: &solidcore_ops::Order) -> Result<Vec<usize>> {
