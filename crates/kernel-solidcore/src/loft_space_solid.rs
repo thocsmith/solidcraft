@@ -123,7 +123,8 @@ fn closed_end(walls: &Body, edges: &[usize], section: usize) -> Result<Body> {
         e @ (KernelError::Stopped(_) | KernelError::Internal(_)) => e,
         e => unclosed(&e.failed_words().unwrap_or_else(|| e.to_string())),
     })?;
-    if !holds_its_edges(cap.record(), &cap.smlib()?)? {
+    let faces = cap.smlib()?;
+    if !holds_its_edges(cap.record(), &faces)? {
         return Err(unclosed("the surface fitted through it is not proved to run along it all the way"));
     }
     Ok(cap)
