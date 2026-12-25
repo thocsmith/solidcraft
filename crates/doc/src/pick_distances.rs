@@ -113,8 +113,12 @@ fn sheet_id(name: &str, earlier: &[Feature]) -> Value {
 
 /// The kinds of `features` that have distances an older build keeps but doesn't read, each once: a
 /// model saved with the design says it was computed with them ([`crate::SavedModel::reads_own_distances`]).
+/// A Surface Offset's distances that vary are named beside those that don't: a build can read the
+/// ones and not the others.
 pub(crate) fn kinds(features: &[Feature]) -> BTreeSet<&'static str> {
-    features.iter().filter(|f| own(f, &[]).is_some()).map(|f| f.kind.kind_key()).collect()
+    let varies = |f: &Feature| matches!(&f.kind, FeatureKind::SurfaceOffset { varying, .. } if !varying.is_empty());
+    let own = features.iter().filter(|f| own(f, &[]).is_some());
+    own.flat_map(|f| std::iter::once(f.kind.kind_key()).chain(varies(f).then_some("surface_offset_varying"))).collect()
 }
 
 /// The most distances a message names.

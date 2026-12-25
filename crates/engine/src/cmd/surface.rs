@@ -7,7 +7,7 @@ use solidcraft_doc::{
     RuledMode, SurfaceFilletType, TrimCurves, expr::Kind,
 };
 use solidcraft_doc::{BodyName, SketchId};
-use solidcraft_doc::{Dir, FacePick, Position};
+use solidcraft_doc::{Dir, FacePick, Position, SizePlaces, VaryingFaceDistance};
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::{Construction, Continuity};
 
@@ -798,36 +798,7 @@ fn offset(s: &mut Session, p: &Value) -> Result<Value> {
     if faces.is_empty() || faces.len() > 10_000 {
         return Err(bad(cmd, "`faces` must list points on the faces to offset"));
     }
-    // one distance for every face, or (#34044) a list: each pick's own, in the order of `faces`
-    let face_distances = match p.get("distance") {
-        Some(Value::Array(list)) => {
-            if list.len() != faces.len() {
-                return Err(bad(
-                    cmd,
-                    format!(
-                        "`distance` lists {} distances for {} picked faces: give one per point of `faces`, in its order, or one for all",
-                        list.len(),
-                        faces.len()
-                    ),
-                ));
-            }
-            let mut each = Vec::with_capacity(list.len());
-            for (i, v) in list.iter().enumerate() {
-                let e = expr(&serde_json::json!({ "d": v }), "d").ok_or_else(|| bad(cmd, format!("`distance[{i}]` {}", expr_problem(Some(v)))))?;
-                check_expr(s, &e, Kind::Length, cmd, &format!("distance[{i}]"))?;
-                each.push(e);
-            }
-            each
-        }
-        _ => Vec::new(),
-    };
-    let distance = match face_distances.first() {
-        Some(first) => first.clone(),
-        None => required_expr(p, "distance", cmd, "`distance` is required")?,
-    };
-    check_expr(s, &distance, Kind::Length, cmd, "distance")?;
-    // one expression in every entry is that distance for every face: saved as one, as before
-    let face_distances = if face_distances.iter().all(|e| *e == distance) { Vec::new() } else { face_distances };
+    let (distance, face_distances, varying) = offset_distances(s, p, faces.len(), cmd)?;
     let tolerance = expr(p, "tolerance");
     if let Some(t) = &tolerance {
         check_expr(s, t, Kind::Length, cmd, "tolerance")?;
@@ -837,6 +808,7 @@ fn offset(s: &mut Session, p: &Value) -> Result<Value> {
         body: str_(p, "body").map(BodyName::from),
         distance,
         face_distances,
+        varying,
         distances_saved_with: None,
         chain: bool_(p, "chain").unwrap_or(false),
         tolerance,
@@ -845,6 +817,62 @@ fn offset(s: &mut Session, p: &Value) -> Result<Value> {
         shown_pick: false,
     };
     add_feature(s, p, pick_frame(s, kind))
+}
+
+/// Surface Offset's `distance`, as the feature saves it: its one distance, each pick's own where they
+/// differ, and those that vary. One for every face, or (#34044) a list, each pick's own, in the
+/// order of `faces`; either may vary across the face (#34045, [`one_or_varying`]).
+fn offset_distances(s: &Session, p: &Value, faces: usize, cmd: &str) -> Result<(Expr, Vec<Expr>, Vec<VaryingFaceDistance>)> {
+    let every = |(distance, places): (Expr, Option<SizePlaces>)| {
+        let varying = places.map(|places| VaryingFaceDistance { face: None, places });
+        (distance, Vec::new(), varying.into_iter().collect())
+    };
+    let list = match p.get("distance") {
+        None | Some(Value::Null) => return Err(bad(cmd, "`distance` is required")),
+        Some(Value::Array(list)) => list,
+        Some(one) => return Ok(every(one_or_varying(s, one, "distance", VaryingFaceDistance::PLACES, cmd)?)),
+    };
+    if list.len() != faces {
+        return Err(bad(
+            cmd,
+            format!(
+                "`distance` lists {} distances for {faces} picked faces: give one per point of `faces`, in its order, or one for all",
+                list.len()
+            ),
+        ));
+    }
+    let mut each = Vec::with_capacity(list.len());
+    for (i, v) in list.iter().enumerate() {
+        each.push(one_or_varying(s, v, &format!("distance[{i}]"), VaryingFaceDistance::PLACES, cmd)?);
+    }
+    let first = each.first().cloned().ok_or_else(|| bad(cmd, "`distance` is required"))?;
+    // the same in every entry is that distance for every face: saved as one, as before
+    if each.iter().all(|one| *one == first) {
+        return Ok(every(first));
+    }
+    let (own, places): (Vec<Expr>, Vec<Option<SizePlaces>>) = each.into_iter().unzip();
+    let (distance, _) = first;
+    let varying =
+        places.into_iter().enumerate().filter_map(|(i, places)| places.map(|places| VaryingFaceDistance { face: Some(i), places })).collect();
+    let own = if own.iter().all(|e| *e == distance) { Vec::new() } else { own };
+    Ok((distance, own, varying))
+}
+
+/// A length, or one that varies between two places ([`varying_size`]; `places` says where they go),
+/// as a feature saves it: its own size and, where it varies, the places. `at` is the parameter's
+/// name for messages.
+fn one_or_varying(s: &Session, given: &Value, at: &str, places: &str, cmd: &str) -> Result<(Expr, Option<SizePlaces>)> {
+    if let Value::Object(varying) = given {
+        // the places can be anywhere, so one size at each is one length, saved as one; a length
+        // is the same however it is written, both read in the design's units
+        let (own, places) = varying_size(s, varying, at, places, cmd)?;
+        let first = Expr::new(s.doc.with_design_unit(&own, Kind::Length));
+        let one = places.then.iter().all(|next| is_stored_length(s, Some(&Value::from(next.size.as_str())), &first));
+        return Ok((own, (!one).then_some(places)));
+    }
+    let own = expr(&serde_json::json!({ "length": given }), "length").ok_or_else(|| bad(cmd, format!("`{at}` {}", expr_problem(Some(given)))))?;
+    check_expr(s, &own, Kind::Length, cmd, at)?;
+    Ok((own, None))
 }
 
 /// Surface Offset's `corners` (#32027): `"extended"` (the default: faces across a sharp edge move
@@ -1583,20 +1611,13 @@ fn thicken_body(s: &mut Session, p: &Value) -> Result<Value> {
     add_feature(s, p, kind)
 }
 
-/// Surface Thicken's `thickness` (#34045): one length, or one that varies between two places
-/// ([`varying_size`]). Whether it stays on one side of zero over the sheet is the kernel's to check.
-fn thicken_thickness(s: &Session, p: &Value, cmd: &str) -> Result<(Expr, Option<solidcraft_doc::SizePlaces>)> {
-    if let Some(Value::Object(varying)) = p.get("thickness") {
-        // the places can be anywhere, so one size at each is one thickness, saved as one; a length
-        // is the same however it is written, both read in the design's units
-        let (thickness, places) = varying_size(s, varying, "thickness", solidcraft_doc::VARYING_THICKNESS_PLACES, cmd)?;
-        let first = Expr::new(s.doc.with_design_unit(&thickness, Kind::Length));
-        let one = places.then.iter().all(|next| is_stored_length(s, Some(&Value::from(next.size.as_str())), &first));
-        return Ok((thickness, (!one).then_some(places)));
+/// Surface Thicken's `thickness` (#34045, [`one_or_varying`]). Whether it stays on one side of zero
+/// over the sheet is the kernel's to check.
+fn thicken_thickness(s: &Session, p: &Value, cmd: &str) -> Result<(Expr, Option<SizePlaces>)> {
+    match p.get("thickness") {
+        None | Some(Value::Null) => Err(bad(cmd, "`thickness` is required")),
+        Some(given) => one_or_varying(s, given, "thickness", solidcraft_doc::VARYING_THICKNESS_PLACES, cmd),
     }
-    let thickness = required_expr(p, "thickness", cmd, "`thickness` is required")?;
-    check_expr(s, &thickness, Kind::Length, cmd, "thickness")?;
-    Ok((thickness, None))
 }
 
 fn extend(s: &mut Session, p: &Value) -> Result<Value> {
@@ -8816,6 +8837,217 @@ mod tests {
         let warning = reply["warning"].as_str().unwrap_or_default();
         assert!(warning.contains("its own distance, 4 mm, is dropped for 2 mm"), "{reply}");
         is(&s, 440.0);
+    }
+
+    /// A flat wall on y = 0 of three faces, x = 0..40, 40..80 and 80..120, 40 high.
+    #[cfg(feature = "solidcore")]
+    fn long_wall(s: &mut Session) {
+        run(s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+        run(s, "sketch.line", json!({"points": [[0, 0], [40, 0], [80, 0], [120, 0]]}));
+        run(s, "sketch.finish", json!({}));
+        run(s, "surface.extrude", json!({"sketch": "S", "curves": ["l1", "l2", "l3"], "distance": 40, "body_name": "W"}));
+    }
+
+    /// The area of a strip 40 high of [`long_wall`], `run` long, moved by a distance that changes by
+    /// `rise` along it: it leans, 40 · √(run² + rise²).
+    #[cfg(feature = "solidcore")]
+    fn leaning(run: f64, rise: f64) -> f64 {
+        40.0 * run.hypot(rise)
+    }
+
+    /// The issue's halfway sheet (#34045): `long_wall` moved by 3 up to x = 40, by 3 falling to 1.5
+    /// from there to x = 80, and by 1.5 past it. The faces agree along both edges they share, so
+    /// they stay one sheet: y = -3 to y = -1.5, of area 40·40 + 40·√(40² + 1.5²) + 40·40. The
+    /// feature saves each pick's own first distance and the places of the one that varies, and
+    /// builds the same after a save and open.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn offset_surface_takes_a_distance_that_varies_across_a_face() {
+        let mut s = Session::default();
+        long_wall(&mut s);
+        let faces = json!([[20, 0, 20], [60, 0, 20], [100, 0, 20]]);
+        let distance = json!([3, along_x(40.0, 3.0, 80.0, 1.5), 1.5]);
+        run(&mut s, "surface.offset", json!({"body": "W", "faces": faces, "distance": distance, "body_name": "O", "name": "Off"}));
+        let check = |s: &Session, what: &str| {
+            let want = 1600.0 + leaning(40.0, 1.5) + 1600.0;
+            assert!((area(s, "O") - want).abs() < 1e-6, "{what}: {} for {want}", area(s, "O"));
+            let b = bbox(s, "O");
+            assert!((b.min.y + 3.0).abs() < 1e-9 && (b.max.y + 1.5).abs() < 1e-9, "{what}: {b:?}");
+            let FeatureKind::SurfaceOffset { distance, face_distances, varying, .. } = &s.doc.find_feature("Off").unwrap().kind else {
+                panic!("{what}: an offset")
+            };
+            assert_eq!((face_distances.len(), Some(distance)), (3, face_distances.first()), "{what}");
+            let [one] = varying.as_slice() else { panic!("{what}: one varies: {varying:?}") };
+            assert_eq!(one.face, Some(1), "{what}");
+            assert_eq!(one.places.points(), [40.0, 80.0].map(|x| cad_values::Vec3::new(x, 0.0, 0.0)), "{what}");
+        };
+        check(&s, "made");
+        check(&Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap()), "saved and opened");
+    }
+
+    /// One distance that varies goes for every pick (#34045): 1 at x = 0 rising to 4 at x = 120
+    /// leans `long_wall` as a whole, 40·√(120² + 3²), whether its faces are picked one by one, each
+    /// given it, or found by `chain`; it is saved once, for no pick of its own. One length at both
+    /// places is that length, saved as one, and the sheet the one length gives (4800, on y = -2).
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn one_varying_offset_distance_goes_for_every_pick() {
+        let all = json!([[20, 0, 20], [60, 0, 20], [100, 0, 20]]);
+        let rising = along_x(0.0, 1.0, 120.0, 4.0);
+        for (faces, distance, chain) in [
+            (all.clone(), rising.clone(), false),
+            (all.clone(), json!([rising, rising, rising]), false),
+            (json!([[60, 0, 20]]), rising.clone(), true),
+        ] {
+            let mut s = Session::default();
+            long_wall(&mut s);
+            run(
+                &mut s,
+                "surface.offset",
+                json!({"body": "W", "faces": faces, "distance": distance, "chain": chain, "body_name": "O", "name": "Off"}),
+            );
+            assert!((area(&s, "O") - leaning(120.0, 3.0)).abs() < 1e-6, "{distance}: {}", area(&s, "O"));
+            let saved = feature_in_file(&s, "Off");
+            assert!(saved.get("face_distances").is_none(), "{saved}");
+            let varying = saved["varying"].as_array().unwrap();
+            assert!(varying.len() == 1 && varying[0].get("face").is_none(), "{saved}");
+        }
+        for distance in [along_x(0.0, 2.0, 120.0, 2.0), json!([2, along_x(0.0, 2.0, 120.0, 2.0), "2 mm"])] {
+            let mut s = Session::default();
+            long_wall(&mut s);
+            run(&mut s, "surface.offset", json!({"body": "W", "faces": all, "distance": distance, "body_name": "O", "name": "Off"}));
+            assert!((area(&s, "O") - 4800.0).abs() < 1e-6 && (bbox(&s, "O").min.y + 2.0).abs() < 1e-9, "{distance}: {:?}", bbox(&s, "O"));
+            assert!(feature_in_file(&s, "Off").get("varying").is_none(), "{distance}: {}", feature_in_file(&s, "Off"));
+        }
+    }
+
+    /// The model saved with a Surface Offset whose distance varies names that beside the distances
+    /// per face (#34045): a build that reads only those would make every face flat at its first
+    /// size, and its model, which names the one kind, is not adopted.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn a_saved_model_says_that_its_offset_distances_vary() {
+        let mut s = Session::default();
+        long_wall(&mut s);
+        let distance = json!([along_x(0.0, 1.0, 40.0, 2.0), 2]);
+        run(&mut s, "surface.offset", json!({"body": "W", "faces": [[20, 0, 20], [60, 0, 20]], "distance": distance, "body_name": "O"}));
+        let mut saved = s.model.saved(&s.doc).unwrap();
+        assert_eq!(saved.records["own_distances"], json!(["surface_offset", "surface_offset_varying"]));
+        assert!(solidcraft_doc::Model::adopt(&s.doc, &saved).is_ok());
+        saved.records["own_distances"] = json!(["surface_offset"]);
+        assert!(!saved.reads_own_distances(&s.doc));
+        assert!(solidcraft_doc::Model::adopt_from_another_build(&s.doc, &saved).is_err());
+    }
+
+    /// A varying offset distance that can't be read or built is refused by name and adds nothing
+    /// (#34045): not two sizes at two different places; faces that go on into each other smoothly
+    /// but are 3 and 2 at the edge x = 40 they share (1 apart); two walls square to each other, one
+    /// of them varying, whose offsets are not extended to meet yet; a curved wall.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn a_varying_offset_distance_that_cannot_be_built_is_refused_by_name() {
+        let refused = |build: &dyn Fn(&mut Session), params: Value, says: &str| {
+            for param_check in [crate::schema::ParamCheck::Off, crate::schema::ParamCheck::Strict] {
+                let mut s = Session { param_check, ..Session::default() };
+                build(&mut s);
+                let before = s.doc.to_json();
+                let e = s.execute("surface.offset", &params).map_or_else(|e| e.to_string(), |v| v.to_string());
+                assert!(e.contains(says), "{params}: {e}");
+                assert_eq!(s.doc.to_json(), before, "{params}");
+            }
+        };
+        let place = |x: f64| json!({"at": [x, 0, 0], "size": 1.0 + x / 40.0});
+        let one = |distance: Value| json!({"body": "W", "faces": [[20, 0, 20]], "distance": distance});
+        refused(&long_wall, one(json!({"sizes": [place(0.0)]})), "needs two places, between which the distance changes");
+        refused(&long_wall, one(json!({"sizes": [place(0.0), place(20.0), place(40.0)]})), "not supported yet: a size that varies between 3 places");
+        refused(&long_wall, one(along_x(5.0, 1.0, 5.0, 3.0)), "both sizes are at [5, 0, 0]");
+        refused(&long_wall, one(json!([{"sizes": [place(0.0)]}])), "`distance[0]`");
+        let two = json!({"body": "W", "faces": [[20, 0, 20], [60, 0, 20]], "distance": [3, along_x(40.0, 2.0, 80.0, 1.0)]});
+        refused(&long_wall, two, "up to 1 mm apart");
+        let square = |s: &mut Session| {
+            run(s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+            run(s, "sketch.line", json!({"points": [[0, 50], [0, 0], [80, 0]]}));
+            run(s, "sketch.finish", json!({}));
+            run(s, "surface.extrude", json!({"sketch": "S", "curves": ["l1", "l2"], "distance": 40, "body_name": "W"}));
+        };
+        let turned = json!({"body": "W", "faces": [[0, 25, 20], [40, 0, 20]], "distance": [1, along_x(0.0, 1.0, 80.0, 3.0)]});
+        refused(&square, turned, "not extended to meet there");
+        let round = |s: &mut Session| {
+            run(s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+            run(s, "sketch.circle.center", json!({"center": [0, 0], "radius": 10}));
+            run(s, "sketch.finish", json!({}));
+            run(s, "surface.extrude", json!({"sketch": "S", "curves": ["c1"], "distance": 20, "body_name": "W"}));
+        };
+        let curved = json!({"body": "W", "faces": [[10, 0, 10]], "distance": along_x(-10.0, 1.0, 10.0, 2.0)});
+        refused(&round, curved, "not supported yet: a distance that varies across a curved face");
+    }
+
+    /// Edit Feature of a Surface Offset whose distance varies (#34045), `long_wall` in a part moved
+    /// and turned, the root active: picks and places are given where the wall is shown. Made at
+    /// 3, 3 falling to 1.5, and 1.5. While the box is left at the first distance, 3, every pick
+    /// keeps its own: with the picks as they were or in another order the area stays
+    /// 3200 + 40·√(40² + 1.5²), and the name of the size at x = 80 still sets it: 2.5 there
+    /// and on the third face gives 3200 + 40·√(40² + 0.5²). The middle pick alone is the leaning
+    /// face alone. A new box, 5, moves every face by it: 4800, and nothing varies.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn a_varying_offset_distance_stays_with_its_pick_through_an_edit() {
+        let (mut s, frame) = quarter_turned_part(long_wall, "root");
+        let at = |x: f64, z: f64| shown_at(&frame, [x, 0.0, z]);
+        let [one, two, three] = [20.0, 60.0, 100.0].map(|x| at(x, 20.0));
+        let falling = json!({"sizes": [{"at": at(40.0, 0.0), "size": 3}, {"at": at(80.0, 0.0), "size": 1.5}]});
+        run(
+            &mut s,
+            "surface.offset",
+            json!({"body": "W", "faces": [one, two, three], "distance": [3, falling, 1.5], "body_name": "O", "name": "Off"}),
+        );
+        let is = |s: &Session, want: f64, what: &str| {
+            let (got, _) = own_area_and_box(s, "O");
+            assert!((got - want).abs() < 1e-6, "{what}: {got} for {want}");
+        };
+        let edit = |s: &mut Session, faces: Value, distance: Value| {
+            let params = json!({"body": "W", "faces": faces, "distance": distance, "body_name": "O"});
+            run(s, "timeline.redefine", json!({"feature": "Off", "command": "surface.offset", "params": params}))
+        };
+        let made = 3200.0 + leaning(40.0, 1.5);
+        is(&s, made, "made");
+        // the inputs are the one distance, each pick's own, and the size at the next place
+        let names = s.doc.find_feature("Off").unwrap().param_names.clone();
+        assert_eq!(names.len(), 5, "{names:?}");
+        let (third, next) = (names[3].clone(), names[4].clone());
+        edit(&mut s, json!([one, two, three]), json!("3"));
+        is(&s, made, "nothing changed");
+        edit(&mut s, json!([one, three, two]), json!("3"));
+        is(&s, made, "in another order");
+        run(&mut s, "parameters.change", json!({"changes": {third: "2.5 mm", next: "2.5 mm"}}));
+        is(&s, 3200.0 + leaning(40.0, 0.5), "by the names they had");
+        run(&mut s, "edit.undo", json!({}));
+        is(&s, made, "undone");
+        edit(&mut s, json!([two]), json!("3"));
+        is(&s, leaning(40.0, 1.5), "the middle pick alone");
+        run(&mut s, "edit.undo", json!({}));
+        edit(&mut s, json!([one, two, three]), json!("5"));
+        is(&s, 4800.0, "a new distance");
+        assert!(feature_in_file(&s, "Off").get("varying").is_none());
+    }
+
+    /// A distance that varies the same for every pick (#34045) goes on to a pick an edit adds, the
+    /// box left at its first size: `long_wall`'s first face, then its first two, at 1 at x = 0
+    /// rising to 4 at x = 120, 2 over 80. `timeline.edit` of `distance` alone moves every face by it.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn one_varying_offset_distance_goes_on_to_a_new_pick() {
+        let mut s = Session::default();
+        long_wall(&mut s);
+        let rising = along_x(0.0, 1.0, 120.0, 4.0);
+        run(&mut s, "surface.offset", json!({"body": "W", "faces": [[20, 0, 20]], "distance": rising, "body_name": "O", "name": "Off"}));
+        assert!((area(&s, "O") - leaning(40.0, 1.0)).abs() < 1e-6, "{}", area(&s, "O"));
+        let params = json!({"body": "W", "faces": [[20, 0, 20], [60, 0, 20]], "distance": "1", "body_name": "O"});
+        run(&mut s, "timeline.redefine", json!({"feature": "Off", "command": "surface.offset", "params": params}));
+        assert!((area(&s, "O") - leaning(80.0, 2.0)).abs() < 1e-6, "{}", area(&s, "O"));
+        run(&mut s, "timeline.edit", json!({"feature": "Off", "set": {"distance": 2}}));
+        assert!((area(&s, "O") - 3200.0).abs() < 1e-6, "{}", area(&s, "O"));
+        assert!(feature_in_file(&s, "Off").get("varying").is_none());
     }
 
     /// A positive Offset Surface distance goes outward from the solid on a mirrored body too
