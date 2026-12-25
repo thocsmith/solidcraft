@@ -1,5 +1,10 @@
 //! The stitch and merge family on boxes.
-#![allow(clippy::unwrap_used)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::disallowed_methods
+)] // test
 
 use solidcore::math::det;
 use solidcore_ops::boolean::union_all;
