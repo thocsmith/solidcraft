@@ -4,7 +4,8 @@
 //! a corner raised, its vertical edge following. Two lofted panels sewn along an edge: the
 //! points of the seam tied across it, moving together, and a seam whose rows have other knots
 //! refused by name. A rebuild of faces in place (`edit_faces`): each edge freed, shared, held
-//! or followed, or the rebuild refused naming the edge.
+//! or followed, or the rebuild refused naming the edge. A wall split along a parameter line: each
+//! piece on a surface of its own.
 
 #![allow(
     clippy::unwrap_used,
@@ -19,11 +20,12 @@ use solidcore::nurbs::srf_rebuild::{knots_onto, uniform_on};
 use solidcore_ops::continuity::ContinuityTolerances;
 use solidcore_ops::stitch::{open_edges, sew};
 use solidcore_ops::surface_cvs::{
-    edit_faces, face_net, falloff_weight, move_face_cvs, move_face_net, tied_points, EdgeKind,
-    EditLimits, EditRefusal, EditReport, FacePoint, FaceRebuild, Falloff, Net, NetRefusal, Picks,
-    SeamMismatch, Shape, EDIT_MAX_SAMPLES, REBUILD_MAX_SAMPLES,
+    edit_faces, face_net, falloff_weight, move_face_cvs, move_face_net, own_surfaces, tied_points,
+    EdgeKind, EditLimits, EditRefusal, EditReport, FacePoint, FaceRebuild, Falloff, Net,
+    NetRefusal, OwnSurfaces, Picks, SeamMismatch, Shape, EDIT_MAX_SAMPLES, REBUILD_MAX_SAMPLES,
 };
 use solidcore_ops::sweep::{extrude, loft, Curve as Curve3, DraftCorner};
+use solidcore_ops::trim::split_face_by_curves;
 use solidcore_ops::{
     blend_ordered, make_box, make_cone, make_cylinder, Blend, BlendOptions, Body, CheckLevel,
     Corners, Error,
@@ -324,7 +326,7 @@ fn a_box_corner_raised_takes_its_vertical_edge_along() {
     let body = holds_its_record(&before, &after, top);
     let report = body.check(CheckLevel::Geometry).unwrap();
     assert!(report.is_valid(), "{}", report.text);
-    let v = body.volume(1e-9).unwrap();
+    let v = body.volume(1e-8).unwrap();
     assert!((v - (24.0 + 1.5)).abs() < 1e-6, "{v}");
 }
 
@@ -2335,7 +2337,7 @@ fn an_edit_face_widens_a_cylinder_s_top_and_the_cap_follows() {
     }
     let big = k * r;
     let frustum = std::f64::consts::PI * h * (r * r + r * big + big * big) / 3.0;
-    let v = body.volume(1e-9).unwrap();
+    let v = body.volume(1e-8).unwrap();
     assert!((v - frustum).abs() <= 1e-6 * frustum, "{v} {frustum}");
 }
 
@@ -2445,7 +2447,7 @@ fn an_edit_face_flattens_a_round_into_its_chamfer_and_the_ends_follow() {
     let after = field_face(&before, round, &field).unwrap();
     let body = holds_its_record(&before, &after, round);
     let chamfered = full - r * r / 2.0 * length;
-    let v = body.volume(1e-9).unwrap();
+    let v = body.volume(1e-8).unwrap();
     assert!((v - chamfered).abs() <= 1e-6 * chamfered, "{v} {chamfered}");
     // the round's sides stay on the top and the front wall
     for (a, b) in before
@@ -2520,4 +2522,94 @@ fn an_edit_face_on_a_changed_net_that_moves_a_shared_edge_is_refused() {
         matches!(&refused, Err(Error::Unsupported(why)) if why.contains("net changed")),
         "{refused:?}"
     );
+}
+
+/// [`wavy_wall`] with its spline wall split along the curve over the wave whose control points
+/// stand at the heights `z`: on the wall exactly, as the wall is the wave carried along z. The
+/// body, and its two spline faces.
+fn split_wall(z: [f64; 4]) -> (Brep, Vec<usize>) {
+    let whole = wavy_wall();
+    let (body, order) = Body::from_record(&whole, true).unwrap();
+    let wave = [[0.0, 0.0], [1.0, 2.0], [3.0, 2.0], [4.0, 0.0]];
+    let cut = Curve3::Nurbs {
+        degree: 3,
+        points: wave
+            .iter()
+            .zip(z)
+            .map(|(&[x, y], z)| [x, y, z, 1.0])
+            .collect(),
+        knots: vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+    };
+    let (split, regions) = split_face_by_curves(&body, &order, wall_face(&whole), &[cut], 1e-6)
+        .expect("the curve cuts the wall in two");
+    assert_eq!(regions.len(), 2);
+    (record(&split), regions.iter().map(|r| r.face).collect())
+}
+
+/// The heights of a net's points, each once.
+fn heights(net: &Net) -> Vec<f64> {
+    let mut z: Vec<f64> = net.points.iter().map(|p| p[2]).collect();
+    z.sort_by(f64::total_cmp);
+    z.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    z
+}
+
+/// A wall split level at z = 1/2 of its 2: both pieces are trims of the whole wall, which no net
+/// edit takes, and each gets the net over its own box, 4 points by 2, its rows at z = 0 and 1/2
+/// and at 1/2 and 2. The body is the same but for the two faces' surfaces: its edges with their
+/// curves, its vertices and its volume.
+#[test]
+fn both_pieces_of_a_split_wall_get_nets_that_can_be_edited() {
+    let (split, pieces) = split_wall([0.5; 4]);
+    for &f in &pieces {
+        assert!(face_net(&split, f).is_err(), "a trim of the whole wall");
+    }
+    let whole = wavy_wall();
+    let (own, done) = own_surfaces(&split, &[&whole]).unwrap();
+    assert_eq!(done.made, pieces);
+    assert_eq!(done.left, Vec::<usize>::new());
+    assert_eq!(own.edges, split.edges);
+    assert_eq!(own.vertices, split.vertices);
+    let mut rows: Vec<Vec<f64>> = pieces
+        .iter()
+        .map(|&f| {
+            let net = face_net(&own, f).unwrap();
+            assert_eq!(net.points.len(), 8);
+            heights(&net)
+        })
+        .collect();
+    rows.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    for (row, expected) in rows.iter().flatten().zip([0.0, 0.5, 0.5, 2.0]) {
+        assert!((row - expected).abs() < 1e-6, "{rows:?}");
+    }
+    let volume = |r: &Brep| {
+        let (body, _) = Body::from_record(r, true).unwrap();
+        body.check_solid_allowing_kinks().unwrap();
+        body.volume(1e-8).unwrap()
+    };
+    assert!((volume(&own) - volume(&whole)).abs() < 1e-6);
+    // done once: nothing is left to do
+    let (again, done) = own_surfaces(&own, &[]).unwrap();
+    assert_eq!(done, OwnSurfaces::default());
+    assert_eq!(again, own);
+}
+
+/// A slanted cut follows no parameter line: both pieces stay trims of the whole wall, the record
+/// as it was, and both are said.
+#[test]
+fn the_pieces_of_a_slanted_split_stay_trims() {
+    let (split, pieces) = split_wall([0.5, 0.8, 1.1, 1.4]);
+    let (own, done) = own_surfaces(&split, &[&wavy_wall()]).unwrap();
+    assert_eq!(done.made, Vec::<usize>::new());
+    assert_eq!(done.left, pieces);
+    assert_eq!(own, split);
+}
+
+/// A face that was a trim before the step is not cut by it: it keeps its whole surface.
+#[test]
+fn a_face_that_was_a_trim_before_is_left_alone() {
+    let (split, _) = split_wall([0.5; 4]);
+    let (own, done) = own_surfaces(&split, &[&split]).unwrap();
+    assert_eq!(done, OwnSurfaces::default());
+    assert_eq!(own, split);
 }
