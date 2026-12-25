@@ -317,9 +317,12 @@ fn flat_sheet(s: &Session, body: &str) -> bool {
     let st = crate::open_meshing::session_world(s);
     let Some(b) = st.body(body).filter(|b| b.is_surface()) else { return false };
     let Some(first) = b.body.planar_face(0) else { return false };
-    let normal = first.normal();
-    (1..b.body.face_count())
-        .all(|i| b.body.planar_face(i).is_some_and(|p| normal.dot(p.normal()) > 1.0 - 1e-9 && normal.dot(p.origin - first.origin).abs() < 1e-6))
+    let normal = |plane| solidcraft_kernel::planar::plane_normal(plane).into();
+    (1..b.body.face_count()).all(|i| {
+        b.body.planar_face(i).is_some_and(|p| {
+            solidcraft_kernel::planar::same_plane(&first, &p) && solidcraft_kernel::points::same_direction(normal(&first), normal(&p))
+        })
+    })
 }
 
 fn straight_edges(s: &Session, body: &str) -> Ends {
