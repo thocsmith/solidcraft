@@ -1803,6 +1803,8 @@ fn trim_path_reply(s: &mut Session, p: &Value) -> Result<TrimPathResult> {
     let mut trims = PathTrims::default();
     // The pieces the stroke made that are still there.
     let mut made: Vec<String> = Vec::new();
+    // What every edit of the stroke released, for the one reply.
+    let mut released: Vec<Value> = Vec::new();
     loop {
         let (_, info) = edit(s, p, cmd, false, |sk, doc| {
             let watch = connector_watch(sk, doc, sketch);
@@ -1831,14 +1833,25 @@ fn trim_path_reply(s: &mut Session, p: &Value) -> Result<TrimPathResult> {
         // A projected curve that goes whole leaves its link too, which takes the design as it is
         // now, so it goes between two edits. The stroke goes on after it, in the same undo step.
         let whole = trims.whole.take();
-        let info = match &whole {
-            Some(id) => delete_projection(s, p, id)?,
+        let of = |info: &Value| info.get("released").and_then(Value::as_array).cloned().unwrap_or_default();
+        released.extend(of(&info));
+        let mut info = match &whole {
+            Some(id) => {
+                let info = delete_projection(s, p, id)?;
+                released.extend(of(&info));
+                info
+            }
             None => info,
         };
         let more = whole.is_some()
             && trims.crossings < MAX_PATH_TRIMS
             && sketch.is_some_and(|sketch| sketch_store::read(&s.doc, sketch).is_ok_and(|sk| next_crossing(sk, &path, trims.after).is_some()));
         if !more {
+            if !released.is_empty()
+                && let Some(info) = info.as_object_mut()
+            {
+                info.insert("released".into(), Value::from(released));
+            }
             return Ok(trims.reply(info, None));
         }
     }

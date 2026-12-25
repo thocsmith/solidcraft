@@ -367,7 +367,8 @@ spline, ellipse or conic also drag along the curve, unless something else holds 
 nothing else holds keeps its share of the curve's length when the source changes. The points
 between the ends come from the source, so they can't be moved, constrained or joined to. To extend,
 fillet, mirror or pattern such a piece, use Break Link first. Moving or scaling a whole piece
-takes it off the curve too.
+takes it off the curve too. Where nothing crosses a projected curve, Trim removes it whole,
+as it does the last piece that is left.
 
 **Projecting from another part.** Geometry picked on another component is read from the exact
 placement it was picked on: an edge of the second copy of a part (`A:2`) follows `A:2` when
