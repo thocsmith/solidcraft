@@ -2147,11 +2147,26 @@ fn trimmed(
             away: d1 * sense,
         },
     );
+    // a neighbour held to the sheet beside it is held to it where it leaves outward; one that runs
+    // into the strip (an inside corner) says itself where the moved edge ends
+    let leaves = |c: &ends::Corner<'_>| -> Result<bool> {
+        let out = out(c.at, !c.before)?;
+        Ok(ends::leaves_outward(k, c.carried.dot(out)))
+    };
+    let outward = match beside {
+        [None, None] => [false, false],
+        _ => [leaves(&c0)?, leaves(&c1)?],
+    };
+    let [first, second] = beside;
+    let held = [
+        first.as_ref().filter(|_| outward[0]),
+        second.as_ref().filter(|_| outward[1]),
+    ];
     let reach = REACH * distance;
     // where the neighbour of `c`, carried on `way`, meets the moved edge; `way` off its line where
     // that does not
     let meets = |c: &ends::Corner<'_>, tip: Tip<'_>, way: &mut Way| -> Result<Option<Corner>> {
-        let [first, second] = beside;
+        let [first, second] = held;
         let sheet = if c.before { first } else { second };
         if let Some(sheet) = sheet {
             // no other way: it is to stay on that sheet
@@ -2184,9 +2199,14 @@ fn trimmed(
             }
             // two sides held to the sheets beside them, or one and the other neighbour, that have met
             // before the moved edge
-            (Ok(Some(_)), Ok(Some(_))) if beside.iter().any(Option::is_some) => {
+            (Ok(Some(_)), Ok(Some(_)))
+                if held.iter().any(Option::is_some) && outward.iter().all(|out| *out) =>
+            {
                 return Err(too_long(ExtendRefusal::SidesMeet));
             }
+            // one held to a sheet goes no other way than along that
+            (Err(e), _) if held[0].is_some() => return Err(e),
+            (_, Err(e)) if held[1].is_some() => return Err(e),
             (a, z) if all_carried => (a?.ok_or_else(never)?, z?.ok_or_else(never)?),
             (a, z) => {
                 let (mut c0, mut c1) = (c0, c1);
