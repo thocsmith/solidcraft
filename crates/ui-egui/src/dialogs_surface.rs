@@ -1130,6 +1130,22 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
     Some((crate::length_input::defaults(&app.session.doc, Kind::Surface(k)), i))
 }
 
+/// Whether an offset of `inputs` can meet at corners. Corners and the tolerance are about faces that
+/// share an edge: one face alone has none.
+fn offset_joins(chain: bool, inputs: &[SelInput]) -> bool {
+    chain || items(inputs, 0).len() > 1
+}
+
+/// Offset's Advanced, under every other row of its window. True when Enter was pressed in it.
+pub(crate) fn offset_advanced(host: &mut impl ToolBody, k: &mut Surf, inputs: &[SelInput]) -> bool {
+    let Surf::Offset { chain, tolerance, show_advanced, .. } = k else { return false };
+    if !offset_joins(*chain, inputs) {
+        return false;
+    }
+    let tolerance = Field::expr("offset_tolerance", "Tolerance", tolerance, "0.01 mm").with_help(tr!("ui.offset_tolerance_tip"));
+    render(host, [Field::advanced("offset_advanced", vec![tolerance]).reveal(std::mem::take(show_advanced))])
+}
+
 /// The rows after the inputs; true when Enter was pressed in a field. A choice that adds or
 /// removes a pick input (To Object of Extend and Surface Extrude) changes `inputs` and `active`.
 pub(crate) fn rows(
@@ -1335,7 +1351,7 @@ pub(crate) fn rows(
                 enter |= render(host, [Field::expr("angle2", "Angle 2", angle2, REVOLVE_ANGLE_2)]);
             }
         }
-        Surf::Offset { distance, varies, end, own, saved, chain, apart, tolerance, show_advanced } => {
+        Surf::Offset { distance, varies, end, own, saved, chain, apart, .. } => {
             // Greyed while every face has a distance of its own: there is none it would move.
             let main = crate::pick_values::Main::varying(distance, *varies, end, None);
             let moves = crate::pick_values::uses_main(main, own, items(inputs, 0));
@@ -1353,9 +1369,8 @@ pub(crate) fn rows(
             cards.across(*varies, inputs, saved.as_deref());
             let main = crate::pick_values::Main::varying(distance, *varies, end, None);
             enter |= crate::pick_values::rows(host, cards, &words, main, own, items(inputs, 0), false);
-            // Corners and the tolerance are about faces that share an edge: one face alone has none.
-            let several = *chain || items(inputs, 0).len() > 1;
             let mut corners = usize::from(*apart);
+            let several = offset_joins(*chain, inputs);
             let mut options = vec![Field::toggle("chain", "Tangent chain", chain)];
             if several {
                 options.push(
@@ -1365,16 +1380,6 @@ pub(crate) fn rows(
             }
             render(host, [Field::section("offset_options", "Options", true, options)]);
             *apart = corners == 1;
-            if several {
-                enter |= render(
-                    host,
-                    [Field::advanced(
-                        "offset_advanced",
-                        vec![Field::expr("offset_tolerance", "Tolerance", tolerance, "0.01 mm").with_help(tr!("ui.offset_tolerance_tip"))],
-                    )
-                    .reveal(std::mem::take(show_advanced))],
-                );
-            }
         }
         Surf::Ruled { distance, mode, angle, flip, round } => {
             enter |= render(host, [Field::expr("distance", "Distance", distance, "")]);
