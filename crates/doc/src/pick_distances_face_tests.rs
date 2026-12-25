@@ -190,7 +190,7 @@ fn distances_given_on_their_own_are_kept_or_said_to_be_dropped() {
         edit(&mut f);
         let saved_with = serde_json::from_value(f.as_object_mut().unwrap().remove("distances_saved_with").unwrap()).unwrap();
         let mut feature: crate::Feature = serde_json::from_value(f).unwrap();
-        let said = crate::settle_recorded(&mut feature, saved_with);
+        let said = crate::settle_recorded(&mut feature, Some(saved_with), None);
         assert_eq!(said.is_none(), kept, "{what}: {said:?}");
         assert!(said.is_none_or(|said| said.contains("(5 mm, 10 mm) are dropped")), "{what}");
         let FeatureKind::SurfaceOffset { face_distances, distances_saved_with, .. } = &feature.kind else { panic!("{what}") };
@@ -237,15 +237,19 @@ fn varying(of_one_pick: bool) -> Document {
     d
 }
 
-/// Distances that vary are saved with the same note, open as they were, and go as the others do
-/// where an older build changed what they go with, named from end to end.
+/// Distances that vary are saved with what they go with, every pick's distance too, beside the
+/// note the distances per face have; opened as they were, and dropped as the others are where an
+/// older build changed what they go with, named from end to end.
 #[test]
 fn distances_that_vary_go_with_their_picks_too() {
     for (of_one_pick, named) in [(true, "(5 mm, 10 mm to 4 mm)"), (false, "(5 mm to 4 mm)")] {
         let d = varying(of_one_pick);
         let mut file = saved(&d);
-        let note = json!({"distance": "5", "picks": [[10.0, 0.0, 5.0], [20.0, 10.0, 5.0]]});
-        assert_eq!(file["features"][0]["distances_saved_with"], note);
+        let picks = json!([[10.0, 0.0, 5.0], [20.0, 10.0, 5.0]]);
+        let distances = if of_one_pick { json!(["5", "10"]) } else { json!(["5"]) };
+        assert_eq!(file["features"][0]["varying_saved_with"], json!({"distances": distances, "picks": picks}));
+        let note = of_one_pick.then(|| json!({"distance": "5", "picks": picks}));
+        assert_eq!(file["features"][0].get("distances_saved_with"), note.as_ref());
         let opened = Document::from_json(&file.to_string()).unwrap();
         assert_eq!(opened.features[0].kind, d.features[0].kind);
         assert!(opened.load_warnings.is_empty(), "{:?}", opened.load_warnings);
@@ -255,5 +259,91 @@ fn distances_that_vary_go_with_their_picks_too() {
         assert_eq!((distance.as_str(), face_distances.len(), varying.len()), ("7", 0, 0));
         let [said] = opened.load_warnings.as_slice() else { panic!("{:?}", opened.load_warnings) };
         assert!(said.contains(named), "{said}");
+    }
+}
+
+/// A build that reads distances per face and not those that vary writes a note of its own after an
+/// edit, right for what it read. What the varying ones go with is not that any more, or isn't
+/// said at all: they are dropped with a warning that names them as they were, in the file of a
+/// newer format too, and the distances per face stay as that build left them.
+#[test]
+fn distances_that_vary_are_dropped_after_an_edit_that_did_not_know_them() {
+    let edits: [(&str, fn(&mut Value), &str); 4] = [
+        (
+            "another distance on the face",
+            |f| {
+                f["face_distances"] = json!(["5", "2"]);
+            },
+            "(5 mm, 10 mm to 4 mm)",
+        ),
+        (
+            "the picks the other way round",
+            |f| {
+                f["distance"] = json!("10");
+                f["face_distances"] = json!(["10", "5"]);
+                f["faces"] = json!([[20, 10, 5], [10, 0, 5]]);
+                f["distances_saved_with"] = json!({"distance": "10", "picks": [[20, 10, 5], [10, 0, 5]]});
+            },
+            "(5 mm, 10 mm to 4 mm)",
+        ),
+        (
+            "nothing said",
+            |f| {
+                f.as_object_mut().unwrap().remove("varying_saved_with");
+            },
+            "(5 mm, 10 mm to 4 mm)",
+        ),
+        (
+            "nothing said, and another distance",
+            |f| {
+                f.as_object_mut().unwrap().remove("varying_saved_with");
+                f["face_distances"] = json!(["5", "2"]);
+            },
+            "(5 mm, 2 mm to 4 mm)",
+        ),
+    ];
+    for (what, edit, named) in edits {
+        for newer in [false, true] {
+            let mut file = saved(&varying(true));
+            edit(&mut file["features"][0]);
+            if newer {
+                file["format"] = json!(format_string(FORMAT + 2));
+            }
+            let opened = Document::from_json(&file.to_string()).unwrap();
+            let FeatureKind::SurfaceOffset { face_distances, varying, varying_saved_with, .. } = &opened.features[0].kind else { panic!("{what}") };
+            assert_eq!((face_distances.len(), varying.len(), varying_saved_with.is_none()), (2, 0, true), "{what}");
+            let [said] = opened.load_warnings.as_slice() else { panic!("{what}: {:?}", opened.load_warnings) };
+            assert!(said.starts_with("Each: changed in an older SolidCraft") && said.contains(named), "{what}: {said}");
+            let back = saved(&opened);
+            let back = back["features"][0].as_object().unwrap();
+            assert!(["varying", "varying_saved_with"].iter().all(|k| !back.contains_key(*k)), "{what}: {back:?}");
+            assert_eq!(back["face_distances"], file["features"][0]["face_distances"], "{what}");
+        }
+    }
+}
+
+/// A step's feature (`timeline.add`) with neither note is not from a file and keeps its distances
+/// that vary; one that says what they went with keeps them only where that is what it has.
+#[test]
+fn distances_that_vary_given_on_their_own_are_kept_or_said_to_be_dropped() {
+    let file = saved(&varying(false))["features"][0].clone();
+    for (note, distance, kept) in [(false, "5", true), (false, "7", true), (true, "5", true), (true, "7", false)] {
+        let mut f = file.as_object().unwrap().clone();
+        f["distance"] = json!(distance);
+        if !note {
+            f.remove("varying_saved_with");
+        }
+        let said = crate::take_varying_note(&mut f).unwrap();
+        assert_eq!(said.is_some(), note);
+        assert_eq!(f["varying_saved_with"]["distances"], json!([distance]), "a design of its own keeps them");
+        let mut feature: crate::Feature = serde_json::from_value(Value::Object(f)).unwrap();
+        if let FeatureKind::SurfaceOffset { varying_saved_with, .. } = &mut feature.kind {
+            *varying_saved_with = None;
+        }
+        let dropped = crate::settle_recorded(&mut feature, None, said);
+        assert_eq!(dropped.is_none(), kept, "{distance}, {note}: {dropped:?}");
+        assert!(dropped.is_none_or(|said| said.contains("(5 mm to 4 mm) are dropped")));
+        let FeatureKind::SurfaceOffset { varying, .. } = &feature.kind else { panic!("an offset") };
+        assert_eq!(!varying.is_empty(), kept, "{distance}, {note}");
     }
 }

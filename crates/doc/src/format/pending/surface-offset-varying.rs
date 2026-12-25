@@ -8,7 +8,9 @@
 //! transformation. The last release warns about the newer format number; it can't read the field, so
 //! it keeps what it can't read and moves every face by `distance`, the first pick's at its first
 //! place.
-//! With it, the feature also saves `distances_saved_with`, as it does with `face_distances`
-//! (`surface-offset-face-distances.rs`): where an older build changed the distance, the faces or
-//! those settings, this build drops both with a warning, and every face moves by `distance`, as
-//! that build showed.
+//! With it, the feature also saves `varying_saved_with`: the `distances` (each entry of
+//! `face_distances`, which is saved wherever an entry of `varying` has a `face`, or the one
+//! `distance`), the `picks` and the `settings` they go with. Where an older build changed any of
+//! them, or that field is gone, this build drops `varying` with a warning, and the feature builds as
+//! that build showed it. It is not in `distances_saved_with` (`surface-offset-face-distances.rs`):
+//! a build that reads `face_distances` and not `varying` writes that anew after its own edit.

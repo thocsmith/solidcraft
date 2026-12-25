@@ -138,8 +138,11 @@ fn face_move(body: &Body, face: usize, distance: &FaceDistance) -> Result<FaceMo
         return Ok(FaceMove::By(if steady.abs() <= NO_CHANGE { 0.0 } else { steady }));
     }
     if body.planar_face(face).is_none() {
+        // a flat blend or revolution isn't held as a plane, so the map wouldn't be exact on its record
+        let flat = matches!(body.sketch_plane_of_face(face), crate::body::SketchPlane::Flat(_));
+        let shape = if flat { "a flat face that a blend or a revolution made" } else { "a curved face" };
         return Err(KernelError::Invalid(format!(
-            "not supported yet: a distance that varies across a curved face (face {face}, {} mm to {} mm); give it one distance",
+            "not supported yet: a distance that varies across {shape} (face {face}, {} mm to {} mm); give it one distance",
             crate::blend::trimmed_mm(low),
             crate::blend::trimmed_mm(high)
         )));

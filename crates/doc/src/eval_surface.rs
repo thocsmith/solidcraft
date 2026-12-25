@@ -1490,6 +1490,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             face_distances,
             varying,
             distances_saved_with: _,
+            varying_saved_with: _,
             chain,
             tolerance,
             stays_surface,
@@ -1513,7 +1514,11 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             let mut next = Vec::with_capacity(varying.len());
             for v in varying {
                 if let Some(pick) = v.face.filter(|pick| *pick >= faces.len()) {
-                    return Err(DocError::Invalid(format!("Offset: a distance that varies is for pick {pick} of {} picked faces", faces.len())));
+                    return Err(DocError::Invalid(format!(
+                        "Offset: a distance that varies is for picked face number {}, and {} picked: give the distances again with the faces (`distance` of surface.offset)",
+                        pick.saturating_add(1),
+                        if faces.len() == 1 { "only one is".into() } else { format!("only {} are", faces.len()) }
+                    )));
                 }
                 let (places, size) = v.places.two(crate::VaryingFaceDistance::PLACES).map_err(|e| DocError::Invalid(format!("Offset: {e}")))?;
                 next.push((v.face, places, val(vals, size, Kind::Length)?));

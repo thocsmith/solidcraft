@@ -4460,6 +4460,10 @@ pub enum FeatureKind {
         /// design.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         distances_saved_with: Option<crate::SavedWith>,
+        /// What `varying` goes with, in the file only ([`crate::VaryingSavedWith`]): `None` in an
+        /// open design.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        varying_saved_with: Option<crate::VaryingSavedWith>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         chain: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]

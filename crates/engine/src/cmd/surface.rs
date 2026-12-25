@@ -810,6 +810,7 @@ fn offset(s: &mut Session, p: &Value) -> Result<Value> {
         face_distances,
         varying,
         distances_saved_with: None,
+        varying_saved_with: None,
         chain: bool_(p, "chain").unwrap_or(false),
         tolerance,
         stays_surface: stays_surface(p, cmd)?,
@@ -852,9 +853,9 @@ fn offset_distances(s: &Session, p: &Value, faces: usize, cmd: &str) -> Result<(
     }
     let (own, places): (Vec<Expr>, Vec<Option<SizePlaces>>) = each.into_iter().unzip();
     let (distance, _) = first;
+    // each pick's own distance is saved even where they are equal: one that varies is one pick's
     let varying =
         places.into_iter().enumerate().filter_map(|(i, places)| places.map(|places| VaryingFaceDistance { face: Some(i), places })).collect();
-    let own = if own.iter().all(|e| *e == distance) { Vec::new() } else { own };
     Ok((distance, own, varying))
 }
 
@@ -8921,6 +8922,51 @@ mod tests {
         }
     }
 
+    /// A distance that varies is its own pick's even where every first distance is the same
+    /// (#34045): with `long_wall`'s faces at 2, 2 rising to 4, and 2, moved apart, each pick's
+    /// distance is saved. `timeline.edit` of `faces` alone, which would give the third face
+    /// the ramp of the second, is refused by the count and leaves the offset as it was.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn a_varying_offset_distance_does_not_move_to_another_face() {
+        let mut s = Session::default();
+        long_wall(&mut s);
+        let (faces, distance) = (json!([[20, 0, 20], [60, 0, 20], [100, 0, 20]]), json!([2, along_x(40.0, 2.0, 80.0, 4.0), 2]));
+        let params = json!({"body": "W", "faces": faces, "distance": distance, "corners": "apart", "body_name": "O", "name": "Off"});
+        run(&mut s, "surface.offset", params);
+        let made = 3200.0 + leaning(40.0, 2.0);
+        assert!((area(&s, "O") - made).abs() < 1e-6, "{}", area(&s, "O"));
+        assert_eq!(feature_in_file(&s, "Off")["face_distances"].as_array().map(Vec::len), Some(3));
+        for left in [json!([[60, 0, 20], [100, 0, 20]]), json!([[60, 0, 20]])] {
+            let count = left.as_array().unwrap().len();
+            let e = s.execute("timeline.edit", &json!({"feature": "Off", "set": {"faces": left}})).unwrap_err().to_string();
+            assert!(e.contains(&format!("3 distances for {count} picked faces")), "{e}");
+            assert!((area(&s, "O") - made).abs() < 1e-6, "{}", area(&s, "O"));
+        }
+    }
+
+    /// A design in inches (#34045): bare sizes are inches, places are millimetres. `long_wall` at 1 in
+    /// at x = 0 rising to 2 in at x = 120 leans by 25.4: 40·√(120² + 25.4²), y = -25.4 to -50.8. An
+    /// edit that gives the box back as the window shows it, 1, keeps it; "1 mm" is another distance.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn a_varying_offset_distance_is_read_in_the_designs_units() {
+        let mut s = Session::default();
+        long_wall(&mut s);
+        run(&mut s, "document.units", json!({"units": "in"}));
+        let faces = json!([[20, 0, 20], [60, 0, 20], [100, 0, 20]]);
+        let rising = along_x(0.0, 1.0, 120.0, 2.0);
+        run(&mut s, "surface.offset", json!({"body": "W", "faces": faces, "distance": rising, "body_name": "O", "name": "Off"}));
+        for (distance, want, y) in [(None, leaning(120.0, 25.4), 50.8), (Some("1"), leaning(120.0, 25.4), 50.8), (Some("1 mm"), 4800.0, 1.0)] {
+            if let Some(distance) = distance {
+                let params = json!({"body": "W", "faces": faces, "distance": distance, "body_name": "O"});
+                run(&mut s, "timeline.redefine", json!({"feature": "Off", "command": "surface.offset", "params": params}));
+            }
+            assert!((area(&s, "O") - want).abs() < 1e-6, "{distance:?}: {} for {want}", area(&s, "O"));
+            assert!((bbox(&s, "O").min.y + y).abs() < 1e-9, "{distance:?}: {:?}", bbox(&s, "O"));
+        }
+    }
+
     /// The model saved with a Surface Offset whose distance varies names that beside the distances
     /// per face (#34045): a build that reads only those would make every face flat at its first
     /// size, and its model, which names the one kind, is not adopted.
@@ -9019,12 +9065,13 @@ mod tests {
         is(&s, made, "nothing changed");
         edit(&mut s, json!([one, three, two]), json!("3"));
         is(&s, made, "in another order");
-        run(&mut s, "parameters.change", json!({"changes": {third: "2.5 mm", next: "2.5 mm"}}));
+        run(&mut s, "parameters.change", json!({"changes": {third: "2.5 mm", next.clone(): "2.5 mm"}}));
         is(&s, 3200.0 + leaning(40.0, 0.5), "by the names they had");
         run(&mut s, "edit.undo", json!({}));
         is(&s, made, "undone");
         edit(&mut s, json!([two]), json!("3"));
         is(&s, leaning(40.0, 1.5), "the middle pick alone");
+        assert!(s.doc.find_feature("Off").unwrap().param_names.contains(&next), "the size at x = 80 keeps its name");
         run(&mut s, "edit.undo", json!({}));
         edit(&mut s, json!([one, two, three]), json!("5"));
         is(&s, 4800.0, "a new distance");

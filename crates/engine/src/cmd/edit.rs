@@ -5112,16 +5112,28 @@ fn key_offset_distances(
 }
 
 /// Key the size at the next place of each varying distance of a Surface Offset (#34045) by the
-/// pick it is set on, as [`key_offset_distances`] keys the picks' own distances; one for every
-/// pick keeps its key.
-fn key_varying_offsets(keys: &mut [(String, solidcraft_doc::expr::Kind)], kind: &FeatureKind, kept: Option<&[Option<usize>]>) {
-    let FeatureKind::SurfaceOffset { varying, .. } = kind else { return };
-    let faces = varying.iter().flat_map(|v| v.places.then.iter().map(move |_| v.face));
-    for ((key, _), face) in keys.iter_mut().filter(|(key, _)| key == "Size at next place").zip(faces) {
-        let Some(face) = face else { continue };
-        // the saved pick this one is: itself, for the feature as saved
-        let saved = kept.map_or(Some(face), |kept| kept.get(face).copied().flatten());
-        *key = saved.map_or_else(|| format!("{PICK_DISTANCE}.new.next"), |i| format!("{PICK_DISTANCE}{i}.next"));
+/// pick it is set on, as [`key_offset_distances`] keys the picks' own distances. One for every
+/// pick goes by the pick where there is only one, so that its name stays through an edit that
+/// takes the others away or adds some; one for every pick before and after is the same one.
+fn key_varying_offsets(
+    old: (&mut [(String, solidcraft_doc::expr::Kind)], &FeatureKind),
+    new: (&mut [(String, solidcraft_doc::expr::Kind)], &FeatureKind),
+    kept: &[Option<usize>],
+) {
+    let for_every = |kind: &FeatureKind| matches!(kind, FeatureKind::SurfaceOffset { varying, .. } if varying.iter().any(|v| v.face.is_none()));
+    if for_every(old.1) && for_every(new.1) {
+        return;
+    }
+    for ((keys, kind), kept) in [(old, None), (new, Some(kept))] {
+        let FeatureKind::SurfaceOffset { varying, faces, .. } = kind else { continue };
+        let only = (faces.len() == 1).then_some(0);
+        let picks = varying.iter().flat_map(|v| v.places.then.iter().map(move |_| v.face.or(only)));
+        for ((key, _), pick) in keys.iter_mut().filter(|(key, _)| key == "Size at next place").zip(picks) {
+            let Some(pick) = pick else { continue };
+            // the saved pick this one is: itself, for the feature as saved
+            let saved = kept.map_or(Some(pick), |kept| kept.get(pick).copied().flatten());
+            *key = saved.map_or_else(|| format!("{PICK_DISTANCE}.new.next"), |i| format!("{PICK_DISTANCE}{i}.next"));
+        }
     }
 }
 
@@ -5159,8 +5171,7 @@ pub(super) fn matching_input_names(s: &Session, old: &Feature, new: &Feature, of
     let mut keys = input_keys(&new.kind, &edge_names(new));
     if let Some(kept) = offset_picks {
         key_offset_distances(&mut old_keys, &mut keys, kept);
-        key_varying_offsets(&mut old_keys, &old.kind, None);
-        key_varying_offsets(&mut keys, &new.kind, Some(kept));
+        key_varying_offsets((old_keys.as_mut_slice(), &old.kind), (keys.as_mut_slice(), &new.kind), kept);
     }
     if old_keys == keys {
         let mut names = old.param_names.clone();
