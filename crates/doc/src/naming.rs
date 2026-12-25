@@ -2034,7 +2034,7 @@ pub fn face_pick_on_body(st: &ModelState, body: &str, name: &str, p: Vec3) -> Op
 /// another), [`face_pick_on_body`]'s point, which the command then refuses in its own words.
 pub fn sole_face_pick_on_body(st: &ModelState, body: &str, name: &str, p: Vec3) -> Option<(usize, Vec3)> {
     let hit = crate::name_lookup::locate_owned_face(st, body, name, p)?;
-    Some((hit.face, hit.sole_pick(st, p).or_else(|| hit.exact_pick(st, p)).unwrap_or(hit.point)))
+    Some((hit.face, hit.exact_pick(st, p).unwrap_or(hit.point)))
 }
 
 #[cfg(test)]

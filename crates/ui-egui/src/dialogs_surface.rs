@@ -734,7 +734,7 @@ fn rebuild_counts_fit(app: &SolveApp, spans: [u32; 2], degree: [u32; 2]) -> Resu
     let labels =
         [(tr!(app, "ui.rebuild_spans_u"), tr!(app, "ui.rebuild_degree_u")), (tr!(app, "ui.rebuild_spans_v"), tr!(app, "ui.rebuild_degree_v"))];
     for ((spans, degree), (spans_label, degree_label)) in spans.into_iter().zip(degree).zip(labels) {
-        if spans.saturating_add(degree) > REBUILD_SPANS_AND_DEGREE {
+        if spans.saturating_add(degree) > u32::MAX - 1 {
             let limit = REBUILD_SPANS_AND_DEGREE.to_string();
             return Err(tr!(app, "ui.rebuild_too_many_spans", spans = spans_label, degree = degree_label, limit = &limit));
         }
