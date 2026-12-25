@@ -6621,8 +6621,8 @@ pub(crate) fn input_rows_range(d: &mut Dialog, ui: &mut egui::Ui, s: &Session, n
         let show_list = inp.multi
             && d.listed == Some(i)
             && (!inp.items.is_empty() || !missing.is_empty())
-            && !crate::boundary_curves::lists_curves(&d.boundary_groups, s, &d.kind, &d.inputs, i)
             && !crate::boundary_sides::lists_sides(s, &d.kind, &d.inputs, &d.extra, i)
+            && !crate::boundary_curves::lists_curves(&d.boundary_groups, s, &d.kind, &d.inputs, i)
             && !crate::dialogs_surface::split_tool_cards(s, &d.kind, &d.inputs, i);
         let faces = if i == 0 && show_list { shell.as_deref() } else { None };
         let listing = (show_list && faces.is_none()).then(|| pick_list::Listing::get(d, s, i, inp));
