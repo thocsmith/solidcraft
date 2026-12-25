@@ -29,6 +29,7 @@ use std::rc::Rc;
 use solidcore_ops::eval_curve::ExactCurve;
 use solidcore_record::Vec3;
 use solidcore_record::brep::{Edge, Loop};
+use solidcraft_geom::Aabb3;
 use solidcraft_geom::prelude::*;
 
 use crate::body::Body;
