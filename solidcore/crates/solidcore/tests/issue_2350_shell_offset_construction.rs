@@ -7326,7 +7326,7 @@ fn a_sheet_leaves_out_the_faces_its_neighbours_close_over() {
         let mut made = s6_offset_dropping(&mut k, &mut source, -d * size)
             .unwrap_or_else(|e| panic!("{what}: {e}"));
         assert_eq!(
-            check_brep(&k, &made, CheckLevel::Level2)
+            check_brep(&mut k, &mut made, CheckLevel::Level2)
                 .unwrap()
                 .failures()
                 .count(),
@@ -7702,7 +7702,7 @@ fn corners_round_a_lost_face_are_solved_again() {
         let mut made = s6_offset_dropping(&mut k, &mut source, d)
             .unwrap_or_else(|e| panic!("{what} by {d}: {e}"));
         assert_eq!(
-            check_brep(&k, &made, CheckLevel::Level2)
+            check_brep(&mut k, &mut made, CheckLevel::Level2)
                 .unwrap()
                 .failures()
                 .count(),
