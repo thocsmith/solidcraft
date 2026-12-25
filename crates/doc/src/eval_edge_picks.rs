@@ -20,7 +20,7 @@ use solidcraft_geom::Aabb3;
 use super::surface::seam_point;
 use super::*;
 use crate::Position;
-use crate::name_lookup::{EdgeHit, clear_of_ends, exact_edge_through, locate_edge, locate_projected_edge, lookup_stopped, pick_reach};
+use crate::name_lookup::{EdgeHit, clear_of_ends, locate_edge, locate_projected_edge, lookup_stopped, pick_reach};
 use crate::naming::{EdgeNameIndex, edge_name_index, edge_names_at};
 use crate::piece_names::strip_edge_number;
 
@@ -154,8 +154,8 @@ impl<'a> PickBody<'a> {
         if !same.like(hit.edge) {
             return Some(false);
         }
-        // Clear of its ends, the pick is on this edge and no other.
-        if hit.on_point && clear_of_ends(self.b, hit.edge, p) {
+        // Away from its ends, the pick is on this edge and no other.
+        if hit.on_point && away_from_ends(self.b, hit.edge, p) {
             return Some(true);
         }
         // A body moved or stretched as a whole carries the pick with it, onto its edge.
@@ -166,7 +166,7 @@ impl<'a> PickBody<'a> {
             return Some(true);
         }
         // Else its outline changed. The pick may still lie where it was, on another of them.
-        if exact_edge_through(self.b, p).is_some_and(|there| there != hit.edge && same.edges().any(|edge| edge == there) && same.like(there)) {
+        if edge_through(self.b, p).is_some_and(|there| there != hit.edge && same.edges().any(|edge| edge == there) && same.like(there)) {
             return Some(false);
         }
         // The number is the picked edge's while no edge like it lies nearer and it counts along the
@@ -201,8 +201,19 @@ impl<'a> PickBody<'a> {
         let reach = pick_reach(self.b);
         held.is_kept()
             && self.bounds().is_some_and(|now| now.min.dist(held.min) <= reach && now.max.dist(held.max) <= reach)
-            && exact_edge_through(self.b, p)
+            && edge_through(self.b, p)
                 .is_some_and(|there| taken.is_none_or(|edges| edges.contains(&there)) && runs_as_held(&self.b.body, there, held))
+    }
+
+    /// Whether the edge at `p` has the name `name` but for its number, and runs as the picked one did
+    /// (`held`, where that is kept): a piece of that edge, cut in two since, or that edge numbered
+    /// otherwise.
+    fn has_piece_at(&self, p: Vec3, name: &str, held: Option<&EdgeRef>) -> bool {
+        edge_through(self.b, p).is_some_and(|edge| {
+            let now = edge_name_index(self.b);
+            now.names.get(edge).is_some_and(|now| strip_edge_number(now) == strip_edge_number(name))
+                && held.is_none_or(|r| !r.is_kept() || runs_like(&self.b.body, edge, r))
+        })
     }
 }
 
@@ -347,6 +358,19 @@ fn judge(picks: &[Pick], each_its_own: bool, doubts: &mut Doubts) -> Result<()> 
     Ok(())
 }
 
+/// Whether a pick at `p`, on edge `edge` of `b`, is on no other edge that meets it: clear of its
+/// ends, or anywhere on an edge that closes on itself (a hole's rim), whose one vertex, often just
+/// where a rim is picked, is no corner.
+fn away_from_ends(b: &ModelBody, edge: usize, p: Vec3) -> bool {
+    clear_of_ends(b, edge, p) || b.body.topology().edge_vertices(edge).is_some_and(|[start, end]| start == end)
+}
+
+/// The edge of `b` that `p` lies on, and no other that meets it there. `None` for a mesh body.
+fn edge_through(b: &ModelBody, p: Vec3) -> Option<usize> {
+    let (d, edge) = kernel::comb_edge_near(&b.body, p).ok().flatten()?;
+    (d <= pick_reach(b) && away_from_ends(b, edge, p)).then_some(edge)
+}
+
 /// The axis (0 to 2) a box of size `size` is widest along, the first of equal ones. The edges of one
 /// name are numbered along the axis their middles spread widest on ([`crate::naming`]): for a face
 /// alone in its body mostly this one, for one face of several maybe another. How the middles
@@ -384,7 +408,8 @@ pub(super) fn followed(bodies: &[&ModelBody], held: Held, picks: &[Position], do
             found.push(Pick { at, name, place, named: Some(hit), taken: Taken { on, hit, with: vec![hit.edge], by_point: false } });
             continue;
         }
-        if place.is_none_or(|r| !on.iter().any(|on| on.unchanged_at(at, r, None))) {
+        let still_there = |on: &PickBody| place.is_some_and(|r| on.unchanged_at(at, r, None)) || on.has_piece_at(at, name, place);
+        if !on.iter().any(still_there) {
             go_on()?;
             doubts.is_lost(at);
         }
@@ -549,8 +574,10 @@ pub(super) fn own_doubts(doc: &Document, st: &ModelState, f: &Feature) -> Result
             let named = locate_projected_edge(body, name, at).ok();
             // A path saved before places were kept follows a lost name to the point all the same.
             if named.is_none() && matches!(takes, Takes::Path) && !place.is_some_and(EdgeRef::is_kept) {
-                go_on()?;
-                doubts.is_lost(at);
+                if !on.has_piece_at(at, name, None) {
+                    go_on()?;
+                    doubts.is_lost(at);
+                }
                 continue;
             }
             judged.push(Pick {

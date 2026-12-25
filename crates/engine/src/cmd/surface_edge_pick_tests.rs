@@ -720,3 +720,66 @@ fn a_sweep_along_another_edge_says_so() {
         );
     }
 }
+
+/// A plate W long and 60 deep with holes of radius 5 at y = 30 and these x, and a strip from the hole
+/// at `at`, picked at `pick`, to a circle at z = 40.
+fn strip_from_hole(long: &str, holes: &[f64], at: f64, pick: [f64; 3]) -> Session {
+    let mut s = Session::default();
+    run(&mut s, "parameters.add", json!({"name": "W", "expression": long}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));
+    run(&mut s, "sketch.line", json!({"points": [[0, 0], ["W", 0], ["W", 60], [0, 60]], "closed": true}));
+    for x in holes {
+        run(&mut s, "sketch.circle.center", json!({"center": [x, 30], "radius": 5}));
+    }
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.patch", json!({"sketch": "Outline", "profiles": [0], "body_name": "Plate"}));
+    strip(&mut s, "Plate", pick, "40 mm", |s| run(s, "sketch.circle.center", json!({"center": [at, 30], "radius": 5})));
+    s
+}
+
+/// A hole is often picked just where its edge starts and ends, which is no corner: the pick is on that
+/// hole. Holes at 30 and 70: made longer, the plate would carry the pick to the second, but the
+/// strip is still on the first, and says nothing. Holes at 120 to 180: the number of the one at 140,
+/// the fifth edge by x, is the one at 180's in a plate 400 long, which is used, as before, and said.
+#[test]
+fn a_pick_where_a_hole_starts_is_on_that_hole() {
+    for pick in [[35.0, 30.0, 0.0], [30.0, 35.0, 0.0]] {
+        let mut s = strip_from_hole("100 mm", &[30.0, 70.0], 30.0, pick);
+        set(&mut s, "W", "200 mm");
+        let [near, _, _, far, _, _] = bounds(&mut s, "Strip");
+        assert!((near - 25.0).abs() < 1e-3 && (far - 35.0).abs() < 1e-3, "{near} to {far}");
+        assert_eq!(said_last(&mut s), "", "{pick:?}");
+    }
+    for (pick, text) in [([145.0, 30.0, 0.0], "[145, 30, 0]"), ([140.0, 35.0, 0.0], "[140, 35, 0]")] {
+        let mut s = strip_from_hole("200 mm", &[120.0, 140.0, 160.0, 180.0], 140.0, pick);
+        set(&mut s, "W", "400 mm");
+        assert!((bounds(&mut s, "Strip")[3] - 185.0).abs() < 1e-3);
+        let said = said_last(&mut s);
+        assert!(said.starts_with(&format!("may be on a different edge than was picked: {text} (now the edge through [")), "{said}");
+    }
+}
+
+/// A box `L` long (100), 30 deep and 40 high, with a slot 10 wide in its top at x = 70, from y = `Y`
+/// (10) back. At Y = -5 it cuts the box's front top edge in two.
+fn slotted_box() -> Session {
+    let mut s = Session::default();
+    for (name, value) in [("L", "100 mm"), ("Y", "10 mm")] {
+        run(&mut s, "parameters.add", json!({"name": name, "expression": value}));
+    }
+    run(&mut s, "solid.box", json!({"corner": [0, 0, 0], "length": "L", "width": 30, "height": 40, "body_name": "Box"}));
+    run(&mut s, "solid.box", json!({"corner": [70, "Y", 35], "length": 10, "width": 15, "height": 10, "operation": "cut"}));
+    s
+}
+
+/// The name of an edge cut in two finds neither piece, and the edge at the pick is used. That is a piece
+/// of the edge picked, whatever became of the box: nothing to say.
+#[test]
+fn a_piece_of_the_picked_edge_is_not_another_edge() {
+    let mut s = slotted_box();
+    strip(&mut s, "Box", [20.0, 0.0, 40.0], "200 mm", |s| run(s, "sketch.line", json!({"points": [[0, 0], [60, 0]]})));
+    assert_bounds(&mut s, "Strip", [0.0, 0.0, 40.0, 100.0, 0.0, 200.0]);
+    set(&mut s, "Y", "-5 mm");
+    set(&mut s, "L", "120 mm");
+    assert_bounds(&mut s, "Strip", [0.0, 0.0, 40.0, 70.0, 0.0, 200.0]);
+    assert_eq!(said_last(&mut s), "");
+}
