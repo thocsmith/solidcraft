@@ -1779,6 +1779,7 @@ fn a_wall_on_a_face_with_no_sheet_under_it_stays_as_high_as_it_was() {
 /// 100 x 20: 9697.08, as in 0.72.0.
 #[test]
 fn a_wall_past_a_plate_with_rounded_corners_stays_as_it_was() {
+    use std::f64::consts::PI;
     let mut s = plate_with_walls([90.0, 90.0], &[], &[]);
     let fillet = json!({"edges": [[90, 90, 2], [90, 0, 2]], "radius": 10, "body": "Part"});
     s.execute("solid.fillet", &fillet).unwrap_or_else(|e| panic!("{e}"));
@@ -1857,6 +1858,7 @@ fn a_wall_past_its_plate_is_joined_wherever_it_is_and_at_any_size() {
 /// The disc, of radius 45, without the strip 4 wide the wall stands on, and the wall 110 x 20.
 #[test]
 fn a_wall_past_a_round_plate_keeps_its_side_whole() {
+    use std::f64::consts::PI;
     let mut s = design(&[
         ("solid.cylinder", json!({"base": [45, 30, 0], "radius": 45, "height": 4, "body_name": "Part"})),
         ("solid.box", json!({"corner": [-10, 28, 4], "length": 110, "width": 4, "height": 20, "operation": "join", "targets": ["Part"]})),
