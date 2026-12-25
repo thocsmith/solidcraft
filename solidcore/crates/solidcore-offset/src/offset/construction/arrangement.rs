@@ -65,6 +65,8 @@ use solidcore_kernel::topology::{Brep, FaceId, RegionId};
 use super::mitres::edges::orient_trimmed_curve;
 use super::mitres::{EdgeDirection, MitreKind, MitreLoop, RawOffsetSurface, SheetId, TrimmedSheet};
 
+mod signed_loops;
+
 const OP: &str = "offset::construction::arrangement";
 
 fn failed(reason: OffsetFailure) -> SolidError {
@@ -85,12 +87,18 @@ pub struct ArrangementOptions {
     /// Maximum normal angle deviation (radians) between a split piece and a reference face
     /// when deciding coincidence (clamped at `cos(angle.min(0.1))`).
     pub angle_tol_rad: f64,
+    /// Take each sheet whose loop runs the other way round, or crosses itself, as the signed
+    /// simple loops it is the sum of (tangency-labs/solidcraft#32961: a face, or an edge, its
+    /// neighbours have trimmed away). Off, such a sheet is emitted as its loop stands, which the
+    /// winding check refuses. A `Σ` without one gives the same arrangement either way.
+    pub signed_loops: bool,
 }
 
 impl Default for ArrangementOptions {
     fn default() -> Self {
         Self {
             angle_tol_rad: 20.0 * PI / 180.0,
+            signed_loops: false,
         }
     }
 }
@@ -124,7 +132,8 @@ pub struct ArrangementPiece {
     /// face, its winding `1` wherever it covers a piece. `1` inside the sheet's trimmed
     /// region; `0` in a hole; `-1` in the part of a hole that lies past the outer loop (a hole
     /// beside a mitre that trims the face short of it), which is no part of the sheet
-    /// (tangency-labs/solidcraft#32027).
+    /// (tangency-labs/solidcraft#32027). With [`ArrangementOptions::signed_loops`] any sheet may
+    /// be emitted a loop at a time, and the part of it that has turned over is `-1` too.
     pub sigma_winding: Vec<(SheetId, i8)>,
 }
 
@@ -502,14 +511,49 @@ pub fn raw_offset_surface_to_brep(
 /// Builds one standalone single-face (or `C0`-split) `Brep` per logical sheet/decomposed-loop
 /// face so `build_arrangement` can merge each face of `Σ` sequentially without overlapping
 /// coplanar `Other` faces triggering `TopologyIntersector::relate` `RelateConflict`.
+///
+/// With `signed`, a sheet whose loops are not a face's as they stand is given as the signed
+/// simple loops they are the sum of ([`signed_loops::signed_loops`]), one group each.
 fn raw_offset_surface_to_face_breps(
     k: &mut Kernel,
     raw: &RawOffsetSurface,
+    signed: bool,
 ) -> Result<Vec<SigmaBrepGroup>> {
     k.check_cancelled(OP)?;
     let mut groups: Vec<SigmaBrepGroup> = Vec::new();
     for sheet in &raw.sheets {
         k.check_cancelled(OP)?;
+        let simple = if signed && !is_seam_only_analytic(raw, sheet) {
+            signed_loops::signed_loops(k, raw, sheet)?
+        } else {
+            None
+        };
+        if let Some(simple) = simple {
+            for lp in simple {
+                groups.push(build_sigma_group_brep(
+                    k,
+                    raw.tolerance,
+                    |k, brep, region, fenv, records| {
+                        let count = lp.curves.len();
+                        emit_face_curves_into_brep(
+                            k,
+                            brep,
+                            region,
+                            sheet,
+                            vec![count],
+                            lp.curves.into_iter().map(Some).collect(),
+                            vec![OrientType::Same; count],
+                            lp.outward_reversed,
+                            "make_faces_with_curves produced no face for a signed simple loop",
+                            fenv,
+                            records,
+                        )?;
+                        Ok(())
+                    },
+                )?);
+            }
+            continue;
+        }
         let is_planar_multi_loop = !is_seam_only_analytic(raw, sheet)
             && sheet.loops.len() > 1
             && sheet
@@ -856,7 +900,7 @@ pub fn build_arrangement(
     // All-pairs SSI with no skip list (design §1.3): build each sheet/face group of `Σ`
     // as its own B-rep, keep an untouched reference copy for multiplicity classification,
     // and sequentially `piecewise_merge` into `dest`.
-    let sigma_face_breps = raw_offset_surface_to_face_breps(k, raw)?;
+    let sigma_face_breps = raw_offset_surface_to_face_breps(k, raw, options.signed_loops)?;
     // One frame for every merge (#33598); the reference copies stay where they are. `dest`
     // moves there and back as one temporary move (its untouched geometry comes back bit for
     // bit); each group of `Σ` moves there once and comes back as part of the complex.

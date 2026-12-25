@@ -908,6 +908,28 @@ pub fn sheet_meets_sharply(
     Ok(false)
 }
 
+/// Whether the offset of the sheet `brep` by `distance` takes a round face to its axis, centre or
+/// centre circle or past it, as S1 classes its offset surface
+/// (tangency-labs/solidcraft#32961): such a face is lost, whether or not the sheet has a sharp
+/// edge, and its neighbours meet over it.
+///
+/// # Errors
+///
+/// S1's refusals for the faces at `distance`; kernel cancellation and topology errors.
+pub fn sheet_passes_an_axis(
+    k: &Kernel,
+    brep: &mut Brep,
+    distance: f64,
+    options: &MitreOptions,
+) -> Result<bool> {
+    let spec = OffsetSpec::Thicken {
+        d1: 0.0,
+        d2: distance,
+    };
+    let plan = build_offset_sheets(k, brep, &spec, options)?;
+    Ok(!plan.spine_faces.is_empty() || plan.sheets.iter().any(|s| s.class != SheetClass::Regular))
+}
+
 /// Builds the closed, oriented Stage S2 raw offset surface `Σ` for `brep` under `spec`, and
 /// certifies closedness (`∂Σ = 0` and geometric curve-on-surface incidence) via
 /// [`RawOffsetSurface::verify_closed`] before returning.

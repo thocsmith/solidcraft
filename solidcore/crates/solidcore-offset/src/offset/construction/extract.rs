@@ -85,9 +85,25 @@ impl Default for ExtractOptions {
     }
 }
 
+/// What the joined sheet offset does with a face its moved neighbours trim away completely
+/// (tangency-labs/solidcraft#32961).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LostFaces {
+    /// Refuse the offset, naming the face
+    /// ([`OffsetFailure::SheetFaceVanishes`](solidcore_kernel::error::offset::OffsetFailure::SheetFaceVanishes)).
+    #[default]
+    Refuse,
+    /// Leave the face out: its neighbours meet each other where their offsets cross, and one at
+    /// the sheet's open rim ends where the lost face's offset crosses it.
+    Drop,
+}
+
 /// Combined options across Stages S1-S5 of [`construct_offset_solid`].
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ConstructionOptions {
+    /// What the joined sheet offset does with a face trimmed away completely. The solid
+    /// construction does not read it: a cavity never keeps a face it has lost.
+    pub lost_faces: LostFaces,
     /// Options for Stage S1/S2 sheet preparation and closed mitre surface construction.
     pub mitre: MitreOptions,
     /// Options for Stage S3 cell-complex arrangement and coincidence classification.
