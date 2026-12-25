@@ -3,11 +3,12 @@
 //! command's refusal and leaves the design as it was, and reopens on an offset curve with its
 //! stored values, OK changing that link in place.
 
+use cad_geom::det::DetMath;
 use cad_values::Vec3;
 use serde_json::{Value, json};
 use solidcraft_engine::Sel;
 use solidcraft_engine::geom::prelude::*;
-use solidcraft_engine::sketch::LinkSource;
+use solidcraft_engine::sketch::{FaceOffsetMeasure, LinkSource};
 
 use super::*;
 use crate::dialogs::{Kind, apply_commands};
@@ -107,7 +108,7 @@ fn the_dialog_makes_the_link_the_command_makes() {
     h.app.start("surface.offset_curve");
     h.settle();
     assert_eq!(opts(&h).link, None);
-    assert!(!opts(&h).flip && opts(&h).tolerance.is_empty());
+    assert!(!opts(&h).flip && opts(&h).tolerance.is_empty() && opts(&h).measure == FaceOffsetMeasure::Surface);
     assert_eq!(h.app.dialog.as_ref().unwrap().inputs.iter().map(|i| i.label).collect::<Vec<_>>(), ["Face", FROM]);
     // Nothing picked: no parameters, and the reason says what to pick.
     let e = apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap_err();
@@ -117,7 +118,7 @@ fn the_dialog_makes_the_link_the_command_makes() {
     set_picks(&mut h, sels);
     opts_mut(&mut h).distance = "7 mm".into();
     settle_preview(&mut h);
-    for row in ["Face", FROM, "Distance", "Tolerance"] {
+    for row in ["Face", FROM, "Distance", "Tolerance", MEASURE] {
         assert!(scenario::rect_of(&format!("dialog:row:{row}")).is_some(), "row {row}");
     }
     let cmds = apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap();
@@ -125,7 +126,7 @@ fn the_dialog_makes_the_link_the_command_makes() {
     let (cmd, p) = &cmds[0];
     assert_eq!(cmd, "surface.offset_curve");
     assert_eq!(p["body"], json!("Plate"));
-    assert_eq!(p["distance"], json!(7.0));
+    assert_eq!((&p["distance"], &p["measure"]), (&json!(7.0), &json!("surface")));
     assert_eq!(p["from"]["body"], json!("Plate"));
     assert!(p.get("flip").is_none() && p.get("tolerance").is_none() && p.get("link").is_none(), "{p}");
     // The live preview builds it, with no refusal, and draws the new linked 3D curve.
@@ -254,7 +255,7 @@ fn edit_reopens_the_offset_curve_and_ok_changes_it_in_place() {
     assert!((ys.clone().fold(f64::INFINITY, f64::min)).abs() < 1e-9 && (ys.fold(f64::NEG_INFINITY, f64::max) - 30.0).abs() < 1e-9);
 }
 
-/// The status line's words for a reply, and none for a reply without a deviation.
+/// The status line's words for a reply, its first warning after them, and none for a reply without a deviation.
 #[test]
 fn the_status_line_gives_the_deviation_and_a_cut() {
     assert_eq!(
@@ -266,6 +267,11 @@ fn the_status_line_gives_the_deviation_and_a_cut() {
         solidcraft_ui_text::format("ui.offset_curve_done_clipped", &[("deviation", "0.000000")])
     );
     assert_eq!(status(&json!({"link": "j1"})), None);
+    // the first of its warnings after them
+    assert_eq!(
+        status(&json!({"deviation": 0.0, "clipped": true, "warnings": ["the offset stays on one face.", "more"]})).unwrap(),
+        format!("{} the offset stays on one face.", solidcraft_ui_text::format("ui.offset_curve_done_clipped", &[("deviation", "0.000000")]))
+    );
 }
 
 /// Remember dialog values on: an Edit's OK keeps its values for the next Offset Curve, but not
@@ -309,4 +315,158 @@ fn a_new_offset_curve_after_an_edit_adds_a_curve_and_keeps_the_edited_one() {
     assert_eq!(now[1].2.len(), 1);
     let pts = wire_points(&h, &now[1].2[0]);
     assert!(pts.iter().all(|q| (q.x - 8.0).abs() < 1e-9 && q.z.abs() < 1e-9), "{pts:?}");
+}
+
+/// A distance typed as an expression of a parameter (#34047): an offset curve made with `L / 2`
+/// (L = 12 mm) in a straight line from the line x = 20, toward x = 30, is the line x = 26. Edit
+/// shows the expression and Straight line, OK sends both as they stand (the curve keeps following
+/// L), and the link stays straight. With the sketch finished and L = 16 mm the curve is the line x = 28.
+#[test]
+fn edit_keeps_a_distance_expression_and_the_measure() {
+    let (mut h, mark, line) = plate();
+    h.app.run("parameters.add", json!({"name": "L", "expression": "12 mm"})).unwrap();
+    let made = h
+        .app
+        .run(
+            "surface.offset_curve",
+            json!({"face": [30, 15, 0], "body": "Plate", "from": {"sketch": mark, "curve": line}, "distance": "L / 2", "measure": "straight"}),
+        )
+        .unwrap();
+    h.settle();
+    let (link, wire) = (made["link"].as_str().unwrap().to_string(), made["wires"][0].as_str().unwrap().to_string());
+    assert!(wire_points(&h, &wire).iter().all(|q| (q.x - 26.0).abs() < 1e-9));
+    let expr = match &links(&h)[0].1 {
+        LinkSource::FaceOffset { distance_expr: Some(e), .. } => e.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert!(edit(&mut h.app, &link));
+    h.settle();
+    assert_eq!((&opts(&h).distance, opts(&h).measure), (&expr, FaceOffsetMeasure::Straight));
+    let (_, p) = apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap().remove(0);
+    assert_eq!(p["distance"], json!(expr));
+    assert_eq!(p["measure"], json!("straight"));
+    h.step(&json!({"click": {"handle": "dialog:ok"}})).unwrap();
+    h.settle();
+    assert!(h.app.dialog.is_none(), "{:?}", h.app.status);
+    assert!(matches!(
+        &links(&h)[0].1,
+        LinkSource::FaceOffset { distance_expr: Some(e), measure: FaceOffsetMeasure::Straight, .. } if *e == expr
+    ));
+    // the sketch finished, the model rebuilt with L = 16 mm
+    let sid = h.app.session.active_sketch.unwrap();
+    h.app.run("sketch.finish", json!({})).unwrap();
+    h.app.run("parameters.change", json!({"name": "L", "expression": "16 mm"})).unwrap();
+    h.settle();
+    let st = h.app.session.model.state();
+    let sk = &st.sketch(sid).unwrap().sketch;
+    let pts = &sk.wires[sk.wire_index(&wire).unwrap()].pts;
+    assert!(!pts.is_empty() && pts.iter().all(|q| (q.x - 28.0).abs() < 1e-9), "{pts:?}");
+}
+
+/// A half cylinder of radius 10, 30 high (the arc (10, 0) to (-10, 0) through (0, 10)), and a 3D
+/// sketch being edited.
+fn half_cylinder() -> Harness {
+    let mut h = Harness::new();
+    let run = |h: &mut Harness, c: &str, p: Value| h.app.run(c, p).unwrap_or_else(|e| panic!("{c}: {e}"));
+    run(&mut h, "sketch.create", json!({"plane": "XY", "name": "Arc"}));
+    run(&mut h, "sketch.arc.three_point", json!({"start": [10, 0], "end": [-10, 0], "through": [0, 10]}));
+    run(&mut h, "sketch.finish", json!({}));
+    run(&mut h, "surface.extrude", json!({"sketch": "Arc", "curves": ["a1"], "distance": 30, "body_name": "Half"}));
+    run(&mut h, "sketch.create3d", json!({"name": "Offsets"}));
+    h.settle();
+    h
+}
+
+/// Whether the one offset curve is the ruling of the half cylinder at `angle` (radians) from (10, 0).
+fn assert_ruling(h: &Harness, angle: f64) {
+    let made = links(h);
+    assert_eq!((made.len(), made[0].2.len()), (1, 1), "{made:?}");
+    let (x, y) = (10.0 * angle.det_cos(), 10.0 * angle.det_sin());
+    let pts = wire_points(h, &made[0].2[0]);
+    assert!(!pts.is_empty() && pts.iter().all(|q| (q.x - x).abs() < 1e-4 && (q.y - y).abs() < 1e-4), "{pts:?}, expected ({x}, {y})");
+}
+
+fn stored_measure(h: &Harness) -> FaceOffsetMeasure {
+    match &links(h)[0].1 {
+        LinkSource::FaceOffset { measure, .. } => *measure,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Chooses `option` in the Measure row, as clicks do.
+fn choose_measure(h: &mut Harness, option: &str) {
+    h.step(&json!({"click": {"handle": format!("dialog:{MEASURE}")}})).unwrap();
+    h.step(&json!({"click": {"handle": format!("dialog:{MEASURE}:{option}")}})).unwrap();
+    settle_preview(h);
+}
+
+fn press_ok(h: &mut Harness) {
+    h.step(&json!({"click": {"handle": "dialog:ok"}})).unwrap();
+    h.settle();
+    assert!(h.app.dialog.is_none(), "{:?}", h.app.status);
+}
+
+/// Measure, on the half cylinder, 10 from its straight edge at (10, 0). In a straight line the curve
+/// is where the chord 2R sin(a / 2) is 10: a = 2 asin(1/2) = 60 degrees. Along the surface it is
+/// where the arc R a is 10: a = 1 radian. Each choice is saved, shown when the curve is edited, and
+/// changes no other row; back at Along the surface it stays there.
+#[test]
+fn measure_chooses_between_a_straight_line_and_along_the_surface() {
+    let mut h = half_cylinder();
+    h.app.start("surface.offset_curve");
+    h.settle();
+    let s = &h.app.session;
+    let face = crate::dialogs::face_sel_on(s, Some("Half"), Vec3::new(0.0, 10.0, 15.0)).unwrap();
+    let from = crate::dialogs::edge_sel_on(s, Some("Half"), Vec3::new(10.0, 0.0, 15.0)).unwrap();
+    set_picks(&mut h, vec![face, from]);
+    let o = opts_mut(&mut h);
+    (o.distance, o.tolerance) = ("10 mm".into(), "0.00001 mm".into());
+    settle_preview(&mut h);
+    let before = opts(&h).clone();
+    choose_measure(&mut h, "ui.offset_curve_measure_straight");
+    assert_eq!(*opts(&h), OffsetCurveOpts { measure: FaceOffsetMeasure::Straight, ..before }, "its own value only");
+    assert_eq!(h.app.preview.error, None);
+    press_ok(&mut h);
+    assert_eq!(stored_measure(&h), FaceOffsetMeasure::Straight);
+    assert_ruling(&h, std::f64::consts::FRAC_PI_3);
+
+    let link = links(&h)[0].0.clone();
+    assert!(edit(&mut h.app, &link));
+    settle_preview(&mut h);
+    assert_eq!(opts(&h).measure, FaceOffsetMeasure::Straight);
+    choose_measure(&mut h, "ui.offset_curve_measure_surface");
+    press_ok(&mut h);
+    assert_eq!(stored_measure(&h), FaceOffsetMeasure::Surface);
+    assert_ruling(&h, 1.0);
+    assert!(edit(&mut h.app, &link));
+    settle_preview(&mut h);
+    assert_eq!(opts(&h).measure, FaceOffsetMeasure::Surface, "it stays along the surface");
+}
+
+/// Offset curves a script made, with and without a measure, opened and closed with OK keep all they had.
+#[test]
+fn an_offset_curve_opened_and_closed_with_ok_keeps_its_measure() {
+    // (all but the picked points, which are found again on the face and the edge)
+    let held = |(link, source, wires): &(String, LinkSource, Vec<String>)| match source {
+        LinkSource::FaceOffset { distance, tolerance, flip, side, distance_expr, measure, .. } => {
+            (link.clone(), wires.clone(), *distance, *tolerance, *flip, *side, distance_expr.clone(), *measure)
+        }
+        other => panic!("{other:?}"),
+    };
+    for measure in [None, Some("surface"), Some("straight")] {
+        let mut h = half_cylinder();
+        let mut p = json!({"face": [0, 10, 15], "body": "Half", "from": {"edge": [10, 0, 15]}, "distance": 10});
+        if let Some(m) = measure {
+            p["measure"] = json!(m);
+        }
+        h.app.run("surface.offset_curve", p).unwrap();
+        h.settle();
+        let before = links(&h);
+        assert!(edit(&mut h.app, &before[0].0));
+        settle_preview(&mut h);
+        press_ok(&mut h);
+        let after = links(&h);
+        assert_eq!(after.len(), 1, "{measure:?}");
+        assert_eq!(held(&after[0]), held(&before[0]), "{measure:?}");
+    }
 }

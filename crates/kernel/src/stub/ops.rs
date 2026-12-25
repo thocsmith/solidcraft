@@ -1926,6 +1926,21 @@ pub fn offset_on_face(
     refused("offset on face")
 }
 
+/// [`offset_on_face`] on face `face` alone, whatever is joined to it.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn offset_on_face_alone(
+    _body: &Body,
+    _face: usize,
+    _from: solidcraft_kernel_api::op_values::OffsetFrom<'_>,
+    _distance: f64,
+    _toward: Vec3,
+    _tolerance: f64,
+) -> Result<solidcraft_kernel_api::op_values::FaceOffset> {
+    refused("offset on face")
+}
+
 /// [`offset_on_face`], to the side of curves lying on the face that `toward` gives, or to the
 /// other side when `flip`.
 ///
@@ -1939,6 +1954,24 @@ pub fn offset_on_face_to(
     _toward: impl Into<solidcraft_kernel_api::op_values::OffsetToward>,
     _tolerance: f64,
     _flip: bool,
+) -> Result<solidcraft_kernel_api::op_values::FaceOffset> {
+    refused("offset on face")
+}
+
+/// [`offset_on_face_to`] with the distance measured along the face or in a straight line.
+///
+/// # Errors
+/// Always, in the stub build.
+#[allow(clippy::too_many_arguments)]
+pub fn offset_on_face_measured(
+    _body: &Body,
+    _face: usize,
+    _from: solidcraft_kernel_api::op_values::OffsetFrom<'_>,
+    _distance: f64,
+    _toward: impl Into<solidcraft_kernel_api::op_values::OffsetToward>,
+    _tolerance: f64,
+    _flip: bool,
+    _measure: solidcraft_kernel_api::op_values::OffsetMeasure,
 ) -> Result<solidcraft_kernel_api::op_values::FaceOffset> {
     refused("offset on face")
 }
