@@ -1,4 +1,0 @@
-k-new|root|cargo test -p solidcraft-kernel-solidcore --lib -- intersection_past
-k-meet|root|cargo test -p solidcraft-kernel-solidcore --lib -- intersection_curve_tests surface_trim surface_extend
-eng-proj|root|cargo test -p solidcraft-engine --lib -- cmd::sketch_project:: cmd::component_clone:: mutual_trim
-clip|root|cargo clippy -p solidcraft-sketch -p solidcraft-kernel-solidcore -p solidcraft-doc --all-targets -- -D warnings
