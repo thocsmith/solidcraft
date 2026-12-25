@@ -3,7 +3,7 @@
 //! [`drafted_thickness_gradient`], [`drafted_contact_offset`], [`inset`], [`facing_cylinders`],
 //! [`material_toward_axis`], [`round_directions`], [`wall_steps`], [`axial_range_in`]), the joints
 //! between the sheets made from them ([`planes_meeting`], [`planes_angle`], [`joint_lines`],
-//! [`sides_along`], [`sides_on_line`], [`move_edge_onto_line`], [`without_slits`], [`plane_meets_cylinder`], [`ellipse_in_frame`], [`along_axis_to_plane`],
+//! [`sides_along`], [`sides_on_line`], [`move_edge_onto_line`], [`step_side`], [`without_slits`], [`plane_meets_cylinder`], [`ellipse_in_frame`], [`along_axis_to_plane`],
 //! [`onto_cylinder`], [`join_on_circles`]) and the
 //! sheets' own checks and frames ([`wall_holds`], [`eroded`], [`corners_area`], [`onto_plane`],
 //! [`in_frame`], [`from_frame`]).
@@ -622,6 +622,49 @@ pub fn move_edge_onto_line(polygon: &[[f64; 3]], edge: usize, line: &Line) -> Re
     }
 }
 
+/// A part of a side that meets another wall ([`step_side`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Contact {
+    /// The line that part is moved onto: where the two halfway planes meet.
+    pub line: Line,
+    /// The lines the outline steps along where the part starts and ends, in the side's own
+    /// direction; `None` where it runs to the side's own end.
+    pub ends: [Option<Line>; 2],
+}
+
+/// An outline with parts of one side moved ([`step_side`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stepped {
+    /// The outline's corners, the new ones after the side's first corner.
+    pub corners: Vec<[f64; 3]>,
+    /// Where each new corner was on the side before its part moved, in the same order.
+    pub cuts: Vec<[f64; 3]>,
+    /// The parts moved, each by its first corner's index in `corners`.
+    pub parts: Vec<usize>,
+}
+
+/// `polygon` with parts of its side `edge` moved onto other lines, each as its [`Contact`] says,
+/// in order along the side, the outline stepping between them and the rest of the side, which
+/// stays; `None` when that makes no outline.
+///
+/// # Errors
+/// [`MidRefused`]: a polygon or line the kernel refuses; always in the stub build.
+pub fn step_side(polygon: &[[f64; 3]], edge: usize, contacts: &[Contact]) -> Result<Option<Stepped>> {
+    match which(OpKind::Query) {
+        #[cfg(feature = "solidcore")]
+        Which::Solidcore => {
+            let line = |l: Line| mj::Line { point: l.point, direction: l.direction };
+            let contacts: Vec<mj::Contact> =
+                contacts.iter().map(|c| mj::Contact { line: line(c.line), ends: c.ends.map(|end| end.map(line)) }).collect();
+            mj::step_side(polygon, edge, &contacts)
+                .map(|stepped| stepped.map(|s| Stepped { corners: s.corners, cuts: s.cuts, parts: s.parts }))
+                .map_err(refused)
+        }
+        #[cfg(not(feature = "solidcore"))]
+        Which::Stub => no_kernel("step_side"),
+    }
+}
+
 /// `polygon` without its slits (where the outline runs in along a line and straight back out), or
 /// `None` when it has none.
 ///
@@ -918,6 +961,13 @@ mod tests {
         let want = [[1.0, 0.0, 0.0], [4.0, 0.0, 0.0], [4.0, 2.0, 0.0], [1.0, 2.0, 0.0]];
         assert!(trimmed.iter().zip(want).all(|(p, w)| p.iter().zip(w).all(|(a, b)| (a - b).abs() < 1e-12)), "{trimmed:?}");
         assert!(sides_along(&sheet, &Along::Segment([X, Y]), -1.0).is_err_and(|e| !e.stopped));
+        // The bottom moved to y = -1 from x = 3 on: a step there, and the far corner slid down.
+        let below = Line { point: [0.0, -1.0, 0.0], direction: X };
+        let contact = Contact { line: below, ends: [Some(at(3.0)), None] };
+        let Ok(Some(stepped)) = step_side(&sheet, 0, &[contact]) else { panic!("not stepped") };
+        let want = [[0.0, 0.0, 0.0], [3.0, 0.0, 0.0], [3.0, -1.0, 0.0], [4.0, -1.0, 0.0], [4.0, 2.0, 0.0], [0.0, 2.0, 0.0]];
+        assert_eq!((stepped.corners.len(), stepped.cuts.len(), stepped.parts.as_slice()), (6, 2, &[2][..]));
+        assert!(stepped.corners.iter().zip(want).all(|(p, w)| p.iter().zip(w).all(|(a, b)| (a - b).abs() < 1e-12)), "{stepped:?}");
     }
 
     /// The stub build has no kernel to ask, so every call refuses.
@@ -945,6 +995,7 @@ mod tests {
         assert!(said(move_edge_onto_line(&[X, Y, Z], 0, &Line { point: X, direction: Z }).map(drop)));
         assert!(said(sides_along(&[X, Y, Z], &Along::Segment([X, Y]), 1e-6).map(drop)));
         assert!(said(sides_on_line(&[X, Y, Z], &Line { point: X, direction: Z }).map(drop)));
+        assert!(said(step_side(&[X, Y, Z], 0, &[]).map(drop)));
         assert!(said(plane_meets_cylinder(&p, X, Z, 1.0).map(drop)));
         assert!(said(ellipse_in_frame(&f, &Ellipse { centre: X, major: X, minor: Y }).map(drop)));
         assert!(said(along_axis_to_plane(&p, X, Z).map(drop)));

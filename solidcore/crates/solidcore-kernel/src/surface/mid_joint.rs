@@ -9,6 +9,8 @@
 //! along a wall's edge seen on the halfway plane is [`sides_along`]; which already lie on a
 //! line is [`sides_on_line`]; what a move did, or why it was not made, is [`EdgeMove`]. Two sides
 //! moved onto one line leave a slit in the outline: [`without_slits`] is the outline without it.
+//! Where only parts of a side meet other walls (a wall that runs past the plate it stands on, one
+//! that ends on a lower one), [`step_side`] moves those parts and steps the outline between.
 //!
 //! Where a flat wall meets a round one the joint is curved: the halfway plane meets the halfway
 //! cylinder in a circle (the plane square to the axis: a tube standing on a plate, a ring round a
@@ -47,6 +49,9 @@ const MEET: &str = "surface::mid_joint::planes_meeting";
 pub const MOVE: &str = "surface::mid_joint::move_edge_onto_line";
 /// [`sides_along`]'s (and [`sides_on_line`]'s) name in its refusals.
 pub const SIDES: &str = "surface::mid_joint::sides_along";
+
+/// [`step_side`]'s name in its refusals.
+pub const STEP: &str = "surface::mid_joint::step_side";
 
 /// [`without_slits`]'s name in its refusals.
 pub const SLITS: &str = "surface::mid_joint::without_slits";
@@ -427,13 +432,199 @@ pub fn move_edge_onto_line(
     let normal = unit(first.1.cross(along))?;
     if let Some(side) = crossed(
         &moved,
-        [kp, k, k1],
+        &[kp, k, k1],
         (new_a, along, normal.cross(along)),
         zone,
     ) {
         return Ok(EdgeMove::Crosses { side });
     }
     Ok(EdgeMove::Moved(moved))
+}
+
+/// A part of a side that meets another wall ([`step_side`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Contact {
+    /// The line that part is moved onto: where the two halfway planes meet.
+    pub line: Line3,
+    /// The lines the outline steps along where the part starts and ends, in the side's own
+    /// direction: where the sheet's plane meets the plane the other wall's sheet ends on there.
+    /// `None` where the part runs to the side's own end, whose corner slides along the side
+    /// beside it, as in [`move_edge_onto_line`].
+    pub ends: [Option<Line3>; 2],
+}
+
+/// An outline with parts of one side moved ([`step_side`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stepped {
+    /// The outline's corners, the new ones after the side's first corner.
+    pub corners: Vec<Point3>,
+    /// Where each new corner was on the side before its part moved, in the same order: put into
+    /// the old outline at the same place, they leave its shape as it was, each step a side of no
+    /// length.
+    pub cuts: Vec<Point3>,
+    /// The parts moved, each by its first corner's index in `corners`.
+    pub parts: Vec<usize>,
+}
+
+/// `polygon` with parts of side `edge` (from its corner `edge` to the next) moved onto other
+/// lines, each as its [`Contact`] says, in order along the side; the rest of the side stays where
+/// it is. `None` when that makes no outline: no contact, a side of no length, a line the side is
+/// not parallel to within the angular tolerance or already lies on, a step that crosses the side
+/// past its ends or not at all, contacts out of order, or an outline folded over or crossing
+/// itself.
+///
+/// # Errors
+/// [`SolidError::InvalidInput`] for fewer than three or more than [`MAX_CORNERS`] corners (the new
+/// ones counted), a corner or line that is not finite, a line's direction of zero length, an edge
+/// past the corners, or a line that is not in the polygon's plane.
+pub fn step_side(
+    kernel: &Kernel,
+    polygon: &[Point3],
+    edge: usize,
+    contacts: &[Contact],
+) -> Result<Option<Stepped>> {
+    let bad = |reason| SolidError::InvalidInput {
+        operation: STEP,
+        reason,
+    };
+    let n = polygon.len();
+    corner_count(STEP, n)?;
+    corner_count(STEP, n.saturating_add(contacts.len().saturating_mul(4)))?;
+    if !polygon.iter().all(|p| finite(*p)) {
+        return Err(bad("corners must be finite"));
+    }
+    // Before `next(edge, n)`, whose `edge + 1` would overflow at `usize::MAX`.
+    if edge >= n {
+        return Err(bad("an edge past the corners"));
+    }
+    let corner = |i: usize| {
+        polygon
+            .get(i)
+            .copied()
+            .ok_or_else(|| bad("an edge past the corners"))
+    };
+    let line_of = |line: &Line3| -> Result<(Point3, Vec3)> {
+        if !(finite(line.point) && finite(line.direction)) {
+            return Err(bad("a line must be finite"));
+        }
+        let (_, unit) = line
+            .direction
+            .length_and_unit()
+            .ok_or_else(|| bad("a line's direction has zero length"))?;
+        Ok((line.point, unit))
+    };
+    let zone = kernel.tolerances.zone_tol_3d;
+    let sine = det::sin(kernel.tolerances.ang_tol_rad());
+    // The unit direction of a vector longer than the zone tolerance.
+    let longer = |v: Vec3| {
+        v.length_and_unit()
+            .filter(|(length, _)| *length > zone)
+            .map(|(_, unit)| unit)
+    };
+    let k1 = next(edge, n);
+    let (a, b) = (corner(edge)?, corner(k1)?);
+    let (p, q) = (corner(before(edge, n))?, corner(next(k1, n))?);
+    let (Some(u), Some(first)) = (longer(b - a), contacts.first()) else {
+        return Ok(None);
+    };
+    // Across the side in the polygon's plane, toward the first line.
+    let off = line_of(&first.line)?.0 - a;
+    let Some(across) = longer(off - (u * off.dot(u))) else {
+        return Ok(None);
+    };
+    let along = |at: Point3| (at - a).dot(u);
+    // Where the side's own corners go, and the new corners between them: where each is cut on the
+    // side, and where it then stands.
+    let (mut new_a, mut new_b) = (a, b);
+    let mut cuts: Vec<Point3> = Vec::new();
+    let mut stand: Vec<Point3> = Vec::new();
+    let mut parts = Vec::with_capacity(contacts.len());
+    // How far along the side the outline has been read, and whether its far corner was moved.
+    let (mut reached, mut ended) = (0.0, false);
+    for (i, contact) in contacts.iter().enumerate() {
+        let target = line_of(&contact.line)?;
+        if ended || target.1.cross(u).length() > sine {
+            return Ok(None);
+        }
+        // Where the outline steps along `line`: on the side, and on the contact's line.
+        let step = |line: &Line3| -> Result<Option<(Point3, Point3)>> {
+            let line = line_of(line)?;
+            let on = crossing(kernel, (a, u), line)?;
+            Ok(on.zip(crossing(kernel, line, target)?))
+        };
+        // Where a corner of the side slides to along the side beside it, not past that side's
+        // other corner `far`.
+        let slide = |at: Point3, far: Point3| -> Result<Option<Point3>> {
+            let Some(out) = longer(at - far) else {
+                return Ok(None);
+            };
+            let to = crossing(kernel, (far, out), target)?;
+            Ok(to.filter(|to| (*to - far).dot(out) >= -zone))
+        };
+        let start = if let Some(line) = &contact.ends[0] {
+            let Some((on, to)) = step(line)?.filter(|(on, _)| along(*on) > reached + zone) else {
+                return Ok(None);
+            };
+            reached = along(on);
+            cuts.extend([on, on]);
+            stand.extend([on, to]);
+            parts.push(edge + cuts.len());
+            to
+        } else {
+            // Only the first part starts at the side's own corner.
+            let Some(to) = slide(a, p)?.filter(|_| i == 0) else {
+                return Ok(None);
+            };
+            new_a = to;
+            parts.push(edge);
+            to
+        };
+        let end = if let Some(line) = &contact.ends[1] {
+            let Some((on, to)) = step(line)?.filter(|(on, _)| along(*on) > reached + zone) else {
+                return Ok(None);
+            };
+            reached = along(on);
+            cuts.extend([on, on]);
+            stand.extend([to, on]);
+            to
+        } else {
+            let Some(to) = slide(b, q)? else {
+                return Ok(None);
+            };
+            (new_b, ended) = (to, true);
+            to
+        };
+        if (end - start).dot(u) <= zone {
+            return Ok(None);
+        }
+    }
+    if !ended && along(b) <= reached + zone {
+        return Ok(None);
+    }
+    let mut corners = polygon.to_vec();
+    for (at, to) in [(edge, new_a), (k1, new_b)] {
+        if let Some(c) = corners.get_mut(at) {
+            *c = to;
+        }
+    }
+    corners.splice(edge + 1..edge + 1, stand);
+    // The side's parts and steps, and the sides either end of it, must cross no other.
+    let (m, first) = (corners.len(), before(edge, n));
+    let changed: Vec<usize> = std::iter::once(if first > edge {
+        first + cuts.len()
+    } else {
+        first
+    })
+    .chain((edge..=edge + cuts.len() + 1).map(|i| if i >= m { i - m } else { i }))
+    .collect();
+    if crossed(&corners, &changed, (a, u, across), zone).is_some() {
+        return Ok(None);
+    }
+    Ok(Some(Stepped {
+        corners,
+        cuts,
+        parts,
+    }))
 }
 
 /// `polygon` without its slits, or `None` when it has none. Moving both sides of a notch onto one
@@ -551,7 +742,7 @@ pub fn without_slits(kernel: &Kernel, polygon: &[Point3]) -> Result<Option<Vec<P
 /// length (closed up by a move), crosses nothing.
 fn crossed(
     polygon: &[Point3],
-    changed: [usize; 3],
+    changed: &[usize],
     (origin, u, w): (Point3, Vec3, Vec3),
     zone: f64,
 ) -> Option<usize> {
@@ -576,7 +767,7 @@ fn crossed(
         };
         (p > zone && q < -zone) || (p < -zone && q > zone)
     };
-    for c in changed {
+    for c in changed.iter().copied() {
         let Some(mine) = side(c) else { continue };
         for j in 0..n {
             if j == c || j == before(c, n) || j == next(c, n) {
@@ -2165,6 +2356,159 @@ mod tests {
 
     fn segment(a: Point3, b: Point3) -> Along {
         Along::Segment([a, b])
+    }
+
+    /// The step along x = `x`, in the plane of [`plate`].
+    fn upright(x: f64) -> Option<Line3> {
+        Some(Line3 {
+            point: v(x, 7.0, 0.0),
+            direction: v(0.0, 1.0, 0.0),
+        })
+    }
+
+    fn level(y: f64) -> Line3 {
+        Line3 {
+            point: v(-3.0, y, 0.0),
+            direction: v(1.0, 0.0, 0.0),
+        }
+    }
+
+    fn close(got: &[Point3], want: &[[f64; 2]]) -> bool {
+        got.len() == want.len()
+            && got
+                .iter()
+                .zip(want)
+                .all(|(g, w)| (*g - v(w[0], w[1], 0.0)).length() < 1e-12)
+    }
+
+    #[test]
+    fn the_part_of_a_side_on_another_wall_moves_and_the_rest_stays() {
+        // The 40 x 20 plate's bottom, y = 0, moved to y = -2 over x 5..35: a tab of 30 x 2, so
+        // 860. In the old outline the cuts change nothing.
+        let k = kernel();
+        let contact = Contact {
+            line: level(-2.0),
+            ends: [upright(5.0), upright(35.0)],
+        };
+        let s = step_side(&k, &plate(), 0, &[contact]).unwrap().unwrap();
+        let want = [
+            [0.0, 0.0],
+            [5.0, 0.0],
+            [5.0, -2.0],
+            [35.0, -2.0],
+            [35.0, 0.0],
+            [40.0, 0.0],
+            [40.0, 20.0],
+            [0.0, 20.0],
+        ];
+        assert!(close(&s.corners, &want), "{s:?}");
+        assert!((area(&s.corners) - 860.0).abs() < 1e-9);
+        assert!(
+            close(&s.cuts, &[[5.0, 0.0], [5.0, 0.0], [35.0, 0.0], [35.0, 0.0]]),
+            "{s:?}"
+        );
+        assert_eq!(s.parts, [2]);
+        // The part can be moved again as any side is: its steps grow with it.
+        let again = moved(move_edge_onto_line(&k, &s.corners, 2, &level(-3.0)).unwrap());
+        assert!((area(&again) - 890.0).abs() < 1e-9, "{again:?}");
+    }
+
+    #[test]
+    fn a_part_that_reaches_the_sides_own_end_slides_that_corner() {
+        // Over x 0..30 the first corner slides down the left side: 800 + 60. Over x 10..40 the
+        // last one does, and it is the outline's first corner when the side closes it.
+        let k = kernel();
+        let from_start = Contact {
+            line: level(-2.0),
+            ends: [None, upright(30.0)],
+        };
+        let s = step_side(&k, &plate(), 0, &[from_start]).unwrap().unwrap();
+        assert!((area(&s.corners) - 860.0).abs() < 1e-9, "{s:?}");
+        assert_eq!((s.parts, s.cuts.len()), (vec![0], 2));
+        let mut turned = plate();
+        turned.rotate_left(1);
+        let to_end = Contact {
+            line: level(-2.0),
+            ends: [upright(10.0), None],
+        };
+        let s = step_side(&k, &turned, 3, &[to_end]).unwrap().unwrap();
+        let want = [
+            [40.0, -2.0],
+            [40.0, 20.0],
+            [0.0, 20.0],
+            [0.0, 0.0],
+            [10.0, 0.0],
+            [10.0, -2.0],
+        ];
+        assert!(close(&s.corners, &want), "{s:?}");
+        assert_eq!(s.parts, [5]);
+        // The whole side: as `move_edge_onto_line` moves it.
+        let whole = Contact {
+            line: level(-2.0),
+            ends: [None, None],
+        };
+        let s = step_side(&k, &plate(), 0, &[whole]).unwrap().unwrap();
+        let same = moved(move_edge_onto_line(&k, &plate(), 0, &level(-2.0)).unwrap());
+        assert_eq!((s.corners, s.cuts, s.parts), (same, Vec::new(), vec![0]));
+    }
+
+    #[test]
+    fn two_parts_step_apart_along_slanted_lines_and_onto_their_own() {
+        // x 0..10 to y = -2 and x 20..40 to y = -4, the second's step leaning 1 in 1: it meets
+        // y = 0 at x = 20 and y = -4 at x = 24. 800 + 10 * 2 + (20 + 16) / 2 * 4.
+        let k = kernel();
+        let lean = Some(Line3 {
+            point: v(20.0, 0.0, 0.0),
+            direction: v(1.0, -1.0, 0.0),
+        });
+        let contacts = [
+            Contact {
+                line: level(-2.0),
+                ends: [None, upright(10.0)],
+            },
+            Contact {
+                line: level(-4.0),
+                ends: [lean, None],
+            },
+        ];
+        let s = step_side(&k, &plate(), 0, &contacts).unwrap().unwrap();
+        assert!((area(&s.corners) - 892.0).abs() < 1e-9, "{s:?}");
+        assert_eq!(s.parts, [0, 4]);
+        // The other way round they are not in order along the side.
+        let [first, second] = contacts;
+        assert_eq!(step_side(&k, &plate(), 0, &[second, first]).unwrap(), None);
+    }
+
+    #[test]
+    fn a_side_that_cannot_be_stepped_is_none_and_nonsense_is_refused() {
+        let k = kernel();
+        let on = |line: Line3, ends: [Option<Line3>; 2]| {
+            step_side(&k, &plate(), 0, &[Contact { line, ends }]).unwrap()
+        };
+        let inside = [upright(5.0), upright(35.0)];
+        // Already on its line; not parallel to it; a step past the side's end, or parallel to it.
+        assert_eq!(on(level(0.0), inside), None);
+        assert_eq!(on(upright(3.0).unwrap(), inside), None);
+        assert_eq!(on(level(-2.0), [upright(-5.0), None]), None);
+        assert_eq!(on(level(-2.0), [Some(level(-1.0)), None]), None);
+        assert_eq!(step_side(&k, &plate(), 0, &[]).unwrap(), None);
+        // Moved up through the top side, a part would cross it; the whole side would fold.
+        assert_eq!(on(level(25.0), inside), None);
+        assert_eq!(on(level(25.0), [None, None]), None);
+        let contact = Contact {
+            line: level(-2.0),
+            ends: inside,
+        };
+        assert!(step_side(&k, &plate(), 4, &[contact]).is_err());
+        assert!(step_side(&k, &plate()[..2], 0, &[contact]).is_err());
+        let nowhere = Contact {
+            line: Line3 {
+                point: v(f64::NAN, 0.0, 0.0),
+                ..level(0.0)
+            },
+            ends: inside,
+        };
+        assert!(step_side(&k, &plate(), 0, &[nowhere]).is_err());
     }
 
     #[test]

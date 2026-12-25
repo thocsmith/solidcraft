@@ -17,10 +17,10 @@ use solidcore::surface::mid_joint::{
     onto_cylinder as kernel_onto_cylinder, plane_meets_cylinder as kernel_plane_meets_cylinder,
     planes_angle as kernel_planes_angle, planes_meeting as kernel_planes_meeting,
     sides_along as kernel_sides_along, sides_on_line as kernel_sides_on_line,
-    without_slits as kernel_without_slits, Along as KernelAlong, Coverage,
-    EdgeMove as KernelEdgeMove, Ellipse3, JointCircle as KernelJointCircle, Line3,
-    Meeting as KernelMeeting, PlaneCylinder as KernelPlaneCylinder, SheetOnPlane as KernelSheet,
-    MOVE, SIDES, SLITS,
+    step_side as kernel_step_side, without_slits as kernel_without_slits, Along as KernelAlong,
+    Contact as KernelContact, Coverage, EdgeMove as KernelEdgeMove, Ellipse3,
+    JointCircle as KernelJointCircle, Line3, Meeting as KernelMeeting,
+    PlaneCylinder as KernelPlaneCylinder, SheetOnPlane as KernelSheet, MOVE, SIDES, SLITS, STEP,
 };
 use solidcore::surface::mid_sheet::Frame as KernelFrame;
 use solidcore::Vec3;
@@ -204,6 +204,69 @@ pub fn sides_on_line(polygon: &[[f64; 3]], line: &Line) -> Result<Vec<usize>> {
             direction: vec(line.direction),
         };
         kernel_sides_on_line(k, &corners, &line)
+    })
+}
+
+/// A part of a side that meets another wall ([`step_side`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Contact {
+    /// The line that part is moved onto: where the two halfway planes meet.
+    pub line: Line,
+    /// The lines the outline steps along where the part starts and ends, in the side's own
+    /// direction; `None` where it runs to the side's own end.
+    pub ends: [Option<Line>; 2],
+}
+
+/// An outline with parts of one side moved ([`solidcore::surface::mid_joint::Stepped`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stepped {
+    /// The outline's corners, the new ones after the side's first corner.
+    pub corners: Vec<[f64; 3]>,
+    /// Where each new corner was on the side before its part moved, in the same order.
+    pub cuts: Vec<[f64; 3]>,
+    /// The parts moved, each by its first corner's index in `corners`.
+    pub parts: Vec<usize>,
+}
+
+impl Answer for Stepped {}
+
+/// The planar polygon `polygon` with parts of its edge `edge` moved onto other lines, the outline
+/// stepping between them and the rest of the edge, which stays; `None` when that makes no outline
+/// ([`solidcore::surface::mid_joint::step_side`]).
+///
+/// # Errors
+/// [`crate::Error::Refused`], the kernel's refusal of fewer than three or too many corners, a
+/// corner or line that is not finite, an edge past the corners, a line's direction of zero
+/// length, or a line outside the polygon's plane.
+pub fn step_side(
+    polygon: &[[f64; 3]],
+    edge: usize,
+    contacts: &[Contact],
+) -> Result<Option<Stepped>> {
+    run("mid_joint::step_side", |k| {
+        // The counts first: nothing too large is copied before the kernel would refuse it.
+        corner_count(STEP, polygon.len())?;
+        corner_count(STEP, polygon.len().saturating_add(contacts.len()))?;
+        let corners: Vec<Vec3> = polygon.iter().copied().map(vec).collect();
+        let line = |l: &Line| Line3 {
+            point: vec(l.point),
+            direction: vec(l.direction),
+        };
+        let contacts: Vec<KernelContact> = contacts
+            .iter()
+            .map(|c| KernelContact {
+                line: line(&c.line),
+                ends: [c.ends[0].as_ref().map(line), c.ends[1].as_ref().map(line)],
+            })
+            .collect();
+        let arrays = |points: Vec<Vec3>| points.into_iter().map(array).collect();
+        Ok(
+            kernel_step_side(k, &corners, edge, &contacts)?.map(|s| Stepped {
+                corners: arrays(s.corners),
+                cuts: arrays(s.cuts),
+                parts: s.parts,
+            }),
+        )
     })
 }
 
