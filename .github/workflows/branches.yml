@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"rextd","sha":"0dfffc55c7f1ffb3203a6509ea01e730ba0a5e87","rows":["gate-chk-sc","kern","cli","diag","settle","offset","ksc"]}]
+        include: [{"run":"wfcases","sha":"17f7bdd7a0ba7a2f51bdc671e0cbcba2318238d4","rows":["gate-sc","gate-chk","cli","cases","val","ops","cuts","eng-st","clip"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -77,6 +77,14 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[6] }}
         working-directory: src
         run: $ROW 6
+      - name: ${{ matrix.rows[7] }}
+        if: ${{ !cancelled() && matrix.rows[7] }}
+        working-directory: src
+        run: $ROW 7
+      - name: ${{ matrix.rows[8] }}
+        if: ${{ !cancelled() && matrix.rows[8] }}
+        working-directory: src
+        run: $ROW 8
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end

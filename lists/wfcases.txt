@@ -1,0 +1,9 @@
+gate-sc|sc|cargo check -p solidcore-kernel -p solidcore-ops --tests
+gate-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-doc --tests
+cli|root|cargo build -p solidcraft-cli
+cases|root|python3 ~/sheets/run.py target/debug/solidcraft-cli
+val|sc|cargo test -p solidcore-kernel --lib -- validation heal::stitch
+ops|sc|cargo test -p solidcore-ops --test stitch
+cuts|root|cargo test -p solidcraft-kernel-solidcore --lib -- t_junctions stitch
+eng-st|root|cargo test -p solidcraft-engine --lib -- stitch divide_faces
+clip|sc|cargo clippy -p solidcore-kernel --all-targets -- -D warnings
