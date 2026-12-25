@@ -1,2 +1,0 @@
-gate-chk|root|cargo check -p solidcraft-engine --tests
-red-field-MUST-FAIL|root|sed -i 's/if \*across_smooth_edges {/if true {/' crates/doc/src/project.rs; git diff --stat; cargo test -p solidcraft-engine --lib --test integration --no-fail-fast -- saved_by_0_ across_smooth_edges_is_an_option of_a_drawn_line_is_cut added_to_the_timeline_is_read a_copied_offset_curve_is_cut paste_new_keeps_the_ids; r=$?; git restore .; exit $r
