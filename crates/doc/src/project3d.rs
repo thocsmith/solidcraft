@@ -116,14 +116,17 @@ fn span_over(plane: &Plane, n: Vec3, lo: Vec3, hi: Vec3) -> (f64, f64) {
 /// ways and as far as the other side reaches: a sheet made here for this alone and never added to
 /// the model (#11048).
 ///
-/// With `past_edge`, where the two would meet if each ran on past its edges, and whether an edge
-/// that couldn't be continued cuts that short. A sketch curve is refused then: its extrusion is made
-/// as long as the other side reaches, so it has no edge of its own there to run on past.
+/// With `past_edge`, where the two would meet if each ran on past its edges, and whether some of
+/// that may be missing, as an edge couldn't be continued far enough. A sketch curve is refused then:
+/// its extrusion is made as long as the other side reaches, so it has no edge of its own there to run
+/// on past.
 pub(crate) fn meeting(st: &ModelState, a: &LinkSource, b: &LinkSource, past_edge: bool) -> crate::Result<(Vec<Joined>, bool)> {
     let lost = |s: &LinkSource| crate::DocError::Unknown(format!("{} no longer exists", s.describe()));
     let (sa, sb) = (side_of(st, a).ok_or_else(|| lost(a))?, side_of(st, b).ok_or_else(|| lost(b))?);
     if past_edge && [&sa, &sb].iter().any(|side| matches!(side, Side::Curve { .. })) {
-        return Err(crate::DocError::Invalid("`past_edge` continues bodies and faces: a sketch curve can't be continued past its ends here".into()));
+        return Err(crate::DocError::Invalid(
+            "`past_edge` continues bodies and faces, not a sketch curve: pick a body or a face instead, or leave `past_edge` out".into(),
+        ));
     }
     let unit = |p: &Plane, s: &LinkSource| p.normal().normalized().ok_or_else(|| lost(s));
     // How far each curve is swept: across the other side's bounds, or for two curves as far as a

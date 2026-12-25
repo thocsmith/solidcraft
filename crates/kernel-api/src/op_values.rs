@@ -59,7 +59,8 @@ pub struct MeetingPast {
     /// The edges they then meet along; none [`MeetingEdge::on_own_edge`], as they are one curve
     /// whichever body shows a part of it.
     pub edges: Vec<MeetingEdge>,
-    /// Whether a side of one stops the curve that couldn't be continued as far as the curve goes.
+    /// Whether some of the curve may be missing: a side of one that faces the other couldn't be
+    /// continued, or not as far as the curve goes.
     pub cut_short: bool,
 }
 
