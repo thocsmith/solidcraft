@@ -1,0 +1,3 @@
+ks-ext|root|cargo test -p solidcraft-kernel-solidcore --lib -- surface_extend:: surface_trim:: splitface::
+doc-new|root|cargo test -p solidcraft-doc --lib -- eval::surface::
+clip|root|cargo clippy -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc --all-targets -- -D warnings
