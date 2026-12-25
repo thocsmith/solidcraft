@@ -130,3 +130,52 @@ fn align_points_picked_in_the_dialog_let_a_refused_blend_build() {
     ok(&mut h);
     assert_eq!(align(&h), Some([Vec3::new(0.0, 40.0, 10.0), Vec3::new(120.0, 40.0, 10.0)]));
 }
+
+/// Two sketch points clicked for the Align points, with no sketch open, are the blend's align
+/// points: the box takes them, OK is not refused, and the feature keeps where they are, as it does
+/// with the same points given to the command.
+#[test]
+fn sketch_points_picked_as_align_points_with_no_sketch_open_are_used() {
+    let mut h = Harness::new();
+    for (cmd, p) in [
+        ("solid.box", json!({"length": 40, "width": 10, "height": 10, "corner": [0, 0, 0], "body_name": "A"})),
+        ("solid.box", json!({"length": 40, "width": 10, "height": 10, "corner": [0, 20, 5], "body_name": "B"})),
+        ("sketch.create", json!({"plane": "XY", "name": "Marks"})),
+        ("sketch.line", json!({"points": [[20, 15], [30, 15]], "ids": ["m"]})),
+        ("sketch.finish", json!({})),
+    ] {
+        h.app.run(cmd, p).unwrap();
+    }
+    assert_eq!(h.app.session.active_sketch, None, "setup: no sketch is open");
+    let from = crate::dialogs::edge_sel(&h.app.session, Vec3::new(20.0, 10.0, 10.0)).unwrap();
+    let to = crate::dialogs::edge_sel(&h.app.session, Vec3::new(20.0, 20.0, 15.0)).unwrap();
+    // From above, the line shows in the gap between the boxes.
+    h.call("ui.view", json!({"view": "top"}));
+    h.call("ui.camera", json!({"target": [25, 15, 0], "distance": 100}));
+    h.step(&json!({"call":"ui.start","params":{"command":"surface.blend"}})).unwrap();
+    let d = h.app.dialog.as_mut().unwrap();
+    // The previewed blend would lie over the points.
+    d.preview_enabled = false;
+    d.inputs[0].items = vec![from];
+    d.inputs[1].items = vec![to];
+    d.active = 2;
+    h.frames(3);
+    for (n, at) in [[20, 15, 0], [30, 15, 0]].into_iter().enumerate() {
+        h.step(&json!({"click": {"world": at}})).unwrap();
+        h.frames(2);
+        let picked = &h.app.dialog.as_ref().unwrap().inputs[2].items;
+        assert_eq!(picked.len(), n + 1, "setup: the box takes the point clicked at {at:?}: {picked:?}");
+    }
+    let d = h.app.dialog.as_ref().unwrap();
+    let picked = d.inputs[2].items.clone();
+    // What the bug would be: the picks are in the box, and OK says they are missing.
+    let commands = crate::dialogs::apply_commands(&h.app, d).unwrap_or_else(|e| panic!("OK is refused with {picked:?} in Align points: {e}"));
+    assert_eq!(commands[0].0, "surface.blend");
+    ok(&mut h);
+    let made = &h.app.session.doc.features.last().unwrap().kind;
+    let FeatureKind::SurfaceBlend { align, .. } = made else { panic!("{made:?}") };
+    let align = align.as_ref().map(|[p, q]| [p.0, q.0]).expect("the blend keeps its align points");
+    for (at, want) in align.into_iter().zip([Vec3::new(20.0, 15.0, 0.0), Vec3::new(30.0, 15.0, 0.0)]) {
+        assert!(at.dist(want) < 1e-6, "{at:?}, picked at {want:?}");
+    }
+}
