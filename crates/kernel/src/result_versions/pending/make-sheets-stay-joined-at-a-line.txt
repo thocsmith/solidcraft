@@ -1,0 +1,1 @@
+make: a surface body whose sheets meet at a line or a point stays one shell when it is stitched again or turned over

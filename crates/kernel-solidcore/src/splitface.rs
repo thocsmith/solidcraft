@@ -1202,7 +1202,9 @@ fn smlib_tools(groups: &[Vec<Patch>], reach: &Aabb3) -> Result<Vec<solidcraft_sm
     Ok(out)
 }
 
-/// A result checked by SMLib and brought back with its history over `[body]`.
+/// A result checked by SMLib and brought back with its history over `[body]`, the sheets that
+/// shared a corner in `body` sharing the ones the operation made on them anew
+/// ([`crate::joined_sheets`]).
 pub(crate) fn brought_back(name: &str, body: &Body, ob: &solidcraft_smlib::history::Order, r: &solidcraft_smlib::Brep) -> Result<(Body, History)> {
     let check = r.check(solidcraft_smlib::CheckLevel::All).map_err(|e| failed(name, e))?;
     if !check.is_valid() {
@@ -1211,6 +1213,7 @@ pub(crate) fn brought_back(name: &str, body: &Body, ob: &solidcraft_smlib::histo
     let (out, or) = crate::native::body_from_smlib_ordered(r)?;
     let or = or.ok_or_else(|| failed(name, "the result's record is numbered unlike SMLib's body"))?;
     let h = r.history().map_err(|e| failed(name, e))?.history(std::slice::from_ref(ob), &or).map_err(|e| failed(name, e))?;
+    let (out, h, _) = crate::joined_sheets::rejoined(out, h, &[body])?;
     let out = out.with_color(body.color()).with_split_lines(body.split_lines().cloned());
     Ok((out, h))
 }

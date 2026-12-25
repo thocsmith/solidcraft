@@ -656,7 +656,14 @@ mod imp {
         let tol = pick_tolerance(body);
         let sizes = vec![radius; picked.points.len()];
         let distances = [radius * 1e-3];
-        let (sb, order) = smlib_operand_ordered(body)?;
+        // (as [`run_with`] gives it to a blend)
+        let (sb, order) = match crate::joined_sheets::apart(body)? {
+            Some(apart) => {
+                let (sb, order) = smlib_operand_ordered(&apart.body)?;
+                (sb, order.map(|order| apart.order_before(order)))
+            }
+            None => smlib_operand_ordered(body)?,
+        };
         let edge_ids = smlib_edges_for_blend(&picked.edges, order.as_ref());
         let tagged = sb.tagged(0).map_err(|e| failed(what, "tag", e))?;
         let made = match edge_ids {
@@ -888,10 +895,18 @@ mod imp {
         guard(what, || {
             let shaft =
                 if matches!(input, BlendInput::Round) && native_cylinder_rims(body, edges) { smlib_round_shaft_copy_ordered(body)? } else { None };
-            let own_form = shaft.is_none();
-            let (sb, order) = match shaft {
-                Some((shaft, order)) => (std::sync::Arc::new(shaft), order),
-                None => smlib_operand_ordered(body)?,
+            // SMLib's blends take sheets that edges join: a sheet that a corner alone holds to
+            // another (three sheets meeting at a line) goes in on corners of its own, and shares
+            // again below the ones the blend left in place.
+            let apart = if shaft.is_none() { crate::joined_sheets::apart(body)? } else { None };
+            let own_form = shaft.is_none() && apart.is_none();
+            let (sb, order) = match (shaft, &apart) {
+                (Some((shaft, order)), _) => (std::sync::Arc::new(shaft), order),
+                (None, Some(apart)) => {
+                    let (sb, order) = smlib_operand_ordered(&apart.body)?;
+                    (sb, order.map(|order| apart.order_before(order)))
+                }
+                (None, None) => smlib_operand_ordered(body)?,
             };
             let corners = match input {
                 BlendInput::Corners(corners) => corners,
@@ -1030,8 +1045,8 @@ mod imp {
                 e => failed(what, "operation", e),
             }))?;
             let step = crate::validation::step();
-            let (out, result_order) = body_from_smlib_ordered(&r)?;
-            let history = match (order, &result_order) {
+            let (mut out, mut result_order) = body_from_smlib_ordered(&r)?;
+            let mut history = match (order, &result_order) {
                 (Some(o), Some(ro)) => match r.history().map_err(|e| failed(what, "history", e))?.history(&[o], ro) {
                     Ok(mut h) => {
                         let operand = History::identity(body).edges;
@@ -1046,6 +1061,13 @@ mod imp {
                 },
                 _ => None,
             };
+            if let Some(h) = history {
+                let (rejoined, h, rebuilt) = crate::joined_sheets::rejoined(out, h, &[body])?;
+                (out, history) = (rejoined, Some(h));
+                if let Some(rebuilt) = rebuilt {
+                    result_order = result_order.map(|order| rebuilt.order_after(order));
+                }
+            }
             let out = out.with_checked_history(history, &record::counts(&[body])).inherit_regularization_protection(body);
             // Checked here when the evaluation's validation mode checks each step
             // (`crate::validation`), on the decoded record every later operation imports (#22138),

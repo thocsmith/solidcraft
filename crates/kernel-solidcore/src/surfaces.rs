@@ -115,7 +115,7 @@ pub(crate) struct Canonical {
 
 impl Canonical {
     /// The record as a body, its unproved faces marked.
-    fn body(&self) -> Result<Body> {
+    pub(crate) fn body(&self) -> Result<Body> {
         Body::from_smlib_record_unchecked(self.brep.clone(), self.unchecked.clone())
     }
 }
@@ -198,16 +198,16 @@ impl Parts {
     }
 
     /// The edges a face's loops use, in order.
-    fn uses_of(f: &b::Face) -> impl Iterator<Item = u32> + '_ {
+    pub(crate) fn uses_of(f: &b::Face) -> impl Iterator<Item = u32> + '_ {
         f.loops.iter().flat_map(|l| match l {
             b::Loop::Edges { edges } => edges.iter().map(|u| u.edge).collect::<Vec<_>>(),
             b::Loop::Vertex { .. } => Vec::new(),
         })
     }
 
-    /// The faces in shells: faces joined by an edge are in one shell, shells in the order of their
-    /// first face, each shell's faces in part order.
-    fn shells(&self) -> Result<Vec<Vec<usize>>> {
+    /// The faces in sheets: faces joined by an edge are in one sheet, sheets in the order of their
+    /// first face, each sheet's faces in part order.
+    pub(crate) fn sheets(&self) -> Result<Vec<Vec<usize>>> {
         let n = self.faces.len();
         let mut root: Vec<usize> = (0..n).collect();
         let find = |root: &[usize], mut i: usize| {
@@ -231,17 +231,60 @@ impl Parts {
                 }
             }
         }
-        let mut shells: Vec<Vec<usize>> = Vec::new();
-        let mut shell_of: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+        let mut sheets: Vec<Vec<usize>> = Vec::new();
+        let mut sheet_of: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
         for fi in 0..n {
-            let s = *shell_of.entry(find(&root, fi)).or_insert_with(|| {
-                shells.push(Vec::new());
-                shells.len() - 1
+            let s = *sheet_of.entry(find(&root, fi)).or_insert_with(|| {
+                sheets.push(Vec::new());
+                sheets.len() - 1
             });
-            if let Some(list) = shells.get_mut(s) {
+            if let Some(list) = sheets.get_mut(s) {
                 list.push(fi);
             }
         }
+        Ok(sheets)
+    }
+
+    /// The faces in shells: open sheets ([`Parts::sheets`]) that share a vertex are one shell, as
+    /// they are to solidcore, whose shells are what vertices connect. Where three or more sheets
+    /// meet at a line, only two of them share an edge there; the line's ends, which they all
+    /// share, hold the others. A closed sheet (every edge used twice or more) bounds a region of
+    /// its own and stays a shell of its own, whatever touches it. Shells are in the order of their
+    /// first face, each shell's faces in part order.
+    pub(crate) fn shells(&self) -> Result<Vec<Vec<usize>>> {
+        let sheets = self.sheets()?;
+        if sheets.len() < 2 {
+            return Ok(sheets);
+        }
+        let mut uses = vec![0usize; self.edges.len()];
+        for e in self.faces.iter().flat_map(|(f, _)| Parts::uses_of(f)) {
+            if let Some(n) = uses.get_mut(e as usize) {
+                *n += 1;
+            }
+        }
+        let mut up: Vec<usize> = (0..sheets.len()).collect();
+        let mut first: Vec<Option<usize>> = vec![None; self.vertices.len()];
+        for (s, members) in sheets.iter().enumerate() {
+            let faces = || members.iter().filter_map(|f| self.faces.get(*f)).map(|(f, _)| f);
+            if !faces().flat_map(Parts::uses_of).any(|e| uses.get(e as usize) == Some(&1)) {
+                continue;
+            }
+            let ends = faces().flat_map(Parts::uses_of).filter_map(|e| self.edges.get(e as usize)).flat_map(|e| e.vertices);
+            let alone = faces().flat_map(|f| &f.loops).filter_map(|l| if let b::Loop::Vertex { vertex } = l { Some(*vertex) } else { None });
+            for v in ends.chain(alone) {
+                let slot = first.get_mut(v as usize).ok_or_else(|| invalid("a vertex reference"))?;
+                join(&mut up, *slot.get_or_insert(s), s);
+            }
+        }
+        // A set's root is its smallest member, so each shell takes the place of its first sheet.
+        let mut shells: Vec<Vec<usize>> = vec![Vec::new(); sheets.len()];
+        for (s, members) in sheets.into_iter().enumerate() {
+            if let Some(shell) = shells.get_mut(root(&mut up, s)) {
+                shell.extend(members);
+            }
+        }
+        shells.retain(|shell| !shell.is_empty());
+        shells.iter_mut().for_each(|shell| shell.sort_unstable());
         Ok(shells)
     }
 
@@ -1105,7 +1148,7 @@ pub fn rounded_parts(body: &Body, a: Vec3, b: Vec3) -> Result<(Body, Vec<Body>)>
 
 /// The root of `k`'s set in the union-find forest `up` (each entry its parent, a root its own),
 /// halving the path on the way: each step points an entry at its grandparent.
-fn root(up: &mut [usize], mut k: usize) -> usize {
+pub(crate) fn root(up: &mut [usize], mut k: usize) -> usize {
     while let Some(&p) = up.get(k).filter(|&&p| p != k) {
         let grand = up.get(p).copied().unwrap_or(p);
         if let Some(slot) = up.get_mut(k) {
@@ -1118,7 +1161,7 @@ fn root(up: &mut [usize], mut k: usize) -> usize {
 
 /// `i`'s and `j`'s sets in `up` joined, under the smaller root, so each set's root is its
 /// smallest member.
-fn join(up: &mut [usize], i: usize, j: usize) {
+pub(crate) fn join(up: &mut [usize], i: usize, j: usize) {
     let (ri, rj) = (root(up, i), root(up, j));
     if let Some(slot) = up.get_mut(ri.max(rj)) {
         *slot = ri.min(rj);
@@ -1636,7 +1679,8 @@ pub fn unstitch(body: &Body, at: &[Vec3]) -> Result<(Vec<Body>, Option<Body>)> {
 /// picked edge, shared by two or more faces, becomes an open edge of each face, and its ends come
 /// apart where the faces round them no longer join ([`Parts::open`]). Nothing else changes: the
 /// faces, their surfaces and every curve are the body's own. A solid opened is a surface body. The
-/// faces stay one body unless the cuts separate a set of joined faces: each set cut off it (all
+/// faces stay one body unless the cuts separate a set of joined faces (joined by an edge, or held
+/// at a corner they share, as [`Parts::shells`] joins them): each set cut off it (all
 /// but the one holding its first face) is a surface body of its own, in the order of its first
 /// face, and the faces left are one body. Histories are over `[body]`: each face is the body's,
 /// each edge the body's edge it is or was opened from.
@@ -2298,7 +2342,7 @@ fn offset_faces_sewn(body: &Body, picked: &[usize], distance: f64, tolerance: f6
         .map(|h| h.faces.into_iter().map(|f| FaceProv { change: Change::Generated, ..f }).collect::<Vec<_>>());
     let rec = result.record();
     let h = faces.map(|faces| record_history(rec, 1, faces, |_, between, faces| record::meeting(between, faces)));
-    Ok(result.with_checked_history(h, &record::counts(&[body])))
+    crate::joined_sheets::rejoined_body(result.with_checked_history(h, &record::counts(&[body])), &[body])
 }
 
 /// [`offset_faces`] after the stitch of all the moved faces failed on `e`: the picked faces in
@@ -2313,7 +2357,7 @@ fn components_apart(e: KernelError, body: &Body, picked: &[usize], distance: f64
     if matches!(e, KernelError::Stopped(_)) {
         return Err(e);
     }
-    let components = Parts::of(body.record(), &picked.iter().map(|f| (*f, false)).collect::<Vec<_>>()).and_then(|parts| parts.shells());
+    let components = Parts::of(body.record(), &picked.iter().map(|f| (*f, false)).collect::<Vec<_>>()).and_then(|parts| parts.sheets());
     let components = match components {
         Ok(components) if components.len() > 1 => components,
         _ => return Err(e),
@@ -2354,7 +2398,7 @@ fn offsets_apart(body: &Body, picked: &[usize], groups: &[Vec<usize>], distance:
 /// history over `body`; one offset is itself.
 fn side_by_side(body: &Body, mut made: Vec<Body>) -> Result<Body> {
     if made.len() == 1 {
-        return made.pop().ok_or_else(|| failed("offset: no faces were offset"));
+        return crate::joined_sheets::rejoined_body(made.pop().ok_or_else(|| failed("offset: no faces were offset"))?, &[body]);
     }
     let unchecked: Vec<Vec<usize>> = made.iter().map(Body::unchecked_faces).collect();
     let pieces: Vec<_> = made.iter().map(|m| (m.record().clone(), m.history().map(|h| h.faces.clone()).unwrap_or_default())).collect();
@@ -2546,8 +2590,8 @@ pub fn offset_faces_joined(body: &Body, picked: &[usize], distance: f64, toleran
     }
     // the picked faces in components joined by the edges they share; where they cannot be
     // grouped, all of them moved apart, said
-    let components = Parts::of(r, &picked.iter().map(|f| (*f, false)).collect::<Vec<_>>()).and_then(|parts| parts.shells()).map(|shells| {
-        shells.into_iter().map(|shell| shell.into_iter().filter_map(|i| picked.get(i).copied()).collect::<Vec<usize>>()).collect::<Vec<_>>()
+    let components = Parts::of(r, &picked.iter().map(|f| (*f, false)).collect::<Vec<_>>()).and_then(|parts| parts.sheets()).map(|sheets| {
+        sheets.into_iter().map(|sheet| sheet.into_iter().filter_map(|i| picked.get(i).copied()).collect::<Vec<usize>>()).collect::<Vec<_>>()
     });
     let components = match components {
         Ok(components) => components,
@@ -2784,21 +2828,23 @@ fn faced_by_curves(r: Brep, start: &Plane, pieces: &[Numbered]) -> Result<Brep> 
 }
 
 /// A sheet of SMLib's pieces (each a record with its faces' history), joined into one record and,
-/// with `stitch`, sewn where pieces share edges (at ten times the pieces' tolerance).
+/// with `stitch`, sewn where pieces share edges (at ten times the pieces' tolerance). Sheets that
+/// shared a corner in an operand share it again where the pieces still meet there
+/// ([`crate::joined_sheets`]).
 pub(crate) fn sheet_of(pieces: Vec<(Brep, Vec<FaceProv>)>, stitch: bool, operands: &[&Body]) -> Result<Body> {
     if !stitch {
         return sheet_unsewn(&pieces, &[], operands);
     }
     let (c, faces) = pieces_joined(&pieces, &[])?;
     let (body, sewn) = stitch_joined(&c.brep, faces)?;
-    Ok(record::attach(body, &record::counts(operands), sewn, &[]))
+    crate::joined_sheets::rejoined_body(record::attach(body, &record::counts(operands), sewn, &[]), operands)
 }
 
 /// [`sheet_of`]'s unsewn body, the faces `unchecked` of each piece unproved in it (piece by piece;
 /// empty: none is).
 fn sheet_unsewn(pieces: &[(Brep, Vec<FaceProv>)], unchecked: &[Vec<usize>], operands: &[&Body]) -> Result<Body> {
     let (c, faces) = pieces_joined(pieces, unchecked)?;
-    Ok(record::attach(c.body()?, &record::counts(operands), faces, &[]))
+    crate::joined_sheets::rejoined_body(record::attach(c.body()?, &record::counts(operands), faces, &[]), operands)
 }
 
 /// The pieces in one record, with the history of each of its faces (`None` where one has none).
@@ -2877,7 +2923,7 @@ pub(crate) fn sheet_of_split(pieces: Vec<(Brep, Vec<FaceProv>)>, operands: &[&Bo
     let counts = record::counts(operands);
     let (c, faces, splits) = split_joined(&pieces)?;
     let (body, sewn) = stitch_joined(&c.brep, faces)?;
-    Ok((record::attach(body, &counts, sewn, &[]), splits))
+    Ok((crate::joined_sheets::rejoined_body(record::attach(body, &counts, sewn, &[]), operands)?, splits))
 }
 
 /// [`sewn`] with [`sheet_of_split`]'s splits.

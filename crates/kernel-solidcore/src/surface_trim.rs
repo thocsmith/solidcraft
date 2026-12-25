@@ -429,11 +429,13 @@ fn stopped<T>(name: &str, stop: impl FnOnce() -> solidcore_ops::Result<T>) -> Re
     })
 }
 
-/// What a stop kept of `walls`: each face the face of `walls` it is a piece of.
+/// What a stop kept of `walls`: each face the face of `walls` it is a piece of, the sheets that
+/// shared a corner there sharing the ones the cut made on them ([`crate::joined_sheets`]).
 fn pieces(stopped: solidcore_ops::stop::Stopped, walls: &Body) -> Result<Body> {
-    let kept = Body::from_record(stopped.record)?.with_color(walls.color());
+    let kept = Body::from_record(stopped.record)?;
     let faces = stopped.from.iter().map(|f| crate::record::from_face(0, *f, crate::history::Change::Kept)).collect();
-    Ok(crate::record::attach(kept, &crate::record::counts(&[walls]), Some(faces), &[]))
+    let kept = crate::record::attach(kept, &crate::record::counts(&[walls]), Some(faces), &[]);
+    Ok(crate::joined_sheets::rejoined_body(kept, &[walls])?.with_color(walls.color()))
 }
 
 /// A surface body trimmed along sketch curves (chains of segments in `plane`) dropped square
