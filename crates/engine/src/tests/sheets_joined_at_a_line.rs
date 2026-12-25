@@ -116,9 +116,9 @@ fn a_chain_of_features_keeps_sheets_joined_at_their_line() {
     let (step, design) = (dir.path().join("star.step"), dir.path().join("star.sc"));
     run(&mut s, "file.export", json!({"path": step}));
     run(&mut s, "file.save", json!({"path": design}));
-    for (command, path) in [("file.open", step), ("doc.open", design)] {
+    for path in [step, design] {
         let mut back = Session::default();
-        run(&mut back, command, json!({"path": path}));
-        holds(&mut back, (6, 12), 2500.0, command);
+        run(&mut back, "doc.open", json!({"path": path}));
+        holds(&mut back, (6, 12), 2500.0, &path.to_string_lossy());
     }
 }
