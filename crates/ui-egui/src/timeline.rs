@@ -563,7 +563,8 @@ pub(crate) fn icon_of(k: &FeatureKind) -> &'static str {
         FeatureKind::SurfaceRebuild { .. } => "surface_rebuild",
         FeatureKind::SurfaceConvertToNurbs { .. } => "surface_convert_to_nurbs",
         FeatureKind::SurfaceInsertKnot { .. } => "surface_insert_knot",
-        FeatureKind::SurfaceRemoveKnots { .. } | FeatureKind::SurfaceFromNet { .. } => "surface_fair",
+        FeatureKind::SurfaceRemoveKnots { .. } => "surface_remove_knots",
+        FeatureKind::SurfaceFromNet { .. } => "surface_fair",
         FeatureKind::EditFace { .. } => "surface_fair",
         FeatureKind::SurfaceMorph { .. } => "surface_morph",
         FeatureKind::Revolve { .. } => "revolve",
@@ -2725,6 +2726,7 @@ mod tests {
                 json!({"type":"surface_insert_knot", "body":"A", "face":[0,0,0], "direction":"u", "value":0.5,
                     "made_on":{"degree":{"u":1,"v":1}, "count":{"u":2,"v":2}, "knots":{"u":[0,0,1,1],"v":[0,0,1,1]}}}),
             ),
+            ("surface.remove_knots", json!({"type":"surface_remove_knots", "body":"A", "face":[0,0,0], "tolerance":"0.01"})),
             (
                 "surface.from_net",
                 json!({"type":"surface_from_net", "net":{"degree":{"u":1,"v":1}, "control_points":[[[0,0,0],[0,1,0]],[[1,0,0],[1,1,0]]]}}),

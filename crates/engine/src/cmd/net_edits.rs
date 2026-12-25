@@ -122,7 +122,8 @@ pub static COMMANDS: &[CommandSpec] = &[
         )),
     CommandSpec::new("surface.remove_knots", "Remove Knots", crate::checked!("surface.remove_knots", remove_knots_edit))
         .begins_edit()
-        .icon("surface_fair")
+        .at("SURFACE", "MODIFY")
+        .icon("surface_remove_knots")
         .contract(&REMOVE_KNOTS_CONTRACT)
         .output(output_schema_for::<RebuildResult>)
         .params(concat!(

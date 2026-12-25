@@ -1,6 +1,6 @@
 //! Dialogs for the surface tools and face splitting (#19): Surface Extrude, Revolve, Sweep and
 //! Loft, Offset and Ruled Surface, Blend and Boundary Surface, Patch, Stitch, Thicken, Extend, Trim, Untrim,
-//! Fair Surface, Match Surface, Rebuild Surface, Insert Knot, Convert to NURBS and
+//! Fair Surface, Match Surface, Rebuild Surface, Insert Knot, Remove Knots, Convert to NURBS and
 //! Split Face. Each has a live preview and Edit Feature.
 
 use crate::dialogs::put;
@@ -113,6 +113,20 @@ crate::dialog_descriptor::dialog_descriptors! {
             position: String = String::new() => value.to_string(),
             times: u32 = 1 => *times,
         } => json!({"direction": crate::dialogs_knots::DIRECTIONS.get(*direction).map_or("u", |(_, word)| *word), "times": times});
+        // `which`: 0 every knot the tolerance allows, 1 the `knots` listed. `hover`: the listed knot
+        // under the pointer, highlighted in the view, never sent. Drawn by
+        // [`crate::dialogs_knots`] too.
+        RemoveKnots("surface.remove_knots", "cmd.surface_remove_knots", [("Face", FACES, false)],
+            FeatureKind::SurfaceRemoveKnots { knots, tolerance, continuity, .. }) {
+            which: usize = 0 => usize::from(!knots.is_empty()),
+            tolerance: String = format!("{REBUILD_TOLERANCE} mm") => tolerance.to_string(),
+            continuity: usize = 0 => usize::from(matches!(continuity, NetContinuity::G0)),
+            knots: Vec<crate::dialogs_knots::Chosen> = Vec::new() => knots.iter().map(crate::dialogs_knots::Chosen::from).collect(),
+            hover: Option<usize> = None => None,
+        } => json!({
+            "tolerance": tolerance,
+            "continuity": REBUILD_CONTINUITY.get(*continuity).map_or("keep", |(_, word)| *word),
+        });
         // Nothing to set: the picked faces, as they are, on their exact NURBS forms.
         Convert("surface.convert_to_nurbs", "cmd.surface_convert_to_nurbs", [("Faces", FACES, true)],
             FeatureKind::SurfaceConvertToNurbs { .. }) {
@@ -725,10 +739,11 @@ fn inputs(k: &Surf) -> Vec<SelInput> {
     }
 }
 
-/// Rebuild Surface's Continuity: each choice's label and the command's word for it.
-const REBUILD_CONTINUITY: [(&str, &str); 2] = [("ui.rebuild_keep", "keep"), ("ui.continuity_position", "g0")];
+/// The Continuity of Rebuild Surface and Remove Knots: each choice's label and the command's word
+/// for it.
+pub(crate) const REBUILD_CONTINUITY: [(&str, &str); 2] = [("ui.rebuild_keep", "keep"), ("ui.continuity_position", "g0")];
 
-/// The tolerance a new Rebuild Surface window starts with (mm): the machining preset of
+/// The tolerance a new Rebuild Surface or Remove Knots window starts with (mm): the machining preset of
 /// `inspect.control_net_check`.
 const REBUILD_TOLERANCE: &str = "0.05";
 
@@ -774,7 +789,7 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
         _ => Surf::simple_start(id)?.0,
     };
     // 0.05 mm is a real size: an inch design starts with about as much (0.002 in), not 0.05 in.
-    if let Surf::Rebuild { tolerance, .. } = &mut k {
+    if let Surf::Rebuild { tolerance, .. } | Surf::RemoveKnots { tolerance, .. } = &mut k {
         *tolerance = crate::length_input::default(&app.session.doc, REBUILD_TOLERANCE);
     }
     let i = inputs(&k);
@@ -1090,7 +1105,7 @@ pub(crate) fn rows(
         // Its rows ask the engine for the proposal: drawn by the dense dialog, which holds the app.
         Surf::Midsurface(_) => {}
         // Their rows read the picked face's knots: drawn by the dense dialog too.
-        Surf::InsertKnot { .. } => {}
+        Surf::InsertKnot { .. } | Surf::RemoveKnots { .. } => {}
     }
     enter
 }
@@ -1323,10 +1338,10 @@ fn rebuild_face(s: &solidcraft_engine::Session, body: &str, name: Option<&String
     }
 }
 
-/// What a Rebuild Surface window says of its preview, or `None` for another window and while the
+/// What a Rebuild Surface or Remove Knots window says of its preview, or `None` for another window and while the
 /// preview is refused or not built: how far the faces can have moved ([`rebuilt_within`]).
 pub(crate) fn rebuild_note(app: &SolveApp, d: &crate::dialogs::Dialog) -> Option<String> {
-    if !matches!(d.kind, Kind::Surface(Surf::Rebuild { .. })) || d.error.is_some() || app.preview.error.is_some() {
+    if !matches!(d.kind, Kind::Surface(Surf::Rebuild { .. } | Surf::RemoveKnots { .. })) || d.error.is_some() || app.preview.error.is_some() {
         return None;
     }
     let mm = app.preview.report.as_ref()?.get(REBUILT_WITHIN)?.as_f64()?;
@@ -1896,6 +1911,15 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             let (body, faces) = body_and_faces(items(inputs, 0))?;
             let value = crate::dialogs_knots::position(&app.session, inputs, *direction, position)?;
             ("surface.insert_knot", json!({"body": body, "face": faces.first(), "value": value}))
+        }
+        Surf::RemoveKnots { which, knots, .. } => {
+            need(0, "the face to take knots out of")?;
+            let (body, faces) = body_and_faces(items(inputs, 0))?;
+            let mut p = json!({"body": body, "face": faces.first()});
+            if let Some(knots) = crate::dialogs_knots::chosen(&app.session, inputs, *which == 1, knots)? {
+                p["knots"] = knots;
+            }
+            ("surface.remove_knots", p)
         }
         Surf::Convert {} => {
             need(0, "the faces to convert")?;
@@ -2589,6 +2613,16 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             let mut k = Surf::simple_restore(kind)?;
             if let Surf::InsertKnot { direction, .. } = &mut k {
                 *direction = crate::dialogs_knots::direction_now(s, &sel, made_on, *saved);
+            }
+            (k, vec![vec![sel]])
+        }
+        FeatureKind::SurfaceRemoveKnots { body, face, knots: saved, made_on, .. } => {
+            let sel = rebuild_face(s, body.as_ref(), face_names.first(), face.0)?;
+            let mut k = Surf::simple_restore(kind)?;
+            if let (Surf::RemoveKnots { knots, .. }, Some(made_on)) = (&mut k, made_on) {
+                for (knot, saved) in knots.iter_mut().zip(saved) {
+                    knot.direction = crate::dialogs_knots::direction_now(s, &sel, made_on, saved.direction);
+                }
             }
             (k, vec![vec![sel]])
         }

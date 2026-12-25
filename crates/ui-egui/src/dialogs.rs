@@ -7134,7 +7134,7 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
     if let Some(note) = parting_draft_core_note(app, d) {
         render_region(ui, [Field::content("may_need_core", Content::Note(&note))]);
     }
-    // A Rebuild Surface says how far its faces can have moved, before OK.
+    // A Rebuild Surface and a Remove Knots say how far their faces can have moved, before OK.
     if let Some(note) = crate::dialogs_surface::rebuild_note(app, d) {
         render_region(ui, [Field::status("rebuild_within", &note)]);
     }
@@ -9562,6 +9562,11 @@ fn recall(app: &SolveApp, dialog: &mut Dialog) {
         // Direction and Times come back; a position belonged to that face, so the next one is where
         // its own face is clicked.
         (Kind::Surface(crate::dialogs_surface::Surf::InsertKnot { position, .. }), _) => position.clear(),
+        // The knots chosen belonged to that face too.
+        (Kind::Surface(crate::dialogs_surface::Surf::RemoveKnots { knots, hover, .. }), _) => {
+            knots.clear();
+            *hover = None;
+        }
         // The Continuity row and Join come back; each curve's own continuity and strength were
         // kept on that dialog's picks, so a new one starts with its own (#24168 review).
         (

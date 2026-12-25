@@ -6912,6 +6912,16 @@ fn edit_surface_picks_in_a_moved_component_keep_their_saved_points() {
             }),
         ),
         (
+            "surface.remove_knots",
+            Box::new(move |h| {
+                wave(h);
+                let knots = json!([{"direction": "u", "value": 2, "times": 2}, {"direction": "u", "value": 1}]);
+                run("surface.remove_knots", json!({"body": "Sheet", "face": [30, 5, 20], "knots": knots, "tolerance": "0.05 mm", "continuity": "g0"}))(
+                    h,
+                )
+            }),
+        ),
+        (
             "surface.convert_to_nurbs",
             Box::new(move |h| {
                 block(h);

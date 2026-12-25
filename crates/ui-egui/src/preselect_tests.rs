@@ -4025,6 +4025,123 @@ fn insert_knot_reopens_with_its_saved_values() {
     }
 }
 
+/// Remove Knots sends every value its window shows, and `knots` only for Chosen knots: each value
+/// changes its own parameter alone, and the knots listed are not sent, nor lost, while every knot
+/// is asked for. A face with no knots, an empty list and a missing face each say what to do.
+#[test]
+fn remove_knots_dialog_sends_all_or_the_chosen_knots() {
+    use crate::dialogs_knots::Chosen;
+    use crate::dialogs_surface::Surf;
+    let (mut app, _) = wavy_sheet();
+    let middle = crate::dialogs::face_sel(&app.session, Vec3::new(30.0, 5.0, 20.0)).unwrap();
+    let mut d = start(&mut app, vec![middle.clone()], "surface.remove_knots");
+    assert_eq!((d.inputs.len(), d.inputs[0].accept, d.inputs[0].multi), (1, crate::selection::FACES, false));
+    assert_eq!(d.inputs[0].items, vec![middle]);
+    let all = json!({"body": "Sheet", "face": [30.0, 5.0, 20.0], "tolerance": "0.05 mm", "continuity": "keep"});
+    assert_eq!(apply_commands(&app, &d).unwrap(), vec![("surface.remove_knots".to_string(), all.clone())]);
+    let with = |d: &Dialog, set: &dyn Fn(&mut Surf)| {
+        let mut d = d.clone();
+        let Kind::Surface(k) = &mut d.kind else { panic!("expected the Remove Knots dialog") };
+        set(k);
+        d
+    };
+    let sent = |app: &SolveApp, d: &Dialog| apply_commands(app, d).unwrap().remove(0).1;
+
+    let mut expected = all.clone();
+    expected["tolerance"] = json!("0.2 mm");
+    let changed = with(&d, &|k| {
+        if let Surf::RemoveKnots { tolerance, .. } = k {
+            *tolerance = "0.2 mm".into();
+        }
+    });
+    assert_eq!(sent(&app, &changed), expected);
+    let mut expected = all.clone();
+    expected["continuity"] = json!("g0");
+    let changed = with(&d, &|k| {
+        if let Surf::RemoveKnots { continuity, .. } = k {
+            *continuity = 1;
+        }
+    });
+    assert_eq!(sent(&app, &changed), expected);
+
+    let chosen = with(&d, &|k| {
+        if let Surf::RemoveKnots { which, .. } = k {
+            *which = 1;
+        }
+    });
+    assert_eq!(apply_commands(&app, &chosen).unwrap_err(), crate::dialogs_knots::NO_CHOICE);
+    let chosen = with(&chosen, &|k| {
+        if let Surf::RemoveKnots { knots, .. } = k {
+            *knots = vec![Chosen { direction: 0, value: 2.0, times: 2 }, Chosen { direction: 1, value: 0.5, times: 1 }];
+        }
+    });
+    let mut expected = all.clone();
+    expected["knots"] = json!([{"direction": "u", "value": 2.0, "times": 2}, {"direction": "v", "value": 0.5, "times": 1}]);
+    assert_eq!(sent(&app, &chosen), expected);
+    let back = with(&chosen, &|k| {
+        if let Surf::RemoveKnots { which, .. } = k {
+            *which = 0;
+        }
+    });
+    assert_eq!(sent(&app, &back), all, "the list is not sent");
+    assert!(matches!(&back.kind, Kind::Surface(Surf::RemoveKnots { knots, .. }) if knots.len() == 2), "nor lost");
+
+    d.inputs[0].items.clear();
+    assert_eq!(apply_commands(&app, &d).unwrap_err(), "select the face to take knots out of first");
+    app.session.execute("solid.box", &json!({"length": 5, "width": 5, "height": 5, "corner": [100, 0, 0], "body_name": "Block"})).unwrap();
+    d.inputs[0].items = vec![crate::dialogs::face_sel(&app.session, Vec3::new(102.0, 2.0, 5.0)).unwrap()];
+    assert_eq!(apply_commands(&app, &d).unwrap_err(), crate::dialogs_knots::NO_KNOTS);
+}
+
+/// The tolerance a new Remove Knots starts with is a real size, as Rebuild Surface's: about as much
+/// in an inch design.
+#[test]
+fn remove_knots_tolerance_is_a_length_in_the_design_unit() {
+    let (mut app, _) = wavy_sheet();
+    app.session.execute("document.units", &json!({"units": "in"})).unwrap();
+    let face = crate::dialogs::face_sel(&app.session, Vec3::new(30.0, 5.0, 20.0)).unwrap();
+    let d = start(&mut app, vec![face], "surface.remove_knots");
+    assert_eq!(apply_commands(&app, &d).unwrap()[0].1["tolerance"], json!("0.002 in"));
+}
+
+/// Edit Feature of a Remove Knots, for every knot and for chosen ones: OK on the unchanged window
+/// leaves the feature exactly as it was saved, and one value changed changes that value alone. The
+/// wave is smooth at U 1 and 2, where its knots are there three times: two of each go within a
+/// micrometre, so 10 points along U become 6. The status after OK says so.
+#[test]
+fn remove_knots_reopens_with_its_saved_values() {
+    use crate::dialogs_surface::Surf;
+    use solidcraft_engine::doc::FeatureKind;
+    let chosen = json!([{"direction": "u", "value": 2, "times": 2}, {"direction": "u", "value": 1}]);
+    for (knots, continuity, after) in [(None, "keep", "6 × 2"), (Some(chosen), "g0", "7 × 2")] {
+        let (mut app, _) = wavy_sheet();
+        let mut params = json!({"body": "Sheet", "face": [30, 5, 20], "tolerance": "0.001 mm", "continuity": continuity});
+        if let Some(knots) = &knots {
+            params["knots"] = knots.clone();
+        }
+        let id = app.session.execute("surface.remove_knots", &params).unwrap()["feature"].as_u64().unwrap();
+        let saved = app.session.doc.feature(id).unwrap().kind.clone();
+
+        app.edit_feature(id);
+        let d = app.dialog.take().unwrap();
+        crate::dialogs::run_dialog(&mut app, &d).unwrap();
+        assert_eq!(app.session.doc.feature(id).unwrap().kind, saved, "{after}: an unchanged OK");
+        let Kind::Surface(k) = &d.kind else { panic!("expected the Remove Knots dialog") };
+        let said = crate::dialogs_knots::status(&app, k, id).unwrap();
+        assert!(said.contains(&format!("10 × 2 → {after}")), "{said}");
+
+        app.edit_feature(id);
+        let mut d = app.dialog.take().unwrap();
+        let Kind::Surface(Surf::RemoveKnots { tolerance, .. }) = &mut d.kind else { panic!("expected the Remove Knots dialog") };
+        *tolerance = "0.002 mm".into();
+        crate::dialogs::run_dialog(&mut app, &d).unwrap();
+        let mut expected = saved;
+        let FeatureKind::SurfaceRemoveKnots { tolerance, .. } = &mut expected else { panic!("a Remove Knots") };
+        *tolerance = "0.002 mm".into();
+        assert_eq!(app.session.doc.feature(id).unwrap().kind, expected, "{after}: one value changed");
+    }
+}
+
 /// Convert to NURBS has the faces and nothing else: it sends the picked faces of one body, and
 /// says what to pick when there are none.
 #[test]
