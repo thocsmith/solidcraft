@@ -2966,3 +2966,318 @@ fn a_projection_whose_new_end_the_design_names_is_made_anew_as_before() {
     assert!(saved.point_index(&end).is_none(), "{end} is new");
     assert_eq!(made(&end), as_before);
 }
+
+/// The S curve `y = x - x³/900` from (-30, 0) to (30, 0), as a control spline of `degree` with
+/// knots at the `inner` values of x, each point put through `place`. Its control points are the
+/// polar form of the cubic at `degree` neighbouring knots `t`: `x` their mean, `y` that mean less
+/// the mean product of three of them over 900. So it is the same curve whatever the knots are,
+/// and a control point or a knot that is wrong shows as a miss of the equation.
+fn s_curve(degree: usize, inner: &[f64], place: impl Fn(Vec2) -> Vec2) -> LinkGeom {
+    let at: Vec<f64> = std::iter::repeat_n(-30.0, degree + 1).chain(inner.iter().copied()).chain(std::iter::repeat_n(30.0, degree + 1)).collect();
+    let pts = (0..=degree + inner.len())
+        .map(|i| {
+            let t = &at[i + 1..=i + degree];
+            let (mut triples, mut count) = (0.0, 0.0);
+            for a in 0..degree {
+                for b in a + 1..degree {
+                    for c in b + 1..degree {
+                        triples += t[a] * t[b] * t[c];
+                        count += 1.0;
+                    }
+                }
+            }
+            let mean = t.iter().sum::<f64>() / degree as f64;
+            place(Vec2::new(mean, mean - triples / count / 900.0))
+        })
+        .collect();
+    let nurbs = crate::Nurbs { knots: at.iter().map(|x| (x + 30.0) / 60.0).collect(), weights: Vec::new() };
+    LinkGeom::Spline { pts, control: true, degree: degree as u8, periodic: false, nurbs: Some(nurbs) }
+}
+
+/// The point of the S curve at `x`.
+fn on_s(x: f64) -> Vec2 {
+    Vec2::new(x, x - x * x * x / 900.0)
+}
+
+/// `geom` in a sketch, as the projection of another sketch's curve. Returns the link and its curve.
+fn projected(geom: LinkGeom) -> (Sketch, String, usize) {
+    let mut sk = Sketch::new();
+    let link = sk.add_link(LinkKind::Project, sketch_curve("s1"), &[geom]).unwrap();
+    let source = sk.link_curves(&link)[0];
+    (sk, link, source)
+}
+
+/// Cut a piece of `source` between two places, each a point and about its share of the length.
+/// Returns the piece's id.
+fn cut(sk: &mut Sketch, source: usize, from: (Vec2, f64), to: (Vec2, f64)) -> String {
+    let p = sk.add_point(from.0, None).unwrap();
+    let q = sk.add_point(to.0, None).unwrap();
+    let piece = sk.add_cut_piece(source, [p, q], [from.1, to.1]).unwrap();
+    sk.curves[piece].id.clone()
+}
+
+/// Seventeen points of the spline curve `id`, evenly spaced in its own parameter.
+fn along(sk: &Sketch, id: &str) -> Vec<Vec2> {
+    let CurveKind::Spline { pts, degree, nurbs: Some(nurbs), .. } = &sk.curves[sk.curve_index(id).unwrap()].kind else { panic!("{id}") };
+    let at: Vec<Vec2> = pts.iter().map(|p| sk.points[*p].pos).collect();
+    (0..=16).map(|i| nurbs.point(&at, *degree, f64::from(i) / 16.0).unwrap()).collect()
+}
+
+fn assert_refreshed(sk: &Sketch, what: &str) {
+    let mut again = sk.clone();
+    assert_eq!(again.refresh_cut_pieces(), Vec::<String>::new(), "{what}");
+    assert_eq!(&again, sk, "{what}: a second refresh changes nothing");
+}
+
+/// #40069: a piece cut from a projected curve is that curve between its two ends, exactly: every
+/// point of it fulfils the curve's own equation, and it starts and ends where it was cut. How many
+/// control points it has depends on the curve only, so all pieces of one curve have as many.
+/// - The S curve, of degree 3 and 5 and with a knot inside the piece and without one.
+/// - A conic with its ends at (±30, 0) and its apex at (0, 28), of weight `w = rho / (1 - rho)`:
+///   with `b = y / 28` it is where `b² = w² ((1 - b)² - (x / 30)²)`. Its crown, at x = 0, is where
+///   `b = w / (1 + w) = rho`. The same curve as a weighted spline of degree 2.
+#[test]
+fn a_piece_of_a_projected_spline_or_conic_is_that_curve_between_its_ends() {
+    let same = |p: Vec2| p;
+    for (degree, inner) in [(3, vec![]), (3, vec![-10.0, 5.0]), (3, vec![-25.0]), (5, vec![0.0])] {
+        let what = format!("degree {degree}, knots at {inner:?}");
+        let (mut sk, _, source) = projected(s_curve(degree, &inner, same));
+        let pieces = [cut(&mut sk, source, (on_s(-20.0), 0.2), (on_s(12.0), 0.7)), cut(&mut sk, source, (on_s(30.0), 1.0), (on_s(12.0), 0.7))];
+        for (id, [from, to]) in pieces.iter().zip([[-20.0, 12.0], [30.0, 12.0]]) {
+            let at = along(&sk, id);
+            assert!(at[0].dist(on_s(from)) < 1e-9 && at[16].dist(on_s(to)) < 1e-9, "{what}: {at:?}");
+            assert!(at.iter().all(|p| p.dist(on_s(p.x)) < 1e-9), "{what}: {at:?}");
+            assert!(at.windows(2).all(|w| (w[1].x - w[0].x) * (to - from) > 0.0), "{what}: one way along the curve: {at:?}");
+            assert_eq!(sk.curves[sk.curve_index(id).unwrap()].kind.point_ids().len(), degree + 1 + inner.len(), "{what}");
+        }
+        assert_refreshed(&sk, &what);
+    }
+    let (a, apex, b, rho) = (Vec2::new(-30.0, 0.0), Vec2::new(0.0, 28.0), Vec2::new(30.0, 0.0), 0.4);
+    let w: f64 = rho / (1.0 - rho);
+    let nurbs = crate::Nurbs { knots: vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0], weights: vec![1.0, w, 1.0] };
+    let weighted = LinkGeom::Spline { pts: vec![a, apex, b], control: true, degree: 2, periodic: false, nurbs: Some(nurbs) };
+    for (what, geom) in [("conic", LinkGeom::Conic { a, apex, b, rho }), ("weighted spline", weighted)] {
+        let (mut sk, _, source) = projected(geom);
+        let crown = Vec2::new(0.0, 28.0 * rho);
+        let id = cut(&mut sk, source, (a, 0.0), (crown, 0.5));
+        let at = along(&sk, &id);
+        assert!(at[0].dist(a) < 1e-9 && at[16].dist(crown) < 1e-9, "{what}: {at:?}");
+        for p in &at {
+            let b = p.y / 28.0;
+            let miss = b * b - w * w * ((1.0 - b) * (1.0 - b) - (p.x / 30.0) * (p.x / 30.0));
+            assert!(miss.abs() < 1e-9 && p.x < 1e-9, "{what}: {p:?}");
+        }
+        assert_refreshed(&sk, what);
+    }
+}
+
+/// The two halves of an ellipse with half axes 20 and 10, cut at its minor axis: one runs over the
+/// start of the ellipse at (20, 0), the other doesn't. The quarters of an ellipse are equally
+/// long, so the cuts are at 1/4 and 3/4 of it. Every point fulfils `(x/20)² + (y/10)² = 1` on its
+/// own side of x = 0, and both have the same number of control points. The ellipse then gets twice
+/// the size about (50, 0): the ends go to its quarters, as nothing else holds them.
+#[test]
+fn the_pieces_of_a_projected_ellipse_run_over_its_start_and_follow_it() {
+    let ellipse = |c: Vec2, k: f64| LinkGeom::Ellipse { c, major: c + Vec2::new(20.0 * k, 0.0), minor: 10.0 * k };
+    let (mut sk, link, source) = projected(ellipse(Vec2::ZERO, 1.0));
+    let (low, high) = (Vec2::new(0.0, -10.0), Vec2::new(0.0, 10.0));
+    let right = cut(&mut sk, source, (low, 0.75), (high, 1.25));
+    let left = cut(&mut sk, source, (high, 0.25), (low, 0.75));
+    let check = |sk: &Sketch, c: Vec2, k: f64| {
+        for (id, side, from) in [(&right, 1.0, low), (&left, -1.0, high)] {
+            let at = along(sk, id);
+            assert!(at[0].dist(c + from * k) < 1e-6 && at[16].dist(c - from * k) < 1e-6, "{id}: {at:?}");
+            for p in &at {
+                let q = (*p - c) * (1.0 / k);
+                let miss = (q.x / 20.0) * (q.x / 20.0) + (q.y / 10.0) * (q.y / 10.0) - 1.0;
+                assert!(miss.abs() < 1e-9 && q.x * side > -1e-6, "{id}: {p:?}");
+            }
+        }
+        let count = |id: &str| sk.curves[sk.curve_index(id).unwrap()].kind.point_ids().len();
+        assert_eq!(count(&right), count(&left));
+        assert_refreshed(sk, "ellipse");
+    };
+    check(&sk, Vec2::ZERO, 1.0);
+    let update = sk.update_link_detail(&link, &[ellipse(Vec2::new(50.0, 0.0), 2.0)]).unwrap();
+    assert!(update.released.is_empty() && update.dropped.is_empty(), "{update:?}");
+    check(&sk, Vec2::new(50.0, 0.0), 2.0);
+    assert!(solve(&mut sk).ok());
+}
+
+/// A piece of a closed projected spline that runs over its start is the spline there too, as
+/// measured to the spline's own Bézier spans. The spline has one control point per span and is the
+/// same after half a turn, so a half from its start's opposite place has every span once or cut.
+#[test]
+fn a_piece_of_a_closed_projected_spline_runs_over_its_start() {
+    let ring = [[20.0, 0.0], [14.0, 9.0], [-3.0, 12.0], [-20.0, 0.0], [-14.0, -9.0], [3.0, -12.0]];
+    let pts: Vec<Vec2> = ring.iter().map(|p| Vec2::new(p[0], p[1])).collect();
+    let (mut sk, _, source) = projected(LinkGeom::Spline { pts, control: true, degree: 3, periodic: true, nurbs: None });
+    let segs = sk.exact_segs(source).unwrap();
+    assert_eq!(segs.len(), 6);
+    let (start, half) = (segs[0].point_at(0.0), segs[3].point_at(0.0));
+    assert!(start.dist(half * -1.0) < 1e-9, "the same after half a turn: {start:?} {half:?}");
+    let (quarter, three) = (segs[1].point_at(0.5), segs[4].point_at(0.5));
+    let id = cut(&mut sk, source, (three, 0.75), (quarter, 1.25));
+    let at = along(&sk, &id);
+    assert!(at[0].dist(three) < 1e-9 && at[16].dist(quarter) < 1e-9, "{at:?}");
+    assert!(at.iter().any(|p| p.dist(start) < 3.0) && at.iter().all(|p| p.dist(half) > 3.0), "over the start: {at:?}");
+    for p in &at {
+        let miss = segs.iter().map(|s| p.dist(s.point_at(s.closest_param(*p)))).fold(f64::MAX, f64::min);
+        assert!(miss < 1e-8, "{p:?}: {miss}");
+    }
+    assert_refreshed(&sk, "closed");
+}
+
+/// The source of two pieces changes: of the S curve from its start to x = -20, and from x = 12 to
+/// its end. An end stays at its share of the length. More knots don't change the curve, so nothing
+/// moves; a moved or enlarged curve takes the ends along; one that runs the other way, too, leaves
+/// them in place. The ends that were never cut stay at the curve's ends. Ids and constraints stay.
+#[test]
+fn the_free_ends_of_a_piece_stay_at_their_share_of_a_changed_projected_spline() {
+    let same = |p: Vec2| p;
+    let moved = |p: Vec2| p + Vec2::new(5.0, 20.0);
+    let doubled = |p: Vec2| p * 2.0;
+    let turned = |geom: LinkGeom| {
+        let LinkGeom::Spline { mut pts, control, degree, periodic, nurbs } = geom else { panic!() };
+        pts.reverse();
+        LinkGeom::Spline { pts, control, degree, periodic, nurbs: nurbs.map(|n| n.reversed()) }
+    };
+    type Place = fn(Vec2) -> Vec2;
+    let cases: [(&str, LinkGeom, Place); 5] = [
+        ("more knots", s_curve(3, &[-15.0, -10.0, 5.0, 20.0], same), same),
+        ("fewer knots, moved", s_curve(3, &[], moved), moved),
+        ("moved", s_curve(3, &[-10.0, 5.0], moved), moved),
+        ("doubled", s_curve(3, &[-10.0, 5.0], doubled), doubled),
+        ("the other way round, with a knot more", turned(s_curve(3, &[-10.0, 0.0, 5.0], same)), same),
+    ];
+    for (what, fresh, place) in cases {
+        let (mut sk, link, source) = projected(s_curve(3, &[-10.0, 5.0], same));
+        let first = cut(&mut sk, source, (on_s(-30.0), 0.0), (on_s(-20.0), 0.2));
+        let last = cut(&mut sk, source, (on_s(12.0), 0.7), (on_s(30.0), 1.0));
+        // A line of the sketch's own from a fixed point to the second piece's cut end.
+        let line = sk.add_line(Vec2::new(0.0, -40.0), on_s(12.0), None, None, None).unwrap();
+        let (fixed, joined) = sk.curves[line].kind.ends().unwrap();
+        sk.points[fixed].fixed = true;
+        let (cut_end, _) = sk.curves[sk.curve_index(&last).unwrap()].kind.ends().unwrap();
+        sk.add_constraint(ConstraintKind::Coincident { p: joined, q: cut_end }, None).unwrap();
+        assert!(solve(&mut sk).ok());
+        let held: Vec<String> = sk.constraints.iter().map(|k| k.id.clone()).collect();
+        let named = |sk: &Sketch, id: &str| {
+            let (a, b) = sk.curves[sk.curve_index(id).unwrap()].kind.ends().unwrap();
+            [sk.points[a].id.clone(), sk.points[b].id.clone()]
+        };
+        let ends = [named(&sk, &first), named(&sk, &last)];
+
+        let update = sk.update_link_detail(&link, &[fresh]).unwrap();
+        assert!(update.dropped.is_empty() && update.released.is_empty(), "{what}: {update:?}");
+        assert!(sk.solve_holding_cut_ends(None), "{what}");
+        assert!(solve(&mut sk).ok(), "{what}");
+        sk.refresh_cut_pieces();
+        assert_eq!([named(&sk, &first), named(&sk, &last)], ends, "{what}");
+        assert_eq!(sk.constraints.iter().map(|k| k.id.clone()).collect::<Vec<_>>(), held, "{what}");
+        for (id, [from, to]) in [(&first, [-30.0, -20.0]), (&last, [12.0, 30.0])] {
+            let at = along(&sk, id);
+            assert!(at[0].dist(place(on_s(from))) < 1e-5 && at[16].dist(place(on_s(to))) < 1e-5, "{what}, {id}: {at:?}");
+            // Undone, `place` leaves a point of the S curve.
+            let origin = place(Vec2::ZERO);
+            let size = place(Vec2::new(1.0, 0.0)).dist(origin);
+            for p in &at {
+                let q = (*p - origin) * (1.0 / size);
+                assert!(q.dist(on_s(q.x)) < 1e-8 && q.x > from - 1e-5 && q.x < to + 1e-5, "{what}, {id}: {p:?}");
+            }
+        }
+        let [_, joined] = ends_of(&sk, &sk.curves[line].id.clone());
+        assert!(joined.dist(place(on_s(12.0))) < 1e-5, "{what}: the line follows the end: {joined:?}");
+        assert_refreshed(&sk, what);
+    }
+}
+
+/// Each end of a piece can move along the projected curve and no other way, so it is one freedom;
+/// a line that it is held on takes that away. A piece next to another has its end in common with
+/// it (Break): three ends are three freedoms. Without the line the end stays on the curve. An end
+/// on the line x = -10 is at (-10, -10 + 10/9), and at (-10, 20 - 10 + 10/9) with the curve 20 higher.
+#[test]
+fn the_ends_of_a_piece_have_one_freedom_each_and_stay_on_what_cut_them() {
+    let (mut sk, link, source) = projected(s_curve(3, &[-10.0, 5.0], |p| p));
+    let id = cut(&mut sk, source, (on_s(-10.0), 0.35), (on_s(12.0), 0.7));
+    assert_eq!(solve(&mut sk).dof, 2);
+    let (start, end) = sk.curves[sk.curve_index(&id).unwrap()].kind.ends().unwrap();
+    let far = sk.add_point(on_s(30.0), None).unwrap();
+    sk.add_cut_piece(source, [end, far], [0.7, 1.0]).unwrap();
+    assert_eq!(solve(&mut sk).dof, 3, "a break leaves one point for two pieces");
+    let mut rails = Vec::new();
+    for (p, x) in [(start, -10.0), (end, 12.0)] {
+        let rail = sk.add_line(Vec2::new(x, -90.0), Vec2::new(x, 90.0), None, None, None).unwrap();
+        let (a, b) = sk.curves[rail].kind.ends().unwrap();
+        (sk.points[a].fixed, sk.points[b].fixed) = (true, true);
+        rails.push(sk.add_constraint(ConstraintKind::PointOnCurve { p, c: rail }, None).unwrap());
+    }
+    assert_eq!(solve(&mut sk).dof, 1, "only the end that was never cut is free");
+    let update = sk.update_link_detail(&link, &[s_curve(3, &[-10.0, 5.0], |p| p + Vec2::new(0.0, 20.0))]).unwrap();
+    assert!(update.released.is_empty(), "{update:?}");
+    assert!(solve(&mut sk).ok());
+    sk.refresh_cut_pieces();
+    let at = along(&sk, &id);
+    for (p, x) in [(at[0], -10.0), (at[16], 12.0)] {
+        assert!(p.dist(on_s(x) + Vec2::new(0.0, 20.0)) < 1e-6, "{p:?}");
+    }
+    // The rail at the start goes: the piece stays live, and its end is free again.
+    sk.constraints.retain(|k| k.id != rails[0]);
+    assert_eq!(sk.settle_cut_pieces(), Vec::<String>::new());
+    assert_eq!(solve(&mut sk).dof, 2);
+}
+
+/// Without what holds an end on its curve, a piece is an ordinary spline where it is: nothing would
+/// keep that end there. It is reported, its points are free, and no constraint of it is left. The
+/// other piece at the same end stays on the curve.
+#[test]
+fn a_piece_whose_end_is_let_off_its_projected_curve_is_released_in_place() {
+    let (mut sk, _, source) = projected(s_curve(3, &[-10.0, 5.0], |p| p));
+    let id = cut(&mut sk, source, (on_s(-20.0), 0.2), (on_s(12.0), 0.7));
+    let (start, end) = sk.curves[sk.curve_index(&id).unwrap()].kind.ends().unwrap();
+    let far = sk.add_point(on_s(30.0), None).unwrap();
+    let other = sk.add_cut_piece(source, [end, far], [0.7, 1.0]).unwrap();
+    let other = sk.curves[other].id.clone();
+    assert_eq!(sk.settle_cut_pieces(), Vec::<String>::new());
+    let before = along(&sk, &id);
+    sk.constraints.retain(|k| k.kind != ConstraintKind::PointOnCurve { p: start, c: source });
+    assert_eq!(sk.settle_cut_pieces(), vec![id.clone()]);
+    assert_eq!(along(&sk, &id), before);
+    let curve = &sk.curves[sk.curve_index(&id).unwrap()];
+    assert!(curve.cut_from.is_none() && curve.cut_span.is_none());
+    assert!(curve.kind.point_ids().iter().all(|p| !sk.points[*p].fixed));
+    let live = sk.curve_index(&other).unwrap();
+    assert_eq!(sk.cut_splines(), vec![(live, source)]);
+    assert_eq!(sk.constraints.len(), 2, "the two that hold the other piece");
+}
+
+/// What 0.72.0 may do to a piece, which it takes for a spline with fixed points: join a point to
+/// an inner one, free it, draw a line from it and add the control polygon. All of it is put right
+/// as the design is read, the drawn line with a point of its own where it was.
+#[test]
+fn a_piece_edited_by_a_release_that_does_not_know_it_is_put_right() {
+    let (mut sk, _, source) = projected(s_curve(3, &[-10.0, 5.0], |p| p));
+    let id = cut(&mut sk, source, (on_s(-20.0), 0.2), (on_s(12.0), 0.7));
+    let sound = sk.clone();
+    assert_eq!(sk.repair_cut_splines(), crate::CutRepair::default());
+    assert_eq!(sk, sound, "nothing to put right");
+    let inner = sk.curves[sk.curve_index(&id).unwrap()].kind.point_ids()[1];
+    let at = sk.points[inner].pos;
+    let polygon = sk.add_spline_control_polygon(sk.curve_index(&id).unwrap()).unwrap();
+    let polygon: Vec<String> = polygon.iter().map(|c| sk.curves[*c].id.clone()).collect();
+    let free = sk.add_point(at, None).unwrap();
+    let joined = sk.add_constraint(ConstraintKind::Coincident { p: free, q: inner }, None).unwrap();
+    let away = sk.add_point(Vec2::new(0.0, 60.0), None).unwrap();
+    let line = sk.add_line_pts(inner, away, None).unwrap();
+    let line = sk.curves[line].id.clone();
+    sk.points[inner].fixed = false;
+    sk.points[inner].pos = Vec2::new(1.0, 2.0);
+    let repair = sk.repair_cut_splines();
+    assert_eq!((repair.released, repair.dropped, repair.guides, repair.parted), (vec![], vec![joined], polygon, vec![line.clone()]));
+    assert!(along(&sk, &id).iter().all(|p| p.dist(on_s(p.x)) < 1e-9));
+    let inner = sk.curves[sk.curve_index(&id).unwrap()].kind.point_ids()[1];
+    let (from, _) = sk.curves[sk.curve_index(&line).unwrap()].kind.ends().unwrap();
+    assert!(sk.points[inner].fixed && from != inner && !sk.points[from].fixed);
+    assert_eq!(sk.points[from].pos, Vec2::new(1.0, 2.0));
+    assert_refreshed(&sk, "repaired");
+}
