@@ -2524,6 +2524,7 @@ mod drafted_off_xy_saved;
 mod ellipse_rim_chamfer_saved;
 mod elliptic_shell_far_out_saved;
 mod extend_along_parameter_lines;
+mod extend_beside;
 mod extend_curved_inside_corner_saved;
 mod extended_split_thicken_saved;
 mod fillet_cone_run_out_saved;
