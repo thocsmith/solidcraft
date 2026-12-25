@@ -9874,6 +9874,7 @@ fn pinned_sketch_under_face_offset_is_not_read_through_its_live_component() {
         side: None,
         distance_expr: None,
         measure: Default::default(),
+        second: None,
     };
 
     let offset_sketch = |pinned: bool, name: &str, doc: &mut Document| {

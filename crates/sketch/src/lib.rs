@@ -169,6 +169,7 @@ pub use link::MAX_LINK_OMIT;
 pub use link::MAX_PLACEMENT_PATH;
 pub use link::PickedSide;
 pub use link::SKETCH_AXIS_HALF;
+pub use link::SecondOffset;
 pub use link::SketchPlacement;
 pub use link::SurfaceDirection;
 pub use link::TextExprs;

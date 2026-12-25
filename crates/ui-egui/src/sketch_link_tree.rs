@@ -107,8 +107,9 @@ fn source_label(app: &SolveApp, src: &LinkSource) -> String {
                 tr!(app, "ui.sketch_link_source.helix", body = &name(body))
             }
         }
-        LinkSource::FaceOffset { body, distance, .. } => {
-            let distance = format!("{distance}");
+        LinkSource::FaceOffset { body, distance, second, .. } => {
+            // to both sides (#37157): the two distances
+            let distance = second.as_ref().map_or_else(|| format!("{distance}"), |second| format!("{distance} / {}", second.distance));
             if body.is_empty() {
                 tr!(app, "ui.sketch_link_source.face_offset_named", distance = &distance)
             } else {

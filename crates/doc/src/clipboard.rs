@@ -1353,6 +1353,7 @@ mod clone_tests {
                 side: None,
                 distance_expr: None,
                 measure: Default::default(),
+                second: None,
             };
             let read = json!({"id": link, "source": source});
             sketch.links.push(serde_json::from_value::<Link>(read).unwrap());

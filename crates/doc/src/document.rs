@@ -11634,20 +11634,24 @@ impl Document {
     }
 
     /// Give each offset curve of a sketch typed with its distance as an expression the distance it
-    /// comes to (in place, #34047). One that cannot be evaluated, or comes to 0 or less, keeps the
+    /// comes to (in place, #34047), and its second side's (#37157). One that cannot be evaluated, or comes to 0 or less, keeps the
     /// distance it had; the first such is the error, after every other has its distance.
     pub fn apply_offset_distances(&self, vals: &std::collections::BTreeMap<String, expr::Value>, sk: &mut Sketch) -> Result<()> {
         let mut offset_error = None;
         for link in &mut sk.links {
-            let solidcraft_sketch::LinkSource::FaceOffset { distance, distance_expr: Some(e), .. } = &mut link.source else { continue };
-            match crate::eval::val(vals, e, Kind::Length) {
-                Ok(v) if v.is_finite() && v > 0.0 => *distance = v,
-                Ok(v) => {
-                    let why = format!("offset curve distance: `{e}` comes to {v} mm; it must be more than 0");
-                    offset_error.get_or_insert(DocError::Invalid(why));
-                }
-                Err(error) => {
-                    offset_error.get_or_insert(DocError::Expr(format!("offset curve distance: {error}")));
+            let solidcraft_sketch::LinkSource::FaceOffset { distance, distance_expr, second, .. } = &mut link.source else { continue };
+            let second = second.as_mut().map(|s| ("offset curve second distance", &mut s.distance, &s.distance_expr));
+            for (what, distance, expr) in std::iter::once(("offset curve distance", distance, &*distance_expr)).chain(second) {
+                let Some(e) = expr else { continue };
+                match crate::eval::val(vals, e, Kind::Length) {
+                    Ok(v) if v.is_finite() && v > 0.0 => *distance = v,
+                    Ok(v) => {
+                        let why = format!("{what}: `{e}` comes to {v} mm; it must be more than 0");
+                        offset_error.get_or_insert(DocError::Invalid(why));
+                    }
+                    Err(error) => {
+                        offset_error.get_or_insert(DocError::Expr(format!("{what}: {error}")));
+                    }
                 }
             }
         }

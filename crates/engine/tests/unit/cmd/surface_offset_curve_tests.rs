@@ -1355,6 +1355,153 @@ fn offset_curve_straight_turning_back_across_a_smooth_edge_is_refused() {
     assert!(e.contains("turns back"), "{e}");
 }
 
+/// Both sides in one link (#37157): the line x = 20 on the plate, 5 toward the point at x = 30 and 3 to
+/// the other side, is x = 25 and x = 17, each 30 long, and the reply says which is the second. An edit
+/// that says nothing of the second side (as the dialog's) keeps it: 6 gives x = 26 and x = 17. Flipped
+/// they change places with their ids, x = 14 and x = 23. `both_sides` false takes the second away and
+/// the first keeps its id; true alone makes it as far as the first. One undo brings both back.
+#[test]
+fn offset_curve_to_both_sides_is_one_link_with_both_curves() {
+    let mut s = Session::default();
+    let line = plate_with_a_mark(&mut s);
+    let call = |more: Value| {
+        let mut c = json!({"face": [30, 15, 0], "body": "Plate", "from": {"sketch": "Mark", "curve": line}, "distance": 5});
+        for (k, v) in more.as_object().unwrap() {
+            c[k.as_str()] = v.clone();
+        }
+        c
+    };
+    let at = |s: &Session, r: &Value, xs: &[f64]| {
+        let pieces = wire_points(s, r, 4);
+        assert_eq!(pieces.len(), xs.len(), "{r}");
+        for (p, x) in pieces.iter().zip(xs) {
+            assert!(p.iter().all(|q| (q.x - x).abs() < 1e-6 && q.z.abs() < 1e-9), "not at x = {x}: {p:?}");
+            assert!((length(p) - 30.0).abs() < 1e-6);
+        }
+    };
+    let made = run(&mut s, "surface.offset_curve", call(json!({"distance2": 3})));
+    at(&s, &made, &[25.0, 17.0]);
+    let link = made["link"].clone();
+    let wires = made["wires"].clone();
+    assert_eq!(made["second_side"], json!([wires[1]]), "{made}");
+    let count = |s: &Session| s.model.state().sketch(s.active_sketch.unwrap()).unwrap().sketch.links.len();
+    assert_eq!(count(&s), 1);
+
+    let r = run(&mut s, "surface.offset_curve", call(json!({"distance": 6, "link": link})));
+    at(&s, &r, &[26.0, 17.0]);
+    assert_eq!((&r["wires"], &r["second_side"]), (&wires, &json!([wires[1]])), "{r}");
+    let r = run(&mut s, "surface.offset_curve", call(json!({"distance": 6, "flip": true, "link": link})));
+    at(&s, &r, &[14.0, 23.0]);
+    assert_eq!(r["wires"], wires, "{r}");
+    let r = run(&mut s, "surface.offset_curve", call(json!({"both_sides": false, "link": link})));
+    at(&s, &r, &[25.0]);
+    assert_eq!(r["wires"], json!([wires[0]]), "{r}");
+    assert!(r.get("second_side").is_none(), "{r}");
+    let saved = serde_json::to_value(the_link(&s, link.as_str().unwrap())).unwrap();
+    assert!(saved.get("second").is_none(), "{saved}");
+    run(&mut s, "edit.undo", json!({}));
+    let st = s.model.state();
+    let ids: Vec<String> = st.sketch(s.active_sketch.unwrap()).unwrap().sketch.wires.iter().map(|w| w.id.clone()).collect();
+    assert_eq!(json!(ids), wires);
+    drop(st);
+
+    let r = run(&mut s, "surface.offset_curve", call(json!({"both_sides": true})));
+    at(&s, &r, &[25.0, 15.0]);
+    assert_eq!(count(&s), 2);
+}
+
+/// What an offset to both sides refuses, adding nothing (#37157): a second distance with `both_sides`
+/// false, one of 0, one that is off the plate everywhere (x = 20 - 25; it names the side), and an
+/// edge at the plate's border, which has no face across it.
+#[test]
+fn offset_curve_to_both_sides_refusals() {
+    let mut s = Session::default();
+    let line = plate_with_a_mark(&mut s);
+    let mark = json!({"sketch": "Mark", "curve": line});
+    let edge = json!({"edge": [20, 0, 0]});
+    for (from, more, why) in [
+        (&mark, json!({"distance2": 3, "both_sides": false}), "both_sides"),
+        (&mark, json!({"distance2": 0}), "distance2"),
+        (&mark, json!({"distance2": "Q / 2"}), "distance2"),
+        (&mark, json!({"distance2": 25}), "on the second side"),
+        (&edge, json!({"distance2": 3}), "the face ends at this edge"),
+    ] {
+        let mut c = json!({"face": [30, 15, 0], "body": "Plate", "from": from, "distance": 5});
+        for (k, v) in more.as_object().unwrap() {
+            c[k.as_str()] = v.clone();
+        }
+        let e = s.execute("surface.offset_curve", &c).unwrap_err().to_string();
+        assert!(e.contains(why), "{more}: {e}");
+    }
+    assert!(s.model.state().sketch(s.active_sketch.unwrap()).unwrap().sketch.links.is_empty());
+}
+
+/// From the edge where the plane runs into the quarter cylinder R10 (x = 20), one curve on each face
+/// (#37157): 5 back on the plane is x = 15, and 5 round the cylinder is 0.5 rad on.
+#[test]
+fn offset_curve_to_both_sides_of_a_smooth_edge_is_on_both_faces() {
+    let mut s = crate::session();
+    tangent_sheet(&mut s, &[arc()]);
+    let r = run(
+        &mut s,
+        "surface.offset_curve",
+        json!({"face": [10, 0, 5], "body": "W", "from": {"edge": [20, 0, 5]}, "distance": 5, "both_sides": true, "tolerance": 1e-4}),
+    );
+    let round = [20.0 + 10.0 * 0.5f64.det_sin(), 10.0 - 10.0 * 0.5f64.det_cos()];
+    let pieces = wire_points(&s, &r, 8);
+    assert_eq!(pieces.len(), 2, "{r}");
+    for (p, [x, y]) in pieces.iter().zip([[15.0, 0.0], round]) {
+        assert!(p.iter().all(|q| (q.x - x).abs() < 1e-3 && (q.y - y).abs() < 1e-3), "{p:?}");
+        assert!((length(p) - 10.0).abs() < 1e-3);
+    }
+}
+
+/// Both sides follow the design together (#37157). The line x = `xc` = 20 with the face point at x =
+/// 22, `A` = 5 to its side and `B` = 3 to the other: x = 25 and x = 17. At `xc` = 28, past the point,
+/// 33 and 25: each on its own side, with its own id, though the second is now where the first was. `B` =
+/// 30 is off the plate: the curves stay as they were, and `B` = 4 has both again under their ids, x = 33
+/// and x = 24. Renamed, `B` is still followed.
+#[test]
+fn an_offset_curve_to_both_sides_follows_its_curve_and_parameters() {
+    let mut s = Session::default();
+    for (name, value) in [("xc", "20 mm"), ("A", "5 mm"), ("B", "3 mm")] {
+        run(&mut s, "parameters.add", json!({"name": name, "expression": value}));
+    }
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Rect"}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [40, 30]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.patch", json!({"sketch": "Rect", "body_name": "Plate"}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Mark"}));
+    let line =
+        run(&mut s, "sketch.spline.fit_point", json!({"points": [["xc", 0], ["xc", 15], ["xc", 30]]}))["curves"][0].as_str().unwrap().to_string();
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "sketch.create3d", json!({"name": "C"}));
+    let r = run(
+        &mut s,
+        "surface.offset_curve",
+        json!({"face": [22, 15, 0], "body": "Plate", "from": {"sketch": "Mark", "curve": line}, "distance": "A", "distance2": "B"}),
+    );
+    run(&mut s, "sketch.finish", json!({}));
+    let at = |s: &Session, xs: [f64; 2]| {
+        let wires = sketch_wires(s, "C");
+        assert_eq!(json!(wires.iter().map(|w| w.id.clone()).collect::<Vec<_>>()), r["wires"]);
+        for (w, x) in wires.iter().zip(xs) {
+            assert!(w.pts.iter().all(|p| (p.x - x).abs() < 1e-6), "not at x = {x}: {:?}", w.pts);
+        }
+    };
+    let set = |s: &mut Session, name: &str, mm: i32| run(s, "parameters.change", json!({"name": name, "expression": format!("{mm} mm")}));
+    at(&s, [25.0, 17.0]);
+    set(&mut s, "xc", 28);
+    at(&s, [33.0, 25.0]);
+    set(&mut s, "B", 30);
+    at(&s, [33.0, 25.0]);
+    set(&mut s, "B", 4);
+    at(&s, [33.0, 24.0]);
+    run(&mut s, "parameters.rename", json!({"name": "B", "new_name": "other"}));
+    set(&mut s, "other", 6);
+    at(&s, [33.0, 22.0]);
+}
+
 /// A parameter that leaves an offset curve's distance at 0 or less is an error of its sketch, not
 /// a crash: `L - 8 mm` with L = 10 mm is 2 (the line y = 2); with L = 5 mm it comes to −3 and the
 /// sketch reports it; back at L = 12 mm it builds again, the line y = 4.

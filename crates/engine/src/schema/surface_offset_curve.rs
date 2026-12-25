@@ -1,6 +1,6 @@
 //! Contract and reply of `surface.offset_curve` (`cmd/surface_offset_curve.rs`, #22414): a curve
 //! at a distance from an edge of a face, or from a curve lying on it, measured along the face or
-//! in a straight line (#34047).
+//! in a straight line (#34047), on one side of it or on both (#37157).
 //!
 //! Whether the face, the edge or the sketch curve exist, and whether the curve lies on the face,
 //! are the handler's (and the design's) to check.
@@ -64,7 +64,9 @@ impl JsonSchema for OffsetFrom {
 /// body smoothly the offset runs on along that face, and from an edge the source runs on along
 /// the edges continuing it tangentially round those faces (#34046); it stops at a crease, a
 /// corner or the faces' outline. With `measure: straight` each point is instead the distance from
-/// the source in a straight line, on the face (#34047). One undo step.
+/// the source in a straight line, on the face (#34047). With `distance2` or `both_sides` the source
+/// is offset to its other side too: one link with both curves, which follow it together and can't end
+/// up on one side of it (#37157). One undo step.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields, transform = required)]
 pub struct OffsetCurveParams {
@@ -89,6 +91,20 @@ pub struct OffsetCurveParams {
     #[serde(default, deserialize_with = "distance", skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "distance_schema")]
     pub distance: Option<Value>,
+    /// Offset the source to its other side too, this far, in mm (more than 0): a number or an
+    /// expression, kept and measured as `distance` is (#37157). From an edge the other side is the
+    /// face across it, which must meet the face smoothly there. Refused where either side can't be
+    /// made. Default: one side, or `distance` with `both_sides` true. Changing an offset curve
+    /// (`link`), left out: the curve's own.
+    #[serde(default, deserialize_with = "distance2")]
+    #[schemars(schema_with = "distance2_schema")]
+    pub distance2: Option<Value>,
+    /// Whether to offset to both sides of the source: true, the second side as far as `distance`
+    /// unless `distance2` says how far; false, one side only (not with `distance2`). Default: true
+    /// when `distance2` is given, else false. Changing an offset curve (`link`), left out: as the
+    /// curve is.
+    #[serde(default)]
+    pub both_sides: Option<bool>,
     /// How the distance is measured: `surface` (along the face, the default) or `straight` (each
     /// point that far from the source in a straight line, on the face: where a ball of that
     /// radius rolled along the source touches it; refused where the face does not reach that
@@ -123,13 +139,24 @@ pub enum OffsetMeasureParam {
 
 /// `distance`: a number of mm more than 0, or an expression (the handler evaluates it).
 fn distance<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
-    let v = Value::deserialize(d)?;
+    far(Value::deserialize(d)?, "`distance` must be a number of mm more than 0, or an expression").map(Some)
+}
+
+/// `distance2`: as [`distance`]; null is left out.
+fn distance2<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    match Value::deserialize(d)? {
+        Value::Null => Ok(None),
+        v => far(v, "`distance2` must be a number of mm more than 0, or an expression").map(Some),
+    }
+}
+
+fn far<E: serde::de::Error>(v: Value, must: &str) -> Result<Value, E> {
     let ok = match &v {
         Value::Number(n) => n.as_f64().is_some_and(|x| x.is_finite() && x > 0.0),
         Value::String(e) => !e.trim().is_empty() && e.len() <= 4096,
         _ => false,
     };
-    if ok { Ok(Some(v)) } else { Err(D::Error::custom(whole("`distance` must be a number of mm more than 0, or an expression"))) }
+    if ok { Ok(v) } else { Err(E::custom(whole(must))) }
 }
 
 fn distance_schema(_: &mut SchemaGenerator) -> Schema {
@@ -137,6 +164,16 @@ fn distance_schema(_: &mut SchemaGenerator) -> Schema {
         "anyOf": [
             {"type": "number", "exclusiveMinimum": 0},
             {"type": "string", "minLength": 1, "maxLength": 4096, "pattern": not_blank_pattern()}
+        ]
+    })
+}
+
+fn distance2_schema(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "anyOf": [
+            {"type": "number", "exclusiveMinimum": 0},
+            {"type": "string", "minLength": 1, "maxLength": 4096, "pattern": not_blank_pattern()},
+            {"type": "null"}
         ]
     })
 }
@@ -158,8 +195,13 @@ fn required(schema: &mut Schema) {
 pub struct OffsetCurveResult {
     #[serde(flatten)]
     pub made: LinkMade,
+    /// Of an offset to both sides: which of `wires` are on the second side (`distance2`'s), by their
+    /// ids. The others are on the first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub second_side: Vec<String>,
     /// The largest distance (mm) found between the curve (a cubic B-spline through the exact
-    /// offset points) and the true offset, measured between the points it was made through.
+    /// offset points) and the true offset, measured between the points it was made through. Of both
+    /// sides, the larger; `clipped`, `stopped_at` and `warnings` are of the two together.
     pub deviation: f64,
     /// True when the face's boundary (with the faces joined to it smoothly, their outline) cut
     /// the offset short, false when the offset runs the source's whole length.

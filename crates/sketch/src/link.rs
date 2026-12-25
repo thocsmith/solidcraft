@@ -83,6 +83,17 @@ impl FaceOffsetMeasure {
     }
 }
 
+/// The other side of a [`LinkSource::FaceOffset`] made to both sides of its source (#37157): the
+/// side opposite the one the link's own distance goes to, whichever that is.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SecondOffset {
+    /// How far, in mm (more than 0), measured as the link's own distance is.
+    pub distance: f64,
+    /// The expression `distance` was typed as, when it names a parameter (as `distance_expr`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distance_expr: Option<String>,
+}
+
 /// What a [`LinkSource::Helix`] is given besides where it starts and ends.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -243,6 +254,8 @@ pub enum LinkSource {
     /// the document evaluates it into `distance` before the link is refreshed
     /// (`Document::apply_text_values`), as a text's. It never says the side: 0 or less is refused.
     /// `measure`: along the face (the default) or in a straight line.
+    /// `second`: the same source offset to its other side too, by its own distance (#37157). From an
+    /// edge that is onto the face across it, which must meet this one smoothly there.
     FaceOffset {
         body: String,
         at: Vec3,
@@ -258,6 +271,8 @@ pub enum LinkSource {
         distance_expr: Option<String>,
         #[serde(default, skip_serializing_if = "FaceOffsetMeasure::is_surface")]
         measure: FaceOffsetMeasure,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        second: Option<SecondOffset>,
     },
     /// The outline of a body spun about an axis (world line), laid into the sketch plane.
     Spun { body: String, origin: Vec3, dir: Vec3 },
@@ -371,11 +386,16 @@ impl LinkSource {
             LinkSource::Spun { body, .. } => of_body("spun profile", body),
             LinkSource::Iso { body, .. } => of_body("isoparametric curve", body),
             LinkSource::Helix { body, .. } => of_body("helix", body),
-            LinkSource::FaceOffset { body, distance, measure: FaceOffsetMeasure::Surface, .. } => {
-                of_body(&format!("offset curve {distance} mm along a face"), body)
-            }
-            LinkSource::FaceOffset { body, distance, measure: FaceOffsetMeasure::Straight, .. } => {
-                of_body(&format!("offset curve {distance} mm in a straight line on a face"), body)
+            LinkSource::FaceOffset { body, distance, measure, second, .. } => {
+                let far = match second {
+                    None => format!("offset curve {distance} mm"),
+                    Some(second) => format!("offset curves {distance} mm and {} mm to both sides", second.distance),
+                };
+                let how = match measure {
+                    FaceOffsetMeasure::Surface => "along a face",
+                    FaceOffsetMeasure::Straight => "in a straight line on a face",
+                };
+                of_body(&format!("{far} {how}"), body)
             }
             LinkSource::Text { text, .. } => format!("text \"{}\"", text.chars().take(20).collect::<String>()),
         }
@@ -1624,7 +1644,11 @@ impl Sketch {
             .iter()
             .filter_map(|l| match &l.source {
                 LinkSource::Text { exprs, .. } => Some(exprs.list()),
-                LinkSource::FaceOffset { distance_expr: Some(e), .. } => Some(vec![("Offset curve distance", e)]),
+                LinkSource::FaceOffset { distance_expr, second, .. } => {
+                    let second = second.as_ref().and_then(|s| s.distance_expr.as_ref());
+                    let own = distance_expr.iter().map(|e| ("Offset curve distance", e));
+                    Some(own.chain(second.map(|e| ("Offset curve second distance", e))).collect())
+                }
                 _ => None,
             })
             .flatten()
@@ -1666,7 +1690,10 @@ impl Sketch {
             .iter_mut()
             .filter_map(|l| match &mut l.source {
                 LinkSource::Text { exprs, .. } => Some(exprs.list_mut()),
-                LinkSource::FaceOffset { distance_expr: Some(e), .. } => Some(vec![e]),
+                LinkSource::FaceOffset { distance_expr, second, .. } => {
+                    let second = second.as_mut().and_then(|s| s.distance_expr.as_mut());
+                    Some(distance_expr.iter_mut().chain(second).collect())
+                }
                 _ => None,
             })
             .flatten()
