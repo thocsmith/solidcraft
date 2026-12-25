@@ -1,0 +1,5 @@
+io|root|cargo test -p solidcraft-io --lib --no-fail-fast -- design
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- pick_distances format eval_surface model_cache feature_walk
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- varying thicken varies
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- thicken unit::schema
+fp|root|scripts/test-format-pending.sh
