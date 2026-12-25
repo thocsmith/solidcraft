@@ -1,3 +1,0 @@
-new|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- rebuild_surface a_saved_point_that_picks missing
-fmt|root|cargo fmt --all --check
-clippy|root|cargo clippy -p solidcraft-ui-egui --all-targets -- -D warnings
