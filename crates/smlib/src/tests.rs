@@ -255,9 +255,9 @@ const ANSWERING: &[&str] = &[
     "sheet_from_net",
     "offset_sheet",
     "offset_sheet_joined",
+    "offset_sheet_joined_or_closing",
     "offset_sheet_joined_dropping",
     "loses_a_round_face",
-    "largest_joined_offset",
     "turns_sharply",
     "classify_point",
     "classify_points",
@@ -470,12 +470,12 @@ fn every_entry_point_answers() {
     says("offset_sheet", sheet.offset_sheet(1.0));
     says("offset_sheet_joined", sheet.offset_sheet_joined(1.0));
     assert!(sheet.offset_sheet_joined(f64::NAN).is_err());
+    says("offset_sheet_joined_or_closing", sheet.offset_sheet_joined_or_closing(1.0, &mut None));
+    assert!(sheet.offset_sheet_joined_or_closing(f64::NAN, &mut None).is_err());
     says("offset_sheet_joined_dropping", sheet.offset_sheet_joined_dropping(1.0));
     assert!(sheet.offset_sheet_joined_dropping(f64::NAN).is_err());
     says("loses_a_round_face", sheet.loses_a_round_face(1.0));
     assert!(sheet.loses_a_round_face(f64::NAN).is_err());
-    says("largest_joined_offset", sheet.largest_joined_offset(1.0));
-    assert!(sheet.largest_joined_offset(f64::NAN).is_err());
     says("turns_sharply", sheet.turns_sharply(1.0));
     assert!(sheet.turns_sharply(f64::NAN).is_err());
     says("classify_point", a.classify_point([1.0; 3]));

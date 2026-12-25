@@ -726,9 +726,9 @@ impl Front {
     }
 
     /// Whether every edge made where one closed runs the way its two faces need, now that its
-    /// ends are solved (`images`, at `distance`): on each face's loop its direction lies between
-    /// those of the edges before and after it, so the loop goes on turning as it did. One that
-    /// runs the other way is no edge of the moved sheet: the faces do not meet so.
+    /// ends are solved (`images`, at `distance`): on each face's loop the edges before and after
+    /// it do not cross each other ([`cross_beside`]). Where they do, it runs the other way round
+    /// and is no edge of the moved sheet: the faces do not meet so.
     pub(crate) fn fresh_edges_run_on(&mut self, images: &FrontImages, distance: f64) -> bool {
         let fresh = std::mem::take(&mut self.fresh);
         // the way out of `corner` along the edge `i`, as it was when the edge was made
@@ -754,26 +754,28 @@ impl Front {
                 let (Some(before), Some(after)) = (out(before, start), out(after, end)) else {
                     return true;
                 };
-                lies_between(before * -1.0, after, made, self.tol)
+                !cross_beside(before * -1.0, after, made, self.tol)
             })
         })
     }
 }
 
-/// Whether `made` is a sum of `before` and `after` with no part of either taken away, for two
-/// directions that are not along one line; true where one of the three has no length to tell by.
-fn lies_between(before: Vec3, after: Vec3, made: Vec3, tol: f64) -> bool {
+/// Whether two edges of a loop, one arriving along `before` and one leaving along `after`, cross
+/// each other beside the short edge `made` between them. With `made = x before + y after`, the
+/// first runs on past their lines' crossing where `x < 0` and the second starts short of it where
+/// `y < 0`, so they cross where both are. Not where the two are along one line, or where one of
+/// the three has no length to tell by.
+fn cross_beside(before: Vec3, after: Vec3, made: Vec3, tol: f64) -> bool {
     if before.length() <= tol || after.length() <= tol || made.length() <= tol {
-        return true;
+        return false;
     }
     let (bb, aa, ba) = (before.dot(before), after.dot(after), before.dot(after));
     let whole = bb * aa - ba * ba;
     if whole <= 1e-12 * bb * aa {
-        return true;
+        return false;
     }
     let (mb, ma) = (made.dot(before), made.dot(after));
-    let (x, y) = ((mb * aa - ma * ba) / whole, (ma * bb - mb * ba) / whole);
-    x > 0.0 && y > 0.0
+    mb * aa - ma * ba < 0.0 && ma * bb - mb * ba < 0.0
 }
 
 /// Whether the edge `e` runs straight between its ends, read at its quarters.
@@ -822,17 +824,18 @@ mod tests {
             .collect()
     }
 
-    /// An edge set in a corner turns with it: along a right-angled corner's two edges, one
-    /// between them does, one against them or across them does not.
+    /// Set in the corner of an edge along +x and one along +y, an edge cuts the corner off or
+    /// leans out past one of the two; only one against both has the two cross beside it.
     #[test]
-    fn an_edge_set_in_a_corner_turns_with_it() {
+    fn an_edge_set_in_a_corner_the_wrong_way_round_is_told() {
         let (x, y) = (Vec3::new(3.0, 0.0, 0.0), Vec3::new(0.0, 5.0, 0.0));
         let made = |a: f64, b: f64| Vec3::new(a, b, 0.0);
-        assert!(lies_between(x, y, made(1.0, 1.0), 1e-6));
-        assert!(!lies_between(x, y, made(-1.0, -1.0), 1e-6));
-        assert!(!lies_between(x, y, made(1.0, -1.0), 1e-6));
-        assert!(lies_between(x, y, made(0.0, 0.0), 1e-6));
-        assert!(lies_between(x, x, made(0.0, 1.0), 1e-6));
+        assert!(!cross_beside(x, y, made(1.0, 1.0), 1e-6));
+        assert!(!cross_beside(x, y, made(1.0, -1.0), 1e-6));
+        assert!(!cross_beside(x, y, made(-1.0, 2.0), 1e-6));
+        assert!(cross_beside(x, y, made(-1.0, -1.0), 1e-6));
+        assert!(!cross_beside(x, y, made(0.0, 0.0), 1e-6));
+        assert!(!cross_beside(x, x, made(0.0, -1.0), 1e-6));
     }
 
     /// A 4 × 10 × 20 block moved in: nothing has closed by 1; by 3, its four edges 4 long closed at

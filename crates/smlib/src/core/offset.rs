@@ -270,15 +270,19 @@ pub(crate) fn offset_sheet(body: &Body, distance: f64) -> Result<Body> {
 /// (tangency-labs/solidcraft#32027): across a sharp edge the faces are extended until their
 /// offsets meet, or trimmed where they cross ([`solidcore_ops::offset::offset_sheet_joined`]).
 /// Faces that close (a block's six) give the offset solid. Each face carries its source face's
-/// attributes, so a tagged input's history names each face's source.
-pub(crate) fn offset_sheet_joined(body: &Body, distance: f64) -> Result<Body> {
+/// attributes, so a tagged input's history names each face's source. Refused because an edge of a
+/// face closes on the way, `closes` is where the first one does, if that is known
+/// ([`solidcore_ops::offset::offset_sheet_joined_or_closing`], tangency-labs/solidcraft#32962).
+pub(crate) fn offset_sheet_joined(body: &Body, distance: f64, closes: &mut Option<f64>) -> Result<Body> {
     if !distance_ok(distance) {
         return Err(Error::Argument);
     }
     const CALL: &str = "smlib_offset_sheet_joined";
     let w = working_copy(CALL, body)?;
     // Closed, as offset_sheet: the feature's body is checked by SolidCraft, not proved here too
-    ops_as(CALL, &[("brep", body)], offset_error, || solidcore_ops::offset::offset_sheet_joined(&w, distance, solidcore_ops::Contract::Closed))?;
+    ops_as(CALL, &[("brep", body)], offset_error, || {
+        solidcore_ops::offset::offset_sheet_joined_or_closing(&w, distance, solidcore_ops::Contract::Closed, closes)
+    })?;
     Ok(w)
 }
 
@@ -303,14 +307,6 @@ pub(crate) fn sheet_loses_a_round_face(body: &Body, distance: f64) -> Result<boo
     const CALL: &str = "smlib_sheet_loses_a_round_face";
     require_finished(CALL, body)?;
     ops_as(CALL, &[("brep", body)], offset_error, || solidcore_ops::offset::sheet_loses_a_round_face(body, distance))
-}
-
-/// The distance under which the joined offset keeps every face of `body`, for one it loses a
-/// face at ([`solidcore_ops::offset::largest_joined_offset`]).
-pub(crate) fn largest_joined_offset(body: &Body, distance: f64) -> Result<Option<f64>> {
-    const CALL: &str = "smlib_largest_joined_offset";
-    require_finished(CALL, body)?;
-    ops_as(CALL, &[("brep", body)], offset_error, || solidcore_ops::offset::largest_joined_offset(body, distance))
 }
 
 /// Whether two faces of `body` turn sharply across an edge they share, for an offset by

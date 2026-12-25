@@ -35,7 +35,7 @@ use solidcore::geom::attribute::{ids, Attribute, Behavior};
 use solidcore::offset::construction::extract::ConstructionOptions;
 use solidcore::offset::construction::extract::LostFaces;
 use solidcore::offset::construction::extract_sheet::{
-    carry_edge_attributes, construct_offset_sheet, largest_distance_keeping_faces,
+    carry_edge_attributes, construct_offset_sheet, construct_offset_sheet_or_closing,
 };
 use solidcore::offset::construction::mitres::{sheet_meets_sharply, sheet_passes_an_axis};
 use solidcore::offset::draft::{draft_surfaces, Draft, DraftRefusal};
@@ -1944,18 +1944,45 @@ pub fn offset_sheet_joined(body: &Body, distance: f64, contract: Contract) -> Re
         distance,
         LostFaces::Refuse,
         contract,
+        &mut None,
+    )
+}
+
+/// [`offset_sheet_joined`], which where it refuses because an edge of a face closes on the way to
+/// `distance` (a face vanishing, an edge turning over) puts in `closes` the distance, signed as
+/// `distance`, at which the first one does (tangency-labs/solidcraft#32962). It is read from what
+/// the refused offset had built, and `None` where that does not give it exactly.
+///
+/// # Errors
+/// Those of [`offset_sheet_joined`].
+pub fn offset_sheet_joined_or_closing(
+    body: &Body,
+    distance: f64,
+    contract: Contract,
+    closes: &mut Option<f64>,
+) -> Result<()> {
+    joined_sheet(
+        "offset::offset_sheet_joined",
+        body,
+        distance,
+        LostFaces::Refuse,
+        contract,
+        closes,
     )
 }
 
 /// [`offset_sheet_joined`] leaving out the faces their moved neighbours trim away completely
-/// (tangency-labs/solidcraft#32961) instead of refusing the offset: the neighbours run on until
-/// they meet each other, and one beside a lost face at the sheet's open rim ends where that
-/// face's offset crosses it ([`LostFaces::Drop`]). The faces left out are the ones no face of
+/// (tangency-labs/solidcraft#32961) instead of refusing the offset: the corners round a lost face
+/// are solved again among the faces that are left, so its neighbours meet each other, and one
+/// beside a lost face at the sheet's open rim ends where that face's offset crosses it
+/// ([`LostFaces::Drop`]). The faces left out are the ones no face of
 /// the result carries the attributes of.
 ///
 /// # Errors
-/// Those of [`offset_sheet_joined`] but [`OffsetRefusal::SheetFaceVanishes`]; every face lost is
-/// [`OffsetRefusal::SheetOffsetEmpty`].
+/// Those of [`offset_sheet_joined`]; the faces round a lost one having no one place to meet is
+/// [`OffsetRefusal::SheetNotJoined`], every face lost [`OffsetRefusal::SheetOffsetEmpty`], and
+/// [`OffsetRefusal::SheetFaceVanishes`] is left for a face closed on itself (a whole cylinder)
+/// moved past its axis.
 pub fn offset_sheet_joined_dropping(body: &Body, distance: f64, contract: Contract) -> Result<()> {
     joined_sheet(
         "offset::offset_sheet_joined_dropping",
@@ -1963,16 +1990,18 @@ pub fn offset_sheet_joined_dropping(body: &Body, distance: f64, contract: Contra
         distance,
         LostFaces::Drop,
         contract,
+        &mut None,
     )
 }
 
-/// [`offset_sheet_joined`] and [`offset_sheet_joined_dropping`], as `lost_faces` says.
+/// [`offset_sheet_joined_or_closing`] and [`offset_sheet_joined_dropping`], as `lost_faces` says.
 fn joined_sheet(
     call: &'static str,
     body: &Body,
     distance: f64,
     lost_faces: LostFaces,
     contract: Contract,
+    closes: &mut Option<f64>,
 ) -> Result<()> {
     if !distance_ok(distance) {
         return Err(Error::Argument);
@@ -1983,7 +2012,7 @@ fn joined_sheet(
     };
     with_body_proof(call, body, |k, b, proof, kept| {
         let expect = Expect::under(k, b, proof, contract)?;
-        match construct_offset_sheet(k, b, distance, &options) {
+        match construct_offset_sheet_or_closing(k, b, distance, &options, closes) {
             Ok(made) => match contract {
                 Contract::Proved => replace_keeping(k, b, made, expect, kept),
                 Contract::Closed => replace_closed(k, b, made, expect),
@@ -2036,29 +2065,6 @@ pub fn sheet_loses_a_round_face(body: &Body, distance: f64) -> Result<bool> {
         Ok(
             match sheet_passes_an_axis(k, &mut work, distance, &options) {
                 Ok(passes) => Ok(passes),
-                Err(e) => Err(status(e, &in_lists(b))),
-            },
-        )
-    })?
-}
-
-/// The distance, signed as `distance`, under which [`offset_sheet_joined`] keeps every face of
-/// the sheet `body`, for a `distance` it loses one at (tangency-labs/solidcraft#32962); `None`
-/// where none is proved ([`largest_distance_keeping_faces`]). Read on a copy.
-///
-/// # Errors
-/// [`Error::Argument`] for a distance not finite, zero or past 1e6; a stop or cancel; the
-/// kernel's.
-pub fn largest_joined_offset(body: &Body, distance: f64) -> Result<Option<f64>> {
-    if !distance_ok(distance) {
-        return Err(Error::Argument);
-    }
-    read_body("offset::largest_joined_offset", body, |k, b| {
-        let mut work = b.clone_standing_for_self_keeping_definitions()?;
-        let options = ConstructionOptions::default();
-        Ok(
-            match largest_distance_keeping_faces(k, &mut work, distance, &options) {
-                Ok(limit) => Ok(limit),
                 Err(e) => Err(status(e, &in_lists(b))),
             },
         )

@@ -370,10 +370,10 @@ pub struct OffsetKeptApart {
     pub face: Option<usize>,
     /// The body's edge at the gap, where the construction names one.
     pub edge: Option<usize>,
-    /// Where a face closes on the way to the distance asked: how far (in mm, unsigned) the faces
-    /// can move the same way, joined, with every one of them kept; at the value itself a face is
-    /// a line (tangency-labs/solidcraft#32962). None where no such distance was proved.
-    pub keeps_all_under: Option<f64>,
+    /// Where an edge of a face closes on the way to the distance asked: how far (in mm, unsigned)
+    /// the faces have moved the same way, joined, when the first one does
+    /// (tangency-labs/solidcraft#32962). None where that is not known exactly.
+    pub first_closes: Option<f64>,
 }
 
 impl OffsetKeptApart {
@@ -401,10 +401,14 @@ impl std::fmt::Display for OffsetKeptApart {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.why(f)?;
         // to a ten-thousandth, rounded down so that what is said is true of the number given (a
-        // value a rounding error short of one is that one)
-        match self.keeps_all_under.map(|v| (v * 1e4 * (1.0 + 1e-9)).floor() / 1e4) {
+        // value within 1e-7 mm of one is that one)
+        let down = |v: f64| {
+            let (whole, near) = ((v * 1e4).floor(), (v * 1e4).round());
+            if (v * 1e4 - near).abs() <= 1e-3 { near / 1e4 } else { whole / 1e4 }
+        };
+        match self.first_closes.map(down) {
             Some(limit) if limit > 0.0 => {
-                write!(f, "; every face is kept when they move less than {} mm this way", crate::fit::trimmed_mm(limit))
+                write!(f, "; no edge of them closes when they move less than {} mm this way", crate::fit::trimmed_mm(limit))
             }
             _ => Ok(()),
         }
@@ -412,16 +416,7 @@ impl std::fmt::Display for OffsetKeptApart {
 }
 
 impl OffsetKeptApart {
-    /// Whether the joined offset stopped because a face or an edge of one closes on the way to the
-    /// distance, so that a smaller one keeps every face.
-    #[must_use]
-    pub fn says_a_face_closes(&self) -> bool {
-        matches!(self.defect.as_str(), Self::FACE_VANISHES | Self::NOTHING_LEFT)
-            || self.defect.contains("collapsed")
-            || self.defect.contains("turns over")
-    }
-
-    /// The note's words without the distance that keeps every face.
+    /// The note's words without the distance at which an edge closes.
     fn why(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let faces: Vec<String> = self.faces.iter().map(ToString::to_string).collect();
         let named = |what: &str, i: Option<usize>| i.map_or_else(|| format!("one {what}"), |i| format!("{what} {i}"));
@@ -469,6 +464,8 @@ impl OffsetKeptApart {
             "EndpointMismatch" => Some("an edge does not reach its corner"),
             defect if defect.contains("collapsed") => Some("a face closes to nothing there"),
             defect if defect.contains("turns over") => Some("the neighbouring faces' offsets meet past that edge"),
+            defect if defect.contains("no one place to meet") => Some("a face closes, and the faces round it do not meet in one place"),
+            defect if defect.contains("ends in a gap") => Some("a face closes, and the faces round it do not meet"),
             defect if defect.contains("lamina convention") => Some("a corner at a free edge could not be solved"),
             _ => None,
         };
@@ -830,7 +827,7 @@ mod tests {
                 unextended: None,
                 face,
                 edge,
-                keeps_all_under: None,
+                first_closes: None,
             }
             .to_string()
         };
@@ -874,13 +871,16 @@ mod tests {
                 unextended: None,
                 face: Some(0),
                 edge: None,
-                keeps_all_under: limit,
+                first_closes: limit,
             }
             .to_string()
         };
         let plain = "faces 0, 1 kept apart: joined, nothing of face 0's offset would be left";
-        assert_eq!(note(Some(20.710_678_118_654_75)), format!("{plain}; every face is kept when they move less than 20.7106 mm this way"));
-        assert_eq!(note(Some(3.0 - 1e-13)), format!("{plain}; every face is kept when they move less than 3 mm this way"));
+        let closes = |mm: &str| format!("{plain}; no edge of them closes when they move less than {mm} mm this way");
+        assert_eq!(note(Some(20.710_678_118_654_75)), closes("20.7106"));
+        assert_eq!(note(Some(3.0 - 1e-13)), closes("3"));
+        // rounded down at any size
+        assert_eq!(note(Some(123_456.789_19)), closes("123456.7891"));
         assert_eq!(note(None), plain);
         assert_eq!(note(Some(1e-9)), plain, "no distance worth saying");
         assert_eq!(OffsetLeftOut { faces: vec![1] }.to_string(), "face 1 left out: the neighbouring faces' offsets trim it away completely");
@@ -903,7 +903,7 @@ mod tests {
             unextended: unextended.map(str::to_owned),
             face: Some(1),
             edge: Some(4),
-            keeps_all_under: None,
+            first_closes: None,
         };
         assert_eq!(
             note("trim_curve_between_points collapsed a line onto a zero-length span", Some("failed"), None).to_string(),

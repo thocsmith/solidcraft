@@ -5223,22 +5223,21 @@ mod imp {
                 unextended: None,
                 face: None,
                 edge: shared.and_then(|c| one.edges.get(c).copied()),
-                keeps_all_under: None,
+                first_closes: None,
             }));
         }
         let tagged = sheet.tagged(0).map_err(sm("offset"))?;
+        let mut closes = None;
         let moved = match lost {
-            LostFaces::Keep => tagged.offset_sheet_joined(d),
+            LostFaces::Keep => tagged.offset_sheet_joined_or_closing(d, &mut closes),
             LostFaces::Drop => tagged.offset_sheet_joined_dropping(d),
         };
         let moved = match moved {
             Ok(moved) => moved,
             Err(e) => {
                 let mut joined = not_joined(e, order.as_ref(), &one, picked)?;
-                if let Joined::Apart(note) = &mut joined
-                    && note.says_a_face_closes()
-                {
-                    note.keeps_all_under = keeps_all_under(&sheet, d)?;
+                if let Joined::Apart(note) = &mut joined {
+                    note.first_closes = closes.map(f64::abs);
                 }
                 return Ok(joined);
             }
@@ -5281,18 +5280,6 @@ mod imp {
             (LostFaces::Drop, None) => return Err(failed("which faces the joined offset left out cannot be read")),
         };
         Ok(Joined::Made(record, unchecked, faces, left_out))
-    }
-
-    /// How far `sheet`'s faces can move the way of `d`, joined, with every one kept
-    /// (`SmBrep::largest_joined_offset`, tangency-labs/solidcraft#32962). It only adds to a note
-    /// that is said anyway, so where it cannot be found the note goes without it; a stop or cancel
-    /// passes through.
-    fn keeps_all_under(sheet: &SmBrep, d: f64) -> Result<Option<f64>> {
-        match sheet.largest_joined_offset(d) {
-            Ok(limit) => Ok(limit.map(f64::abs)),
-            Err(e) if crate::smlib_stopped(&e) => Err(sm("offset")(e)),
-            Err(_) => Ok(None),
-        }
     }
 
     /// An index into SMLib's numbering `list` as the canonical record's: the same where SMLib
@@ -5346,7 +5333,7 @@ mod imp {
                     }),
                     face: face.and_then(|f| body_face(order, one, picked, f)),
                     edge: edge.and_then(|x| body_edge(order, one, x)),
-                    keeps_all_under: None,
+                    first_closes: None,
                 })
             }
             // a face the joined offset leaves nothing of (trimmed away by its neighbours', or
@@ -5360,7 +5347,7 @@ mod imp {
                 unextended: None,
                 face: face.and_then(|f| body_face(order, one, picked, f)),
                 edge: None,
-                keeps_all_under: None,
+                first_closes: None,
             }),
             // the joined offset's own refusals of the faces as they are: moved on its own each
             // face is offset as the face-by-face offset (0.66.0) offsets it (#32959)
@@ -5372,7 +5359,7 @@ mod imp {
                 unextended: None,
                 face: None,
                 edge: edge.and_then(|x| body_edge(order, one, x)),
-                keeps_all_under: None,
+                first_closes: None,
             }),
             Ops::OffsetRefused { face, why: Why::SheetClosedBesideOpen } => Some(OffsetKeptApart {
                 faces: Vec::new(),
@@ -5382,7 +5369,7 @@ mod imp {
                 unextended: None,
                 face: face.and_then(|f| body_face(order, one, picked, f)),
                 edge: None,
-                keeps_all_under: None,
+                first_closes: None,
             }),
             Ops::OffsetRefused { why: Why::SheetOffsetEmpty { .. }, .. } => Some(OffsetKeptApart {
                 faces: Vec::new(),
@@ -5392,7 +5379,7 @@ mod imp {
                 unextended: None,
                 face: None,
                 edge: None,
-                keeps_all_under: None,
+                first_closes: None,
             }),
             _ => None,
         }
@@ -5428,7 +5415,7 @@ mod imp {
             unextended: None,
             face: None,
             edge: None,
-            keeps_all_under: None,
+            first_closes: None,
         }
     }
 

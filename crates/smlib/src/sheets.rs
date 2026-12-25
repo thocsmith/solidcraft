@@ -77,7 +77,14 @@ impl Brep {
     /// input's [`Brep::history`] names each face's source. Faces that do not face one way across
     /// their shared edges are the caller's to turn first.
     pub fn offset_sheet_joined(&self, distance: f64) -> Result<Brep> {
-        let r = core::offset::offset_sheet_joined(self.core(), distance).map(Brep::made_core);
+        self.offset_sheet_joined_or_closing(distance, &mut None)
+    }
+
+    /// [`Brep::offset_sheet_joined`], which where it refuses because an edge of a face closes on
+    /// the way to `distance` puts in `closes` the distance (signed as `distance`) at which the
+    /// first one does, if that is known: nothing is built to find it.
+    pub fn offset_sheet_joined_or_closing(&self, distance: f64, closes: &mut Option<f64>) -> Result<Brep> {
+        let r = core::offset::offset_sheet_joined(self.core(), distance, closes).map(Brep::made_core);
         trace::made("offset_sheet_joined", &[self], &r, || json!({"distance": distance}));
         r
     }
@@ -95,12 +102,6 @@ impl Brep {
     /// past it, so that nothing of it is left.
     pub fn loses_a_round_face(&self, distance: f64) -> Result<bool> {
         core::offset::sheet_loses_a_round_face(self.core(), distance)
-    }
-
-    /// The distance (signed as `distance`) under which [`Brep::offset_sheet_joined`] keeps every
-    /// face, for a `distance` at which it loses one; `None` where none is proved.
-    pub fn largest_joined_offset(&self, distance: f64) -> Result<Option<f64>> {
-        core::offset::largest_joined_offset(self.core(), distance)
     }
 
     /// Whether two faces of this sheet turn sharply across an edge they share, for an offset by

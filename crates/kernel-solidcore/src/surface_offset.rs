@@ -371,7 +371,7 @@ mod tests {
             notes.first().map(ToString::to_string).as_deref(),
             Some(
                 format!(
-                    "faces 0, 1 kept apart: joined, nothing of face {leg_a}'s offset would be left; every face is kept when they move less than 20.7106 mm this way"
+                    "faces 0, 1 kept apart: joined, nothing of face {leg_a}'s offset would be left; no edge of them closes when they move less than 20.7106 mm this way"
                 )
                 .as_str()
             )
@@ -411,8 +411,8 @@ mod tests {
     /// square by a 2 × 2 bevel (2√2 wide), moved into the corner by 8: the bevel closes at
     /// 2√2 / (2 cot 67.5°) = 3.4142 and the walls, 32 long to the corner they would share, meet
     /// 8 in from it, 24 long each. Two walls 40 tall 6 apart on a floor, moved in by 4: the walls
-    /// have passed each other, nothing is left, so the faces are kept apart, and the note says 3,
-    /// half the floor, where it closes. Both rims of a 4, 30, 5 channel moved in by 6: the floor
+    /// have passed each other and, being parallel, meet nowhere, so the faces are kept apart; not
+    /// dropping, the note says 3, half the floor, where it closes. Both rims of a 4, 30, 5 channel moved in by 6: the floor
     /// alone, 30 - 2 · 6 = 18 long.
     #[test]
     fn faces_between_moved_walls_are_left_out() {
@@ -431,7 +431,8 @@ mod tests {
         for lost in [LostFaces::Keep, LostFaces::Drop] {
             let (out, notes) = offset_surface_losing(&u, &[0, 1, 2], 4.0, 0.01, lost).unwrap();
             assert!(notes.left_out.is_empty() && notes.kept_apart.len() == 1, "{lost:?}: {notes:?}");
-            assert!(notes.kept_apart[0].to_string().ends_with("less than 3 mm this way"), "{lost:?}: {}", notes.kept_apart[0]);
+            let says = if lost == LostFaces::Keep { "less than 3 mm this way" } else { "do not meet in one place" };
+            assert!(notes.kept_apart[0].to_string().contains(says), "{lost:?}: {}", notes.kept_apart[0]);
             assert_eq!((out.face_count(), out.shell_count()), (3, 3), "{lost:?}");
         }
 
@@ -441,6 +442,32 @@ mod tests {
         assert_eq!(notes.left_out.iter().map(|n| n.faces.len()).collect::<Vec<_>>(), [2], "{notes:?}");
         assert!(rel(measure(&out).unwrap().area, 40.0 * 18.0) < 1e-9, "{}", measure(&out).unwrap().area);
         offsets_of(&out, &[floor]);
+    }
+
+    /// #32961: a step 2 high between a floor 20 long and a wall leaning on at 45° (20 across), 40
+    /// high, moved by 10 to the side where one of its corners turns in and the other out. The step
+    /// closes at 2 / (2 - √2) = 3.4142; the floor's offset, y = 10, and the wall's meet at
+    /// x = 28 - 10 √2 = 13.858, and the wall goes on to x = 40 - 10/√2: one sheet, 40 (13.858 +
+    /// 26.971). At a hundredth and a hundred times the size too.
+    #[test]
+    fn the_faces_beside_a_lost_step_meet() {
+        let r2 = 2f64.sqrt();
+        let met = 28.0 - 10.0 * r2;
+        let want = 40.0 * (met + (40.0 - 10.0 / r2 - met) * r2);
+        for size in [1.0, 0.01, 100.0] {
+            let sheet = extruded(&[[(0.0, 0.0), (20.0, 0.0), (20.0, 2.0), (40.0, 22.0)].map(|(x, y)| (x * size, y * size)).to_vec()]);
+            // the sheet is 40 high at every size
+            let want = want * size;
+            let step = face_at(&sheet, Vec3::new(20.0 * size, size, 20.0));
+            let kept: Vec<usize> = (0..3).filter(|i| *i != step).collect();
+            let (out, notes) = offset_surface_losing(&sheet, &[0, 1, 2], -10.0 * size, 0.01, LostFaces::Drop).unwrap();
+            assert!(notes.kept_apart.is_empty(), "x{size}: {notes:?}");
+            assert_eq!(notes.left_out.iter().map(|n| n.faces.clone()).collect::<Vec<_>>(), [vec![step]], "x{size}");
+            let area = measure(&out).unwrap().area;
+            assert!(rel(area, want) < 1e-8, "x{size}: {area} vs {want}");
+            assert_eq!((out.face_count(), edges(&out), out.shell_count()), (2, 7, 1), "x{size}");
+            offsets_of(&out, &kept);
+        }
     }
 
     /// #32961: two walls 30 long joined square by a tangent arc of radius 4, moved in by 6, past

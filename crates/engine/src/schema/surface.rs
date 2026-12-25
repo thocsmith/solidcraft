@@ -314,9 +314,9 @@ pub struct OffsetParams {
     pub corners: Option<OffsetCornersParam>,
     /// What becomes of a face its moved neighbours trim away completely, with corners "extended".
     /// "keep" (the default): the faces move apart instead, so every one is there, with a warning
-    /// that names the face and, where it can be told, the distance under which every face is kept.
-    /// "drop": the face is left out and its neighbours run on until they meet, with a warning
-    /// naming it.
+    /// that names the face and, where it can be told, the distance under which no edge of the faces
+    /// closes. "drop": the face is left out and the faces round it run on until they meet, with a
+    /// warning naming it; where they have no one place to meet, the faces move apart.
     #[serde(default)]
     pub lost_faces: Option<LostFacesParam>,
     #[serde(flatten, deserialize_with = "feature_common")]
