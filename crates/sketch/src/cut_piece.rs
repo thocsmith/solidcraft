@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use cad_values::{Seg2, Vec2, Vec3};
 use solidcraft_geom::bspline::{self, HPoint};
+use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::record::brep::Curve as RecordCurve;
 
 use crate::link::LinkSource;

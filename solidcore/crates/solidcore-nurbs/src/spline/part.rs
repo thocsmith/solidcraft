@@ -10,6 +10,7 @@ use super::{
     SplineResult,
 };
 use cad_geom::det::DetMath;
+use cad_geom::vec_geom::Vec3Geom as _;
 use cad_values::Vec3;
 
 /// How near a knot, as a share of the domain, an end of a part is that knot: a rounding of the
