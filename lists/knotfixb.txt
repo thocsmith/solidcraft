@@ -1,0 +1,6 @@
+b-head|root|git log -1 --format=%H:%P
+gate-b-chk-sc|sc|cargo check -p solidcore-kernel -p solidcore-ops --all-targets --keep-going --message-format short
+gate-b-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+b-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- net_edits edit_face
+b-clippy-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+b-clippy|root|cargo clippy -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings

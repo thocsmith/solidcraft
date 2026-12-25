@@ -1,0 +1,48 @@
+head|root|git log -1 --format=%H:%P
+gate-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+p34994-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- crv_fit::within
+p35062-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- curve_derivatives_are_exact curve_jets_are_exact
+p34994-ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- rebuild_within
+p34994-opslib|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- curve_fit
+p35062-geomsc|sc|cargo test -p cad-geom --lib --no-fail-fast -- hermite
+p34994-ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- backend::curves
+p35062-geom|root|cargo test -p solidcraft-geom --lib --no-fail-fast -- hermite
+all-sketch|root|cargo test -p solidcraft-sketch --lib --no-fail-fast
+p35062-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- format newer_file
+p34994-engine|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- sketch_rebuild
+p34994-spline|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- spline
+p35062-integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- sketch_3d
+p35062-engine|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- blend_curve move3d
+p34994-freeform|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- sketch_freeform spline
+all-engine|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- schemas_and_the_key_check_agree every_length_and_point_field hostile_params_never_panic
+all-schema|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema
+kcheck|root|cargo check -p solidcraft-kernel --no-default-features
+kstub|root|cargo xtask kernel-stub
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+fmt|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --check
+x-app-geometry|root|cargo xtask app-geometry
+x-maths-copies|root|cargo xtask maths-copies
+x-layers|root|cargo xtask layers --base upstream/main
+rv|root|scripts/test-result-versions-pending.sh
+fp|root|scripts/test-format-pending.sh
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-lists|root|cargo xtask lists
+x-skills|root|cargo xtask skills
+x-shared|root|cargo xtask shared
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-ui-text-ids|root|cargo xtask ui-text-ids
+clean|root|git diff --exit-code --stat HEAD
+m-merge|root|bash ~/mrg.sh
+m-head|root|git log -1 --format=%H:%P
+m-clippy|root|cargo clippy --workspace --all-targets -- -D warnings
+m-clippy-sc|sc|cargo clippy --workspace --all-targets -- -D warnings
+m-panic|sc|bash ~/drafts-panic-sites.sh
+m-build-cli|root|cargo build -p solidcraft-cli
+m-i18n|root|cargo xtask i18n --check --cli target/debug/solidcraft-cli
+m-kc|root|cargo xtask kernel-cases --coverage --cli target/debug/solidcraft-cli

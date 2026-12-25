@@ -1,0 +1,13 @@
+gate-chk|root|cargo check -p solidcraft-doc -p solidcraft-engine --tests
+eng-new|root|cargo test -p solidcraft-engine --lib -- edge_pick_tests::
+eng-surf|root|cargo test -p solidcraft-engine --lib -- cmd::surface unstitch untrim ruled
+eng-path|root|cargo test -p solidcraft-engine --lib -- path_edges path_body pipe sweep
+eng-edit|root|cargo test -p solidcraft-engine --lib -- cmd::edit timeline_edit cmd::script component_extract component_clone clipboard gears refined_weld
+eng-names|root|cargo test -p solidcraft-engine --test integration -- naming_history face_name
+doc|root|cargo test -p solidcraft-doc --lib -- edge_ref resolve_edges name_lookup naming clipboard placement_reuse cost_tests format
+clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+cli|root|cargo build -p solidcraft-cli
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+x-app-geometry|root|cargo xtask app-geometry
+x-maths-copies|root|cargo xtask maths-copies
+x-layers|root|cargo xtask layers --base upstream/main
