@@ -1,0 +1,2 @@
+scops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- surface_cvs
+clippy|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
