@@ -14,6 +14,7 @@
 
 use std::borrow::Cow;
 use std::cell::OnceCell;
+use std::collections::HashSet;
 
 use solidcraft_geom::Aabb3;
 
@@ -215,6 +216,15 @@ impl<'a> PickBody<'a> {
                 && held.is_none_or(|r| !r.is_kept() || runs_like(&self.b.body, edge, r))
         })
     }
+
+    /// Whether the pick at `p` lies on what is taken for it, on an edge that shares the picked one's
+    /// name and runs as it did. Whatever became of the number, that is the edge picked: a hole or a
+    /// notch added elsewhere on the face, or a face made longer, renumbers its edges and leaves this
+    /// one where it was. (Another such edge that comes to lie on that very point can't be told from it.)
+    fn lies_on(&self, taken: &Taken, p: Vec3, same: &SameName) -> bool {
+        let on = |edge: usize| same.distance(edge, p).is_some_and(|d| d <= pick_reach(self.b)) && away_from_ends(self.b, edge, p);
+        same.edges().any(|e| taken.with.contains(&e) && same.like(e) && on(e))
+    }
 }
 
 /// The edges of a body with one name but for their numbers, one of which was picked and ran and lay
@@ -324,6 +334,9 @@ impl Pick<'_, '_> {
                 None => return true,
             }
         }
+        if on.lies_on(&self.taken, self.at, &same) {
+            return true;
+        }
         // The one edge of its name, found by the point as well.
         if self.taken.by_point && takes_the_named && !same.numbered && runs_like(&on.b.body, self.taken.hit.edge, held) {
             return true;
@@ -332,18 +345,21 @@ impl Pick<'_, '_> {
             || on.place_leads_to_it(&self.taken, self.named.as_ref(), self.at, &same)
     }
 
-    /// Whether `picks` take every edge that can have been this one, so it is among them whichever
-    /// it is: all the edges of a sheet stay all its edges when they trade numbers.
-    fn is_among(&self, picks: &[Self]) -> bool {
+    /// Whether the picks take every edge that can have been this one (`taken`, each edge with its
+    /// body), so it is among them whichever it is: all the edges of a sheet stay all its edges when
+    /// they trade numbers.
+    fn is_among(&self, taken: &HashSet<(*const ModelBody, usize)>) -> bool {
         let Some(same) = self.place().and_then(|held| self.same_name(held)) else { return false };
-        let taken = |edge: usize| picks.iter().any(|o| std::ptr::eq(o.taken.on.b, self.taken.on.b) && o.taken.with.contains(&edge));
-        same.numbered && same.edges().filter(|e| same.like(*e)).all(taken)
+        let b: *const ModelBody = self.taken.on.b;
+        same.numbered && same.edges().all(|e| taken.contains(&(b, e)) || !same.like(e))
     }
 }
 
 /// Puts into `doubts` each of `picks`, one chain or set of edges (unless `each_its_own`), whose edge
 /// may not be the one picked.
 fn judge(picks: &[Pick], each_its_own: bool, doubts: &mut Doubts) -> Result<()> {
+    let taken: OnceCell<HashSet<(*const ModelBody, usize)>> = OnceCell::new();
+    let all_taken = || picks.iter().flat_map(|p| p.taken.with.iter().map(move |e| (std::ptr::from_ref(p.taken.on.b), *e))).collect();
     for pick in picks {
         if pick.is_the_picked() {
             continue;
@@ -351,7 +367,7 @@ fn judge(picks: &[Pick], each_its_own: bool, doubts: &mut Doubts) -> Result<()> 
         go_on()?;
         if pick.named.is_none() {
             doubts.is_lost(pick.at);
-        } else if each_its_own || !pick.is_among(picks) {
+        } else if each_its_own || !pick.is_among(taken.get_or_init(all_taken)) {
             doubts.may_be_another(pick.at, &pick.taken.hit);
         }
     }
@@ -459,6 +475,8 @@ struct Own<'a> {
     body: Cow<'a, ModelBody>,
     picks: &'a [Position],
     takes: Takes,
+    /// Whether each pick has a value of its own (a ruled surface's `far`).
+    each_its_own: bool,
 }
 
 /// The lists of edge picks of a feature of `kind` in component `component` that takes its edges by
@@ -467,10 +485,11 @@ struct Own<'a> {
 fn own_picks<'a>(doc: &Document, st: &'a ModelState, component: u64, kind: &'a FeatureKind) -> Vec<Own<'a>> {
     let kept = |body: &crate::BodyName| st.body(&body.0).map(Cow::Borrowed);
     let shown = |body: &crate::BodyName| body_shown_in(doc, st, component, body).ok();
-    let list = |body: Option<Cow<'a, ModelBody>>, picks: &'a [Position], takes| body.map(|body| Own { body, picks, takes });
+    let list = |body: Option<Cow<'a, ModelBody>>, picks: &'a [Position], takes| body.map(|body| Own { body, picks, takes, each_its_own: false });
     let lists = match kind {
-        FeatureKind::SurfaceRuled { body, edges, shown_pick, .. } => {
-            vec![list(if *shown_pick { shown(body) } else { kept(body) }, edges, Takes::Nearest)]
+        FeatureKind::SurfaceRuled { body, edges, far, shown_pick, .. } => {
+            let own = list(if *shown_pick { shown(body) } else { kept(body) }, edges, Takes::Nearest);
+            vec![own.map(|own| Own { each_its_own: far.iter().any(Option::is_some), ..own })]
         }
         FeatureKind::SurfaceBlend { from, to, .. } => {
             [from, to].map(|side| list(shown(&side.body), &side.edges, Takes::Nearest)).into_iter().collect()
@@ -520,7 +539,7 @@ impl Takes {
 /// keeps the name alone, which it follows; any other feature keeps nothing.
 fn own_kept(doc: &Document, st: &ModelState, component: u64, kind: &FeatureKind) -> Vec<(EdgeRef, String)> {
     let mut kept = Vec::new();
-    for Own { body, picks, takes } in &own_picks(doc, st, component, kind) {
+    for Own { body, picks, takes, .. } in &own_picks(doc, st, component, kind) {
         let on = PickBody::of(body);
         let names = edge_name_index(body);
         kept.extend(picks.iter().map(|p| {
@@ -535,6 +554,22 @@ fn own_kept(doc: &Document, st: &ModelState, component: u64, kind: &FeatureKind)
         }));
     }
     kept
+}
+
+/// Whether the feature `kind` still takes, for each of its picks in order, the edge its name in `names`
+/// finds now. An edit that sends a pick as it was, a little off its edge since that moved, keeps
+/// that name and its place. `kind` takes its edges by the point ([`FeatureKind::takes_edges_by_point`]).
+pub fn edge_names_still_taken(doc: &Document, st: &ModelState, component: u64, kind: &FeatureKind, names: &[String]) -> Vec<bool> {
+    let lists = own_picks(doc, st, component, kind);
+    let picks = lists.iter().flat_map(|own| own.picks.iter().map(move |p| (own, p.0)));
+    picks
+        .zip(names)
+        .map(|((own, p), name)| {
+            let taken = || own.takes.at(&own.body, p);
+            let named = || locate_projected_edge(&own.body, name, p).ok();
+            !name.is_empty() && taken().zip(named()).is_some_and(|((_, with), named)| with.contains(&named.edge))
+        })
+        .collect()
 }
 
 /// The picks of `f`, a feature that finds its edges itself ([`own_picks`]), whose edges in `st`, the
@@ -553,7 +588,7 @@ pub(super) fn own_doubts(doc: &Document, st: &ModelState, f: &Feature) -> Result
         return Ok(doubts);
     }
     let mut first = 0;
-    for Own { body, picks, takes } in &lists {
+    for Own { body, picks, takes, each_its_own } in &lists {
         let held = Held::of(f, first, picks.len());
         first += picks.len();
         let points: Vec<Vec3> = crate::plain(picks);
@@ -588,7 +623,7 @@ pub(super) fn own_doubts(doc: &Document, st: &ModelState, f: &Feature) -> Result
                 taken: Taken { on: &on, hit: on.hit(edge, at), with, by_point: !matches!(takes, Takes::Path) },
             });
         }
-        judge(&judged, false, &mut doubts)?;
+        judge(&judged, *each_its_own, &mut doubts)?;
     }
     Ok(doubts)
 }

@@ -3020,14 +3020,25 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
             solidcraft_doc::surface_edge_picks(&s.doc, &s.model.state_before(id), nf.component, &nf.kind)
         };
         let fresh: Vec<(EdgeRef, String)> = fresh_refs.into_iter().zip(fresh_names).collect();
+        let mut old: Vec<Option<(EdgeRef, String)>> = now_flat.iter().map(|(_, pick)| kept(pick)).collect();
+        // A feature that takes the edge at the point keeps nothing anew of a pick off its edge. Sent again as
+        // it was, the pick keeps what it had while that is still the edge taken: of another, it would
+        // only say that it is another than before.
+        if resent && !unbuilt_before && nf.kind.takes_edges_by_point() {
+            let names: Vec<String> = old.iter().map(|old| old.as_ref().map_or_else(String::new, |(_, name)| name.clone())).collect();
+            let still = solidcraft_doc::edge_names_still_taken(&s.doc, &s.model.state_before(id), nf.component, &nf.kind, &names);
+            for (k, ((sent, _), old)) in now_flat.iter().zip(&mut old).enumerate() {
+                if *sent && !still.get(k).is_some_and(|still| *still) {
+                    *old = None;
+                }
+            }
+        }
         let (refs, names): (Vec<EdgeRef>, Vec<String>) = now_flat
             .iter()
             .enumerate()
-            .map(|(k, (sent, pick))| {
+            .zip(old)
+            .map(|((k, (sent, _)), old)| {
                 let new = fresh.get(k).filter(|pick| named(pick)).cloned();
-                // Of a feature that takes the edge at the point, picked again where nothing is kept, the
-                // old name would only say it is another edge than it was before.
-                let old = if *sent && nf.kind.takes_edges_by_point() { None } else { kept(pick) };
                 // A pick of a list the caller sent is named where it is now, if an edge is there;
                 // a pick of a list left alone keeps its name, wherever its point is now.
                 let (first, second) = if *sent { (new, old) } else { (old, new) };

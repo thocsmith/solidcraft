@@ -35054,7 +35054,7 @@ pub(crate) mod solid_sweep;
 pub use shaft_spline::{shaft_radius_at, spline_start_at};
 #[path = "eval_edge_picks.rs"]
 mod edge_picks;
-pub use edge_picks::surface_edge_picks;
+pub use edge_picks::{edge_names_still_taken, surface_edge_picks};
 #[path = "eval_surface.rs"]
 mod surface;
 pub use surface::refined_symmetric_uses_half_walls;

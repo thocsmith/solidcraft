@@ -517,6 +517,20 @@ fn a_ruled_surface_keeps_its_edge_until_it_is_picked_again() {
     assert_eq!(said_last(&mut s), TOP);
 }
 
+/// An edit that sends the picks again as they were, 3 mm below the edge since that moved, keeps the
+/// name and the place, so a later change is still judged by them.
+#[test]
+fn a_pick_sent_again_off_its_edge_keeps_its_name() {
+    let mut s = ruled();
+    set(&mut s, "z0", "3 mm");
+    let feature = s.doc.features.last().unwrap().name.clone();
+    run(&mut s, "timeline.edit", json!({"feature": feature, "set": {"edges": [[50, 0, 60]], "distance": "5 mm"}}));
+    assert_bounds(&mut s, "Strip", [0.0, -5.0, 63.0, 100.0, 0.0, 63.0]);
+    assert_eq!((said_last(&mut s), kept(&s)), (String::new(), (1, 1)));
+    set(&mut s, "z0", "60 mm");
+    assert_eq!(said_last(&mut s), TOP);
+}
+
 /// A flat sheet, `W` wide (100) and 60 deep, with a riser at x = 40 from y = 30 to 60.
 fn stepped() -> Session {
     let mut s = Session::default();
@@ -781,5 +795,63 @@ fn a_piece_of_the_picked_edge_is_not_another_edge() {
     set(&mut s, "Y", "-5 mm");
     set(&mut s, "L", "120 mm");
     assert_bounds(&mut s, "Strip", [0.0, 0.0, 40.0, 70.0, 0.0, 200.0]);
+    assert_eq!(said_last(&mut s), "");
+}
+
+/// A hole that moves from the right of the middle of a plate's long edges to the left gives both the
+/// next number. A ruled surface along one of them stays on it, and says nothing.
+#[test]
+fn a_hole_moved_across_the_plate_leaves_its_edges_picked() {
+    let mut s = Session::default();
+    run(&mut s, "parameters.add", json!({"name": "X", "expression": "60 mm"}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));
+    run(&mut s, "sketch.line", json!({"points": [[0, 0], [100, 0], [100, 60], [0, 60]], "closed": true}));
+    run(&mut s, "sketch.circle.center", json!({"center": ["X", 30], "radius": 5}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.patch", json!({"sketch": "Outline", "profiles": [0], "body_name": "Sheet"}));
+    run(&mut s, "surface.ruled", json!({"body": "Sheet", "edges": [[50, 60, 0]], "distance": "10 mm", "body_name": "Strip"}));
+    assert_eq!((said_last(&mut s), kept(&s)), (String::new(), (1, 1)));
+    set(&mut s, "X", "25 mm");
+    assert_bounds(&mut s, "Strip", [0.0, 60.0, 0.0, 100.0, 60.0, 10.0]);
+    assert_eq!(said_last(&mut s), "");
+}
+
+/// A plate made longer than its holes reach numbers them anew: the number of the picked hole is
+/// another's. An untrim goes by the point, which is still on the hole picked, just where its edge
+/// starts and ends: that one is filled (told by its radius), and nothing is said.
+#[test]
+fn a_plate_made_longer_leaves_its_holes_picked() {
+    for (pick, filled) in [([125.0, 30.0, 0.0], 5.0_f64), ([146.0, 30.0, 0.0], 6.0)] {
+        let mut s = Session::default();
+        run(&mut s, "parameters.add", json!({"name": "W", "expression": "200 mm"}));
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));
+        run(&mut s, "sketch.line", json!({"points": [[0, 0], ["W", 0], ["W", 60], [0, 60]], "closed": true}));
+        for (x, r) in [(120, 5), (140, 6), (160, 7), (180, 8)] {
+            run(&mut s, "sketch.circle.center", json!({"center": [x, 30], "radius": r}));
+        }
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.patch", json!({"sketch": "Outline", "profiles": [0], "body_name": "Plate"}));
+        let face = json!({"body": "Plate", "point": [10, 10, 0]});
+        run(&mut s, "surface.untrim", json!({"face": face, "holes": [pick], "body_name": "Copy"}));
+        assert_eq!((said_last(&mut s), kept(&s)), (String::new(), (1, 1)));
+        set(&mut s, "W", "400 mm");
+        let m = run(&mut s, "inspect.measure", json!({}));
+        let copy = m["bodies"].as_array().unwrap().iter().find(|b| b["name"] == "Copy").unwrap();
+        let open = (24000.0 - copy["area_mm2"].as_f64().unwrap()) / std::f64::consts::PI;
+        assert!((open - (25.0 + 36.0 + 49.0 + 64.0 - filled * filled)).abs() < 1e-3, "{pick:?}: {open}");
+        assert_eq!(said_last(&mut s), "", "{pick:?}");
+    }
+}
+
+/// A ruled surface along the front top edge of a box, cut in two since, stays on the piece at the
+/// pick, whatever became of the box.
+#[test]
+fn a_ruled_surface_on_a_piece_of_the_picked_edge_says_nothing() {
+    let mut s = slotted_box();
+    run(&mut s, "surface.ruled", json!({"body": "Box", "edges": [[20, 0, 40]], "distance": "10 mm", "body_name": "Strip"}));
+    assert_eq!((said_last(&mut s), kept(&s)), (String::new(), (1, 1)));
+    set(&mut s, "Y", "-5 mm");
+    set(&mut s, "L", "120 mm");
+    assert_bounds(&mut s, "Strip", [0.0, 0.0, 40.0, 70.0, 0.0, 50.0]);
     assert_eq!(said_last(&mut s), "");
 }

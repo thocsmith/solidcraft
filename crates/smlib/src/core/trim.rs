@@ -79,6 +79,8 @@ pub(crate) fn untrim_face(
     let rows = ops_as(CALL, &[("brep", body)], refused, || body.face_distances_within(&order, &[point], tol))?;
     let face = nearest_within(rows.iter().map(|row| row.first().copied().flatten()), tol).ok_or_else(missed)?;
     // The holes taken away: all of them, or the one nearest each point, named by an edge of it.
+    // (`Takes::Hole` in solidcraft's doc crate, eval_edge_picks.rs, chooses the same way, to tell which
+    // hole a pick stands for: change both.)
     let mut along: Vec<usize> = Vec::new();
     if let Some(points) = holes {
         let loops = ops_as(CALL, &[("brep", body)], refused, || body.face_loops(&order, face))?;
