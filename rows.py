@@ -1,21 +1,25 @@
-"""rows.py LIST: runs a branch's own checks in the current folder, one after another.
+"""rows.py LIST N: runs row N of a branch's own checks in the current folder; `rows.py end` names the failed ones.
 
 A row is `name|root or sc|command`. A failing gate-* row stops the list; any other failure is noted and the list goes on.
 A row that needs a file the runner doesn't have is named as not run."""
-import os, re, shutil, subprocess, sys, time
+import json, os, re, shutil, subprocess, sys, time
+
+STATE = os.path.expanduser("~/rows-state.json")
+
 
 def free_gb():
     return shutil.disk_usage(".").free // 2**30
 
 
+state = json.load(open(STATE)) if os.path.exists(STATE) else {"failed": [], "stop": None, "begun": time.time()}
+if sys.argv[1] == "end":
+    print("FAILED:", ", ".join(state["failed"]) or "none")
+    sys.exit(bool(state["failed"]))
 summary = open(os.environ.get("GITHUB_STEP_SUMMARY", os.devnull), "a")
-summary.write("| check | result | seconds |\n|---|---|---|\n")
-failed, stop, slow = [], None, float(os.environ.get("LIST_MINUTES", "320")) * 60
-begun = time.time()
-for line in open(sys.argv[1]):
-    line = line.rstrip("\n")
-    if not line.strip() or line.startswith("#"):
-        continue
+failed, stop, slow = state["failed"], state["stop"], float(os.environ.get("LIST_MINUTES", "320")) * 60
+begun, bad = state["begun"], False
+rows = [r.rstrip("\n") for r in open(sys.argv[1]) if r.strip() and not r.startswith("#")]
+for line in rows[int(sys.argv[2]):int(sys.argv[2]) + 1]:
     name, where, command = line.split("|", 2)
     want_failure = "MUST-FAIL" in name
     began, result = time.time(), None
@@ -60,5 +64,5 @@ for line in open(sys.argv[1]):
     print(f"ROW {name}: {result} [{took} s, {free_gb()} GB free]", flush=True)
     summary.write(f"| {name} | {result} | {took} |\n")
 summary.close()
-print("FAILED:", ", ".join(failed) if failed else "none")
-sys.exit(bool(failed))
+json.dump({"failed": failed, "stop": stop, "begun": begun}, open(STATE, "w"))
+sys.exit(bool(bad))
