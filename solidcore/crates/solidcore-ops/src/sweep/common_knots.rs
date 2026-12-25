@@ -232,6 +232,9 @@ fn nurb_of(c: &Curve) -> Option<NurbCurve> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::eval_surface::ExactSurface;
+    use solidcore::sweep::skin_ends::{SkinEnd, SkinStarts};
+    use solidcore_record::Vec3;
 
     /// One cubic over `[0, 1]` (the Bézier of `bezier`) with each of `cuts` inserted once: the
     /// same polynomial, one point more for each cut.
@@ -417,90 +420,99 @@ mod tests {
         assert_ne!(skinned_on(false), rows, "the common-knot rows");
     }
 
+    /// The points, 21 across the sections by 9 along them, of the one-face sheet of degree 2
+    /// across `rows`, a section each.
+    fn sheet_points(rows: &[Curve], united_knots: bool) -> Vec<Vec3> {
+        let sections: Vec<Vec<Curve>> = rows.iter().map(|r| vec![r.clone()]).collect();
+        let (body, _) = super::super::skinned_sheet(
+            &sections,
+            2,
+            [SkinEnd::Free; 2],
+            SkinStarts::default(),
+            united_knots,
+        )
+        .unwrap();
+        let (record, _) = body.to_record().unwrap();
+        assert_eq!(record.faces.len(), 1);
+        let face = &record.faces[0];
+        let surface = ExactSurface::new(&face.surface).unwrap();
+        let [[u0, u1], [v0, v1]] = face.domain;
+        let mut out = Vec::new();
+        for i in 0..=20 {
+            for j in 0..=8 {
+                let u = u0 + (u1 - u0) * f64::from(i) / 20.0;
+                let v = v0 + (v1 - v0) * f64::from(j) / 8.0;
+                out.push(surface.point([u, v]).unwrap());
+            }
+        }
+        out
+    }
+
+    /// The largest distance between a point of `a` and the one at its place in `b`.
+    fn apart(a: &[Vec3], b: &[Vec3]) -> f64 {
+        assert_eq!(a.len(), b.len());
+        a.iter()
+            .zip(b)
+            .map(|(p, q)| (p.x - q.x).hypot(p.y - q.y).hypot(p.z - q.z))
+            .fold(0.0, f64::max)
+    }
+
     /// Three sections, each one cubic with knots of its own cut in (sevenths, elevenths and
-    /// thirteenths): the common knots are no interior knot at all, 4 points a row. In the powers
-    /// of t the rows are (30t, 4t², 0), (30t, 12t², 20) and (90t, 20t³, 60), so the mean chord
-    /// ratio that places the middle row is 0.28543 over the 32 points of the exact union and
-    /// 0.28343 over the 4: the skin at its own parameters would lie up to 0.18 between the rows
-    /// from the one before. At the parameters of the rows as given it lies within the rows' own
-    /// movement (at most the approximation tolerance) times the most the quadratic across the
-    /// rows makes of it, the largest sum of the absolute values of its three weights: 1.9 for a
-    /// middle row at 0.285. The rows given on 4 points move no knots and are the skin at the
-    /// parameters of 4 points: the 0.18 is seen.
+    /// thirteenths): the common knots are the union's first and last, 1/13 and 12/13, 6 points a
+    /// row. In the powers of t the rows are (30t, 4t², 0), (30t, 12t², 20) and (90t, 20t³, 60), so
+    /// the mean chord ratio that places the middle row is 0.28543 over the 32 points of the exact
+    /// union and 0.28307 over the 6: the skin at its own parameters would lie up to 0.215 from the
+    /// one before between the rows. At the parameters of the rows as given it lies within the
+    /// rows' own movement (at most the approximation tolerance) times the most the quadratic
+    /// across the rows makes of it, the largest sum of the absolute values of its three weights:
+    /// 1.9 for a middle row at 0.285. The common rows given as sections of their own are skinned
+    /// at the parameters of their 6 points: the 0.215 is seen.
     #[test]
     fn fewer_knots_leave_the_loft_between_three_sections_where_it_was() {
-        use crate::eval_surface::ExactSurface;
-        use solidcore::sweep::skin_ends::{SkinEnd, SkinStarts};
-        use solidcore_record::Vec3;
-        let beziers = [
-            [
-                [0.0, 0.0, 0.0],
-                [10.0, 0.0, 0.0],
-                [20.0, 4.0 / 3.0, 0.0],
-                [30.0, 4.0, 0.0],
-            ],
-            [
-                [0.0, 0.0, 20.0],
-                [10.0, 0.0, 20.0],
-                [20.0, 4.0, 20.0],
-                [30.0, 12.0, 20.0],
-            ],
-            [
-                [0.0, 0.0, 60.0],
-                [30.0, 0.0, 60.0],
-                [60.0, 0.0, 60.0],
-                [90.0, 20.0, 60.0],
-            ],
-        ];
-        let cut = |b: [[f64; 3]; 4], n: u32| {
+        let cut = |bezier: [[f64; 3]; 4], n: u32| {
             let cuts: Vec<f64> = (1..n).map(|i| f64::from(i) / f64::from(n)).collect();
-            cut_cubic(b, &cuts)
+            cut_cubic(bezier, &cuts)
         };
-        let [a, b, c] = beziers;
-        let rows = vec![cut(a, 7), cut(b, 11), cut(c, 13)];
+        let rows = [
+            cut(
+                [
+                    [0.0, 0.0, 0.0],
+                    [10.0, 0.0, 0.0],
+                    [20.0, 4.0 / 3.0, 0.0],
+                    [30.0, 4.0, 0.0],
+                ],
+                7,
+            ),
+            cut(
+                [
+                    [0.0, 0.0, 20.0],
+                    [10.0, 0.0, 20.0],
+                    [20.0, 4.0, 20.0],
+                    [30.0, 12.0, 20.0],
+                ],
+                11,
+            ),
+            cut(
+                [
+                    [0.0, 0.0, 60.0],
+                    [30.0, 0.0, 60.0],
+                    [60.0, 0.0, 60.0],
+                    [90.0, 20.0, 60.0],
+                ],
+                13,
+            ),
+        ];
         let k = Kernel::default();
         let common = on_common_knots(&k, &rows, 1).unwrap().unwrap();
         for row in &common {
-            assert!(matches!(row, Curve::Nurbs { points, .. } if points.len() == 4));
+            assert!(matches!(row, Curve::Nurbs { points, .. } if points.len() == 6));
         }
-        let points = |rows: &[Curve], united_knots: bool| {
-            let sections: Vec<Vec<Curve>> = rows.iter().map(|r| vec![r.clone()]).collect();
-            let (body, _) = super::super::skinned_sheet(
-                &sections,
-                2,
-                [SkinEnd::Free; 2],
-                SkinStarts::default(),
-                united_knots,
-            )
-            .unwrap();
-            let (record, _) = body.to_record().unwrap();
-            assert_eq!(record.faces.len(), 1);
-            let face = &record.faces[0];
-            let surface = ExactSurface::new(&face.surface).unwrap();
-            let [[u0, u1], [v0, v1]] = face.domain;
-            let mut out = Vec::new();
-            for i in 0..=20 {
-                for j in 0..=8 {
-                    let u = u0 + (u1 - u0) * f64::from(i) / 20.0;
-                    let v = v0 + (v1 - v0) * f64::from(j) / 8.0;
-                    out.push(surface.point([u, v]).unwrap());
-                }
-            }
-            out
-        };
-        let apart = |a: &[Vec3], b: &[Vec3]| {
-            assert_eq!(a.len(), b.len());
-            a.iter()
-                .zip(b)
-                .map(|(p, q)| (p.x - q.x).hypot(p.y - q.y).hypot(p.z - q.z))
-                .fold(0.0, f64::max)
-        };
-        let united = points(&rows, true);
-        let made = apart(&united, &points(&rows, false));
+        let united = sheet_points(&rows, true);
+        let made = apart(&united, &sheet_points(&rows, false));
         let tol = context_approx_tol_3d(&k, None, SmallTopoType::NormalSize);
         assert!(made <= 1.9 * tol, "{made}");
-        let own = apart(&united, &points(&common, true));
-        assert!((0.1..0.2).contains(&own), "{own}");
+        let own = apart(&united, &sheet_points(&common, true));
+        assert!((0.2..0.23).contains(&own), "{own}");
     }
 
     /// Two sections are at 0 and 1 on any knots: no parameters are worked out for them.
