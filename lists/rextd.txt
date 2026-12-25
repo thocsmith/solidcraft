@@ -1,0 +1,7 @@
+gate-chk-sc|sc|cargo check -p solidcore-kernel -p solidcore-offset --tests
+kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend surface::extend
+cli|root|cargo build -p solidcraft-cli
+diag|root|python3 -I ~/diag.py target/debug/solidcraft-cli ~/diag.json
+settle|root|python3 -I ~/settle.py target/debug/solidcraft-cli ~/settle.json
+offset|sc|cargo test -p solidcore-offset --lib --no-fail-fast -- reach
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend
