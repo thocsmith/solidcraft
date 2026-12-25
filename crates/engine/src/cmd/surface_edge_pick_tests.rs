@@ -262,7 +262,9 @@ fn a_patch_says_when_a_name_finds_no_edge() {
 
 /// An edge that took the number but runs across the picked one is not it, however near the pick:
 /// the pick in the middle of the top edge ends up on the right-hand edge itself once the sheet is
-/// half as wide and then higher; a pick 0.1 from the corner stays within a pick's reach of it.
+/// half as wide and then higher; a pick 0.1 from the corner stays within a pick's reach of it. That
+/// pick has the top edge's name, but from the start the edge extended is the right-hand one: an
+/// extension takes that one of two edges within its reach, as in 0.72.0.
 #[test]
 fn an_edge_that_runs_across_the_picked_one_is_not_it() {
     let mut s = extended();
@@ -273,7 +275,7 @@ fn an_edge_that_runs_across_the_picked_one_is_not_it() {
     let mut s = Session::default();
     upright(&mut s);
     run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[99.9, 0, 60]], "distance": "10 mm"}));
-    assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 100.0, 0.0, 70.0]);
+    assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 110.0, 0.0, 60.0]);
     set(&mut s, "H", "140 mm");
     assert_bounds(&mut s, "Sheet", [0.0, 0.0, 0.0, 110.0, 0.0, 140.0]);
     assert!(said(&mut s, "Extend1").contains("[99.9, 0, 60]"));
