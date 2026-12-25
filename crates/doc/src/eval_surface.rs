@@ -2,6 +2,7 @@
 //! Revolve, Sweep and Loft, Offset, Ruled, Untrim, Unstitch and Reverse Normal (kernel `surfaces`,
 //! `surface_offset`, `surface_ruled`, `surface_untrim`).
 
+use super::edge_picks::{Doubts, Held, followed, kept_at};
 use super::*;
 use crate::{FaceAt, FilletTrim, RuledCorners, RuledMode, SheetSection};
 use cad_values::Seg2;
@@ -152,9 +153,11 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     // The picks where their edges are now (#33103): the loop's, then the edges
                     // with a continuity of their own.
                     let on = patch_pick_bodies(st, i);
-                    let (loop_names, own_names) = f.edge_names.split_at(edges.len().min(f.edge_names.len()));
                     let own: Vec<crate::Position> = continuity.edges.iter().map(|e| e.edge).collect();
-                    let (edges, own) = (followed(&on, loop_names, edges), followed(&on, own_names, &own));
+                    let mut doubts = Doubts::default();
+                    let (held, own_held) = (Held::of(f, 0, edges.len()), Held::of(f, edges.len(), own.len()));
+                    let (edges, own) = (followed(&on, held, edges, &mut doubts), followed(&on, own_held, &own, &mut doubts));
+                    doubts.say(warning);
                     let spec = kernel::PatchSpec {
                         continuity: continuity.all,
                         edges: continuity.edges.iter().zip(own).map(|(e, at)| (at, e.g)).collect(),
@@ -601,10 +604,12 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             let saved_in = |b: &ModelBody| -> Result<Option<crate::Mat>> { if *picks_on_bodies { Ok(None) } else { from_feature(b) } };
             let into_sheet = saved_in(&mb)?;
             // The picks where their edges are now (#37145).
+            let mut doubts = Doubts::default();
             let edges: Vec<Vec3> = match into_sheet {
                 Some(m) => edges.iter().map(|p| crate::apply_point(&m, p.0)).collect(),
-                None => followed(&[&mb], &f.edge_names, edges),
+                None => followed(&[&mb], Held::of(f, 0, edges.len()), edges, &mut doubts),
             };
+            doubts.say(warning);
             let target = |name: &str| -> Result<(ModelBody, ModelBody, Option<crate::Mat>)> {
                 let own = st.body(name).cloned().ok_or_else(|| DocError::Unknown(format!("body `{name}`")))?;
                 let placed = shown_from(doc, &mb, &own, false)?;
@@ -830,8 +835,10 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             if !matches!(operation, crate::Operation::NewBody | crate::Operation::Join) {
                 return Err(DocError::Invalid("a boundary surface is a new body or joins the body of its edges".into()));
             }
-            let us = network_sources(doc, vals, st, f, u, ("U", 0))?;
-            let vs = network_sources(doc, vals, st, f, v, ("V", u.iter().map(|c| c.edges.len()).sum()))?;
+            let mut doubts = Doubts::default();
+            let us = network_sources(doc, vals, st, f, u, ("U", 0), &mut doubts)?;
+            let vs = network_sources(doc, vals, st, f, v, ("V", u.iter().map(|c| c.edges.len()).sum()), &mut doubts)?;
+            doubts.say(warning);
             let made = kernel::boundary_surface(&network_curves(&us), &network_curves(&vs))?;
             if *operation == crate::Operation::Join {
                 // Into the body of the first curve picked on a body's edges.
@@ -1978,57 +1985,38 @@ fn patch_pick_bodies(st: &ModelState, first: usize) -> Vec<&ModelBody> {
     st.bodies.get(first).into_iter().chain(others).collect()
 }
 
-/// Points on the edges picked at `picks`, where the edges are now (#33103). A pick whose edge
-/// was named when it was picked (`names`, one a pick, empty for none) is that edge wherever a
-/// change before the feature has moved it: the pick itself while it still lies on the edge, else
-/// the edge's middle. A pick with no name, or whose name finds no edge of `bodies` now, is the
-/// point it was, and the edge nearest that, as before names were kept.
-fn followed(bodies: &[&ModelBody], names: &[String], picks: &[crate::Position]) -> Vec<Vec3> {
-    let now = |name: &String, at: Vec3| bodies.iter().find_map(|b| crate::naming::find_edge(b, name, at).ok());
-    picks.iter().enumerate().map(|(i, p)| names.get(i).filter(|n| !n.is_empty()).and_then(|n| now(n, p.0)).unwrap_or(p.0)).collect()
-}
-
-/// The names of the edges of `bodies` picked at `picks`, one a pick: empty for a pick that lies
-/// on no edge with a name that finds it again.
-fn names_at(bodies: &[&ModelBody], picks: &[crate::Position]) -> Vec<String> {
-    let named = |b: &&ModelBody, at: Vec3| {
-        let name = crate::naming::edge_names_at(b, &[at]).pop().filter(|n| !n.is_empty())?;
-        crate::name_lookup::locate_edge(b, &name, at).is_ok_and(|hit| hit.on_point).then_some(name)
-    };
-    picks.iter().map(|p| bodies.iter().find_map(|b| named(b, p.0)).unwrap_or_default()).collect()
-}
-
-/// The names a patch on a loop of edges, a boundary surface through edges or an extension keeps of the edges
-/// picked for it in `st` (the model before it), so they are found again when a change before it
-/// moves them (#33103; `Feature::edge_names`). A patch: its loop's edges, then the edges with a
+/// What a patch on a loop of edges, a boundary surface through edges or an extension keeps of the
+/// edges picked for it in `st` (the model before it), so they are found again when a change before
+/// it moves them (#33103): where each is (`Feature::edge_refs`, #37158) and its name
+/// (`Feature::edge_names`), one of each a pick. A patch: its loop's edges, then the edges with a
 /// continuity of their own. A boundary surface: the edges of its U curves, then of its V curves.
-/// `component` is the feature's. Empty for every other kind, and where no pick has a name.
-pub fn surface_edge_names(doc: &Document, st: &ModelState, component: u64, kind: &FeatureKind) -> Vec<String> {
-    let names = match kind {
+/// `component` is the feature's. Both empty for every other kind, and where no pick has a name.
+pub fn surface_edge_picks(doc: &Document, st: &ModelState, component: u64, kind: &FeatureKind) -> (Vec<EdgeRef>, Vec<String>) {
+    let kept = match kind {
         FeatureKind::Patch { body, edges, continuity, shown_pick, .. } if !edges.is_empty() => {
             // In the model the picks were made in, as the patch is built ([`from_shown`]).
             let shown = if *shown_pick { crate::eval::state_in_frame(doc, st, component).ok() } else { None };
             let st = shown.as_deref().unwrap_or(st);
-            let Ok(first) = body_at(st, body, &crate::plain(edges)) else { return Vec::new() };
+            let Ok(first) = body_at(st, body, &crate::plain(edges)) else { return Default::default() };
             let on = patch_pick_bodies(st, first);
             let own: Vec<crate::Position> = continuity.edges.iter().map(|e| e.edge).collect();
-            let mut names = names_at(&on, edges);
-            names.extend(names_at(&on, &own));
-            names
+            let mut kept = kept_at(&on, edges);
+            kept.extend(kept_at(&on, &own));
+            kept
         }
         FeatureKind::SurfaceNetwork { u, v, .. } => u
             .iter()
             .chain(v)
             .flat_map(|c| match c.body.as_ref().and_then(|name| st.body(name)) {
-                Some(b) => names_at(&[b], &c.edges),
-                None => vec![String::new(); c.edges.len()],
+                Some(b) => kept_at(&[b], &c.edges),
+                None => vec![(EdgeRef::NONE, String::new()); c.edges.len()],
             })
             .collect(),
         // Only picks kept on the sheet itself: older ones are in the component's frame (#32918).
-        FeatureKind::SurfaceExtend { body, edges, picks_on_bodies: true, .. } => st.body(body).map(|b| names_at(&[b], edges)).unwrap_or_default(),
+        FeatureKind::SurfaceExtend { body, edges, picks_on_bodies: true, .. } => st.body(body).map(|b| kept_at(&[b], edges)).unwrap_or_default(),
         _ => Vec::new(),
     };
-    if names.iter().all(String::is_empty) { Vec::new() } else { names }
+    if kept.iter().all(|(_, name)| name.is_empty()) { Default::default() } else { kept.into_iter().unzip() }
 }
 
 /// A network curve resolved: its label, its source, its continuity and its tangent strength.
@@ -2036,25 +2024,25 @@ type Resolved = (String, NetSource, kernel::Continuity, f64);
 
 /// The curves of one direction of a network, resolved: each one sketch chain, 3D sketch chain,
 /// edge chain or point, labelled `U1`, `U2`, … (with `dir` "U") for messages, with its
-/// continuity and its tangent strength (1 where none is given). `first_name` is where the names
-/// of this direction's picked edges begin in the feature's edge names ([`surface_edge_names`]).
+/// continuity and its tangent strength (1 where none is given). `first_pick` is where this
+/// direction's picked edges begin in what the feature keeps of them ([`surface_edge_picks`]).
 fn network_sources(
     doc: &Document,
     vals: &BTreeMap<String, Value>,
     st: &ModelState,
     f: &Feature,
     list: &[crate::NetworkCurve],
-    (dir, first_name): (&str, usize),
+    (dir, first_pick): (&str, usize),
+    doubts: &mut Doubts,
 ) -> Result<Vec<Resolved>> {
     if list.len() > MAX_NETWORK_CURVES {
         return Err(DocError::Invalid(format!("at most {MAX_NETWORK_CURVES} curves each way")));
     }
     let mut out = Vec::with_capacity(list.len());
-    let mut next_name = first_name;
+    let mut next_pick = first_pick;
     for (k, c) in list.iter().enumerate() {
-        let names = f.edge_names.get(next_name..).unwrap_or_default();
-        let names = names.get(..c.edges.len().min(names.len())).unwrap_or_default();
-        next_name += c.edges.len();
+        let held = Held::of(f, next_pick, c.edges.len());
+        next_pick += c.edges.len();
         let label = format!("{dir}{}", k + 1);
         let given = [c.sketch.is_some() || !c.curves.is_empty(), c.body.is_some() || !c.edges.is_empty(), c.point.is_some()];
         if given.iter().filter(|g| **g).count() != 1 {
@@ -2067,7 +2055,7 @@ fn network_sources(
                 return Err(DocError::Invalid(format!("{label} needs points on the edges of {name}")));
             }
             let b = st.body(name).ok_or_else(|| DocError::Unknown(format!("body `{name}`")))?;
-            NetSource::Edges(b.body.clone(), followed(&[b], names, &c.edges))
+            NetSource::Edges(b.body.clone(), followed(&[b], held, &c.edges, doubts))
         } else {
             let sk = c.sketch.ok_or_else(|| DocError::Invalid(format!("{label} needs the sketch its curves are in")))?;
             if c.curves.is_empty() || c.curves.len() > MAX_CHAIN_CURVES {
@@ -2462,7 +2450,7 @@ fn seam_that_does_not_fit(sewn: &kernel::Body, round: SeamBlend<'_>, seams: &[Ve
 
 /// `p` as a seam is named by it in a refusal: `[x, y, z]`, each to a thousandth of a mm, without a
 /// minus sign on a coordinate that rounds to zero.
-fn seam_point(p: Vec3) -> String {
+pub(super) fn seam_point(p: Vec3) -> String {
     let mm = |v: f64| super::show_mm((v * 1000.0).round() / 1000.0 + 0.0);
     format!("[{}, {}, {}]", mm(p.x), mm(p.y), mm(p.z))
 }
