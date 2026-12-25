@@ -436,7 +436,7 @@
     }
    ],
    "view": "iso",
-   "note": "An inch design: the tolerance starts at 0.002 in, and the distance is in inches.",
+   "note": "An inch design: with 8 spans and a tolerance of 0.02 in, the distance is in inches.",
    "steps": [
     {
      "start": "surface.rebuild"
@@ -452,7 +452,8 @@
     },
     {
      "set": {
-      "ui.rebuild_spans_u": 6
+      "ui.rebuild_spans_u": 8,
+      "Tolerance": "0.02 in"
      }
     },
     {
