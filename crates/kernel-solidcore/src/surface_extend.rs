@@ -305,7 +305,7 @@ fn extend_meeting(body: &Body, at: &[Vec3], opts: &ExtendOptions, notes: &mut Ve
                 Ok(alone(out))
             })
         }
-        ExtendLimit::UpTo(tool) => up_to(body, at, &picked, tool, opts.mode).map(alone),
+        ExtendLimit::UpTo(tool) => up_to(body, at, &picked, tool, opts.mode, body.size()).map(alone),
         ExtendLimit::UpToBody(target) => up_to_body(body, at, &picked, target, opts.mode),
         // Taken above.
         ExtendLimit::EachOther => each_other(body, &picked, opts.mode).map(alone),
@@ -332,7 +332,7 @@ fn extend_meeting(body: &Body, at: &[Vec3], opts: &ExtendOptions, notes: &mut Ve
                         Ok(alone(out))
                     })
                 }
-                ExtendLimit::UpTo(tool) => up_to(body, at, &picked, tool, ExtendMode::Natural).map(alone),
+                ExtendLimit::UpTo(tool) => up_to(body, at, &picked, tool, ExtendMode::Natural, body.size()).map(alone),
                 _ => Err(KernelError::Invalid(m.clone())),
             };
             if straight_across(&record, &picked, reach, far_tolerance(body.size(), reach))? {
@@ -1083,7 +1083,9 @@ fn face_points(r: &brep::Brep, f: usize) -> Vec<[f64; 3]> {
 ///   extension left out, put back where another face meets it): else the side ran on past the
 ///   end of that face's edge (or past a vertex on it where another edge meets it). The end of the
 ///   extension, an edge with both its ends off the face as it was, may be: it meets a face there
-///   that is shorter than it, and is sewn to it as far as that goes;
+///   that is shorter than it, and is sewn to it as far as that goes. A target that cuts into the
+///   side leaves the outer part of it with both ends off the face too: it is known by its split
+///   lying on the edge the side runs along ([`on_an_edge_run_along`]);
 /// - two faces that shared edges share as many as before, or more: fewer, and extensions parted. An
 ///   extension whose end meets a face edge to edge shares an edge more, with a face it may not
 ///   have shared one with (#38615).
@@ -1112,7 +1114,10 @@ fn sewn_along(body: &Body, out: &Body, along: &[Along], grow: &BTreeMap<usize, B
     }
     for split in splits {
         for &f in split.faces.iter().filter(|f| grow.contains_key(*f)) {
-            if face_points(r, f).into_iter().any(|p| same_point(p, split.at)) || is_new_end(body, f, split.ends, on_tolerance(out, body))? {
+            let tol = on_tolerance(out, body);
+            if face_points(r, f).into_iter().any(|p| same_point(p, split.at))
+                || (is_new_end(body, f, split.ends, tol)? && !on_an_edge_run_along(body, along, f, split.at, tol)?)
+            {
                 continue;
             }
             return Err(match along.iter().find(|a| a.face == f) {
@@ -1153,6 +1158,16 @@ pub(crate) fn is_new_end(body: &Body, f: usize, ends: [[f64; 3]; 2], tol: f64) -
         }
     }
     Ok(true)
+}
+
+/// Whether `at` lies, within `tol`, on an edge of `body` that a side of face `f` runs on along.
+fn on_an_edge_run_along(body: &Body, along: &[Along], f: usize, at: [f64; 3], tol: f64) -> Result<bool> {
+    for a in along.iter().filter(|a| a.face == f) {
+        if crate::curvature_comb::edge_distance(body, a.cont, Vec3::from(at))?.is_some_and(|d| d <= tol) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The faces of `r` in the groups that shared edges connect, each in face order.
@@ -2352,13 +2367,14 @@ pub(crate) fn was_stopped(_e: &KernelError) -> bool {
 /// cut.
 ///
 /// Faces a side of which runs along part of a neighbour's edge are extended and cut alone, then
-/// sewn to the rest ([`grown_alone`]); alone they have no such neighbour.
-fn up_to(body: &Body, at: &[Vec3], picked: &[(usize, usize)], tool: &SplitTool, mode: ExtendMode) -> Result<Body> {
+/// sewn to the rest ([`grown_alone`]); alone they have no such neighbour. `size` is the whole
+/// surface's, whose [`REACH`] they keep.
+fn up_to(body: &Body, at: &[Vec3], picked: &[(usize, usize)], tool: &SplitTool, mode: ExtendMode, size: f64) -> Result<Body> {
     if let Some(alone) = grown_alone(body, picked)? {
-        let cut = up_to(&alone.part, &alone.at, &alone.picked, tool, mode)?;
+        let cut = up_to(&alone.part, &alone.at, &alone.picked, tool, mode, size)?;
         return alone.sewn_back(body, &cut);
     }
-    let longest = body.size().max(1e-6) * REACH;
+    let longest = size.max(1e-6) * REACH;
     let first = first_length(body, body.record(), picked.iter().map(|(e, _)| *e), toward_tool(tool), longest);
     // the cut's first refusal (the target misses the extension), said where no length reaches it
     let mut missed = None;
@@ -3637,7 +3653,7 @@ mod tests {
             let both = [at[0], Vec3::new(5.0, 0.0, 10.0 - z)];
             let (out, ..) = continued(&tube, &both, &[], 2.0, ExtendMode::Natural, true).unwrap();
             assert!(rel(area(&out), 140.0 * PI) < 1e-7, "both {z}: {}", area(&out));
-            let out = up_to(&tube, &at, &[(top, 0)], &tool, ExtendMode::Natural).unwrap();
+            let out = up_to(&tube, &at, &[(top, 0)], &tool, ExtendMode::Natural, tube.size()).unwrap();
             assert!(rel(area(&out), 150.0 * PI) < 1e-7, "up to {z}: {}", area(&out));
         }
     }

@@ -180,3 +180,56 @@ fn several_targets_stop_each_edge_at_the_first_it_meets() {
     assert!(crate::extend_targets(&[(&near, Some(1))]).is_err());
     assert!(crate::extend_targets(&[(&near, None); crate::MAX_EXTEND_TARGETS + 1]).is_err());
 }
+
+/// The sheets at `x` as one body, each upright over y −5 … 5 and from `z0` to `z1`, unsewn.
+fn sheets(of: &[(f64, f64, f64)]) -> Body {
+    let each: Vec<Body> = of
+        .iter()
+        .map(|&(x, z0, z1)| extrude_sheet(&Plane::XY, &[vec![Seg2::Line { a: Vec2::new(x, -5.0), b: Vec2::new(x, 5.0) }]], z0, z1).unwrap())
+        .collect();
+    let targets: Vec<(&Body, Option<usize>)> = each.iter().map(|b| (b, None)).collect();
+    crate::extend_targets(&targets).unwrap()
+}
+
+/// `B` up to one body of two sheets: one at x = 80 over only its lower half, whose cut splits the
+/// wall's foot in two, and a whole one behind it. That one at x = 110 is past the end of the
+/// floor's edge, x = 100, so the outer part of the foot would overhang the floor: refused, as
+/// where the foot is one edge. At x = 95 it is not: 6000 + 95 · 40 = 9800.
+#[test]
+fn a_side_cut_in_two_still_ends_with_the_floor_s_edge() {
+    let s = crate::stitch(&[&floor(), &short_wall()], 0.0).unwrap();
+    let past = sheets(&[(80.0, -5.0, 20.0), (110.0, -5.0, 50.0)]);
+    let e = extend_surface(&s, &END, &natural(ExtendLimit::UpToBody(&past))).unwrap_err().to_string();
+    assert!(e.contains("past the end of the face next to it"), "{e}");
+    let before = sheets(&[(80.0, -5.0, 20.0), (95.0, -5.0, 50.0)]);
+    let (area, faces, ..) = counted(&extend_surface(&s, &END, &natural(ExtendLimit::UpToBody(&before))).unwrap());
+    assert!((area - 9800.0).abs() < 1e-6 && faces == 2, "{area} {faces}");
+}
+
+/// A tab 1 × 1 at the floor's corner goes up to the wall 99 away, seventy times its own size: the
+/// floor's size sets how far it may go. 6000 + 60 + 100 = 6160.
+#[test]
+fn a_small_tab_reaches_across_the_sheet_it_is_on() {
+    let tab = flat(FRONT, &[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]);
+    let s = crate::stitch(&[&floor(), &far_wall(1.0, 0.0), &tab], 0.0).unwrap();
+    let face = s.face_at(Vec3::new(100.0, 30.0, 0.5), 1e-6).unwrap();
+    let tool = SplitTool::Face { body: &s, face };
+    let out = extend_surface(&s, &[Vec3::new(1.0, 0.0, 0.5)], &natural(ExtendLimit::UpTo(&tool))).unwrap();
+    assert_counted(&out, 6160.0, (3, 9, 6));
+}
+
+/// A ceiling at the walls' height over x 60 … 100, joined to `A`: `B`'s top runs along its edge as
+/// its foot does along the floor's, and is joined to it. Up to `A`, 6000 + 2400 + 2400 + 4000 =
+/// 14800: 17 edges of the four faces (`B`'s top is two, split at the ceiling's corner), 5 of them
+/// shared, so 12, 7 open. By 20, to x = 80: 14000, the floor's and the ceiling's edges split there:
+/// 19 edges, 4 shared, so 15, 11 open.
+#[test]
+fn a_top_that_runs_along_a_ceiling_is_joined_to_it() {
+    let ceiling = flat(Plane { origin: Vec3::new(0.0, 0.0, 40.0), ..Plane::XY }, &[[60.0, 0.0], [100.0, 0.0], [100.0, 60.0], [60.0, 60.0]]);
+    let s = crate::stitch(&[&floor(), &far_wall(40.0, 0.0), &short_wall(), &ceiling], 0.0).unwrap();
+    assert_eq!(s.face_count(), 4);
+    let (out, notes) = up_to_own(&s, Vec3::new(100.0, 30.0, 20.0));
+    assert_counted(&out, 14800.0, (4, 12, 7));
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_counted(&extend_surface(&s, &END, &natural(ExtendLimit::Distance(20.0))).unwrap(), 14000.0, (4, 15, 11));
+}

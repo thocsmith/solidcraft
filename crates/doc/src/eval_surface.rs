@@ -3516,10 +3516,7 @@ fn end_open(n: &kernel::ExtendNote) -> Option<String> {
         kernel::ExtendNote::EndOpen { at, open, on_face } => {
             let place = format!("[{}, {}, {}]", mm(at.x), mm(at.y), mm(at.z));
             Some(if *on_face {
-                format!(
-                    "{} mm of the extended edge meets a face of the sheet at {place} where that face has no edge, so the two are not joined there",
-                    mm(*open)
-                )
+                format!("{} mm of the extended edge meets a face of the sheet at {place} without being joined to it", mm(*open))
             } else {
                 format!("{} mm of the extended edge runs past the edge of the face it extends up to, at {place}, and stays open", mm(*open))
             })
