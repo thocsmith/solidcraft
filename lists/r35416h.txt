@@ -1,3 +1,5 @@
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clip-ks|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
@@ -18,3 +20,5 @@ x-ui-text-ids|root|cargo xtask ui-text-ids
 x-skills|root|cargo xtask skills
 x-format-pending|root|bash scripts/test-format-pending.sh
 x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+mrg-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-engine --tests
+mrg-ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_ruled
