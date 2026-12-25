@@ -75,8 +75,10 @@
 //! rational surface, and the removal bounds how far that surface moves in homogeneous space.
 //! That distance mixes millimetres with weights, so it is taken in the column's own frame: about
 //! the middle of the rows' points and in units of their reach from it (1 at the most), where a
-//! change of weight counts as much as the farthest point it moves. What may go then follows the
-//! rows' shape, neither where they lie nor how large they are in millimetres. The certificate is
+//! change of weight counts as much as the farthest point it moves. Each row is first divided by a
+//! power of two that brings its largest weight to between 1 and 2, and multiplied by it at the
+//! end, both exact. What may go then follows the rows' shape, neither where they lie nor how
+//! large they are in millimetres nor the scale of a row's weights. The certificate is
 //! projective too
 //! ([`certified_rational_rows_distance`]): it holds for each row and for every
 //! combination of rows with weights that are not negative, a ruled strip between two of them.
@@ -99,7 +101,8 @@
 //!
 //! **Work.** The passes that take knots out of a curve poll the caller's cancel token once a knot,
 //! and the removal along the union once for each knot it bounds and each step it takes, so a
-//! cancellation or a spent fuel budget stops the work inside a column. The knots' multiplicities
+//! cancellation or a spent fuel budget stops the work inside a column, and the certificates once a
+//! row. The knots' multiplicities
 //! are read in one pass ([`inner_knots`]).
 //!
 //! Deviations: none (no upstream counterpart). 3D curves with clamped knots only: a 2D curve, or
@@ -295,11 +298,17 @@ fn rational_rows(
 ) -> Result<Option<CommonKnots>> {
     let rational: Vec<bool> = curves.iter().map(weighted).collect();
     let mut given = curves.to_vec();
+    // (each row's weights from 1 to 2 at their largest: a removal spends its tolerance by the
+    // smallest weight of all the rows, which one row on a small scale would make too small)
+    let mut scales = Vec::new();
     for (c, &weighted) in given.iter_mut().zip(&rational) {
         c.reparam_to_interval(Interval::new(0.0, 1.0))?;
         if !weighted {
             c.non_rat_to_rat();
         }
+        let scale = weight_scale(c);
+        c.constant_multiply_4d(1.0 / scale);
+        scales.push(scale);
     }
     if !given.iter().all(weights_positive) {
         return Ok(None);
@@ -386,19 +395,35 @@ fn rational_rows(
     if made.len() != curves.len() {
         return Ok(None);
     }
-    poll(cancel)?;
-    let bound = certified_rational_rows_distance(&exact, &made, frame.middle)?;
+    let bound = certified_rational_rows_distance(&exact, &made, frame.middle, cancel)?;
     // (a NaN bound proves nothing)
     if bound.is_nan() || bound > tol {
         return Ok(None);
     }
-    for (c, _) in made.iter_mut().zip(&rational).filter(|(_, &w)| !w) {
-        c.make_non_rat();
+    for ((c, &weighted), &scale) in made.iter_mut().zip(&rational).zip(&scales) {
+        if weighted {
+            c.constant_multiply_4d(scale);
+        } else {
+            c.make_non_rat();
+        }
     }
     Ok(Some(CommonKnots {
         curves: made,
         bound,
     }))
+}
+
+/// The power of two at or below the largest weight of `c`: a row's homogeneous points divided by
+/// it, and multiplied by it again, are theirs bit for bit (short of the ends of the floating
+/// range). 1 for a largest weight that is not a positive normal number.
+fn weight_scale(c: &Curve) -> f64 {
+    let most = c.cpts().iter().fold(0.0_f64, |m, p| m.max(p.w));
+    if most.is_normal() && most > 0.0 {
+        // (the exponent's bits alone)
+        f64::from_bits(most.to_bits() & 0x7ff0_0000_0000_0000)
+    } else {
+        1.0
+    }
 }
 
 /// Whether every control point of `c` is finite and has a positive weight.

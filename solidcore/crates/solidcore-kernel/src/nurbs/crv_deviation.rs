@@ -71,6 +71,7 @@
 
 use crate::error::query::QueryFailure;
 use crate::error::{Result, SolidError};
+use crate::kernel::CancelToken;
 use crate::math::Vec3;
 use crate::nurbs::crv_basic::Curve;
 use crate::nurbs::knots::{Side, MAX_DEGREE};
@@ -821,8 +822,13 @@ pub fn certified_rational_distance_by_span(a: &Curve, b: &Curve) -> Result<Vec<S
 /// `InvalidInput` for no rows, two lists of different lengths, `c` not finite, and what
 /// [`certified_rational_distance_by_span`] refuses of a pair; [`QueryFailure::BoundOverflows`]
 /// when a bound overflows the floating range; those of the refinement, the extraction and the
-/// elevation.
-pub fn certified_rational_rows_distance(a: &[Curve], b: &[Curve], c: [f64; 3]) -> Result<f64> {
+/// elevation; `Cancelled` or `OutOfFuel` when `cancel`, polled once a row, says stop.
+pub fn certified_rational_rows_distance(
+    a: &[Curve],
+    b: &[Curve],
+    c: [f64; 3],
+    cancel: Option<&CancelToken>,
+) -> Result<f64> {
     const OP: &str = OP_ROWS;
     if a.is_empty() || a.len() != b.len() {
         return Err(SolidError::invalid_input(
@@ -844,6 +850,9 @@ pub fn certified_rational_rows_distance(a: &[Curve], b: &[Curve], c: [f64; 3]) -
     let grow = 1.0 + gamma(8);
     let mut most = 0.0_f64;
     for (a, b) in a.iter().zip(b) {
+        if let Some(token) = cancel {
+            token.check(OP)?;
+        }
         let (xa, wa, sa) = moved_homogeneous(a, c, c_max)?;
         let (xb, wb, sb) = moved_homogeneous(b, c, c_max)?;
         let points = largest(&by_span(&xa, &xb, OP)?) + 4.0 * gamma(2) * sa.max(sb);
@@ -1975,8 +1984,9 @@ mod tests {
                 .collect();
             Curve::new(points, 1, vec![0.0, 0.0, 1.0, 1.0]).unwrap()
         };
-        let bound =
-            |a: &[Curve], b: &[Curve]| certified_rational_rows_distance(a, b, [0.0; 3]).unwrap();
+        let bound = |a: &[Curve], b: &[Curve]| {
+            certified_rational_rows_distance(a, b, [0.0; 3], None).unwrap()
+        };
         let near = |d: f64, want: f64| assert!(d >= want && d <= want + 1e-13, "{d} {want}");
         for w in [1.0, 2.0, 0.5] {
             near(bound(&[line(0.0, w)], &[line(0.25, w)]), 0.25);
@@ -1987,11 +1997,20 @@ mod tests {
         assert_eq!(bound(&[line(0.0, 1.0)], &[line(0.0, 2.0)]), f64::INFINITY);
 
         let c = [0.0; 3];
-        assert!(certified_rational_rows_distance(&[], &[], c).is_err());
-        assert!(certified_rational_rows_distance(&a, &a[..1], c).is_err());
-        assert!(certified_rational_rows_distance(&a, &a, [f64::NAN, 0.0, 0.0]).is_err());
+        assert!(certified_rational_rows_distance(&[], &[], c, None).is_err());
+        assert!(certified_rational_rows_distance(&a, &a[..1], c, None).is_err());
+        assert!(certified_rational_rows_distance(&a, &a, [f64::NAN, 0.0, 0.0], None).is_err());
         let mut plain = line(0.0, 1.0);
         plain.make_non_rat();
-        assert!(certified_rational_rows_distance(&a[..1], &[plain], c).is_err());
+        assert!(certified_rational_rows_distance(&a[..1], &[plain], c, None).is_err());
+
+        // a poll for each row
+        let token = CancelToken::after_polls(u64::MAX);
+        certified_rational_rows_distance(&a, &a, c, Some(&token)).unwrap();
+        assert_eq!(token.polls(), Some(2));
+        for n in 1..=2 {
+            let r = certified_rational_rows_distance(&a, &a, c, Some(&CancelToken::after_polls(n)));
+            assert!(matches!(r, Err(SolidError::Cancelled { .. })), "{n}: {r:?}");
+        }
     }
 }

@@ -740,6 +740,34 @@ fn rational_rows_keep_the_same_knots_elsewhere_and_larger() {
     assert!(far.bound <= 2e-5, "{:e}", far.bound);
 }
 
+/// The scale of a row's weights changes no point of its curve, and so not what goes: with the
+/// arc's weights a thousandth of what they were the same knots stay, where a tolerance spent by the
+/// smallest weight of all the rows would be a thousandth. On weights 2⁻¹⁰ of what they were every
+/// step runs on the same numbers, so the rows and the bound are the same bit for bit, the scale
+/// put back.
+#[test]
+fn the_scale_of_a_rows_weights_changes_nothing_that_goes() {
+    let rows = moving_rows();
+    let made = common_knots_within(&rows, 2e-5, None).unwrap().unwrap();
+    let scaled = |by: f64| {
+        let mut rows = rows.clone();
+        for row in rows.iter_mut().filter(|r| r.is_rational()) {
+            row.constant_multiply_4d(by);
+        }
+        common_knots_within(&rows, 2e-5, None).unwrap().unwrap()
+    };
+    let small = scaled(0.001);
+    assert_eq!(small.curves[0].knots(), made.curves[0].knots());
+    assert!(small.bound <= 2e-5, "{:e}", small.bound);
+
+    let mut same = scaled(1.0 / 1024.0);
+    assert_eq!(same.bound.to_bits(), made.bound.to_bits());
+    for row in same.curves.iter_mut().filter(|r| r.is_rational()) {
+        row.constant_multiply_4d(1024.0);
+    }
+    assert_eq!(same.curves, made.curves);
+}
+
 /// The reduction of rational rows stops wherever it is cancelled, too.
 #[test]
 fn the_reduction_of_rational_rows_stops_at_any_poll() {
@@ -751,9 +779,9 @@ fn the_reduction_of_rational_rows_stops_at_any_poll() {
     let made = common_knots_within(&given, 1e-9, Some(&counting)).unwrap();
     assert_eq!(made, common_knots_within(&given, 1e-9, None).unwrap());
     let polls = counting.polls().unwrap();
-    // each of the 1 + 6 knots thinned, the exact union, the union, the two rows and the
-    // certificate, and the removal along the union once at the least
-    assert!(polls >= 13, "{polls}");
+    // each of the 1 + 6 knots thinned, the exact union, the union, the two rows, the
+    // certificate's two rows, and the removal along the union once at the least
+    assert!(polls >= 14, "{polls}");
     for n in 1..=polls {
         let r = common_knots_within(&given, 1e-9, Some(&CancelToken::after_polls(n)));
         assert!(matches!(r, Err(SolidError::Cancelled { .. })), "{n}: {r:?}");
