@@ -92,8 +92,8 @@ impl FeatureKind {
             }
             // A patch's 3D loop is found by its ids, sorted. A curve deleted (no pieces) stays named:
             // its loop is gone, and the refusal says which curves it was made of (#34059).
-            FeatureKind::Patch { sketch: Some(s), loops_3d, .. } if !pieces.is_empty() => {
-                for curves in loops_3d {
+            FeatureKind::Patch { sketch: Some(s), spatial_loops, .. } if !pieces.is_empty() => {
+                for curves in spatial_loops {
                     ids(s.0, curves);
                     curves.sort_unstable();
                 }

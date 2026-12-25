@@ -230,19 +230,23 @@ fn a_crown_fills_the_middle_of_the_fitted_face_and_keeps_its_edges() {
     assert_eq!(full.face_count(), 1);
     let tol = tolerance(&corners);
     assert!(edges_off_surfaces(&full) <= tol);
-    // The height field gains crown · size · 16·s(1−s)·t(1−t) over its box (`fill_loop`): at the
-    // box's middle the face moves by 0.25 × the box's diagonal. The box is the surface's whole
-    // domain, whose parameters are plane coordinates, the same for both fills.
-    let (ra, rb) = (record(&plain), record(&full));
-    let (sa, sb) = (ExactSurface::new(ra.faces[0].parameters()).unwrap(), ExactSurface::new(rb.faces[0].parameters()).unwrap());
-    let (b::Surface::Spline { u_knots, v_knots, .. } | b::Surface::RationalSpline { u_knots, v_knots, .. }) = ra.faces[0].parameters() else {
-        panic!("a height field is a spline")
+    // The crown adds the dome over the loop's outline, whose top is crown × the diagonal of the
+    // plain fill's box (`dome_on_fill`). The outline is a square, a quarter turn of which (and a
+    // reflection in its plane) maps the loop onto itself, so the dome's top is over its centre: the
+    // middle of either surface's domain, whose parameters are coordinates in the loop's plane.
+    let middle = |body: &Body| {
+        let r = record(body);
+        let of = r.faces[0].parameters();
+        let (b::Surface::Spline { u_knots, v_knots, .. } | b::Surface::RationalSpline { u_knots, v_knots, .. }) = of else {
+            panic!("a height field is a spline")
+        };
+        let ends = |k: &[f64]| [k[0], k[k.len() - 1]];
+        let ([u0, u1], [v0, v1]) = (ends(u_knots), ends(v_knots));
+        let at = ExactSurface::new(of).unwrap().point([(u0 + u1) / 2.0, (v0 + v1) / 2.0]).unwrap();
+        (at, (u1 - u0).det_hypot(v1 - v0))
     };
-    let ends = |k: &[f64]| [k[0], k[k.len() - 1]];
-    let ([u0, u1], [v0, v1]) = (ends(u_knots), ends(v_knots));
-    let middle = [(u0 + u1) / 2.0, (v0 + v1) / 2.0];
-    let size = (u1 - u0).det_hypot(v1 - v0);
-    let bump = sa.point(middle).unwrap().dist(sb.point(middle).unwrap());
+    let ((flat, size), (top, _)) = (middle(&plain), middle(&full));
+    let bump = flat.dist(top);
     assert!((bump - 0.25 * size).abs() < 1e-6 * size, "the middle moved {bump}, wanted {}", 0.25 * size);
     for crown in [f64::NAN, 3.01, -0.91] {
         assert!(patch_path(&lines(&corners), crown).is_err());

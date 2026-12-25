@@ -1,5 +1,5 @@
 //! A surface patch saves a closed 3D sketch loop that lies in no plane by its curves (#34059):
-//! `loops_3d` on `FeatureKind::Patch`, a list of loops, each the sorted ids of its curves, which
+//! `spatial_loops` on `FeatureKind::Patch`, a list of loops, each the sorted ids of its curves, which
 //! find the loop again however the sketch's 3D loops come to be numbered. `profiles_3d` still holds
 //! the planar loops, by index. Older designs need no transformation: without the field the patch
 //! reads as it always did, and an index in `profiles_3d` is still only ever a planar loop's. The
