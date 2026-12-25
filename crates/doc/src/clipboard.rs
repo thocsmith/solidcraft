@@ -914,8 +914,8 @@ impl crate::Feature {
             K::SurfaceExtend { up_to: Some(crate::ExtendTo::Plane(plane)), .. } => {
                 remap_plane(plane, ids, bodies, 0, placements, frozen_body_imports, frozen_faces)?
             }
-            K::SurfaceExtend { up_to: Some(crate::ExtendTo::Vertex(crate::VertexAt { name: Some(n), .. })), .. } => {
-                *n = remap_topology_faces(n, ids, bodies, frozen_faces)?;
+            K::SurfaceExtend { up_to: Some(crate::ExtendTo::Vertex(crate::VertexAt { body, name: Some(n), .. })), .. } => {
+                *n = remap_frozen_faces(n, ids, bodies, frozen_faces.on_copy(body, bodies))?;
             }
             K::Thread { up_to: Some(crate::ThreadLimit::Plane(plane)), .. } => {
                 remap_plane(plane, ids, bodies, 0, placements, frozen_body_imports, frozen_faces)?

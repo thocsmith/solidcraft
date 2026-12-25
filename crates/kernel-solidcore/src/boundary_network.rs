@@ -25,7 +25,7 @@ use crate::body::Body;
 use crate::continuity_order::{Construction, Continuity};
 use crate::surfaces::{Parts, spline_curve, spline_surface, surface_body, uv_line};
 use crate::text::point_text;
-use crate::{KernelError, PathSeg, PointPath, Result};
+use crate::{KernelError, PointPath, Result};
 
 /// How far apart curves of the two directions may pass and still cross (mm).
 pub const CROSS_TOLERANCE: f64 = 0.01;
@@ -1053,7 +1053,7 @@ fn index(i: usize) -> Result<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::patch_region;
+    use crate::{PathSeg, patch_region};
     use cad_geom::det::DetMath;
     use solidcore_ops::eval_surface::ExactSurface;
     use solidcore_record::{Loop2, Region2};
