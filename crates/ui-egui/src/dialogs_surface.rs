@@ -639,8 +639,9 @@ fn edges_close(state: &solidcraft_engine::doc::ModelState, picks: &[Sel]) -> boo
 }
 
 /// Blend's Start points box: there while both ends' edges close, or while it is in use (a blend
-/// saved with start points shows them whatever its edges are). It comes without taking the next
-/// pick, and changes no other box.
+/// saved with start points shows them whatever its edges are, and points picked stay until they
+/// are cleared). What it shows is what OK sends. It comes without taking the next pick, and
+/// changes no other box.
 pub(crate) fn sync_blend_start_points(s: &solidcraft_engine::Session, k: &Surf, inputs: &mut Vec<SelInput>, active: usize) {
     if !matches!(k, Surf::Blend { .. }) {
         return;

@@ -278,6 +278,36 @@ fn blend_start_points_go_with_the_closed_edges() {
     assert!(!shown(BLEND_START_POINTS));
 }
 
+/// Start points picked on closed ends stay when both ends become open edges: the box shows them
+/// and OK sends them, as it does for a blend saved that way, until they are cleared.
+#[test]
+fn blend_start_points_picked_on_closed_ends_stay_until_cleared() {
+    let mut h = posts(None);
+    for (name, y) in [("Near", 0), ("Far", 20)] {
+        h.app.run("solid.box", json!({"corner":[60,y,0],"length":40,"width":10,"height":10,"body_name":name})).unwrap();
+    }
+    let pick = |h: &Harness, p: [f64; 3]| edge_sel(&h.app.session, Vec3::new(p[0], p[1], p[2])).unwrap();
+    let rims = [pick(&h, [0.0, 20.0, 15.0]), pick(&h, [0.0, 12.0, 45.0])];
+    let sides = [pick(&h, [80.0, 10.0, 10.0]), pick(&h, [80.0, 20.0, 10.0])];
+    h.step(&json!({"call":"ui.start","params":{"command":"surface.blend"}})).unwrap();
+    h.frames(3);
+    let ends = |h: &mut Harness, [from, to]: [Sel; 2]| {
+        set_picks(h, "From edges", vec![from]);
+        set_picks(h, "To edges", vec![to]);
+    };
+    let sent = |h: &Harness| apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap().remove(0).1.get("seam").cloned();
+    ends(&mut h, rims);
+    let points = [Vec3::new(20.0, 0.0, 15.0), Vec3::new(0.0, 12.0, 45.0)].map(|point| Sel::Vertex { body: String::new(), point }).to_vec();
+    set_picks(&mut h, BLEND_START_POINTS, points.clone());
+    ends(&mut h, sides);
+    assert!(shown(BLEND_START_POINTS), "the box in use stays");
+    assert_eq!(picks(&h, BLEND_START_POINTS), Some(points));
+    assert_eq!(sent(&h), Some(json!([[20.0, 0.0, 15.0], [0.0, 12.0, 45.0]])), "what the box shows is sent");
+    set_picks(&mut h, BLEND_START_POINTS, Vec::new());
+    assert_eq!(picks(&h, BLEND_START_POINTS), None, "cleared, it goes with the closed ends");
+    assert_eq!(sent(&h), None);
+}
+
 /// A blend saved with start points opens showing them, OK with nothing changed saves the same
 /// feature, and points cleared stay away.
 #[test]
