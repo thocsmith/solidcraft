@@ -1966,6 +1966,24 @@ pub fn offset_on_face_measured(
     refused("offset on face")
 }
 
+/// [`offset_on_face_measured`] to both sides of the source, the second by the second distance.
+///
+/// # Errors
+/// Always, in the stub build.
+#[allow(clippy::too_many_arguments)]
+pub fn offset_on_face_both(
+    _body: &Body,
+    _face: usize,
+    _from: solidcraft_kernel_api::op_values::OffsetFrom<'_>,
+    _distances: [f64; 2],
+    _toward: impl Into<solidcraft_kernel_api::op_values::OffsetToward>,
+    _tolerance: f64,
+    _flip: bool,
+    _measure: solidcraft_kernel_api::op_values::OffsetMeasure,
+) -> Result<solidcraft_kernel_api::op_values::FaceOffset> {
+    refused("offset on face")
+}
+
 /// Where a loft end's arrows point: unanswered in the stub build.
 #[must_use]
 pub fn loft_end_arrows(_given: &solidcraft_kernel_api::op_values::LoftArrowsGiven) -> Option<(Vec3, Option<Vec3>)> {

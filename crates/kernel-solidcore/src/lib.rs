@@ -576,6 +576,7 @@ pub use offset_curve::OffsetMeasure;
 pub use offset_curve::OffsetPiece;
 pub use offset_curve::offset_on_face;
 pub use offset_curve::offset_on_face_alone;
+pub use offset_curve::offset_on_face_both;
 pub use offset_curve::offset_on_face_measured;
 pub use offset_curve::offset_on_face_to;
 pub use ops::BoolOp;

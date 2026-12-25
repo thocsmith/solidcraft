@@ -263,6 +263,86 @@ fn a_flipped_offset_of_a_curve_goes_to_the_other_side_of_the_side_point() {
     assert!(e.to_string().contains("always goes into the face"), "{e}");
 }
 
+/// Both sides of one source ([`offset_on_face_both`], #37157). The line x = 20 on the strip, 5 toward
+/// x = 35 and 3 to the other side, is x = 25 and x = 17; flipped, or with the point on the other side,
+/// x = 15 and x = 23. On a plane a straight distance is the same. A circle R10 about the middle of a
+/// disc R20, 4 out and 3 in, is the circles R14 and R7. 12 in folds over itself, which refuses both and
+/// says on which side; so does one that is off the face everywhere (x = 20 + 21).
+#[test]
+fn an_offset_to_both_sides_is_one_on_each() {
+    let body = plane_strip();
+    let line = (brep::Curve::Line { start: [20.0, 0.0, 0.0], end: [20.0, 0.0, 30.0] }, [0.0, 1.0]);
+    let from = || OffsetFrom::Curves(std::slice::from_ref(&line));
+    let [right, left] = [Vec3::new(35.0, 0.0, 15.0), Vec3::new(5.0, 0.0, 15.0)];
+    for measure in MEASURES {
+        for (toward, flip, xs) in [(right, false, [25.0, 17.0]), (right, true, [15.0, 23.0]), (left, false, [15.0, 23.0])] {
+            let r = offset_on_face_both(&body, 0, from(), [5.0, 3.0], toward, TOL, flip, measure).unwrap();
+            let second = r.second.as_deref().unwrap();
+            for (side, x) in [&r, second].into_iter().zip(xs) {
+                assert_eq!(side.curves.len(), 1, "{side:?}");
+                assert!(points(&side.curves[0], 16).iter().all(|p| (p.x - x).abs() < 1e-6 && p.y.abs() < 1e-9), "{x} {side:?}");
+                assert!((length(&side.curves[0]) - 30.0).abs() < 1e-6);
+            }
+            // the first is the one that side alone gives
+            let alone = offset_on_face_measured(&body, 0, from(), 5.0, toward, TOL, flip, measure).unwrap();
+            assert_eq!(FaceOffset { second: None, ..r.clone() }, alone);
+            assert!(second.second.is_none());
+        }
+    }
+    let e = offset_on_face_both(&body, 0, from(), [5.0, 21.0], left, TOL, false, OffsetMeasure::Surface).unwrap_err().to_string();
+    assert!(e.contains("on the second side") && e.contains("runs off the face everywhere"), "{e}");
+
+    let disc = patch_region(&Plane::XY, &Region2 { outer: Loop2::circle(Vec2::ZERO, 20.0), holes: vec![] }).unwrap();
+    let frame = brep::Frame { origin: [0.0; 3], x_axis: [1.0, 0.0, 0.0], y_axis: [0.0, 1.0, 0.0] };
+    let circle = [(brep::Curve::Circle { frame, radius: 10.0 }, [0.0, TAU])];
+    let ring = |far: [f64; 2]| {
+        offset_on_face_both(&disc, 0, OffsetFrom::Curves(&circle), far, Vec3::new(15.0, 0.0, 0.0), TOL, false, OffsetMeasure::Surface)
+    };
+    let r = ring([4.0, 3.0]).unwrap();
+    for (side, radius) in [&r, r.second.as_deref().unwrap()].into_iter().zip([14.0, 7.0]) {
+        assert!(side.curves.iter().flat_map(|c| points(c, 64)).all(|p| (p.x.det_hypot(p.y) - radius).abs() < 2.0 * TOL), "{radius} {side:?}");
+        assert!((side.curves.iter().map(length).sum::<f64>() - TAU * radius).abs() < 1e-2);
+    }
+    let e = ring([4.0, 12.0]).unwrap_err().to_string();
+    assert!(e.contains("on the second side") && e.contains("folds over itself"), "{e}");
+}
+
+/// Both sides of an edge (#37157). The plane y = 0 up to x = 20 and the quarter cylinder R10 after it
+/// meet smoothly at the upright line x = 20: 5 into the plane is x = 15, and 5 onto the cylinder is
+/// 0.5 rad round it, (20 + 10 sin 0.5, 10 - 10 cos 0.5). From the cylinder's side they change places.
+/// Refused by name: an edge at the sheet's border, one of a box (a corner), and a tube's own seam.
+#[test]
+fn an_offset_to_both_sides_of_an_edge_needs_a_face_across_it() {
+    let quarter = Seg2::Arc { center: Vec2::new(20.0, 10.0), radius: 10.0, start: -PI / 2.0, sweep: PI / 2.0 };
+    let body = extrude_sheet(&Plane::XY, &[vec![Seg2::Line { a: Vec2::new(0.0, 0.0), b: Vec2::new(20.0, 0.0) }, quarter]], 0.0, 10.0).unwrap();
+    let edge = || OffsetFrom::Edge(Vec3::new(20.0, 0.0, 5.0));
+    let round = Vec3::new(20.0 + 10.0 * 0.5f64.det_sin(), 10.0 - 10.0 * 0.5f64.det_cos(), 0.0);
+    let on = [Vec3::new(10.0, 0.0, 5.0), Vec3::new(30.0, 10.0, 5.0)];
+    for (toward, want) in [(on[0], [Vec3::new(15.0, 0.0, 0.0), round]), (on[1], [round, Vec3::new(15.0, 0.0, 0.0)])] {
+        let face = face_at(&body, toward);
+        let r = offset_on_face_both(&body, face, edge(), [5.0, 5.0], toward, TOL, false, OffsetMeasure::Surface).unwrap();
+        for (side, at) in [&r, r.second.as_deref().unwrap()].into_iter().zip(want) {
+            assert_eq!(side.curves.len(), 1, "{side:?}");
+            assert!(points(&side.curves[0], 16).iter().all(|p| (p.x - at.x).det_hypot(p.y - at.y) < 1e-4), "{at:?} {side:?}");
+            assert!((length(&side.curves[0]) - 10.0).abs() < 1e-3);
+        }
+    }
+    let both = |body: &Body, face: usize, at: Vec3| {
+        offset_on_face_both(body, face, OffsetFrom::Edge(at), [2.0, 2.0], at, TOL, false, OffsetMeasure::Surface).unwrap_err().to_string()
+    };
+    let e = both(&body, face_at(&body, on[0]), Vec3::new(0.0, 0.0, 5.0));
+    assert!(e.contains("the face ends at this edge"), "{e}");
+    let block = box_solid(Vec3::ZERO, Vec3::new(20.0, 20.0, 20.0)).unwrap();
+    let e = both(&block, face_at(&block, Vec3::new(10.0, 10.0, 20.0)), Vec3::new(10.0, 0.0, 20.0));
+    assert!(e.contains("do not meet smoothly"), "{e}");
+    let tube = cylinder(Vec3::ZERO, Vec3::Z, 5.0, 20.0).unwrap();
+    let r = tube.record();
+    let seam = r.edges.iter().find(|e| matches!(e.uses.as_slice(), [a, b] if a.face == b.face)).unwrap();
+    let middle = ExactCurve::read(seam.parameters()).unwrap().point(0.5 * (seam.interval[0] + seam.interval[1])).unwrap();
+    let e = both(&tube, seam.uses[0].face as usize, middle);
+    assert!(e.contains("meets itself"), "{e}");
+}
+
 /// A named side is one side of the curves on every face joined to the one picked, whichever way round
 /// each face is, also once a curve has moved from the one onto the other. The sheet is the plane y =
 /// 0 up to x = 20 and the quarter cylinder R10 about (20, 10), 40 high; `at` is the point `s` along

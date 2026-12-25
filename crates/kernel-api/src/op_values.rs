@@ -118,6 +118,9 @@ pub struct FaceOffset {
     /// of a part of them could not be told. Seen on the face the offset was asked on, whichever of
     /// the faces joined to it the curves lie on.
     pub side: Option<CurveSide>,
+    /// Asked for both sides (`offset_on_face_both`, #37157): the offset of the same source to its
+    /// other side, with its own curves, pieces, places, stops and warnings. None in it.
+    pub second: Option<Box<FaceOffset>>,
 }
 
 /// A side of a curve lying on a face, seen along the curve's direction with the normal of the

@@ -662,6 +662,106 @@ pub fn offset_on_face_measured(
     offset(body, face, from, distance, toward.into(), tolerance, flip, measure, true)
 }
 
+/// The offsets of one source to both sides of it (#37157): [`offset_on_face_measured`] by the first
+/// of `distances` to the side it goes to, with the offset by the second to the other side in
+/// [`FaceOffset::second`]. Both are of the same source, so they cannot end up on one side of it.
+///
+/// From curves lying on the face the second goes to the side opposite the one the first read. From
+/// an edge of the face the first goes into the face, and the second into the face across the edge,
+/// which must meet the face smoothly there ([`across_edge`]).
+///
+/// # Errors
+/// Those of [`offset_on_face_measured`], the second side's saying so: one side alone is never given
+/// for both.
+#[allow(clippy::too_many_arguments)]
+pub fn offset_on_face_both(
+    body: &Body,
+    face: usize,
+    from: OffsetFrom<'_>,
+    distances: [f64; 2],
+    toward: impl Into<OffsetToward>,
+    tolerance: f64,
+    flip: bool,
+    measure: OffsetMeasure,
+) -> Result<FaceOffset> {
+    let toward = toward.into();
+    let [first, second] = distances;
+    // from an edge: where its other side is, before anything is made
+    let across = match from {
+        OffsetFrom::Edge(at) => Some(across_edge(body, face, at).map_err(on_second_side)?),
+        OffsetFrom::Curves(_) => None,
+    };
+    let mut out = offset(body, face, from, first, toward, tolerance, flip, measure, true)?;
+    let other = match across {
+        Some((across, on_edge)) => offset(body, across, OffsetFrom::Edge(on_edge), second, toward, tolerance, false, measure, true),
+        // the side the first read, where all of the source has one: the point is not asked again
+        None => {
+            let toward = out.side.map_or(toward, OffsetToward::Side);
+            offset(body, face, from, second, toward, tolerance, !flip, measure, true)
+        }
+    };
+    let mut other = other.map_err(on_second_side)?;
+    // what is said of both is said once
+    other.warnings.retain(|w| !out.warnings.contains(w));
+    for w in &mut other.warnings {
+        *w = format!("on the second side: {w}");
+    }
+    out.second = Some(Box::new(other));
+    Ok(out)
+}
+
+/// `e`, the refusal of the offset to the second side of a source, saying so.
+fn on_second_side(e: KernelError) -> KernelError {
+    let said = |s: &str| format!("offset curve, on the second side: {}", s.strip_prefix("offset curve: ").unwrap_or(s));
+    match e {
+        KernelError::Invalid(s) => KernelError::Invalid(said(&s)),
+        KernelError::Failed(s) => KernelError::Failed(said(&s)),
+        e => e,
+    }
+}
+
+/// The face across the edge of face `face` nearest `at`, and the edge's point there: the one other
+/// face that meets `face` smoothly all along that edge.
+///
+/// # Errors
+/// [`KernelError::Invalid`] where there is none: the face's border, a seam (the face meets itself), an
+/// edge of more than two faces and a crease, each by name; and where the point is at the end of the
+/// edge, nearer another edge of the face across.
+fn across_edge(body: &Body, face: usize, at: Vec3) -> Result<(usize, Vec3)> {
+    let size = body.size().max(1e-9);
+    let (_, on_edge, edge) = edge_source(body, face, at, size)?;
+    let none = |why: &str| KernelError::Invalid(format!("offset curve: {why}"));
+    let e = body.record().edges.get(edge).ok_or_else(|| none("a loop names a missing edge"))?;
+    let mut others: Vec<usize> = e.uses.iter().map(|u| u.face as usize).filter(|&f| f != face).collect();
+    others.sort_unstable();
+    others.dedup();
+    let across = match (others.as_slice(), e.uses.len()) {
+        ([], 0 | 1) => {
+            return Err(none(
+                "the face ends at this edge, so there is nothing on its other side to offset along; offset one side only, or a curve lying on the face",
+            ));
+        }
+        ([], _) => {
+            return Err(none("the face meets itself at this edge; for both sides, include the edge in an earlier sketch and offset that curve"));
+        }
+        ([across], _) => *across,
+        _ => return Err(none("more than two faces meet at this edge, so its other side is not one face; offset one side only")),
+    };
+    let form = body.ops_body_result("offset curve", || KernelError::Invalid("offset curve: a mesh body".into()))?;
+    let (ops, order) = &*form;
+    let smooth = solidcore_ops::tangent::edges_smooth_ordered(ops, order, &[edge], crate::smooth_edges::ANGLE).map_err(refused)?;
+    if smooth.first().copied().flatten() != Some(true) {
+        return Err(none(
+            "the faces do not meet smoothly at this edge, so the offset cannot go on to its other side; offset one side only, or pick the edge again on the other face",
+        ));
+    }
+    let (_, _, found) = edge_source(body, across, on_edge, size)?;
+    if found != edge {
+        return Err(none("the edge point is at the end of the edge, where another edge starts; pick a point along the edge"));
+    }
+    Ok((across, on_edge))
+}
+
 /// The offset of the edge `edge` of face `face` of `body` into the face by `distance` (mm, > 0)
 /// along it, within `tolerance`: [`offset_on_face_alone`] from that edge, picked by its index rather
 /// than a point near it, the side the face is on voted as there. Its pieces on the face, none
@@ -986,6 +1086,7 @@ fn offset_sources(region: &Region<'_>, sources: Vec<Source>, distance: f64, tole
         side: None,
         stopped_at: Vec::new(),
         warnings: Vec::new(),
+        second: None,
     };
     let mut warnings = Vec::new();
     let mut stopped_at = Vec::new();
