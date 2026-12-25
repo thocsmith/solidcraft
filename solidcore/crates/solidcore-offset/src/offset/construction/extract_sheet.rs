@@ -378,7 +378,7 @@ pub fn largest_distance_keeping_faces(
     };
     for _ in 0..LIMIT_PROBES {
         let limit = closing.filter(|c| c.inside() > keeps && c.inside() < loses);
-        let at = limit.map_or(0.5 * (keeps + loses), |c| c.inside());
+        let at = limit.map_or(0.5 * (keeps + loses), Closing::inside);
         match probe(k, source, side * at, options)? {
             Probe::Keeps(found) => {
                 keeps = at;
