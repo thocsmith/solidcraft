@@ -1720,8 +1720,8 @@ fn a_wall_past_a_round_plate_keeps_its_side_whole() {
     ]);
     let (area, warning) = midsurface_area(&mut s, "Part", json!({}));
     let half = 2.0_f64;
-    let strip = 2.0 * (half * (2025.0 - half * half).sqrt() + 2025.0 * (half / 45.0).asin());
-    let want = 2025.0 * std::f64::consts::PI - strip + 2_200.0;
+    let strip = 2.0 * (half * (2025.0 - half * half).sqrt() + 2025.0 * (half / 45.0).det_asin());
+    let want = 2025.0 * PI - strip + 2_200.0;
     assert!((area - want).abs() < 1e-3, "{area}, not {want}");
     assert!(warning.contains("curved outlines"), "{warning}");
 }
