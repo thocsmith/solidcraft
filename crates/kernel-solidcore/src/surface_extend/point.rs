@@ -52,7 +52,9 @@ pub fn extend_up_to_point(body: &Body, at: &[Vec3], point: Vec3, mode: ExtendMod
     body.require_brep("extend")?;
     let (plane, leaving) = up_to_point_plane(body, at, point, mode, angle)?;
     let tool = SplitTool::Plane(plane);
-    let (out, mut notes) = extend_surface_noted(body, at, &ExtendOptions { mode, limit: ExtendLimit::UpTo(&tool), neighbours, angle })?;
+    let limit = ExtendLimit::UpTo(&tool);
+    let opts = ExtendOptions { mode, limit, neighbours, angle, face: None, corners: crate::RuledCorners::Mitre, direction: None };
+    let (out, mut notes) = extend_surface_noted(body, at, &opts)?;
     if !matches!(leaving.surface.form(), Form::Plane { .. }) {
         notes.extend(passes_point_by(&out, &leaving, point, body.tolerance().max(body.size() * 1e-6))?);
     }

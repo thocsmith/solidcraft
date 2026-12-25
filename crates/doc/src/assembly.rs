@@ -836,7 +836,7 @@ impl FeatureKind {
             }
             return;
         }
-        let FeatureKind::SurfaceExtend { body, edges, varying, up_to, picks_on_bodies: true, .. } = self else {
+        let FeatureKind::SurfaceExtend { body, edges, varying, face, direction, up_to, picks_on_bodies: true, .. } = self else {
             return self.transform_geometry(m);
         };
         let sheet = moved(body);
@@ -847,6 +847,14 @@ impl FeatureKind {
             // a varying distance's places lie on the sheet's edge, as the picks do (#34041)
             for v in varying.iter_mut() {
                 v.places.move_by(&d);
+            }
+            // A law strip's reference face is kept with its edges (#35407).
+            if let Some(p) = face {
+                p.0 = apply_point(&d, p.0);
+            }
+            // So is the direction its strips run along (#34043).
+            if let Some(v) = direction {
+                v.0 = apply_vector(&d, v.0);
             }
         }
         match up_to {

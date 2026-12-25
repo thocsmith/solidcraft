@@ -2640,7 +2640,8 @@ impl Dialog {
     /// moves the place again; a Hole's optional Target Bodies (#25466) is not visited then
     /// either, so the Face pick stays active. Align's Bodies is optional too (what the From pick
     /// is on moves): it is not visited, nor is a Tangent Plane's At point. A Joint side's snap between two faces is optional
-    /// too, so a face pick goes on to the next face, not to the snap (#29708).
+    /// too, so a face pick goes on to the next face, not to the snap (#29708), and so is Surface Extend's Measure from.
+    /// Its Direction is filled while the feature's saved one stands.
     fn advance(&mut self) {
         let count = self.visible_input_count();
         let circled = (0..count).any(|index| crate::hole_refs::hidden_input(self, index));
@@ -2648,7 +2649,8 @@ impl Dialog {
             (index == 1 && matches!(self.kind, Kind::Primitive { cmd: "solid.coil", .. }))
                 || ((index == 0 || index >= 3) && matches!(self.kind, Kind::Align { .. }))
                 || (index == 2 && matches!(self.kind, Kind::TangentPlane { .. }))
-                || matches!(self.inputs[index].label, "joint.side_1_snap" | "joint.side_2_snap")
+                || matches!(self.inputs[index].label, "joint.side_1_snap" | "joint.side_2_snap" | crate::dialogs_surface::EXTEND_FROM)
+                || extend_saved_direction(self, index)
                 || crate::dialogs_move::optional_pivot(&self.kind, index)
                 || crate::hole_refs::hidden_input(self, index)
                 || (circled && matches!(self.kind, Kind::Hole { .. }) && self.inputs[index].label == targets::TARGETS)
@@ -6183,6 +6185,14 @@ fn stored_input_reference_key(d: &Dialog, index: usize) -> Option<&'static str> 
             _ => None,
         };
     }
+    // A strip's saved direction, and a saved face to measure from that no pick stands for.
+    if matches!(d.kind, Kind::Surface(crate::dialogs_surface::Surf::Extend { .. })) {
+        match d.inputs.get(index).map(|i| i.label) {
+            Some(crate::dialogs_surface::EXTEND_DIRECTION) => return Some("direction"),
+            Some(crate::dialogs_surface::EXTEND_FROM) => return Some("face"),
+            _ => {}
+        }
+    }
     if matches!(d.kind, Kind::Primitive { cmd: "solid.coil", .. }) && index == 1 {
         return Some("axis");
     }
@@ -6375,6 +6385,13 @@ fn pick_text(
             tr!("sketch_panel.plane_fixed").into()
         } else if stored_reference.is_some() && PATTERN_REFERENCE_LABELS.contains(&inp.label) {
             inp.items.first().map(|item| selection_label(s, names, d, inp, item)).unwrap_or_else(|| tr!("ui.pattern_saved_reference").into())
+        } else if stored_reference.is_some() && inp.label == crate::dialogs_surface::EXTEND_FROM {
+            tr!("ui.pattern_saved_reference").into()
+        } else if stored_reference.is_some()
+            && inp.label == crate::dialogs_surface::EXTEND_DIRECTION
+            && matches!(d.kind, Kind::Surface(crate::dialogs_surface::Surf::Extend { .. }))
+        {
+            tr!("ui.split_face_saved_direction").into()
         } else if custom_axis || stored_reference.is_some() {
             tr!("dialog.custom_axis").into()
         } else if !inp.multi {
@@ -9561,10 +9578,14 @@ fn recall(app: &SolveApp, dialog: &mut Dialog) {
             Kind::Surface(crate::dialogs_surface::Surf::Boundary { curves, .. }),
             Kind::Surface(crate::dialogs_surface::Surf::Boundary { curves: fresh, .. }),
         ) => curves.clone_from(fresh),
-        // The Distance comes back; the distances of single edges were kept on that dialog's picks.
-        (Kind::Surface(crate::dialogs_surface::Surf::Extend { own, saved, .. }), _) => {
+        // The Distance comes back; the distances of single edges were kept on that dialog's picks. A
+        // strip's direction was picked for the last one's edges: a new one starts at its angle, so
+        // the first click still picks an edge.
+        (Kind::Surface(crate::dialogs_surface::Surf::Extend { own, saved, by_direction, direction_flip, .. }), _) => {
             own.clear();
             *saved = None;
+            *by_direction = false;
+            *direction_flip = false;
         }
         (
             Kind::Surface(crate::dialogs_surface::Surf::Trim { direction, face_normal, .. }),
@@ -9740,12 +9761,23 @@ fn saved_rows(d: &Dialog, key: &str) -> Vec<(Sel, Value)> {
     list(&saved_rows_key(key)).into_iter().zip(list(key)).filter_map(|(shown, saved)| Some((serde_json::from_value(shown).ok()?, saved))).collect()
 }
 
+/// Whether input `index` is Surface Extend's Direction, filled by the direction the feature was
+/// saved with: a vector, which has no selection chip.
+fn extend_saved_direction(d: &Dialog, index: usize) -> bool {
+    matches!(d.kind, Kind::Surface(crate::dialogs_surface::Surf::Extend { .. }))
+        && d.inputs.get(index).is_some_and(|i| i.label == crate::dialogs_surface::EXTEND_DIRECTION)
+        && d.extra.contains_key("direction")
+}
+
 /// Whether input `index` still asks for a pick. A Construct input with no pick is filled by the
 /// saved reference the dialog submits for it (`feature_commands` reads it from `extra` under the
 /// input's key), so a reference that no selection chip can show does not ask for one (#28024).
 fn input_needs_pick(d: &Dialog, index: usize) -> bool {
     let Some(input) = d.inputs.get(index) else { return false };
-    if !input.items.is_empty() || crate::dialogs_move::optional_pivot(&d.kind, index) {
+    if !input.items.is_empty() || input.label == crate::dialogs_surface::EXTEND_FROM || crate::dialogs_move::optional_pivot(&d.kind, index) {
+        return false;
+    }
+    if extend_saved_direction(d, index) {
         return false;
     }
     // A list parameter takes everything picked: `feature_commands` never falls back for it.
@@ -10012,7 +10044,11 @@ pub(crate) fn set_combine_offset_faces(inputs: &mut Vec<SelInput>, active: &mut 
 
 /// What an empty pick field says instead of Select: Target Bodies say All ([`targets::empty_prompt`]).
 pub(crate) fn empty_field_prompt(d: &Dialog, inp: &SelInput) -> Option<&'static str> {
-    if inp.label == "Edges" { Some(tr!("Select edges")) } else { targets::empty_prompt(d, inp) }
+    match inp.label {
+        "Edges" => Some(tr!("Select edges")),
+        crate::dialogs_surface::EXTEND_FROM => Some(tr!("ui.extend_measure_from_auto")),
+        _ => targets::empty_prompt(d, inp),
+    }
 }
 
 /// The plane an extrude's picked profiles lie in: the first pick's sketch plane (a profile's or a
