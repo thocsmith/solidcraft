@@ -454,7 +454,8 @@ fn opposite(at: &Axis2Placement, middle: Point3) -> Axis2Placement {
 }
 
 /// The cylinder or cone `c` over its whole turn, and along its axis `far` past the places `on`; a
-/// cone short of its point. It starts [`opposite`] `middle`, a place of it. With it, how far it goes past the places at its low and its high end, along itself.
+/// cone short of its point. It starts [`opposite`] `middle`, a place of it. With it, how far it goes
+/// past the places at its low and its high end, along itself.
 fn whole_turn(
     k: &Kernel,
     c: &Cone,

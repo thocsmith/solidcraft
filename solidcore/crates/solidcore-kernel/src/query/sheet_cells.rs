@@ -7,10 +7,11 @@
 //! triangulation of that is filled from line to line. Lines nearer to each other than they are known
 //! become one there, so that three sheets through one line leave no sliver between two of them. A
 //! curve is as long as the cut along it: a sheet on one surface cuts straight on past its own end
-//! ([`Shared::past`]). A curve that ends inside the sheet all the same parts nothing by itself; one round a hole or a closed sheet
-//! parts it only if it is closed too. One that ends where the sheet's surface does, as a cylinder
-//! opposite an arc's middle, parts all there is: nothing leads round that end. Where the other sheet has gone over to its next surface, the
-//! curve is its surface's alone, and parts nothing either ([`Away`]).
+//! ([`Shared::past`]). A curve that ends inside the sheet all the same parts nothing by itself; one
+//! round a hole or a closed sheet parts it only if it is closed too. One that ends where the sheet's
+//! surface does, as a cylinder opposite an arc's middle, parts all there is: nothing leads round that
+//! end. Where the other sheet has gone over to its next surface, the curve is
+//! its surface's alone, and parts nothing either ([`Away`]).
 //!
 //! The charts of a sheet join along the edges they share, at a hole too, and a chart that is closed all round with
 //! itself, along its seam: also past the ends of that edge, where both are continued.

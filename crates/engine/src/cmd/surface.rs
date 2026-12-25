@@ -11099,6 +11099,9 @@ mod tests {
     ///   -8.612180, a little before both ends, and close a corner between them. The base keeps twice
     ///   the integral of c(x) - x over -40…p, 980.788702; each sheet its length up to p, 41.434859, by
     ///   10. Stitched, also with Extend: one of three faces with 11 edges, 1809.485882.
+    /// - Their other ends, beyond the crossing, with a sheet on x = y through the same line: between
+    ///   the bowed one and that, the base keeps half of 6400 - 2 (2432.011834) + 980.788702, 1258.382517;
+    ///   each bowed one its length from p on, 23.657331, and the third (40 - p) √2, by 10.
     /// - With one on x = 0: over the bowed one and right of x = 0 the base keeps 1600 less the
     ///   integral of c over 0…15 and of the straight line over 15…40, 2020.059172; the bowed one
     ///   15.038892 by 10 and the other 40 - c(0) = 48.934911 by 10.
@@ -11131,6 +11134,13 @@ mod tests {
             assert_eq!([body.face_count(), body.edge_count()], [3, 11], "extend {extend}");
             assert!((area(&s, "Base") - 1_809.485_882).abs() < 1e-3, "extend {extend}: {}", area(&s, "Base"));
         }
+
+        let star = |s: &mut Session| {
+            corner(s);
+            upright(s, "Slant", [-40.0, -40.0], [40.0, 40.0], up);
+        };
+        let at = [("Base", [30.0, 5.0, 0.0]), ("A", [10.0, AT_10, 5.0]), ("B", [AT_10, 10.0, 5.0]), ("Slant", [30.0, 30.0, 5.0])];
+        cuts_as_drawn("three through one line", star, &at, &[1_258.382_517, 236.573_311, 236.573_311, 687.480_041]);
 
         let across = |s: &mut Session| {
             sheet(s, "XY", "Base", [-40.0, -40.0], [40.0, 40.0]);
