@@ -311,6 +311,142 @@ fn a_dense_loft_with_an_edit_face_saved_by_0_69_0_opens_as_saved_and_a_new_loft_
     assert!(!fresh.doc.to_json().contains("union_knots"), "a new loft saves no mark");
 }
 
+/// A 60° arc of radius 36 about the origin on XY (`Low`, from (36, 0)) and, 20 above it, the cubic
+/// (36 − 18 t³, 36 t) as a control-point spline (`High`) on the inner knots 1/4, 1/2 and 3/4: point
+/// i is the cubic's blossom at knots i + 1, i + 2, i + 3, x = 36 − 18 abc and y = 12 (a + b + c),
+/// the middle one moved 1e-8 mm in x. Lofted into `Strip` by the feature `Loft`, one ruled face.
+fn arc_and_cubic(s: &mut Session) {
+    run(s, "construct.plane.offset", json!({"base": "XY", "offset": 20, "name": "Upper"}));
+    let end = [18.0, 36.0 * cad_geom::det::sin(std::f64::consts::FRAC_PI_3)];
+    run(s, "sketch.create", json!({"plane": "XY", "name": "Low"}));
+    run(s, "sketch.arc.center_point", json!({"center": [0, 0], "start": [36, 0], "end": end}));
+    run(s, "sketch.finish", json!({}));
+    run(s, "sketch.create", json!({"plane": "Upper", "name": "High"}));
+    let points = json!([[36, 0], [36, 3], [36, 9], [34.312_500_01, 18], [29.25, 27], [22.5, 33], [18, 36]]);
+    run(s, "sketch.spline.control_point", json!({"points": points}));
+    run(s, "sketch.finish", json!({}));
+    run(s, "surface.loft", arc_loft(json!({"name": "Loft"})));
+}
+
+/// The parameters of the loft of [`arc_and_cubic`], with `more`.
+fn arc_loft(more: Value) -> Value {
+    let mut p = json!({"sections": [{"sketch": "Low", "curves": ["a1"]}, {"sketch": "High", "curves": ["s1"]}], "body_name": "Strip"});
+    p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    p
+}
+
+/// The point of the strip of [`arc_and_cubic`] halfway along and halfway up: (36 cos 30°, 18) below
+/// and (36 − 18/8, 18) above, by the symmetry of the arc about its middle, and x the mean of both.
+/// The 1e-8 mm move is far within a pick's reach.
+fn middle_of_the_strip() -> [f64; 3] {
+    [f64::midpoint(36.0 * cad_geom::det::cos(std::f64::consts::FRAC_PI_6), 33.75), 18.0, 10.0]
+}
+
+/// tangency-labs/solidcraft#35142: a loft between an arc and a spline takes the knots its sections
+/// need, and one saved before keeps the union its Edit Face was made on.
+///
+/// The arc has no inner knot and the cubic three, so their union is 2 × 7 points, rational. The
+/// cubic is off a single one by about 1e-8 mm, so the middle knot can go within the kernel's
+/// approximation tolerance (5e-6 mm) and the first and the last are kept: a new loft has 2 × 6.
+///
+/// `arc-loft-edit-face-0.72.0.sc` was saved by SolidCraft 0.72.0 (its `solidcraft-cli run --save`) from the
+/// commands of [`arc_and_cubic`] and a `surface.edit_face` at the strip's middle that moves net point
+/// [0, 3] by (0, 0, -2). 0.72.0 gives the loft 2 × 7 points. Opened here the loft is marked
+/// (`format/pending/surface-loft-union-rational-knots.rs`, or `surface-loft-union-knots.rs` before
+/// it), so the design is as it was saved and everything builds. Without a mark the loft has its 2 × 6
+/// points, and the Edit Face is refused: a rational surface takes an edit only on the net it was
+/// made on. With the new mark alone the union is back, and the edit with it.
+#[test]
+fn a_loft_through_an_arc_saved_by_0_72_0_keeps_its_net_and_a_new_one_is_lighter() {
+    let at = middle_of_the_strip();
+    let net = |s: &mut Session| {
+        let (u, v) = count(s, "Strip", at);
+        [u.min(v), u.max(v)]
+    };
+    let errors = |s: &Session| s.model.results.iter().filter_map(|r| r.error.clone()).collect::<Vec<String>>();
+    let mut fresh = Session::default();
+    arc_and_cubic(&mut fresh);
+    assert_eq!(face_count(&fresh, "Strip"), 1);
+    assert_eq!(net(&mut fresh), [2, 6], "a new loft");
+    let new = fresh.doc.to_json();
+    assert!(!new.contains("union_knots") && !new.contains("union_rational_knots"), "a new loft saves no mark");
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/arc-loft-edit-face-0.72.0.sc");
+    let mut opened = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
+    run(&mut opened, "doc.open", json!({"path": path}));
+    let said = opened.settle_recheck(true).join(" ");
+    assert!(!said.contains("came out differently"), "{said}");
+    assert_eq!(errors(&opened), Vec::<String>::new(), "every feature builds, the Edit Face included");
+    let dented = area(&opened, "Strip");
+
+    let marked = |every: bool, rational: bool| {
+        let mut design: Value = serde_json::from_str(&opened.doc.to_json()).unwrap();
+        for f in design["features"].as_array_mut().unwrap().iter_mut().filter(|f| f["type"] == json!("surface_loft")) {
+            f["union_knots"] = json!(every);
+            f["union_rational_knots"] = json!(rational);
+        }
+        Session::new(solidcraft_doc::Document::from_json(&design.to_string()).unwrap())
+    };
+    for (every, rational) in [(true, false), (false, true)] {
+        let s = marked(every, rational);
+        assert_eq!(errors(&s), Vec::<String>::new(), "{every} {rational}");
+        assert!((area(&s, "Strip") - dented).abs() <= 1e-9 * dented, "{} vs {dented}", area(&s, "Strip"));
+    }
+    let failed = errors(&marked(false, false));
+    assert!(failed.len() == 1 && failed[0].contains("net it was made on"), "{failed:?}");
+}
+
+/// The mark of a loft through an arc goes with its sections, as the other one does: kept by an OK
+/// in the loft's dialog and by an edit of something else, dropped by a new section, and left as an
+/// edit sets it. The kept net is the union, 2 × 7; the needed one 2 × 6 ([`arc_and_cubic`]). The new
+/// sections are the same two the other way round.
+#[test]
+fn a_loft_through_an_arc_keeps_its_mark_until_its_sections_change() {
+    let mark = |s: &Session| match &s.doc.find_feature("Loft").unwrap().kind {
+        FeatureKind::SurfaceLoft { union_knots, union_rational_knots, .. } => [*union_knots, *union_rational_knots],
+        _ => panic!("a surface loft"),
+    };
+    let along = |s: &mut Session| {
+        let (u, v) = count(s, "Strip", middle_of_the_strip());
+        u.max(v)
+    };
+    let mut s = Session::default();
+    arc_and_cubic(&mut s);
+    assert_eq!(mark(&s), [false; 2]);
+    run(&mut s, "timeline.edit", json!({"feature": "Loft", "set": {"union_rational_knots": true}}));
+    assert_eq!((mark(&s), along(&mut s)), ([false, true], 7));
+    run(&mut s, "timeline.redefine", json!({"feature": "Loft", "command": "surface.loft", "params": arc_loft(json!({}))}));
+    assert_eq!((mark(&s), along(&mut s)), ([false, true], 7), "the same sections");
+    run(&mut s, "timeline.edit", json!({"feature": "Loft", "set": {"stays_surface": true}}));
+    assert_eq!((mark(&s), along(&mut s)), ([false, true], 7), "an edit of something else");
+    let saved = s.doc.to_json();
+
+    run(&mut s, "timeline.edit", json!({"feature": "Loft", "set": {"union_rational_knots": false}}));
+    assert_eq!((mark(&s), along(&mut s)), ([false; 2], 6), "as the edit says");
+
+    let mut s = Session::new(solidcraft_doc::Document::from_json(&saved).unwrap());
+    assert_eq!(mark(&s), [false, true], "saved with its mark");
+    let mut other = arc_loft(json!({}));
+    other["sections"] = json!([{"sketch": "High", "curves": ["s1"]}, {"sketch": "Low", "curves": ["a1"]}]);
+    run(&mut s, "timeline.redefine", json!({"feature": "Loft", "command": "surface.loft", "params": other}));
+    assert_eq!((mark(&s), along(&mut s)), ([false; 2], 6), "other sections");
+}
+
+/// What comes after a loft through an arc still builds on the lighter net: thickened by 1 mm, its
+/// volume is its area times 1 mm but for the bend. A wall of area A thickened by t to one side has
+/// A t ± t²/2 ∫ |κ₁ + κ₂| dA; the strip is 20 high and turns by 60° below and atan(54/36) = 56.3°
+/// above, so the bend adds about 20 · 1.05 / 2 = 10.5 mm³ to some 780: within 3 %.
+#[test]
+fn a_new_loft_through_an_arc_thickens() {
+    let mut s = Session::default();
+    arc_and_cubic(&mut s);
+    let sheet = area(&s, "Strip");
+    run(&mut s, "surface.thicken", json!({"bodies": ["Strip"], "thickness": 1}));
+    let state = s.world_state().unwrap();
+    let solid = solidcraft_kernel::measure(&state.bodies.last().unwrap().body).unwrap().volume;
+    assert!((solid - sheet).abs() <= 0.03 * sheet, "{solid} vs {sheet}");
+}
+
 /// Two sections that are each almost one cubic, lofted into `Wall` by the feature `Loft`. `Low`
 /// (z = 0) is (36 t, 32 t³) as a control-point spline of seven points, whose inner knots are the
 /// quarters: point i is the cubic's blossom at knots i + 1, i + 2, i + 3, x = 12 (a + b + c) and
