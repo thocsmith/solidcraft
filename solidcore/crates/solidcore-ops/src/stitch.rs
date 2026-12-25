@@ -1,7 +1,10 @@
 //! Sewing and merging: a body's faces sewn along the vertices and edges that coincide within a
 //! tolerance, then oriented; several bodies gathered into one and sewn ([`gather`], [`sew`]);
-//! the edges one face uses ([`open_edges`]); and faces merged across the edges between them
-//! ([`merge_faces`], [`merge_faces_with`]).
+//! the edges one face uses ([`open_edges`]); the edges lying on one two other faces share, which
+//! an edge of at most two faces leaves apart ([`edges_on_shared_edges`]), or joined at that edge's
+//! ends ([`stitch_sharing_ends`]); the lines sheets stand on inside another's face
+//! ([`foot_lines`]); the narrow slots left open between the sheets sewn ([`open_slots`]); and
+//! faces merged across the edges between them ([`merge_faces`], [`merge_faces_with`]).
 //!
 //! A stitch is `SmBrep::StitchFaces` at the caller's tolerance, once, then
 //! `SmBrep::OrientTrimmedSurfaces`: outward where the faces close into a solid, else only made to
@@ -33,6 +36,9 @@
 //! bodies themselves and leave them unchanged. While a failure callback is installed, the body
 //! is written before the call, so a failure reports it as it came in.
 
+use std::collections::BTreeMap;
+
+use solidcore::heal::stitch::shared_ends::share_ends_on_shared_edges;
 use solidcore::kernel::Kernel;
 use solidcore::mass::integrator::properties::region_material;
 use solidcore::query::brep::BrepQuery;
@@ -53,13 +59,14 @@ use solidcore::topology::edgeuse::p1::edge_is_lamina;
 use solidcore::topology::face::p2::{self as face_p2, face_side_regions};
 use solidcore::topology::topology_traverser::Marks;
 use solidcore::topology::{edge, Brep, EdgeId, FaceId, FaceuseId, RegionId, VertexId};
+use solidcore::Point3;
 
-use crate::body::{finish, finish_under, Body, Contract, Expect, Proof};
+use crate::body::{finish, finish_under, Body, Contract, Expect, Proof, RayState};
 use crate::error::status;
 use crate::history::{self, History, Made};
 use crate::order::{self, Order};
 use crate::pick::{self, Miss};
-use crate::session::{run_on, run_taking, with_body};
+use crate::session::{read_body, run_on, run_taking, with_body, with_body_proof};
 use crate::{Error, Result};
 
 type Out<T> = std::result::Result<T, Error>;
@@ -78,7 +85,7 @@ type Out<T> = std::result::Result<T, Error>;
 // The body is consumed: its B-rep is taken out under the kernel's lock.
 #[allow(clippy::needless_pass_by_value)]
 pub fn stitch(body: Body, tolerance: f64) -> Result<(Body, bool)> {
-    stitch_with(body, tolerance, true, false)
+    stitch_with(body, tolerance, true, false, Beside::Apart)
 }
 
 /// Sew a body with the requested tolerance as a hard pairing distance.
@@ -86,7 +93,20 @@ pub fn stitch(body: Body, tolerance: f64) -> Result<(Body, bool)> {
 /// # Errors
 /// Those of [`stitch`].
 pub fn stitch_at_requested_tolerance(body: Body, tolerance: f64) -> Result<(Body, bool)> {
-    stitch_with(body, tolerance, true, true)
+    stitch_with(body, tolerance, true, true, Beside::Apart)
+}
+
+/// [`stitch_at_requested_tolerance`] for sheets of which more than two may meet along one edge.
+/// Two of them share the edge, as in any stitch; each further one, or further pair, keeps an edge
+/// of its own there and shares the edge's end vertices, so the sheets are one shell
+/// ([`share_ends_on_shared_edges`]). Which two share the edge is the stitch's choice, not this
+/// call's. Where gluing them all to one edge would close a space, they stay a surface: nothing is
+/// refused for having more than two faces at an edge.
+///
+/// # Errors
+/// Those of [`stitch`], but for that refusal.
+pub fn stitch_sharing_ends(body: Body, tolerance: f64) -> Result<(Body, bool)> {
+    stitch_with(body, tolerance, true, true, Beside::SharingEnds)
 }
 
 /// [`stitch`] without raising the body's tolerance to cover the widest sewn item
@@ -97,13 +117,28 @@ pub fn stitch_at_requested_tolerance(body: Body, tolerance: f64) -> Result<(Body
 /// Those of [`stitch`].
 #[allow(clippy::needless_pass_by_value)]
 pub fn stitch_uncovered(body: Body, tolerance: f64) -> Result<(Body, bool)> {
-    stitch_with(body, tolerance, false, false)
+    stitch_with(body, tolerance, false, false, Beside::Apart)
+}
+
+/// What becomes of a sheet's edge that lies along an edge two other faces share.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Beside {
+    /// Glued to it where that closes a space ([`close_onto_shared_edges`]), else left apart.
+    Apart,
+    /// Never glued to it; the two edges share their end vertices.
+    SharingEnds,
 }
 
 /// [`stitch`], raising the body's tolerance over its widest item when `cover`.
 /// Explicit Sew (`requested`) uses the gap limit rather than entity uncertainty in both passes.
 #[allow(clippy::needless_pass_by_value)]
-fn stitch_with(body: Body, tolerance: f64, cover: bool, requested: bool) -> Result<(Body, bool)> {
+fn stitch_with(
+    body: Body,
+    tolerance: f64,
+    cover: bool,
+    requested: bool,
+    beside: Beside,
+) -> Result<(Body, bool)> {
     if !positive(tolerance) {
         return Err(Error::Argument);
     }
@@ -123,7 +158,9 @@ fn stitch_with(body: Body, tolerance: f64, cover: bool, requested: bool) -> Resu
             Ok(o) => o.lamina_edges,
             Err(e) => return Ok(Err(status(e))),
         };
-        if lamina != 0 {
+        if lamina != 0 && beside == Beside::SharingEnds {
+            // left as sewn: the edges there share their ends once the faces are oriented
+        } else if lamina != 0 {
             b = match close_onto_shared_edges(k, b, tolerance, &mut lamina, requested)? {
                 Ok(b) => b,
                 Err(e) => return Ok(Err(e)),
@@ -137,6 +174,12 @@ fn stitch_with(body: Body, tolerance: f64, cover: bool, requested: bool) -> Resu
         });
         if let Err(e) = oriented {
             return Ok(Err(status(e)));
+        }
+        if beside == Beside::SharingEnds {
+            b.refresh_cached_topology();
+            if let Err(e) = share_ends_on_shared_edges(k, &mut b, tolerance) {
+                return Ok(Err(status(e)));
+            }
         }
         if cover {
             if let Err(e) = cover_widest_tolerance(k, &mut b) {
@@ -245,6 +288,188 @@ pub fn open_edges(body: &Body) -> Result<Vec<usize>> {
     })
 }
 
+pub use solidcore::query::shared_edges::EdgeOnShared;
+
+/// A side of a sheet that stops short of another sheet ([`open_slots`]), in record indices.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShortSide {
+    /// The free edge.
+    pub edge: usize,
+    /// Its face.
+    pub face: usize,
+    /// A point of the edge at the gap.
+    pub at: Point3,
+}
+
+/// A narrow slot left open between two sheets of a sewn body ([`open_slots`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OpenSlot {
+    /// The side that stops short of `other`.
+    pub short: ShortSide,
+    /// The face it stops short of, a record index.
+    pub other: usize,
+    /// That face's own side, where it stops short of the first as well.
+    pub other_short: Option<ShortSide>,
+    /// The widest gap found.
+    pub gap: f64,
+}
+
+/// The slots `body` (`order` its record's) leaves open between faces of different sheets, where a
+/// free side of one stops short of the other along the line they were to meet on
+/// ([`solidcore::query::open_slots::open_slots`], which says what counts as one). `sheets` gives
+/// each face's sheet by its record index; a face it has none for is not asked about. `reach` is
+/// the distance the body was sewn at. The body is only read.
+///
+/// # Errors
+/// [`Error::Argument`] for a `reach` that is not finite and at least 0; the kernel's error.
+pub fn open_slots(
+    body: &Body,
+    order: &Order,
+    sheets: &[Option<usize>],
+    reach: f64,
+) -> Result<Vec<OpenSlot>> {
+    const CALL: &str = "stitch::open_slots";
+    if !(reach.is_finite() && reach >= 0.0) {
+        return Err(Error::Argument);
+    }
+    let members: Vec<(FaceId, usize)> = order
+        .faces
+        .iter()
+        .zip(sheets)
+        .filter_map(|(f, sheet)| sheet.map(|s| (*f, s)))
+        .collect();
+    let faces: BTreeMap<FaceId, usize> = order
+        .faces
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (*f, i))
+        .collect();
+    let edges: BTreeMap<EdgeId, usize> = order
+        .edges
+        .iter()
+        .enumerate()
+        .map(|(i, e)| (*e, i))
+        .collect();
+    let side = |s: &solidcore::query::open_slots::ShortSide| {
+        Some(ShortSide {
+            edge: *edges.get(&s.edge)?,
+            face: *faces.get(&s.face)?,
+            at: s.at,
+        })
+    };
+    with_body_proof(CALL, body, |k, b, proof, kept| {
+        // The only edit is a UV trim a face lacks, made to classify points on it. Where none was
+        // made the body keeps what it held for this B-rep ([`Body::to_record`] does the same).
+        let before = RayState::of(b);
+        let found = solidcore::query::open_slots::open_slots(k, b, &members, reach)?;
+        if RayState::of(b) == before {
+            *kept = proof;
+        }
+        let named = found.iter().filter_map(|s| {
+            Some(OpenSlot {
+                short: side(&s.short)?,
+                other: *faces.get(&s.other)?,
+                other_short: s.other_short.as_ref().and_then(side),
+                gap: s.gap,
+            })
+        });
+        Ok(Ok(named.collect()))
+    })?
+}
+
+/// The edges of `body` (`order` its record's) that lie whole along an edge two other faces share:
+/// where a third face, or a further pair, meets two that are already sewn. An edge joins at most
+/// two faces there, so a stitch leaves each such edge beside the shared one, open or joining a
+/// pair of its own. In record edge indices and record order; the body is only read. The kernel
+/// says which ([`solidcore::query::shared_edges::edges_on_shared_edges`], by proof and never by a
+/// sample), `reach` being the distance the stitch pairs edges at.
+///
+/// # Errors
+/// [`Error::Argument`] for a `reach` that is not finite and at least 0; the kernel's error.
+pub fn edges_on_shared_edges(body: &Body, order: &Order, reach: f64) -> Result<Vec<EdgeOnShared>> {
+    if !(reach.is_finite() && reach >= 0.0) {
+        return Err(Error::Argument);
+    }
+    read_body("stitch::edges_on_shared_edges", body, |k, b| {
+        solidcore::query::shared_edges::edges_on_shared_edges(k, b, &order.edges, reach).map(Ok)
+    })?
+}
+
+/// [`edges_on_shared_edges`], a closed face's own seam taken as an edge two faces share: the edges
+/// [`stitch_sharing_ends`] joins at that edge's ends.
+///
+/// # Errors
+/// Those of [`edges_on_shared_edges`].
+pub fn edges_on_shared_edges_or_seams(
+    body: &Body,
+    order: &Order,
+    reach: f64,
+) -> Result<Vec<EdgeOnShared>> {
+    if !(reach.is_finite() && reach >= 0.0) {
+        return Err(Error::Argument);
+    }
+    read_body("stitch::edges_on_shared_edges_or_seams", body, |k, b| {
+        solidcore::query::shared_edges::edges_on_shared_edges_or_seams(k, b, &order.edges, reach)
+            .map(Ok)
+    })?
+}
+
+/// Free edges of a sheet body that stand inside a face of another sheet ([`foot_lines`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FootLine {
+    /// The face, a record index.
+    pub face: usize,
+    /// The edges end to end, record indices, each with whether the line runs along its curve.
+    pub edges: Vec<(usize, bool)>,
+}
+
+/// What [`foot_lines`] finds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Feet {
+    /// At most one line for each face.
+    pub lines: Vec<FootLine>,
+    /// Edges that look to stand inside a face and can't be proved to, record indices: no line is
+    /// given for them.
+    pub unproved: Vec<usize>,
+}
+
+/// The lines along which free edges of `body` (`order` its record's) stand inside faces that do
+/// not use them, at most one for each face, the longest there: where a face has to be divided for
+/// the sheets to share an edge ([`solidcore::query::foot_lines::foot_lines`], which says what
+/// counts as one). Empty where no edge stands inside a face. `reach` is the distance the sheets
+/// are to be sewn at. The body is only read.
+///
+/// # Errors
+/// [`Error::Argument`] for a `reach` that is not finite and at least 0; the kernel's error.
+pub fn foot_lines(body: &Body, order: &Order, reach: f64) -> Result<Feet> {
+    if !(reach.is_finite() && reach >= 0.0) {
+        return Err(Error::Argument);
+    }
+    with_body_proof("stitch::foot_lines", body, |k, b, proof, kept| {
+        // As in `open_slots`: the only edit is a UV trim a face lacks.
+        let before = RayState::of(b);
+        let found = solidcore::query::foot_lines::foot_lines(k, b, reach)?;
+        if RayState::of(b) == before {
+            *kept = proof;
+        }
+        let place = |e: EdgeId| order.edges.iter().position(|o| *o == e);
+        let lines = found.lines.iter().filter_map(|l| {
+            Some(FootLine {
+                face: order.faces.iter().position(|f| *f == l.face)?,
+                edges: l
+                    .edges
+                    .iter()
+                    .map(|&(e, forward)| Some((place(e)?, forward)))
+                    .collect::<Option<_>>()?,
+            })
+        });
+        Ok(Ok(Feet {
+            lines: lines.collect(),
+            unproved: found.unproved.iter().filter_map(|&e| place(e)).collect(),
+        }))
+    })?
+}
+
 /// A body with no lamina edge that is a manifold solid but has no material region (a closed
 /// shell that came in already glued, such as a union of sheets) gets its void flags set by
 /// nesting from the infinite region, as a stitch that closes the shell itself would: the space
@@ -312,8 +537,7 @@ fn material_sides(b: &Brep) -> solidcore::Result<Vec<(FaceuseId, bool)>> {
 /// a face use the gluing did not keep), and whether a side that was not material is now (a
 /// space closed into a material region).
 fn material_change(before: &[(FaceuseId, bool)], after: &Brep) -> solidcore::Result<(bool, bool)> {
-    let now: std::collections::BTreeMap<FaceuseId, bool> =
-        material_sides(after)?.into_iter().collect();
+    let now: BTreeMap<FaceuseId, bool> = material_sides(after)?.into_iter().collect();
     let (mut opened, mut closed) = (false, false);
     for &(u, was) in before {
         match now.get(&u) {

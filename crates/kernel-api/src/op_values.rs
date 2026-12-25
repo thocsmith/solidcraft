@@ -22,6 +22,42 @@ pub enum Growth {
     Lump,
 }
 
+/// A narrow gap a stitch left open between two of the bodies sewn, where a side of one stops
+/// short of the other along the line they were to meet on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OpenSlot {
+    /// The body whose side stops short, by its place among the bodies sewn, and a point of that
+    /// side at the gap.
+    pub short: (usize, Vec3),
+    /// The body it stops short of.
+    pub other: usize,
+    /// A point of that body's own side, where it stops short of the first as well.
+    pub other_short: Option<Vec3>,
+    /// The widest the gap is found.
+    pub width: f64,
+}
+
+/// The faces of one of the bodies sewn that a stitch divided where other surfaces stand on them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DividedFaces {
+    /// The body, by its place among the bodies sewn.
+    pub body: usize,
+    /// How many of its faces were divided.
+    pub faces: usize,
+    /// How many faces those are now.
+    pub pieces: usize,
+}
+
+/// What a stitch that divides faces did about the edges that stand inside one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FeetDivided {
+    /// The faces divided, an entry for each body that has any.
+    pub faces: Vec<DividedFaces>,
+    /// The middle of each edge that looks to stand inside a face and can't be proved to: the face
+    /// was not divided there.
+    pub left: Vec<Vec3>,
+}
+
 /// One piece of an isoparametric curve of a face, inside the face.
 #[derive(Clone, Debug, PartialEq)]
 pub struct IsoLine {

@@ -34225,7 +34225,7 @@ fn replay_planned(
         // As a Combine's copies change its target, the copies sew into the same body, or into this
         // pattern's copy of it for the same instance where the pattern copies that body too. A
         // refined weld of two Forms is still refused.
-        if let FeatureKind::Stitch { bodies, body_features, tolerance, allow_open, stays_surface, form_seam: None } = &src.kind {
+        if let FeatureKind::Stitch { bodies, body_features, tolerance, allow_open, stays_surface, divide_faces, form_seam: None } = &src.kind {
             if let Some(batch) = pending.take() {
                 flush_cut_batch(doc, vals, f, st, &inputs, own, batch, &mut missed, &mut total, warning, sources)?;
             }
@@ -34279,7 +34279,8 @@ fn replay_planned(
                 None => (None, Some(first_copies().ok_or_else(missing)?), true),
             };
             let at = kept_in(doc, st, own, src);
-            let mut sewn: Vec<String> = Vec::new();
+            // The bodies sewn, each with the distance its edges were last paired at.
+            let mut sewn: Vec<(String, f64)> = Vec::new();
             for (k, placement) in mats.iter().enumerate() {
                 if !placement.keeps(Some(&PatternMemberKey::Stable(PatternMemberIdentity::Single))) {
                     continue;
@@ -34299,7 +34300,17 @@ fn replay_planned(
                 let refs: Vec<&kernel::Body> = std::iter::once(&mb.body).chain(copies.iter().map(|c| &c.body)).collect();
                 // A copy kept a surface is sewn by solidcore, as the Stitch's own result is (another
                 // kernel's stitch has no closed surface to keep: it makes the solid).
-                let made = if *stays_surface { kernel::stitch_as_surface(&refs, tol, false)? } else { kernel::stitch(&refs, tol)? };
+                let made = if *divide_faces {
+                    let (sewn, divided) = kernel::stitch_dividing(&refs, tol, *stays_surface)?;
+                    let named = |i: usize| i.checked_sub(1).map_or(Some(name.clone()), |i| sewn_in.get(i).map(|b| b.name.clone()));
+                    surface::note_divided_faces(&divided, named, warning);
+                    sewn
+                } else if *stays_surface {
+                    kernel::stitch_as_surface(&refs, tol, false)?
+                } else {
+                    kernel::stitch(&refs, tol)?
+                };
+                let distance = kernel::stitch_distance(&refs, tol);
                 let onto = mb.traced();
                 let operands: Vec<&Traced> = std::iter::once(&onto).chain(&copies).collect();
                 let mut sewn_copy = Traced::step(made, &operands);
@@ -34313,15 +34324,19 @@ fn replay_planned(
                 if let Some(slot) = st.bodies.get_mut(i) {
                     *slot = out;
                 }
-                if !sewn.contains(&name) {
-                    sewn.push(name);
+                match sewn.iter_mut().find(|(n, _)| *n == name) {
+                    Some((_, last)) => *last = distance,
+                    None => sewn.push((name, distance)),
                 }
             }
             if !*allow_open {
-                for name in &sewn {
+                for (name, distance) in &sewn {
                     let open = st.body(name).map(|b| b.body.open_edge_count()).transpose()?.unwrap_or(0);
                     if open > 0 {
                         append_warning(warning, format!("Stitch result `{name}` remains open (boundary edges: {open})."));
+                        if let Some(b) = st.body(name) {
+                            surface::note_shared_edges(&b.body, *distance, *divide_faces, warning)?;
+                        }
                     }
                 }
             }

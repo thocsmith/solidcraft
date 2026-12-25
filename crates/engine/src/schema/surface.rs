@@ -127,6 +127,11 @@ pub struct StitchParams {
     /// without it makes it a solid. Default: false, a result that closes is a solid.
     #[serde(default)]
     pub stays_surface: Option<bool>,
+    /// Where an edge of one surface ends inside a face of another (a wall narrower than the floor
+    /// it stands on), divide the face along that edge, carried straight on to the face's sides,
+    /// and join the surfaces there. Surface bodies only. Default: false, they are left apart.
+    #[serde(default)]
+    pub divide_faces: Option<bool>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
 }

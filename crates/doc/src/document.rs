@@ -4156,6 +4156,11 @@ pub enum FeatureKind {
         /// it), a result that closes is a solid.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         stays_surface: bool,
+        /// A face that a free edge of another surface stands inside is divided along that edge,
+        /// carried on to the face's sides, and more than two surfaces on one line are joined at
+        /// its ends. Unset (and in designs saved before it), such surfaces are left apart.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        divide_faces: bool,
         /// Source-scoped refined Form seam. Ordinary Stitch has no seam record.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         form_seam: Option<Box<crate::forms::RefinedWeldSeam>>,

@@ -37,6 +37,7 @@ pub mod face_normal_angle;
 mod face_surface;
 pub mod faces_continue;
 pub mod flush_contact;
+pub mod foot_lines;
 pub mod joint_offset;
 pub mod like_features;
 pub mod line_contact;
@@ -46,6 +47,7 @@ pub mod loop_nesting;
 pub mod moved_face;
 pub mod normal;
 pub mod offset_wall;
+pub mod open_slots;
 pub mod path_plane;
 mod planar_disjoint;
 pub mod plane_touch;
@@ -59,6 +61,7 @@ pub mod same_surface;
 pub mod seam_bound;
 pub mod section_corners;
 pub mod self_intersection;
+pub mod shared_edges;
 pub mod sheet_bend;
 pub(crate) mod sheet_cells;
 pub mod sheet_charts;
@@ -74,7 +77,8 @@ pub mod vertex_meet;
 pub mod walls_square;
 
 pub use face_surface::{
-    face_line_hits, face_surface_feet, face_surface_intersect, FaceLineHit, SurfaceFoot,
+    face_line_hits, face_surface_feet, face_surface_heights, face_surface_intersect, FaceLineHit,
+    SurfaceFoot, SurfaceHeight,
 };
 pub use line_meeting::{
     distance_across_surface, line_unit_direction, nearer_line_meeting, nearest_line_hit,

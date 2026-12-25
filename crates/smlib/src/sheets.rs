@@ -26,6 +26,15 @@ impl Brep {
         r
     }
 
+    /// [`Brep::stitch_at_requested_tolerance`] for sheets of which more than two may meet along one
+    /// edge: two share the edge, each further one keeps an edge of its own there on the same end
+    /// vertices, so they are one shell.
+    pub fn stitch_sharing_ends(&self, tolerance: f64) -> Result<(Brep, bool)> {
+        let r = core::merge::stitch_sharing_ends(self.core(), tolerance).map(|(b, closed)| (Brep::made_core(b), closed));
+        trace::call("stitch_sharing_ends", &[self], &r, |(b, _)| vec![b.id], || json!({"tolerance": tolerance}));
+        r
+    }
+
     /// [`Brep::stitch`] without raising the body's tolerance to cover the widest sewn item: the
     /// result keeps the tolerances SMLib's own stitch gives it.
     pub fn stitch_uncovered(&self, tolerance: f64) -> Result<(Brep, bool)> {

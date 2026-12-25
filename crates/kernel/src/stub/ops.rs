@@ -7,7 +7,7 @@
 use solidcraft_kernel_api::body_values::Penetration;
 use solidcraft_kernel_api::history::History;
 use solidcraft_kernel_api::op_values::{
-    Boundary, Frame, LoftEndFrame, LoftPoint, LoftShape, LoftShown, RadiusSpline, SpaceLoftPoint, SpaceLoftSection, Taper,
+    Boundary, Frame, LoftEndFrame, LoftPoint, LoftShape, LoftShown, OpenSlot, RadiusSpline, SpaceLoftPoint, SpaceLoftSection, Taper,
 };
 use solidcraft_kernel_api::picks::EdgeSought;
 use solidcraft_kernel_api::record::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
@@ -705,6 +705,14 @@ pub fn stitch_at_requested_tolerance(_bodies: &[&Body], _tol: f64) -> Result<Bod
 /// # Errors
 /// Always, in the stub build.
 pub fn stitch_as_surface(_bodies: &[&Body], _tol: f64, _requested: bool) -> Result<Body> {
+    refused("stitch")
+}
+
+/// Surface bodies sewn with the faces that others stand on divided there.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn stitch_dividing(_bodies: &[&Body], _tol: f64, _stays_surface: bool) -> Result<(Body, crate::FeetDivided)> {
     refused("stitch")
 }
 
@@ -2852,6 +2860,29 @@ pub fn faces_crossed_from(
     _sides: ShortSides,
 ) -> Result<Option<(Body, Option<FurtherSide>)>> {
     refused("the faces a seam crosses")
+}
+
+/// The first edge of `sewn` where one of the bodies sewn meets another along an edge that already
+/// joins two faces.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn sewn_beside_shared_edge(_sewn: &Body, _tol: f64) -> Result<Option<usize>> {
+    refused("an edge beside a shared one")
+}
+
+/// The narrow gaps `sewn` leaves open between the bodies sewn into it.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn sewn_open_slots(_sewn: &Body, _tol: f64) -> Result<Vec<OpenSlot>> {
+    refused("the gaps a stitch leaves open")
+}
+
+/// The distance a stitch asked for `tol` pairs edges at: `tol` itself, as the stub build sews none.
+#[must_use]
+pub fn stitch_distance(_bodies: &[&Body], tol: f64) -> f64 {
+    tol
 }
 
 /// The seams two surface bodies were sewn along in `sewn`, each as its edges.

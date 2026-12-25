@@ -218,6 +218,30 @@ impl PathSpan {
         }
     }
 
+    /// The segment run the other way: the same curve from its end to its start. `None` for a
+    /// free-form span that does not evaluate ([`PathSpan::space_bezier`]).
+    #[must_use]
+    pub fn reversed(&self) -> Option<PathSpan> {
+        match *self {
+            PathSpan::Line { a, b } => Some(PathSpan::Line { a: b, b: a }),
+            PathSpan::Arc {
+                center,
+                axis,
+                angle,
+                ..
+            } => Some(PathSpan::Arc {
+                a: self.end(),
+                center,
+                axis: -axis,
+                angle,
+            }),
+            PathSpan::Curve { .. } | PathSpan::Bezier(_) => {
+                let ctrl: Vec<HPoint> = self.space_bezier()?.ctrl().iter().rev().copied().collect();
+                SpaceBezier::new(&ctrl).map(PathSpan::Bezier)
+            }
+        }
+    }
+
     /// The segment as the rational Bézier span in space that is the same curve on the same
     /// parameter: a sketch cubic, Bézier or conic carried onto its plane (an affine image keeps
     /// the weights). `None` for a line or an arc, which have closed forms of their own, and for a
@@ -839,6 +863,46 @@ mod tests {
         let s = PathSpan::length_until_beyond([round], Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0), 1.0);
         let (s, want) = (s.unwrap(), std::f64::consts::FRAC_PI_3);
         assert!(s >= want - 1e-12 && s <= want + 1.0 / 16.0, "{s}");
+    }
+
+    /// A segment run the other way starts where it ended and has the same middle: a line, a quarter
+    /// turn of radius 2 about the origin from (2, 0) (middle at 45 degrees), and a Bézier span,
+    /// whose reversed control points give its own point at 1 - t.
+    #[test]
+    fn a_segment_run_the_other_way_is_the_same_curve() {
+        let p = |x: f64, y: f64| Vec3::new(x, y, 0.0);
+        let near = |a: Vec3, b: Vec3| len3(a - b) < 1e-12;
+        let line = PathSpan::Line {
+            a: p(1.0, 2.0),
+            b: p(4.0, 6.0),
+        };
+        let back = line.reversed().unwrap();
+        assert!(near(back.start(), p(4.0, 6.0)) && near(back.end(), p(1.0, 2.0)));
+
+        let arc = PathSpan::Arc {
+            a: p(2.0, 0.0),
+            center: Vec3::ZERO,
+            axis: Vec3::new(0.0, 0.0, 1.0),
+            angle: std::f64::consts::FRAC_PI_2,
+        };
+        let back = arc.reversed().unwrap();
+        assert!(near(back.start(), p(0.0, 2.0)) && near(back.end(), p(2.0, 0.0)));
+        let PathSpan::Arc { axis, angle, .. } = back else {
+            panic!("an arc stays an arc");
+        };
+        assert!(near(axis, Vec3::new(0.0, 0.0, -1.0)) && angle == std::f64::consts::FRAC_PI_2);
+
+        let ctrl = [(0.0, 0.0), (1.0, 3.0), (4.0, 1.0)].map(|(x, y)| HPoint {
+            x,
+            y,
+            z: 0.0,
+            w: 1.0,
+        });
+        let span = PathSpan::Bezier(SpaceBezier::new(&ctrl).unwrap());
+        let back = span.reversed().unwrap();
+        assert!(near(back.start(), p(4.0, 1.0)) && near(back.end(), p(0.0, 0.0)));
+        let twice = back.reversed().unwrap();
+        assert!(near(twice.start(), span.start()) && near(twice.end(), span.end()));
     }
 
     /// A mitre at the origin whose normal is x, reaching 2: a point on its plane or beyond it is

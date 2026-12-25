@@ -184,7 +184,7 @@ pub(super) fn eval(
             }
             Ok(())
         }
-        FeatureKind::Stitch { bodies, body_features, tolerance, allow_open, stays_surface, form_seam: None } => {
+        FeatureKind::Stitch { bodies, body_features, tolerance, allow_open, stays_surface, divide_faces, form_seam: None } => {
             let tol = val(vals, tolerance, Kind::Length)?;
             let resolved_bodies = resolve_body_inputs(doc, st, f, bodies, body_features, warning)?;
             let idx: Vec<usize> = resolved_bodies
@@ -200,7 +200,8 @@ pub(super) fn eval(
             // into the result as the others' are.
             let transferred = mb.transferred || mb.component != f.component;
             let baked = transferred && doc.model_body_offset(&mb).is_some();
-            let sewn = {
+            let mut cut = kernel::FeetDivided::default();
+            let (sewn, distance) = {
                 let placed: Vec<Option<kernel::Body>> = idx
                     .iter()
                     .map(|&i| match st.bodies.get(i).filter(|_| baked || i != first) {
@@ -210,7 +211,16 @@ pub(super) fn eval(
                     .collect::<Result<_>>()?;
                 let refs: Vec<&kernel::Body> =
                     idx.iter().zip(&placed).filter_map(|(&i, p)| p.as_ref().or_else(|| st.bodies.get(i).map(|b| &b.body))).collect();
-                if *stays_surface { kernel::stitch_as_surface(&refs, tol, true)? } else { kernel::stitch_at_requested_tolerance(&refs, tol)? }
+                let sewn = if *divide_faces {
+                    let (sewn, divided) = kernel::stitch_dividing(&refs, tol, *stays_surface)?;
+                    cut = divided;
+                    sewn
+                } else if *stays_surface {
+                    kernel::stitch_as_surface(&refs, tol, true)?
+                } else {
+                    kernel::stitch_at_requested_tolerance(&refs, tol)?
+                };
+                (sewn, kernel::stitch_distance(&refs, tol))
             };
             let mut consumed = vec![false; st.bodies.len()];
             for &i in &idx {
@@ -239,9 +249,16 @@ pub(super) fn eval(
                 }
                 None => (mb.name, mb.feature),
             };
+            note_divided_faces(&cut, |i| idx.get(i).and_then(|&i| st.bodies.get(i)).map(|b| b.name.to_string()), warning);
             let open = sewn.open_edge_count()?;
             if open > 0 && !*allow_open {
                 append_warning(warning, format!("Stitch result `{name}` remains open (boundary edges: {open})."));
+                note_shared_edges(&sewn, distance, *divide_faces, warning)?;
+                let names: Vec<&str> = idx.iter().filter_map(|&i| st.bodies.get(i).map(|b| b.name.as_str())).collect();
+                if let (Some(gaps), Some(said)) = (gaps_left_open(&sewn, distance, &names)?, warning.as_mut()) {
+                    said.push(' ');
+                    said.push_str(&gaps);
+                }
             }
             let mut out = ModelBody::new(name, sewn, creator);
             // Sewn closed, the result is a solid unless the Stitch keeps it a surface body.
@@ -436,9 +453,11 @@ pub(super) fn eval(
                         .map(|n| &**n)
                         .zip(picks_with.iter().map(Vec::as_slice).chain(std::iter::repeat(&[][..])))
                         .collect();
-                    return several_trim(doc, st, i, &picks, &others, *stitch, *extend, sides);
+                    let kept = several_trim(doc, st, i, &picks, &others, *stitch, *extend, sides)?;
+                    return note_gaps_after_trim(&kept, *extend, warning);
                 }
-                return mutual_trim(doc, st, i, other, keeps, &crate::plain(keep_with), *stitch, *extend, sides);
+                let kept = mutual_trim(doc, st, i, other, keeps, &crate::plain(keep_with), *stitch, *extend, sides)?;
+                return note_gaps_after_trim(&kept, *extend, warning);
             }
             // A tool face, a cutting sheet and curves are read where they are shown from this
             // feature's component, so the sheet is cut there too (with its points to keep), and
@@ -2870,7 +2889,8 @@ fn filled_where_still_closed(b: &ModelBody, made: Traced) -> Result<Traced> {
 /// Mutual Trim: the body at `i` and `other` trimmed by each other (each keeping its picks), the
 /// kept pieces sewn into the first when `stitch`; their faces named after the faces they are
 /// pieces of. One that stops short is extended (`extend`) at `sides`, which is told what came of
-/// those besides the nearest.
+/// those besides the nearest. Gives what it keeps, where it is shown from the first: the one body
+/// sewn, or both pieces in order.
 fn mutual_trim(
     doc: &Document,
     st: &mut ModelState,
@@ -2881,7 +2901,7 @@ fn mutual_trim(
     stitch: bool,
     extend: bool,
     sides: &SeamSides,
-) -> Result<()> {
+) -> Result<Kept> {
     let j = st.bodies.iter().position(|b| b.name == other).ok_or_else(|| DocError::Unknown(format!("body `{other}`")))?;
     if i == j {
         return Err(DocError::Invalid("a surface can't trim itself: pick another surface".into()));
@@ -2903,6 +2923,8 @@ fn mutual_trim(
     let (ta, tb, further, free) = kernel::mutual_trim_noted(&first.body, &shown.body, keeps, keeps_with, extend, sides.take, false)?;
     sides.told(further, free);
     let (ta, tb) = (filled_where_still_closed(&a, Traced::step(ta, &[&first]))?, filled_where_still_closed(&b, Traced::step(tb, &[&shown]))?);
+    let names = vec![a.name.to_string(), b.name.to_string()];
+    let mut kept = Kept { names, pieces: vec![ta.body.clone(), tb.body.clone()], sewn: None };
     if stitch {
         let sewn = kernel::stitch(&[&ta.body, &tb.body], 0.0)?;
         // Sewn is an edge between a face of one and a face of the other. Counting edges misses
@@ -2914,8 +2936,12 @@ fn mutual_trim(
             Err(_) => sewn.edge_count() < ta.body.edge_count() + tb.body.edge_count(),
         };
         if !met {
+            if let Some(at) = beside_shared_edge(&sewn, kernel::stitch_distance(&[&ta.body, &tb.body], 0.0))? {
+                return Err(DocError::Invalid(crate::stitch_text::trim_shared_edge(at)));
+            }
             return Err(DocError::Invalid("the trimmed surfaces don't meet along an edge: they can't be stitched".into()));
         }
+        kept.sewn = Some(sewn.clone());
         let sewn = Traced::step(sewn, &[&ta, &tb]);
         if let Some(slot) = st.bodies.get_mut(i) {
             *slot = ModelBody::traced_new(a.name, sewn, a.feature);
@@ -2936,7 +2962,7 @@ fn mutual_trim(
             *slot = ModelBody { sheet: b.sheet, ..ModelBody::traced_new(b.name, tb, b.feature) };
         }
     }
-    Ok(())
+    Ok(kept)
 }
 
 /// What a mutual trim keeps of a surface, by its points: the side of one, the regions of several.
@@ -2996,7 +3022,8 @@ fn cut_where_they_meet(members: &[Member<'_>], met: kernel::SheetsMeeting) -> Re
 /// Several keep the regions they are in after all the cuts ([`kept_cells`]), not after each one
 /// alone. With `stitch`, the kept pieces are sewn into the first, and the others are then gone;
 /// refused unless every surface joins the rest along an edge ([`all_joined`]). Each other surface
-/// is cut where it is shown from the first's body, and its kept piece goes back where it was.
+/// is cut where it is shown from the first's body, and its kept piece goes back where it was. Gives
+/// what it keeps of those that meet another, as [`mutual_trim`] does.
 fn several_trim(
     doc: &Document,
     st: &mut ModelState,
@@ -3006,7 +3033,7 @@ fn several_trim(
     stitch: bool,
     extend: bool,
     sides: &SeamSides,
-) -> Result<()> {
+) -> Result<Kept> {
     let Some(a) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
     // Every surface: its slot, the body, where it is shown from the first (none: in place), the
     // body as shown, and its points to keep.
@@ -3034,16 +3061,29 @@ fn several_trim(
     let alone = met.alone.clone();
     let (trimmed, notes) = cut_where_they_meet(&members, met)?;
     sides.told(Vec::new(), notes);
+    // One that meets none of the others is no piece of what they make together: no gap to tell of.
+    let met_others = || members.iter().zip(&trimmed).zip(alone.iter().copied().chain(std::iter::repeat(false))).filter(|(_, lone)| !lone);
+    let mut kept = Kept {
+        names: met_others().map(|((m, _), _)| m.1.name.to_string()).collect(),
+        pieces: met_others().map(|((_, t), _)| t.body.clone()).collect(),
+        sewn: None,
+    };
     if stitch {
         // One that meets none of the others stays a body of its own.
         let mut lone = alone.iter().copied();
         let (own, sewn): (Vec<_>, Vec<_>) = members.into_iter().zip(trimmed).partition(|_| lone.next().unwrap_or(false));
         let parts: Vec<Traced> = sewn.iter().map(|(_, t)| t.clone()).collect();
-        if !all_joined(&parts)? {
-            return Err(DocError::Invalid("the trimmed surfaces don't all meet along edges: they can't be stitched into one".into()));
+        match all_joined(&parts)? {
+            Joined::All => {}
+            Joined::BesideSharedEdge(at) => return Err(DocError::Invalid(crate::stitch_text::trim_shared_edge(at))),
+            Joined::Apart => {
+                return Err(DocError::Invalid("the trimmed surfaces don't all meet along edges: they can't be stitched into one".into()));
+            }
         }
         let bodies: Vec<&kernel::Body> = parts.iter().map(|t| &t.body).collect();
-        let whole = Traced::step(kernel::stitch(&bodies, 0.0)?, &parts.iter().collect::<Vec<_>>());
+        let whole = kernel::stitch(&bodies, 0.0)?;
+        kept.sewn = Some(whole.clone());
+        let whole = Traced::step(whole, &parts.iter().collect::<Vec<_>>());
         let mut sewn = sewn.into_iter().map(|(m, _)| m);
         if let Some((slot, first)) = sewn.next().and_then(|m| Some((st.bodies.get_mut(m.0)?, m.1))) {
             *slot = ModelBody::traced_new(first.name, whole, first.feature);
@@ -3052,7 +3092,7 @@ fn several_trim(
         st.bodies.retain(|x| !gone.contains(&x.name));
         // The lone ones are as they were.
         drop(own);
-        return Ok(());
+        return Ok(kept);
     }
     for ((j, b, placed, _, _), cut) in members.into_iter().zip(trimmed) {
         let cut = filled_where_still_closed(&b, cut)?;
@@ -3067,7 +3107,7 @@ fn several_trim(
             *slot = ModelBody { sheet: b.sheet, ..ModelBody::traced_new(b.name, cut, b.feature) };
         }
     }
-    Ok(())
+    Ok(kept)
 }
 
 /// `shown` (the surface `name`, not cut yet) cut by each of `tools` in turn, the surfaces that cut it,
@@ -3139,19 +3179,137 @@ fn kept_cells(shown: &Traced, picks: &[Vec3], mut cut_through: impl FnMut(kernel
     }
 }
 
+/// Says of each body whose faces a Stitch divided (`cut`, `name` giving a body's name) how many
+/// they were and are, whether the result is open or not and whatever the Stitch allows: the body
+/// has faces it did not have. And of the edges that seem to stand on a face it could not divide.
+pub(super) fn note_divided_faces(cut: &kernel::FeetDivided, name: impl Fn(usize) -> Option<String>, warning: &mut Option<String>) {
+    if let Some(&at) = cut.left.first() {
+        append_warning(warning, crate::stitch_text::stitch_feet_left(cut.left.len(), at));
+    }
+    for c in &cut.faces {
+        if let Some(name) = name(c.body) {
+            append_warning(warning, crate::stitch_text::stitch_divided_faces(&name, c.faces, c.pieces));
+        }
+    }
+}
+
+/// Adds to a Stitch's warning, which has just said that `sewn` (its result, whose edges it paired
+/// at `distance`: [`kernel::stitch_distance`]) is open, the faces left apart where an edge already
+/// joins two others ([`kernel::Body::edges_on_shared_edges`]): how many edges, and the middle of the
+/// first, in the frame the body is kept in, as other warnings give their points. Only words: where
+/// the kernel can't tell, the warning stays as it is, and only work that was stopped is an error.
+/// A Stitch that divides faces (`sharing_ends`) joins them at that edge's ends: only those it could
+/// not are said.
+pub(super) fn note_shared_edges(sewn: &Body, distance: f64, sharing_ends: bool, warning: &mut Option<String>) -> Result<()> {
+    let on = if sharing_ends { sewn.edges_apart_from_shared_edges(distance) } else { sewn.edges_on_shared_edges(distance) };
+    let on = unless_stopped(on.map_err(DocError::from))?.unwrap_or_default();
+    let Some(&first) = on.first() else { return Ok(()) };
+    let at = unless_stopped(kernel::edge_middle(sewn, first).map_err(DocError::from))?.flatten();
+    if let (Some(at), Some(said)) = (at, warning.as_mut()) {
+        said.push(' ');
+        said.push_str(&crate::stitch_text::stitch_shared_edges(on.len(), at));
+    }
+    Ok(())
+}
+
+/// What to say of the narrow gaps `sewn` (a stitch of the bodies `names`, their edges paired at
+/// `distance`) leaves open between them ([`kernel::sewn_open_slots`]); `None` where there is none
+/// or the kernel can't tell. The points are in the frame the body is kept in, as other warnings
+/// give them. An error only for work that was stopped.
+fn gaps_left_open(sewn: &Body, distance: f64, names: &[&str]) -> Result<Option<String>> {
+    let slots = unless_stopped(kernel::sewn_open_slots(sewn, distance).map_err(DocError::from))?.unwrap_or_default();
+    let gaps: Vec<crate::slot_text::Gap<'_>> = slots
+        .iter()
+        .filter_map(|s| {
+            let (body, at) = s.short;
+            Some(crate::slot_text::Gap { body: names.get(body)?, at, other: names.get(s.other)?, other_at: s.other_short, width: s.width })
+        })
+        .collect();
+    Ok(crate::slot_text::left_open(&gaps))
+}
+
+/// What a Trim kept of its surfaces, in the first one's frame ([`note_gaps_after_trim`]).
+struct Kept {
+    /// The surfaces' names, in the order of `pieces`.
+    names: Vec<String>,
+    /// Each surface's kept piece, in their order.
+    pieces: Vec<Body>,
+    /// The pieces sewn into one, where the Trim stitched them.
+    sewn: Option<Body>,
+}
+
+/// Adds to a Trim's warning the narrow gaps left open between what it `kept` of its surfaces. Only where the Trim extends its surfaces, which asks for them to meet: one without
+/// Extend leaves a surface short by the user's choice. Pieces it left apart are sewn here to look,
+/// so that a Trim says the same whether it stitches or not; a sew that fails says nothing.
+fn note_gaps_after_trim(kept: &Kept, extend: bool, warning: &mut Option<String>) -> Result<()> {
+    if !extend {
+        return Ok(());
+    }
+    let pieces: Vec<&Body> = kept.pieces.iter().collect();
+    let sewn = match &kept.sewn {
+        Some(sewn) => sewn.clone(),
+        None => match unless_stopped(kernel::stitch(&pieces, 0.0).map_err(DocError::from))? {
+            Some(sewn) => sewn,
+            None => return Ok(()),
+        },
+    };
+    let names: Vec<&str> = kept.names.iter().map(String::as_str).collect();
+    if let Some(gaps) = gaps_left_open(&sewn, kernel::stitch_distance(&pieces, 0.0), &names)? {
+        append_warning(warning, gaps);
+    }
+    Ok(())
+}
+
+/// The middle of the edge where two of the surfaces sewn into `sewn`, their edges paired at
+/// `distance`, meet along one that already joins two faces ([`kernel::sewn_beside_shared_edge`]);
+/// `None` where there is none or the kernel can't tell. An error only for work that was stopped.
+fn beside_shared_edge(sewn: &Body, distance: f64) -> Result<Option<Vec3>> {
+    let edge = unless_stopped(kernel::sewn_beside_shared_edge(sewn, distance).map_err(DocError::from))?.flatten();
+    let Some(edge) = edge else { return Ok(None) };
+    Ok(unless_stopped(kernel::edge_middle(sewn, edge).map_err(DocError::from))?.flatten())
+}
+
+/// `answer`, or `None` for an error; work that was stopped ([`stopped`]) is passed on.
+fn unless_stopped<T>(answer: Result<T>) -> Result<Option<T>> {
+    match answer {
+        Ok(answer) => Ok(Some(answer)),
+        Err(e) if stopped(&e) => Err(e),
+        Err(_) => Ok(None),
+    }
+}
+
+/// How the surfaces of a mutual trim join ([`all_joined`]).
+enum Joined {
+    /// All into one.
+    All,
+    /// They would, but for one that meets the rest only along an edge that already joins two faces:
+    /// the middle of that edge.
+    BesideSharedEdge(Vec3),
+    /// Some surface meets no other along an edge.
+    Apart,
+}
+
 /// Whether the trimmed surfaces `trimmed` all join into one by their edges: two join when the
 /// stitch of those two alone has a seam between them ([`kernel::sewn_seams`]; a drop in the edge
 /// count where its history can't say, as [`mutual_trim`] decides for two). Every surface must be
 /// reached from the first through such joins. A seam count over all of them at once can't say
 /// this: seams that meet at a corner (three sheets closing it) are one seam there, and several
-/// seams between the same two leave the rest unjoined.
-fn all_joined(trimmed: &[Traced]) -> Result<bool> {
+/// seams between the same two leave the rest unjoined. Where some are not reached, the pairs that
+/// did not join are asked whether they meet along an edge that already joins two faces: that is
+/// the reason only if it alone keeps them all from joining.
+fn all_joined(trimmed: &[Traced]) -> Result<Joined> {
     let n = trimmed.len();
     let mut reached = vec![false; n];
     let mut queue = vec![0];
     if let Some(r) = reached.first_mut() {
         *r = true;
     }
+    // Each reached surface with one not reached yet that it has no seam with, and how many of these
+    // pairs were asked why. Asking stitches the two again: that is only done where a refusal is
+    // coming, and no body is kept for it.
+    let mut unjoined: Vec<(usize, usize)> = Vec::new();
+    let mut asked = 0;
+    let mut beside = None;
     while let Some(k) = queue.pop() {
         for l in 0..n {
             if reached.get(l).copied().unwrap_or(true) {
@@ -3168,10 +3326,30 @@ fn all_joined(trimmed: &[Traced]) -> Result<bool> {
                     *r = true;
                 }
                 queue.push(l);
+            } else {
+                unjoined.push((k, l));
+            }
+        }
+        if !queue.is_empty() {
+            continue;
+        }
+        while let Some(&(k, l)) = unjoined.get(asked).filter(|_| queue.is_empty()) {
+            asked += 1;
+            let Some(r) = reached.get_mut(l).filter(|r| !**r) else { continue };
+            let (Some(a), Some(b)) = (trimmed.get(k), trimmed.get(l)) else { continue };
+            let pair = [&a.body, &b.body];
+            if let Some(at) = beside_shared_edge(&kernel::stitch(&pair, 0.0)?, kernel::stitch_distance(&pair, 0.0))? {
+                *r = true;
+                beside = beside.or(Some(at));
+                queue.push(l);
             }
         }
     }
-    Ok(reached.iter().all(|r| *r))
+    Ok(match beside {
+        _ if !reached.iter().all(|r| *r) => Joined::Apart,
+        Some(at) => Joined::BesideSharedEdge(at),
+        None => Joined::All,
+    })
 }
 
 /// Builds a new sheet from the model its picks were made in: with `shown_pick`, the bodies where
