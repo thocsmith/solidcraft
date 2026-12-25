@@ -607,7 +607,8 @@ pub fn step_side(
             *c = to;
         }
     }
-    corners.splice(edge + 1..edge + 1, stand);
+    let next = edge + 1;
+    corners.splice(next..next, stand);
     // The side's parts and steps, and the sides either end of it, must cross no other.
     let (m, first) = (corners.len(), before(edge, n));
     let changed: Vec<usize> = std::iter::once(if first > edge {
@@ -2359,11 +2360,11 @@ mod tests {
     }
 
     /// The step along x = `x`, in the plane of [`plate`].
-    fn upright(x: f64) -> Option<Line3> {
-        Some(Line3 {
+    fn upright(x: f64) -> Line3 {
+        Line3 {
             point: v(x, 7.0, 0.0),
             direction: v(0.0, 1.0, 0.0),
-        })
+        }
     }
 
     fn level(y: f64) -> Line3 {
@@ -2388,7 +2389,7 @@ mod tests {
         let k = kernel();
         let contact = Contact {
             line: level(-2.0),
-            ends: [upright(5.0), upright(35.0)],
+            ends: [Some(upright(5.0)), Some(upright(35.0))],
         };
         let s = step_side(&k, &plate(), 0, &[contact]).unwrap().unwrap();
         let want = [
@@ -2420,7 +2421,7 @@ mod tests {
         let k = kernel();
         let from_start = Contact {
             line: level(-2.0),
-            ends: [None, upright(30.0)],
+            ends: [None, Some(upright(30.0))],
         };
         let s = step_side(&k, &plate(), 0, &[from_start]).unwrap().unwrap();
         assert!((area(&s.corners) - 860.0).abs() < 1e-9, "{s:?}");
@@ -2429,7 +2430,7 @@ mod tests {
         turned.rotate_left(1);
         let to_end = Contact {
             line: level(-2.0),
-            ends: [upright(10.0), None],
+            ends: [Some(upright(10.0)), None],
         };
         let s = step_side(&k, &turned, 3, &[to_end]).unwrap().unwrap();
         let want = [
@@ -2464,7 +2465,7 @@ mod tests {
         let contacts = [
             Contact {
                 line: level(-2.0),
-                ends: [None, upright(10.0)],
+                ends: [None, Some(upright(10.0))],
             },
             Contact {
                 line: level(-4.0),
@@ -2485,11 +2486,11 @@ mod tests {
         let on = |line: Line3, ends: [Option<Line3>; 2]| {
             step_side(&k, &plate(), 0, &[Contact { line, ends }]).unwrap()
         };
-        let inside = [upright(5.0), upright(35.0)];
+        let inside = [Some(upright(5.0)), Some(upright(35.0))];
         // Already on its line; not parallel to it; a step past the side's end, or parallel to it.
         assert_eq!(on(level(0.0), inside), None);
-        assert_eq!(on(upright(3.0).unwrap(), inside), None);
-        assert_eq!(on(level(-2.0), [upright(-5.0), None]), None);
+        assert_eq!(on(upright(3.0), inside), None);
+        assert_eq!(on(level(-2.0), [Some(upright(-5.0)), None]), None);
         assert_eq!(on(level(-2.0), [Some(level(-1.0)), None]), None);
         assert_eq!(step_side(&k, &plate(), 0, &[]).unwrap(), None);
         // Moved up through the top side, a part would cross it; the whole side would fold.

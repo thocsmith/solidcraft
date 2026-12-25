@@ -1874,13 +1874,14 @@ fn a_wall_past_a_round_plate_keeps_its_side_whole() {
 /// Where one wall ends partway past another it crosses, or is lower than the one it crosses, both
 /// sides of its foot (or of the slot it leaves in the other) come together on its halfway plane.
 /// The sheets are whole there and sewn: the plate 90 x 90, the wall along x 90 x 22, and the one
-/// along y 60 x 22, or 90 x 12 where it is 14 high.
+/// along y 60 x 22, or 90 x 12 where it is 14 high. That one is 28 x 10 on one side of the other wall,
+/// an aspect of sqrt(280) / 4 = 4.2, under the 5 a wall is taken from by default.
 #[test]
 fn a_wall_that_ends_past_a_crossing_or_is_lower_there_is_sewn() {
     let along = ([0.0, 28.0, 0.0], [90.0, 4.0, 24.0]);
     for (what, size, standing) in [("ends partway", [4.0, 60.0, 24.0], 60.0 * 22.0), ("lower", [4.0, 90.0, 14.0], 90.0 * 12.0)] {
         let mut s = plate_with_walls([90.0, 90.0], &[], &[along, ([28.0, 0.0, 0.0], size)]);
-        assert_joined_whole(&mut s, what, json!({}), 8_100.0 + 90.0 * 22.0 + standing);
+        assert_joined_whole(&mut s, what, json!({"min_aspect": 3}), 8_100.0 + 90.0 * 22.0 + standing);
     }
 }
 
