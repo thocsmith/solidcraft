@@ -573,6 +573,50 @@ mod tests {
         assert!((0.2..0.23).contains(&own), "{own}");
     }
 
+    /// The same with two arcs, whose sections are placed by points at the averages of the knots and
+    /// halfway between those: quarter circles of radius 20 at z = 0 and 30 at z = 60, and between
+    /// them a cubic with thirteenths cut in, 20 up. The common knots are 1/13 and 12/13. The mean
+    /// chord ratio is 0.328649 over the places of the union and 0.329318 over those of the common
+    /// knots, which is up to 0.0465 between the sections. At the parameters of the rows as given
+    /// it lies within the rows' movement times 1.7 (the three weights at 0.329) over 0.85, the
+    /// least homogeneous weight between the rows, so within twice the tolerance.
+    #[test]
+    fn fewer_knots_leave_the_loft_between_two_arcs_and_a_curve_where_it_was() {
+        let quarter = |r: f64, z: f64| {
+            let w = std::f64::consts::FRAC_1_SQRT_2;
+            Curve::Nurbs {
+                degree: 2,
+                points: vec![[r, 0.0, z, 1.0], [r, r, z, w], [0.0, r, z, 1.0]],
+                knots: vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            }
+        };
+        let cuts: Vec<f64> = (1..13).map(|i| f64::from(i) / 13.0).collect();
+        let bezier = [
+            [20.0, 0.0, 20.0],
+            [18.0, 24.0, 20.0],
+            [8.0, 10.0, 20.0],
+            [0.0, 24.0, 20.0],
+        ];
+        let rows = [
+            quarter(20.0, 0.0),
+            cut_cubic(bezier, &cuts),
+            quarter(30.0, 60.0),
+        ];
+        let k = Kernel::default();
+        let common = on_common_knots(&k, &rows, 1, UnitedKnots::No)
+            .unwrap()
+            .unwrap();
+        for row in &common {
+            assert!(matches!(row, Curve::Nurbs { points, .. } if points.len() == 6));
+        }
+        let united = sheet_points(&rows, UnitedKnots::Every);
+        let made = apart(&united, &sheet_points(&rows, UnitedKnots::No));
+        let tol = context_approx_tol_3d(&k, None, SmallTopoType::NormalSize);
+        assert!(made <= 2.0 * tol, "{made}");
+        let own = apart(&united, &sheet_points(&common, UnitedKnots::Every));
+        assert!((0.04..0.05).contains(&own), "{own}");
+    }
+
     /// Two sections are at 0 and 1 on any knots: no parameters are worked out for them.
     #[test]
     fn two_sections_are_given_no_parameters() {

@@ -396,6 +396,36 @@ fn a_loft_through_an_arc_saved_by_0_72_0_keeps_its_net_and_a_new_one_is_lighter(
     assert!(failed.len() == 1 && failed[0].contains("net it was made on"), "{failed:?}");
 }
 
+/// The same design as a build wrote it that had the polynomial half of this change alone (#34057)
+/// and lofted it anew: `format_pending` names `surface-loft-union-knots` and not
+/// `surface-loft-union-rational-knots`, and the loft has neither mark. That build skinned a column
+/// with an arc on the union, so the loft is marked `union_rational_knots` on open, the other step
+/// is not run again, and the Edit Face finds its net.
+#[test]
+fn a_loft_through_an_arc_saved_between_the_two_changes_keeps_its_net() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/arc-loft-edit-face-0.72.0.sc");
+    let mut opened = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
+    run(&mut opened, "doc.open", json!({"path": path}));
+    let mut design: Value = serde_json::from_str(&opened.doc.to_json()).unwrap();
+    let pending = design["format_pending"].as_array_mut().unwrap();
+    let before = pending.len();
+    pending.retain(|name| name != "surface-loft-union-rational-knots");
+    assert_eq!(pending.len() + 1, before, "written by this build with both changes");
+    assert!(pending.iter().any(|name| name == "surface-loft-union-knots"), "{pending:?}");
+    for f in design["features"].as_array_mut().unwrap().iter_mut().filter(|f| f["type"] == json!("surface_loft")) {
+        let loft = f.as_object_mut().unwrap();
+        loft.remove("union_knots");
+        loft.remove("union_rational_knots");
+    }
+    let s = Session::new(solidcraft_doc::Document::from_json(&design.to_string()).unwrap());
+    match &s.doc.find_feature("Loft").unwrap().kind {
+        FeatureKind::SurfaceLoft { union_knots, union_rational_knots, .. } => assert_eq!([*union_knots, *union_rational_knots], [false, true]),
+        _ => panic!("a surface loft"),
+    }
+    let errors: Vec<String> = s.model.results.iter().filter_map(|r| r.error.clone()).collect();
+    assert_eq!(errors, Vec::<String>::new(), "every feature builds, the Edit Face included");
+}
+
 /// The mark of a loft through an arc goes with its sections, as the other one does: kept by an OK
 /// in the loft's dialog and by an edit of something else, dropped by a new section, and left as an
 /// edit sets it. The kept net is the union, 2 × 7; the needed one 2 × 6 ([`arc_and_cubic`]). The new

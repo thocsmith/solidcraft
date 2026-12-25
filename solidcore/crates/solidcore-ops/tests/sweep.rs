@@ -2770,13 +2770,13 @@ fn a_loft_sheet_between_an_arc_and_a_curve_cut_apart_is_skinned_on_the_knots_the
 /// section is as smooth as it was, but halfway between them the speed jumps by 2.7e-5 and the
 /// curvature by 4e-6, past the 1.1e-5 and 1e-7 within which a skin takes a knot as smooth: it cuts
 /// its faces there. So the sheet on the exact union of the knots, which a loft saved before keeps
-/// ([`solidcore_ops::sweep::UnitedKnots::Every`]), has several faces. On the knots the sections need there is no full knot
-/// left to cut at.
+/// ([`UnitedKnots::Every`]), has several faces. On the knots the sections need there is no full
+/// knot left to cut at.
 #[test]
 fn a_loft_sheet_between_joints_moved_onto_one_knot_is_one_face() {
     use solidcore::nurbs::crv_basic::Curve as Nurb;
     use solidcore::nurbs::math::{CPoint, NOW};
-    use solidcore_ops::sweep::{loft_sheet_end_frames, loft_sheet_leaving, UnitedKnots};
+    use solidcore_ops::sweep::{loft_sheet_end_frames, loft_sheet_leaving};
     let shared = 0.5 + 4e-7;
     let section = |inner: [f64; 3], y: [f64; 7], z: f64| {
         let mut u = vec![0.0; 4];
