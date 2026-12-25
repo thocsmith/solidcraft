@@ -3043,16 +3043,14 @@ fn skinned_sheet(
     {
         return Err(Error::Argument);
     }
-    let rows: Vec<Vec<Curve>> = sections
-        .iter()
-        .map(|s| s.iter().map(nurbs_line).collect())
-        .collect();
+    let all: Vec<Curve> = sections.iter().flatten().map(nurbs_line).collect();
     let made = run("loft_sheet", |k| {
         // each column on the knots its curves need, not the exact union of theirs (#34057);
         // the rows as given where that fails
         common_knots::with_common_knots(
             k,
-            &rows,
+            &all,
+            n,
             |k, all| -> solidcore::Result<Out<(Brep, Traced)>> {
                 let mut made = parsed!(parse(k, all));
                 let unit = Extent1d::from_min_max(0.0, 1.0);
@@ -3263,11 +3261,8 @@ fn end_frames(
     run(name, |k| {
         if unit {
             // the sheet's frames: its rows on the knots `loft_sheet` skins them on (#34057)
-            let rows: Vec<Vec<Curve>> = sections
-                .iter()
-                .map(|s| s.iter().map(nurbs_line).collect())
-                .collect();
-            common_knots::with_common_knots(k, &rows, attempt)
+            let columns = sections.first().map_or(0, Vec::len);
+            common_knots::with_common_knots(k, all, columns, attempt)
         } else {
             attempt(k, all)
         }

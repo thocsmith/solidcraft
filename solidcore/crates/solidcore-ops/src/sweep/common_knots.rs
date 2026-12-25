@@ -53,23 +53,28 @@ pub fn on_united_knots<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// `attempt` on the curves of `rows` (section by section, flattened) with each column put on
-/// common knots ([`on_common_knots`]); where that changed a column and the attempt fails for
-/// any reason but the job's own stop ([`job_stopped`]), `attempt` again on `rows` as given: the
-/// loft as it was built before, with main's answer, a refusal included. Without a column
-/// changed, or inside [`on_united_knots`], the one attempt on `rows` as given.
+/// `attempt` on `all`, the sections' curves (section by section, `columns` to a section), with
+/// each column put on common knots ([`on_common_knots`]); where that changed a column and the
+/// attempt fails for any reason but the job's own stop ([`job_stopped`]), `attempt` again on
+/// `all` as given: the loft as it was built before, with main's answer, a refusal included.
+/// Without a column changed, or inside [`on_united_knots`], the one attempt on `all` as given.
+/// The curves are copied only once a column of them changes.
 ///
 /// # Errors
-/// The attempt's on the rows as given, and the job's stops.
+/// The attempt's on the curves as given, and the job's stops.
 pub(super) fn with_common_knots<T>(
     k: &mut Kernel,
-    rows: &[Vec<Curve>],
+    all: &[Curve],
+    columns: usize,
     mut attempt: impl FnMut(&mut Kernel, &[Curve]) -> solidcore::Result<Out<T>>,
 ) -> solidcore::Result<Out<T>> {
-    let flat = |rows: &[Vec<Curve>]| -> Vec<Curve> { rows.iter().flatten().cloned().collect() };
-    let mut common = rows.to_vec();
-    if !UNITED.with(Cell::get) && on_common_knots(k, &mut common)? {
-        match attempt(k, &flat(&common)) {
+    let common = if UNITED.with(Cell::get) {
+        None
+    } else {
+        on_common_knots(k, all, columns)?
+    };
+    if let Some(common) = common {
+        match attempt(k, &common) {
             Ok(Ok(made)) => return Ok(Ok(made)),
             Ok(Err(e))
                 if job_stopped(
@@ -94,7 +99,7 @@ pub(super) fn with_common_knots<T>(
             Ok(Err(_)) | Err(_) => {}
         }
     }
-    attempt(k, &flat(rows))
+    attempt(k, all)
 }
 
 /// Whether an error, `cancelled` or `out_of_fuel`, is the job's own stop, which no retry may
@@ -112,38 +117,43 @@ fn job_stopped(k: &Kernel, cancelled: bool, out_of_fuel: bool) -> bool {
                 .is_some())
 }
 
-/// Whether the parse ([`super::parse`]) takes as many curves as `rows` hold, and their reals:
+/// Whether the parse ([`super::parse`]) takes as many curves as `all` holds, and their reals:
 /// at most `curves` curves and `reals` reals in all ([`MAX_CURVES`], [`FLAT_MAX_LEN`]).
-fn within_parse_budget(rows: &[Vec<Curve>], curves: usize, reals: usize) -> bool {
-    let all = || rows.iter().flatten();
-    all().count() <= curves && all().map(flat_len).fold(0usize, usize::saturating_add) <= reals
+fn within_parse_budget(all: &[Curve], curves: usize, reals: usize) -> bool {
+    all.len() <= curves && all.iter().map(flat_len).fold(0usize, usize::saturating_add) <= reals
 }
 
-/// `rows` (the sections' curves, section by section, lines already NURBS lines) with each column
-/// of non-rational B-splines put on common knots where the kernel finds knots every curve of
-/// the column lets go of within the approximation tolerance. A column with an arc or a rational
-/// curve, a column where nothing goes or nothing is proved, and a column the kernel fails on
-/// keep their curves as given: the exact union the skin makes of them, as before, and so does a
+/// `all` (the sections' curves, section by section, `columns` to a section, lines already NURBS
+/// lines) with each column of non-rational B-splines put on common knots where the kernel finds
+/// knots every curve of the column lets go of within the approximation tolerance. A column with
+/// an arc or a rational curve, a column where nothing goes or nothing is proved, and a column the
+/// kernel fails on keep their curves as given: the exact union the skin makes of them, as before, and so does a
 /// column whose result has more points than a curve may (its union did). Rows the parse would
 /// refuse for their size, and a curve it would refuse, are left to it. The job's own stop
 /// (cancellation or its fuel, polled on the kernel's token before each column and all through
-/// its reduction) is passed on ([`job_stopped`]). Whether a column changed.
+/// its reduction) is passed on ([`job_stopped`]). `None`, and nothing copied, where no column
+/// changed.
 ///
 /// # Errors
 /// The job's stops.
-fn on_common_knots(k: &Kernel, rows: &mut [Vec<Curve>]) -> solidcore::Result<bool> {
-    // (a list the parse refuses is left to it, before any work on it)
-    if !within_parse_budget(rows, MAX_CURVES, FLAT_MAX_LEN) {
-        return Ok(false);
+fn on_common_knots(
+    k: &Kernel,
+    all: &[Curve],
+    columns: usize,
+) -> solidcore::Result<Option<Vec<Curve>>> {
+    // (a list the parse refuses is left to it, before any work on it or copy of it)
+    if columns == 0 || !within_parse_budget(all, MAX_CURVES, FLAT_MAX_LEN) {
+        return Ok(None);
     }
-    let mut changed = false;
+    let mut common: Option<Vec<Curve>> = None;
     let tol = context_approx_tol_3d(k, None, SmallTopoType::NormalSize);
-    let columns = rows.first().map_or(0, Vec::len);
     for col in 0..columns {
         k.check_cancelled(OP)?;
-        let Some(given) = rows
+        let Some(given) = all
             .iter()
-            .map(|r| r.get(col).and_then(nurb_of))
+            .skip(col)
+            .step_by(columns)
+            .map(nurb_of)
             .collect::<Option<Vec<NurbCurve>>>()
         else {
             continue;
@@ -169,18 +179,17 @@ fn on_common_knots(k: &Kernel, rows: &mut [Vec<Curve>]) -> solidcore::Result<boo
             // (any other error of the column's reduction: the column as given)
             Ok(Some(_) | None) | Err(_) => continue,
         };
-        for (row, c) in rows.iter_mut().zip(&made.curves) {
-            if let Some(slot) = row.get_mut(col) {
-                *slot = Curve::Nurbs {
-                    degree: c.degree(),
-                    points: c.cpts().iter().map(|p| [p.x, p.y, p.z, 1.0]).collect(),
-                    knots: c.knots().to_vec(),
-                };
-            }
+        let rows = common.get_or_insert_with(|| all.to_vec());
+        let column = rows.iter_mut().skip(col).step_by(columns);
+        for (slot, c) in column.zip(&made.curves) {
+            *slot = Curve::Nurbs {
+                degree: c.degree(),
+                points: c.cpts().iter().map(|p| [p.x, p.y, p.z, 1.0]).collect(),
+                knots: c.knots().to_vec(),
+            };
         }
-        changed = true;
     }
-    Ok(changed)
+    Ok(common)
 }
 
 /// The kernel's curve of a [`Curve::Nurbs`] the parse takes ([`nurbs`]: its degree, size,
@@ -228,9 +237,9 @@ mod tests {
 
     /// Two sections whose one column the kernel reduces: each one cubic, cut apart (the ops
     /// test `a_loft_sheet_between_sections_cut_apart_is_skinned_on_the_knots_they_need`).
-    fn cut_apart() -> Vec<Vec<Curve>> {
+    fn cut_apart() -> Vec<Curve> {
         vec![
-            vec![cut_cubic(
+            cut_cubic(
                 [
                     [0.0, 0.0, 0.0],
                     [1.0, 2.0, 0.0],
@@ -238,8 +247,8 @@ mod tests {
                     [3.0, 0.0, 0.0],
                 ],
                 &[0.25, 0.5, 0.75],
-            )],
-            vec![cut_cubic(
+            ),
+            cut_cubic(
                 [
                     [0.0, 0.0, 5.0],
                     [1.0, -1.0, 5.0],
@@ -247,7 +256,7 @@ mod tests {
                     [3.0, 1.0, 5.0],
                 ],
                 &[0.3, 0.6],
-            )],
+            ),
         ]
     }
 
@@ -283,34 +292,39 @@ mod tests {
         for e in [unported(), drop_limit, own_fuel] {
             let mut k = Kernel::default();
             let mut given = Vec::new();
-            let r = with_common_knots(&mut k, &rows, |_, all| -> solidcore::Result<Out<usize>> {
-                given.push(all.to_vec());
-                if given.len() == 1 {
-                    return Err(e.clone());
-                }
-                Ok(Ok(given.len()))
-            });
+            let r = with_common_knots(
+                &mut k,
+                &rows,
+                1,
+                |_, all| -> solidcore::Result<Out<usize>> {
+                    given.push(all.to_vec());
+                    if given.len() == 1 {
+                        return Err(e.clone());
+                    }
+                    Ok(Ok(given.len()))
+                },
+            );
             assert!(matches!(r, Ok(Ok(2))), "{e:?}: {r:?}");
             // the common-knot rows first, then the rows as given
             assert_ne!(given[0], given[1], "{e:?}");
-            assert_eq!(given[1], rows.concat(), "{e:?}");
+            assert_eq!(given[1], rows, "{e:?}");
         }
         let mut k = Kernel::default();
         let mut given = Vec::new();
-        let r = with_common_knots(&mut k, &rows, |_, all| -> solidcore::Result<Out<()>> {
+        let r = with_common_knots(&mut k, &rows, 1, |_, all| -> solidcore::Result<Out<()>> {
             given.push(all.to_vec());
             Ok(Err(Error::Argument))
         });
         assert!(matches!(r, Ok(Err(Error::Argument))));
-        assert_eq!((given.len(), &given[1]), (2, &rows.concat()));
+        assert_eq!((given.len(), &given[1]), (2, &rows));
 
         let mut calls = 0;
-        let r = with_common_knots(&mut k, &rows, |_, _| -> solidcore::Result<Out<()>> {
+        let r = with_common_knots(&mut k, &rows, 1, |_, _| -> solidcore::Result<Out<()>> {
             calls += 1;
             Err(SolidError::cancelled("t"))
         });
         assert!(matches!(r, Err(SolidError::Cancelled { .. })), "{r:?}");
-        let r = with_common_knots(&mut k, &rows, |_, _| -> solidcore::Result<Out<()>> {
+        let r = with_common_knots(&mut k, &rows, 1, |_, _| -> solidcore::Result<Out<()>> {
             calls += 1;
             Ok(Err(Error::Cancelled))
         });
@@ -319,9 +333,9 @@ mod tests {
 
         let counting = CancelToken::after_polls(u64::MAX);
         k.cancel = Some(counting.clone());
-        assert!(on_common_knots(&k, &mut rows.clone()).unwrap());
+        assert!(on_common_knots(&k, &rows, 1).unwrap().is_some());
         k.cancel = Some(CancelToken::with_fuel(counting.polls().unwrap()));
-        let r = with_common_knots(&mut k, &rows, |k, _| -> solidcore::Result<Out<()>> {
+        let r = with_common_knots(&mut k, &rows, 1, |k, _| -> solidcore::Result<Out<()>> {
             calls += 1;
             k.check_cancelled("t")?;
             Ok(Ok(()))
@@ -342,58 +356,54 @@ mod tests {
             given.push(all.to_vec());
             Ok(Ok(()))
         };
-        let r = on_united_knots(|| with_common_knots(&mut k, &rows, &mut attempt));
+        let r = on_united_knots(|| with_common_knots(&mut k, &rows, 1, &mut attempt));
         assert!(matches!(r, Ok(Ok(()))));
-        assert_eq!(given, vec![rows.concat()]);
+        assert_eq!(given, vec![rows.clone()]);
         let panicked =
             std::panic::catch_unwind(|| on_united_knots::<()>(|| panic!("in the scope")));
         assert!(panicked.is_err());
         given.clear();
-        let r = with_common_knots(&mut k, &rows, |_, all| -> solidcore::Result<Out<()>> {
+        let r = with_common_knots(&mut k, &rows, 1, |_, all| -> solidcore::Result<Out<()>> {
             given.push(all.to_vec());
             Ok(Ok(()))
         });
         assert!(matches!(r, Ok(Ok(()))));
         assert_eq!(given.len(), 1);
-        assert_ne!(given[0], rows.concat(), "the common-knot rows");
+        assert_ne!(given[0], rows, "the common-knot rows");
     }
 
-    /// A cancelled kernel stops before the first column (`CodeRabbit` on #35144): no column is
-    /// changed, and the cancellation is the answer.
+    /// A cancelled kernel stops before the first column (`CodeRabbit` on #35144): the
+    /// cancellation is the answer.
     #[test]
     fn a_cancelled_kernel_reduces_no_column() {
         let mut k = Kernel::default();
         let token = CancelToken::new();
         token.cancel();
         k.cancel = Some(token);
-        let mut rows = cut_apart();
-        let r = on_common_knots(&k, &mut rows);
+        let r = on_common_knots(&k, &cut_apart(), 1);
         assert!(matches!(r, Err(SolidError::Cancelled { .. })), "{r:?}");
-        assert_eq!(rows, cut_apart());
     }
 
     /// A stop inside the one column's reduction is the job's (`CodeRabbit` on #35144): cancelled
     /// at any of its polls past the one before the column, or out of fuel there, the reduction
-    /// answers with the stop, changes no column, and nothing is attempted on the rows as given.
+    /// answers with the stop, and nothing is attempted on the rows as given.
     #[test]
     fn a_stop_inside_a_column_is_passed_on() {
         let rows = cut_apart();
         let mut k = Kernel::default();
         let counting = CancelToken::after_polls(u64::MAX);
         k.cancel = Some(counting.clone());
-        assert!(on_common_knots(&k, &mut rows.clone()).unwrap());
+        assert!(on_common_knots(&k, &rows, 1).unwrap().is_some());
         let polls = counting.polls().unwrap();
         assert!(polls > 2, "{polls}");
         for n in 2..=polls {
             k.cancel = Some(CancelToken::after_polls(n));
-            let mut common = rows.clone();
-            let r = on_common_knots(&k, &mut common);
+            let r = on_common_knots(&k, &rows, 1);
             assert!(matches!(r, Err(SolidError::Cancelled { .. })), "{n}: {r:?}");
-            assert_eq!(common, rows, "{n}");
         }
         k.cancel = Some(CancelToken::with_fuel(2));
         let mut calls = 0;
-        let r = with_common_knots(&mut k, &rows, |_, _| -> solidcore::Result<Out<()>> {
+        let r = with_common_knots(&mut k, &rows, 1, |_, _| -> solidcore::Result<Out<()>> {
             calls += 1;
             Ok(Ok(()))
         });
@@ -423,7 +433,7 @@ mod tests {
     /// which refuses it, and the reparameterisation never makes it a clamped curve.
     #[test]
     fn a_curve_the_parse_refuses_is_left_to_it() {
-        let points = match &cut_apart()[0][0] {
+        let points = match &cut_apart()[0] {
             Curve::Nurbs { points, .. } => points.clone(),
             _ => Vec::new(),
         };
@@ -433,12 +443,10 @@ mod tests {
             knots: vec![0.0, 0.0, 0.0, 0.125, 0.5, 1.0, 1.5, 2.0, 2.0, 2.0, 2.0],
         };
         assert!(nurb_of(&bad).is_none());
-        assert!(nurb_of(&cut_apart()[0][0]).is_some());
+        assert!(nurb_of(&cut_apart()[0]).is_some());
         let k = Kernel::default();
         let mut rows = cut_apart();
-        rows[0][0] = bad;
-        let before = rows.clone();
-        assert!(!on_common_knots(&k, &mut rows).unwrap());
-        assert_eq!(rows, before);
+        rows[0] = bad;
+        assert_eq!(on_common_knots(&k, &rows, 1).unwrap(), None);
     }
 }
