@@ -523,6 +523,19 @@ mod tests {
         assert_eq!(default(&mm, "0"), "0 mm");
     }
 
+    /// A bound shown to the user is never smaller than the bound: three figures, rounded up.
+    #[test]
+    fn a_length_shown_as_at_most_is_rounded_up() {
+        let mm = Document::default();
+        let inches = Document { units: "in".into(), ..Document::default() };
+        for (value, expected) in [(0.053247, "0.0533 mm"), (0.6743, "0.675 mm"), (0.1, "0.1 mm"), (12.341, "12.4 mm"), (1e-11, "0.000001 mm")] {
+            assert_eq!(shown_at_most(&mm, value), expected, "{value}");
+        }
+        assert_eq!(shown_at_most(&mm, 0.0), "0 mm");
+        // 0.6743 mm is 0.026547 in.
+        assert_eq!(shown_at_most(&inches, 0.6743), "0.0266 in");
+    }
+
     #[test]
     fn a_decimal_comma_survives_the_design_unit() {
         // The unit wraps the text in parentheses, where a comma stays decimal (#9408).

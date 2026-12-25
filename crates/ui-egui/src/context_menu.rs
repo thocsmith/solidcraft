@@ -5324,6 +5324,9 @@ mod tests {
             let sk = &state.sketch(sid).unwrap().sketch;
             sk.curves[sk.curve_index(id).unwrap()].kind.point_ids()
         };
+        // #34065: Rebuild Spline comes without parameters: it opens its window on the spline.
+        let item = menu.iter().find(|item| item.id == "sketch.spline.rebuild").expect("a control point spline offers Rebuild Spline");
+        assert_eq!((item.label.as_str(), item.params.clone(), item.enabled), ("Rebuild Spline", None, true));
         let mut reversed = points(&h, &control);
         reversed.reverse();
         h.step(&json!({"click":{"handle":"menu:sketch.spline.reverse"}})).unwrap();
@@ -5337,6 +5340,7 @@ mod tests {
         let item = menu.iter().find(|item| item.id == "sketch.spline.insert_point").expect("a fit spline offers Add Spline Point");
         assert_eq!(item.label, "Add Spline Point");
         assert!(item.enabled);
+        assert!(menu.iter().any(|item| item.id == "sketch.spline.rebuild"), "a fit spline offers Rebuild Spline");
         let p = item.params.clone().unwrap();
         assert_eq!(p["curve"], json!(fit));
         let clicked = cad_values::Vec2::new(p["at"][0].as_f64().unwrap(), p["at"][1].as_f64().unwrap());
@@ -5347,6 +5351,26 @@ mod tests {
         let sk = &state.sketch(sid).unwrap().sketch;
         let added = sk.point(sk.curves[sk.curve_index(&fit).unwrap()].kind.point_ids()[2]).unwrap();
         assert!(added.dist(at) < 0.5, "the new fit point is where the menu was opened: {added:?}");
+
+        // The item opens the window with the clicked spline in it, and changes nothing yet.
+        close(&mut h.app);
+        let at = spot(&h, &fit, 0);
+        h.step(&json!({"click":{"world":[at.x,at.y,0]},"button":"right"})).unwrap();
+        h.step(&json!({"click":{"handle":"menu:sketch.spline.rebuild"}})).unwrap();
+        let d = h.app.dialog.as_ref().expect("the Rebuild Spline window");
+        assert!(matches!(d.kind, crate::dialogs::Kind::SketchModify(crate::sketch_modify_ui::Mod::RebuildSpline { .. })), "{:?}", d.kind);
+        assert_eq!(d.inputs[0].items, vec![Sel::SketchCurve { id: fit.clone(), sketch: None }]);
+        assert_eq!(count(&h, &fit), 5);
+        h.step(&json!({"click":{"handle":"dialog:cancel"}})).unwrap();
+        h.settle();
+
+        // An equation curve follows its formulas and is not offered it.
+        let wave = h.app.run("sketch.equation_curve", json!({"x":"t / 9","y":"20 + 2 * sin(t)","start":"0","end":"360"})).unwrap()["curve"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        h.app.session.selection = vec![Sel::SketchCurve { id: wave, sketch: None }];
+        assert!(items(&h.app, &Target::Viewport).iter().all(|item| item.id != "sketch.spline.rebuild"));
     }
 
     /// #10783: a right-click on one of a spline's points offers Remove Spline Point, and the item

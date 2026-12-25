@@ -1295,14 +1295,15 @@ fn adopt_dialog(app: &mut SolveApp, mut prepared: solidcraft_engine::ComputedCom
         // The turns and pitch the helix made, which its end angle can round.
         let offset = offset.or_else(|| (id == crate::dialogs_helix::COMMAND).then(|| crate::dialogs_helix::status(&reply)).flatten());
         // How far a rebuilt spline moved, and how many control points it has now.
-        let rebuilt = (id == "sketch.spline.rebuild").then(|| crate::sketch_modify_ui::rebuild_status(&app.session.doc, &reply)).flatten();
+        let offset =
+            offset.or_else(|| (id == "sketch.spline.rebuild").then(|| crate::sketch_modify_ui::rebuild_status(&app.session.doc, &reply)).flatten());
         // What an edit has to say of its feature: an older loft that follows its rails from now on.
         // (One after the history marker is not built: the status of a finished command says that.)
         let edited = (id == "timeline.redefine" && reply["rolled_back"] != json!(true))
             .then(|| crate::tools::result_note(&reply).map(str::to_string))
             .flatten();
         app.command_completed(&id, Ok(reply))?;
-        if let Some(why) = stop.or(offset).or(edited).or(rebuilt) {
+        if let Some(why) = stop.or(offset).or(edited) {
             app.set_status(why, false);
         }
     }
@@ -6960,7 +6961,7 @@ fn missing_pick(error: &str) -> bool {
 }
 
 /// A refusal that is guidance, not a failure of the design, so the dialog offers nothing to
-/// report (#10181): the command is not available here, the pick is in the sketch already, or
+/// report (#10181): the command is not available here, the pick is in the sketch already,
 /// Frame Member took back a pick that would make it fail, or Rebuild Spline's values do not fit.
 fn context_refusal(app: &SolveApp, d: &Dialog, error: &str) -> bool {
     matches!(&d.kind, Kind::SketchModify(k) if crate::sketch_modify_ui::rebuild_guidance(k, error))
@@ -7028,6 +7029,10 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
     if d.error.is_none() && app.preview.error.is_none() {
         ui.data_mut(|m| m.remove::<String>(shown_id));
     }
+    // A Rebuild Spline says how far the curve moves, before OK.
+    if let Some(note) = crate::sketch_modify_ui::rebuild_note(app, d) {
+        render_region(ui, [Field::status("rebuild_spline_within", &note)]);
+    }
     // A click the waiting pick field does not take: what that field is for, plainly (#10428).
     // Under the fold in a short window, a new note scrolls into view once, as a refusal does.
     let note_shown_id = egui::Id::unique("sc_dialog_pick_refused_shown");
@@ -7039,10 +7044,6 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
         }
     } else {
         ui.data_mut(|m| m.remove::<&'static str>(note_shown_id));
-    }
-    // A Rebuild Spline says how far the curve moves, before OK.
-    if let Some(note) = crate::sketch_modify_ui::rebuild_note(app, d) {
-        render_region(ui, [Field::status("rebuild_spline_within", &note)]);
     }
     if let Some(error) = d.error.as_ref().or(app.preview.error.as_ref()).cloned() {
         // "Select the curves to offset first" is not a failure: nothing is picked yet. The header hint
