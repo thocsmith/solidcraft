@@ -1123,12 +1123,26 @@ mod tests {
         for c in e.ends {
             assert_eq!(front.at_corner(c).count(), 3);
         }
-        // the two corners now lie on other faces: solved from those, without S2
+        // a block's faces at the ends of an edge are parallel, so no corner is on both
+        assert_eq!(front.carried(&images, 0.0, 1.0), None);
+        // one of them leaning towards the edge's own two instead, the two corners the closing made
+        // are solved from the faces they lie on now, without S2
+        let own_ways = own
+            .iter()
+            .fold(Vec3::ZERO, |sum, f| sum + front.planes[f].normal);
+        let leaning = front.planes.get_mut(&met[0].1.faces[0]).unwrap();
+        let way = leaning.normal + own_ways * 0.25;
+        *leaning = datum::Plane::from_normal(leaning.origin, way).unwrap();
         let carried = front.carried(&images, 0.0, 1.0).unwrap();
         assert_eq!(carried.len(), 12);
+        let mut solved = 0;
         for (i, ends) in carried {
             for (end, p) in ends.into_iter().enumerate() {
                 let corner = front.edges[i].ends[end];
+                if !e.ends.contains(&corner) {
+                    continue;
+                }
+                solved += 1;
                 let faces: BTreeSet<FaceId> = front
                     .at_corner(corner)
                     .flat_map(|(_, e)| e.faces.iter().copied())
@@ -1140,5 +1154,7 @@ mod tests {
                 }
             }
         }
+        // three edges at each of the two
+        assert_eq!(solved, 6);
     }
 }
