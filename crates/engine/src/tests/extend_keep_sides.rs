@@ -74,6 +74,23 @@ fn the_option_is_off_unless_asked_for_and_saves_what_it_found() {
     }
 }
 
+/// Up to an upright sheet at x = 30, alone or the nearer of two, and up to the plane there, the foot
+/// stays on the arch as by the distance.
+#[test]
+fn a_kept_side_reaches_a_target_on_the_arch() {
+    for up_to in [json!({"body": "Near"}), json!([{"body": "Far"}, {"body": "Near"}]), json!({"origin": [30, 0, 0], "normal": [1, 0, 0]})] {
+        let mut s = fin_on_an_arch();
+        upright(&mut s, "Near", [[30, -50], [30, 50]], -20, 80);
+        upright(&mut s, "Far", [[45, -50], [45, 50]], -20, 80);
+        let mut p = by_30(json!([{"body": "Base"}]));
+        p.as_object_mut().unwrap().remove("distance");
+        p["up_to"] = up_to.clone();
+        run(&mut s, "surface.extend", p);
+        let want = over(40.0) + over(30.0);
+        assert!((area(&mut s, "Fin") - want).abs() < 1e-3, "{up_to}: {}, not {want}", area(&mut s, "Fin"));
+    }
+}
+
 /// The arch ends at x = 50. Extended by 60 the foot goes on along its circle, to
 /// z = √(R² − 60²) − R, and the reply names the arch it runs past.
 #[test]
@@ -147,4 +164,17 @@ fn what_keeps_no_sides_is_refused_with_the_reason() {
         assert!(e.contains(why), "{p}: {e}");
         assert_eq!(s.doc.features.len(), before);
     }
+}
+
+/// `extend-fin-off-its-arch-0.72.0.sc`, saved by SolidCraft 0.72.0: the fin extended by 30 without the
+/// option. It opens as it was saved, its new foot flat: 30 × 40 more.
+#[test]
+fn an_extension_off_its_arch_saved_by_0_72_0_opens_the_same() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/extend-fin-off-its-arch-0.72.0.sc");
+    let mut s = Session::default();
+    run(&mut s, "doc.open", json!({"path": path}));
+    assert!((area(&mut s, "Fin") - over(40.0) - 1200.0).abs() < 1e-3, "{}", area(&mut s, "Fin"));
+    s.settle_recheck(true);
+    assert!(s.model.results.iter().all(|r| r.error.is_none()));
+    assert!((area(&mut s, "Fin") - over(40.0) - 1200.0).abs() < 1e-3, "{}", area(&mut s, "Fin"));
 }
