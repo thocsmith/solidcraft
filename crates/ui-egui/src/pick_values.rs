@@ -355,6 +355,8 @@ pub(crate) struct Cards<'a> {
     lines: &'a SheetLines,
     /// Whether the edges beside the picked ones are lengthened too (Extend).
     neighbours: bool,
+    /// Open the section as it is drawn: the feature being opened has sizes of its own in it.
+    pub reveal: bool,
     /// The two places a face's size can vary between: those the main row's does (Offset).
     places: Option<[Vec3; 2]>,
     /// The cards an edited feature was opened with whose size varies between places of their own.
@@ -364,7 +366,7 @@ pub(crate) struct Cards<'a> {
 
 impl<'a> Cards<'a> {
     pub(crate) fn new(s: &'a Session, lines: &'a SheetLines, neighbours: bool) -> Self {
-        Self { s, lines, neighbours, places: None, kept: Vec::new(), pointed: Pointed::default() }
+        Self { s, lines, neighbours, reveal: false, places: None, kept: Vec::new(), pointed: Pointed::default() }
     }
 
     /// The cards of picked faces, whose sizes can vary between the places picked in `inputs` while
@@ -484,7 +486,7 @@ pub(crate) fn rows(
     let cards = drafts.iter_mut().map(|d| d.field(words, main)).collect();
     let list = format!("{}_list", words.id);
     let scroll = Field::accessory(&list, Accessory::Scroll { visible_rows: SHOWN, children: cards });
-    let enter = render(host, [Field::section(words.id, words.title, false, vec![scroll])]);
+    let enter = render(host, [Field::section(words.id, words.title, false, vec![scroll]).reveal(std::mem::take(&mut on.reveal))]);
     let mut pointed = Pointed::default();
     own.clear();
     for mut d in drafts {

@@ -5470,6 +5470,20 @@ fn extend_dialog_sends_no_distances_per_edge_with_another_extent() {
     assert_eq!(extend_sent(&h)["distance"], "5 mm", "unchanged, the saved distances are kept");
 }
 
+/// Distance per Edge starts folded, and opens for a feature that has a distance in it: Edit Feature
+/// hides none that is in use.
+#[test]
+fn extend_opens_distance_per_edge_for_a_saved_one() {
+    for (distance, opens) in [(json!("5 mm"), false), (json!(["5 mm", "10 mm"]), true)] {
+        let mut h = sheet_and_wall();
+        h.app.run("surface.extend", json!({"body":"Sheet","edges":[X20, Y20],"distance":&distance})).unwrap();
+        h.frames(4);
+        edit_last(&mut h);
+        assert!(section_shown());
+        assert_eq!(crate::scenario::handle_at("dialog:extend_edges:1").is_some(), opens, "{distance}");
+    }
+}
+
 /// Another Extend with remembered values has the last one's Distance, and none of its cards.
 #[test]
 fn extend_dialog_does_not_remember_distances_of_single_edges() {
@@ -6104,6 +6118,21 @@ fn offset_dialog_varies_across_one_face_between_two_with_their_own() {
     pick_place(&mut h, crate::varying_places::START_POINT, [50.0, 0.0, 0.0]);
     let moved = json!({"sizes": [{"at": [50.0, 0.0, 0.0], "size": "2 mm"}, {"at": [80.0, 0.0, 0.0], "size": "1.5 mm"}]});
     assert_eq!(extend_sent(&h)["distance"], json!(["3 mm", moved, "1.5 mm"]));
+}
+
+/// Distance per Face starts folded, and opens for a feature that has a distance in it: Edit Feature
+/// hides none that is in use.
+#[test]
+fn offset_opens_distance_per_face_for_a_saved_one() {
+    for (own, opens) in [("", false), ("2 mm", true)] {
+        let mut h = corner_sheet();
+        open_offset_at(&mut h, &WALLS, "1 mm");
+        type_face_card(&mut h, 1, own);
+        press_ok(&mut h);
+        edit_last(&mut h);
+        assert!(crate::scenario::rect_of("dialog:section:ui.distance_per_face").is_some());
+        assert_eq!(crate::scenario::handle_at("dialog:offset_faces:1").is_some(), opens, "{own}");
+    }
 }
 
 /// A face's own switch starts from what the face has: with nothing typed, the window's sizes at both

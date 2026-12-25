@@ -33,13 +33,15 @@ crate::dialog_descriptor::dialog_descriptors! {
         // `own`: the picked faces with a distance of their own (Distance per Face). `varies`: the
         // Distance changes evenly from the start point to `end` at the end point, two pick boxes of
         // their own ([`crate::varying_places`]). `saved`: the distances an edited feature was opened
-        // with. `for_feature` fills them in and `commands` sends what they make.
+        // with. `for_feature` fills them in and `commands` sends what they make. `show_own`: open
+        // Distance per Face, which holds `own`, once when it is next drawn.
         Offset("surface.offset", "OFFSET SURFACE", [("Faces", FACES, true)],
             FeatureKind::SurfaceOffset { distance, chain, .. }) {
             distance: String = "2 mm".into() => distance.to_string(),
             varies: bool = false => false,
             end: String = String::new() => String::new(),
             own: Vec<PickValue> = Vec::new() => Vec::new(),
+            show_own: bool = false => false,
             saved: Option<Box<SavedValues>> = None => None,
             chain: bool = false => *chain,
         } => json!({"distance": distance});
@@ -72,11 +74,13 @@ crate::dialog_descriptor::dialog_descriptors! {
         // (Extend the target too, [`extend_options`]); sent with a whole body only (`commands`).
         // `own`: the picked edges with a distance of their own (Distance per Edge), and `saved` the
         // distances an edited feature was opened with ([`crate::pick_values`]); both are filled in
-        // by `for_feature`, and `commands` sends the list they make.
+        // by `for_feature`, and `commands` sends the list they make. `show_own`: open Distance per
+        // Edge, which holds them, once when it is next drawn.
         Extend("surface.extend", "EXTEND", [("Edges", EDGES, true)],
             FeatureKind::SurfaceExtend { distance, up_to, mode, angle, extend_target, .. }) {
             distance: String = "10 mm".into() => distance.to_string(),
             own: Vec<PickValue> = Vec::new() => Vec::new(),
+            show_own: bool = false => false,
             saved: Option<Box<SavedValues>> = None => None,
             to_object: bool = false => matches!(up_to, Some(ExtendTo::Plane(_) | ExtendTo::Face(_) | ExtendTo::Body(_) | ExtendTo::Point(_) | ExtendTo::Vertex(_))),
             each_other: bool = false => matches!(up_to, Some(ExtendTo::EachOther)),
@@ -870,7 +874,7 @@ pub(crate) fn rows(
                 [Field::choice("th_op", "Operation", operation, &crate::dialogs_new_component::LABELS).reveals(&[crate::dialogs::targets::TARGETS])],
             );
         }
-        Surf::Extend { distance, own, to_object, each_other, bounds, mode, angle, flip, .. } => {
+        Surf::Extend { distance, own, show_own, to_object, each_other, bounds, mode, angle, flip, .. } => {
             let mut extent = if *bounds {
                 3
             } else if *each_other {
@@ -906,6 +910,7 @@ pub(crate) fn rows(
                 // Only a sheet that goes on as it is, its neighbouring edges with it, takes a
                 // distance that varies along an edge.
                 let varies = *mode == 0;
+                cards.reveal = std::mem::take(show_own);
                 enter |= crate::pick_values::rows(host, cards, &words, crate::pick_values::Main::plain(distance), own, items(inputs, 0), varies);
             }
             // Back to Bounds is the surface itself: no Type or Continuity to choose.
@@ -952,7 +957,7 @@ pub(crate) fn rows(
             render(host, [Field::segments("symmetric", "Direction", &mut dir, &["One Side", "Symmetric"], &[])]);
             *symmetric = dir == 1;
         }
-        Surf::Offset { distance, varies, end, own, saved, chain } => {
+        Surf::Offset { distance, varies, end, own, show_own, saved, chain } => {
             // Greyed while every face has a distance of its own: there is none it would move.
             let main = crate::pick_values::Main::varying(distance, *varies, end, None);
             let moves = crate::pick_values::uses_main(main, own, items(inputs, 0));
@@ -968,6 +973,7 @@ pub(crate) fn rows(
                 varies: ["ui.varies_across_face", tr!("ui.varies_across_face_tip")],
             };
             cards.across(*varies, inputs, saved.as_deref());
+            cards.reveal = std::mem::take(show_own);
             let main = crate::pick_values::Main::varying(distance, *varies, end, None);
             enter |= crate::pick_values::rows(host, cards, &words, main, own, items(inputs, 0), false);
             render(host, [Field::section("offset_options", "Options", true, vec![Field::toggle("chain", "Tangent chain", chain)])]);
@@ -1826,7 +1832,7 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                 ("surface.patch", p)
             }
         }
-        Surf::Offset { distance, varies, end, own, saved, chain } => {
+        Surf::Offset { distance, varies, end, own, saved, chain, .. } => {
             need(0, "the faces to offset")?;
             let (body, faces) = body_and_faces(items(inputs, 0))?;
             if faces.is_empty() {
@@ -2582,10 +2588,11 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                 _ => *frame,
             };
             let sizes = crate::pick_values::saved_offset(faces.len(), distance, face_distances, varying, &at);
-            if let Surf::Offset { distance: main, varies, end, own, saved: opened, .. } = &mut k
+            if let Surf::Offset { distance: main, varies, end, own, show_own, saved: opened, .. } = &mut k
                 && let Some((shown, cards, as_saved)) = crate::pick_values::restored(&picked, &sizes, true)
             {
                 *main = shown.size;
+                *show_own = !cards.is_empty();
                 *own = cards;
                 *opened = Some(Box::new(as_saved));
                 if let Some((places, last)) = shown.varies {
@@ -2833,13 +2840,14 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             } else {
                 edges.iter().map(edge).collect()
             };
-            if let Surf::Extend { distance: main, own, saved: opened, .. } = &mut k {
+            if let Surf::Extend { distance: main, own, show_own, saved: opened, .. } = &mut k {
                 let frame = saved(body.as_ref());
                 let sizes = crate::pick_values::saved_extend(edges.len(), distance, edge_distances, varying, |at| {
                     solidcraft_engine::doc::apply_point(&frame, at)
                 });
                 if let Some((shown, cards, as_saved)) = crate::pick_values::restored(&picked, &sizes, false) {
                     *main = shown.size;
+                    *show_own = !cards.is_empty();
                     *own = cards;
                     *opened = Some(Box::new(as_saved));
                 }

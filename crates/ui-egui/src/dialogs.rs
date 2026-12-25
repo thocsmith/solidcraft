@@ -9562,16 +9562,18 @@ fn recall(app: &SolveApp, dialog: &mut Dialog) {
             Kind::Surface(crate::dialogs_surface::Surf::Boundary { curves: fresh, .. }),
         ) => curves.clone_from(fresh),
         // The Distance comes back; the distances of single edges were kept on that dialog's picks.
-        (Kind::Surface(crate::dialogs_surface::Surf::Extend { own, saved, .. }), _) => {
+        (Kind::Surface(crate::dialogs_surface::Surf::Extend { own, show_own, saved, .. }), _) => {
             own.clear();
+            *show_own = false;
             *saved = None;
         }
         // The Distance or Thickness comes back. What was set on single faces, and the places a
         // size varied between, were that dialog's picks.
-        (Kind::Surface(crate::dialogs_surface::Surf::Offset { varies, end, own, saved, .. }), _) => {
+        (Kind::Surface(crate::dialogs_surface::Surf::Offset { varies, end, own, show_own, saved, .. }), _) => {
             *varies = false;
             end.clear();
             own.clear();
+            *show_own = false;
             *saved = None;
         }
         (Kind::Surface(crate::dialogs_surface::Surf::Thicken { varies, end, saved, .. }), _) => {
