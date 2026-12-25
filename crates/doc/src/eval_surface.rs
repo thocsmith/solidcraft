@@ -132,7 +132,16 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                 }
                 for (k, (i, found)) in profiles_3d.iter().zip(crate::patch_loops(ss, profiles_3d, loops_3d)).enumerate() {
                     let named = loops_3d.get(k).filter(|l| l.names(ss.feature, *i));
-                    let p = found.and_then(|k| ss.profiles_3d.get(k)).ok_or_else(|| no_planar_loop(ss, *i, named))?;
+                    let (at, p) = found.and_then(|at| Some((at, ss.profiles_3d.get(at)?))).ok_or_else(|| no_planar_loop(ss, *i, named))?;
+                    if named.is_some_and(|l| crate::patch_loop_mostly_new(ss, l, at)) {
+                        append_warning(
+                            warning,
+                            format!(
+                                "most of the loop of this patch was drawn again in sketch `{}`: it uses the only loop there that fits; if that is another one, edit the patch and pick its boundary again",
+                                ss.name
+                            ),
+                        );
+                    }
                     made.push(kernel::patch_region(&p.plane, &p.region)?);
                 }
                 made.extend(loop_3d_patches(doc, ss, f.component, spatial_loops, *crown)?);
