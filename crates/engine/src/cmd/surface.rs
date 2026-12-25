@@ -13592,12 +13592,12 @@ mod tests {
     #[cfg(feature = "solidcore")]
     fn bowed(s: &mut Session, name: &str, turned: bool, z: [f64; 2]) {
         let points = [[-50.0, -10.0], [-85.0 / 3.0, -8.0], [-20.0 / 3.0, -8.0], [15.0, -10.0]];
-        splined(s, name, &points.map(|[x, y]| if turned { [y, x] } else { [x, y] }), z);
+        spline_on_plan(s, name, &points.map(|[x, y]| if turned { [y, x] } else { [x, y] }), z);
     }
 
     /// An upright sheet, `z` low to high, over the spline with the control points `points` on plan.
     #[cfg(feature = "solidcore")]
-    fn splined(s: &mut Session, name: &str, points: &[[f64; 2]], z: [f64; 2]) {
+    fn spline_on_plan(s: &mut Session, name: &str, points: &[[f64; 2]], z: [f64; 2]) {
         let sk = format!("{name} sketch");
         run(s, "sketch.create", json!({"plane": {"origin": [0, 0, z[0]], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": sk}));
         let id = run(s, "sketch.spline.control_point", json!({"points": points}))["created"]["curves"][0].clone();
@@ -13730,13 +13730,13 @@ mod tests {
                 let points = [[6.0, 0.0], [24.0, 3.0], [42.0, 3.0], [60.0, 0.0]].map(|p| p.map(|x| k * x));
                 let up = [-10.0 * k, 10.0 * k];
                 sheet(s, "XY", "Base", [-40.0 * k, -40.0 * k], [40.0 * k, 40.0 * k]);
-                splined(s, "A", &points, up);
+                spline_on_plan(s, "A", &points, up);
                 let turned = points.map(|[x, y]| [if moved { y - 7.0 * k } else { y }, x]);
                 if !moved {
-                    return splined(s, "B", &turned, up);
+                    return spline_on_plan(s, "B", &turned, up);
                 }
                 run(s, "component.create", json!({"name": "Part", "grounded": false}));
-                splined(s, "B", &turned, up);
+                spline_on_plan(s, "B", &turned, up);
                 run(s, "component.activate", json!({"component": "root"}));
                 run(s, "occurrence.move", json!({"occurrence": "Part:1", "space": "world", "translate": [7.0 * k, 0, 0]}));
             }
@@ -13765,8 +13765,8 @@ mod tests {
             let points = [[6.0, 0.0], [24.0, bow], [42.0, bow], [60.0, 0.0]];
             let draw = |s: &mut Session| {
                 sheet(s, "XY", "Base", [-40.0, -40.0], [40.0, 40.0]);
-                splined(s, "A", &points, [-10.0, 10.0]);
-                splined(s, "B", &points.map(|[x, y]| [y, x]), [-10.0, 10.0]);
+                spline_on_plan(s, "A", &points, [-10.0, 10.0]);
+                spline_on_plan(s, "B", &points.map(|[x, y]| [y, x]), [-10.0, 10.0]);
             };
             let near = |_: f64| 200.0 * bow;
             for keep in [[20.0, -20.0, 0.0], [-20.0, 20.0, 0.0]] {
@@ -13797,7 +13797,7 @@ mod tests {
             let base = |s: &mut Session| sheet(s, "XY", "Base", [-40.0 * k, -40.0 * k], [40.0 * k, 40.0 * k]);
             let over = |s: &mut Session, name: &str, points: &[[f64; 2]]| {
                 let points: Vec<[f64; 2]> = points.iter().map(|p| p.map(|x| k * x)).collect();
-                splined(s, name, &points, up);
+                spline_on_plan(s, name, &points, up);
             };
             let apart = |s: &mut Session| {
                 base(s);
