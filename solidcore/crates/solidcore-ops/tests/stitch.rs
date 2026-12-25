@@ -1,6 +1,7 @@
 //! The stitch and merge family on boxes.
 #![allow(clippy::unwrap_used)]
 
+use solidcore::math::det;
 use solidcore_ops::boolean::union_all;
 use solidcore_ops::stitch::{gather, open_edges, sew, stitch};
 use solidcore_ops::sweep::{extrude, planar_faces, Curve, DraftCorner};
@@ -550,7 +551,7 @@ fn more_sheets_on_a_line_are_joined_as_far_as_they_can_be() {
         spans
             .iter()
             .map(|&(low, high, turns)| {
-                let (s, c) = (turns * std::f64::consts::TAU).sin_cos();
+                let (s, c) = det::sin_cos(turns * std::f64::consts::TAU);
                 sheet_on_a_line([c, s], [low, high], 0.0)
             })
             .collect()
@@ -588,7 +589,7 @@ fn sheets_on_an_arc_sew_in_every_order() {
         .unwrap()
     };
     let ring = |end: f64, other: f64| {
-        let (s, c) = end.to_radians().sin_cos();
+        let (s, c) = det::sin_cos(end.to_radians());
         let (inner, outer) = (other.min(40.0), other.max(40.0));
         // round the outer arc, in, back along the inner one turned over, and out
         let back = Curve::Arc {
