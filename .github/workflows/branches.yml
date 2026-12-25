@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"r35142","sha":"caedf12b0cb4c2a3830b5913c38721d6c8ef51e7"},{"run":"rmidwalls","sha":"1678069ca17f12112dcaf2ca1498675ec64941fe"},{"run":"r32961","sha":"7931c0869dec7d6e2b6381155cdd71716e73b128"}]
+        include: [{"run":"r32961","sha":"7931c0869dec7d6e2b6381155cdd71716e73b128"},{"run":"rmidwalls","sha":"1678069ca17f12112dcaf2ca1498675ec64941fe"},{"run":"r35142","sha":"caedf12b0cb4c2a3830b5913c38721d6c8ef51e7"},{"run":"r35565","sha":"c6e4a7ba73b83802820659a11fe82c7159a9c2ee"}]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

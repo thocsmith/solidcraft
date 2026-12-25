@@ -2,7 +2,11 @@
 
 A row is `name|root or sc|command`. A failing gate-* row stops the list; any other failure is noted and the list goes on.
 A row that needs a file the runner doesn't have is named as not run."""
-import os, re, shlex, subprocess, sys, time
+import os, re, shutil, subprocess, sys, time
+
+def free_gb():
+    return shutil.disk_usage(".").free // 2**30
+
 
 summary = open(os.environ.get("GITHUB_STEP_SUMMARY", os.devnull), "a")
 summary.write("| check | result | seconds |\n|---|---|---|\n")
@@ -25,6 +29,10 @@ for line in open(sys.argv[1]):
     elif time.time() - begun > slow:
         result = "not run: out of time"
     if result is None:
+        if free_gb() < 14:  # a full disk ends the runner and loses the log: drop the other workspace's build
+            other = "target" if where in ("sc", "solidcore") else "solidcore/target"
+            print(f"{free_gb()} GB free: removing {other}", flush=True)
+            shutil.rmtree(other, ignore_errors=True)
         print(f"::group::{name}: {command}", flush=True)
         tail = []
         run = subprocess.Popen(["bash", "-c", command], cwd="solidcore" if where in ("sc", "solidcore") else ".",
@@ -49,7 +57,7 @@ for line in open(sys.argv[1]):
             if name.startswith("gate"):
                 stop = name
     took = int(time.time() - began)
-    print(f"ROW {name}: {result} [{took} s]", flush=True)
+    print(f"ROW {name}: {result} [{took} s, {free_gb()} GB free]", flush=True)
     summary.write(f"| {name} | {result} | {took} |\n")
 summary.close()
 print("FAILED:", ", ".join(failed) if failed else "none")
