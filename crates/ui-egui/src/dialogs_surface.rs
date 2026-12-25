@@ -1,6 +1,6 @@
 //! Dialogs for the surface tools and face splitting (#19): Surface Extrude, Revolve, Sweep and
 //! Loft, Offset and Ruled Surface, Blend and Boundary Surface, Patch, Stitch, Thicken, Extend, Trim, Untrim,
-//! Fair Surface, Match Surface and Split Face. Each has a live preview and Edit Feature.
+//! Fair Surface, Match Surface, Rebuild Surface and Split Face. Each has a live preview and Edit Feature.
 
 use crate::dialogs::put;
 use crate::dialogs::tool_body::{ToolBody, render};
@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::expr::Kind as ValueKind;
 use solidcraft_engine::doc::{
-    AxisRef, Direction, ExtendTo, FaceAt, FeatureKind, Mat, PlaneRef, Position, ProfileSel, RuledCorners, RuledMode, SurfaceFilletType,
+    AxisRef, Direction, ExtendTo, FaceAt, FeatureKind, Mat, NetContinuity, PlaneRef, Position, ProfileSel, RuledCorners, RuledMode, SurfaceFilletType,
 };
 use solidcraft_engine::geom::prelude::*;
 use solidcraft_engine::kernel::{Builds as _, Construction, Continuity};
@@ -86,6 +86,22 @@ crate::dialog_descriptor::dialog_descriptors! {
             FeatureKind::SurfaceMatch { order, .. }) {
             order: Continuity = Continuity::G2 => *order,
         } => json!({"order": order.as_str()});
+        // `continuity`: an index into [`REBUILD_CONTINUITY`]. The tolerance is the start of a new
+        // window in millimetres; [`start`] writes it in the design's unit.
+        Rebuild("surface.rebuild", "cmd.surface_rebuild", [("Faces", FACES, true)],
+            FeatureKind::SurfaceRebuild { degree, spans, tolerance, continuity, .. }) {
+            degree_u: u32 = 3 => degree.u,
+            degree_v: u32 = 3 => degree.v,
+            spans_u: u32 = 4 => spans.u,
+            spans_v: u32 = 4 => spans.v,
+            tolerance: String = format!("{REBUILD_TOLERANCE} mm") => tolerance.to_string(),
+            continuity: usize = 0 => usize::from(matches!(continuity, NetContinuity::G0)),
+        } => json!({
+            "degree": {"u": degree_u, "v": degree_v},
+            "spans": {"u": spans_u, "v": spans_v},
+            "tolerance": tolerance,
+            "continuity": REBUILD_CONTINUITY.get(*continuity).map_or("keep", |(_, word)| *word),
+        });
         Morph("surface.morph", "ui.morph_surface_title", [("Surface or faces", BODIES | FACES, true), ("ui.morph_base_surface", BODIES | FACES, false), ("ui.morph_target_surface", BODIES | FACES, false)],
             FeatureKind::SurfaceMorph { map_mode, scale, tolerance, flip_u, flip_v, swap_uv, keep_original, .. }) {
             map_mode: usize = 0 => usize::from(matches!(map_mode, solidcraft_engine::doc::MorphMapMode::Translate)),
@@ -694,9 +710,23 @@ fn inputs(k: &Surf) -> Vec<SelInput> {
     }
 }
 
+/// Rebuild Surface's Continuity: each choice's label and the command's word for it.
+const REBUILD_CONTINUITY: [(&str, &str); 2] = [("ui.rebuild_keep", "keep"), ("ui.continuity_position", "g0")];
+
+/// The tolerance a new Rebuild Surface window starts with (mm): the machining preset of
+/// `inspect.control_net_check`.
+const REBUILD_TOLERANCE: &str = "0.05";
+
+/// The degrees `surface.rebuild` takes.
+const REBUILD_DEGREES: std::ops::RangeInclusive<u32> = 1..=16;
+
+/// The numbers of spans `surface.rebuild` takes at degree 1. A higher degree takes that many
+/// fewer, and the command says so: a saved number is never changed by being shown.
+const REBUILD_SPANS: std::ops::RangeInclusive<u32> = 1..=4095;
+
 /// The dialog for a surface command.
 pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
-    let k = match id {
+    let mut k = match id {
         "surface.extrude" => Surf::Extrude {
             distance: crate::dialogs::length_default(&app.session, "10"),
             direction: 0,
@@ -728,6 +758,10 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
         "solid.split_face" => Surf::SplitFace { direction: None, keep_direction: false },
         _ => Surf::simple_start(id)?.0,
     };
+    // 0.05 mm is a real size: an inch design starts with about as much (0.002 in), not 0.05 in.
+    if let Surf::Rebuild { tolerance, .. } = &mut k {
+        *tolerance = crate::length_input::default(&app.session.doc, REBUILD_TOLERANCE);
+    }
     let i = inputs(&k);
     Some((crate::length_input::defaults(&app.session.doc, Kind::Surface(k)), i))
 }
@@ -751,6 +785,23 @@ pub(crate) fn rows(
         }
         Surf::Match { order } => {
             continuity_row(host, "Continuity", "match_order", order, &Construction::Match.offered());
+        }
+        Surf::Rebuild { degree_u, degree_v, spans_u, spans_v, tolerance, continuity } => {
+            let degree = solidcraft_ui_text::tr_by_id("ui.rebuild_degree_tip");
+            let spans = solidcraft_ui_text::tr_by_id("ui.rebuild_spans_tip");
+            let labels = REBUILD_CONTINUITY.map(|(label, _)| label);
+            enter |= render(
+                host,
+                [
+                    Field::numeric("degree_u", Numeric::Unsigned("ui.rebuild_degree_u", degree_u, REBUILD_DEGREES, 1.0, "")).with_help(degree),
+                    Field::numeric("degree_v", Numeric::Unsigned("ui.rebuild_degree_v", degree_v, REBUILD_DEGREES, 1.0, "")).with_help(degree),
+                    Field::numeric("spans_u", Numeric::Unsigned("ui.rebuild_spans_u", spans_u, REBUILD_SPANS, 1.0, "")).with_help(spans),
+                    Field::numeric("spans_v", Numeric::Unsigned("ui.rebuild_spans_v", spans_v, REBUILD_SPANS, 1.0, "")).with_help(spans),
+                    Field::positive("tolerance", "Tolerance", tolerance, "").with_help(solidcraft_ui_text::tr_by_id("ui.rebuild_tolerance_tip")),
+                    Field::choice("rebuild_continuity", "Continuity", continuity, &labels)
+                        .with_help(solidcraft_ui_text::tr_by_id("ui.rebuild_continuity_tip")),
+                ],
+            );
         }
         Surf::Fillet { radius, trim, extend, ftype } => {
             let labels = SURFACE_FILLET_TYPES.map(|(label, _)| label);
@@ -1237,6 +1288,47 @@ fn body_and_faces(picks: &[Sel]) -> Result<(String, Vec<Value>), String> {
     }
     let faces = picks.face_points().into_iter().map(pt).collect();
     Ok((body, faces))
+}
+
+/// A face saved in a Rebuild Surface feature, on its own body: the face its saved name finds, at
+/// the saved point while that still lies on it, so OK on an unchanged window sends what was
+/// saved. A face saved without a name, or whose name is gone, is found by its point.
+fn rebuild_face(s: &solidcraft_engine::Session, body: &str, name: Option<&String>, saved: Vec3) -> Option<Sel> {
+    let by_point = crate::dialogs::face_sel_on(s, Some(body), saved);
+    let named = name.filter(|n| !n.is_empty()).and_then(|n| crate::dialogs::named_refill_on_body(s, body, n, saved));
+    match (named, by_point) {
+        (Some(Sel::Face { body, index, point }), Some(Sel::Face { point: exact, .. })) => {
+            let point = if point.dist(exact) <= 1e-6 { exact } else { point };
+            Some(Sel::Face { body, index, point })
+        }
+        (named, by_point) => named.or(by_point),
+    }
+}
+
+/// What a Rebuild Surface window says of its preview, or `None` for another window and while the
+/// preview is refused or not built: how far the faces can have moved ([`rebuilt_within`]).
+pub(crate) fn rebuild_note(app: &SolveApp, d: &crate::dialogs::Dialog) -> Option<String> {
+    if !matches!(d.kind, Kind::Surface(Surf::Rebuild { .. })) || d.error.is_some() || app.preview.error.is_some() {
+        return None;
+    }
+    let mm = app.preview.report.as_ref()?.get(REBUILT_WITHIN)?.as_f64()?;
+    Some(solidcraft_ui_text::format("ui.rebuild_within", &[("distance", &crate::length_input::shown_at_most(&app.session.doc, mm))]))
+}
+
+/// The status line after OK in a new or edited Rebuild Surface `feature`: the same distance as
+/// the window's own line. `None` when the feature was not built (it is past the history marker).
+pub(crate) fn rebuild_status(app: &SolveApp, feature: u64) -> Option<String> {
+    let mm = rebuilt_within(&app.session.model.result(feature)?.state, feature)?;
+    Some(solidcraft_ui_text::format("ui.rebuild_done", &[("distance", &crate::length_input::shown_at_most(&app.session.doc, mm))]))
+}
+
+/// The preview report's key for [`rebuilt_within`].
+pub(crate) const REBUILT_WITHIN: &str = "rebuilt_within_mm";
+
+/// The largest distance (mm) the kernel certifies between a face Rebuild Surface `feature`
+/// rebuilt and the face it was: an upper bound, not a measured distance.
+pub(crate) fn rebuilt_within(state: &solidcraft_engine::doc::ModelState, feature: u64) -> Option<f64> {
+    state.net_edit_report(feature)?.faces.iter().map(|f| f.bound).reduce(f64::max)
 }
 
 /// The body of picked edges (all of one body) and a point on each edge.
@@ -1776,6 +1868,11 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             }
             ("surface.match", json!({"body": body, "faces": faces, "target": target, "edges": edges}))
         }
+        Surf::Rebuild { .. } => {
+            need(0, "the faces to rebuild")?;
+            let (body, faces) = body_and_faces(items(inputs, 0))?;
+            ("surface.rebuild", json!({"body": body, "faces": faces}))
+        }
         Surf::Morph { scale, tolerance, .. } => {
             let (body, faces) = body_and_faces(items(inputs, 0))?;
             if items(inputs, 1).len() != 1 {
@@ -1800,7 +1897,16 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             need(0, "a body or some of its faces")?;
             let (body, faces) = body_and_faces(items(inputs, 0))?;
             let cmd = if matches!(k, Surf::Unstitch) { "surface.unstitch" } else { "surface.reverse_normal" };
-            (cmd, json!({"body": body, "faces": faces}))
+            let mut p = json!({"body": body, "faces": faces});
+            // Edges an Unstitch opens, kept from the feature (Edit Feature): on the body they were
+            // picked on, while no faces are picked instead.
+            if let (Surf::Unstitch, Some(edges)) = (k, extra.get("edges"))
+                && p["faces"].as_array().is_none_or(Vec::is_empty)
+                && extra.get("edges_body") == Some(&p["body"])
+            {
+                p["edges"] = edges.clone();
+            }
+            (cmd, p)
         }
         Surf::Stitch { tolerance } => {
             need(0, "the surfaces to stitch")?;
@@ -1871,25 +1977,23 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                 if items(inputs, i).is_empty() { Err(app.tr(message).to_string()) } else { Ok(()) }
             };
             need_trim(0, msg!("ui.trim_select_surface"))?;
-            need_trim(2, msg!("ui.trim_select_keep"))?;
             let body = items(inputs, 0).body_names().into_iter().next().ok_or_else(|| tr!(app, "ui.trim_select_surface").to_string())?;
-            // One point keeps its side, several the regions they pick.
-            let points = |i: usize| -> Option<Value> {
-                let pts: Vec<Value> =
-                    items(inputs, i).iter().filter_map(|x| if let Sel::Face { point, .. } = x { Some(pt(*point)) } else { None }).collect();
-                match pts.as_slice() {
-                    [] => None,
-                    [one] => Some(one.clone()),
-                    _ => Some(json!(pts)),
+            // The points the box shows, or all the feature has while the box is as Edit Feature
+            // filled it: points off every face are not shown ([`TRIM_SAVED_KEEPS`]).
+            let points = |i: usize, saved: &str| -> Option<Value> {
+                let picked = trim_keep_picks(items(inputs, i));
+                match extra.get(saved) {
+                    Some(saved) if saved.get("picks") == Some(&json!(picked)) => saved.get("points").cloned(),
+                    _ => picked,
                 }
             };
+            let [saved_keep, saved_keep_with] = TRIM_SAVED_KEEPS;
             let mut p = Map::from_iter([
                 ("body".into(), json!(body)),
-                ("keep".into(), points(2).ok_or_else(|| tr!(app, "ui.trim_select_keep").to_string())?),
+                ("keep".into(), points(2, saved_keep).ok_or_else(|| tr!(app, "ui.trim_select_keep").to_string())?),
             ]);
             if let Some(other) = items(inputs, 3).body_names().into_iter().next() {
-                need_trim(4, msg!("ui.trim_select_other_keep"))?;
-                let keep_with = points(4).ok_or_else(|| tr!(app, "ui.trim_select_other_keep").to_string())?;
+                let keep_with = points(4, saved_keep_with).ok_or_else(|| tr!(app, "ui.trim_select_other_keep").to_string())?;
                 // The further surfaces of a trim of three or more, as the feature had them (a
                 // surface now picked as the first other, or as the trimmed one, is not named twice).
                 let more: Vec<(&Value, &Value)> =
@@ -2056,9 +2160,15 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
         // A ruled surface's kept direction is used above, or dropped with its mode.
         // The Component name goes with New Component only (`dialogs_new_component::apply`).
         // A kept plane is sent above, and only while nothing else is picked in its place.
-        let replaced = |k: &str| k == "plane" && matches!(cmd, "solid.split_face" | "surface.trim");
+        // An Unstitch's kept edges are sent above, and only on their body with no faces picked.
+        let replaced = |k: &str| {
+            (k == "plane" && matches!(cmd, "solid.split_face" | "surface.trim")) || (matches!(k, "edges" | "edges_body") && cmd == "surface.unstitch")
+        };
         for (k, v) in extra.iter().filter(|(k, _)| {
-            !(cmd == "surface.ruled" && k.as_str() == "direction") && k.as_str() != crate::dialogs_new_component::NAME && !replaced(k)
+            !(cmd == "surface.ruled" && k.as_str() == "direction")
+                && k.as_str() != crate::dialogs_new_component::NAME
+                && !TRIM_SAVED_KEEPS.contains(&k.as_str())
+                && !replaced(k)
         }) {
             m.entry(k.clone()).or_insert_with(|| v.clone());
         }
@@ -2084,6 +2194,41 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
     Ok(vec![(cmd.to_string(), p)])
 }
 
+/// What Edit Feature keeps of a Trim whose points to keep are not all on a face, for the trimmed
+/// sheet and for the first other one: `picks`, what its box shows of them, and `points`, all of
+/// them. Sent back until the box changes ([`drop_changed_trim_keeps`]); never command fields
+/// themselves.
+const TRIM_SAVED_KEEPS: [&str; 2] = ["saved_keep_points", "saved_keep_with_points"];
+
+/// Called after a change to a dialog's picks: a Trim box to keep that no longer shows what Edit
+/// Feature filled it with loses its saved points for good, so taking the new pick out again does
+/// not bring them back. The other box keeps its own.
+pub(crate) fn drop_changed_trim_keeps(kind: &Kind, inputs: &[SelInput], extra: &mut Map<String, Value>) {
+    if !matches!(kind, Kind::Surface(Surf::Trim { .. })) {
+        return;
+    }
+    for (i, key) in [2, 4].into_iter().zip(TRIM_SAVED_KEEPS) {
+        if extra.get(key).is_some_and(|saved| saved.get("picks") != Some(&json!(trim_keep_picks(items(inputs, i))))) {
+            extra.remove(key);
+        }
+    }
+}
+
+/// The points of the faces picked for Trim to keep, as `keep` takes them: one point keeps its side,
+/// several the regions they pick.
+fn trim_keep_picks(picks: &[Sel]) -> Option<Value> {
+    one_or_list(picks.iter().filter_map(|x| if let Sel::Face { point, .. } = x { Some(pt(*point)) } else { None }).collect())
+}
+
+/// `points` as a command takes them: one by itself, several as a list.
+fn one_or_list(points: Vec<Value>) -> Option<Value> {
+    match points.as_slice() {
+        [] => None,
+        [one] => Some(one.clone()),
+        _ => Some(json!(points)),
+    }
+}
+
 /// A tool as a selection again: a plane, else the face at the stored point.
 fn tool_sel(app: &SolveApp, plane: &PlaneRef, tool: Option<&FaceAt>) -> Option<Sel> {
     match tool {
@@ -2092,11 +2237,11 @@ fn tool_sel(app: &SolveApp, plane: &PlaneRef, tool: Option<&FaceAt>) -> Option<S
     }
 }
 
-/// The frame body `name`'s own points are kept in, to where it is shown; `frame` (the feature's
-/// component's) when no body has that name.
+/// The frame body `name`'s own points are kept in, to where it is shown (with moves not captured
+/// yet, as `frame` has them); `frame` (the feature's component's) when no body has that name.
 fn body_frame(s: &solidcraft_engine::Session, name: &str, frame: &Mat) -> Mat {
     let st = s.model.state();
-    s.doc.body_frames(&st).into_iter().find(|(world, ..)| world == name).map_or(*frame, |(.., m)| m)
+    s.placed_document().body_frames(&st).into_iter().find(|(world, ..)| world == name).map_or(*frame, |(.., m)| m)
 }
 
 /// The dialog for editing a surface feature.
@@ -2316,7 +2461,7 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             }
             return Some((Kind::Surface(k), ins, extra));
         }
-        FeatureKind::Patch { sketch, profiles, profiles_3d, edges, crown, continuity, points, .. } => {
+        FeatureKind::Patch { sketch, profiles, profiles_3d, loops_3d, edges, crown, continuity, points, .. } => {
             let mut sels: Vec<Sel> = edges.iter().filter_map(edge).collect();
             let mut loops = Vec::new();
             let mut loop_gone = None;
@@ -2325,8 +2470,8 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                 if let Some(ss) = st.sketch(sk.0) {
                     // The sketch-plane profiles it took (#35243), then the curves of its 3D loops (#16186).
                     sels.extend(crate::dialogs::profile_indices(ss, profiles).into_iter().map(|index| Sel::Profile { sketch: sk.0, index }));
-                    for &i in profiles_3d {
-                        if let Some(p) = ss.profiles_3d.get(i) {
+                    for found in solidcraft_engine::doc::patch_loops(ss, profiles_3d, loops_3d) {
+                        if let Some((i, p)) = found.and_then(|i| Some((i, ss.profiles_3d.get(i)?))) {
                             sels.extend(p.outer_curves.iter().map(|id| crate::selection::curve_pick(id, sk.0, s.active_sketch)));
                             loops.push((sk.0, i, p.outer_curves.clone()));
                         } else {
@@ -2405,6 +2550,11 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             }
             return Some((Kind::Surface(k), ins, extra));
         }
+        FeatureKind::SurfaceRebuild { body, faces, .. } => {
+            // Every saved face must come back: a partial set would redefine the feature.
+            let faces = faces.iter().enumerate().map(|(i, p)| rebuild_face(s, body.as_ref(), face_names.get(i), p.0)).collect::<Option<Vec<_>>>()?;
+            (Surf::simple_restore(kind)?, vec![faces])
+        }
         FeatureKind::SurfaceFair { body, faces, .. } | FeatureKind::SurfaceMatch { body, faces, .. } => {
             let source = if faces.is_empty() {
                 vec![Sel::Body { name: body.to_string() }]
@@ -2472,7 +2622,17 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             }
             return Some((Kind::Surface(k), ins, extra));
         }
-        FeatureKind::Unstitch { body, faces } | FeatureKind::ReverseNormal { body, faces } => {
+        FeatureKind::Unstitch { body, faces, .. } | FeatureKind::ReverseNormal { body, faces } => {
+            // Edges an Unstitch opens have no box: they are kept where they are shown on their
+            // body (kept in its frame, as its faces are) and sent back unchanged while the body
+            // stays the one picked and no faces are picked in their place.
+            if let FeatureKind::Unstitch { edges, .. } = kind
+                && !edges.is_empty()
+            {
+                let on_body = body_frame(s, body.as_ref(), frame);
+                kept.insert("edges".into(), edges.iter().map(|p| pt(solidcraft_engine::doc::apply_point(&on_body, p.0))).collect());
+                kept.insert("edges_body".into(), json!(body.to_string()));
+            }
             let sels: Vec<Sel> = if faces.is_empty() {
                 vec![Sel::Body { name: body.to_string() }]
             } else {
@@ -2594,10 +2754,21 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             // saved in the trimmed sheet's frame: they are looked up where that frame shows them,
             // a move not captured yet included. Placed by each body's saved frame instead, a point
             // on a sheet a pending move took off its own plane would miss it.
-            let shown_faces = |pts: &mut dyn Iterator<Item = &Position>| -> Vec<Sel> {
+            // A point on no face (one a script gave off the sheet) can't be shown: the points are
+            // then kept whole, and sent back while the box is left as it is.
+            let mut shown_faces = |key: &str, pts: &mut dyn Iterator<Item = &Position>| -> Vec<Sel> {
                 let placed = sheet_frame();
-                pts.filter_map(|p| crate::dialogs::face_sel_shown(s, solidcraft_engine::doc::apply_point(&placed, p.0))).collect()
+                let at: Vec<Vec3> = pts.map(|p| solidcraft_engine::doc::apply_point(&placed, p.0)).collect();
+                let found: Vec<Sel> = at.iter().filter_map(|p| crate::dialogs::face_sel_shown(s, *p)).collect();
+                if found.len() < at.len() {
+                    let points = one_or_list(at.into_iter().map(pt).collect());
+                    kept.insert(key.into(), json!({"picks": trim_keep_picks(&found), "points": points}));
+                }
+                found
             };
+            let [saved_keep, saved_keep_with] = TRIM_SAVED_KEEPS;
+            let keep_picks = shown_faces(saved_keep, &mut std::iter::once(keep).chain(keep_more));
+            let keep_with_picks = shown_faces(saved_keep_with, &mut keep_with.iter());
             // A trim of three or more surfaces (#34049): the dialog shows the first other surface;
             // the rest, with what to keep of each, are kept and sent back with it, where they are
             // shown, as the first other surface's points are.
@@ -2658,9 +2829,9 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                 vec![
                     vec![Sel::Body { name: body.to_string() }],
                     tools,
-                    shown_faces(&mut std::iter::once(keep).chain(keep_more)),
+                    keep_picks,
                     with.iter().map(|n| Sel::Body { name: n.to_string() }).collect(),
-                    shown_faces(&mut keep_with.iter()),
+                    keep_with_picks,
                 ],
             )
         }
