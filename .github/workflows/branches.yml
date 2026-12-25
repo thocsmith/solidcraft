@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"r38613","sha":"3d1e3123a0056499a38baa56be25f9d6a01047d5","rows":["clip-sc"]}]
+        include: [{"run":"dbgdisc","sha":"2ba35d1e0f018e2bb93d27a0d65b65463de6589b","rows":["k-disc","k-curve","sc-spread","sc-clip"]},{"run":"dbgstk","sha":"f475bf02ba84eb7aa18165160881550c2742181d","rows":["stk-move","stk-fillet","stk-names","eng-edit"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -53,6 +53,18 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[0] }}
         working-directory: src
         run: $ROW 0
+      - name: ${{ matrix.rows[1] }}
+        if: ${{ !cancelled() && matrix.rows[1] }}
+        working-directory: src
+        run: $ROW 1
+      - name: ${{ matrix.rows[2] }}
+        if: ${{ !cancelled() && matrix.rows[2] }}
+        working-directory: src
+        run: $ROW 2
+      - name: ${{ matrix.rows[3] }}
+        if: ${{ !cancelled() && matrix.rows[3] }}
+        working-directory: src
+        run: $ROW 3
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end

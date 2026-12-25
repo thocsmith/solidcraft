@@ -1,0 +1,4 @@
+stk-move|root|cargo test -p solidcraft-engine --lib -- a_move_before_a_long_history_of_one_body_fits_a_window_threads_stack --nocapture
+stk-fillet|root|cargo test -p solidcraft-engine --lib -- a_fillet_on_a_spline_edge_fits_a_window_threads_stack --nocapture
+stk-names|root|cargo test -p solidcraft-doc --lib -- naming::
+eng-edit|root|cargo test -p solidcraft-engine --lib -- cmd::edit timeline_edit cmd::script component_extract component_clone clipboard gears refined_weld --skip fits_a_window_threads_stack
