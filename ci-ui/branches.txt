@@ -1,3 +1,4 @@
 # What this run tests: name, head, merge base with main. Full ids only. Written by run.sh.
 main 58411e5f98a195f30c4cb05a8adc788a4b43ab46
-ui-distance-per-face 7307ee5f7c7aa26e959d4dde9d19fb550070268a 58411e5f98a195f30c4cb05a8adc788a4b43ab46
+ui-combined-4 c9684e8ef6b9d98c1e4463dc4c37376d9b7786ca 58411e5f98a195f30c4cb05a8adc788a4b43ab46
+ui-trim-several d9edff2937aa65b25c626c5f0e4de52bc59a53d9 58411e5f98a195f30c4cb05a8adc788a4b43ab46
