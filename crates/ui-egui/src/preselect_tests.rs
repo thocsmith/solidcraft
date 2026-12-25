@@ -4114,7 +4114,9 @@ fn knot_windows_say_what_a_round_face_needs() {
         let face = crate::dialogs::face_sel(&h.app.session, Vec3::new(10.0, 0.0, 10.0)).unwrap();
         let d = start(&mut h.app, vec![face], id);
         h.frames(4);
-        (apply_commands(&h.app, &d), h.at(&json!({"handle": "dialog:Position"})).is_ok())
+        let sent = apply_commands(&h.app, &d);
+        assert_eq!(h.at(&json!({"handle": "dialog:knot_refusal"})).is_ok(), sent.is_err(), "the window says why OK is off");
+        (sent, h.at(&json!({"handle": "dialog:Position"})).is_ok())
     };
     assert_eq!(ask(&mut h, "surface.insert_knot"), (Err(ROUND.into()), false));
     assert_eq!(ask(&mut h, "surface.remove_knots").0, Err(ROUND.into()));

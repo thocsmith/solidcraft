@@ -203,6 +203,15 @@ pub(crate) fn position(s: &Session, inputs: &[SelInput], direction: usize, typed
     }
 }
 
+/// Why the picked face can't be edited by its knots, as what to do about it; `None` for one that
+/// can, and while no face is picked.
+pub(crate) fn refused(s: &Session, inputs: &[SelInput]) -> Option<String> {
+    match read(s, items(inputs, 0).first())? {
+        Err(why) => Some(unread(&why)),
+        Ok(knots) => knots.net.rational.then(|| WEIGHTED.into()),
+    }
+}
+
 /// `surface.remove_knots`'s `knots`: the ones `listed`, or `None` for every knot the tolerance
 /// allows. A face with no knots at all is said here, before the command is tried; one whose saved
 /// knots are listed goes to the command, which says what is wrong with them.
