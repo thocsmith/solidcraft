@@ -2984,6 +2984,104 @@ fn rebuild_spline_picks_splines_only() {
     assert_eq!(picks(&h), vec![Sel::SketchCurve { id: spline, sketch: None }]);
 }
 
+/// #34065: a selection box over a line and a spline puts only the spline in the Spline row, and a
+/// box over the line alone leaves the row as it is.
+#[test]
+fn rebuild_spline_takes_only_splines_from_a_selection_box() {
+    let (mut h, line, spline) = line_and_spline("mm", json!([[0, 0], [20, 10], [40, 0]]));
+    h.app.start("sketch.spline.rebuild");
+    let [line, spline] = [line, spline].map(|id| Sel::SketchCurve { id, sketch: None });
+    let mut d = h.app.dialog.take().unwrap();
+    d.take_box(&h.app.session, vec![line.clone()], false);
+    assert!(d.inputs[0].items.is_empty(), "a line is no spline: {:?}", d.inputs[0].items);
+    d.take_box(&h.app.session, vec![line.clone(), spline.clone()], false);
+    assert_eq!(d.inputs[0].items, [spline.clone()]);
+    for add in [false, true] {
+        d.take_box(&h.app.session, vec![line.clone()], add);
+        assert_eq!(d.inputs[0].items, [spline.clone()], "add: {add}");
+    }
+}
+
+/// #34065: dragging the Points label changes it by whole points, never to a fraction the command
+/// would refuse.
+#[test]
+fn rebuild_spline_points_stay_whole_when_the_label_is_dragged() {
+    let (mut h, _, spline) = line_and_spline("mm", json!([[0, 0], [20, 10], [40, 0]]));
+    h.app.session.selection = vec![Sel::SketchCurve { id: spline, sketch: None }];
+    h.app.start("sketch.spline.rebuild");
+    fill_rebuild(&mut h, "", "8", 0);
+    h.settle();
+    for (dx, expected) in [(40.0, "12"), (-33.0, "9")] {
+        let label = crate::scenario::rect_of("dialog:label:ui.points").expect("the Points label").center();
+        h.step(&json!({"drag": [[label.x, label.y], [label.x + dx, label.y]], "steps": 8})).unwrap();
+        h.frames(3);
+        match &h.app.dialog.as_ref().expect("the window stays open").kind {
+            Kind::SketchModify(Mod::RebuildSpline { points, tolerance, .. }) => {
+                assert_eq!((points.as_str(), tolerance.as_str()), (expected, ""), "dragged by {dx}");
+            }
+            other => panic!("not the Rebuild Spline window: {other:?}"),
+        }
+    }
+}
+
+/// #34065: the distance belongs to the values it was worked out for. As soon as a value differs
+/// from the previewed one it is gone, before the next preview is in, and it is back with them.
+#[test]
+fn rebuild_spline_drops_the_distance_when_a_value_changes() {
+    let (mut h, _, spline) = line_and_spline("mm", traced_wave());
+    h.app.session.selection = vec![Sel::SketchCurve { id: spline, sketch: None }];
+    h.app.start("sketch.spline.rebuild");
+    h.frames_after_preview(4);
+    let note = |h: &Harness| crate::sketch_modify_ui::rebuild_note(&h.app, h.app.dialog.as_ref().unwrap());
+    let first = note(&h).expect("the distance");
+    for (tolerance, points, degree) in [("0.5", "", 0), ("", "8", 0), ("0.01", "40", 0), ("0.01", "", 5)] {
+        fill_rebuild(&mut h, tolerance, points, degree);
+        assert!(h.app.preview.report.is_some(), "the last reply is still there");
+        assert_eq!(note(&h), None, "{tolerance:?} {points:?} {degree}: not the distance for these values");
+    }
+    fill_rebuild(&mut h, "0.01", "", 0);
+    assert_eq!(note(&h), Some(first.clone()));
+    fill_rebuild(&mut h, "", "8", 0);
+    h.frames_after_preview(4);
+    let second = note(&h).expect("the distance for 8 points");
+    assert!(second.starts_with("8 control points") && second != first, "{second}");
+}
+
+/// #34065: a dimension on an inner fit point goes with that point. The window says how many go
+/// before OK, the status line says it after, and its Undo button brings the dimension back.
+#[test]
+fn rebuild_spline_says_how_many_constraints_and_dimensions_go() {
+    let (mut h, _, spline) = line_and_spline("mm", traced_wave());
+    let constraints = |h: &Harness| {
+        let state = crate::open_meshing::session_world(&h.app.session);
+        state.sketch(h.app.session.active_sketch.unwrap()).unwrap().sketch.constraints.len()
+    };
+    let inner = {
+        let state = crate::open_meshing::session_world(&h.app.session);
+        let sk = &state.sketch(h.app.session.active_sketch.unwrap()).unwrap().sketch;
+        match &sk.curves[sk.curve_index(&spline).unwrap()].kind {
+            solidcraft_engine::sketch::CurveKind::Spline { pts, .. } => sk.points[pts[100]].id.clone(),
+            other => panic!("not a spline: {other:?}"),
+        }
+    };
+    let free = constraints(&h);
+    h.app.run("sketch.dimension", json!({"entities": ["origin", inner], "type": "horizontal", "value": 25})).unwrap();
+    assert_eq!(constraints(&h), free + 1);
+    h.app.session.selection = vec![Sel::SketchCurve { id: spline.clone(), sketch: None }];
+    h.app.start("sketch.spline.rebuild");
+    h.frames_after_preview(4);
+    assert!(h.widget("Constraints and dimensions removed with the old points: 1").is_some(), "the window says what goes");
+
+    h.step(&json!({"click": {"handle": "dialog:ok"}})).unwrap();
+    h.settle();
+    assert_eq!(constraints(&h), free);
+    let (said, _, error) = h.app.status.clone().expect("a status");
+    assert!(said.ends_with(". Constraints and dimensions removed: 1.") && !error, "{said}");
+    assert!(h.app.offers_undo(), "the message offers Undo");
+    h.app.run("edit.undo", json!({})).unwrap();
+    assert_eq!((constraints(&h), control_points(&h, &spline)), (free + 1, None), "Undo brings both back");
+}
+
 /// #34065: the window says how many control points the new spline has and how far the curve
 /// moves at most, before anything is changed; the status line says the same once it is done. The
 /// spline keeps its id, and one Undo brings the old one back.
@@ -2999,6 +3097,7 @@ fn rebuild_spline_says_how_far_the_curve_moves_and_replaces_it_in_place() {
     let distance = crate::length_input::shown_at_most(&h.app.session.doc, bound);
     let note = format!("27 control points; the curve moves by at most {distance}");
     assert!(h.widget(&note).is_some(), "the window says: {note}");
+    assert_eq!(crate::sketch_modify_ui::rebuild_loss(&h.app, h.app.dialog.as_ref().unwrap()), None, "nothing else goes");
     assert_eq!(h.app.session.doc.to_json(), before, "the preview changes nothing");
     assert_eq!(control_points(&h, &spline), None);
 
@@ -3008,6 +3107,7 @@ fn rebuild_spline_says_how_far_the_curve_moves_and_replaces_it_in_place() {
     assert_eq!(control_points(&h, &spline), Some((27, 3)), "the same spline, now with control points");
     let (said, _, error) = h.app.status.clone().expect("a status");
     assert_eq!((said.as_str(), error), (format!("Rebuild Spline: 27 control points, the curve moved by at most {distance}").as_str(), false));
+    assert!(!h.app.offers_undo(), "nothing went with the old points");
 
     h.app.run("edit.undo", json!({})).unwrap();
     assert_eq!(control_points(&h, &spline), None, "one Undo brings the old spline back");
@@ -3021,8 +3121,13 @@ fn rebuild_spline_shows_values_that_do_not_fit_as_guidance() {
     h.app.session.selection = vec![Sel::SketchCurve { id: spline.clone(), sketch: None }];
     h.app.start("sketch.spline.rebuild");
     let before = h.app.session.doc.to_json();
-    for (tolerance, points, says) in [("0.01", "8", "past the tolerance"), ("", "", "Type a tolerance, a number of points, or both")] {
-        fill_rebuild(&mut h, tolerance, points, 0);
+    for (tolerance, points, degree, says) in [
+        ("0.01", "8", 0, "past the tolerance"),
+        ("", "4", 5, "a degree 5 spline needs at least 6 control points"),
+        ("", "7.5", 0, "Points must be a whole number"),
+        ("", "", 0, "Type a tolerance, a number of points, or both"),
+    ] {
+        fill_rebuild(&mut h, tolerance, points, degree);
         h.frames_after_preview(4);
         let d = h.app.dialog.as_ref().expect("the window stays open");
         let error = d.error.clone().or_else(|| h.app.preview.error.clone()).expect("a reason");

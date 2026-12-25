@@ -1300,9 +1300,6 @@ fn adopt_dialog(app: &mut SolveApp, mut prepared: solidcraft_engine::ComputedCom
         let offset = (id == crate::dialogs_offset_curve::COMMAND).then(|| crate::dialogs_offset_curve::status(&reply)).flatten();
         // The turns and pitch the helix made, which its end angle can round.
         let offset = offset.or_else(|| (id == crate::dialogs_helix::COMMAND).then(|| crate::dialogs_helix::status(&reply)).flatten());
-        // How far a rebuilt spline moved, and how many control points it has now.
-        let offset =
-            offset.or_else(|| (id == "sketch.spline.rebuild").then(|| crate::sketch_modify_ui::rebuild_status(&app.session.doc, &reply)).flatten());
         // A feature kept in its failed state (Allow acceptance of failed features, #34504).
         let failed = reply.get("error").and_then(Value::as_str).map(str::to_owned);
         // What an edit has to say of its feature: an older loft that follows its rails from now on.
@@ -3701,7 +3698,7 @@ impl Dialog {
                 return;
             }
         }
-        if matches!(self.kind, Kind::SketchModify(_)) && crate::sketch_modify_ui::from_other_sketch(s, &sel) {
+        if matches!(&self.kind, Kind::SketchModify(k) if crate::sketch_modify_ui::leaves_out(s, k, &sel)) {
             return;
         }
         // Move/Copy moves one kind at a time (`dialogs_move::admit`).
@@ -3945,7 +3942,7 @@ impl Dialog {
             }
             // A marquee over members in Trim/Extend's To takes the members, not each edge's line.
             Kind::FrameTrim(_) if self.active == 1 => crate::dialogs_frame::trim_window(s, sels),
-            Kind::SketchModify(_) => sels.into_iter().filter(|x| !crate::sketch_modify_ui::from_other_sketch(s, x)).collect(),
+            Kind::SketchModify(k) => sels.into_iter().filter(|x| !crate::sketch_modify_ui::leaves_out(s, k, x)).collect(),
             _ => sels,
         };
         // A marquee that takes nothing leaves the picks as they are (#27315): a click whose
@@ -7050,9 +7047,9 @@ fn missing_pick(error: &str) -> bool {
 
 /// A refusal that is guidance, not a failure of the design, so the dialog offers nothing to
 /// report (#10181): the command is not available here, the pick is in the sketch already,
-/// Frame Member took back a pick that would make it fail, or Rebuild Spline's values do not fit.
+/// Frame Member took back a pick that would make it fail, or Rebuild Spline refuses its values or its spline.
 fn context_refusal(app: &SolveApp, d: &Dialog, error: &str) -> bool {
-    matches!(&d.kind, Kind::SketchModify(k) if crate::sketch_modify_ui::rebuild_guidance(k, error))
+    crate::sketch_modify_ui::rebuild_guidance(app, d, error)
         || already_linked(error)
         || command_disabled(app, d, error)
         || crate::dialogs_frame::refused_pick(error)
@@ -7120,6 +7117,10 @@ pub(crate) fn error_rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog
     // A Rebuild Spline says how far the curve moves, before OK.
     if let Some(note) = crate::sketch_modify_ui::rebuild_note(app, d) {
         render_region(ui, [Field::status("rebuild_spline_within", &note)]);
+    }
+    // And what goes with the old points.
+    if let Some(note) = crate::sketch_modify_ui::rebuild_loss(app, d) {
+        render_region(ui, [Field::status("rebuild_spline_removes", &note)]);
     }
     // A click the waiting pick field does not take: what that field is for, plainly (#10428).
     // Under the fold in a short window, a new note scrolls into view once, as a refusal does.
