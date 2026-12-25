@@ -11221,6 +11221,28 @@ mod tests {
         assert!((area(&s, "Base") - 2_731.892_784).abs() < 1e-3, "{}", area(&s, "Base"));
     }
 
+    /// Two all but flat sheets that stop 6 short of their corner at 0 / 0, where the base keeps what is below
+    /// the one, 80 × 40: they are continued to each other, and the other, which only comes to that corner
+    /// from above, doesn't cut the base, though it is continued a little past it. It was a quarter of the
+    /// base, 1600.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_leaves_what_a_sheet_only_comes_to_by_the_room_it_is_given() {
+        for bow in [0.001, 0.003] {
+            let points = [[6.0, 0.0], [24.0, bow], [42.0, bow], [60.0, 0.0]];
+            let draw = |s: &mut Session| {
+                sheet(s, "XY", "Base", [-40.0, -40.0], [40.0, 40.0]);
+                splined(s, "A", &points, [-10.0, 10.0]);
+                splined(s, "B", &points.map(|[x, y]| [y, x]), [-10.0, 10.0]);
+            };
+            let near = |_: f64| 200.0 * bow;
+            for keep in [[20.0, -20.0, 0.0], [-20.0, 20.0, 0.0]] {
+                let at = [("Base", keep), ("A", [49.2, 0.48 * bow, 5.0]), ("B", [0.48 * bow, 49.2, 5.0])];
+                cuts_in_every_order(&format!("bow {bow}, {keep:?} kept"), draw, &at, &[3_200.0, 600.0, 600.0], true, near);
+            }
+        }
+    }
+
     /// Sheets that end within what another of the list takes away, trimmed as they are drawn. Each cuts as
     /// it would cut the whole base, so the first to cut takes nothing of the next one's way:
     ///
