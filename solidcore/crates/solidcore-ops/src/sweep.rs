@@ -2641,7 +2641,7 @@ pub fn loft_leaving(
 
 /// The starts of sections matched and started alike, spaced as
 /// [`LoftOptions::homogeneous_spacing`] says.
-fn matched(homogeneous_spacing: bool) -> SkinStarts {
+fn matched(homogeneous_spacing: bool) -> SkinStarts<'static> {
     SkinStarts {
         homogeneous_spacing,
         ..SkinStarts::MATCHED
@@ -3080,7 +3080,8 @@ fn skinned_sheet(
             &all,
             n,
             united,
-            |k, all| -> solidcore::Result<Out<(Brep, Traced)>> {
+            starts.homogeneous_spacing,
+            |k, all, section_params| -> solidcore::Result<Out<(Brep, Traced)>> {
                 let mut made = parsed!(parse(k, all));
                 let unit = Extent1d::from_min_max(0.0, 1.0);
                 for c in &mut made.curves {
@@ -3096,7 +3097,10 @@ fn skinned_sheet(
                     degree as usize,
                     false,
                     ends,
-                    starts,
+                    SkinStarts {
+                        section_params,
+                        ..starts
+                    },
                 ) {
                     Ok(r) => r,
                     Err(e) => return Ok(Err(leave_refused(&e).unwrap_or_else(|| status(e)))),
@@ -3258,7 +3262,10 @@ fn end_frames(
     united: UnitedKnots,
 ) -> Result<[LoftEndFrame; 2]> {
     use solidcore::sweep::loft_end_frames::{loft_end_frames as frames, EndAt};
-    let attempt = |k: &mut Kernel, all: &[Curve]| -> solidcore::Result<Out<[LoftEndFrame; 2]>> {
+    let attempt = |k: &mut Kernel,
+                   all: &[Curve],
+                   section_params: Option<&[f64]>|
+     -> solidcore::Result<Out<[LoftEndFrame; 2]>> {
         let mut made = parsed!(parse(k, all));
         if unit {
             let range = Extent1d::from_min_max(0.0, 1.0);
@@ -3286,7 +3293,10 @@ fn end_frames(
             degree as usize,
             cap,
             at,
-            homogeneous_spacing,
+            SkinStarts {
+                section_params,
+                ..matched(homogeneous_spacing)
+            },
         ) {
             Ok(f) => Ok(Ok(f.map(LoftEndFrame::of))),
             Err(e) => Ok(Err(argument_or_status(e))),
@@ -3296,9 +3306,9 @@ fn end_frames(
         if unit {
             // the sheet's frames: its rows on the knots `loft_sheet` skins them on (#34057)
             let columns = sections.first().map_or(0, Vec::len);
-            common_knots::with_common_knots(k, all, columns, united, attempt)
+            common_knots::with_common_knots(k, all, columns, united, homogeneous_spacing, attempt)
         } else {
-            attempt(k, all)
+            attempt(k, all, None)
         }
     })?
 }
