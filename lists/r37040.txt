@@ -1,0 +1,34 @@
+head|root|git log -1 --format=%H:%P
+gate-chk-sc|sc|cargo check -p solidcore-kernel -p solidcore-ops --all-targets --keep-going
+gate-chk|root|cargo check -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --tests --keep-going
+sck|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- sheet_charts sheet_contacts sheet_stretches sheet_layout sheet_cells tool_reach planar_disjoint trim_extend surface::reach
+sco|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- sheets_meeting extend face_tool split::
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_trim surface_extend splitface surfaces:: seam_ends faces_crossed_from sheet_list
+krv|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions
+eng-new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- list_trim_
+bool|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- a_mutual_trim a_whole_surface_trims a_surface_of_open
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- mutual_trim surface_trim surface_extend extend_
+engf|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- surface_fillet surface_chamfer
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- trim surface a_cut_of_a_list
+smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast
+clippy|root|cargo clippy -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-smlib -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+clippy-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+fmt|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
+stub|root|cargo xtask kernel-stub
+stubchk|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+schema|root|cargo test -p solidcraft-engine --test integration unit::schema
+skills|root|cargo xtask skills
+x-layers|root|cargo xtask layers --base upstream/main
+x-app-geometry|root|cargo xtask app-geometry
+x-maths-copies|root|cargo xtask maths-copies
+rv|root|scripts/test-result-versions-pending.sh
+clean|root|git diff --exit-code --stat HEAD
+cli|root|cargo build -p solidcraft-cli
+rv2|root|python3 -I ~/l37040/rv2.py ~/l37040/rv2.json
+rv3|root|python3 -I ~/l37040/rv3.py ~/l37040/rv3.json
+lists|root|python3 -I ~/l37040/all.py ~/l37040/bundle.json
+mrg|root|bash ~/mrg.sh
+mm-sc|sc|cargo check -p solidcore-kernel -p solidcore-ops --all-targets
+mm-app|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets
+panic-sites|sc|bash ~/drafts-panic-sites.sh

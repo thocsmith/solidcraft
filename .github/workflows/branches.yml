@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"dbgdisc","sha":"2ba35d1e0f018e2bb93d27a0d65b65463de6589b","rows":["k-disc","k-curve","sc-spread","sc-clip"]},{"run":"dbgstk","sha":"f475bf02ba84eb7aa18165160881550c2742181d","rows":["stk-move","stk-fillet","stk-names","eng-edit"]}]
+        include: [{"run":"rwfall","sha":"ed64bc3eda89facf5fec495ac52abfb66d9fd54e","rows":["gate-sc","gate-chk","gate-eng","stub","cli","geom","ks-surf","smlib","kern","doc","eng","x-app-geometry","x-layers","int"]},{"run":"r38615","sha":"2516e87b0f5d81b43262366058b6b821a3ea089f","rows":["gate-chk","gate-eng","gate-ui","kern-new","kern-ext","kern-sew","rv","doc","eng-new","eng-ext","schema","schema-int","ui","cli","clip","pend","nodef","kstub","stub","x-app-geometry","x-maths-copies","x-layers","mrg"]},{"run":"rjtrim","sha":"b3d47a0280e6bdd0952e3c698f62951361ebc736","rows":["gate-sc","gate-chk","gate-eng","stub","sc-new","ks-new","ks-surf","eng-new","eng-surf","rv","doc","cli","clip","clip-sc","pend","x-app-geometry","x-maths-copies","x-layers","mrg","mrg-chk","int"]},{"run":"r37040","sha":"d53328e33da6d624bc2f6ced39f5d8f80d9c3ecb","rows":["head","gate-chk-sc","gate-chk","sck","sco","ksc","krv","eng-new","bool","eng","engf","doc","smlib","clippy","clippy-sc","fmt","fmt-sc","stub","stubchk","schema","skills","x-layers","x-app-geometry","x-maths-copies","rv","clean","cli","rv2","rv3","lists","mrg","mm-sc","mm-app","panic-sites"]},{"run":"r24356","sha":"2755d164d9634d5d5533905717fb55e9fbc03475","rows":["gate-chk","gate-eng","sc-shared","sc-ops","smlib","kern","eng-new","eng-surf","clip","sc-clip"]},{"run":"r38613","sha":"3d1e3123a0056499a38baa56be25f9d6a01047d5","rows":["gate-sc","gate-chk","gate-eng","blend","offset","ks-new","ks-del","eng-new","eng-units","doc","clip-sc","clip","cli","kstub","stub","x-app-geometry","x-maths-copies","x-layers","int"]},{"run":"r32886","sha":"66854b0dc2cd8c7faefc1a4d8e59f4557be0054c","rows":["gate-doc","gate-eng","eng-new","eng-saved","eng-mid","doc-mid","clip"]},{"run":"r38317","sha":"6a6a1ae7400c151e23f43bd904badf81fc9cf2e4","rows":["eng-new"]},{"run":"rstitch","sha":"ff8f8baa3bd20c39757bc58a0ee0be377e702f1f","rows":["clip-sc"]},{"run":"r40121","sha":"98792e81791172db8dcb4f076f230c4d63746609","rows":["sc-clip","k-new","k-old","clip","stub"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -65,6 +65,126 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[3] }}
         working-directory: src
         run: $ROW 3
+      - name: ${{ matrix.rows[4] }}
+        if: ${{ !cancelled() && matrix.rows[4] }}
+        working-directory: src
+        run: $ROW 4
+      - name: ${{ matrix.rows[5] }}
+        if: ${{ !cancelled() && matrix.rows[5] }}
+        working-directory: src
+        run: $ROW 5
+      - name: ${{ matrix.rows[6] }}
+        if: ${{ !cancelled() && matrix.rows[6] }}
+        working-directory: src
+        run: $ROW 6
+      - name: ${{ matrix.rows[7] }}
+        if: ${{ !cancelled() && matrix.rows[7] }}
+        working-directory: src
+        run: $ROW 7
+      - name: ${{ matrix.rows[8] }}
+        if: ${{ !cancelled() && matrix.rows[8] }}
+        working-directory: src
+        run: $ROW 8
+      - name: ${{ matrix.rows[9] }}
+        if: ${{ !cancelled() && matrix.rows[9] }}
+        working-directory: src
+        run: $ROW 9
+      - name: ${{ matrix.rows[10] }}
+        if: ${{ !cancelled() && matrix.rows[10] }}
+        working-directory: src
+        run: $ROW 10
+      - name: ${{ matrix.rows[11] }}
+        if: ${{ !cancelled() && matrix.rows[11] }}
+        working-directory: src
+        run: $ROW 11
+      - name: ${{ matrix.rows[12] }}
+        if: ${{ !cancelled() && matrix.rows[12] }}
+        working-directory: src
+        run: $ROW 12
+      - name: ${{ matrix.rows[13] }}
+        if: ${{ !cancelled() && matrix.rows[13] }}
+        working-directory: src
+        run: $ROW 13
+      - name: ${{ matrix.rows[14] }}
+        if: ${{ !cancelled() && matrix.rows[14] }}
+        working-directory: src
+        run: $ROW 14
+      - name: ${{ matrix.rows[15] }}
+        if: ${{ !cancelled() && matrix.rows[15] }}
+        working-directory: src
+        run: $ROW 15
+      - name: ${{ matrix.rows[16] }}
+        if: ${{ !cancelled() && matrix.rows[16] }}
+        working-directory: src
+        run: $ROW 16
+      - name: ${{ matrix.rows[17] }}
+        if: ${{ !cancelled() && matrix.rows[17] }}
+        working-directory: src
+        run: $ROW 17
+      - name: ${{ matrix.rows[18] }}
+        if: ${{ !cancelled() && matrix.rows[18] }}
+        working-directory: src
+        run: $ROW 18
+      - name: ${{ matrix.rows[19] }}
+        if: ${{ !cancelled() && matrix.rows[19] }}
+        working-directory: src
+        run: $ROW 19
+      - name: ${{ matrix.rows[20] }}
+        if: ${{ !cancelled() && matrix.rows[20] }}
+        working-directory: src
+        run: $ROW 20
+      - name: ${{ matrix.rows[21] }}
+        if: ${{ !cancelled() && matrix.rows[21] }}
+        working-directory: src
+        run: $ROW 21
+      - name: ${{ matrix.rows[22] }}
+        if: ${{ !cancelled() && matrix.rows[22] }}
+        working-directory: src
+        run: $ROW 22
+      - name: ${{ matrix.rows[23] }}
+        if: ${{ !cancelled() && matrix.rows[23] }}
+        working-directory: src
+        run: $ROW 23
+      - name: ${{ matrix.rows[24] }}
+        if: ${{ !cancelled() && matrix.rows[24] }}
+        working-directory: src
+        run: $ROW 24
+      - name: ${{ matrix.rows[25] }}
+        if: ${{ !cancelled() && matrix.rows[25] }}
+        working-directory: src
+        run: $ROW 25
+      - name: ${{ matrix.rows[26] }}
+        if: ${{ !cancelled() && matrix.rows[26] }}
+        working-directory: src
+        run: $ROW 26
+      - name: ${{ matrix.rows[27] }}
+        if: ${{ !cancelled() && matrix.rows[27] }}
+        working-directory: src
+        run: $ROW 27
+      - name: ${{ matrix.rows[28] }}
+        if: ${{ !cancelled() && matrix.rows[28] }}
+        working-directory: src
+        run: $ROW 28
+      - name: ${{ matrix.rows[29] }}
+        if: ${{ !cancelled() && matrix.rows[29] }}
+        working-directory: src
+        run: $ROW 29
+      - name: ${{ matrix.rows[30] }}
+        if: ${{ !cancelled() && matrix.rows[30] }}
+        working-directory: src
+        run: $ROW 30
+      - name: ${{ matrix.rows[31] }}
+        if: ${{ !cancelled() && matrix.rows[31] }}
+        working-directory: src
+        run: $ROW 31
+      - name: ${{ matrix.rows[32] }}
+        if: ${{ !cancelled() && matrix.rows[32] }}
+        working-directory: src
+        run: $ROW 32
+      - name: ${{ matrix.rows[33] }}
+        if: ${{ !cancelled() && matrix.rows[33] }}
+        working-directory: src
+        run: $ROW 33
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end

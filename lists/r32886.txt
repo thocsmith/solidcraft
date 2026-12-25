@@ -1,0 +1,7 @@
+gate-doc|root|cargo check -p solidcraft-doc --tests
+gate-eng|root|cargo check -p solidcraft-engine -p solidcraft-ui-egui --tests
+eng-new|root|cargo test -p solidcraft-engine --test integration -- midsurface_steps_tests
+eng-saved|root|cargo test -p solidcraft-engine --lib -- a_midsurface_of_a_stepped_plate_saved_by_0_72_0 midsurface_stepped_wall_saved midsurface_blend_pairs_saved
+eng-mid|root|cargo test -p solidcraft-engine --test integration -- midsurface
+doc-mid|root|cargo test -p solidcraft-doc --lib -- midsurface
+clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings

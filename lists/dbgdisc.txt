@@ -1,4 +1,0 @@
-k-disc|root|cargo test -p solidcraft-kernel-solidcore --lib -- a_closed_curve_round_a_disc_or_a_tube --nocapture
-k-curve|root|cargo test -p solidcraft-kernel-solidcore --lib -- surface_extend::curve
-sc-spread|sc|cargo test -p solidcore-kernel --lib -- curve_spread
-sc-clip|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings

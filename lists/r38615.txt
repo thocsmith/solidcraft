@@ -1,0 +1,23 @@
+gate-chk|root|cargo check -p solidcraft-kernel -p solidcraft-kernel-solidcore -p solidcraft-doc --tests
+gate-eng|root|cargo check -p solidcraft-engine --tests
+gate-ui|root|cargo check -p solidcraft-ui-egui --tests
+kern-new|root|cargo test -p solidcraft-kernel-solidcore --lib -- surface_extend_own_face_tests:: surface_extend_beside::
+kern-ext|root|cargo test -p solidcraft-kernel-solidcore --lib -- surface_extend
+kern-sew|root|cargo test -p solidcraft-kernel-solidcore --lib -- surfaces:: stitch
+rv|root|cargo test -p solidcraft-kernel --lib -- result_versions
+doc|root|cargo test -p solidcraft-doc --lib -- feature_walk format:: placement surface_extend extend
+eng-new|root|cargo test -p solidcraft-engine --lib -- tests::extend_beside tests::extend_up_to_own_face tests::extend_up_to_several
+eng-ext|root|cargo test -p solidcraft-engine --lib -- extend frames_tests component_move
+schema|root|cargo test -p solidcraft-engine --lib -- schemas_and_the_key_check_agree
+schema-int|root|cargo test -p solidcraft-engine --test integration unit::schema
+ui|root|cargo test -p solidcraft-ui-egui --lib -- extend
+cli|root|cargo build -p solidcraft-cli
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+pend|root|bash scripts/test-result-versions-pending.sh
+nodef|root|cargo check -p solidcraft-kernel --no-default-features
+kstub|root|cargo xtask kernel-stub
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+x-app-geometry|root|cargo xtask app-geometry
+x-maths-copies|root|cargo xtask maths-copies
+x-layers|root|cargo xtask layers --base upstream/main
+mrg|root|bash ~/mrg.sh
