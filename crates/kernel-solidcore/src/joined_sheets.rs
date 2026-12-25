@@ -532,7 +532,7 @@ mod tests {
         (0..b.face_count()).collect()
     }
 
-    fn at_height(z: f64) -> SplitTool {
+    fn at_height(z: f64) -> SplitTool<'static> {
         SplitTool::Plane(Plane { origin: Vec3::new(0.0, 0.0, z), x: Vec3::X, y: Vec3::Y })
     }
 
