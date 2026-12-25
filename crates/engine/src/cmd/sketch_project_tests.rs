@@ -9891,7 +9891,7 @@ fn the_ends_of_the_pieces_of_a_broken_projected_spline_drag_along_it() {
         let points = shape(&s);
         let [first, second] = [&pieces[0], &pieces[1]].map(|id| end_ids(s.doc.sketch(target).unwrap(), id));
         assert_eq!(first[1], second[0], "one point between the two");
-        let mut drag = |s: &mut Session, point: &str, from: f64, to: f64| {
+        let drag = |s: &mut Session, point: &str, from: f64, to: f64| {
             let (from, to) = (on_s(from, 0.0), on_s(to, 0.0));
             let r = run(s, "sketch.drag", json!({"entity": point, "from": [from.x, from.y], "to": [to.x, to.y], "live": live}));
             assert_eq!(shape(s), points, "live {live}: {point}");
@@ -9986,7 +9986,8 @@ fn a_piece_keeps_its_last_shape_while_its_cutters_give_it_none() {
     run(&mut s, "sketch.project", json!({"refs": [{"sketch": "Rails", "curve": "l1"}]}));
     rail(&mut s, "right", 12.0);
     run(&mut s, "sketch.trim", json!({"curve": "s1", "at": at_s(-20.0)}));
-    let r = run(&mut s, "sketch.trim", json!({"curve": pieces_of(s.doc.sketch(target).unwrap(), "s1")[0], "at": at_s(20.0)}));
+    let piece = pieces_of(s.doc.sketch(target).unwrap(), "s1")[0].clone();
+    let r = run(&mut s, "sketch.trim", json!({"curve": piece, "at": at_s(20.0)}));
     let piece = r["result"]["trimmed"].as_str().unwrap().to_string();
     assert_eq!(ids(&r["result"]["pieces"]), [piece.clone()], "a piece cut again keeps its id: {r}");
     let whole = evaluated(&s, target);
@@ -10234,6 +10235,44 @@ fn the_pieces_of_a_projected_spline_survive_a_refined_source() {
     assert!(pos(&before[0][0]).dist(cad_values::Vec2::new(-35.0, 20.0)) < 1e-6 && pos(&before[1][1]).dist(cad_values::Vec2::new(25.0, 20.0)) < 1e-6);
     let spans: Vec<[f64; 2]> = pieces.iter().map(|id| sk.curves[sk.curve_index(id).unwrap()].cut_span.expect("live")).collect();
     assert!((spans[0][1] - 0.5).abs() < 1e-6 && (spans[1][0] - 0.5).abs() < 1e-6, "{spans:?}");
+}
+
+/// Two sketches each project the same spline and cut it at x = 10, and keep one side of it: two
+/// lofts, up to two lines at z = 20 that meet at x = 10, share the straight edge from the cut to
+/// there. Stitch joins them there: two faces and 7 edges, not the 8 of two sheets side by side.
+/// After the station moved by 20 it does so again. 0.72.0 gives 7 for the same lofts on a
+/// spline of the sketch's own, broken there.
+#[test]
+fn lofts_on_neighbouring_pieces_of_one_projected_spline_stitch() {
+    let mut s = Session::default();
+    let (station, _) = s_station_projected(&mut s);
+    let half = |s: &mut Session, gone: f64| {
+        rail(s, "cut", 10.0);
+        let r = run(s, "sketch.trim", json!({"curve": "s1", "at": at_s(gone)}));
+        run(s, "sketch.finish", json!({}));
+        ids(&r["result"]["pieces"])[0].clone()
+    };
+    let left = half(&mut s, 20.0);
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Right"}));
+    run(&mut s, "sketch.project", json!({"refs": [{"sketch": station, "curve": "s1"}]}));
+    let right = half(&mut s, 0.0);
+    run(&mut s, "sketch.create", json!({"plane": "XY", "offset": 20, "name": "Upper"}));
+    run(&mut s, "sketch.line", json!({"points": [[-30, 0], [10, 0], [30, 0]], "infer": false}));
+    run(&mut s, "sketch.finish", json!({}));
+    for (sketch, piece, line) in [("Target", left, "l1"), ("Right", right, "l2")] {
+        run(&mut s, "surface.loft", json!({"sections": [{"sketch": sketch, "curves": [piece]}, {"sketch": "Upper", "curves": [line]}]}));
+    }
+    run(&mut s, "surface.stitch", json!({"bodies": ["Body1", "Body2"]}));
+    let counts = |s: &mut Session| {
+        let r = run(s, "inspect.measure", json!({}));
+        assert_eq!(r["body_count"], json!(1), "{r}");
+        (r["bodies"][0]["kernel"]["faces"].clone(), r["bodies"][0]["kernel"]["edges"].clone())
+    };
+    assert_eq!(counts(&mut s), (json!(2), json!(7)));
+    run(&mut s, "sketch.edit", json!({"sketch": station}));
+    run(&mut s, "sketch.move", json!({"entities": ["s1"], "translate": [0, 20]}));
+    run(&mut s, "sketch.finish", json!({}));
+    assert_eq!(counts(&mut s), (json!(2), json!(7)), "after the station moved");
 }
 
 /// `projected-line-pieces-0.72.0.sc`, saved by the 0.72.0 release: a line projected, trimmed at

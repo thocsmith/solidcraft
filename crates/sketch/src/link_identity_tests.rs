@@ -3281,3 +3281,41 @@ fn a_piece_edited_by_a_release_that_does_not_know_it_is_put_right() {
     assert_eq!(sk.points[from].pos, Vec2::new(1.0, 2.0));
     assert_refreshed(&sk, "repaired");
 }
+
+/// A design with a piece of a projected spline in which something outside the sketch names the id
+/// that 0.72.0 would give the projection when it gains a knot. The projection keeps its curve all
+/// the same, and the piece its source: 0.72.0 cut no such spline, so no design of its own has both.
+#[test]
+fn a_projected_spline_with_a_piece_keeps_its_curve_whatever_the_design_names() {
+    let (mut sk, link, source) = projected(s_curve(3, &[-10.0, 5.0], |p| p));
+    let id = sk.curves[source].id.clone();
+    let piece = cut(&mut sk, source, (on_s(-20.0), 0.2), (on_s(12.0), 0.7));
+    // Every id a spline made anew could get.
+    for n in 1..20 {
+        let name = format!("s{n}");
+        if sk.curve_index(&name).is_none() {
+            sk.named_outside.0.insert(name);
+        }
+    }
+    let update = sk.update_link_detail(&link, &[s_curve(3, &[-10.0, 0.0, 5.0], |p| p)]).unwrap();
+    assert!(update.dropped.is_empty() && update.released.is_empty(), "{update:?}");
+    let source = sk.curve_index(&id).expect("the same curve");
+    assert!(sk.cut_source_of(source));
+    assert_eq!(sk.curves[sk.curve_index(&piece).unwrap()].cut_from.as_deref(), Some(id.as_str()));
+    assert!(along(&sk, &piece).iter().all(|p| p.dist(on_s(p.x)) < 1e-9));
+    assert_refreshed(&sk, "refined");
+}
+
+/// A piece is saved with all that it is computed from: read again it is the same, and refreshing
+/// it changes nothing. A curve that is no such piece has no `cut_span` in the file.
+#[test]
+fn a_piece_of_a_projected_spline_is_read_as_it_was_saved() {
+    let (mut sk, _, source) = projected(s_curve(3, &[-10.0, 5.0], |p| p));
+    let piece = cut(&mut sk, source, (on_s(-20.0), 0.2), (on_s(12.0), 0.7));
+    let text = serde_json::to_string(&sk).unwrap();
+    assert_eq!(text.matches("cut_span").count(), 1, "{text}");
+    let read: Sketch = serde_json::from_str(&text).unwrap();
+    assert_eq!(read, sk);
+    assert!(read.curves[read.curve_index(&piece).unwrap()].cut_span.is_some());
+    assert_refreshed(&read, "read again");
+}
