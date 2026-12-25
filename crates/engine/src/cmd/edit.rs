@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use solidcraft_doc::bom;
 use solidcraft_doc::drawing::{self, Drawing};
 use solidcraft_doc::ids::ObjectId;
-use solidcraft_doc::{Document, Feature, FeatureKind, Operation};
+use solidcraft_doc::{Document, EdgeRef, Feature, FeatureKind, Operation};
 use solidcraft_kernel::api::topology::TopoLoop;
 
 use super::CommandSpec;
@@ -3024,34 +3024,40 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
                 .collect()
         };
         let (now_flat, was_flat) = (flat(&now), flat(&was));
-        // The name a pick has from before the edit, when the edit left the pick as it was.
+        // The name a pick has from before the edit, when the edit left the pick as it was. With each
+        // name goes where its edge was when it was named (#37158).
+        let named = |(_, name): &(EdgeRef, String)| !name.is_empty();
         let kept = |pick: &(Option<String>, cad_values::Vec3)| {
             (now.0 == was.0)
                 .then(|| was_flat.iter().position(|(_, w)| w == pick))
                 .flatten()
-                .and_then(|k| f.edge_names.get(k))
-                .filter(|n| !n.is_empty())
+                .and_then(|k| Some((f.edge_refs.get(k).cloned().unwrap_or(EdgeRef::NONE), f.edge_names.get(k)?.clone())))
+                .filter(named)
         };
         // Before the marker nothing can be named anew: only the names kept stay.
-        let fresh = if unbuilt_before {
-            Vec::new()
+        let (fresh_refs, fresh_names) = if unbuilt_before {
+            Default::default()
         } else {
             s.flush_deferred_edits();
-            solidcraft_doc::surface_edge_names(&s.doc, &s.model.state_before(id), nf.component, &nf.kind)
+            solidcraft_doc::surface_edge_picks(&s.doc, &s.model.state_before(id), nf.component, &nf.kind)
         };
-        let names: Vec<String> = now_flat
+        let fresh: Vec<(EdgeRef, String)> = fresh_refs.into_iter().zip(fresh_names).collect();
+        let (refs, names): (Vec<EdgeRef>, Vec<String>) = now_flat
             .iter()
             .enumerate()
             .map(|(k, (sent, pick))| {
-                let new = fresh.get(k).filter(|n| !n.is_empty());
+                let new = fresh.get(k).filter(|pick| named(pick)).cloned();
                 let old = kept(pick);
                 // A pick of a list the caller sent is named where it is now, if an edge is there;
                 // a pick of a list left alone keeps its name, wherever its point is now.
                 let (first, second) = if *sent { (new, old) } else { (old, new) };
-                first.or(second).cloned().unwrap_or_default()
+                first.or(second).unwrap_or((EdgeRef::NONE, String::new()))
             })
-            .collect();
-        nf.edge_names = if names.iter().all(String::is_empty) { Vec::new() } else { names };
+            .unzip();
+        let none = names.iter().all(String::is_empty);
+        // A design saved before the places were kept has none until a pick is made anew.
+        nf.edge_refs = if none || !refs.iter().any(EdgeRef::is_kept) { Vec::new() } else { refs };
+        nf.edge_names = if none { Vec::new() } else { names };
     }
     // New or reordered flange edges (or edges re-sent at the same coordinates): their names now, so
     // each edge's own angle and height stay with the edge they were given for.
@@ -4929,7 +4935,7 @@ fn with_ahead(mut broken: Vec<(String, String)>, ahead: &[(String, Vec<String>)]
 }
 
 /// The edges a patch on edges, a boundary surface or an extension picks, each list with the body it is given
-/// on, in the order their names are kept (`solidcraft_doc::surface_edge_names`), after whether
+/// on, in the order their names are kept (`solidcraft_doc::surface_edge_picks`), after whether
 /// they are picked where the bodies are shown. `None` for every other kind.
 type SurfaceEdgePicks = (bool, Vec<(Option<String>, Vec<cad_values::Vec3>)>);
 
