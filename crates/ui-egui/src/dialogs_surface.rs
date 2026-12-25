@@ -2258,8 +2258,11 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
         // A kept plane is sent above, and only while nothing else is picked in its place.
         // An Unstitch's kept edges are sent above, and only on their body with no faces picked.
         // An extension's kept direction and face to measure from are sent above, where they apply.
+        // A distance saved beside Extend's "bounds" goes with Back to Bounds only.
+        let off_bounds = matches!(k, Surf::Extend { bounds: false, .. });
         let replaced = |k: &str| {
-            (k == "plane" && matches!(cmd, "solid.split_face" | "surface.trim"))
+            (k == "distance" && off_bounds)
+                || (k == "plane" && matches!(cmd, "solid.split_face" | "surface.trim"))
                 || (matches!(k, "edges" | "edges_body") && cmd == "surface.unstitch")
                 || (matches!(k, "direction" | "face") && cmd == "surface.extend")
         };
@@ -2822,7 +2825,18 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                 }
                 _ => {}
             }
-            let k = Surf::simple_restore(kind)?;
+            let mut k = Surf::simple_restore(kind)?;
+            if let Surf::Extend { bounds: true, distance, .. } = &mut k {
+                // A distance saved beside "bounds" has no row; Back to Bounds sends it as it was.
+                extra.insert("distance".into(), json!(distance));
+                // The command saves 0 mm for none given, which Distance refuses: that extent then
+                // starts as in a new window.
+                if *distance == "0 mm"
+                    && let Some((Kind::Surface(Surf::Extend { distance: first, .. }), _)) = start(app, "surface.extend")
+                {
+                    *distance = first;
+                }
+            }
             let mut ins = inputs(&k);
             if let Some(inp) = ins.first_mut() {
                 // Each edge on the sheet, in its frame: not an edge of another body that lies at
