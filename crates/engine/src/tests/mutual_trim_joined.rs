@@ -101,8 +101,8 @@ fn beside_a_lip(at: i32, list: bool) -> (f64, Value) {
     (whole_area(&mut s), made["warning"].clone())
 }
 
-/// `Lip` ends 20 short of `B` on x = 45, as far as it is high: that is as drawn, in a trim of two (60 × 30
-/// + 25 × 20 + 25 × 20 = 2800) and in one of three, where `C` (45 × 20) also takes the floor's corner
+/// `Lip` ends 20 short of `B` on x = 45, as far as it is high: that is as drawn, in a trim of two (60 × 30 +
+/// 25 × 20 + 25 × 20 = 2800) and in one of three, where `C` (45 × 20) also takes the floor's corner
 /// 15 × 10 beyond both: 2800 + 900 − 150 = 3550, as on 0.72.0. With `B` on x = 32 the gap is 7, less
 /// than 0.414 of 20, and both close it: `Lip` gains 7 × 20 and `B` 5 × 20. Of two that is 2800 + 240; of
 /// three, less the corner 28 × 10 and with `C` 32 × 20, 2800 + 240 − 280 + 640 = 3400.
