@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"rwfall","sha":"043b9007fd668c9197c59e3f7591802669368fba"},{"run":"rjoined","sha":"c073cdd0f2dd642e5ae6fffbb19a7369b7de2082"},{"run":"rstitch","sha":"d8b01eac5dd20cdcc41d0768aa077c71a20f7dc9"},{"run":"rmidwalls","sha":"4a486a435fc0bef1cb7d8256f24c7e914761efb7"},{"run":"rborder","sha":"38ce3b9be5d2c994e2aa122812ccec68e9f869d8"},{"run":"rjtrim","sha":"353fdb027a070c12b5003a5c78bf6a3bbcf384e7"},{"run":"r38616","sha":"a4ae6943e1b830ba8663a64a863eef2b99639ecf"},{"run":"r40120","sha":"6be557b33a8c89eb7cecc703b5b141bd499a03bd"},{"run":"r40121","sha":"5936876183c4ed5bfec5f2d81e5361830f175318"},{"run":"r33031","sha":"cd5f755ac770014a18043add88cfba6cce72daf9"},{"run":"r32026","sha":"f80fd9c53b4adbc0f51c72007502d8f919510572"},{"run":"r36722","sha":"28b67b1c14528314fe2f9f2aeb48f2ec9c5fc3cb"},{"run":"r35415","sha":"eeff1daaa09eb0418ff4b78bb585b247755b0a0f"},{"run":"r24356","sha":"8b8c39cad5c614ad35a6288406bd800b3ae5b09c"},{"run":"r34045b","sha":"4ee6f5152accc32fcdb2d24bf6795c68147eef5b"},{"run":"r35565","sha":"c6e4a7ba73b83802820659a11fe82c7159a9c2ee"},{"run":"r36283","sha":"9dd5daa605e320262b21db6caccf7cd7f565e32f"},{"run":"m36280","sha":"304472120a33bf5ea328388c2e09702bd6477329"}]
+        include: [{"run":"r35144d","sha":"7eaf30955e010b00e243656970b79e1006c632eb"},{"run":"r35142","sha":"e64b5ec08b778a110540816e02c162061dde2b9d"},{"run":"r37157","sha":"083a55f21f64481607a2a2b3624de323330c443a"}]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
