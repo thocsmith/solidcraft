@@ -33685,7 +33685,10 @@ fn replay_planned(
                 // A copy kept a surface is sewn by solidcore, as the Stitch's own result is (another
                 // kernel's stitch has no closed surface to keep: it makes the solid).
                 let made = if *divide_faces {
-                    kernel::stitch_dividing(&refs, tol, *stays_surface)?
+                    let (sewn, divided) = kernel::stitch_dividing(&refs, tol, *stays_surface)?;
+                    let named = |i: usize| i.checked_sub(1).map_or(Some(name.clone()), |i| sewn_in.get(i).map(|b| b.name.clone()));
+                    surface::note_divided_faces(&divided, named, warning);
+                    sewn
                 } else if *stays_surface {
                     kernel::stitch_as_surface(&refs, tol, false)?
                 } else {
@@ -33715,8 +33718,8 @@ fn replay_planned(
                     let open = st.body(name).map(|b| b.body.open_edge_count()).transpose()?.unwrap_or(0);
                     if open > 0 {
                         append_warning(warning, format!("Stitch result `{name}` remains open (boundary edges: {open})."));
-                        if let Some(b) = st.body(name).filter(|_| !*divide_faces) {
-                            surface::note_shared_edges(&b.body, *distance, warning)?;
+                        if let Some(b) = st.body(name) {
+                            surface::note_shared_edges(&b.body, *distance, *divide_faces, warning)?;
                         }
                     }
                 }

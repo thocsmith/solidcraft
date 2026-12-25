@@ -23,7 +23,7 @@ use solidcore_ops::eval_curve::ExactCurve;
 use solidcore_record::brep::{self as b, Brep, Curve2};
 use solidcore_record::{Plane, Region2, Seg2, Vec2, Vec3};
 use solidcraft_geom::bspline::{HPoint, NurbsSurface};
-use solidcraft_kernel_api::op_values::OpenSlot;
+use solidcraft_kernel_api::op_values::{DividedFaces, OpenSlot};
 use solidcraft_kernel_api::refusals::NoCroppedSlab;
 
 use crate::body::Body;
@@ -79,6 +79,20 @@ impl Body {
     /// where the work was stopped.
     pub fn edges_on_shared_edges(&self, tol: f64) -> Result<Vec<usize>> {
         Ok(self.shared_edges_lain_on(tol)?.into_iter().map(|on| on.edge).collect())
+    }
+
+    /// Those of [`Body::edges_on_shared_edges`] that share neither or only one of their ends with the
+    /// edge they lie along: where [`stitch_dividing`] left a sheet apart.
+    ///
+    /// # Errors
+    /// Those of [`Body::edges_on_shared_edges`].
+    pub fn edges_apart_from_shared_edges(&self, tol: f64) -> Result<Vec<usize>> {
+        let edges = &self.record().edges;
+        let apart = |on: &solidcore_ops::stitch::EdgeOnShared| match (edges.get(on.edge), edges.get(on.shared)) {
+            (Some(edge), Some(shared)) => edge.vertices.iter().any(|v| !shared.vertices.contains(v)),
+            _ => true,
+        };
+        Ok(self.shared_edges_lain_on(tol)?.into_iter().filter(apart).map(|on| on.edge).collect())
     }
 
     /// [`Body::edges_on_shared_edges`], each with the shared edge it lies along.
@@ -1897,12 +1911,13 @@ enum Sew {
 /// same end vertices, so all are one shell. Which two share it is the stitch's choice.
 ///
 /// The history is over `bodies`: each piece of a divided face is Split from it. The lines the
-/// faces were divided along are kept, as Split Face's are.
+/// faces were divided along are kept, as Split Face's are. With the result, the faces divided, a
+/// line for each body that has any.
 ///
 /// # Errors
 /// A solid among `bodies`: a sheet can't share a vertex with one. A face that can't be divided
 /// along an edge that stands inside it, with the point. Those of [`stitch`].
-pub fn stitch_dividing(bodies: &[&Body], tol: f64, stays_surface: bool) -> Result<Body> {
+pub fn stitch_dividing(bodies: &[&Body], tol: f64, stays_surface: bool) -> Result<(Body, Vec<DividedFaces>)> {
     crate::checks::stitch(bodies.len())?;
     for (k, b) in bodies.iter().enumerate() {
         b.require_brep("stitch")?;
@@ -1916,19 +1931,37 @@ pub fn stitch_dividing(bodies: &[&Body], tol: f64, stays_surface: bool) -> Resul
     }
     let tol = stitch_distance(bodies, tol);
     let divided = divided_along_feet(bodies, tol)?;
-    let pieces: Vec<&Body> = divided.iter().zip(bodies).map(|(d, b)| d.as_ref().unwrap_or(b)).collect();
+    let pieces: Vec<&Body> = divided.iter().zip(bodies).map(|(d, b)| d.as_ref().map_or(*b, |d| &d.body)).collect();
     let sewn = stitch_using(&pieces, tol, Sew::SharingEnds, stays_surface)?;
     // The stitch's history, with each divided body's own in its place.
     let mut h = sewn.history().cloned();
     for (k, d) in divided.iter().enumerate() {
         let Some(d) = d else { continue };
-        h = match (h, d.history()) {
+        h = match (h, d.body.history()) {
             (Some(h), Some(inner)) => crate::boolean_record::composed(h.substituted(k, inner)),
             _ => None,
         };
     }
     let sewn = sewn.with_checked_history(h, &record::counts(bodies));
-    Ok(pieces.iter().fold(sewn.inherit_split_lines(&pieces), |sewn, piece| sewn.inherit_regularization_protection(piece)))
+    let sewn = pieces.iter().fold(sewn.inherit_split_lines(&pieces), |sewn, piece| sewn.inherit_regularization_protection(piece));
+    let said = divided.iter().enumerate().filter_map(|(body, d)| {
+        let mut pieces_of: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+        for face in &d.as_ref()?.from {
+            *pieces_of.entry(*face).or_default() += 1;
+        }
+        let cut: Vec<usize> = pieces_of.into_values().filter(|n| *n > 1).collect();
+        Some(DividedFaces { body, faces: cut.len(), pieces: cut.iter().sum() })
+    });
+    let said = said.collect();
+    Ok((sewn, said))
+}
+
+/// A body some of whose faces were divided ([`divided_along_feet`]), its history over the body it was.
+#[derive(Clone)]
+struct Divided {
+    body: Body,
+    /// The face each face is a piece of, or is, of the body it was.
+    from: Vec<usize>,
 }
 
 /// Each of `bodies` with its faces divided along the free edges of the bodies that stand inside
@@ -1940,12 +1973,12 @@ pub fn stitch_dividing(bodies: &[&Body], tol: f64, stays_surface: bool) -> Resul
 /// made of. Only the face the line stands on is cut. One line for each face is cut at a time and
 /// the lines are looked for again on what it became: two walls in one line need one cut, and
 /// where walls cross, each piece of a cut face is cut by what stands on it.
-fn divided_along_feet(bodies: &[&Body], tol: f64) -> Result<Vec<Option<Body>>> {
-    let mut divided: Vec<Option<Body>> = vec![None; bodies.len()];
+fn divided_along_feet(bodies: &[&Body], tol: f64) -> Result<Vec<Option<Divided>>> {
+    let mut divided: Vec<Option<Divided>> = vec![None; bodies.len()];
     // No face needs more cuts than there are free edges to stand on it.
     let free: usize = bodies.iter().map(|b| b.record().edges.iter().filter(|e| e.uses.len() == 1).count()).sum();
     for _ in 0..=free {
-        let now: Vec<&Body> = divided.iter().zip(bodies).map(|(d, b)| d.as_ref().unwrap_or(b)).collect();
+        let now: Vec<&Body> = divided.iter().zip(bodies).map(|(d, b)| d.as_ref().map_or(*b, |d| &d.body)).collect();
         let records: Vec<&Brep> = now.iter().map(|b| b.kernel_record().as_ref()).collect();
         let (parts, offsets) = Parts::joined(&records)?;
         let parts = parts.with_unchecked(&offsets, &now.iter().map(|b| b.unchecked_faces()).collect::<Vec<_>>());
@@ -1978,7 +2011,13 @@ fn divided_along_feet(bodies: &[&Body], tol: f64) -> Result<Vec<Option<Body>>> {
         for ((slot, cut), body) in divided.iter_mut().zip(cut).zip(bodies) {
             if let Some(cut) = cut {
                 *slot = Some(match slot.take() {
-                    Some(before) => record::after(cut, &before, &record::counts(&[body])),
+                    Some(before) => {
+                        let from = cut.from.iter().map(|f| before.from.get(*f).copied()).collect::<Option<_>>();
+                        Divided {
+                            body: record::after(cut.body, &before.body, &record::counts(&[body])),
+                            from: from.ok_or_else(|| failed("stitch: a face reference"))?,
+                        }
+                    }
                     None => cut,
                 });
             }
@@ -1989,7 +2028,7 @@ fn divided_along_feet(bodies: &[&Body], tol: f64) -> Result<Vec<Option<Body>>> {
 
 /// `body` with each face of `cuts` divided along the line it is listed with, its history over
 /// `body`.
-fn divided_along(body: &Body, cuts: Vec<(usize, Vec<crate::PathSeg>)>) -> Result<Body> {
+fn divided_along(body: &Body, cuts: Vec<(usize, Vec<crate::PathSeg>)>) -> Result<Divided> {
     let mut made: Option<Body> = None;
     // The face of `body` each face is a piece of.
     let mut from: Vec<usize> = (0..body.face_count()).collect();
@@ -2003,7 +2042,8 @@ fn divided_along(body: &Body, cuts: Vec<(usize, Vec<crate::PathSeg>)>) -> Result
             None => cut,
         });
     }
-    made.ok_or_else(|| failed("stitch: no line to divide a face along"))
+    let body = made.ok_or_else(|| failed("stitch: no line to divide a face along"))?;
+    Ok(Divided { body, from })
 }
 
 /// `body` with its face `face` divided along `line`, which lies on it, as Split Face divides one by

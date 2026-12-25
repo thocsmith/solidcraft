@@ -5745,7 +5745,8 @@ mod tests {
                 run(&mut s, "edit.undo", json!({}));
             }
             let reply = run(&mut s, "surface.stitch", json!({"bodies": bodies, "divide_faces": true}));
-            assert_eq!(reply["warning"], format!("Stitch result `{name}` remains open (boundary edges: 10)."));
+            let said = "Stitch divided 1 face of `Floor` into 2, along the edges of other surfaces that stand on it";
+            assert_eq!(reply["warning"], format!("{said}; Stitch result `{name}` remains open (boundary edges: 10)."));
             assert!(s.doc.to_json().contains("divide_faces"));
             let cold = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
             for s in [&s, &cold] {
@@ -5802,7 +5803,8 @@ mod tests {
                 bodies.push(name);
             }
             let reply = run(&mut s, "surface.stitch", json!({"bodies": bodies, "divide_faces": true}));
-            assert!(reply["error"].is_null(), "{what}: {reply}");
+            let said = reply["warning"].as_str().unwrap();
+            assert!(said.starts_with("Stitch divided 1 face of `Floor` into 2, ") && !said.contains("not all joined"), "{what}: {said}");
             assert_eq!(topology(&s, "Floor"), want, "{what}");
             assert!((area(&s, "Floor") - mm2).abs() < 1e-3, "{what}: {} for {mm2}", area(&s, "Floor"));
         }
@@ -5837,7 +5839,7 @@ mod tests {
     }
 
     /// The floor and wall already in one body, left apart by a Stitch without the option, are
-    /// joined by one with it. A wall below on the same line, sewn on later, is the fourth face
+    /// joined by one with it, which says what it divided, told to stay open or not. A wall below on the same line, sewn on later, is the fourth face
     /// there: the two walls' feet are one edge beside the floor's, so 13 + 3 edges, 10 + 2
     /// vertices, and free are the outer 6 and each wall's 3. Unstitch takes the four apart again:
     /// 3000 and 3000 of the floor and the walls' 1800 each.
@@ -5849,9 +5851,11 @@ mod tests {
         standing(&mut s, "Below", [20.0, 30.0, -30.0], X, 60.0);
         run(&mut s, "surface.stitch", json!({"bodies": ["Floor", "Wall"]}));
         assert_eq!(topology(&s, "Floor")[3], 2);
-        run(&mut s, "surface.stitch", json!({"bodies": ["Floor"], "divide_faces": true}));
+        let reply = run(&mut s, "surface.stitch", json!({"bodies": ["Floor"], "divide_faces": true, "allow_open": true}));
+        assert_eq!(reply["warning"], "Stitch divided 1 face of `Floor` into 2, along the edges of other surfaces that stand on it");
         assert_eq!(topology(&s, "Floor"), [3, 13, 10, 1, 10]);
-        run(&mut s, "surface.stitch", json!({"bodies": ["Floor", "Below"], "divide_faces": true}));
+        let reply = run(&mut s, "surface.stitch", json!({"bodies": ["Floor", "Below"], "divide_faces": true}));
+        assert_eq!(reply["warning"], "Stitch result `Floor` remains open (boundary edges: 12).", "nothing is left to divide");
         assert_eq!(topology(&s, "Floor"), [4, 16, 12, 1, 12]);
         assert!((area(&s, "Floor") - 9600.0).abs() < 1e-6, "{}", area(&s, "Floor"));
         run(&mut s, "surface.unstitch", json!({"body": "Floor"}));

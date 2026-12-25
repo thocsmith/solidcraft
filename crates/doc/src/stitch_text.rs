@@ -17,6 +17,12 @@ pub(crate) fn stitch_shared_edges(count: usize, at: Vec3) -> String {
     format!("{count}{said}{}{STITCH_END}", point(at))
 }
 
+/// A Stitch's sentence for the body `name`, of which it divided `faces` faces into `pieces`.
+pub(crate) fn stitch_divided_faces(name: &str, faces: usize, pieces: usize) -> String {
+    let said = if faces == 1 { "1 face".to_string() } else { format!("{faces} faces") };
+    format!("Stitch divided {said} of `{name}` into {pieces}, along the edges of other surfaces that stand on it")
+}
+
 /// Why a Trim can't stitch its surfaces where they meet along an edge that already joins two
 /// faces, `at` a point on it, and what builds instead.
 pub(crate) fn trim_shared_edge(at: Vec3) -> String {
@@ -78,6 +84,14 @@ fn stitch<'a>(text: &'a str, said: &str) -> Option<SharedEdgeParts<'a>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The number of faces divided and of their pieces, one face or more.
+    #[test]
+    fn divided_faces_are_counted() {
+        let on = "along the edges of other surfaces that stand on it";
+        assert_eq!(stitch_divided_faces("Floor", 1, 2), format!("Stitch divided 1 face of `Floor` into 2, {on}"));
+        assert_eq!(stitch_divided_faces("Hull", 3, 8), format!("Stitch divided 3 faces of `Hull` into 8, {on}"));
+    }
 
     /// Each sentence is read back as it was written, with the text on either side of it kept, and
     /// a point a rounding under zero reads 0.

@@ -37,6 +37,17 @@ pub struct OpenSlot {
     pub width: f64,
 }
 
+/// The faces of one of the bodies sewn that a stitch divided where other surfaces stand on them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DividedFaces {
+    /// The body, by its place among the bodies sewn.
+    pub body: usize,
+    /// How many of its faces were divided.
+    pub faces: usize,
+    /// How many faces those are now.
+    pub pieces: usize,
+}
+
 /// One piece of an isoparametric curve of a face, inside the face.
 #[derive(Clone, Debug, PartialEq)]
 pub struct IsoLine {

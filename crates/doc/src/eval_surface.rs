@@ -193,6 +193,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             // into the result as the others' are.
             let transferred = mb.transferred || mb.component != f.component;
             let baked = transferred && doc.model_body_offset(&mb).is_some();
+            let mut cut = Vec::new();
             let (sewn, distance) = {
                 let placed: Vec<Option<kernel::Body>> = idx
                     .iter()
@@ -204,7 +205,9 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                 let refs: Vec<&kernel::Body> =
                     idx.iter().zip(&placed).filter_map(|(&i, p)| p.as_ref().or_else(|| st.bodies.get(i).map(|b| &b.body))).collect();
                 let sewn = if *divide_faces {
-                    kernel::stitch_dividing(&refs, tol, *stays_surface)?
+                    let (sewn, divided) = kernel::stitch_dividing(&refs, tol, *stays_surface)?;
+                    cut = divided;
+                    sewn
                 } else if *stays_surface {
                     kernel::stitch_as_surface(&refs, tol, true)?
                 } else {
@@ -239,13 +242,11 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                 }
                 None => (mb.name, mb.feature),
             };
+            note_divided_faces(&cut, |i| idx.get(i).and_then(|&i| st.bodies.get(i)).map(|b| b.name.to_string()), warning);
             let open = sewn.open_edge_count()?;
             if open > 0 && !*allow_open {
                 append_warning(warning, format!("Stitch result `{name}` remains open (boundary edges: {open})."));
-                // With `divide_faces` the surfaces there are joined at that edge's ends.
-                if !*divide_faces {
-                    note_shared_edges(&sewn, distance, warning)?;
-                }
+                note_shared_edges(&sewn, distance, *divide_faces, warning)?;
                 let names: Vec<&str> = idx.iter().filter_map(|&i| st.bodies.get(i).map(|b| b.name.as_str())).collect();
                 if let (Some(gaps), Some(said)) = (gaps_left_open(&sewn, distance, &names)?, warning.as_mut()) {
                     said.push(' ');
@@ -2877,13 +2878,27 @@ fn kept_cells(shown: &Traced, picks: &[Vec3], tools: &[(&Traced, &[Vec3])], exte
     }
 }
 
+/// Says of each body whose faces a Stitch divided (`cut`, `name` giving a body's name) how many
+/// they were and are, whether the result is open or not and whatever the Stitch allows: the body
+/// has faces it did not have.
+pub(super) fn note_divided_faces(cut: &[kernel::DividedFaces], name: impl Fn(usize) -> Option<String>, warning: &mut Option<String>) {
+    for c in cut {
+        if let Some(name) = name(c.body) {
+            append_warning(warning, crate::stitch_text::stitch_divided_faces(&name, c.faces, c.pieces));
+        }
+    }
+}
+
 /// Adds to a Stitch's warning, which has just said that `sewn` (its result, whose edges it paired
 /// at `distance`: [`kernel::stitch_distance`]) is open, the faces left apart where an edge already
 /// joins two others ([`kernel::Body::edges_on_shared_edges`]): how many edges, and the middle of the
 /// first, in the frame the body is kept in, as other warnings give their points. Only words: where
 /// the kernel can't tell, the warning stays as it is, and only work that was stopped is an error.
-pub(super) fn note_shared_edges(sewn: &Body, distance: f64, warning: &mut Option<String>) -> Result<()> {
-    let on = unless_stopped(sewn.edges_on_shared_edges(distance).map_err(DocError::from))?.unwrap_or_default();
+/// A Stitch that divides faces (`sharing_ends`) joins them at that edge's ends: only those it could
+/// not are said.
+pub(super) fn note_shared_edges(sewn: &Body, distance: f64, sharing_ends: bool, warning: &mut Option<String>) -> Result<()> {
+    let on = if sharing_ends { sewn.edges_apart_from_shared_edges(distance) } else { sewn.edges_on_shared_edges(distance) };
+    let on = unless_stopped(on.map_err(DocError::from))?.unwrap_or_default();
     let Some(&first) = on.first() else { return Ok(()) };
     let at = unless_stopped(kernel::edge_middle(sewn, first).map_err(DocError::from))?.flatten();
     if let (Some(at), Some(said)) = (at, warning.as_mut()) {
