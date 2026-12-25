@@ -81,7 +81,8 @@ crate::dialog_descriptor::dialog_descriptors! {
         // (Extend the target too, [`extend_options`]); sent with a whole body only (`commands`).
         // `own`: the picked edges with a distance of their own (Distance per Edge), and `saved` the
         // distances an edited feature was opened with ([`crate::pick_values`]); both are filled in
-        // by `for_feature`, and `commands` sends the list they make.
+        // by `for_feature`, and `commands` sends the list they make. `show_own`: open Distance per
+        // Edge, which holds them, once when it is next drawn.
         // `by_direction`: Type Angle set by a fixed direction (Set by: Direction, #34043), picked in
         // its own input or kept from the feature (`commands` sends it), not by `angle`;
         // `direction_flip` turns it round. `round`: the strips' outside corners are rounded, not
@@ -90,6 +91,7 @@ crate::dialog_descriptor::dialog_descriptors! {
             FeatureKind::SurfaceExtend { distance, up_to, mode, angle, corners, direction, extend_target, .. }) {
             distance: String = "10 mm".into() => distance.to_string(),
             own: Vec<PickValue> = Vec::new() => Vec::new(),
+            show_own: bool = false => false,
             saved: Option<Box<SavedValues>> = None => None,
             to_object: bool = false => matches!(up_to, Some(ExtendTo::Plane(_) | ExtendTo::Face(_) | ExtendTo::Body(_) | ExtendTo::Point(_) | ExtendTo::Vertex(_))),
             each_other: bool = false => matches!(up_to, Some(ExtendTo::EachOther)),
@@ -1243,7 +1245,7 @@ pub(crate) fn rows(
                 [Field::choice("th_op", "Operation", operation, &crate::dialogs_new_component::LABELS).reveals(&[crate::dialogs::targets::TARGETS])],
             );
         }
-        Surf::Extend { distance, own, to_object, each_other, bounds, mode, .. } => {
+        Surf::Extend { distance, own, show_own, to_object, each_other, bounds, mode, .. } => {
             let mut extent = if *bounds {
                 3
             } else if *each_other {
@@ -1279,6 +1281,7 @@ pub(crate) fn rows(
                 // Only a sheet that goes on as it is, its neighbouring edges with it, takes a
                 // distance that varies along an edge.
                 let varies = *mode == 0;
+                cards.reveal = std::mem::take(show_own);
                 enter |= crate::pick_values::rows(host, cards, &words, crate::pick_values::Main::plain(distance), own, items(inputs, 0), varies);
             }
             // Back to Bounds is the surface itself: no Type or Continuity to choose.
@@ -3943,13 +3946,14 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             } else {
                 edges.iter().map(edge).collect()
             };
-            if let Surf::Extend { distance: main, own, saved: opened, .. } = &mut k {
+            if let Surf::Extend { distance: main, own, show_own, saved: opened, .. } = &mut k {
                 let frame = saved(body.as_ref());
                 let sizes = crate::pick_values::saved_extend(edges.len(), distance, edge_distances, varying, |at| {
                     solidcraft_engine::doc::apply_point(&frame, at)
                 });
                 if let Some((shown, cards, as_saved)) = crate::pick_values::restored(&picked, &sizes, false) {
                     *main = shown.size;
+                    *show_own = !cards.is_empty();
                     *own = cards;
                     *opened = Some(Box::new(as_saved));
                 }

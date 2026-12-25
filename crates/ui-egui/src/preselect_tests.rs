@@ -6194,6 +6194,20 @@ fn extend_dialog_sends_no_distances_per_edge_with_another_extent() {
     assert_eq!(extend_sent(&h)["distance"], "5 mm", "unchanged, the saved distances are kept");
 }
 
+/// Distance per Edge starts folded, and opens for a feature that has a distance in it: Edit Feature
+/// hides none that is in use.
+#[test]
+fn extend_opens_distance_per_edge_for_a_saved_one() {
+    for (distance, opens) in [(json!("5 mm"), false), (json!(["5 mm", "10 mm"]), true)] {
+        let mut h = sheet_and_wall();
+        h.app.run("surface.extend", json!({"body":"Sheet","edges":[X20, Y20],"distance":&distance})).unwrap();
+        h.frames(4);
+        edit_last(&mut h);
+        assert!(section_shown());
+        assert_eq!(crate::scenario::handle_at("dialog:extend_edges:1").is_some(), opens, "{distance}");
+    }
+}
+
 /// Another Extend with remembered values has the last one's Distance, and none of its cards.
 #[test]
 fn extend_dialog_does_not_remember_distances_of_single_edges() {
