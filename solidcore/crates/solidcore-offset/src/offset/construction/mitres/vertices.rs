@@ -197,13 +197,24 @@ fn max_residual_on_sheets(
     Ok((max_d, max_surf_tol))
 }
 
-/// Computes the local offset plane for `sheet` near original vertex `orig_point`.
+/// How far a point of `sheet`'s source, or one that has `moved` that far with it already, still
+/// moves to lie on `sheet`, along the face's outward normal.
+fn displacement_left(sheet: &PreparedSheet, moved: Option<f64>) -> f64 {
+    match moved {
+        Some(moved) => sheet.displacement - moved.copysign(sheet.displacement),
+        None => sheet.displacement,
+    }
+}
+
+/// Computes the local offset plane for `sheet` near original vertex `orig_point` (which has
+/// `moved` with the face already, where that is given).
 /// For planar sheets, projects `orig_point` onto the exact offset plane so `point` sits near
 /// the displaced corner rather than at an arbitrary plane origin.
 fn local_offset_plane(
     k: &Kernel,
     sheet: &PreparedSheet,
     orig_point: Point3,
+    moved: Option<f64>,
     tol: f64,
 ) -> Result<LocalPlane> {
     if let Some((p, n)) = sheet_plane(sheet) {
@@ -216,7 +227,7 @@ fn local_offset_plane(
         });
     }
     let n = sheet_displacement_normal_at(k, sheet, orig_point, tol)?;
-    let displaced = orig_point + n * sheet.displacement;
+    let displaced = orig_point + n * displacement_left(sheet, moved);
     Ok(LocalPlane {
         sheet: sheet.id,
         point: displaced,
@@ -725,6 +736,36 @@ pub fn solve_vertex_mitre(
     tol: f64,
     options: &MitreOptions,
 ) -> Result<VertexSolution> {
+    solve_moved_vertex_mitre(
+        k,
+        orig_point,
+        None,
+        incident_sheets,
+        adjacent_pairs,
+        incident_curves,
+        tol,
+        options,
+    )
+}
+
+/// [`solve_vertex_mitre`] for a corner that came to be on the way (tangency-labs/solidcraft#32961):
+/// `orig_point` lies on every incident face's offset by `moved` (unsigned, the way the sheets are
+/// displaced), where that is given.
+///
+/// # Errors
+///
+/// Those of [`solve_vertex_mitre`].
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn solve_moved_vertex_mitre(
+    k: &Kernel,
+    orig_point: Point3,
+    moved: Option<f64>,
+    incident_sheets: &[&PreparedSheet],
+    adjacent_pairs: &BTreeSet<(SheetId, SheetId)>,
+    incident_curves: &[(SheetId, SheetId, &Curve, Extent1d)],
+    tol: f64,
+    options: &MitreOptions,
+) -> Result<VertexSolution> {
     k.check_cancelled(OP)?;
 
     let Some(first_sheet) = incident_sheets.first().copied() else {
@@ -739,7 +780,7 @@ pub fn solve_vertex_mitre(
     // 1-sheet case (e.g. meridian seam pole on a single closed face).
     if incident_sheets.len() == 1 {
         let n = sheet_displacement_normal_at(k, first_sheet, orig_point, tol)?;
-        let pt = orig_point + n * first_sheet.displacement;
+        let pt = orig_point + n * displacement_left(first_sheet, moved);
         return Ok(VertexSolution {
             vertices: vec![LocalCornerVertex {
                 point: pt,
@@ -753,7 +794,7 @@ pub fn solve_vertex_mitre(
     let mut planes = Vec::new();
     for s in incident_sheets {
         k.check_cancelled(OP)?;
-        planes.push(local_offset_plane(k, s, orig_point, tol)?);
+        planes.push(local_offset_plane(k, s, orig_point, moved, tol)?);
     }
 
     // Group tangent-coincident local offset planes using the kernel's datum parallelism check

@@ -72,7 +72,7 @@ use self::edges::{
 };
 use self::front::{Front, FrontImages};
 use self::sheets::{build_offset_sheets, PreparedSheet, SheetPlan};
-use self::vertices::solve_vertex_mitre;
+use self::vertices::solve_moved_vertex_mitre;
 
 pub use self::verify::{ClosednessDefect, ClosednessReport};
 
@@ -1788,9 +1788,11 @@ pub(crate) fn assemble_along_front(
 
     for (ckey, sids) in &vertex_sheets {
         k.check_cancelled(OP)?;
-        let orig_pt = match front_on(ckey.side).and_then(|f| f.made_at(ckey.vertex)) {
-            Some(made_at) => made_at,
-            None => brep.vertex(ckey.vertex)?.point,
+        // a corner made by a closing starts where that was, moved so far already
+        let made = front_on(ckey.side).and_then(|f| f.made_at(ckey.vertex));
+        let (orig_pt, moved) = match made {
+            Some((point, moved)) => (point, Some(moved)),
+            None => (brep.vertex(ckey.vertex)?.point, None),
         };
         let orig_v_tol = vertex::tolerance(brep, ckey.vertex)?.max(tol);
 
@@ -1839,7 +1841,16 @@ pub(crate) fn assemble_along_front(
         };
         let sol = match &meet {
             Some(meet) => meet.solution(),
-            None => solve_vertex_mitre(k, orig_pt, &inc_sheets, &adj, &inc_curves, tol, options)?,
+            None => solve_moved_vertex_mitre(
+                k,
+                orig_pt,
+                moved,
+                &inc_sheets,
+                &adj,
+                &inc_curves,
+                tol,
+                options,
+            )?,
         };
 
         let mut allocated = Vec::new();

@@ -9,10 +9,11 @@
 //! into the simple loops it is the sum of, each with the side it turns about. Every one is a
 //! face of its own in the arrangement, and the winding numbers add them up again.
 //!
-//! The decomposition is the usual one of a closed walk: the edges are cut where they cross, and
-//! the walk gives up a cycle each time it comes back to a place it has been. Each cycle visits
-//! no place twice, so it does not cross itself, and the cycles together use every piece once, in
-//! the direction the walk took it.
+//! The decomposition is the usual one of a closed walk. The edges are cut where they cross, and
+//! where one runs along another, at the ends of the stretch they share. The walk then gives up a
+//! cycle each time it comes back to a place it has been. Each cycle visits no place twice, so it
+//! does not cross itself, and the cycles together use every piece once, in the direction the walk
+//! took it. One that encloses nothing (a stretch run along and back) is left out.
 //!
 //! Upstream: none (solidcore-native, tangency-labs/solidcraft#13827 §1.3).
 //!
@@ -301,9 +302,9 @@ fn crossings(k: &Kernel, a: &Piece, b: &Piece, near: f64) -> Result<Vec<(f64, f6
         };
         let (a0, a1) = ends(a)?;
         let (b0, b1) = ends(b)?;
-        return Ok(segments_cross(a0, a1, b0, b1, near)
-            .map(|(s, t)| (a.interval.evaluate(s), b.interval.evaluate(t)))
+        return Ok(segments_meet(a0, a1, b0, b1, near)
             .into_iter()
+            .map(|(s, t)| (a.interval.evaluate(s), b.interval.evaluate(t)))
             .collect());
     }
     curve_crossings(
@@ -318,23 +319,38 @@ fn crossings(k: &Kernel, a: &Piece, b: &Piece, near: f64) -> Result<Vec<(f64, f6
 }
 
 /// Where the segments `a0 → a1` and `b0 → b1` pass within `near` of each other, as fractions of
-/// each, or `None` for two that do not or that are parallel (which share a stretch or nothing: a
-/// stretch run along and back again encloses nothing, and leaves the walk as it is).
-fn segments_cross(a0: Point3, a1: Point3, b0: Point3, b1: Point3, near: f64) -> Option<(f64, f64)> {
+/// each: their one crossing, or for two along one line the ends of each that lie on the other,
+/// which bound the stretch they share (so that a stretch run along and back again is a cycle of
+/// its own, one that encloses nothing).
+fn segments_meet(a0: Point3, a1: Point3, b0: Point3, b1: Point3, near: f64) -> Vec<(f64, f64)> {
     let (u, v, w) = (a1 - a0, b1 - b0, a0 - b0);
     let (uu, vv, uv) = (u.dot(u), v.dot(v), u.dot(v));
     let (uw, vw) = (u.dot(w), v.dot(w));
+    if uu <= near * near || vv <= near * near {
+        return Vec::new();
+    }
     let den = uu * vv - uv * uv;
-    if uu <= near * near || vv <= near * near || den <= 1e-12 * uu * vv {
-        return None;
+    if den <= 1e-12 * uu * vv {
+        // where `p` is along the segment `dir` from `o`, if it lies on it
+        let along = |o: Point3, dir: Vec3, squared: f64, p: Point3| {
+            let s = clamp_to((p - o).dot(dir) / squared, 0.0, 1.0);
+            ((o + dir * s).distance(p) <= near).then_some(s)
+        };
+        let of_b = [(b0, 0.0), (b1, 1.0)].map(|(p, t)| along(a0, u, uu, p).map(|s| (s, t)));
+        let of_a = [(a0, 0.0), (a1, 1.0)].map(|(p, s)| along(b0, v, vv, p).map(|t| (s, t)));
+        return of_b.into_iter().chain(of_a).flatten().collect();
     }
     let (s, t) = ((uv * vw - uw * vv) / den, (uu * vw - uv * uw) / den);
     let (ms, mt) = (near / uu.sqrt(), near / vv.sqrt());
     if !(s >= -ms && s <= 1.0 + ms && t >= -mt && t <= 1.0 + mt) {
-        return None;
+        return Vec::new();
     }
     let (s, t) = (clamp_to(s, 0.0, 1.0), clamp_to(t, 0.0, 1.0));
-    ((a0 + u * s).distance(b0 + v * t) <= near).then_some((s, t))
+    if (a0 + u * s).distance(b0 + v * t) <= near {
+        vec![(s, t)]
+    } else {
+        Vec::new()
+    }
 }
 
 /// The closed walk `pieces` as simple cycles: each time it comes back to a place, the pieces
@@ -500,6 +516,35 @@ mod tests {
         assert_eq!(areas.len(), 2, "{areas:?}");
         assert!(
             (areas[0] + 1.0).abs() < 1e-12 && (areas[1] - 200.0).abs() < 1e-12,
+            "{areas:?}"
+        );
+    }
+
+    /// A 40 × 39 rectangle whose bottom edge runs past the middle, back over 22 → 18 and on, as a
+    /// plate's does at a tab square to it that has closed over: the stretch run back is cut out
+    /// as a cycle that encloses nothing, and the rectangle is left (twice its area 3120).
+    #[test]
+    fn a_stretch_run_along_and_back_leaves_the_loop() {
+        let k = Kernel::default();
+        let (pieces, places) = walk(&[
+            (0.0, 0.0),
+            (22.0, 0.0),
+            (18.0, 0.0),
+            (40.0, 0.0),
+            (40.0, 39.0),
+            (0.0, 39.0),
+        ]);
+        let (cut, crossed) = cut_at_crossings(&k, pieces, places, 1e-6).unwrap();
+        assert!(crossed);
+        let mut areas: Vec<f64> = simple_cycles(cut)
+            .unwrap()
+            .iter()
+            .map(|c| area(&k, c))
+            .collect();
+        areas.sort_by(f64::total_cmp);
+        assert_eq!(areas.len(), 2, "{areas:?}");
+        assert!(
+            areas[0].abs() < 1e-12 && (areas[1] - 3120.0).abs() < 1e-9,
             "{areas:?}"
         );
     }

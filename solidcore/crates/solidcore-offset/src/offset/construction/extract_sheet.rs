@@ -376,7 +376,7 @@ fn refuse_lost_faces(
     // keeps no piece: (ii) refuses every piece of that sheet, and (i) the face without one.
     // So it is refused here, as `extract_sheet` would refuse it, before S3 cuts the sheet up.
     if let Some(face) = turned_face(k, source, raw, distance)? {
-        *closes = first_closing(k, source, raw, distance)?;
+        *closes = known_closing(k, source, raw, distance)?;
         return Err(failed(OffsetFailure::SheetFaceVanishes { face, distance }));
     }
     // Where its neighbours' mitres meet past an edge of a face, its loop runs back over
@@ -396,18 +396,38 @@ fn refuse_lost_faces(
             unextended: None,
         },
     };
-    *closes = first_closing(k, source, raw, distance)?;
+    *closes = known_closing(k, source, raw, distance)?;
     Err(failed(refusal))
 }
 
+/// [`first_closing`] for a refusal, which it does not replace: where it cannot be read there is
+/// no number, and only work given up is an error.
+///
+/// # Errors
+///
+/// A cancellation, and what [`SolidError::is_unported_or_cancelled`] names with it.
+fn known_closing(
+    k: &Kernel,
+    source: &Brep,
+    raw: &RawOffsetSurface,
+    distance: f64,
+) -> Result<Option<f64>> {
+    match first_closing(k, source, raw, distance) {
+        Err(e) if !e.is_unported_or_cancelled() => Ok(None),
+        read => read,
+    }
+}
+
 /// `Σ` of the thicken `spec` of `source` with its moved side followed to `distance` over every
-/// closing on the way ([`Front`]), and that front: S1 once, then S2 at `distance` for each round
-/// of closings, the next read from where the last one's edges end.
+/// closing on the way ([`Front`]), and that front: S1 once, S2 at `distance` for the sheet as it
+/// is, and S2 again with the closings taken in. The closings between those two are read without
+/// S2 as long as the corners they make lie between planes ([`Front::carried`]); another kind of
+/// corner is solved by S2 before the next closing is read.
 ///
 /// # Errors
 ///
 /// [`OffsetFailure::SheetNotJoined`] with [`NO_MEETING`] where the faces round a closed one do
-/// not meet, S2 cannot build them meeting, or the rounds are spent ([`Front::rounds`]);
+/// not meet, S2 cannot build them meeting, or the closings are more than [`Front::rounds`];
 /// [`OffsetFailure::SheetOffsetEmpty`] where every face closed; the refusals of S1 and S2 for the
 /// sheet as it is; a cancellation.
 fn follow_closings(
@@ -419,38 +439,55 @@ fn follow_closings(
 ) -> Result<(RawOffsetSurface, Front)> {
     let plan = build_offset_sheets(k, source, spec, &options.mitre)
         .map_err(|e| not_joined(S2_BUILD, Some(&*source), e))?;
-    let mut front = Front::of(k, source, moved_side(distance))?;
+    let mut front = Front::of(k, source, moved_side(distance), &plan)?;
     let far = distance.abs();
-    for round in 0..=front.rounds() {
+    let mut closings = 0..front.rounds();
+    let mut as_it_is = true;
+    loop {
         k.check_cancelled(OP)?;
+        let built_at = front.now();
         let built =
             assemble_along_front(k, source, spec, &options.mitre, plan.clone(), Some(&front));
-        let (raw, images) = built.map_err(|e| {
-            if round == 0 {
+        let (raw, mut images) = built.map_err(|e| {
+            if as_it_is {
                 not_joined(S2_BUILD, Some(&*source), e)
             } else {
                 no_meeting(NO_MEETING, Some(e))
             }
         })?;
-        if !front.fresh_edges_run_on(&images, far) {
-            return Err(no_meeting(NO_MEETING, None));
-        }
-        // faces lost at the rim leave every edge where it was, so the next closing is read from
-        // the same images
+        as_it_is = false;
+        // whether the front has other edges than `raw`
         let mut changed = false;
-        while !changed {
+        loop {
+            k.check_cancelled(OP)?;
+            if !front.fresh_edges_run_on(&images, far) {
+                return Err(no_meeting(NO_MEETING, None));
+            }
             let Some(closing) = front.first_closing(&images, far) else {
-                return Ok((raw, front));
+                break;
             };
-            changed = front
+            if closings.next().is_none() {
+                return Err(no_meeting(NO_MEETING, None));
+            }
+            // (faces lost at the rim leave every edge where it was)
+            if front
                 .close(k, &closing, &images, far)?
-                .map_err(|why| no_meeting(why, None))?;
+                .map_err(|why| no_meeting(why, None))?
+            {
+                changed = true;
+                if front.is_gone() {
+                    return Err(failed(OffsetFailure::SheetOffsetEmpty { distance }));
+                }
+                match front.carried(&images, built_at, far) {
+                    Some(carried) => images = carried,
+                    None => break,
+                }
+            }
         }
-        if front.is_gone() {
-            return Err(failed(OffsetFailure::SheetOffsetEmpty { distance }));
+        if !changed {
+            return Ok((raw, front));
         }
     }
-    Err(no_meeting(NO_MEETING, None))
 }
 
 /// `why` as [`OffsetFailure::SheetNotJoined`] of the raw offset surface, with the failure it came
@@ -491,8 +528,9 @@ const fn moved_side(distance: f64) -> SheetSide {
 /// distance: its image at `distance` is `r` times its input edge (along it, so negative once
 /// turned over), and it closes at `distance / (1 - r)`.
 ///
-/// `None` where no edge closes, or where the first one's corners do not surely move so: they do
-/// where all the faces that meet there are planes, or cylinders whose axis that distance reaches.
+/// `None` where no edge closes, or where the corners of one that does do not surely move so (it
+/// could be the first, whatever is read): they do where all the faces that meet there are planes,
+/// or cylinders whose axis is reached where that edge closes.
 ///
 /// # Errors
 ///
@@ -503,7 +541,7 @@ fn first_closing(
     raw: &RawOffsetSurface,
     distance: f64,
 ) -> Result<Option<f64>> {
-    let mut first: Option<(f64, [VertexId; 2])> = None;
+    let mut first: Option<f64> = None;
     for sheet in &raw.sheets {
         k.check_cancelled(OP)?;
         if d_side_source(raw, sheet.id, distance).is_none() {
@@ -526,33 +564,42 @@ fn first_closing(
                 continue;
             }
             let left = (pb - pa).dot(along) / along.length_squared();
+            if left >= 0.0 {
+                continue;
+            }
             let closes = distance.abs() / (1.0 - left);
-            if left < 0.0 && first.is_none_or(|(least, _)| closes < least) {
-                first = Some((closes, [va, vb]));
-            }
-        }
-    }
-    let Some((closes, ends)) = first else {
-        return Ok(None);
-    };
-    for v in ends {
-        for f in vertex::faces(source, v)? {
-            let Some(surface) = source.face(f)?.surface.as_ref() else {
-                return Ok(None);
-            };
-            let proportional = match surface.kind() {
-                SurfaceKind::Plane(_) => true,
-                SurfaceKind::Cone(cone) => [cone.bot_radius(), cone.top_radius()]
-                    .iter()
-                    .all(|r| (r.abs() - closes).abs() <= 1e-6 * closes),
-                _ => false,
-            };
-            if !proportional {
+            if !(closes_exactly(source, va, closes)? && closes_exactly(source, vb, closes)?) {
                 return Ok(None);
             }
+            first = Some(first.map_or(closes, |least| least.min(closes)));
         }
     }
-    Ok(Some(closes.copysign(distance)))
+    Ok(first.map(|closes| closes.copysign(distance)))
+}
+
+/// Whether the corner of `source` at `v` moves in proportion to the distance up to `closes`: all
+/// its faces are planes, or cylinders of that radius.
+///
+/// # Errors
+///
+/// Kernel topology errors.
+fn closes_exactly(source: &Brep, v: VertexId, closes: f64) -> Result<bool> {
+    for f in vertex::faces(source, v)? {
+        let Some(surface) = source.face(f)?.surface.as_ref() else {
+            return Ok(false);
+        };
+        let proportional = match surface.kind() {
+            SurfaceKind::Plane(_) => true,
+            SurfaceKind::Cone(cone) => [cone.bot_radius(), cone.top_radius()]
+                .iter()
+                .all(|r| (r.abs() - closes).abs() <= 1e-6 * closes),
+            _ => false,
+        };
+        if !proportional {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// The input vertex the mitre vertex `v` of `raw` is the image of, with where that image lies;

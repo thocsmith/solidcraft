@@ -14,19 +14,34 @@
 //! - **An edge closes** in faces that stay ([`Front::flip`]): the faces at its two ends share an
 //!   edge now, from the corner on one side of it to the corner on the other.
 //! - **A face closes at the sheet's rim** (one of the two edges left is free, or borders such a
-//!   face): there is no face on its far side to meet. It stays in `Σ`, turned over, and its
-//!   neighbour ends where its offset crosses it.
+//!   face; or none is left, some were free, and it had one neighbour): there is no face on its
+//!   far side to meet. It stays in `Σ`, turned over, and its neighbour ends where its offset
+//!   crosses it.
 //!
 //! Everything else (a corner of more than three edges beside an edge that closes, a corner at the
 //! rim that a third face reaches, a loop inside a face closing, a line whose sides are not one
 //! straight edge each) has no one answer here and is refused in words
 //! ([`NO_MEETING`]); the caller keeps the faces apart.
 //!
-//! **When an edge closes.** Between closings each corner moves in proportion to the distance
-//! (exactly so between planes, and along the arcs of a cylinder), so an edge's length is read at
-//! two distances: where the last closing left it, and at the distance asked, from S2. It closes
-//! where the line through the two is 0. Past a closing the corners that changed are followed from
-//! where they were then.
+//! **When an edge closes.** Its length is read at two distances: where the last closing left it,
+//! and at the distance asked, and it closes where the line through the two is 0. That is exact
+//! where its ends move in proportion to the distance:
+//!
+//! - a corner of the sheet itself does between planes and along the arcs of a cylinder, from its
+//!   own place;
+//! - a corner made by a closing between planes is solved at both distances from what meets there
+//!   ([`Front::solved`]): three faces in their common point, and at the rim each face's own free
+//!   edge on the other face. Those two points are one only where the free edges are square to the
+//!   faces' common line; an edge between the two faces is read to both;
+//! - any other made corner (a curved face, more than three faces) is followed from where it was
+//!   made to where S2 solves it: a reading for a curved face, not exact.
+//!
+//! So S2 is needed again after a closing only where a corner it made is one of the last kind, and
+//! once at the end: a sheet of planes takes two builds however many of its faces close.
+//!
+//! **Not followed.** Two faces of one plane share no line, so nothing says where they meet over a
+//! groove or a ridge between them that closed, and S2 refuses it. Two free edges of one face that
+//! cross with no edge between them are not seen here.
 //!
 //! **It ends.** Each closing is at a larger distance than the one before, a face that closed
 //! never comes back, and the rounds are bounded by the faces and edges of the sheet
@@ -37,6 +52,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use solidcore_kernel::error::Result;
+use solidcore_kernel::geom::datum;
 use solidcore_kernel::geom::vector3d::{Point3, Vec3};
 use solidcore_kernel::kernel::Kernel;
 use solidcore_kernel::topology::brep::p1 as bp1;
@@ -44,6 +60,8 @@ use solidcore_kernel::topology::{
     edge, edgeuse::p1 as eu1, loopuse, Brep, EdgeId, FaceId, VertexId,
 };
 
+use super::edges::datum_tolerances;
+use super::sheets::{sheet_plane, SheetPlan};
 use super::{SheetSide, OP};
 
 /// What is said where the faces round a closed one have no one way to meet.
@@ -70,6 +88,9 @@ pub(crate) struct FrontEdge {
     pub(crate) span: f64,
     source_ends: [VertexId; 2],
     straight: bool,
+    /// The unit direction from its first end to its second, where it is straight: the moved edge
+    /// keeps it between planes.
+    way: Option<Vec3>,
     /// The sheet's edges in whose place it stands on its faces' loops, each with whether it runs
     /// the way that edge does. A face with none here has it between two of its edges.
     in_place_of: Vec<(FaceId, EdgeId, bool)>,
@@ -120,15 +141,26 @@ pub(crate) struct Front {
     /// The distance of the last closing.
     now: f64,
     tol: f64,
+    /// The plane faces, unmoved, each normal the way its face moves.
+    planes: BTreeMap<FaceId, datum::Plane>,
+    datum_tol: datum::Tolerances,
 }
 
 impl Front {
-    /// The sheet `brep` as it is, for its moved side `side`.
+    /// The sheet `brep` as it is, for its moved side `side` of S1's `plan`.
     ///
     /// # Errors
     ///
     /// A cancellation (polled per edge and face); kernel topology errors.
-    pub(crate) fn of(k: &Kernel, brep: &Brep, side: SheetSide) -> Result<Self> {
+    pub(crate) fn of(k: &Kernel, brep: &Brep, side: SheetSide, plan: &SheetPlan) -> Result<Self> {
+        let mut planes = BTreeMap::new();
+        for sheet in plan.sheets.iter().filter(|s| s.side == side) {
+            if let Some((origin, n)) = sheet_plane(sheet) {
+                let unmoved = origin - n * sheet.displacement;
+                let way = n * 1f64.copysign(sheet.displacement);
+                planes.insert(sheet.source_face, datum::Plane::from_normal(unmoved, way)?);
+            }
+        }
         let mut front = Self {
             side,
             edges: Vec::new(),
@@ -142,6 +174,8 @@ impl Front {
             fresh: Vec::new(),
             now: 0.0,
             tol: brep.tolerance(),
+            planes,
+            datum_tol: datum_tolerances(k, brep.tolerance()),
         };
         for e in bp1::edges(brep, None)? {
             k.check_cancelled(OP)?;
@@ -157,6 +191,7 @@ impl Front {
                 faces.push(one);
             }
             let straight = runs_straight(k, brep, e)?;
+            let along = brep.vertex(end)?.point - brep.vertex(start)?.point;
             for v in [start, end] {
                 let point = brep.vertex(v)?.point;
                 front.corners.entry(v).or_insert(Since {
@@ -174,6 +209,10 @@ impl Front {
                 span: 0.0,
                 source_ends: [start, end],
                 straight,
+                way: along
+                    .length_and_unit()
+                    .map(|(_, unit)| unit)
+                    .filter(|_| straight),
                 in_place_of: Vec::new(),
             });
         }
@@ -305,30 +344,153 @@ impl Front {
         })
     }
 
-    /// The place a corner made by a closing was at when it became one; `None` for a corner that
-    /// still is the sheet's own.
-    pub(crate) fn made_at(&self, corner: VertexId) -> Option<Point3> {
+    /// The place a corner made by a closing was at when it became one, with that distance; `None`
+    /// for a corner that still is the sheet's own.
+    pub(crate) fn made_at(&self, corner: VertexId) -> Option<(Point3, f64)> {
         self.corners
             .get(&corner)
             .filter(|c| c.distance > 0.0)
-            .map(|c| c.point)
+            .map(|c| (c.point, c.distance))
     }
 
-    /// The place at the distance of the last closing of the end `end` of the edge `i`, whose
-    /// place at `distance` is `at`.
-    fn place_now(&self, i: usize, end: usize, at: Point3, distance: f64) -> Option<Point3> {
-        self.place(i, end, at, distance, self.now)
+    /// The plane of the face `f` moved by `when`.
+    fn plane(&self, f: FaceId, when: f64) -> Option<datum::Plane> {
+        let p = self.planes.get(&f)?;
+        Some(datum::Plane {
+            origin: p.origin + p.normal * when,
+            ..*p
+        })
     }
 
-    /// The place at the distance `when` of the end `end` of the edge `i`, whose place at
-    /// `distance` is `at`: on the line from where its corner became one.
-    fn place(&self, i: usize, end: usize, at: Point3, distance: f64, when: f64) -> Option<Point3> {
+    /// Where the end `end` of the edge `i` is at the distance `when`, for a corner made by a
+    /// closing in which three plane faces meet, or two at the rim with a straight free edge each:
+    /// the point of the three; at the rim, where the edge's own face's free edge crosses the other
+    /// face, and for the edge between the two both crossings, the first face's first. As S2 solves
+    /// it. `None` for any other corner, and where those have no one point.
+    fn solved(&self, i: usize, end: usize, when: f64) -> Option<[Point3; 2]> {
+        let edge = self.edges.get(i)?;
+        let corner = *edge.ends.get(end)?;
+        self.made_at(corner)?;
+        let here: Vec<&FrontEdge> = self.at_corner(corner).map(|(_, e)| e).collect();
+        let faces: BTreeSet<FaceId> = here.iter().flat_map(|e| e.faces.iter().copied()).collect();
+        let faces: Vec<FaceId> = faces.into_iter().collect();
+        match faces.as_slice() {
+            &[a, b, c] => {
+                let (a, b, c) = (
+                    self.plane(a, when)?,
+                    self.plane(b, when)?,
+                    self.plane(c, when)?,
+                );
+                let point = datum::three_planes(&a, &b, &c, &self.datum_tol).ok()?;
+                Some([point; 2])
+            }
+            &[a, b] if here.len() == 3 => {
+                let reach = |f: FaceId, other: FaceId| -> Option<Point3> {
+                    let rail = here.iter().find(|e| e.faces.as_slice() == [f])?;
+                    let line = datum::Line {
+                        origin: rail.near + self.plane(f, when)?.normal * when,
+                        direction: rail.way?,
+                    };
+                    datum::line_meets_plane(&line, &self.plane(other, when)?, &self.datum_tol).ok()
+                };
+                let (at_a, at_b) = (reach(a, b)?, reach(b, a)?);
+                Some(match edge.faces.as_slice() {
+                    &[one] if one == a => [at_a; 2],
+                    &[_] => [at_b; 2],
+                    _ => [at_a, at_b],
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// The places of the end `end` of the edge `i` at the distance `when`, that at `distance`
+    /// being `at` in S2: [`Front::solved`], or on the line from where its corner became one.
+    fn places(
+        &self,
+        i: usize,
+        end: usize,
+        at: Point3,
+        distance: f64,
+        when: f64,
+    ) -> Option<[Point3; 2]> {
+        if let Some(solved) = self.solved(i, end, when) {
+            return Some(solved);
+        }
         let since = self.corners.get(self.edges.get(i)?.ends.get(end)?)?;
         let whole = distance - since.distance;
         if whole <= 0.0 {
-            return Some(since.point);
+            return Some([since.point; 2]);
         }
-        Some(since.point + (at - since.point) * ((when - since.distance) / whole))
+        let place = since.point + (at - since.point) * ((when - since.distance) / whole);
+        Some([place; 2])
+    }
+
+    /// The way of the edge `i`, where it keeps it: straight, in plane faces only.
+    fn way(&self, i: usize) -> Option<Vec3> {
+        let e = self.edges.get(i)?;
+        e.way
+            .filter(|_| e.faces.iter().all(|f| self.planes.contains_key(f)))
+    }
+
+    /// The ends of the edge `i` at the distance `when`, its images at `distance` being `at`: of two
+    /// places of an end the one nearer the other end, which is where both faces still reach.
+    fn ends_at(&self, i: usize, at: [Point3; 2], distance: f64, when: f64) -> Option<[Point3; 2]> {
+        let [a, b] = at;
+        let [a0, a1] = self.places(i, 0, a, distance, when)?;
+        let [b0, b1] = self.places(i, 1, b, distance, when)?;
+        let way = self.way(i).unwrap_or(b0 - a0);
+        Some([
+            if a1.dot(way) > a0.dot(way) { a1 } else { a0 },
+            if b1.dot(way) < b0.dot(way) { b1 } else { b0 },
+        ])
+    }
+
+    /// The spans of the edge `i` at the distance `when`, from each place of its first end to each
+    /// of its second, in one order at every distance.
+    fn spans(&self, i: usize, at: [Point3; 2], distance: f64, when: f64) -> Option<[Vec3; 4]> {
+        let [a, b] = at;
+        let [a0, a1] = self.places(i, 0, a, distance, when)?;
+        let [b0, b1] = self.places(i, 1, b, distance, when)?;
+        Some([b0 - a0, b1 - a0, b0 - a1, b1 - a1])
+    }
+
+    /// The distance of the last closing.
+    pub(crate) const fn now(&self) -> f64 {
+        self.now
+    }
+
+    /// Where the ends of the edges lie at `distance` now, without S2: `images` are S2's or this
+    /// function's, S2 having last been built when the last closing was at `built`. `None` where a
+    /// corner made since then is not one [`Front::solved`] solves.
+    pub(crate) fn carried(
+        &self,
+        images: &FrontImages,
+        built: f64,
+        distance: f64,
+    ) -> Option<FrontImages> {
+        let mut out = FrontImages::new();
+        for (i, e) in self.edges.iter().enumerate() {
+            if !e.open || e.ends[0] == e.ends[1] {
+                continue;
+            }
+            let was = images.get(&i).copied();
+            let mut known = true;
+            for (end, corner) in e.ends.iter().enumerate() {
+                if self.solved(i, end, distance).is_some() {
+                    continue;
+                }
+                if self.corners.get(corner)?.distance > built {
+                    return None;
+                }
+                known &= was.is_some();
+            }
+            let at = was.unwrap_or([e.near; 2]);
+            if let Some(ends) = self.ends_at(i, at, distance, distance).filter(|_| known) {
+                out.insert(i, ends);
+            }
+        }
+        Some(out)
     }
 
     /// Whether the edge `i` is still followed: on the sheet, between two corners, and not beside
@@ -342,26 +504,33 @@ impl Front {
     /// The first closing past the last one and short of `distance` (unsigned), whose corners lie
     /// at `images`; `None` where every edge still runs the way it did.
     pub(crate) fn first_closing(&self, images: &FrontImages, distance: f64) -> Option<Closing> {
-        // per edge, its length at the last closing and the rate it changes at, as a part of
-        // that length over what is left of the distance
+        // per span of an edge, its length at the last closing and the rate it changes at, as a
+        // part of that length over what is left of the distance
         let mut rates: Vec<(usize, f64, f64)> = Vec::new();
-        for (&i, &[a, b]) in images {
+        for (&i, &at) in images {
             if !self.is_followed(i) {
                 continue;
             }
-            let (Some(a0), Some(b0)) = (
-                self.place_now(i, 0, a, distance),
-                self.place_now(i, 1, b, distance),
+            let (Some(was), Some(will)) = (
+                self.spans(i, at, distance, self.now),
+                self.spans(i, at, distance, distance),
             ) else {
                 continue;
             };
-            let (was, will) = (b0 - a0, b - a);
-            let length = was.length();
-            // an edge that has just been made has no length yet, and grows
-            if length <= self.tol {
-                continue;
+            for (was, will) in was.into_iter().zip(will) {
+                let Some(way) = self
+                    .way(i)
+                    .or_else(|| was.length_and_unit().map(|(_, unit)| unit))
+                else {
+                    continue;
+                };
+                let length = was.dot(way);
+                // an edge that has just been made has no length yet, and grows
+                if length <= self.tol {
+                    continue;
+                }
+                rates.push((i, length, (will - was).dot(way) / length));
             }
-            rates.push((i, length, (will - was).dot(was) / was.length_squared()));
         }
         let part = rates
             .iter()
@@ -407,13 +576,10 @@ impl Front {
         // where each closing edge is as it closes: its middle, the place its corners become one
         let mut places = BTreeMap::new();
         for &i in &closing.edges {
-            let Some(&[a, b]) = images.get(&i) else {
-                return Ok(Err(NO_MEETING));
-            };
-            let (Some(a), Some(b)) = (
-                self.place(i, 0, a, distance, closing.at),
-                self.place(i, 1, b, distance, closing.at),
-            ) else {
+            let ends = images
+                .get(&i)
+                .and_then(|&at| self.ends_at(i, at, distance, closing.at));
+            let Some([a, b]) = ends else {
                 return Ok(Err(NO_MEETING));
             };
             places.insert(i, a + (b - a) * 0.5);
@@ -429,8 +595,11 @@ impl Front {
                 .edges
                 .iter()
                 .any(|&i| self.edges.get(i).is_some_and(|e| e.faces.contains(&f)));
+            if !touched {
+                continue;
+            }
             let (closed, left) = self.sides(f, &closing.edges);
-            if !touched || left.len() > 2 {
+            if left.len() > 2 {
                 continue;
             }
             match self.lose(f, &closed, &left, &places, images, closing.at) {
@@ -515,7 +684,19 @@ impl Front {
                 .filter(|other| !front.rim.contains(other))
         };
         let sides = match left {
-            [] => None,
+            [] => {
+                // with free edges and one neighbour, it had no face on its far side
+                let free = closed
+                    .iter()
+                    .any(|&i| self.edges.get(i).is_some_and(|e| e.faces.len() == 1));
+                let beside: BTreeSet<FaceId> =
+                    closed.iter().filter_map(|&i| beyond(&*self, i)).collect();
+                if free && beside.len() < 2 {
+                    self.rim.insert(f);
+                    return Ok(false);
+                }
+                None
+            }
             &[one, two] => match (beyond(&*self, one), beyond(&*self, two)) {
                 (Some(a), Some(b)) if a != b && a != f && b != f => {
                     // between curved sides something is left when their ends have met
@@ -563,6 +744,7 @@ impl Front {
                 return Err(NO_MEETING);
             }
             let same = e2.ends == [from, to];
+            let way = e1.way;
             // (an edge made by this same closing has no place of its own yet)
             let mut ends: Vec<Point3> = Vec::new();
             let mut span = 0.0_f64;
@@ -589,6 +771,7 @@ impl Front {
             if let Some(e) = self.edges.get_mut(made) {
                 e.span = e.span.max(span);
                 e.in_place_of = in_place_of;
+                e.way = way;
             }
             for (i, side) in [(one, a), (two, b)] {
                 if let Some(inner) = self.inner.get_mut(&side).filter(|set| set.contains(&i)) {
@@ -627,6 +810,7 @@ impl Front {
             span,
             source_ends: ends,
             straight: true,
+            way: None,
             in_place_of: Vec::new(),
         });
         self.edges.len() - 1
@@ -742,14 +926,10 @@ impl Front {
         // the way out of `corner` along the edge `i`, as it was when the edge was made
         let out = |i: usize, corner: VertexId| -> Option<Vec3> {
             let e = self.edges.get(i)?;
-            let &[a, b] = images.get(&i)?;
-            let (a, b) = (
-                self.place_now(i, 0, a, distance)?,
-                self.place_now(i, 1, b, distance)?,
-            );
+            let [a, b] = self.ends_at(i, *images.get(&i)?, distance, self.now)?;
             Some(if e.ends[0] == corner { b - a } else { a - b })
         };
-        fresh.iter().all(|flipped| {
+        let run_on = fresh.iter().all(|flipped| {
             let Some(&[from, to]) = images.get(&flipped.edge) else {
                 return false;
             };
@@ -764,7 +944,18 @@ impl Front {
                 };
                 !cross_beside(before * -1.0, after, made, self.tol)
             })
-        })
+        });
+        for flipped in fresh {
+            let way = images
+                .get(&flipped.edge)
+                .and_then(|&[from, to]| (to - from).length_and_unit())
+                .filter(|(length, _)| *length > self.tol)
+                .map(|(_, unit)| unit);
+            if let Some(e) = self.edges.get_mut(flipped.edge) {
+                e.way = way;
+            }
+        }
+        run_on
     }
 }
 
@@ -813,7 +1004,18 @@ fn runs_straight(k: &Kernel, brep: &Brep, e: EdgeId) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::offset::construction::mitres::sheets::build_offset_sheets;
+    use crate::offset::construction::mitres::{MitreOptions, OffsetSpec};
     use crate::primitive::api_primitives::create_box;
+
+    /// The front of a block 4 × 10 × 20 moved in, with the block.
+    fn block_moved_in(k: &mut Kernel) -> (Front, Brep) {
+        let mut block = create_box(k, Point3::new(0.0, 0.0, 0.0), 4.0, 10.0, 20.0).unwrap();
+        let spec = OffsetSpec::Thicken { d1: 0.0, d2: -1.0 };
+        let plan = build_offset_sheets(k, &mut block, &spec, &MitreOptions::default()).unwrap();
+        let front = Front::of(k, &block, SheetSide::Reversed, &plan).unwrap();
+        (front, block)
+    }
 
     /// The images of a block's edges moved in by `d`: each corner by `d` along the three axes.
     fn moved_in(front: &Front, block: &Brep, size: [f64; 3], d: f64) -> FrontImages {
@@ -853,8 +1055,7 @@ mod tests {
     fn a_blocks_narrow_faces_close_at_half_its_width() {
         let mut k = Kernel::default();
         let size = [4.0, 10.0, 20.0];
-        let block = create_box(&mut k, Point3::new(0.0, 0.0, 0.0), 4.0, 10.0, 20.0).unwrap();
-        let mut front = Front::of(&k, &block, SheetSide::Forward).unwrap();
+        let (mut front, block) = block_moved_in(&mut k);
         assert_eq!((front.edges.len(), front.rounds()), (12, 18));
         let early = moved_in(&front, &block, size, 1.0);
         assert_eq!(front.first_closing(&early, 1.0), None);
@@ -871,6 +1072,8 @@ mod tests {
         assert!(met.iter().all(|e| e.in_place_of.len() == 2));
         let corners: BTreeSet<VertexId> = met.iter().flat_map(|e| e.ends).collect();
         assert_eq!(corners.len(), 4);
+        // two faces meet at each corner now, with no free edge there to say where
+        assert_eq!(front.carried(&images, 0.0, 3.0), None);
         // each closed edge's middle moves in by 2 from the block's side
         for c in &corners {
             let p = front.corners[c].point;
@@ -891,8 +1094,7 @@ mod tests {
     #[test]
     fn an_edge_that_closes_hands_its_place_to_the_faces_at_its_ends() {
         let mut k = Kernel::default();
-        let block = create_box(&mut k, Point3::new(0.0, 0.0, 0.0), 4.0, 10.0, 20.0).unwrap();
-        let mut front = Front::of(&k, &block, SheetSide::Forward).unwrap();
+        let (mut front, block) = block_moved_in(&mut k);
         let images = moved_in(&front, &block, [4.0, 10.0, 20.0], 1.0);
         let e = front.edges[0].clone();
         let own: BTreeSet<FaceId> = e.faces.iter().copied().collect();
@@ -913,6 +1115,23 @@ mod tests {
         }
         for c in e.ends {
             assert_eq!(front.at_corner(c).count(), 3);
+        }
+        // the two corners now lie on other faces: solved from those, without S2
+        let carried = front.carried(&images, 0.0, 1.0).unwrap();
+        assert_eq!(carried.len(), 12);
+        for (i, ends) in carried {
+            for (end, p) in ends.into_iter().enumerate() {
+                let corner = front.edges[i].ends[end];
+                let faces: BTreeSet<FaceId> = front
+                    .at_corner(corner)
+                    .flat_map(|(_, e)| e.faces.iter().copied())
+                    .collect();
+                assert_eq!(faces.len(), 3);
+                for f in faces {
+                    let plane = front.plane(f, 1.0).unwrap();
+                    assert!((p - plane.origin).dot(plane.normal).abs() < 1e-12);
+                }
+            }
         }
     }
 }
