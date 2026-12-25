@@ -260,15 +260,25 @@ fn a_loft_saved_by_0_69_0_keeps_its_shape_rounded_mirrored_patterned_and_configu
 }
 
 /// #34056: a loft saved by 0.69.0, before a loft could close, says nothing of it and stays open:
-/// what that release made of it, solid and sheet.
+/// what that release made of it, solid and sheet. `Circles angled` alone came out differently, by
+/// its end angle ([`ANGLED`]) and not by its being open: it is kept as saved, and Undo shows it
+/// rebuilt, the others as they were.
 #[test]
 fn lofts_saved_by_0_69_0_stay_open() {
     let (mut s, said) = opened();
-    assert!(!said.contains("differently"), "{said}");
+    assert!(said.contains(&format!("{ANGLED} came out differently")), "{said}");
+    assert_eq!(said.matches("differently").count(), 1, "no other body is named: {said}");
     for (body, saved, _) in SAVED {
         let kind = &s.doc.find_feature(&format!("{body} loft")).unwrap().kind;
         assert!(matches!(kind, FeatureKind::Loft { closed: false, .. } | FeatureKind::SurfaceLoft { closed: false, .. }), "{body}");
         assert!(serde_json::to_value(kind).unwrap().get("closed").is_none(), "{body}: saved again as it was");
+        close(size(&mut s, body), saved, body);
+    }
+    run(&mut s, "edit.undo", json!({}));
+    assert!(s.kept_as_saved().is_empty());
+    let got = size(&mut s, ANGLED);
+    assert!((got - ANGLED_REBUILT[0]).abs() < 0.01, "rebuilt: {got}, not {}", ANGLED_REBUILT[0]);
+    for (body, saved, _) in SAVED.into_iter().filter(|(body, ..)| *body != ANGLED) {
         close(size(&mut s, body), saved, body);
     }
 }
