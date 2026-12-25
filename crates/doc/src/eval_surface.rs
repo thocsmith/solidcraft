@@ -714,7 +714,17 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     }
                     let faces: Vec<(&Body, Option<usize>)> = taken.iter().map(|(b, f)| (&b.body, *f)).collect();
                     let all = kernel::extend_targets(&faces)?;
-                    (kernel::extend_surface(sheet, &edges, &at(kernel::ExtendLimit::UpToBody(&all)))?, Vec::new())
+                    let out = kernel::extend_surface(sheet, &edges, &at(kernel::ExtendLimit::UpToBody(&all)))?;
+                    // One that covers only part of an edge would be passed, a slit cut where it
+                    // stands, where another stops the rest of the edge behind it.
+                    if let Some((passed, _)) = kernel::target_run_through(&out, &faces)?.and_then(|k| taken.get(k)) {
+                        return Err(DocError::Invalid(format!(
+                            "`{}` covers only part of the extended edge, so the surface would run on through it to another of the targets: \
+                             extend up to `{}` alone, or leave it out",
+                            passed.name, passed.name
+                        )));
+                    }
+                    (out, Vec::new())
                 }
                 Some(crate::ExtendTo::Face(t)) => {
                     let (own, shown, placed) = target(&t.body)?;

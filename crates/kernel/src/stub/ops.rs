@@ -1811,6 +1811,14 @@ pub fn extend_targets(_targets: &[(&Body, Option<usize>)]) -> Result<Body> {
     refused("extend surface")
 }
 
+/// Which of several targets an extension runs on through.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn target_run_through(_out: &Body, _targets: &[(&Body, Option<usize>)]) -> Result<Option<usize>> {
+    refused("extend surface")
+}
+
 /// Where an extended surface has come away from a sheet a side of it lay on.
 ///
 /// # Errors

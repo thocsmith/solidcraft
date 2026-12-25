@@ -146,6 +146,40 @@ fn off_by(p: Vec3, beside: &Body, tol: f64) -> Result<Option<f64>> {
     Ok((!on_border).then_some(near.distance))
 }
 
+/// Which of `targets` (each a body, or one of its faces, as [`crate::extend_targets`] takes them)
+/// the extension `out` runs on through, if any: one that covers only part of an extended edge cuts
+/// a slit into it where another target stops the rest farther on. The slit is a cut edge with the
+/// same face on both sides, lying on that target; the target nearest its middle is named. The seam
+/// of a round face has one face on both sides too, but lies on no target it stops at.
+///
+/// # Errors
+/// An edge of `out` or its distance to a target can't be read.
+pub fn target_run_through(out: &Body, targets: &[(&Body, Option<usize>)]) -> Result<Option<usize>> {
+    let origins = |f: usize| out.history().and_then(|h| h.faces.get(f)).map(|f| f.origins.as_slice()).unwrap_or_default();
+    for (i, e) in out.record().edges.iter().enumerate() {
+        let [a, b] = e.uses.as_slice() else { continue };
+        let (a, b) = (a.face as usize, b.face as usize);
+        // Two pieces of one face, joined round the slit's end by another, count as that face.
+        if a != b && (origins(a).is_empty() || origins(a) != origins(b)) {
+            continue;
+        }
+        let middle = edge_middle(out.record(), i)?;
+        let mut nearest: Option<(usize, f64)> = None;
+        for (k, (target, face)) in targets.iter().enumerate() {
+            let faces: Vec<usize> = face.map_or_else(|| (0..target.face_count()).collect(), |f| vec![f]);
+            let Some(near) = point_closest(middle, target, Members::Faces(&faces))? else { continue };
+            let tol = on_tolerance(out, target).max(TOUCH * out.size().max(target.size()));
+            if near.distance <= tol && nearest.is_none_or(|(_, d)| near.distance < d) {
+                nearest = Some((k, near.distance));
+            }
+        }
+        if let Some((k, _)) = nearest {
+            return Ok(Some(k));
+        }
+    }
+    Ok(None)
+}
+
 /// The accuracy an open end's length is read to: it is only said.
 const LENGTH_ACCURACY: f64 = 1e-6;
 

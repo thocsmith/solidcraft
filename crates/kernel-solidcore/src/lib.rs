@@ -817,6 +817,7 @@ pub use surface_extend::extend_surface_growing_target;
 pub use surface_extend::extend_surface_noted;
 pub use surface_extend::extend_targets;
 pub use surface_extend_beside::side_parted;
+pub use surface_extend_beside::target_run_through;
 pub use surface_kind::AxialPiece;
 pub use surface_kind::AxisSpread;
 pub use surface_kind::CommonAxis;

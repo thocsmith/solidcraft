@@ -233,3 +233,20 @@ fn a_top_that_runs_along_a_ceiling_is_joined_to_it() {
     assert!(notes.is_empty(), "{notes:?}");
     assert_counted(&extend_surface(&s, &END, &natural(ExtendLimit::Distance(20.0))).unwrap(), 14000.0, (4, 15, 11));
 }
+
+/// The floor's side x = 100 up to a sheet at 110 that covers y −5 … 30 and a whole one at 120: the
+/// stop cuts the first's slit into the floor, which is told, whichever comes first. Where the first
+/// covers the whole side there is none.
+#[test]
+fn a_target_run_through_is_told() {
+    let across = |x: f64, to: f64| extrude_sheet(&Plane::XY, &[vec![Seg2::Line { a: Vec2::new(x, -5.0), b: Vec2::new(x, to) }]], -5.0, 5.0).unwrap();
+    let (part, whole, far) = (across(110.0, 30.0), across(110.0, 65.0), across(120.0, 65.0));
+    let through = |targets: &[(&Body, Option<usize>)]| {
+        let all = crate::extend_targets(targets).unwrap();
+        let out = extend_surface(&floor(), &[Vec3::new(100.0, 30.0, 0.0)], &natural(ExtendLimit::UpToBody(&all))).unwrap();
+        crate::target_run_through(&out, targets).unwrap()
+    };
+    assert_eq!(through(&[(&part, None), (&far, None)]), Some(0));
+    assert_eq!(through(&[(&far, None), (&part, Some(0))]), Some(1));
+    assert_eq!(through(&[(&whole, None), (&far, None)]), None);
+}

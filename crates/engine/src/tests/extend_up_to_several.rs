@@ -72,6 +72,29 @@ fn an_edge_stops_at_the_first_it_meets() {
     }
 }
 
+/// A nearer sheet that covers only part of the edge (its side y −20 … 25, or a strip y 20 … 30 in
+/// its middle) does not stop all of it: running on through it to the one behind would leave a slit.
+/// Refused, naming it, in either order, and nothing is added. Alone it stops the edge, its surface
+/// extended: 60 × 30 = 1800.
+#[test]
+fn a_sheet_that_covers_part_of_the_edge_is_not_run_through() {
+    for (from, to) in [(-20, 25), (20, 30)] {
+        let mut s = boxed();
+        let plane = json!({"origin": [80, 0, 0], "x_dir": [0, 1, 0], "y_dir": [0, 0, 1]});
+        patch(&mut s, "Near", plane, [[from, 0], [to, 0], [to, 40], [from, 40]]);
+        let up_to = |targets: Value| json!({"body": "Fl", "edges": [[60, 25, 10]], "up_to": targets});
+        let before = s.doc.features.len();
+        for names in [["Near", "W2"], ["W2", "Near"]] {
+            let targets = json!([{"body": names[0]}, {"body": names[1]}]);
+            let e = s.execute("surface.extend", &up_to(targets)).unwrap_err().to_string();
+            assert!(e.contains("`Near` covers only part of the extended edge"), "{from} {names:?}: {e}");
+            assert_eq!(s.doc.features.len(), before);
+        }
+        run(&mut s, "surface.extend", up_to(json!({"body": "Near"})));
+        assert!((area(&mut s, "Fl") - 1800.0).abs() < 1e-6, "{from}: {}", area(&mut s, "Fl"));
+    }
+}
+
 /// A list of one is that one alone, saved as it always was.
 #[test]
 fn a_list_of_one_is_saved_as_that_one() {
