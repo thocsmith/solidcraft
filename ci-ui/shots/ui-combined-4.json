@@ -9186,7 +9186,7 @@
     },
     {
      "set": {
-      "ui.trim_project": "Direction"
+      "ui.trim_project": "ui.direction"
      }
     },
     {
