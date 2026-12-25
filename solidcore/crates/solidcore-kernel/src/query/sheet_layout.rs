@@ -944,7 +944,7 @@ impl Own {
     /// that: past it is only what a cut runs straight on over.
     fn held(&self, p: Place) -> (Point2, bool) {
         let (uv, low, high) = (self.params(p), self.over.min(), self.over.max());
-        let on = Point2::new(uv.x.clamp(low.x, high.x), uv.y.clamp(low.y, high.y));
+        let on = Point2::new(uv.x.max(low.x).min(high.x), uv.y.max(low.y).min(high.y));
         let near = |off: f64, long: f64| off.abs() <= 1e-9 * long;
         let there = near(uv.x - on.x, high.x - low.x) && near(uv.y - on.y, high.y - low.y);
         (on, there)
