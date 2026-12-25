@@ -706,7 +706,8 @@ fn pick_on_the_cut() -> KernelError {
 /// it at both, [`every_short_side`]); the nearest is left as it is where it would meet nothing
 /// and another side does. Of two that both stop short, the one the other's surface lets be
 /// extended alone goes first, and where neither can be, both are extended until they meet
-/// ([`First`]), whichever is `a`. One that ends on the other is kept whole. The results' histories
+/// ([`First`]), whichever is `a`; so are two of which one was cut past the other's end
+/// ([`cut_past_the_end`]). One that ends on the other is kept whole. The results' histories
 /// are over `[a]` and `[b]`: each face is the face it is a piece of, or an extension of.
 pub fn mutual_trim(a: &Body, b: &Body, keep_a: TrimKeep, keep_b: TrimKeep, extend: bool) -> Result<(Body, Body)> {
     mutual_trim_noted(a, b, keep_a, keep_b, extend, ShortSides::Every, false).map(|(ta, tb, _, _)| (ta, tb))
@@ -773,14 +774,15 @@ pub fn mutual_trim_noted(
         let (for_a, for_b) = (Builds::default(), Builds::default());
         let (mut turn_a, mut turn_b) = (Turn::new(&for_a), Turn::new(&for_b));
         let mut meeting = Meeting::new([a, b], one, [&for_a, &for_b]);
+        let (mut off_b, mut off_a) = (None, None);
         let up = |a_goes: bool| {
             if a_goes {
-                reach_in_turn(a, b, one_b, "first", &mut turn_a)
+                reaching(reach_in_turn(a, b, one_b, "first", &mut turn_a)?, a, b, keep_b, "second", &mut off_b)
             } else {
-                ending_on(reach_in_turn(b, a, one_a, "second", &mut turn_b)?, a, keep_a)
+                reaching(reach_in_turn(b, a, one_a, "second", &mut turn_b)?, b, a, keep_a, "first", &mut off_a)
             }
         };
-        match First::of(runs, up, || meeting.ask())? {
+        match First::of(runs, up, || meeting.ask()).or_else(|e| First::ended_off(e, off_b, off_a))? {
             First::A(grown) => (true, grown),
             First::B(grown) => (false, grown),
             First::Both(at, met) => return both_grown([a, b], one, at, *met, sides),
@@ -852,7 +854,8 @@ pub fn mutual_trim_noted(
     } else {
         Vec::new()
     };
-    Ok((ta, tb, further, free))
+    let made = (ta, tb, further, free);
+    if onto_solid { Ok(made) } else { unless_cut_past_the_end([a, b], one, [ea.is_some(), eb.is_some()], made, sides) }
 }
 
 /// `x`, one of a list of sheets trimmed by one another, cut by one of those it meets
@@ -962,6 +965,19 @@ enum First {
 }
 
 impl First {
+    /// Where nothing meets ([`First::of`] refused with `e`): the first surface as it was extended
+    /// `off_b`, ending off the second, or else the second `off_a` ([`reaching`]). A trim always built those
+    /// from the first one picked, so they stand rather than a refusal, now in either pick order, and
+    /// [`unless_cut_past_the_end`] tells of the cut. `e` where there is neither, or for a stop.
+    fn ended_off(e: KernelError, off_b: Option<Grown>, off_a: Option<Grown>) -> Result<First> {
+        match (off_b, off_a) {
+            _ if halted(&e) => Err(e),
+            (Some(grown), _) => Ok(First::A(Some(grown))),
+            (None, Some(grown)) => Ok(First::B(Some(grown))),
+            (None, None) => Err(e),
+        }
+    }
+
     /// `runs`: whether the surfaces of `a` and `b` run on. `up`: `a` (`true`) or `b` extended up
     /// to the other as it is, asked at its next length; `meet`: the two extended until they meet
     /// ([`Meeting::ask`]), likewise. One that is refused or fails is asked no more, and the others
@@ -1028,6 +1044,10 @@ impl First {
     }
 }
 
+/// What [`mutual_trim_noted`] answers: the two trimmed, what came of their other sides, and what is
+/// left free, in words.
+type Noted = (Body, Body, Vec<FurtherSide>, Vec<String>);
+
 /// Two surfaces extended until they meet, with the points on the sides of each they were extended
 /// at.
 type MetAt = ([Vec<Vec3>; 2], (Body, Body));
@@ -1051,10 +1071,10 @@ impl<'a> Meeting<'a> {
 
     /// Whether they meet, at the next length: the sides and the two extended.
     fn ask(&mut self) -> Result<Asked<MetAt>> {
-        let ([a, b], [one_a, one_b]) = (self.bodies, self.one);
+        let [a, b] = self.bodies;
         let sides = match self.sides.take() {
             Some(sides) => sides,
-            None => match nearest_pair(&mut sides_toward(a, b, one_b)?, &mut sides_toward(b, a, one_a)?) {
+            None => match facing_sides(self.bodies, self.one)? {
                 Some(sides) => sides,
                 None => return Ok(Asked::Never),
             },
@@ -1079,15 +1099,7 @@ impl<'a> Meeting<'a> {
 /// ([`every_short_side`]). Of two both short, [`First`] says which goes first, or that both are
 /// grown until they meet. Two that both reach are each cut by the other as it is. An extended
 /// face is the face it was ([`crate::extend_surface`]), so the grown surface is still one face.
-fn mutual_trim_faces(
-    a: &Body,
-    b: &Body,
-    keep_a: TrimKeep,
-    keep_b: TrimKeep,
-    extend: bool,
-    sides: ShortSides,
-    onto_solid: bool,
-) -> Result<(Body, Body, Vec<FurtherSide>, Vec<String>)> {
+fn mutual_trim_faces(a: &Body, b: &Body, keep_a: TrimKeep, keep_b: TrimKeep, extend: bool, sides: ShortSides, onto_solid: bool) -> Result<Noted> {
     let on_a = SplitTool::Face { body: b, face: 0 };
     let on_b = SplitTool::Face { body: a, face: 0 };
     let ra = relation(a, &on_a)?;
@@ -1110,10 +1122,15 @@ fn mutual_trim_faces(
             let (for_a, for_b) = (Builds::default(), Builds::default());
             let (mut turn_a, mut turn_b) = (Turn::new(&for_a), Turn::new(&for_b));
             let mut meeting = Meeting::new([a, b], [true, true], [&for_a, &for_b]);
+            let (mut off_b, mut off_a) = (None, None);
             let up = |a_goes: bool| {
-                if a_goes { grown_in_turn(a, &on_a, &mut turn_a) } else { ending_on(grown_in_turn(b, &on_b, &mut turn_b)?, a, keep_a) }
+                if a_goes {
+                    reaching(grown_in_turn(a, &on_a, &mut turn_a)?, a, b, keep_b, "second", &mut off_b)
+                } else {
+                    reaching(grown_in_turn(b, &on_b, &mut turn_b)?, b, a, keep_a, "first", &mut off_a)
+                }
             };
-            First::of(runs, up, || meeting.ask())?
+            First::of(runs, up, || meeting.ask()).or_else(|e| First::ended_off(e, off_b, off_a))?
         } else {
             First::A(None)
         }
@@ -1124,6 +1141,7 @@ fn mutual_trim_faces(
         }
         First::B(None)
     };
+    let a_first = matches!(first, First::A(_));
     let (ta, tb, further) = match first {
         First::A(alone) => {
             let ga = alone.map_or_else(|| grown(a, &on_a, extend, "first"), Ok)?;
@@ -1142,7 +1160,8 @@ fn mutual_trim_faces(
     } else {
         Vec::new()
     };
-    Ok((ta, tb, further, free))
+    let made = (ta, tb, further, free);
+    if onto_solid { Ok(made) } else { unless_cut_past_the_end([a, b], [true, true], [a_first, !a_first], made, sides) }
 }
 
 /// `x` as `grown` up to `other` (its one face), and `other`, of one face too, cut by it as grown,
@@ -1279,6 +1298,12 @@ fn sides_toward(x: &Body, y: &Body, one: bool) -> Result<Vec<Vec<Vec3>>> {
         sides.push(nearest_boundary_run(x, nearest)?);
     }
     Ok(sides)
+}
+
+/// The side of each of two surfaces that faces the other: of those that head toward it
+/// ([`sides_toward`]), the two nearest each other.
+fn facing_sides([a, b]: [&Body; 2], [one_a, one_b]: [bool; 2]) -> Result<Option<[Vec<Vec3>; 2]>> {
+    Ok(nearest_pair(&mut sides_toward(a, b, one_b)?, &mut sides_toward(b, a, one_a)?))
 }
 
 /// Of the sides of two surfaces, by their edges' middles, the one of each that lie nearest each
@@ -2160,23 +2185,155 @@ fn grown_in_turn(x: &Body, tool: &SplitTool, turn: &mut Turn) -> Result<Asked<Gr
     Ok(grown_where_asked(asked, at))
 }
 
-/// The second surface's extension up to `first` as it is, where that was `asked` for: reached
-/// unless it ends apart from `first`, which it would cut all the same ([`across`]). A tool that
-/// ends inside a face is continued across it ([`crate::splitface::split_if_crossed`]), so where the
-/// two cross only partway along the end of `first`, the extension can be cut at that continuation,
-/// beyond `first`, and `first` along the crossing's: then the second alone doesn't reach, and both
-/// may still meet. Where `first` stops short of it, that one is extended up to it in turn. The
-/// first surface's extension isn't asked this: it is what a trim always made, and what it built
-/// stands.
-fn ending_on(asked: Asked<Grown>, first: &Body, keep: TrimKeep) -> Result<Asked<Grown>> {
-    if let Asked::Reached(grown) = &asked {
-        let faces = |x: &Body| (0..x.face_count()).collect::<Vec<usize>>();
-        let gap = crate::distance::faces_closest(&grown.body, &faces(&grown.body), first, &faces(first))?.ok_or_else(unmeasured)?.distance;
-        if gap > touch_of(&grown.body) + touch_of(first) && across(first, &grown.body, keep, "first")?.is_some() {
-            return Ok(Asked::Never);
+/// The extension of `x` up to `other` (the `name` surface) as it is, where that was `asked` for:
+/// reached, unless it ends apart from `other`, which is then cut past where it ends
+/// ([`cut_past_the_end`]). A tool that ends inside a face is continued across it
+/// ([`crate::splitface::split_if_crossed`]), so where the two cross only partway along the end of
+/// `other`, the extension can be cut at that continuation, beyond `other`, and `other` along the
+/// crossing itself, by what was cut away from the extension: then `x` alone doesn't reach, and both
+/// may still meet. Asked of either surface alike, so that the answer doesn't follow the pick order.
+/// Where `other` stops short of the extension, it is extended up to it in turn; where it is cut
+/// beside the extension's end (one that comes down in a notch of `other`), the cut stands. The
+/// extension that doesn't reach is left in `off`, for where nothing else does ([`First::ended_off`]).
+fn reaching(asked: Asked<Grown>, x: &Body, other: &Body, keep: TrimKeep, name: &str, off: &mut Option<Grown>) -> Result<Asked<Grown>> {
+    let grown = match asked {
+        Asked::Reached(grown) => grown,
+        asked => return Ok(asked),
+    };
+    if on_one_surface(x)
+        && lie_apart(&grown.body, other)?
+        && let Some(Meet::Cut(cut)) = across(other, &grown.body, keep, name)?
+        && cut_past_the_end(x, &grown.body, other, &cut)?.is_some()
+    {
+        *off = Some(grown);
+        return Ok(Asked::Never);
+    }
+    Ok(Asked::Reached(grown))
+}
+
+/// Whether two surfaces lie apart: their faces' exact closest points, against [`touch_of`] both.
+fn lie_apart(a: &Body, b: &Body) -> Result<bool> {
+    let faces = |x: &Body| (0..x.face_count()).collect::<Vec<usize>>();
+    let gap = crate::distance::faces_closest(a, &faces(a), b, &faces(b))?.ok_or_else(unmeasured)?.distance;
+    Ok(gap > touch_of(a) + touch_of(b))
+}
+
+/// Where `now` (`other` as a mutual trim leaves it) is cut past the end of `grown`, `x` extended up
+/// to `other` and ended there: a point of that cut; `None` where it nowhere is. The surface
+/// of `grown` goes on past the end `x` was given, and what lies there was cut away: it is no part of
+/// the result, so an edge it makes in `other` has nothing on it (#38317).
+///
+/// Asked of the edges the trim made in `other`:
+/// - where the two end apart, the lines `other` was cut along ([`cut_lines`]). Where they touch, a
+///   further line is a cut wider than `x` ([`every_short_side`]), as it always was;
+/// - where `other` was extended too, the edges of the extension with neither end on `other` as it
+///   was: its new end, which `grown` lies on, and any hole or bite.
+///
+/// One is past the end where a point of it off `grown` is nearest, of the edges `grown` ends at (those
+/// with neither end on `x`), a place inside them. Only those are asked: a curved `x` can come round so
+/// that the edge it was drawn with lies nearer the cut than its new end does. A cut that runs on beside
+/// `grown`, along the same crossing (`x` comes down in a notch of `other`, or beside it), is nearest a corner
+/// those edges share with a side: that is the surface of `x` continued sideways, which a trim always
+/// cut by. The points asked are some along the edge ([`crate::surface_extend::curve_points`]), and the
+/// nearest on it to some along the end, which can be much the narrower.
+fn cut_past_the_end(x: &Body, grown: &Body, other: &Body, now: &Body) -> Result<Option<Vec3>> {
+    use crate::distance::Members;
+    let faces = |x: &Body| (0..x.face_count()).collect::<Vec<usize>>();
+    let (of_x, of_grown, of_other) = (faces(x), faces(grown), faces(other));
+    let touch = touch_of(grown) + touch_of(now);
+    let point_of = |record: &solidcore_record::brep::Brep, v: u32| -> Result<Vec3> {
+        let [px, py, pz] = record.vertices.get(v as usize).ok_or_else(unmeasured)?.point;
+        Ok(Vec3::new(px, py, pz))
+    };
+    // Whether both ends of an edge lie off a surface.
+    let off = |record: &solidcore_record::brep::Brep, ends: [u32; 2], body: &Body, of_body: &[usize]| -> Result<bool> {
+        for v in ends {
+            if distance_to(point_of(record, v)?, body, Members::Faces(of_body))? <= touch {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    };
+
+    let record = crate::native::brep_record(now)?;
+    let mut made: Vec<usize> = if lie_apart(grown, now)? { cut_lines(other, now, touch)?.into_iter().flatten().collect() } else { Vec::new() };
+    for (k, e) in record.edges.iter().enumerate() {
+        if e.uses.len() == 1 && !made.contains(&k) && off(&record, e.vertices, other, &of_other)? {
+            made.push(k);
         }
     }
-    Ok(asked)
+    if made.is_empty() {
+        return Ok(None);
+    }
+
+    let (rim, ended) = (boundary(grown)?, crate::native::brep_record(grown)?);
+    let (mut ends, mut end_vertices, mut side_vertices) = (Vec::new(), Vec::new(), Vec::new());
+    for ((_, vertices), edge) in rim.edges.iter().zip(&rim.edge_ids) {
+        if off(&ended, *vertices, x, &of_x)? {
+            ends.push(*edge);
+            end_vertices.extend(*vertices);
+        } else {
+            side_vertices.extend(*vertices);
+        }
+    }
+    if ends.is_empty() {
+        return Ok(None);
+    }
+    let corners: Vec<Vec3> = end_vertices.iter().filter(|v| side_vertices.contains(v)).map(|v| point_of(&ended, *v)).collect::<Result<_>>()?;
+    let mut along_end = Vec::new();
+    crate::surface_extend::curve_points(grown, ends.clone(), &mut along_end)?;
+    for edge in made {
+        let mut points = Vec::new();
+        crate::surface_extend::curve_points(now, vec![edge], &mut points)?;
+        for q in &along_end {
+            points.push(crate::distance::point_closest(*q, now, Members::Edges(&[edge]))?.ok_or_else(unmeasured)?.to);
+        }
+        for p in points {
+            if distance_to(p, grown, Members::Faces(&of_grown))? <= touch {
+                continue;
+            }
+            let to_end = distance_to(p, grown, Members::Edges(&ends))?;
+            if corners.iter().all(|corner| p.dist(*corner) > to_end + touch) {
+                return Ok(Some(p));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// What a mutual trim of `bodies` that extended one or both of them (`grew`) comes to: `made`, or,
+/// where one of the two is cut past the end of the other in it ([`cut_past_the_end`]), both extended
+/// until they meet instead ([`both_grown`]), continued by no more than the size of the larger.
+/// Where they don't meet so, `made` stands, as it always did, and is told of. `one`: whether each
+/// lies on one surface; one that doesn't cuts by its sheet as it ends, never past it.
+fn unless_cut_past_the_end(bodies: [&Body; 2], one: [bool; 2], grew: [bool; 2], made: Noted, sides: ShortSides) -> Result<Noted> {
+    let [a, b] = bodies;
+    let (ta, tb, further, mut free) = made;
+    let ([one_a, one_b], [a_grew, b_grew]) = (one, grew);
+    let mut past = None;
+    for (asked, x, grown, other, now, names) in
+        [(one_a && a_grew, a, &ta, b, &tb, ["first", "second"]), (one_b && b_grew, b, &tb, a, &ta, ["second", "first"])]
+    {
+        if past.is_none() && asked {
+            past = if_answered(cut_past_the_end(x, grown, other, now))?.map(|p| (p, names));
+        }
+    }
+    let Some((p, [name, other_name])) = past else { return Ok((ta, tb, further, free)) };
+    let both = || -> Result<Option<MetAt>> {
+        let Some(at) = facing_sides(bodies, one)? else { return Ok(None) };
+        let [at_a, at_b] = &at;
+        let within = a.size().max(b.size());
+        let met = crate::surface_extend::extend_to_meet(&Facing { body: a, at: at_a }, &Facing { body: b, at: at_b }, within)?;
+        Ok(met.map(|met| (at, met)))
+    };
+    if let Some((at, met)) = if_answered(both())? {
+        return both_grown(bodies, one, at, met, sides);
+    }
+    free.push(format!(
+        "the {other_name} surface is cut at {}, where the {name} one, extended, doesn't reach: the two are not joined there",
+        point_words(p)
+    ));
+    Ok((ta, tb, further, free))
 }
 
 /// The extension a turn `asked` for, with the points `at` it was extended at.
@@ -4621,24 +4778,206 @@ mod tests {
         }
     }
 
-    /// The second surface, extended alone, comes through the flat first one in a loop across its end
-    /// (#36989): the sheet of the test above with e = 5 and 6, its circle about x = −1 and 0. Where
-    /// it was cut lay at x = e − 1, beyond the flat sheet and apart from it, and that was taken for
-    /// reaching it: the flat one was then cut from the loop on across all its length. Both are
-    /// extended to x = e − 1 instead, where the flat one has 10 (100 + e − 1).
+    /// `flat` (z = 0, its end facing a [`looping`] sheet) and `curved`, trimmed by each other with
+    /// extension in both pick orders: each time joined along the line from `ends[0]` to `ends[1]`, the flat
+    /// one of `flat_area`, both with four edges (no hole or bite). As wide as each other (10), they are sewn
+    /// along one edge and nothing is told; else the wider one's free part is.
+    fn joined_past_the_loop(what: &str, flat: &Body, curved: &Body, keep_curved: Vec3, flat_area: f64, ends: [Vec3; 2]) {
+        let (kf, kc) = (TrimKeep::Side(Vec3::new(-97.0, 0.0, 0.0)), TrimKeep::Side(keep_curved));
+        let trim = |x: &Body, y: &Body, kx, ky| mutual_trim_noted(x, y, kx, ky, true, ShortSides::Every, false).unwrap();
+        let (tf, tc, _, free) = trim(flat, curved, kf, kc);
+        let (uc, uf, _, also_free) = trim(curved, flat, kc, kf);
+        for (order, tf, tc, free) in [("flat first", tf, tc, free), ("curved first", uf, uc, also_free)] {
+            if ends.iter().all(|p| (p.y.abs() - 5.0).abs() < 1e-9) {
+                assert!(free.is_empty(), "{what}, {order}: {free:?}");
+                corner_line_within(&tf, &tc, flat.tolerance().max(curved.tolerance()));
+            } else {
+                assert!(free.iter().all(|n| n.contains("runs on past the end")) && !free.is_empty(), "{what}, {order}: {free:?}");
+            }
+            assert!(rel(area(&tf), flat_area) < 1e-6, "{what}, {order}: {} against {flat_area}", area(&tf));
+            assert_eq!((tf.edge_count(), tc.edge_count()), (4, 4), "{what}, {order}");
+            let of_curved: Vec<usize> = (0..tc.face_count()).collect();
+            for p in ends {
+                let off = distance_to(p, &tf, crate::distance::Members::Faces(&[0])).unwrap();
+                let also = distance_to(p, &tc, crate::distance::Members::Faces(&of_curved)).unwrap();
+                assert!(off < 1e-5 && also < 1e-5, "{what}, {order}: {p} lies {off} and {also} off");
+            }
+        }
+    }
+
+    /// The flat sheet z = 0 over x −100…0, y −w…w, a B-spline surface.
+    fn flat_spline(w: f64) -> Body {
+        bilinear([[-100.0, -w, 0.0], [0.0, -w, 0.0], [-100.0, w, 0.0], [0.0, w, 0.0]])
+    }
+
+    /// One surface, extended alone, comes through the flat other one in a loop across its end
+    /// (#36989, #38317): [`looping`] with e = 5 and 6, its circle of radius 2 about x = −1 and 0. Where it was cut
+    /// lay at x = e − 1, beyond the flat sheet and apart from it, and that was taken for reaching it:
+    /// the flat one was then cut from the loop on across all its length. Both are extended to
+    /// x = e − 1 instead, where the flat one has 2w (100 + e − 1), w its half width: as wide as the curved
+    /// one, narrower (but wider than the loop) and wider. The same whichever is picked first.
     #[test]
-    fn a_second_sheet_cut_beyond_the_first_ones_end_has_not_reached_it() {
-        let a = bilinear([[-100.0, -5.0, 0.0], [0.0, -5.0, 0.0], [-100.0, 5.0, 0.0], [0.0, 5.0, 0.0]]);
-        let keep_a = TrimKeep::Side(Vec3::new(-97.0, 0.0, 0.0));
-        for e in [5.0, 6.0] {
-            let b = looping(e);
-            let keep_b = TrimKeep::Side(Vec3::new(e + 3.0, 0.0, 7.7));
-            let (ta, tb, _, free) = mutual_trim_noted(&a, &b, keep_a, keep_b, true, ShortSides::Every, false).unwrap();
-            assert!(free.is_empty(), "e = {e}: {free:?}");
-            assert!(rel(area(&ta), 10.0 * (99.0 + e)) < 1e-6, "e = {e}: {}", area(&ta));
-            assert_eq!((ta.edge_count(), tb.edge_count()), (4, 4), "e = {e}");
-            let line = corner_line_within(&ta, &tb, a.tolerance().max(b.tolerance()));
-            assert!(line.iter().all(|p| (p.x - (e - 1.0)).abs() < 1e-6 && p.z.abs() < 1e-6 && (p.y.abs() - 5.0).abs() < 1e-6), "{line:?}");
+    fn a_sheet_cut_beyond_the_other_ones_end_has_not_reached_it_in_either_order() {
+        for (e, w) in [(5.0, 5.0), (6.0, 5.0), (5.0, 3.0)] {
+            let ends = [-1.0, 1.0].map(|s| Vec3::new(e - 1.0, s * w, 0.0));
+            joined_past_the_loop(
+                &format!("e = {e}, w = {w}"),
+                &flat_spline(w),
+                &looping(e),
+                Vec3::new(e + 3.0, 0.0, 7.7),
+                2.0 * w * (99.0 + e),
+                ends,
+            );
+        }
+    }
+
+    /// The same pair, e = 5, the flat one picked in its corner beside the loop, (−0.5, 4.5) (#38317). Cut by the
+    /// loop it kept only what lay beside that. Extended until they meet, it isn't cut at all: its one piece, which
+    /// the point lies on, is all of it, 10 × 104.
+    #[test]
+    fn a_point_beside_the_loop_keeps_the_whole_of_a_sheet_that_is_not_cut() {
+        let (flat, curved) = (flat_spline(5.0), looping(5.0));
+        let (kf, kc) = (TrimKeep::Side(Vec3::new(-0.5, 4.5, 0.0)), TrimKeep::Side(Vec3::new(8.0, 0.0, 7.7)));
+        let (tf, _) = mutual_trim(&flat, &curved, kf, kc, true).unwrap();
+        let (_, uf) = mutual_trim(&curved, &flat, kc, kf, true).unwrap();
+        for tf in [tf, uf] {
+            assert!(rel(area(&tf), 1040.0) < 1e-6, "{}", area(&tf));
+        }
+    }
+
+    /// The curved sheet of the test above, e = 5, each point moved by 0.4 y along x, so that it
+    /// meets the flat one at an angle to that one's end: along x = 4 + 0.4 y, from (2, −5) to (6, 5). The flat
+    /// one has the mean length 104 over its width of 10.
+    #[test]
+    fn a_leaning_sheet_cut_beyond_the_other_ones_end_is_joined_along_a_slanted_line() {
+        let mut net = Vec::new();
+        for (y, yy) in [(-5.0, 25.0), (0.0, -25.0), (5.0, 25.0)] {
+            let row = [(6.0, 980.0, 7.0), (4.0, 364.0, 5.0), (2.0, 120.0, 3.0), (0.0, 32.0, 1.0)];
+            net.extend(row.map(|(x, z, l)| Vec3::new(5.0 + x + 0.4 * y, y, (z + l * yy) / 40.0)));
+        }
+        let knots = [[[0.0; 4], [1.0; 4]].concat(), [[0.0; 3], [1.0; 3]].concat()];
+        let curved = crate::nurbs_sheet(&solidcraft_geom::bspline::NurbsSurface::new([3, 2], knots, &net, &[1.0; 12]).unwrap()).unwrap();
+        let ends = [Vec3::new(2.0, -5.0, 0.0), Vec3::new(6.0, 5.0, 0.0)];
+        joined_past_the_loop("slanted", &flat_spline(5.0), &curved, Vec3::new(8.0, 0.0, 7.7), 1040.0, ends);
+    }
+
+    /// The flat sheet of the tests above as a plane, whose surface runs on past its end, and as a
+    /// B-spline sheet over x −100…30 trimmed back to x = 0, whose surface does too (#38317). The curved
+    /// one, extended alone, always reached that surface at x = e − 1, beyond the sheet, and the sheet
+    /// was cut by the loop: at its end (e = 5), or in its own extension, which lost 4π (e = 12, the circle about x = 6).
+    #[test]
+    fn a_sheet_whose_surface_runs_on_is_not_cut_past_the_other_ones_end() {
+        let long = bilinear([[-100.0, -5.0, 0.0], [30.0, -5.0, 0.0], [-100.0, 5.0, 0.0], [30.0, 5.0, 0.0]]);
+        let at_zero = SplitTool::Plane(Plane::new(Vec3::ZERO, Vec3::Y, Vec3::Z).unwrap());
+        let back = trim(&long, &at_zero, Vec3::new(-50.0, 0.0, 0.0)).unwrap();
+        for (what, flat) in [("plane", rect(&Plane::XY, -100.0, -5.0, 0.0, 5.0)), ("trimmed back", back)] {
+            for e in [5.0, 12.0] {
+                let ends = [-5.0, 5.0].map(|y| Vec3::new(e - 1.0, y, 0.0));
+                joined_past_the_loop(&format!("{what}, e = {e}"), &flat, &looping(e), Vec3::new(e + 3.0, 0.0, 7.7), 10.0 * (99.0 + e), ends);
+            }
+        }
+    }
+
+    /// A wall that comes down in a notch of the floor ends apart from it, and the floor is cut beside
+    /// it, along the wall's surface carried on sideways: that cut isn't past the wall's end, and stands,
+    /// as released (#38317). The floor is z = 0 over x −20…10, y −5…5, notched over x 3…10, y −2…2; the
+    /// wall stands on x = 6 over y −1…1, z 1…8, and comes down to z = 0: 2 × 8 = 16. The floor keeps
+    /// x < 6: 26 × 10 less 3 × 4 of the notch, 248. Both are B-spline surfaces, and the order doesn't matter.
+    #[test]
+    fn a_sheet_that_comes_down_in_a_notch_still_cuts_the_other_beside_it() {
+        let notch = vec![
+            Seg2::Line { a: Vec2::new(12.0, -2.0), b: Vec2::new(3.0, -2.0) },
+            Seg2::Line { a: Vec2::new(3.0, -2.0), b: Vec2::new(3.0, 2.0) },
+            Seg2::Line { a: Vec2::new(3.0, 2.0), b: Vec2::new(12.0, 2.0) },
+        ];
+        let cutter = extrude_sheet(&Plane::XY, &[notch], -3.0, 3.0).unwrap();
+        let floor = bilinear([[-20.0, -5.0, 0.0], [10.0, -5.0, 0.0], [-20.0, 5.0, 0.0], [10.0, 5.0, 0.0]]);
+        let keep_floor = TrimKeep::Side(Vec3::new(-17.0, 0.0, 0.0));
+        let floor = trim_sheet_keep(&floor, &cutter, keep_floor).unwrap();
+        assert!(rel(area(&floor), 272.0) < 1e-6, "{}", area(&floor));
+        let wall = bilinear([[6.0, -1.0, 1.0], [6.0, 1.0, 1.0], [6.0, -1.0, 8.0], [6.0, 1.0, 8.0]]);
+        let keep_wall = TrimKeep::Side(Vec3::new(6.0, 0.0, 7.0));
+        let (tw, tf) = mutual_trim(&wall, &floor, keep_wall, keep_floor, true).unwrap();
+        let (uf, uw) = mutual_trim(&floor, &wall, keep_floor, keep_wall, true).unwrap();
+        for (order, tw, tf) in [("wall first", tw, tf), ("floor first", uw, uf)] {
+            assert!(rel(area(&tw), 16.0) < 1e-6 && rel(area(&tf), 248.0) < 1e-6, "{order}: {} {}", area(&tw), area(&tf));
+        }
+    }
+
+    /// A flat wall on y = 5 over x −30…−20 and the arc of radius 10 about the z axis from 0° to 90°, both
+    /// z 0…10 (#38317). The wall reaches the arc's cylinder at x = −√75, where there is no arc, and its
+    /// plane goes on to cut the arc at x = √75. The two aren't extended until they meet: at any length the
+    /// plane also cuts the arc as it was drawn. The trim stands as released, the wall 10 (30 − √75) and the
+    /// arc's upper 60°, 10 × 10π/3, but the cut is told, naming the two by the order they were picked in.
+    #[test]
+    fn a_cut_past_the_other_ones_end_that_nothing_joins_is_told() {
+        let wall = rect(&Plane::new(Vec3::new(0.0, 5.0, 0.0), Vec3::X, Vec3::Z).unwrap(), -30.0, 0.0, -20.0, 10.0);
+        let quarter = Seg2::Arc { center: Vec2::ZERO, radius: 10.0, start: 0.0, sweep: 0.5 * PI };
+        let arc = extrude_sheet(&Plane::XY, &[vec![quarter]], 0.0, 10.0).unwrap();
+        let (kw, ka) = (TrimKeep::Side(Vec3::new(-29.0, 5.0, 5.0)), TrimKeep::Side(Vec3::new(0.0, 10.0, 5.0)));
+        let (tw, ta, _, note) = mutual_trim_noted(&wall, &arc, kw, ka, true, ShortSides::Every, false).unwrap();
+        let (ua, uw, _, swapped) = mutual_trim_noted(&arc, &wall, ka, kw, true, ShortSides::Every, false).unwrap();
+        for (tw, ta, note, said) in
+            [(tw, ta, note, "the second surface is cut at (8.660, 5.000,"), (uw, ua, swapped, "the first surface is cut at (8.660, 5.000,")]
+        {
+            let (of_wall, of_arc) = (10.0 * (30.0 - 75.0_f64.sqrt()), 100.0 * PI / 3.0);
+            assert!(rel(area(&tw), of_wall) < 1e-6 && rel(area(&ta), of_arc) < 1e-6, "{} {}", area(&tw), area(&ta));
+            assert!(note.iter().any(|n| n.contains(said) && n.contains("not joined there")), "{note:?}");
+        }
+    }
+
+    /// Arcs of radius 10 about the line x = 0, z = 1, over the floor z = 0, x −20…0 (#38317), the floor picked
+    /// at x = −17. Each, brought down, ends at x = √99, beyond the floor, which its cylinder cuts at
+    /// x = −√99: 10 (20 − √99) is kept, as released, and told. From 0° to 90° and from 10° to 90° the top edge as drawn,
+    /// (0, 11) in x and z, lies nearer that cut (√(99 + 121) = 14.8) than the new end does (2√99 = 19.9): the
+    /// end alone says so. From 0° to 15° the end is the nearest edge. Down to z = 0 each runs asin 0.1 below 0°.
+    #[test]
+    fn a_floor_cut_behind_an_arc_that_comes_down_beyond_it_is_told() {
+        let xz = Plane::new(Vec3::ZERO, Vec3::X, Vec3::Z).unwrap();
+        let floor = rect(&Plane::XY, -20.0, -5.0, 0.0, 5.0);
+        let keep_floor = TrimKeep::Side(Vec3::new(-17.0, 0.0, 0.0));
+        for (from, to) in [(0.0_f64, 90.0_f64), (10.0, 90.0), (0.0, 15.0)] {
+            let (start, end) = (from.to_radians(), to.to_radians());
+            let turn = Seg2::Arc { center: Vec2::new(0.0, 1.0), radius: 10.0, start, sweep: end - start };
+            let arc = extrude_sheet(&xz, &[vec![turn]], -5.0, 5.0).unwrap();
+            let middle = 0.5 * (start + end);
+            let keep_arc = TrimKeep::Side(Vec3::new(10.0 * middle.det_cos(), 0.0, 1.0 + 10.0 * middle.det_sin()));
+            let (ta, tf, _, note) = mutual_trim_noted(&arc, &floor, keep_arc, keep_floor, true, ShortSides::Every, false).unwrap();
+            let (uf, ua, _, swapped) = mutual_trim_noted(&floor, &arc, keep_floor, keep_arc, true, ShortSides::Every, false).unwrap();
+            for (ta, tf, note, name) in [(ta, tf, note, "second"), (ua, uf, swapped, "first")] {
+                let (of_arc, of_floor) = (100.0 * (end + 0.1_f64.det_asin()), 10.0 * (20.0 - 99.0_f64.sqrt()));
+                assert!(rel(area(&ta), of_arc) < 1e-6 && rel(area(&tf), of_floor) < 1e-6, "{from} to {to}: {} {}", area(&ta), area(&tf));
+                let said = format!("the {name} surface is cut at (-9.950,");
+                assert!(note.iter().any(|n| n.contains(&said) && n.contains("not joined there")), "{from} to {to}: {note:?}");
+            }
+        }
+    }
+
+    /// Two B-spline sheets that no extension joins (#38317): 40z = (1 − t)((t − 5/2)² + y² − 4), x = 12 − t over
+    /// t = −6…0, y −5…5, and the flat z = 0 over x −20…10. The curved one, brought down, ends along x = 11 and,
+    /// where that lies inside it, round the circle of radius 2 about x = 9.5: 1 mm beyond the flat one, which was
+    /// cut into a strip of |y| ≤ 2 by the rest of the circle carried on. 0.72.0 built that with the curved one
+    /// first: 120.3654 of the flat one's 300, and 162.5978 (both measured there). It stands, now told, and is built with the
+    /// flat one first too, which was refused.
+    #[test]
+    fn two_spline_sheets_nothing_joins_keep_the_released_cut_and_are_told() {
+        let mut net = Vec::new();
+        for (y, yy) in [(-5.0, 25.0), (0.0, -25.0), (5.0, 25.0)] {
+            net.extend(
+                [(18.0, 477.75, 7.0), (16.0, 103.25, 5.0), (14.0, 16.75, 3.0), (12.0, 2.25, 1.0)]
+                    .map(|(x, z, l)| Vec3::new(x, y, (z + l * yy) / 40.0)),
+            );
+        }
+        let knots = [[[0.0; 4], [1.0; 4]].concat(), [[0.0; 3], [1.0; 3]].concat()];
+        let curved = crate::nurbs_sheet(&solidcraft_geom::bspline::NurbsSurface::new([3, 2], knots, &net, &[1.0; 12]).unwrap()).unwrap();
+        let flat = bilinear([[-20.0, -5.0, 0.0], [10.0, -5.0, 0.0], [-20.0, 5.0, 0.0], [10.0, 5.0, 0.0]]);
+        let (kc, kf) = (TrimKeep::Side(Vec3::new(15.0, 0.0, 2.8)), TrimKeep::Side(Vec3::new(-17.0, 0.0, 0.0)));
+        let (tc, tf, _, note) = mutual_trim_noted(&curved, &flat, kc, kf, true, ShortSides::Every, false).unwrap();
+        let (uf, uc, _, swapped) = mutual_trim_noted(&flat, &curved, kf, kc, true, ShortSides::Every, false).unwrap();
+        for (tc, tf, note, name) in [(tc, tf, note, "second"), (uc, uf, swapped, "first")] {
+            assert!(rel(area(&tf), 120.365_426) < 1e-5 && rel(area(&tc), 162.597_767) < 1e-5, "{} {}", area(&tf), area(&tc));
+            let said = format!("the {name} surface is cut at");
+            assert!(note.iter().any(|n| n.contains(&said) && n.contains("not joined there")), "{note:?}");
         }
     }
 
