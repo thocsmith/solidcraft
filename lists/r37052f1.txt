@@ -1,4 +1,0 @@
-gate-chk-sc|sc|cargo check -p solidcore-ops --tests
-gate-chk|root|cargo check -p solidcraft-kernel-solidcore --all-targets
-ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_trim midsurface stitch
-opsx|sc|cargo test -p solidcore-ops --no-fail-fast --lib -- stop::
