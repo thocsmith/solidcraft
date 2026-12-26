@@ -1,8 +1,11 @@
 chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- dialogs surface preselect primitive_units text_ids
-scen|root|cargo test -p solidcraft-ui-egui --tests --no-fail-fast -- surface scenario
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- naming name_lookup
-clip|root|cargo clippy -p solidcraft-doc -p solidcraft-ui-egui --all-targets -- -D warnings
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend extend_crossing
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema extend
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
