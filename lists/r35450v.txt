@@ -1,0 +1,31 @@
+cli|root|bash ~/keep.sh cli-new
+hand|root|python3 -I ~/verify.py run ~/cli-new ~/cases.json --vary all --timeout 120
+cli-old|root|bash ~/old.sh
+compare|root|python3 -I ~/verify.py compare ~/cli-old ~/cli-new ~/cases.json --vary all --timeout 120
+time-new|root|python3 -I ~/time-box.py ~/cli-new 9
+time-old|root|python3 -I ~/time-box.py ~/cli-old 9 | head -3
+red-side|root|python3 -I ~/red.py side
+red-polish|root|python3 -I ~/red.py polish
+red-probe|root|python3 -I ~/red.py probe
+red-guess|root|python3 -I ~/red.py guess
+red-reach|root|python3 -I ~/red.py reach
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
