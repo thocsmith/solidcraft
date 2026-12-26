@@ -1,9 +1,6 @@
-ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_trim midsurface stitch extended_split
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend
-clippy|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-smlib --all-targets -- -D warnings
-rustdoc|root|cargo doc -q --no-deps -p solidcraft-kernel-solidcore
-smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast -- entry_point trim extend trace
-integ|root|cargo check -p solidcraft-engine --all-targets
+cli|root|cargo build -p solidcraft-cli
+cases|root|for f in cyl dist slope slant curve body; do JOBS=4 python3 ~/x/read.py target/debug/solidcraft-cli ~/x/$f.json $f.out; done; python3 ~/x/z.py cyl.out dist.out slope.out slant.out curve.out body.out
+lane|root|N=$PWD/target/debug/solidcraft-cli; cd ~/x && python3 -B verify.py run $N lane/ext-sides lane/ext-lines lane/ext-curved lane/geo-knot --jobs 4 --timeout 300 --json lane.out | tail -3; python3 ~/x/z.py lane.out
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
