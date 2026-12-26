@@ -166,7 +166,7 @@ fn arc_about_same_centre(c: &LCurve, old: &[Vec2], map: &[Option<usize>], lay: &
 }
 
 /// The one item of `items`, if there is exactly one.
-fn only<T>(mut items: impl Iterator<Item = T>) -> Option<T> {
+pub(super) fn only<T>(mut items: impl Iterator<Item = T>) -> Option<T> {
     match (items.next(), items.next()) {
         (Some(x), None) => Some(x),
         _ => None,
@@ -382,7 +382,7 @@ fn needs_whole_line(k: &ConstraintKind, c: usize) -> bool {
 
 /// Does `k` depend on where arc `c` ends, not only on the circle it lies on? It cannot move to
 /// that whole circle then.
-fn needs_arc_ends(k: &ConstraintKind, c: usize) -> bool {
+pub(super) fn needs_arc_ends(k: &ConstraintKind, c: usize) -> bool {
     use ConstraintKind::*;
     match *k {
         Midpoint { l, .. } => l == c,
@@ -416,13 +416,17 @@ pub(super) enum PairedBy {
     PickedCurve,
 }
 
+/// The pairs of a link that is one curve before and after a rebuild: its only curve is that curve.
+pub(super) const ONE_CURVE: &[(usize, usize)] = &[(0, 0)];
+
 /// Names have already fixed a one-to-one whole-edge correspondence. Returns
 /// `old_curve_idx -> (fresh_curve_idx, direction)` where `direction` is `Some(reversed)` when
 /// traversal direction is witnessed and `None` when a moved open curve's direction is not yet
 /// established (so offsets never silently assume unchanged orientation; #29086).
 /// Pieces of an Intersect section that exact face names pair are paired by
 /// [`face_curve_identities`] instead. A curve of another sketch keeps its direction, unless its
-/// two ends have changed places: then it was reversed there.
+/// two ends have changed places: then it was reversed there, or turned half round
+/// ([`Sketch::turned_half_round`]).
 fn named_curve_identities(
     cur: &[LCurve],
     old: &[Vec2],
@@ -553,26 +557,63 @@ fn paired_points(map: &mut [Option<usize>], cur: &[LCurve], lay: &Layout, identi
 }
 
 impl Sketch {
+    /// Whether curve `new` is open curve `old` turned half round about the middle between its
+    /// ends, rather than `old` read from its other end. Both put each end where the other was, so
+    /// the curve in between tells: its points at a quarter, half and three quarters of the length
+    /// are clearly nearer to where the turn takes the old ones than to the old ones themselves. A
+    /// curve that is the same after half a turn did not move, and counts as read from its other end.
+    fn turned_half_round(&self, old: usize, new: usize) -> bool {
+        let at = |c: usize, share: f64| crate::solver::point_along(self, c, share);
+        let Some((a, b)) = self.curves.get(old).and_then(|c| c.kind.ends()) else { return false };
+        let (Some(a), Some(b)) = (self.point(a), self.point(b)) else { return false };
+        if a == b {
+            return false;
+        }
+        let (mut turned, mut in_place) = (0.0, 0.0);
+        for share in [0.25, 0.5, 0.75] {
+            let (Some(was), Some(now), Some(back)) = (at(old, share), at(new, share), at(new, 1.0 - share)) else { return false };
+            turned += now.dist(a + b - was);
+            in_place += back.dist(was);
+        }
+        turned < in_place * 0.5
+    }
+
     /// Whether the design names a curve or point of this sketch by an id that it would only have
-    /// if link `id` were made anew as `lay`, with nothing said to be the old curve. Builds up to
-    /// 0.72.0 did that with a projected spline whose source gained or lost a point, each time the
-    /// design was evaluated, so features made after that name the new ids, and so do the faces
-    /// they made (`F3:side:s2`). Such a link is still made anew, so that they build as they did.
-    /// Once the sketch is edited its new curve is the saved one, which later points then keep.
-    /// Only ids this sketch doesn't have are listed, so one that a curve of it has is that curve's.
-    pub(super) fn new_ids_named(&self, id: &str, lay: &Layout, points: &[usize], curves: &[usize], cur: Option<&[LCurve]>) -> bool {
+    /// if link `id` were made anew as `lay`, with nothing said to be the old curve, rather than
+    /// with its one curve kept ([`ONE_CURVE`], paired by `kept`). Builds up to 0.73.0 made it anew
+    /// when the spline it follows gained or lost a point, each time the design was evaluated, so
+    /// features made after that name the new ids, and so do the faces they made (`F3:side:s2`).
+    /// Such a link is still made anew, so that they build as they did. Once the sketch is edited
+    /// its new curve is the saved one, which later points then keep. A point that it gets either
+    /// way (a new fit point) says nothing.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn new_ids_named(
+        &self,
+        id: &str,
+        lay: &Layout,
+        points: &[usize],
+        curves: &[usize],
+        cur: Option<&[LCurve]>,
+        kept: PairedBy,
+        depths: Option<&Depths>,
+    ) -> bool {
+        let named = &self.named_outside.0;
+        if named.is_empty() {
+            return false;
+        }
         // Pieces cut from the curve would lose it. A release that couldn't cut a spline made none of
         // what names the new id in a design with pieces, but for what it added to a newer design.
         if self.cut_splines().iter().any(|(_, source)| curves.contains(source)) {
             return false;
         }
-        let named = &self.named_outside.0;
+        let made = |pairs: &[(usize, usize)], by: PairedBy, depths: Option<&Depths>| {
+            let mut sk = self.clone();
+            sk.rebuild_link(id, lay, points, curves, cur, pairs, by, depths).is_ok().then_some(sk)
+        };
         let held = |sk: &Sketch, id: &str| sk.curve_index(id).is_some() || sk.point_index(id).is_some();
-        if !named.iter().any(|n| !held(self, n)) {
-            return false;
-        }
-        let mut anew = self.clone();
-        anew.rebuild_link(id, lay, points, curves, cur, &[], PairedBy::Edge, None).is_ok() && named.iter().any(|n| held(&anew, n) && !held(self, n))
+        let Some(anew) = made(&[], PairedBy::Edge, None) else { return false };
+        let kept = made(ONE_CURVE, kept, depths);
+        named.iter().any(|n| held(&anew, n) && !kept.as_ref().is_some_and(|kept| held(kept, n)))
     }
 
     /// Rebuild link `id`, whose entities are `points` and `curves` (laid out as `cur`, when they
@@ -653,6 +694,13 @@ impl Sketch {
         }));
         let first_curve = self.curves.len();
         let made = self.build_link(id, lay)?;
+        if by == PairedBy::SketchCurve {
+            for (k, (j, reverse)) in &mut identities {
+                if *reverse == Some(true) && curves.get(*k).is_some_and(|old| self.turned_half_round(*old, first_curve + *j)) {
+                    *reverse = Some(false);
+                }
+            }
+        }
         // Old local point -> new layout point, old local curve -> (new layout curve, a piece).
         // `id_points` and `id_curves` add the entities nothing in the sketch holds: features
         // outside it pick a profile by the ids of its curves (#14249). They are matched after the

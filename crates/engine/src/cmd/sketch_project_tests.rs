@@ -4130,6 +4130,52 @@ fn project_to_surface_past_the_edge_goes_over_the_seam_and_leaves_the_far_side_o
     }
 }
 
+/// Without `past_edge`, circles that cross the outline of a cylinder of radius 20 and height 50 seen
+/// along y and stay on its wall: each lands as one curve on the near side, up to the outline,
+/// z = 25 ± √(r² − (20 − |x|)²) on x = ±20, whether the wall's surface closes on itself on the way
+/// ((16.357, 11.508), the Cylinder command's) or elsewhere (an extruded circle's). The piece past the
+/// seam was lost whole, most of it being behind (#36676).
+#[test]
+fn project_to_surface_takes_a_circle_over_the_seam_to_the_outline() {
+    for command in [true, false] {
+        for side in [20.0, -20.0] {
+            for (x, r) in [(16.0, 7.0), (-16.0, 7.0), (10.0, 14.0), (17.5, 3.0), (-19.0, 12.0), (4.0, 18.0)] {
+                let mut s = Session::default();
+                if command {
+                    run(&mut s, "solid.cylinder", json!({"radius": 20, "height": 50}));
+                } else {
+                    run(&mut s, "sketch.create", json!({"plane": "XY"}));
+                    run(&mut s, "sketch.circle.center", json!({"center": [0, 0], "radius": 20}));
+                    run(&mut s, "sketch.finish", json!({}));
+                    run(&mut s, "solid.extrude", json!({"distance": 50}));
+                }
+                let plane = |y: f64| json!({"origin": [0, y, 25], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]});
+                let src = run(&mut s, "sketch.create", json!({"plane": plane(2.0 * side)}))["sketch"].as_u64().unwrap();
+                run(&mut s, "sketch.circle.center", json!({"center": [x, 0], "radius": r, "id": "c"}));
+                run(&mut s, "sketch.finish", json!({}));
+                run(&mut s, "sketch.create", json!({"plane": plane(3.0 * side)}));
+                let made = run(&mut s, "sketch.project_to_surface", json!({"curves": [{"sketch": src, "curve": "c"}], "face": [0, side, 25]}));
+                let what = format!("cylinder command {command}, side {side}, x {x}, r {r}: {made}");
+                let st = s.model.state();
+                let wires = &st.sketch(s.active_sketch.unwrap()).unwrap().sketch.wires;
+                let ends: Vec<_> = wires.iter().map(|w| (*w.pts.first().unwrap(), *w.pts.last().unwrap())).collect();
+                assert_eq!(wires.len(), 1, "{what}: {ends:?}");
+                // Within 1e-4 of the true curve, so the outline is found to sqrt(2 R 1e-4).
+                for p in &wires[0].pts {
+                    assert!((p.x.det_hypot(p.y) - 20.0).abs() < 1e-3 && p.y * side.signum() > -0.07, "{what}: {p:?}");
+                    assert!(((p.x - x).det_hypot(p.z - 25.0) - r).abs() < 1e-3, "{what}: {p:?} is not on the circle");
+                }
+                let (outline, rise) = (20f64.copysign(x), (r * r - (20.0 - x.abs()) * (20.0 - x.abs())).sqrt());
+                let mut got = [ends[0].0, ends[0].1];
+                got.sort_by(|a, b| a.z.total_cmp(&b.z));
+                for (g, z) in got.iter().zip([25.0 - rise, 25.0 + rise]) {
+                    assert!((g.x - outline).abs() < 1e-3 && (g.z - z).abs() < 0.05, "{what}: {got:?} against {z}");
+                }
+            }
+        }
+    }
+}
+
 /// A drum (radius 20, z 0..50) and, when `hook`, a bar standing out of its wall at z 30..35 that
 /// hangs down in front of it to z = 5, 4 thick and 6 wide. A line at z = 10, y = 40, wider than
 /// the drum, is projected onto its wall (past its edge when `past_edge`), and a pipe of 2 mm
@@ -4220,6 +4266,30 @@ fn a_ring_projected_onto_a_drum_saved_by_0_69_0_stays_a_ring() {
     ring(&mut reopened, "saved by this build");
 }
 
+/// `projected-circle-over-seam-0.69.0.sc` was saved by SolidCraft 0.69.0: the circle of radius 7
+/// about x = 16, z = 25 on the Cylinder command's wall, whose part past the seam 0.69.0 left out
+/// ([`project_to_surface_takes_a_circle_over_the_seam_to_the_outline`]), so it ends at the seam,
+/// x = 16.357. Opened, and projected again after its cylinder is made taller, it still does.
+#[test]
+fn a_circle_projected_over_the_seam_saved_by_0_69_0_stays_as_saved() {
+    let ends_at_the_seam = |s: &Session, what: &str| {
+        let st = s.model.state();
+        let wires = &st.sketches.iter().find(|k| k.name == "Sketch2").unwrap().sketch.wires;
+        assert_eq!(wires.len(), 1, "{what}");
+        let far = wires[0].pts.iter().map(|p| p.x).fold(f64::MIN, f64::max);
+        assert!((far - 16.357).abs() < 2e-3, "{what}: it runs to x = {far}");
+    };
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/projected-circle-over-seam-0.69.0.sc");
+    let mut s = Session::default();
+    run(&mut s, "doc.open", json!({"path": path}));
+    ends_at_the_seam(&s, "opened");
+    let said = s.settle_recheck(true);
+    assert!(said.is_empty(), "nothing came out differently: {said:?}");
+    ends_at_the_seam(&s, "rebuilt");
+    run(&mut s, "timeline.edit", json!({"feature": "Cylinder1", "set": {"height": "60"}}));
+    ends_at_the_seam(&s, "projected again");
+}
+
 /// `projected-circle-pipe-0.70.0.sc` was saved by SolidCraft 0.70.0: the circle of radius 7 about
 /// x = 16, z = 25 projected along y onto the Cylinder command's wall (radius 20, height 50), and a
 /// pipe of 2 mm along it. 0.70.0 kept the near side as far as the wall's seam, x = 16.357, so the
@@ -4245,6 +4315,31 @@ fn a_circle_projected_by_0_70_0_stays_as_saved() {
     as_saved(&mut s, "rebuilt");
     run(&mut s, "timeline.edit", json!({"feature": "Cylinder1", "set": {"height": "60"}}));
     as_saved(&mut s, "projected again");
+}
+
+/// The line across a drum ([`line_projected_onto_a_drum`]) as 0.70.0 saved it: marked
+/// `fitted_turns` it keeps the near half 0.70.0 made of it, not the ring `whole` gives, and the
+/// mark is saved. A projection made now saves neither.
+#[test]
+fn a_projection_marked_as_0_70_0_made_it_keeps_the_near_half() {
+    let mut s = Session::default();
+    line_projected_onto_a_drum(&mut s, false, false);
+    let mut saved: Value = serde_json::from_str(&s.doc.to_json()).unwrap();
+    let mut marked = 0;
+    for f in saved["features"].as_array_mut().unwrap() {
+        for l in f.pointer_mut("/sketch/links").and_then(Value::as_array_mut).into_iter().flatten() {
+            if l["source"]["type"] == "on_surface" {
+                assert!(l["source"].get("whole").is_none() && l["source"].get("fitted_turns").is_none(), "{l}");
+                l["source"]["fitted_turns"] = json!(true);
+                marked += 1;
+            }
+        }
+    }
+    assert_eq!(marked, 1);
+    let mut s = Session::new(solidcraft_doc::Document::from_json(&saved.to_string()).unwrap());
+    let got = rib(&mut s);
+    assert!((got / (RING / 2.0) - 1.0).abs() < 1e-3, "the near half: {got} against {}", RING / 2.0);
+    assert!(s.doc.to_json().contains("fitted_turns"));
 }
 
 /// The ends of the one straight line sketch `name` holds, in 3D or on a sketch on XY or XZ
@@ -10535,4 +10630,122 @@ fn an_edit_names_the_pieces_that_the_changed_model_released() {
     assert!(r["sketch"].get("released").is_none(), "said once: {r}");
     let sk = s.doc.sketch(target).unwrap();
     assert!(sk.curves[sk.curve_index(&piece).unwrap()].cut_from.is_none());
+}
+
+/// Every error and warning of the timeline.
+fn said(s: &Session) -> Vec<String> {
+    s.model.results.iter().flat_map(|r| [r.error.as_ref().map(|e| e.to_string()), r.warning.clone()]).flatten().collect()
+}
+
+/// One more fit point for the closed spline of radius 20 by 10 about (`x`, 0) in sketch `name`.
+fn refine_ring(s: &mut Session, name: &str, x: f64) {
+    run(s, "sketch.edit", json!({"sketch": name}));
+    run(s, "sketch.spline.insert_point", json!({"curve": "s1", "at": [x - 14.0, -7]}));
+    run(s, "sketch.finish", json!({}));
+}
+
+/// `projection-ids-named-0.73.0.sc`, saved by the 0.73.0 release: three closed splines, each
+/// projected into another sketch and then given a point more, so that release has the projection
+/// as `s2` while the saved sketch has `s1`. Each `s2` is named in one place only: the connector of
+/// a solid loft whose sections take every profile, the red colour of a side face (`F7:side:s2`) of
+/// an extrude, and a surface loft from a sketch that also has an edge of the body `Block`.
+fn projection_ids_named() -> Session {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/projection-ids-named-0.73.0.sc");
+    let mut s = Session::default();
+    run(&mut s, "doc.open", json!({"path": path}));
+    assert_eq!(s.settle_recheck(true), Vec::<String>::new());
+    s
+}
+
+/// The bodies have `areas`, in order, and nothing failed or warned.
+fn has_areas(s: &Session, areas: &[f64], what: &str) {
+    assert_eq!(said(s), Vec::<String>::new(), "{what}");
+    let got: Vec<f64> = s.model.state().bodies.iter().map(|b| solidcraft_kernel::measure_mass(&b.body).unwrap().area).collect();
+    assert!(got.len() == areas.len() && got.iter().zip(areas).all(|(a, b)| (a - b).abs() < 1e-3), "{what}: {got:?}, not {areas:?}");
+}
+
+/// The areas of `projection-ids-named-0.73.0.sc` in the 0.73.0 release, as saved and after one more
+/// point on each source.
+const NAMED: [f64; 4] = [5057.360385, 1703.419207, 600.0, 3835.844154];
+const NAMED_REFINED: [f64; 4] = [5040.188622, 1722.56861, 600.0, 3843.896774];
+
+/// The id 0.73.0 gave a refined projection is found wherever the design names it: only in a loft's
+/// connector, which says no sketch, or only in the colour of a face. Without it the loft fails, its
+/// connector's curve gone, and the colour is on a face that no longer has its name.
+#[test]
+fn a_projection_named_only_by_a_connector_or_a_face_colour_builds_as_in_0_73_0() {
+    let mut s = projection_ids_named();
+    has_areas(&s, &NAMED, "opened");
+    for (sketch, x) in [("Ring", 0.0), ("Ring 2", 100.0), ("Ring 3", 200.0)] {
+        refine_ring(&mut s, sketch, x);
+    }
+    has_areas(&s, &NAMED_REFINED, "refined again");
+    for sketch in [2, 6, 10] {
+        assert!(s.model.state().sketch(sketch).unwrap().sketch.curve_index("s2").is_some(), "sketch {sketch}");
+    }
+}
+
+/// Renaming a body writes the sketches that project its edges anew. The projected spline of such a
+/// sketch still gets the id the loft names, then and after another refinement.
+#[test]
+fn renaming_a_body_keeps_the_ids_named_in_a_sketch_that_projects_its_edge() {
+    let mut s = projection_ids_named();
+    run(&mut s, "body.rename", json!({"body": "Block", "name": "Brick"}));
+    has_areas(&s, &NAMED, "renamed");
+    refine_ring(&mut s, "Ring 3", 200.0);
+    has_areas(&s, &[NAMED[0], NAMED[1], NAMED[2], NAMED_REFINED[3]], "renamed, then refined");
+}
+
+/// A copy of the sketch and the loft builds as they do, and so does the design made again by adding
+/// its features one by one, each a saved record, where the loft comes after its sketch was evaluated.
+#[test]
+fn a_projection_named_by_its_new_id_can_be_pasted_and_added_again() {
+    let mut s = projection_ids_named();
+    run(&mut s, "timeline.copy", json!({"features": ["Both", "Upper 3", "SurfaceLoft1"]}));
+    run(&mut s, "timeline.paste", json!({}));
+    has_areas(&s, &[NAMED[0], NAMED[1], NAMED[2], NAMED[3], NAMED[3]], "pasted");
+
+    let saved = projection_ids_named();
+    let mut again = Session::default();
+    for f in &saved.doc.features {
+        run(&mut again, "timeline.add", json!({"feature": serde_json::to_value(f).unwrap()}));
+    }
+    has_areas(&again, &NAMED, "added again");
+}
+
+/// What the user calls something is no reference to a curve: an extrude and its body called `s2`, by
+/// a distance from the parameter `p9`, leave the refined projection its curve `s1`, which the loft
+/// names. So does a construction point on the new fit point, whose id the projection has either way.
+/// The design builds the same before it is saved and after. A closed spline on both sides 20 apart.
+#[test]
+fn a_label_or_a_new_fit_point_does_not_change_a_refined_projection_on_reopening() {
+    let mut s = Session::default();
+    let ring = json!({"points": [[20, 0], [0, 10], [-20, 0], [0, -10]], "periodic": true});
+    for (name, offset) in [("Ring", 0), ("Upper", 20)] {
+        run(&mut s, "sketch.create", json!({"plane": "XY", "offset": offset, "name": name}));
+        run(&mut s, "sketch.spline.fit_point", ring.clone());
+        run(&mut s, "sketch.finish", json!({}));
+    }
+    let lower = run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Lower"}))["sketch"].as_u64().unwrap();
+    run(&mut s, "sketch.project", json!({"refs": [{"sketch": "Ring", "curve": "s1"}]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.loft", json!({"sections": [{"sketch": "Lower", "curves": ["s1"]}, {"sketch": "Upper", "curves": ["s1"]}]}));
+    run(&mut s, "parameters.add", json!({"name": "p9", "expression": "5"}));
+    let made = run(&mut s, "solid.extrude", json!({"sketch": "Lower", "distance": "p9", "operation": "new_body", "name": "s2"}));
+    run(&mut s, "body.rename", json!({"body": made["bodies"].as_array().unwrap().last().unwrap(), "name": "s2"}));
+    refine_ring(&mut s, "Ring", 0.0);
+    let ids = |sk: &solidcraft_sketch::Sketch| -> std::collections::BTreeSet<String> { sk.points.iter().map(|p| p.id.clone()).collect() };
+    let shown = ids(&s.model.state().sketch(lower).unwrap().sketch);
+    let stored = ids(s.doc.sketch(lower).unwrap());
+    let new: Vec<&String> = shown.difference(&stored).collect();
+    assert_eq!(new.len(), 1, "{new:?}");
+    run(&mut s, "construct.point.vertex", json!({"point": {"sketch": "Lower", "point": new[0]}}));
+
+    let areas: Vec<f64> = s.model.state().bodies.iter().map(|b| solidcraft_kernel::measure_mass(&b.body).unwrap().area).collect();
+    has_areas(&s, &areas, "refined");
+    let mut opened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+    has_areas(&opened, &areas, "opened");
+    run(&mut opened, "timeline.compute_all", json!({}));
+    has_areas(&opened, &areas, "computed again");
+    assert!(opened.model.state().sketch(lower).unwrap().sketch.curve_index("s1").is_some());
 }

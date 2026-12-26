@@ -1112,9 +1112,9 @@ impl PartialEq for SketchFrame {
 }
 
 /// The ids that the rest of a design names in a sketch and the sketch doesn't have
-/// ([`Sketch::named_outside`]). A projection that builds up to 0.72.0 made anew had such ids
-/// ([`Sketch::update_link`]). Derived from the design when it is read, so two sketches compare
-/// equal whatever they are.
+/// ([`Sketch::named_outside`]). A projection that builds up to 0.73.0 made anew had such ids
+/// ([`Sketch::update_link`]). Read from the design, not a part of the sketch, so two sketches
+/// compare equal whatever they are.
 #[derive(Clone, Debug, Default)]
 pub struct NamedOutside(pub std::collections::BTreeSet<String>);
 
@@ -1126,9 +1126,19 @@ impl PartialEq for NamedOutside {
 
 /// A sketch array shared by unchanged document and undo snapshots.
 /// Mutable access detaches the array, preserving independent sketch edits.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(not(test), derive(Clone))]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SharedVec<T>(std::sync::Arc<Vec<T>>);
+
+/// Counted in this crate's tests: a copy of a sketch is two of these (its points and its curves).
+#[cfg(test)]
+impl<T: Clone> Clone for SharedVec<T> {
+    fn clone(&self) -> Self {
+        crate::tests::count_array_copy();
+        Self(self.0.clone())
+    }
+}
 
 impl<T: PartialEq> PartialEq<SharedVec<T>> for [T] {
     fn eq(&self, other: &SharedVec<T>) -> bool {
@@ -1247,7 +1257,8 @@ pub struct Sketch {
     #[serde(skip)]
     pub frame: SketchFrame,
     /// The ids of splines and points that this sketch doesn't have but that the rest of the design
-    /// names in it. Not saved; found when a design is read.
+    /// names in it, for the next [`Sketch::update_link`] or [`Sketch::relink`], which takes them.
+    /// Not saved: whoever updates a link of a design's sketch reads them from the design then.
     #[serde(skip)]
     pub named_outside: NamedOutside,
     /// Curves drawn from formulas (#8352): the fit point splines they place, with their formulas.
@@ -1281,7 +1292,7 @@ impl Sketch {
             wire_constraints,
             wires_joined,
             plane_translation: _, // Already included in the resolved frame.
-            named_outside: _,     // Read when a link is refreshed, before the solve.
+            named_outside: _,     // Taken when a link is updated, before the solve.
             equations,
             counters: _,
             view: _,
@@ -1499,7 +1510,13 @@ impl Sketch {
     }
 
     pub(crate) fn check_pos(p: Vec2) -> Result<Vec2> {
-        if in_range(p) { Ok(p) } else { Err(SketchError::Invalid(format!("point {:?}", [p.x, p.y]))) }
+        if in_range(p) {
+            Ok(p)
+        } else if p.is_finite() {
+            Err(SketchError::Invalid(format!("the point {:?} is outside the range of a sketch (+-{MAX_COORD} mm)", [p.x, p.y])))
+        } else {
+            Err(SketchError::Invalid("a point of a sketch must have finite coordinates".into()))
+        }
     }
 
     /// Add a free point (or reuse an existing one within `merge_tol` of `p` when `merge_tol > 0`).
@@ -2800,6 +2817,26 @@ impl Sketch {
             Some(segs) => segs,
             None => self.segs(ci),
         }
+    }
+
+    /// The unit direction from the corner point `point` into the corner that curves `sides` make
+    /// there: halfway between the ways the two leave the point, on their exact tangents. `None`
+    /// where they run straight on into each other, or where one does not end at the point.
+    pub fn corner_bisector(&self, point: usize, sides: (usize, usize)) -> Option<Vec2> {
+        let leaving = |ci: usize| {
+            let (a, b) = self.curves.get(ci)?.kind.ends()?;
+            let pieces = self.exact_pieces(ci);
+            if a == point {
+                Some(pieces.first()?.start_tangent())
+            } else if b == point {
+                Some(-pieces.last()?.end_tangent())
+            } else {
+                None
+            }
+        };
+        let way = leaving(sides.0)? + leaving(sides.1)?;
+        let [x, y, _] = (way.len() > 1e-6).then(|| cad_geom::vector::direction_between([0.0; 3], [way.x, way.y, 0.0])).flatten()?;
+        Some(Vec2::new(x, y))
     }
 
     /// Polyline of a free-form curve (ellipse, spline, conic); other curves: their segments'

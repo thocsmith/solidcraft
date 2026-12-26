@@ -2602,6 +2602,317 @@ fn intersect_saved_as_chords_redrawn_as_one_ellipse_reports_the_constraint_on_a_
     assert!(!sk.link(&link).unwrap().lost);
 }
 
+/// #36558: a dimension from a corner of a projected face to the centre of a hole in it goes from the
+/// outline when that is read without the hole. Kept, it reads what it last did, also when the face is
+/// resized meanwhile. Once the hole is in the outline again, moved too, it is back on the projection by
+/// the names of the edges it was on, and nothing of what was kept is left.
+#[test]
+fn a_kept_dimension_reads_its_last_geometry_until_its_edges_are_projected_again() {
+    let names = |n: usize| -> Vec<String> { ["south", "east", "north", "west", "hole"].iter().take(n).map(|name| name.to_string()).collect() };
+    let drilled = |size: f64, x: f64, y: f64| -> Vec<LinkGeom> { square(size).into_iter().chain([LinkGeom::Circle(Vec2::new(x, y), 3.0)]).collect() };
+    let mut sk = Sketch::new();
+    let link = sk.add_link(LinkKind::Project, face(), &drilled(10.0, 2.0, 4.0)).unwrap();
+    sk.update_link_named(&link, &drilled(10.0, 2.0, 4.0), &names(5)).unwrap();
+    let at = |x: f64, y: f64| sk.points.iter().position(|p| p.link.is_some() && p.pos.dist(Vec2::new(x, y)) < 1e-9).unwrap();
+    let (p, q) = (at(10.0, 10.0), at(2.0, 4.0));
+    let id = sk.add_constraint(ConstraintKind::Distance { p, q, value: 10.0 }, None).unwrap();
+    sk.constraints[0].driven = true;
+    // What the dimension measures, and the link of both its points.
+    let reading = |sk: &Sketch| {
+        let kind = &sk.constraints.iter().find(|c| c.id == id)?.kind;
+        let links: Vec<_> = kind.indices().0.into_iter().map(|p| sk.points[p].link.clone().unwrap()).collect();
+        assert_eq!(links[0], links[1]);
+        Some((crate::measure_dimension(sk, kind).unwrap(), links[0].clone()))
+    };
+    let reads = |sk: &Sketch, length: f64, on: &str| reading(sk).is_some_and(|(v, link)| (v - length).abs() < 1e-9 && link == on);
+    // From (10, 10) to (2, 4): 8 across and 6 up.
+    assert!(reads(&sk, 10.0, &link), "{:?}", reading(&sk));
+
+    for size in [10.0, 12.0] {
+        let saved = sk.clone();
+        sk.update_link_named(&link, &square(size), &names(4)).unwrap();
+        sk.find_kept_dimensions(|_, _| None);
+        assert!(reading(&sk).is_none(), "{size}: there is no hole to find it on");
+        sk.keep_dimensions(&saved);
+        assert!(reads(&sk, 10.0, &format!("{link}.kept")), "{size}: {:?}", reading(&sk));
+        let kept: Vec<_> = sk.links.iter().map(|l| (l.kept_from(), l.frozen, l.hidden)).collect();
+        assert_eq!(kept, [(None, false, false), (Some(link.as_str()), true, true)], "{size}");
+    }
+
+    // From (12, 12) to (0, -4): 12 across and 16 up.
+    sk.update_link_named(&link, &drilled(12.0, 0.0, -4.0), &names(5)).unwrap();
+    sk.find_kept_dimensions(|_, _| None);
+    assert!(reads(&sk, 20.0, &link), "{:?}", reading(&sk));
+    // The origin, four corners and the centre.
+    assert_eq!((sk.links.len(), sk.curves.len(), sk.points.len()), (1, 5, 6));
+}
+
+/// #36558: a kept dimension goes back to the end of its edge it was on, or stays lost. It runs 15 from
+/// the top of an upright edge 30 long down to the centre of a hole halfway up. When the hole is back
+/// at 15 and the edge moved up by 100, its top is at 130: 115, and its foot would give 85. An edge
+/// that went itself can come back read from its other end: only where it lies just as it did is that
+/// not a part turned half way round.
+#[test]
+fn a_kept_dimension_never_goes_to_the_other_end_of_its_edge() {
+    let line = |[x, y]: [f64; 2], [to_x, to_y]: [f64; 2]| LinkGeom::Line(Vec2::new(x, y), Vec2::new(to_x, to_y));
+    let post = line([0.0, 0.0], [0.0, 30.0]);
+    let hole = LinkGeom::Circle(Vec2::new(0.0, 15.0), 3.0);
+    let names = |names: &[&str]| -> Vec<String> { names.iter().map(|name| name.to_string()).collect() };
+    let read = |sk: &mut Sketch, link: &str, geom: &[LinkGeom], edges: &[&str]| {
+        sk.update_link_named(link, geom, &names(edges)).unwrap();
+    };
+    let length = |sk: &Sketch| sk.constraints.first().map(|c| crate::measure_dimension(sk, &c.kind).unwrap());
+    let reads = |sk: &Sketch, wanted: Option<f64>| match (length(sk), wanted) {
+        (Some(length), Some(wanted)) => (length - wanted).abs() < 1e-9,
+        (length, wanted) => length == wanted,
+    };
+    let dimensioned = |sk: &mut Sketch| {
+        let at = |y: f64| sk.points.iter().position(|p| p.link.is_some() && p.pos.dist(Vec2::new(0.0, y)) < 1e-9).unwrap();
+        let (p, q) = (at(30.0), at(15.0));
+        sk.add_constraint(ConstraintKind::Distance { p, q, value: 15.0 }, None).unwrap();
+        sk.constraints[0].driven = true;
+    };
+    // The plane read again: what the dimension measures is looked for, and kept while it isn't there.
+    let found = |sk: &mut Sketch, saved: &Sketch, wanted: Option<f64>, row: &str| {
+        sk.find_kept_dimensions(|_, _| None);
+        assert!(reads(sk, wanted), "{row}: {:?}", length(sk));
+        sk.keep_dimensions(saved);
+        assert!(reads(sk, wanted.or(Some(15.0))), "{row}: {:?}", length(sk));
+    };
+
+    // The hole goes from its plate and comes back, while the edge of another part stays.
+    let plate: Vec<LinkGeom> = square(20.0).into_iter().chain([hole.clone()]).collect();
+    let sides = ["south", "east", "north", "west", "hole"];
+    for (from, to, wanted) in [
+        ([0.0, 100.0], [0.0, 130.0], Some(115.0)),
+        // Longer from its foot up: 70 less 15, where the foot is nearer to the old top.
+        ([0.0, 0.0], [0.0, 70.0], Some(55.0)),
+        // Lying down now, away from where it was: neither end says which it is.
+        ([100.0, 0.0], [130.0, 0.0], None),
+    ] {
+        let row = format!("the hole went, the edge runs from {from:?} to {to:?}");
+        let mut sk = Sketch::new();
+        let edge = sk.add_link(LinkKind::Project, LinkSource::Edge { body: "Post".into(), at: Vec3::ZERO }, std::slice::from_ref(&post)).unwrap();
+        read(&mut sk, &edge, std::slice::from_ref(&post), &["post"]);
+        let outline = sk.add_link(LinkKind::Project, face(), &plate).unwrap();
+        read(&mut sk, &outline, &plate, &sides);
+        dimensioned(&mut sk);
+        let saved = sk.clone();
+        read(&mut sk, &outline, &plate[..4], &sides[..4]);
+        found(&mut sk, &saved, None, &row);
+        let saved = sk.clone();
+        read(&mut sk, &edge, &[line(from, to)], &["post"]);
+        read(&mut sk, &outline, &plate, &sides);
+        found(&mut sk, &saved, wanted, &row);
+    }
+
+    // The edge goes itself, and comes back read from either end.
+    for (from, to, wanted) in [
+        ([0.0, 100.0], [0.0, 130.0], Some(115.0)),
+        ([0.0, 30.0], [0.0, 0.0], Some(15.0)),
+        ([0.0, 130.0], [0.0, 100.0], None),
+        // Moved by its own length, one of its ends is where the other was.
+        ([0.0, 60.0], [0.0, 30.0], None),
+    ] {
+        let row = format!("the edge went, and runs from {from:?} to {to:?}");
+        let mut sk = Sketch::new();
+        let both = [hole.clone(), post.clone()];
+        let body = sk.add_link(LinkKind::Project, LinkSource::Body { body: "Post".into() }, &both).unwrap();
+        read(&mut sk, &body, &both, &["hole", "post"]);
+        dimensioned(&mut sk);
+        let saved = sk.clone();
+        read(&mut sk, &body, &both[..1], &["hole"]);
+        found(&mut sk, &saved, None, &row);
+        let saved = sk.clone();
+        read(&mut sk, &body, &[hole.clone(), line(from, to)], &["hole", "post"]);
+        found(&mut sk, &saved, wanted, &row);
+    }
+}
+
+/// #36558: a kept diameter goes back to the edge of its name, wherever that is, and never to another
+/// one that came to lie in its place. It is of a hole of radius 3 at x 0, which goes from its plate.
+/// Then holes of the same size are read, each named or not. The one with the diameter's own name is
+/// it, or the one the model says that name finds now: among pieces the one at x 0, since the name
+/// tells no more. Only where one of the two names is missing does the place alone say.
+#[test]
+fn a_kept_dimension_goes_back_to_the_edge_of_its_name_and_not_to_one_in_its_place() {
+    use crate::NameNow::{One, Pieces};
+    let read = |sk: &mut Sketch, link: &str, holes: &[(&str, f64)], named: bool| {
+        let plate: Vec<LinkGeom> = square(20.0).into_iter().chain(holes.iter().map(|(_, x)| LinkGeom::Circle(Vec2::new(*x, 15.0), 3.0))).collect();
+        let edges = ["south", "east", "north", "west"].into_iter().chain(holes.iter().map(|(name, _)| *name));
+        let names: Vec<String> = edges.filter(|_| named).map(str::to_owned).collect();
+        sk.update_link_named(link, &plate, &names).unwrap();
+    };
+    // The link of the hole the diameter is on, and where that is.
+    let on = |sk: &Sketch| {
+        let ConstraintKind::Diameter { c, .. } = sk.constraints.first()?.kind else { panic!("{:?}", sk.constraints) };
+        let CurveKind::Circle { c: center, .. } = sk.curves[c].kind else { panic!("{:?}", sk.curves[c]) };
+        Some((sk.curves[c].link.clone().unwrap(), sk.points[center].pos.x))
+    };
+    let own = [("hole", 0.0)];
+    let (a, b) = ("hole#[a]", "hole#[b]");
+    for (saved_named, holes, named, finds, wanted) in [
+        (true, &[("other", 0.0)][..], true, None, None),
+        (true, &[("other", 0.0), ("hole", 10.0)][..], true, None, Some(10.0)),
+        // Its edge has another name since.
+        (true, &[("other", 0.0), (a, 10.0)][..], true, Some(One(a.into())), Some(10.0)),
+        (true, &[(a, 0.0), (b, 10.0)][..], true, Some(Pieces(vec![a.into(), b.into()])), Some(0.0)),
+        (true, &[(b, 10.0)][..], true, Some(Pieces(vec![b.into()])), None),
+        // The hole has no exact name now, and the edges beside it have.
+        (true, &[("", 0.0)][..], true, None, None),
+        // A projection without names, and a dimension saved without one.
+        (true, &own[..], false, None, Some(0.0)),
+        (true, &[("hole", 10.0)][..], false, None, None),
+        (false, &[("other", 0.0)][..], true, None, Some(0.0)),
+        (false, &[("other", 10.0)][..], true, None, None),
+    ] {
+        let row = format!("saved with a name: {saved_named}; {holes:?}, named: {named}; {finds:?}");
+        let mut sk = Sketch::new();
+        let link = sk.add_link(LinkKind::Project, face(), &square(20.0)).unwrap();
+        let kept = (format!("{link}.kept"), 0.0);
+        read(&mut sk, &link, &own, saved_named);
+        let c = sk.curves.iter().position(|c| matches!(c.kind, CurveKind::Circle { .. })).unwrap();
+        sk.add_constraint(ConstraintKind::Diameter { c, value: 6.0 }, None).unwrap();
+        sk.constraints[0].driven = true;
+        let saved = sk.clone();
+        read(&mut sk, &link, &[], saved_named);
+        sk.keep_dimensions(&saved);
+        assert_eq!(on(&sk), Some(kept.clone()), "{row}");
+
+        let saved = sk.clone();
+        read(&mut sk, &link, holes, named);
+        sk.find_kept_dimensions(|from, name| {
+            assert_eq!((from.id.as_str(), name), (link.as_str(), "hole"), "{row}");
+            finds.clone()
+        });
+        assert_eq!(on(&sk), wanted.map(|x| (link.clone(), x)), "{row}");
+        sk.keep_dimensions(&saved);
+        assert_eq!(on(&sk), Some(wanted.map_or(kept, |x| (link.clone(), x))), "{row}");
+    }
+}
+
+/// #36558: a slot cut into a hole leaves an arc of its rim, and without the slot that is a whole circle
+/// again. What measures the whole circle, as a diameter does, reads on either: 10 on a hole of radius 5,
+/// and 20 once it has radius 10. The arc's length and a distance to one of its ends need an arc with
+/// ends, so they stay kept. The slot is 6 wide, from the centre up: at radius 5 it meets the rim 3 to
+/// either side and 4 up. One right across leaves two arcs, and only on the same circle is either the rim.
+/// Each time the hole is gone in between, or changes at once.
+#[test]
+fn a_kept_diameter_goes_from_a_circle_to_an_arc_and_back_and_what_needs_the_arcs_ends_stays() {
+    use crate::NameNow::Pieces;
+    let side = LinkGeom::Line(Vec2::new(-20.0, 0.0), Vec2::new(-20.0, 30.0));
+    let whole = |x: f64, size: f64| LinkGeom::Circle(Vec2::new(x, 0.0), 5.0 * size);
+    // The arc about (x, 0) that runs counter-clockwise between two points given from there.
+    let arc = |x: f64, size: f64, from: [f64; 2], to: [f64; 2]| {
+        let at = |[dx, dy]: [f64; 2]| Vec2::new(x + dx * size, dy * size);
+        LinkGeom::Arc { c: at([0.0, 0.0]), a: at(from), b: at(to) }
+    };
+    let slotted = |x: f64, size: f64| arc(x, size, [-3.0, 4.0], [3.0, 4.0]);
+    let halves = |x: f64| vec![("rim#a", arc(x, 1.0, [3.0, -4.0], [3.0, 4.0])), ("rim#b", arc(x, 1.0, [-3.0, 4.0], [-3.0, -4.0]))];
+    let read = |sk: &mut Sketch, link: &str, rim: &[(&str, LinkGeom)]| {
+        let geom: Vec<LinkGeom> = std::iter::once(side.clone()).chain(rim.iter().map(|(_, geom)| geom.clone())).collect();
+        let names: Vec<String> = std::iter::once("side").chain(rim.iter().map(|(name, _)| *name)).map(str::to_owned).collect();
+        sk.update_link_named(link, &geom, &names).unwrap();
+    };
+    let measuring = |sk: &Sketch, what: &str| {
+        let c = sk.curves.iter().position(|c| matches!(c.kind, CurveKind::Circle { .. } | CurveKind::Arc { .. })).unwrap();
+        let at = |x: f64, y: f64| sk.points.iter().position(|p| p.link.is_some() && p.pos.dist(Vec2::new(x, y)) < 1e-9).unwrap();
+        match what {
+            "diameter" => ConstraintKind::Diameter { c, value: 10.0 },
+            "radius" => ConstraintKind::Radius { c, value: 5.0 },
+            "centre" => ConstraintKind::Distance { p: at(10.0, 0.0), q: at(-20.0, 0.0), value: 30.0 },
+            "end" => ConstraintKind::DistanceX { p: at(13.0, 4.0), q: at(-20.0, 0.0), value: 33.0 },
+            "length" => ConstraintKind::ArcLength { c, value: 25.0 },
+            _ => panic!("{what}"),
+        }
+    };
+    // What the dimension measures, and whether that is kept beside the projection.
+    let reading = |sk: &Sketch| {
+        let kind = &sk.constraints.first()?.kind;
+        let (points, curves) = kind.indices();
+        let mut links = points.iter().map(|p| &sk.points[*p].link).chain(curves.iter().map(|c| &sk.curves[*c].link));
+        let kept = links.any(|link| link.as_deref().unwrap().ends_with(".kept"));
+        Some((crate::measure_dimension(sk, kind).unwrap(), kept))
+    };
+    let reads = |sk: &Sketch, wanted: Option<(f64, bool)>| match (reading(sk), wanted) {
+        (Some((value, kept)), Some((wanted, there))) => (value - wanted).abs() < 1e-9 && kept == there,
+        (read, wanted) => read == wanted,
+    };
+    let one = |geom: LinkGeom| vec![("rim", geom)];
+    let rows = [
+        ("diameter", whole(10.0, 1.0), one(slotted(10.0, 1.0)), Some(10.0)),
+        ("diameter", whole(10.0, 1.0), one(slotted(40.0, 2.0)), Some(20.0)),
+        ("diameter", slotted(10.0, 1.0), one(whole(10.0, 1.0)), Some(10.0)),
+        ("diameter", slotted(10.0, 1.0), one(whole(40.0, 2.0)), Some(20.0)),
+        ("radius", whole(10.0, 1.0), one(slotted(40.0, 2.0)), Some(10.0)),
+        // From x -20 to the centre, now at x 40.
+        ("centre", whole(10.0, 1.0), one(slotted(40.0, 2.0)), Some(60.0)),
+        ("centre", slotted(10.0, 1.0), one(whole(40.0, 2.0)), Some(60.0)),
+        ("diameter", whole(10.0, 1.0), halves(10.0), Some(10.0)),
+        ("diameter", whole(10.0, 1.0), halves(40.0), None),
+        ("length", slotted(10.0, 1.0), one(whole(10.0, 1.0)), None),
+        ("end", slotted(10.0, 1.0), one(whole(10.0, 1.0)), None),
+    ];
+    for (what, from, to, wanted) in &rows {
+        for gone in [true, false] {
+            let row = format!("{what} from {from:?} to {to:?}, gone in between: {gone}");
+            let mut sk = Sketch::new();
+            let geom = [side.clone(), from.clone()];
+            let link = sk.add_link(LinkKind::Project, LinkSource::Body { body: "Plate".into() }, &geom).unwrap();
+            read(&mut sk, &link, &one(from.clone()));
+            let kind = measuring(&sk, what);
+            sk.add_constraint(kind, None).unwrap();
+            sk.constraints[0].driven = true;
+            let (was, _) = reading(&sk).unwrap();
+            if gone {
+                let saved = sk.clone();
+                read(&mut sk, &link, &[]);
+                sk.keep_dimensions(&saved);
+                assert!(reads(&sk, Some((was, true))), "{row}: {:?}", reading(&sk));
+            }
+            let saved = sk.clone();
+            read(&mut sk, &link, to);
+            sk.keep_dimensions(&saved);
+            // The model says of a name the projection doesn't have what has its edge now.
+            sk.find_kept_dimensions(|_, name| (name == "rim").then(|| Pieces(vec!["rim#a".into(), "rim#b".into()])));
+            assert!(reads(&sk, wanted.map(|value| (value, false))), "{row}: {:?}", reading(&sk));
+            sk.keep_dimensions(&saved);
+            assert!(reads(&sk, Some(wanted.map_or((was, true), |value| (value, false)))), "{row}: {:?}", reading(&sk));
+        }
+    }
+}
+
+/// #36558: a kept point on no curve is a projected vertex wherever that is now. The one point a face
+/// has left may be another of its points: it is the kept one only in its place. From the centre of a
+/// hole at (0, 15) to a point at (30, 15) are 30, and 40 once that is at (40, 15).
+#[test]
+fn a_kept_lone_point_goes_to_another_place_only_with_its_vertex() {
+    let vertex = || LinkSource::Vertex { body: "Post".into(), at: Vec3::ZERO };
+    let plate: Vec<LinkGeom> = square(20.0).into_iter().chain([LinkGeom::Circle(Vec2::new(0.0, 15.0), 3.0)]).collect();
+    let names: Vec<String> = ["south", "east", "north", "west", "hole"].map(str::to_owned).into();
+    for (source, x, wanted) in [(vertex(), 30.0, Some(30.0)), (vertex(), 40.0, Some(40.0)), (face(), 30.0, Some(30.0)), (face(), 40.0, None)] {
+        let row = format!("{source:?} at {x}");
+        let mut sk = Sketch::new();
+        let point = sk.add_link(LinkKind::Project, source, &[LinkGeom::Point(Vec2::new(30.0, 15.0))]).unwrap();
+        let outline = sk.add_link(LinkKind::Project, face(), &plate).unwrap();
+        sk.update_link_named(&outline, &plate, &names).unwrap();
+        let at = |x: f64| sk.points.iter().position(|p| p.pos.dist(Vec2::new(x, 15.0)) < 1e-9).unwrap();
+        let (p, q) = (at(0.0), at(30.0));
+        sk.add_constraint(ConstraintKind::Distance { p, q, value: 30.0 }, None).unwrap();
+        sk.constraints[0].driven = true;
+        let saved = sk.clone();
+        sk.update_link_named(&outline, &plate[..4], &names[..4]).unwrap();
+        sk.keep_dimensions(&saved);
+        assert_eq!(sk.links.iter().filter(|l| l.kept_from().is_some()).count(), 2, "{row}");
+
+        sk.update_link(&point, &[LinkGeom::Point(Vec2::new(x, 15.0))]).unwrap();
+        sk.update_link_named(&outline, &plate, &names).unwrap();
+        sk.find_kept_dimensions(|_, _| None);
+        let length = sk.constraints.first().map(|c| crate::measure_dimension(&sk, &c.kind).unwrap());
+        assert_eq!(length.map(|length| (length * 1e9).round() / 1e9), wanted, "{row}");
+    }
+}
+
 /// #37119: a ring (radii 5 and 3) with one slot. Its two edges were saved in three pieces each, cut
 /// where the circles' halves met, and are read as one arc each now, in another order.
 #[test]
@@ -2715,13 +3026,15 @@ fn ends_of(sk: &Sketch, id: &str) -> [Vec2; 2] {
 /// fresh start, and the point held on the spline and on x = 0 goes to the fit point there.
 #[test]
 fn a_projected_spline_keeps_its_curve_and_constraints_when_its_source_gains_or_loses_a_point() {
-    let cases: [(&str, &[[f64; 2]], f64); 6] = [
+    let cases: [(&str, &[[f64; 2]], f64); 7] = [
         ("a point more", &[[-30.0, 0.0], [-15.0, 9.0], [0.0, 14.0], [30.0, 0.0]], 14.0),
         ("a point more, all moved up 20", &[[-30.0, 20.0], [-15.0, 29.0], [0.0, 34.0], [30.0, 20.0]], 34.0),
         // Far from its old place in the link's box, which matching by place gives up on.
         ("a point more, one end moved", &[[-30.0, 0.0], [-15.0, 9.0], [0.0, 14.0], [80.0, 30.0]], 14.0),
         // Half a turn puts the start where the end was, but for 20 mm: it is still the start.
         ("a point more, turned half round", &[[30.0, 20.0], [15.0, 11.0], [0.0, 6.0], [-30.0, 20.0]], 6.0),
+        // Without the 20 mm each end is exactly where the other was, as if it had been reversed.
+        ("a point more, turned half round in place", &[[30.0, 0.0], [15.0, -9.0], [0.0, -14.0], [-30.0, 0.0]], -14.0),
         ("two points more", &[[-30.0, 0.0], [-20.0, 7.0], [-10.0, 12.0], [0.0, 14.0], [30.0, 0.0]], 14.0),
         ("a point less", &[[-30.0, 0.0], [30.0, 0.0]], 0.0),
     ];
@@ -2852,6 +3165,42 @@ fn a_share_of_a_projected_spline_stays_in_place_when_its_source_is_reversed_and_
     }
 }
 
+/// Half a turn about the middle between a spline's ends puts each end where the other was, as
+/// reversing it does. What tells them apart is the curve in between: a turned source runs as it
+/// did, so the point at a quarter stays at a quarter and goes round with it, by (x, y) -> (-x, -y).
+/// A reversed one is still where it was, also when a fit point of it was moved a little, and so is
+/// a curve that half a turn takes onto itself: the point stays in place, at three quarters now.
+#[test]
+fn a_source_turned_half_round_and_refined_is_not_taken_for_a_reversed_one() {
+    // Steep on the left, so that a quarter of the length is far from three quarters.
+    let hill = [[-30.0, 0.0], [-20.0, 16.0], [30.0, 0.0]];
+    let wave = [[-30.0, 0.0], [-15.0, 10.0], [0.0, 0.0], [15.0, -10.0], [30.0, 0.0]];
+    let cases: [(&str, &[[f64; 2]], &[[f64; 2]], f64); 4] = [
+        ("turned", &hill, &[[30.0, 0.0], [20.0, -16.0], [0.0, -10.6], [-30.0, 0.0]], 0.25),
+        ("reversed", &hill, &[[30.0, 0.0], [0.0, 10.6], [-20.0, 16.0], [-30.0, 0.0]], 0.75),
+        ("reversed, a fit point moved", &hill, &[[30.0, 0.0], [0.0, 13.0], [-20.0, 16.0], [-30.0, 0.0]], 0.75),
+        ("the same after half a turn", &wave, &[[30.0, 0.0], [15.0, -10.0], [7.0, -5.5], [0.0, 0.0], [-15.0, 10.0], [-30.0, 0.0]], 0.75),
+    ];
+    for (what, source, fresh, share) in cases {
+        let mut sk = Sketch::new();
+        let link = sk.add_link(LinkKind::Project, sketch_curve("s1"), &[fit(source)]).unwrap();
+        let spline = sk.link_curves(&link)[0];
+        let was = crate::solver::point_along(&sk, spline, 0.25).unwrap();
+        let p = sk.add_point(was, None).unwrap();
+        sk.add_constraint(ConstraintKind::PointAlong { p, c: spline, at: 0.25 }, None).unwrap();
+        assert!(solve(&mut sk).ok(), "{what}");
+        let id = sk.points[p].id.clone();
+        let update = sk.update_link_detail(&link, &[fit(fresh)]).unwrap();
+        assert!(update.rebuilt && update.dropped.is_empty(), "{what}: {update:?}");
+        assert!(matches!(sk.constraints[0].kind, ConstraintKind::PointAlong { at, .. } if at == share), "{what}: {:?}", sk.constraints[0]);
+        assert!(solve(&mut sk).ok(), "{what}");
+        let now = sk.points[sk.point_index(&id).unwrap()].pos;
+        let expected = if share == 0.25 { was * -1.0 } else { was };
+        // The point more changes the shape and the length a little.
+        assert!(now.dist(expected) < 3.0, "{what}: {now:?}, not near {expected:?}");
+    }
+}
+
 /// A spline that turns into a line, or a line into a spline, is another curve, with its ends in
 /// place too: a constraint such as Parallel needs a line. It goes and is reported, as in 0.72.0,
 /// and the sketch solves. Repair Link does the same.
@@ -2911,7 +3260,7 @@ fn a_projected_control_point_spline_keeps_its_curve_when_its_source_loses_a_poin
     assert_eq!(ends_of(&sk, &line), [Vec2::new(30.0, 5.0), Vec2::new(50.0, 0.0)]);
 }
 
-/// Builds up to 0.72.0 gave a refined projection a new id each time the design was evaluated. A
+/// Builds up to 0.73.0 gave a refined projection a new id each time the design was evaluated. A
 /// design that names that id outside the sketch gets it still, with everything else as those builds
 /// had it, and again for the next refinement of the same saved sketch. When the sketch is saved
 /// with the new curve, that is the curve kept from then on. A name of anything else changes nothing.
@@ -2946,6 +3295,24 @@ fn a_projection_whose_new_id_the_design_names_is_made_anew_as_before() {
         assert!(sk.update_link_detail(&link, &[fit(&fresh)]).unwrap().dropped.is_empty(), "{other}");
         assert!(sk.curve_index(&spline).is_some(), "{other}");
     }
+}
+
+/// A new fit point has the same id whether the projection keeps its curve or is made anew, so a
+/// design that names it says nothing about the curve: it is kept, with what is constrained on it.
+#[test]
+fn a_projection_whose_new_fit_point_the_design_names_keeps_its_curve() {
+    let fresh = [fit(&[[-30.0, 0.0], [-15.0, 9.0], [0.0, 14.0], [30.0, 0.0]])];
+    let (saved, link, spline, ..) = projected_arch();
+    let mut kept = saved.clone();
+    assert!(kept.update_link_detail(&link, &fresh).unwrap().dropped.is_empty());
+    let new = kept.points.iter().find(|p| p.pos == Vec2::new(-15.0, 9.0)).unwrap().id.clone();
+    assert!(saved.point_index(&new).is_none(), "{new} is new");
+    let mut named = saved.clone();
+    named.named_outside.0.insert(new);
+    assert!(named.update_link_detail(&link, &fresh).unwrap().dropped.is_empty());
+    assert!(named.curve_index(&spline).is_some());
+    assert_eq!(named, kept);
+    assert!(named.named_outside.0.is_empty(), "the ids are for one update");
 }
 
 /// The same for the new point that 0.72.0 gave a projection whose end moved far: a construction
