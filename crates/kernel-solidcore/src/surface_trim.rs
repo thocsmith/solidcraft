@@ -2263,7 +2263,7 @@ pub(crate) struct Boundary {
 }
 
 pub(crate) fn boundary(x: &Body) -> Result<Boundary> {
-    let record = crate::native::brep_record(x)?;
+    let record = crate::native::shared_brep_record(x)?;
     let mut b = Boundary {
         edges: Vec::new(),
         edge_ids: Vec::new(),
