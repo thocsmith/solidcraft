@@ -35,6 +35,7 @@ use crate::math::{Vec3, EFF_ZERO_SQRT};
 use crate::query::edge::closest_point;
 use crate::surface::surface::p2::SurfaceKind;
 use crate::surface::surface::p4::NoObject;
+use crate::surface::surface::Surface;
 use crate::topology::brep::p1::{edges as brep_edges, faces as brep_faces, regions, vertices};
 use crate::topology::edgeuse::p1::{edge_is_lamina, face, primary_edgeuse};
 use crate::topology::edgeuse::p3::{evaluate_binormal, BinormalOptions};
@@ -341,7 +342,7 @@ impl Free<'_> {
         let u = self.edgeuse()?;
         let flat = match face(self.0, u)? {
             Some(f) => matches!(
-                self.0.face(f)?.surface.as_ref().map(|s| s.kind()),
+                self.0.face(f)?.surface.as_ref().map(Surface::kind),
                 Some(SurfaceKind::Plane(_))
             ),
             None => false,
