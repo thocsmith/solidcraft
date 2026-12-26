@@ -141,6 +141,9 @@ pub fn turns_within(
             if t0 > 0.0 && w0 > 0.0 && widened([radius * t0 * w0 * w0, 0.0])[0] >= most {
                 return Ok(true);
             }
+            if s1 <= 8.0 * speed.err || most <= 8.0 * radius * turn.err * w1 * w1 {
+                continue;
+            }
             if taken >= MAX_PIECES || depth >= MAX_HALVINGS {
                 return Ok(true);
             }
