@@ -34,7 +34,8 @@ impl RailSpans {
         ends.into_iter().find(|t| lo < *t && *t < hi)
     }
 
-    /// The part from `from` to `to`, either way round, of the span that holds them both.
+    /// The part from `from` to `to`, either way round, of the span that holds them both; of no
+    /// length, the point there.
     fn part(&self, [from, to]: [f64; 2]) -> Result<SpanOver> {
         let middle = 0.5 * (from + to);
         let held = self.spans.iter().find(|([_, end], _)| middle <= *end);
@@ -43,10 +44,10 @@ impl RailSpans {
             .ok_or_else(|| failed("a curve without spans"))?;
         let at = |t: f64| ((t - a) / (b - a)).clamp(0.0, 1.0);
         let (low, high) = (at(from.min(to)), at(from.max(to)));
-        // (no length either where one is not finite)
-        let has_length = low < high;
-        if !has_length {
-            return Err(failed("a piece of a curve of no length"));
+        // (false where one is not finite)
+        let in_order = low <= high;
+        if !in_order {
+            return Err(failed("a piece of a curve out of its span"));
         }
         let piece = |f, err: f64| {
             let f = Bounded { f, err }.restrict(low, high, 0.0, 1.0);
@@ -161,7 +162,8 @@ pub fn runs_along(
             let at = at.max(t[0]).min(t[1]);
             let on = on.max(s[0].min(s[1])).min(s[0].max(s[1]));
             for (t, s) in [([at, t[1]], [on, s[1]]), ([t[0], at], [s[0], on])] {
-                if t[0] < t[1] && s[0] != s[1] {
+                // (a piece of one that lies at one point of the other is held to that point)
+                if t[0] < t[1] || s[0] != s[1] {
                     pieces.push((t, s, depth));
                 }
             }
@@ -289,6 +291,35 @@ mod tests {
                     assert_eq!(got.expect("read"), along, "{m} {over:?}");
                 }
             }
+        }
+    }
+
+    /// A curve that loops back to where the line starts before it runs along it: the whole loop lies
+    /// at one point of the line, the foot of both its ends. It is held to that point: a loop 0.4 out
+    /// does not run along the line, one of 4e-8 does.
+    #[test]
+    fn a_piece_that_lies_at_one_point_of_the_line_is_held_to_it() {
+        let y = 0.5 * TOL;
+        for (size, along) in [(1.0, false), (1e-7, true)] {
+            let net = [
+                [0.0, 0.0],
+                [-size, size],
+                [-size, size],
+                [0.0, y],
+                [10.0 / 3.0, y],
+                [20.0 / 3.0, y],
+                [10.0, y],
+            ];
+            let points = net.map(|[x, y]| CPoint::new(x, y, 0.0, 1.0)).to_vec();
+            let knots = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0];
+            let curve = NurbCurve::new(points, 3, knots).expect("a curve");
+            let line = bezier(&[([0.0, y], 1.0), ([10.0, y], 1.0)]);
+            let to_line = |t: f64| Ok(Some((t - 1.0).max(0.0)));
+            let to_curve = |s: f64| Ok(Some(1.0 + s));
+            let feet: [&dyn Fn(f64) -> Result<Option<f64>>; 2] = [&to_line, &to_curve];
+            let k = Kernel::default();
+            let got = runs_along(&k, &curve, [0.0, 2.0], &line, [0.0, 1.0], feet, TOL);
+            assert_eq!(got.expect("read"), along, "{size}");
         }
     }
 

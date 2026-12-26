@@ -252,7 +252,8 @@ fn a_near_miss_is_no_meeting() {
 }
 
 /// A moved edge has no continuation for a parameter line to meet only where its geodesic runs off the
-/// surface: any other failure is passed on, and none stands for a geodesic's.
+/// surface: any other failure is passed on, also where the line passes just beside the moved edge.
+/// None stands for a geodesic's, but for one that passes just beside it, which has its corner there.
 #[test]
 fn only_a_surface_that_ends_is_no_continuation() {
     let stopped = || SolidError::NotConverged {
@@ -260,7 +261,9 @@ fn only_a_surface_that_ends_is_no_continuation() {
         iterations: 7,
     };
     let ends = || too_long(ExtendRefusal::LeavesSurface);
-    assert!(matches!(continuation(Err(ends()), true), Ok(None)));
+    for beside in [false, true] {
+        assert!(matches!(continuation(Err(ends()), true, beside), Ok(None)));
+    }
     for (found, line) in [
         (stopped(), true),
         (too_long(ExtendRefusal::Folds), true),
@@ -268,12 +271,14 @@ fn only_a_surface_that_ends_is_no_continuation() {
         (ends(), false),
         (stopped(), false),
     ] {
-        let passed = continuation(Err(found.clone()), line).map(|_| ());
-        assert_eq!(passed, Err(found));
+        let passed = |beside| continuation(Err(found.clone()), line, beside).map(|on| on.is_some());
+        assert_eq!(passed(false), Err(found.clone()));
+        let at_the_near_miss = if line { Err(found.clone()) } else { Ok(false) };
+        assert_eq!(passed(true), at_the_near_miss);
     }
     let on = bent_patch();
     let line = on.line([0.0, 0.0], [1.0, 0.0]);
-    assert!(matches!(continuation(Ok(line), true), Ok(Some(_))));
+    assert!(matches!(continuation(Ok(line), true, false), Ok(Some(_))));
 }
 
 /// The step's edge moved down 2 at an inside corner ends on the wall, cut back to there. A wall that

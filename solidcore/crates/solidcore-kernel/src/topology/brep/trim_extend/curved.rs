@@ -1351,9 +1351,12 @@ fn meeting(
 
 /// The moved edge's continuation past its end, `found` its geodesic there: none for a parameter line
 /// (`line`) to meet where it runs off the surface. Any other failure says nothing of where the
-/// surface ends, and is passed on.
-fn continuation(found: Result<Curve>, line: bool) -> Result<Option<Curve>> {
+/// surface ends, and is passed on, but for a neighbour carried along its geodesic that passes
+/// `beside` the moved edge as near as the intersector has it: that is its corner without a
+/// continuation.
+fn continuation(found: Result<Curve>, line: bool, beside: bool) -> Result<Option<Curve>> {
     match found {
+        found if beside && !line => native_failure(found),
         Err(SolidError::ExtendRefused {
             refusal: ExtendRefusal::LeavesSurface,
             ..
@@ -1412,12 +1415,7 @@ fn corner(
         return Ok(Some(Corner::carried(p, Some(t), along, None)));
     }
     let found = geodesic(k, s, dom, lines, tip.end, tip.away, reach, tol);
-    let on = if beside.is_some() {
-        // none: a meeting as near as the intersector has it, or no corner for a parameter line
-        native_failure(found)?
-    } else {
-        continuation(found, carry.line)?
-    };
+    let on = continuation(found, carry.line, beside.is_some())?;
     let met = match &on {
         Some(on) => {
             let [met, _] = meeting(k, carry, on, from, tol)?;
