@@ -1,0 +1,1 @@
+red-MUST-FAIL|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- edit_of_an_untrim
