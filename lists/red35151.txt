@@ -1,3 +1,0 @@
-sk|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- curves_that_stay_on_a_point
-integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- a_patch_edited_while_its_loop_is_flat
-ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- the_patch_tool_takes_a_3d_loop
