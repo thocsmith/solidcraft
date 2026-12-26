@@ -1,3 +1,0 @@
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
