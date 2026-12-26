@@ -175,10 +175,10 @@ pub struct Beside {
 /// if it ends more than `tol` out. A curve that rises and falls again within all of that runs
 /// along the line there. Each limit is proved to within a quarter of `tol`.
 ///
-/// Outward of the circle is `r - |X - c|` where its centre is on the outward side, else `|X - c|
-/// - r`, and `|X - c| - r = f / (sqrt(f + r^2) + r)`, `f = |X - c|^2 - r^2`, formed as
-/// `(H . H - 2 (H . g) W + (|g|^2 - r^2) W^2) / W^2` with `g = c - at`, so that it loses nothing
-/// near the point.
+/// Outward of the circle is `r - |X - c|` where its centre is on the outward side, else the
+/// negative of that. Here `|X - c| - r = f / (sqrt(f + r^2) + r)` with `f = |X - c|^2 - r^2`,
+/// formed as `(H . H - 2 (H . g) W + (|g|^2 - r^2) W^2) / W^2` with `g = c - at`, so that it
+/// loses nothing near the point.
 ///
 /// # Errors
 ///
@@ -342,9 +342,9 @@ mod tests {
     }
 
     /// `(-5 t, 1000 t^2 (1/64 - t))` rises to 1000 (1/96)^2 / 192 = 5.65e-4 at `t` = 1/96 and is
-    /// 0.0153 down at 1/32: it leaves outward as far as an edge moved 2e-4, not as far as one moved
-    /// 1. Its slope stays under 1000 / (5 * 4 * 64^2) = 0.0122, which is past an angle of 0.008 but
-    /// not of 0.02. Run the other way it is the same curve.
+    /// 0.0153 down at 1/32: it leaves outward as far as an edge moved 2e-4, not as far as an edge
+    /// moved by 1. Its slope stays under 1000 / (5 * 4 * 64^2) = 0.0122, which is past an angle of
+    /// 0.008 but not of 0.02. Run the other way it is the same curve.
     #[test]
     fn a_rise_between_two_steps_is_found() {
         let a = 1000.0 / 64.0;
