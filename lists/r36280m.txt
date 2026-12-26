@@ -19,6 +19,6 @@ x-skills|root|cargo xtask skills
 x-format-pending|root|bash scripts/test-format-pending.sh
 x-versions-pending|root|bash scripts/test-result-versions-pending.sh
 chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- untrim face_slot format feature_walk extension
-engine|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- untrim cmd::surface::tests:: another_lies_on frames schemas_and_the_key_check_agree every_length_and_point_field
-ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- untrim dialogs_surface
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- thicken offset midsurface sewn
+clippy|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel --all-targets -- -D warnings
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- varying thicken varies
