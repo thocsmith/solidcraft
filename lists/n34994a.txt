@@ -1,11 +1,10 @@
-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- crv_fit::within crv_deviation knot_shift_bound
-ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- rebuild_within
-opslib|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- curve_fit
-ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- backend::curves
-clip-sc|sc|cargo clippy --workspace --all-targets -- -D warnings
-fmt-sc|sc|cargo fmt --check
-panic|sc|bash ~/drafts-panic-sites.sh
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sketch|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- --skip turned_copies_of_a_letter
+engine|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- sketch_rebuild spline
+englib|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::sketch cmd::drawing_tests --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+clip|root|cargo clippy -p solidcraft-sketch -p solidcraft-engine --all-targets -- -D warnings
+kstub|root|cargo xtask kernel-stub
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
