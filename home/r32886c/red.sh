@@ -17,5 +17,6 @@ back kept crates/engine/src/cmd/surface.rs 's/if let Some((_, points)) = &was {/
 back gap crates/doc/src/midsurface/steps.rs 's/\.filter(|(_, (_, to))| reached.contains(to))/.filter(|(_, (_, to))| reached.contains(to) || true)/' $t walls_with_a_gap_between_them_are_no_steps_of_one
 back named crates/doc/src/midsurface/steps.rs 's/^        match why {/        sheet.stepped.between.extend(link.between.clone());\n        match why {/' $t a_thickness_left_out_between_two_is_named
 back ledge crates/doc/src/midsurface/steps.rs 's/ || ledges.contains(&g)//' $t a_thickness_left_out_between_two_is_named
+back square crates/doc/src/midsurface/steps.rs 's/map_err(ops_err("a face at a step"))?, level_slack(matching))/map_err(ops_err("a face at a step"))?, matching)/' $t a_low_pad_with_leaning_sides_is_connected_along_its_slopes
 back window crates/ui-egui/src/dialogs_midsurface.rs 's/p\["exclude_pairs"\] = json!(unticked);//' -p solidcraft-ui-egui --lib -- a_stored_min_thickness_is_sent_with_the_command
 [ $ok = 1 ]
