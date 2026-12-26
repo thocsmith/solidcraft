@@ -1,15 +1,10 @@
-gate-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc --tests
+gate-chk|root|cargo check -p solidcraft-sketch -p solidcraft-doc --tests
 gate-eng|root|cargo check -p solidcraft-engine --tests
-sc-leaving|sc|cargo test -p solidcore-kernel --lib -- eval::leaving
-k-extend|root|cargo test -p solidcraft-kernel-solidcore --lib -- surface_extend
-doc|root|cargo test -p solidcraft-doc --lib -- name_lookup feature_walk clipboard
-eng-ext|root|cargo test -p solidcraft-engine --lib -- extend a_vertex_saved_with_no_name a_pasted_extension
-eng-schema|root|cargo test -p solidcraft-engine --tests -- schema
-clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
-clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
-stub|root|cargo check -p solidcraft-kernel -p solidcraft-engine -p solidcraft-doc --no-default-features --tests --locked
-fmt-sc|sc|cargo fmt --all --check
-panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+sketch|root|cargo test -p solidcraft-sketch --lib -- link
+doc-ids|root|cargo test -p solidcraft-doc --lib -- projected_ids named_projection old_cap_names format:: model_cache project feature_walk loft fingerprint digest
+eng-new|root|cargo test -p solidcraft-engine --lib -- features_on_a_refined_projection a_loft_on_a_projected_spline a_post_on_a_refined_projected a_projection_named renaming_a_body_keeps_the_ids a_label_or_a_new_fit_point
+eng-proj|root|cargo test -p solidcraft-engine --lib -- cmd::sketch_project:: cmd::sketch_links:: cmd::clipboard:: open_saved_model timeline_edit
+clip|root|cargo clippy -p solidcraft-sketch -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
