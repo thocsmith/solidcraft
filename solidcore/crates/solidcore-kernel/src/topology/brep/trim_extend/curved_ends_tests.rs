@@ -476,6 +476,7 @@ fn a_side_at_an_inside_corner_ends_on_its_neighbour_on_every_surface() {
 /// beside the wall, 5 by 3.75 / 2.
 #[test]
 fn what_carries_a_curved_side_on_to_its_neighbour_is_told_as_part_of_it() {
+    type Path = Box<dyn Fn(f64) -> [f64; 2]>;
     let mut k = Kernel::default();
     let a = det::atan2(4.0, 3.0);
     let (old, new) = (50.0 / 3.0, 65.0 / 3.0);
@@ -484,7 +485,6 @@ fn what_carries_a_curved_side_on_to_its_neighbour_is_told_as_part_of_it() {
         - 0.5 * old * old * (PI - 2.0 * a)
         + 5.0 * (y - 10.0)
         + 9.375;
-    type Path = Box<dyn Fn(f64) -> [f64; 2]>;
     let line = |p: [f64; 2], q: [f64; 2]| -> Path {
         Box::new(move |t| [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t])
     };
@@ -521,7 +521,7 @@ fn what_carries_a_curved_side_on_to_its_neighbour_is_told_as_part_of_it() {
             assert_grown(&k, &what, (&mut b, f), &mut out, gain, [6, 1]);
             on.assert_corners(
                 &out.brep,
-                &[[side * -1.0, 14.0], [side * -4.0, 11.75], [side * 22.0, y]],
+                &[[-side, 14.0], [side * -4.0, 11.75], [side * 22.0, y]],
             );
             assert_eq!(out.run_on, [on.edge(&k, &out.brep, side * -2.5, 12.875)]);
             assert_eq!(out.run_on, out.added, "{what}");
