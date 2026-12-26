@@ -4595,8 +4595,6 @@ pub enum FeatureKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[walk(angle = "Angle")]
         angle: Option<Expr>,
-        // A face it goes up to is picked (and named), so the extension follows it (#38548).
-        #[walk(picks_faces)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         up_to: Option<ExtendTo>,
         #[serde(default = "yes", skip_serializing_if = "is_yes")]
@@ -5479,8 +5477,9 @@ pub enum ThreadRunout {
 pub enum ExtendTo {
     /// A plane.
     Plane(PlaneRef),
-    /// The surface of a body's face (extended).
-    Face(FaceAt),
+    /// The surface of a body's face (extended). The face is picked (and named), so the extension
+    /// follows it (#38548); a point or a vertex picks no face.
+    Face(#[walk(picks_faces)] FaceAt),
     /// A whole body: where the surface first runs into any of its faces, as they are.
     Body(BodyName),
     /// The surface's own bounds (natural only): a trim undone.
