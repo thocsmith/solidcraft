@@ -1,0 +1,2003 @@
+{
+ "cases": [
+  {
+   "name": "pocket, listed",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S1",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        80,
+        0
+       ],
+       [
+        80,
+        60
+       ],
+       [
+        0,
+        60
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S1",
+      "distance": 30,
+      "operation": "new",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S2",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        10
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        10,
+        10
+       ],
+       [
+        70,
+        10
+       ],
+       [
+        70,
+        50
+       ],
+       [
+        10,
+        50
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S2",
+      "distance": 20,
+      "operation": "cut",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        10.0,
+        10.0,
+        20.0
+       ],
+       [
+        70.0,
+        10.0,
+        20.0
+       ],
+       [
+        10.0,
+        50.0,
+        20.0
+       ],
+       [
+        70.0,
+        50.0,
+        20.0
+       ]
+      ],
+      "radius": 6
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        40.0,
+        10.0,
+        10.0
+       ]
+      ],
+      "radius": 3
+     }
+    },
+    {
+     "command": "face.delete",
+     "params": {
+      "body": "P",
+      "faces": [
+       "F6:blend(F4:side:l2|F4:start)",
+       "F6:blend(F4:start|F5:blend(F4:side:l1|F4:side:l2))",
+       "F6:blend(F4:side:l3|F4:start)",
+       "F6:blend(F4:start|F5:blend(F4:side:l3|F4:side:l4))",
+       "F6:blend(F4:side:l4|F4:start)",
+       "F6:blend(F4:start|F5:blend(F4:side:l1|F4:side:l4))",
+       "F6:blend(F4:side:l1|F4:start)",
+       "F6:blend(F4:start|F5:blend(F4:side:l2|F4:side:l3))",
+       "F5:blend(F4:side:l1|F4:side:l2)",
+       "F5:blend(F4:side:l3|F4:side:l4)",
+       "F5:blend(F4:side:l2|F4:side:l3)",
+       "F5:blend(F4:side:l1|F4:side:l4)"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "boss foot and top, listed",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S1",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        80,
+        0
+       ],
+       [
+        80,
+        60
+       ],
+       [
+        0,
+        60
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S1",
+      "distance": 30,
+      "operation": "new",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S3",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        30
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       40,
+       30
+      ],
+      "radius": 12
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S3",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        52.0,
+        30.0,
+        30.0
+       ]
+      ],
+      "radius": 2
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        52.0,
+        30.0,
+        50.0
+       ]
+      ],
+      "radius": 1
+     }
+    },
+    {
+     "command": "face.delete",
+     "params": {
+      "body": "P",
+      "faces": [
+       "F5:blend(F2:top|F4:side:c1)",
+       "F6:blend(F4:side:c1|F4:top)"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "square boss, listed",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S1",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        80,
+        0
+       ],
+       [
+        80,
+        60
+       ],
+       [
+        0,
+        60
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S1",
+      "distance": 30,
+      "operation": "new",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S4",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        30
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        20,
+        15
+       ],
+       [
+        60,
+        15
+       ],
+       [
+        60,
+        45
+       ],
+       [
+        20,
+        45
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S4",
+      "distance": 15,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        20.0,
+        15.0,
+        38.0
+       ],
+       [
+        60.0,
+        15.0,
+        38.0
+       ],
+       [
+        20.0,
+        45.0,
+        38.0
+       ],
+       [
+        60.0,
+        45.0,
+        38.0
+       ]
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        40.0,
+        15.0,
+        45.0
+       ]
+      ],
+      "radius": 2
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        40.0,
+        15.0,
+        30.0
+       ]
+      ],
+      "radius": 3
+     }
+    },
+    {
+     "command": "face.delete",
+     "params": {
+      "body": "P",
+      "faces": [
+       "F7:blend(F2:top|F4:side:l2)",
+       "F7:blend(F2:top|F4:side:l3)",
+       "F7:blend(F2:top|F5:blend(F4:side:l1|F4:side:l2))",
+       "F7:blend(F2:top|F4:side:l4)",
+       "F7:blend(F2:top|F5:blend(F4:side:l1|F4:side:l4))",
+       "F7:blend(F2:top|F4:side:l1)",
+       "F7:blend(F2:top|F5:blend(F4:side:l3|F4:side:l4))",
+       "F7:blend(F2:top|F5:blend(F4:side:l2|F4:side:l3))",
+       "F5:blend(F4:side:l2|F4:side:l3)",
+       "F6:blend(F4:top|F5:blend(F4:side:l2|F4:side:l3))",
+       "F6:blend(F4:top|F5:blend(F4:side:l3|F4:side:l4))",
+       "F6:blend(F4:top|F5:blend(F4:side:l1|F4:side:l4))",
+       "F6:blend(F4:top|F5:blend(F4:side:l1|F4:side:l2))",
+       "F6:blend(F4:side:l2|F4:top)",
+       "F5:blend(F4:side:l1|F4:side:l2)",
+       "F5:blend(F4:side:l1|F4:side:l4)",
+       "F5:blend(F4:side:l3|F4:side:l4)",
+       "F6:blend(F4:side:l1|F4:top)",
+       "F6:blend(F4:side:l4|F4:top)",
+       "F6:blend(F4:side:l3|F4:top)"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "bracket, listed",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S5",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        60,
+        0
+       ],
+       [
+        60,
+        8
+       ],
+       [
+        8,
+        8
+       ],
+       [
+        8,
+        50
+       ],
+       [
+        0,
+        50
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S5",
+      "distance": 30,
+      "operation": "new",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S6",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       40,
+       4
+      ],
+      "radius": 1.5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S6",
+      "distance": 30,
+      "operation": "cut",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        8.0,
+        8.0,
+        15.0
+       ]
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        0.0,
+        0.0,
+        15.0
+       ]
+      ],
+      "radius": 8
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        30.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "radius": 1
+     }
+    },
+    {
+     "command": "face.delete",
+     "params": {
+      "body": "P",
+      "faces": [
+       "F7:blend(F2:start|F6:blend(F2:side:l1|F2:side:l6))",
+       "F7:blend(F2:side:l6|F2:start)",
+       "F7:blend(F2:side:l1|F2:start)",
+       "F5:blend(F2:side:l3|F2:side:l4)",
+       "F6:blend(F2:side:l1|F2:side:l6)"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "all edges, listed",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S7",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40,
+        0
+       ],
+       [
+        40,
+        30
+       ],
+       [
+        0,
+        30
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S7",
+      "distance": 20,
+      "operation": "new",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        0.0,
+        0.0,
+        10.0
+       ],
+       [
+        40.0,
+        0.0,
+        10.0
+       ],
+       [
+        0.0,
+        30.0,
+        10.0
+       ],
+       [
+        40.0,
+        30.0,
+        10.0
+       ],
+       [
+        20.0,
+        0.0,
+        0.0
+       ],
+       [
+        20.0,
+        30.0,
+        0.0
+       ],
+       [
+        0.0,
+        15.0,
+        0.0
+       ],
+       [
+        40.0,
+        15.0,
+        0.0
+       ],
+       [
+        20.0,
+        0.0,
+        20.0
+       ],
+       [
+        20.0,
+        30.0,
+        20.0
+       ],
+       [
+        0.0,
+        15.0,
+        20.0
+       ],
+       [
+        40.0,
+        15.0,
+        20.0
+       ]
+      ],
+      "radius": 3
+     }
+    },
+    {
+     "command": "face.delete",
+     "params": {
+      "body": "P",
+      "faces": [
+       "F3:blend(F2:side:l1|F2:side:l4)",
+       "F3:blend(F2:side:l1|F2:side:l2)",
+       "F3:blend(F2:side:l3|F2:side:l4)",
+       "F3:blend(F2:side:l2|F2:side:l3)#[F2:side:l2,F2:side:l3,F3:blend(F2:side:l2|F2:top)]",
+       "F3:blend(F2:side:l1|F2:start)#[F2:side:l1,F2:start,F3:blend(F2:side:l4|F2:start)]",
+       "F3:blend(F2:side:l3|F2:start)#[F2:side:l3,F2:start,F3:blend(F2:side:l2|F2:side:l3)]",
+       "F3:blend(F2:side:l4|F2:start)#[F2:side:l4,F2:start,F3:blend(F2:side:l3|F2:start)]",
+       "F3:blend(F2:side:l2|F2:start)",
+       "F3:blend(F2:side:l1|F2:top)#[F2:side:l1,F2:top,F3:blend(F2:side:l4|F2:top)]",
+       "F3:blend(F2:side:l3|F2:top)",
+       "F3:blend(F2:side:l4|F2:top)#[F2:side:l4,F2:top]",
+       "F3:blend(F2:side:l2|F2:top)#[F2:side:l2,F2:top,F3:blend(F2:side:l1|F2:top)]",
+       "F3:blend(F2:side:l4|F2:start)#[F3:blend(F2:side:l1|F2:side:l4),F3:blend(F2:side:l1|F2:start)]",
+       "F3:blend(F2:side:l4|F2:top)#[F3:blend(F2:side:l1|F2:side:l4),F3:blend(F2:side:l1|F2:top)]",
+       "F3:blend(F2:side:l1|F2:start)#[F3:blend(F2:side:l1|F2:side:l2),F3:blend(F2:side:l2|F2:start)]",
+       "F3:blend(F2:side:l1|F2:top)#[F3:blend(F2:side:l1|F2:side:l2),F3:blend(F2:side:l2|F2:top)]",
+       "F3:blend(F2:side:l3|F2:start)#[F3:blend(F2:side:l3|F2:side:l4),F3:blend(F2:side:l4|F2:start)]",
+       "F3:blend(F2:side:l4|F2:top)#[F3:blend(F2:side:l3|F2:side:l4),F3:blend(F2:side:l3|F2:top)]",
+       "F3:blend(F2:side:l2|F2:side:l3)#[F3:blend(F2:side:l2|F2:start),F3:blend(F2:side:l3|F2:start)]",
+       "F3:blend(F2:side:l2|F2:top)#[F3:blend(F2:side:l2|F2:side:l3),F3:blend(F2:side:l3|F2:top)]"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "pin rims, listed",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S8",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 10
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S8",
+      "distance": 30,
+      "operation": "new",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        10.0,
+        0.0,
+        30.0
+       ]
+      ],
+      "radius": 2
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        10.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "radius": 1.5
+     }
+    },
+    {
+     "command": "face.delete",
+     "params": {
+      "body": "P",
+      "faces": [
+       "F4:blend(F2:side:c1|F2:start)",
+       "F3:blend(F2:side:c1|F2:top)"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "hole mouths, listed",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S1",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        80,
+        0
+       ],
+       [
+        80,
+        60
+       ],
+       [
+        0,
+        60
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S1",
+      "distance": 30,
+      "operation": "new",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S9",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       20,
+       30
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S9",
+      "distance": 30,
+      "operation": "cut",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S10",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       60,
+       30
+      ],
+      "radius": 7
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S10",
+      "distance": 30,
+      "operation": "cut",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        25.0,
+        30.0,
+        30.0
+       ]
+      ],
+      "radius": 1
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        67.0,
+        30.0,
+        30.0
+       ]
+      ],
+      "radius": 1.2
+     }
+    },
+    {
+     "command": "face.delete",
+     "params": {
+      "body": "P",
+      "faces": [
+       "F8:blend(F2:top|F6:side:c1)",
+       "F7:blend(F2:top|F4:side:c1)"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "prism of 60 degrees, listed",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S11",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        60,
+        0
+       ],
+       [
+        30,
+        51.96152422706631
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S11",
+      "distance": 25,
+      "operation": "new",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        0.0,
+        0.0,
+        12.0
+       ],
+       [
+        60.0,
+        0.0,
+        12.0
+       ],
+       [
+        30.0,
+        51.96152422706631,
+        12.0
+       ]
+      ],
+      "radius": 2
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        30.0,
+        0.0,
+        25.0
+       ]
+      ],
+      "radius": 1
+     }
+    },
+    {
+     "command": "face.delete",
+     "params": {
+      "body": "P",
+      "faces": [
+       "F4:blend(F2:top|F3:blend(F2:side:l2|F2:side:l3))",
+       "F4:blend(F2:side:l2|F2:top)",
+       "F4:blend(F2:top|F3:blend(F2:side:l1|F2:side:l2))",
+       "F4:blend(F2:side:l3|F2:top)",
+       "F4:blend(F2:top|F3:blend(F2:side:l1|F2:side:l3))",
+       "F4:blend(F2:side:l1|F2:top)",
+       "F3:blend(F2:side:l2|F2:side:l3)",
+       "F3:blend(F2:side:l1|F2:side:l3)",
+       "F3:blend(F2:side:l1|F2:side:l2)"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "step, listed",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S12",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40,
+        0
+       ],
+       [
+        40,
+        50
+       ],
+       [
+        0,
+        50
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S12",
+      "distance": 10,
+      "operation": "new",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S13",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        40,
+        0
+       ],
+       [
+        80,
+        0
+       ],
+       [
+        80,
+        50
+       ],
+       [
+        40,
+        50
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S13",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        40.0,
+        25.0,
+        10.0
+       ]
+      ],
+      "radius": 4
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        40.0,
+        25.0,
+        20.0
+       ]
+      ],
+      "radius": 3
+     }
+    },
+    {
+     "command": "face.delete",
+     "params": {
+      "body": "P",
+      "faces": [
+       "F5:blend(F2:top|F4:side:l4)",
+       "F6:blend(F4:side:l4|F4:top)"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "rib on a plate, listed",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S14",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        80,
+        0
+       ],
+       [
+        80,
+        60
+       ],
+       [
+        0,
+        60
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S14",
+      "distance": 6,
+      "operation": "new",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S15",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        6
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        10,
+        27
+       ],
+       [
+        70,
+        27
+       ],
+       [
+        70,
+        33
+       ],
+       [
+        10,
+        33
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S15",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        40.0,
+        27.0,
+        6.0
+       ],
+       [
+        40.0,
+        33.0,
+        6.0
+       ],
+       [
+        10.0,
+        30.0,
+        6.0
+       ],
+       [
+        70.0,
+        30.0,
+        6.0
+       ]
+      ],
+      "radius": 2
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        40.0,
+        27.0,
+        26.0
+       ],
+       [
+        40.0,
+        33.0,
+        26.0
+       ]
+      ],
+      "radius": 1
+     }
+    },
+    {
+     "command": "face.delete",
+     "params": {
+      "body": "P",
+      "faces": [
+       "F5:blend(F2:top|F4:side:l2)",
+       "F5:blend(F2:top|F4:side:l1)",
+       "F5:blend(F2:top|F4:side:l4)",
+       "F5:blend(F2:top|F4:side:l3)",
+       "F6:blend(F4:side:l1|F4:top)",
+       "F6:blend(F4:side:l3|F4:top)"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "two bosses, one limit, listed",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S1",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        80,
+        0
+       ],
+       [
+        80,
+        60
+       ],
+       [
+        0,
+        60
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S1",
+      "distance": 30,
+      "operation": "new",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S16",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        30
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       20,
+       30
+      ],
+      "radius": 8
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S16",
+      "distance": 10,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S17",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        30
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       58,
+       30
+      ],
+      "radius": 8
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S17",
+      "distance": 10,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        28.0,
+        30.0,
+        30.0
+       ]
+      ],
+      "radius": 1
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        66.0,
+        30.0,
+        30.0
+       ]
+      ],
+      "radius": 3
+     }
+    },
+    {
+     "command": "face.delete",
+     "params": {
+      "body": "P",
+      "faces": [
+       "F8:blend(F2:top|F6:side:c1)",
+       "F7:blend(F2:top|F4:side:c1)"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "cut through a round, listed",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S18",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        80,
+        0
+       ],
+       [
+        80,
+        60
+       ],
+       [
+        0,
+        60
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S18",
+      "distance": 30,
+      "operation": "new",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        40.0,
+        0.0,
+        30.0
+       ]
+      ],
+      "radius": 4
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S19",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        20
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        30,
+        -1
+       ],
+       [
+        50,
+        -1
+       ],
+       [
+        50,
+        29
+       ],
+       [
+        30,
+        29
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S19",
+      "distance": 11,
+      "operation": "cut",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "face.delete",
+     "params": {
+      "body": "P",
+      "faces": [
+       "F3:blend(F2:side:l1|F2:top)#[F2:side:l2,F5:side:l2]",
+       "F3:blend(F2:side:l1|F2:top)#[F2:side:l4,F5:side:l4]"
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}
