@@ -1231,6 +1231,17 @@ fn move_sheet_faces(
             faces_move_refused(&exec).unwrap_or_else(|| status(e, &in_order(order)))
         ));
     }
+    #[allow(clippy::print_stderr)]
+    {
+        eprintln!("SHAPE {:?} to {:?}", sheet, SheetShape::of(b)?);
+        for &e in b.edge_list() {
+            let ends = solidcore::topology::edge::start_end_vertices(b, e)?;
+            eprintln!("EDGE {e:?} {ends:?} tol {:?} ivl {:?}", b.edge(e)?.tolerance, b.edge(e)?.interval);
+        }
+        for &v in b.vertex_list() {
+            eprintln!("VERTEX {v:?} {:?}", b.vertex(v)?);
+        }
+    }
     if !sheet.kept_by(&SheetShape::of(b)?) {
         return Ok(Err(Error::Unsupported(SHEET_COMES_APART)));
     }

@@ -7639,6 +7639,19 @@ impl OffsetGeometryCreation {
                 }
             }
             // search every solution for the one closest to the BaseVertex to use as the trimPoint
+            #[allow(clippy::print_stderr)]
+            if lamina && executive.is_local_operation() {
+                let base_point = brep.vertex_point(base_vertex)?;
+                let c = curve_of(brep, curve_3d)?;
+                let mut list = String::new();
+                for sol in solutions.as_slice() {
+                    let t = sol.start.param(0)?;
+                    let p = c.evaluate_point(k, t)?;
+                    let w = match own_end { Some(o) => way_along(k, c, o, t)?, None => -1.0 };
+                    list.push_str(&format!(" [{t:.6} off {:.4} way {w:.4} at {:.3} {:.3} {:.3}]", distance(p, base_point), p.x, p.y, p.z));
+                }
+                eprintln!("TRIM end {i} own {own_span:?} of {:?} base {base_point:?} image {vertex_image} cands{list}", c.natural_interval());
+            }
             let base_point = brep.vertex_point(base_vertex)?;
             // Not upstream (solidcraft#38616): for a free edge in a local operation the closest is
             // the one nearest the edge's own end along the curve. An ellipse cut off its axes
@@ -7962,6 +7975,10 @@ impl OffsetGeometryCreation {
             }
         }
 
+        #[allow(clippy::print_stderr)]
+        if brep.edge_is_lamina(base_edge)? && executive.is_local_operation() {
+            eprintln!("TRIM taken {trim_ivl:?} ends {ends:?}");
+        }
         // cull zero length curves
         let scaled_zero = EFF_ZERO * (1.0 + trim_ivl.max_dimension());
         if trim_ivl.length() > scaled_zero {

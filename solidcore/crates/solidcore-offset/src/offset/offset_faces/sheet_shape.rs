@@ -245,6 +245,21 @@ impl FreeEdges {
                 .max(edge::tolerance(&self.before, was)?)
                 .max(edge::tolerance(after, is)?);
             let (mut was, mut is) = (Free(&mut self.before, was), Free(after, is));
+            #[allow(clippy::print_stderr)]
+            {
+                let line = |f: &mut Free<'_>| -> Result<String> {
+                    let ivl = edge::interval(f.0, f.1)?;
+                    let mut out = format!("{ivl:?}");
+                    for part in [0.0, 0.5, 1.0] {
+                        let [p, t, i] = f.at(k, ivl.evaluate(part))?;
+                        out.push_str(&format!(" ({:.4} {:.4} {:.4} t {:.2} {:.2} {:.2} into {:.2} {:.2} {:.2})", p.x, p.y, p.z, t.x, t.y, t.z, i.x, i.y, i.z));
+                    }
+                    Ok(out)
+                };
+                eprintln!("FREE was {}", line(&mut was)?);
+                eprintln!("FREE is  {}", line(&mut is)?);
+                eprintln!("FREE round {:?} over {:?} {:?} within {within}", comes_round(k, is.curve()?, &edge::interval(is.0, is.1)?, within), was.over(k, &mut is, reach, within), is.over(k, &mut was, reach, within));
+            }
             if comes_round(k, is.curve()?, &edge::interval(is.0, is.1)?, within)? {
                 return Ok(true);
             }
