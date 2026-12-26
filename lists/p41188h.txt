@@ -1,0 +1,4 @@
+cli|root|cargo build -p solidcraft-cli
+old|root|bash ~/old.sh
+stuck|root|python3 ~/stuck.py ~/bins/old ~/bins/new
+parts|root|python3 ~/verify.py run ~/bins/new ~/parts.json --vary small,large,turn,far,undo --timeout 300 --jobs 3
