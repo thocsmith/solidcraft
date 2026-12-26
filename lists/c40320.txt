@@ -1,14 +1,9 @@
 chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend extend_crossing surface_ruled surface_trim
-sc-ruled|sc|cargo test -p solidcore-kernel -p solidcore-ops --lib --no-fail-fast -- ruled_strip
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend tool_face feature_walk face_slot format:: name_lookup
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend ruled tool_face cmd::surface::tests::
-integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema surface
-ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- extend dialogs_surface preselect
-stub|root|cargo check -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --no-default-features --tests --locked
-clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui -p solidcraft-kernel-solidcore --all-targets -- -D warnings
-fmt-sc|sc|cargo fmt --all --check
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- side_part parted extend_crossing surface_extend
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend eval_surface
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend parts beside
+kstub|root|cargo xtask kernel-stub
+clippy|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
