@@ -1,7 +1,9 @@
-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-fmt-sc|sc|cargo fmt --all --check
-clippy|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-engine -p solidcraft-kernel-api -p solidcraft-doc -p solidcraft-kernel --all-targets -- -D warnings
+gate-chk-sc|sc|cargo check --workspace --all-targets --message-format short
+gate-chk|root|cargo check --workspace --all-targets --message-format short
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- offset thicken surfaces::
+clippy|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-smlib --all-targets -- -D warnings
+clippy-sc|sc|cargo clippy -p solidcore-ops --all-targets -- -D warnings
+panic|sc|bash ~/drafts-panic-sites.sh
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check

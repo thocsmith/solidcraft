@@ -1,0 +1,43 @@
+gate-chk-sc|sc|cargo check -p solidcore-kernel -p solidcore-ops --all-targets --keep-going
+gate-chk|root|cargo check -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --tests --keep-going
+sck|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- sheet_charts sheet_contacts sheet_stretches sheet_layout sheet_cells tool_reach planar_disjoint trim_extend surface::reach
+sco|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- sheets_meeting extend face_tool split::
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_trim surface_extend splitface surfaces:: seam_ends faces_crossed_from sheet_list
+krv|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions
+eng-new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- list_trim_
+bool|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- a_mutual_trim a_whole_surface_trims a_surface_of_open
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- mutual_trim surface_trim surface_extend extend_
+engf|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- surface_fillet surface_chamfer
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- trim surface a_cut_of_a_list
+smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast
+clippy|root|cargo clippy -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-smlib -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+clippy-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
+stub|root|cargo xtask kernel-stub
+stubchk|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+schema|root|cargo test -p solidcraft-engine --test integration unit::schema
+cli|root|cargo build -p solidcraft-cli
+rv2|root|CARGO_TARGET_DIR=$PWD/target python3 -I ~/l37040/rv2.py ~/l37040/rv2.json
+rv3|root|CARGO_TARGET_DIR=$PWD/target python3 -I ~/l37040/rv3.py ~/l37040/rv3.json
+lists|root|CARGO_TARGET_DIR=$PWD/target python3 -I ~/l37040/all.py ~/l37040/bundle.json
+panic|sc|bash ~/drafts-panic-sites.sh
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh

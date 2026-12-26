@@ -1,2 +1,0 @@
-engine|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- offset_definition_saved offset_face_keeps_bends_saved edit_face control_net net_edits cmd::surface::tests:: inspect open_saved_model schemas_and_the_key_check_agree every_length_and_point_field
-engine-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema surface
