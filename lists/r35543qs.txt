@@ -1,1 +1,0 @@
-red-MUST-FAIL|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- untrim_tells
