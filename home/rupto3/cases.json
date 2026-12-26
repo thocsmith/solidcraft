@@ -1,0 +1,2685 @@
+{
+ "cases": [
+  {
+   "name": "a tube open along one side, on round to 300 deg",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSheet",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "start": [
+       10.0,
+       0.0
+      ],
+      "sweep": 270,
+      "id": "s1"
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SSheet",
+      "distance": 20,
+      "body_name": "Sheet",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "Curve"
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        5.000000000000001,
+        -8.660254037844386,
+        -1
+       ],
+       [
+        5.000000000000001,
+        -8.660254037844386,
+        21
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Sheet",
+      "edges": [
+       [
+        0,
+        -10,
+        10
+       ]
+      ],
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Sheet": 1047.1975511965977
+    },
+    "how": "10 x 300 deg x 20"
+   }
+  },
+  {
+   "name": "by a distance",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSheet",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SSheet",
+      "body_name": "Sheet"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Sheet",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "distance": 7
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Sheet": 540
+    },
+    "how": "27 x 20"
+   }
+  },
+  {
+   "name": "up to a plane",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSheet",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SSheet",
+      "body_name": "Sheet"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Sheet",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "up_to": {
+       "origin": [
+        27,
+        0,
+        0
+       ],
+       "normal": [
+        1,
+        0,
+        0
+       ]
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Sheet": 540
+    },
+    "how": "27 x 20"
+   }
+  },
+  {
+   "name": "up to a line",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSheet",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SSheet",
+      "body_name": "Sheet"
+     }
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "Curve"
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        27,
+        -5,
+        0
+       ],
+       [
+        27,
+        25,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Sheet",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Sheet": 540
+    },
+    "how": "27 x 20",
+    "warning": false
+   },
+   "vary": [
+    "small",
+    "turn",
+    "far"
+   ]
+  },
+  {
+   "name": "up to a line, tangent",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSheet",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SSheet",
+      "body_name": "Sheet"
+     }
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "Curve"
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        27,
+        -5,
+        0
+       ],
+       [
+        27,
+        25,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Sheet",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "mode": "tangent",
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Sheet": 540
+    },
+    "how": "27 x 20"
+   }
+  },
+  {
+   "name": "up to a line, curvature",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSheet",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SSheet",
+      "body_name": "Sheet"
+     }
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "Curve"
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        27,
+        -5,
+        0
+       ],
+       [
+        27,
+        25,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Sheet",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "mode": "curvature",
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Sheet": 540
+    },
+    "how": "27 x 20"
+   }
+  },
+  {
+   "name": "up to a slanted line",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSheet",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SSheet",
+      "body_name": "Sheet"
+     }
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "Curve"
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        24,
+        -4,
+        0
+       ],
+       [
+        31,
+        24,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Sheet",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Sheet": 550
+    },
+    "how": "20 x 27.5",
+    "warning": false
+   }
+  },
+  {
+   "name": "the same line the other way round",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSheet",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SSheet",
+      "body_name": "Sheet"
+     }
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "Curve"
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        31,
+        24,
+        0
+       ],
+       [
+        24,
+        -4,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Sheet",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Sheet": 550
+    },
+    "how": "20 x 27.5"
+   }
+  },
+  {
+   "name": "from the edge's corner",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSheet",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SSheet",
+      "body_name": "Sheet"
+     }
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "Curve"
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        18.5,
+        -5,
+        0
+       ],
+       [
+        27.5,
+        25,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Sheet",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Sheet": 460
+    },
+    "how": "400 + 6 x 20 / 2",
+    "warning": false
+   }
+  },
+  {
+   "name": "3 above the sheet (warns)",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSheet",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SSheet",
+      "body_name": "Sheet"
+     }
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "Curve"
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        27,
+        -5,
+        3
+       ],
+       [
+        27,
+        25,
+        3
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Sheet",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Sheet": 540
+    },
+    "how": "flat, 27 x 20"
+   }
+  },
+  {
+   "name": "across the picked edge",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSheet",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SSheet",
+      "body_name": "Sheet"
+     }
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "Curve"
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        15,
+        -5,
+        0
+       ],
+       [
+        30,
+        25,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Sheet",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Sheet": 450
+    },
+    "how": "20 x 22.5: longer on one side, trimmed on the other",
+    "warning": false
+   }
+  },
+  {
+   "name": "drawn from the edge's corner",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSheet",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SSheet",
+      "body_name": "Sheet"
+     }
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "Curve"
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        20,
+        0,
+        0
+       ],
+       [
+        27.5,
+        25,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Sheet",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Sheet": 460
+    },
+    "how": "400 + 6 x 20 / 2"
+   }
+  },
+  {
+   "name": "more than half a turn, 90 to 300 deg",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSheet",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "start": [
+       10.0,
+       0.0
+      ],
+      "sweep": 90,
+      "id": "s1"
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SSheet",
+      "distance": 20,
+      "body_name": "Sheet",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "Curve"
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        5.000000000000001,
+        -8.660254037844386,
+        -1
+       ],
+       [
+        5.000000000000001,
+        -8.660254037844386,
+        21
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Sheet",
+      "edges": [
+       [
+        0,
+        10,
+        10
+       ]
+      ],
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Sheet": 1047.1975511965977
+    },
+    "how": "10 x 300 deg x 20"
+   }
+  },
+  {
+   "name": "two edges round their corner",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSheet",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SSheet",
+      "body_name": "Sheet"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "Curve",
+      "plane": "XY"
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "start": [
+       38.63703305156273,
+       -10.35276180410083
+      ],
+      "sweep": 120
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Sheet",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ],
+       [
+        10,
+        20,
+        0
+       ]
+      ],
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Sheet": 1256.6370614359173
+    },
+    "how": "quarter disc of radius 40",
+    "warning": false
+   }
+  },
+  {
+   "name": "a hole is kept",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSheet",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 2
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SSheet",
+      "body_name": "Sheet",
+      "profiles": [
+       0
+      ]
+     }
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "Curve"
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        27,
+        -5,
+        0
+       ],
+       [
+        27,
+        25,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Sheet",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Sheet": 527.4336293856409
+    },
+    "how": "27 x 20 less the hole",
+    "warning": false
+   }
+  },
+  {
+   "name": "two sheets up to one line, stitched",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSheet",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SSheet",
+      "body_name": "Sheet"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "Foot",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        25,
+        0
+       ],
+       [
+        30,
+        20
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "Foot",
+      "curves": [
+       "l1"
+      ],
+      "distance": 5,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "Curve",
+      "plane": "XY"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        25,
+        0
+       ],
+       [
+        30,
+        20
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Sheet",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Wall",
+      "edges": [
+       [
+        27.5,
+        10,
+        5
+       ]
+      ],
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "Sheet",
+       "Wall"
+      ]
+     }
+    }
+   ],
+   "want": {
+    "faces": 2,
+    "warning": "boundary edges: 6",
+    "how": "4 + 4 edges, one shared"
+   }
+  },
+  {
+   "name": "two sheets up to one arc, stitched",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSheet",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SSheet",
+      "body_name": "Sheet"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "Foot",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       0,
+       10
+      ],
+      "start": [
+       28.284271247461902,
+       0
+      ],
+      "sweep": 38.94244126898138
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "Foot",
+      "curves": [
+       "a1"
+      ],
+      "distance": 5,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "Curve",
+      "plane": "XY"
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       0,
+       10
+      ],
+      "start": [
+       28.284271247461902,
+       0
+      ],
+      "sweep": 38.94244126898138
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Sheet",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Wall",
+      "edges": [
+       [
+        30,
+        10,
+        5
+       ]
+      ],
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "Sheet",
+       "Wall"
+      ]
+     }
+    }
+   ],
+   "want": {
+    "faces": 2,
+    "warning": "boundary edges: 6",
+    "how": "4 + 4 edges, one shared"
+   }
+  },
+  {
+   "name": "two sheets up to one spline, stitched",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSheet",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SSheet",
+      "body_name": "Sheet"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "Foot",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.fit_point",
+     "params": {
+      "points": [
+       [
+        26,
+        0
+       ],
+       [
+        29,
+        8
+       ],
+       [
+        27,
+        14
+       ],
+       [
+        31,
+        20
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "Foot",
+      "curves": [
+       "s1"
+      ],
+      "distance": 5,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "Curve",
+      "plane": "XY"
+     }
+    },
+    {
+     "command": "sketch.spline.fit_point",
+     "params": {
+      "points": [
+       [
+        26,
+        0
+       ],
+       [
+        29,
+        8
+       ],
+       [
+        27,
+        14
+       ],
+       [
+        31,
+        20
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Sheet",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Wall",
+      "edges": [
+       [
+        29,
+        8,
+        5
+       ]
+      ],
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "Sheet",
+       "Wall"
+      ]
+     }
+    }
+   ],
+   "want": {
+    "faces": 2,
+    "warning": "boundary edges: 6",
+    "how": "4 + 4 edges, one shared"
+   }
+  },
+  {
+   "name": "a curve across the sheet",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSheet",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SSheet",
+      "body_name": "Sheet"
+     }
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "Curve"
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        15,
+        -5,
+        0
+       ],
+       [
+        15,
+        25,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Sheet",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    }
+   ],
+   "want": {
+    "refused": "crosses the sheet"
+   }
+  },
+  {
+   "name": "a tube up to the slanted ellipse on it",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSheet",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "start": [
+       10.0,
+       0.0
+      ],
+      "sweep": 90,
+      "id": "s1"
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SSheet",
+      "distance": 20,
+      "body_name": "Sheet",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "STall",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        22
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "start": [
+       9.84807753012208,
+       -1.7364817766693033
+      ],
+      "sweep": 110,
+      "id": "s1"
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "STall",
+      "distance": 12,
+      "body_name": "Tall",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "STilt",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        26
+       ],
+       "x_dir": [
+        0.9578262852211513,
+        0,
+        0.2873478855663454
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -8,
+        -8
+       ],
+       [
+        14,
+        -8
+       ],
+       [
+        14,
+        14
+       ],
+       [
+        -8,
+        14
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "STilt",
+      "body_name": "Tilt"
+     }
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "Curve"
+     }
+    },
+    {
+     "command": "sketch.intersection_curve",
+     "params": {
+      "a": {
+       "body": "Tall"
+      },
+      "b": {
+       "body": "Tilt"
+      }
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Sheet",
+      "edges": [
+       [
+        7.0710678118654755,
+        7.0710678118654755,
+        20
+       ]
+      ],
+      "up_to": {
+       "sketch": "Curve"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Sheet": 438.4070449666731
+    },
+    "warning": false,
+    "how": "10 (26 pi / 2 + 0.3 x 10): on the tube, so nothing to say"
+   }
+  },
+  {
+   "name": "one prong of a U up to a line over it alone",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SU",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        60,
+        0
+       ],
+       [
+        60,
+        60
+       ],
+       [
+        40,
+        60
+       ],
+       [
+        40,
+        20
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        20,
+        40
+       ],
+       [
+        0,
+        40
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SU",
+      "body_name": "U"
+     }
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "C"
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        0,
+        50,
+        0
+       ],
+       [
+        20,
+        50,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "U",
+      "edges": [
+       [
+        10,
+        40,
+        0
+       ]
+      ],
+      "up_to": {
+       "sketch": "C"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "U": 2600
+    },
+    "warning": false,
+    "how": "2400 + 20 x 10; up to a body there 0.73.0 gives it"
+   }
+  }
+ ]
+}
