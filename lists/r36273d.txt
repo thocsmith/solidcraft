@@ -1,8 +1,0 @@
-kc|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- curve_class::p3
-meas|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- measure::
-sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-sc-clip|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
-fmt-sc|sc|cargo fmt --all --check
-panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
-rednew|root|python3 -I ~/red.py new
-held|root|python3 -I ~/held.py
