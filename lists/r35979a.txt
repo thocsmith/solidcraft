@@ -1,0 +1,8 @@
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_untrim surface_extend
+smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast -- tests::every_entry_point trim_tests
+kernel|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions unrouted
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- untrim eval_surface face_slot format feature_walk extension
+engine|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- untrim cmd::surface::tests:: another_lies_on frames schemas_and_the_key_check_agree every_length_and_point_field
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema surface
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- untrim dialogs_surface

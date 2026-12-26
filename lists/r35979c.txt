@@ -1,0 +1,6 @@
+chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+kern|sc|cargo test -p solidcore --test delete_inner_loop --no-fail-fast
+ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- untrim
+fmt-sc|sc|cargo fmt --check
+clippy-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops -p solidcore --all-targets -- -D warnings
+panic|sc|bash ~/drafts-panic-sites.sh
