@@ -1,4 +1,0 @@
-cli|root|cargo build -p solidcraft-cli
-sweep|root|python3 ~/sweep.py "$PWD/target/debug/solidcraft-cli" 1000 2
-same|root|python3 ~/verify.py compare ~/same-073.json "$PWD/target/debug/solidcraft-cli" ~/same.json
-hand|root|python3 ~/verify.py run "$PWD/target/debug/solidcraft-cli" ~/cases.json --vary small,turn,undo
