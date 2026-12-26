@@ -1,0 +1,2 @@
+cli|root|cargo build -p solidcraft-cli
+probe|root|python3 ~/x/read.py target/debug/solidcraft-cli ~/x/body.json b.out; cat b.out

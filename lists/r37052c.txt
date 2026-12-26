@@ -1,6 +1,0 @@
-gate-chk-sc|sc|cargo check -p solidcore-ops --tests
-gate-chk|root|cargo check -p solidcraft-kernel-solidcore --all-targets
-ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_trim midsurface
-cli|root|cargo build -p solidcraft-cli
-slant|root|JOBS=4 python3 ~/x/read.py target/debug/solidcraft-cli ~/x/slant.json slant.out > slant.txt; cat slant.txt; echo RESULT; python3 -c "import json,zlib,base64;print(base64.b64encode(zlib.compress(open('slant.out','rb').read(),9)).decode())"
-lane|root|cd ~/x && python3 -B verify.py compare lane-073.json "$OLDPWD/target/debug/solidcraft-cli" lane/ext-sides lane/ext-lines lane/ext-curved lane/geo-knot --jobs 4 --timeout 300
