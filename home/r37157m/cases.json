@@ -1,0 +1,861 @@
+{
+ "cases": [
+  {
+   "name": "one side, as the release",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "Rect"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       0,
+       0
+      ],
+      "p1": [
+       40,
+       30
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "Rect",
+      "body_name": "Plate"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "Mark"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        30
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "C"
+     }
+    },
+    {
+     "command": "surface.offset_curve",
+     "params": {
+      "face": [
+       30,
+       15,
+       0
+      ],
+      "body": "Plate",
+      "from": {
+       "sketch": "Mark",
+       "curve": "l1"
+      },
+      "distance": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.split_face",
+     "params": {
+      "body": "Plate",
+      "faces": [
+       [
+        35,
+        15,
+        0
+       ]
+      ],
+      "sketch": "C"
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Plate": 1200
+    },
+    "faces": 2,
+    "how": "40*30, cut once"
+   }
+  },
+  {
+   "name": "two links, as the release",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "Rect"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       0,
+       0
+      ],
+      "p1": [
+       40,
+       30
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "Rect",
+      "body_name": "Plate"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "Mark"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        30
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "C"
+     }
+    },
+    {
+     "command": "surface.offset_curve",
+     "params": {
+      "face": [
+       30,
+       15,
+       0
+      ],
+      "body": "Plate",
+      "from": {
+       "sketch": "Mark",
+       "curve": "l1"
+      },
+      "distance": 5
+     }
+    },
+    {
+     "command": "surface.offset_curve",
+     "params": {
+      "face": [
+       30,
+       15,
+       0
+      ],
+      "body": "Plate",
+      "from": {
+       "sketch": "Mark",
+       "curve": "l1"
+      },
+      "distance": 3,
+      "flip": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.split_face",
+     "params": {
+      "body": "Plate",
+      "faces": [
+       [
+        20,
+        15,
+        0
+       ]
+      ],
+      "sketch": "C"
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Plate": 1200
+    },
+    "faces": 3,
+    "how": "40*30, cut twice"
+   }
+  },
+  {
+   "name": "both sides in one link",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "Rect"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       0,
+       0
+      ],
+      "p1": [
+       40,
+       30
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "Rect",
+      "body_name": "Plate"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "Mark"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        30
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "C"
+     }
+    },
+    {
+     "command": "surface.offset_curve",
+     "params": {
+      "face": [
+       30,
+       15,
+       0
+      ],
+      "body": "Plate",
+      "from": {
+       "sketch": "Mark",
+       "curve": "l1"
+      },
+      "distance": 5,
+      "distance2": 3
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.split_face",
+     "params": {
+      "body": "Plate",
+      "faces": [
+       [
+        20,
+        15,
+        0
+       ]
+      ],
+      "sketch": "C"
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Plate": 1200
+    },
+    "faces": 3,
+    "how": "40*30, cut twice"
+   }
+  },
+  {
+   "name": "both sides, equal, flipped",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "Rect"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       0,
+       0
+      ],
+      "p1": [
+       40,
+       30
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "Rect",
+      "body_name": "Plate"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "Mark"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        30
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "C"
+     }
+    },
+    {
+     "command": "surface.offset_curve",
+     "params": {
+      "face": [
+       30,
+       15,
+       0
+      ],
+      "body": "Plate",
+      "from": {
+       "sketch": "Mark",
+       "curve": "l1"
+      },
+      "distance": 5,
+      "both_sides": true,
+      "flip": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.split_face",
+     "params": {
+      "body": "Plate",
+      "faces": [
+       [
+        20,
+        15,
+        0
+       ]
+      ],
+      "sketch": "C"
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Plate": 1200
+    },
+    "faces": 3,
+    "how": "40*30, cut twice"
+   }
+  },
+  {
+   "name": "both sides of a circle",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "Rect"
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "diameter": 40
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "Rect",
+      "body_name": "Plate"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "Mark"
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "diameter": 20
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "C"
+     }
+    },
+    {
+     "command": "surface.offset_curve",
+     "params": {
+      "face": [
+       15,
+       0,
+       0
+      ],
+      "body": "Plate",
+      "from": {
+       "sketch": "Mark",
+       "curve": "c1"
+      },
+      "distance": 4,
+      "distance2": 3,
+      "tolerance": 1e-05
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.split_face",
+     "params": {
+      "body": "Plate",
+      "faces": [
+       [
+        10,
+        0,
+        0
+       ]
+      ],
+      "sketch": "C"
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Plate": 1256.6370614359173
+    },
+    "faces": 3,
+    "how": "pi*20^2: disc, ring, rim"
+   },
+   "tol": 0.0001
+  },
+  {
+   "name": "both sides of a smooth edge",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "S"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       20,
+       10
+      ],
+      "start": [
+       20,
+       0
+      ],
+      "end": [
+       30,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "S",
+      "curves": [
+       "l1",
+       "a1"
+      ],
+      "distance": 10,
+      "body_name": "Plate"
+     }
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "C"
+     }
+    },
+    {
+     "command": "surface.offset_curve",
+     "params": {
+      "face": [
+       10,
+       0,
+       5
+      ],
+      "body": "Plate",
+      "from": {
+       "edge": [
+        20,
+        0,
+        5
+       ]
+      },
+      "distance": 5,
+      "distance2": 4,
+      "tolerance": 1e-05
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.split_face",
+     "params": {
+      "body": "Plate",
+      "faces": [
+       [
+        10,
+        0,
+        5
+       ],
+       [
+        30,
+        10,
+        5
+       ]
+      ],
+      "sketch": "C"
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Plate": 357.0796326794897
+    },
+    "faces": 4,
+    "how": "10*(20+5pi), each face cut once"
+   },
+   "tol": 0.0001
+  },
+  {
+   "name": "the second side off the plate",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "Rect"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       0,
+       0
+      ],
+      "p1": [
+       40,
+       30
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "Rect",
+      "body_name": "Plate"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "Mark"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        30
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "C"
+     }
+    },
+    {
+     "command": "surface.offset_curve",
+     "params": {
+      "face": [
+       30,
+       15,
+       0
+      ],
+      "body": "Plate",
+      "from": {
+       "sketch": "Mark",
+       "curve": "l1"
+      },
+      "distance": 5,
+      "distance2": 25
+     }
+    }
+   ],
+   "want": {
+    "refused": "on the second side"
+   }
+  },
+  {
+   "name": "an edge with nothing across it",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "Rect"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       0,
+       0
+      ],
+      "p1": [
+       40,
+       30
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "Rect",
+      "body_name": "Plate"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "Mark"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        30
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "C"
+     }
+    },
+    {
+     "command": "surface.offset_curve",
+     "params": {
+      "face": [
+       30,
+       15,
+       0
+      ],
+      "body": "Plate",
+      "from": {
+       "edge": [
+        20,
+        0,
+        0
+       ]
+      },
+      "distance": 5,
+      "distance2": 3
+     }
+    }
+   ],
+   "want": {
+    "refused": "the face ends at this edge"
+   }
+  }
+ ]
+}
