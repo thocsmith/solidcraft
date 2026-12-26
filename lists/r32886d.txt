@@ -1,5 +1,8 @@
-engine|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- sketch_rebuild spline
-clip|root|cargo clippy -p solidcraft-sketch -p solidcraft-engine --all-targets -- -D warnings
+gate-eng|root|cargo check -p solidcraft-engine -p solidcraft-ui-egui --tests
+eng-new|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- midsurface_steps_tests
+red|root|bash ~/red.sh
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
