@@ -1,0 +1,4 @@
+gate-eng|root|cargo check -p solidcraft-engine --tests
+eng-proj|root|cargo test -p solidcraft-engine --lib -- cmd::sketch_project:: cmd::sketch_links:: cmd::sketch_modify:: cmd::sketch::drag_live_tests:: cmd::sketch_drag:: cmd::sketch_constraints:: cmd::sketch_create:: cmd::sketch_divide:: cmd::sketch_corner
+eng-open|root|cargo test -p solidcraft-engine --lib -- open_saved_model cap_names timeline_edit view::
+eng-schema|root|cargo test -p solidcraft-engine --test integration -- unit::schema schemas_and_the_key_check_agree
