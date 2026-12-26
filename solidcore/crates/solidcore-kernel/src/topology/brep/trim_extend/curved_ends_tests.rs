@@ -467,6 +467,7 @@ fn a_side_at_an_inside_corner_ends_on_its_neighbour_on_every_surface() {
 /// beside the wall, 5 by 3.75 / 2.
 #[test]
 fn a_curved_side_carried_on_to_its_neighbour_is_one_edge() {
+    type Path = Box<dyn Fn(f64) -> [f64; 2]>;
     let mut k = Kernel::default();
     let a = det::atan2(4.0, 3.0);
     let (old, new) = (50.0 / 3.0, 65.0 / 3.0);
@@ -475,7 +476,6 @@ fn a_curved_side_carried_on_to_its_neighbour_is_one_edge() {
         - 0.5 * old * old * (PI - 2.0 * a)
         + 5.0 * (y - 10.0)
         + 9.375;
-    type Path = Box<dyn Fn(f64) -> [f64; 2]>;
     let line = |p: [f64; 2], q: [f64; 2]| -> Path {
         Box::new(move |t| [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t])
     };
