@@ -3604,7 +3604,8 @@ fn a_piece_goes_round_with_a_source_turned_half_round_and_stays_on_a_reversed_on
         let at = along(&sk, &piece);
         assert!(at[0].dist(Vec2::new(-30.0, 0.0) * side) < 1e-5 && at[16].dist(cut_at * side) < 1e-5, "{what}: {at:?}");
         for p in at.iter().map(|p| *p * side) {
-            assert!((p.y - 14.0 + 14.0 * (p.x / 30.0).powi(2)).abs() < 1e-8, "{what}: {p:?}");
+            let u = p.x / 30.0;
+            assert!((p.y - 14.0 + 14.0 * u * u).abs() < 1e-8, "{what}: {p:?}");
         }
         assert_refreshed(&sk, what);
     }
