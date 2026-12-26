@@ -1,0 +1,4 @@
+gate-sc|root|cargo check --manifest-path solidcore/Cargo.toml -p solidcore-ops --test ops
+sc-dbg|root|cargo test --manifest-path solidcore/Cargo.toml -p solidcore-ops --test ops -- offset_face_sheet:: --nocapture --test-threads=1
+cli|root|cargo build -p solidcraft-cli
+sweep|root|python3 ~/sweep.py target/debug/solidcraft-cli 400 1
