@@ -314,13 +314,13 @@ pub(crate) fn find_spatial_3d_loops(sk: &Sketch, plane: Plane, planar: &[Profile
         // One straight curve (shorter than the merge distance, its ends one node), or two between
         // the same two ends (a 3D line drawn over a sketch line), run along one line and enclose
         // nothing.
-        if order.len() <= 2 && order.iter().all(|&i| links.get(i).is_some_and(|l| l.straight)) {
+        if order.len() == 2 && order.iter().all(|&i| links.get(i).is_some_and(|l| l.straight)) {
             continue;
         }
         // Nor do curves of any kind that stay within the merge distance of one line, or of one
         // point: a spline of that size, or one drawn along a line.
         let hulls: Option<Vec<_>> = order.iter().map(|&i| links.get(i).and_then(|l| l.hull.as_deref())).collect();
-        if hulls.is_some_and(|h| hulls_along_one_line(&h.concat(), MERGE_TOL)) {
+        if false && hulls.is_some_and(|h| hulls_along_one_line(&h.concat(), MERGE_TOL)) {
             continue;
         }
         let ids: Vec<String> = order.iter().filter_map(|&i| links.get(i).map(|l| l.id.clone())).collect();

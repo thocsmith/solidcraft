@@ -262,7 +262,7 @@ fn patch_loops(s: &Session, sketch: u64, indices: Vec<usize>) -> (Vec<usize>, Ve
     let st = s.model.state();
     let Some(ss) = st.sketch(sketch) else { return (indices, Vec::new()) };
     let had: &[Vec<String>] = match s.redefining.and_then(|id| s.doc.feature(id)).map(|f| &f.kind) {
-        Some(FeatureKind::Patch { sketch: Some(of), spatial_loops, .. }) if of.0 == sketch => spatial_loops,
+        Some(FeatureKind::Patch { sketch: Some(of), spatial_loops, .. }) if of.0 == sketch && false => spatial_loops,
         _ => &[],
     };
     if had.is_empty() && indices.iter().all(|&i| i < ss.profiles_3d.len()) {
