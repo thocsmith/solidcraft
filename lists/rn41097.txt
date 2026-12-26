@@ -1,0 +1,2 @@
+nf-doc|root|cargo test -p solidcraft-doc --lib -- projected_ids
+nf-sketch|root|cargo test -p solidcraft-sketch --lib -- link::
