@@ -1,0 +1,5240 @@
+{
+ "cases": [
+  {
+   "name": "split face by offset",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -6,
+        0
+       ],
+       [
+        -2,
+        6
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        6,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.offset",
+     "params": {
+      "body": "P",
+      "faces": [
+       [
+        0,
+        4.5,
+        10
+       ]
+      ],
+      "distance": 2,
+      "body_name": "Q"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -10,
+        -5
+       ],
+       [
+        10,
+        -5
+       ],
+       [
+        10,
+        15
+       ],
+       [
+        -10,
+        15
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F"
+     }
+    },
+    {
+     "command": "solid.split_face",
+     "params": {
+      "body": "F",
+      "faces": [
+       [
+        0,
+        -4,
+        0
+       ]
+      ],
+      "tool": {
+       "body": "Q",
+       "point": [
+        0,
+        2.5,
+        10
+       ]
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "F": 400
+    },
+    "how": "cutting takes no area"
+   },
+   "tol": 0.0001
+  },
+  {
+   "name": "trim by offset",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -6,
+        0
+       ],
+       [
+        -2,
+        6
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        6,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.offset",
+     "params": {
+      "body": "P",
+      "faces": [
+       [
+        0,
+        4.5,
+        10
+       ]
+      ],
+      "distance": 2,
+      "body_name": "Q"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -10,
+        -5
+       ],
+       [
+        10,
+        -5
+       ],
+       [
+        10,
+        15
+       ],
+       [
+        -10,
+        15
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F"
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "F",
+      "tool": {
+       "body": "Q",
+       "point": [
+        0,
+        2.5,
+        10
+       ]
+      },
+      "keep": [
+       0,
+       -4,
+       0
+      ]
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "F": 64.0360863
+    },
+    "how": "64.03609 = the area under the offset curve carried on straight to y = -5, integrated (offset_definition_saved.rs)"
+   },
+   "tol": 0.0001
+  },
+  {
+   "name": "split body by offset",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -6,
+        0
+       ],
+       [
+        -2,
+        6
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        6,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.offset",
+     "params": {
+      "body": "P",
+      "faces": [
+       [
+        0,
+        4.5,
+        10
+       ]
+      ],
+      "distance": 2,
+      "body_name": "Q"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -10,
+        -5
+       ],
+       [
+        10,
+        -5
+       ],
+       [
+        10,
+        15
+       ],
+       [
+        -10,
+        15
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 20,
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.split_body",
+     "params": {
+      "body": "B",
+      "tool": {
+       "body": "Q",
+       "point": [
+        0,
+        2.5,
+        10
+       ]
+      }
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "B": 6719.278274,
+     "B (1)": 1280.7217259999998
+    },
+    "how": "20 x 64.03609 = the area under the offset curve carried on straight to y = -5, integrated (offset_definition_saved.rs)"
+   },
+   "tol": 0.0001
+  },
+  {
+   "name": "split face by thicken",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -6,
+        0
+       ],
+       [
+        -2,
+        6
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        6,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "P"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -10,
+        -5
+       ],
+       [
+        10,
+        -5
+       ],
+       [
+        10,
+        15
+       ],
+       [
+        -10,
+        15
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F"
+     }
+    },
+    {
+     "command": "solid.split_face",
+     "params": {
+      "body": "F",
+      "faces": [
+       [
+        0,
+        -4,
+        0
+       ]
+      ],
+      "tool": {
+       "body": "T",
+       "point": [
+        0,
+        2.5,
+        10
+       ]
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "F": 400
+    },
+    "how": "cutting takes no area"
+   },
+   "tol": 0.0001
+  },
+  {
+   "name": "trim by thicken",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -6,
+        0
+       ],
+       [
+        -2,
+        6
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        6,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "P"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -10,
+        -5
+       ],
+       [
+        10,
+        -5
+       ],
+       [
+        10,
+        15
+       ],
+       [
+        -10,
+        15
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F"
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "F",
+      "tool": {
+       "body": "T",
+       "point": [
+        0,
+        2.5,
+        10
+       ]
+      },
+      "keep": [
+       0,
+       -4,
+       0
+      ]
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "F": 64.0360863
+    },
+    "how": "64.03609 = the area under the offset curve carried on straight to y = -5, integrated (offset_definition_saved.rs)"
+   },
+   "tol": 0.0001
+  },
+  {
+   "name": "split body by thicken",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -6,
+        0
+       ],
+       [
+        -2,
+        6
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        6,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "P"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -10,
+        -5
+       ],
+       [
+        10,
+        -5
+       ],
+       [
+        10,
+        15
+       ],
+       [
+        -10,
+        15
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 20,
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.split_body",
+     "params": {
+      "body": "B",
+      "tool": {
+       "body": "T",
+       "point": [
+        0,
+        2.5,
+        10
+       ]
+      }
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "B": 6719.278274,
+     "B (1)": 1280.7217259999998
+    },
+    "how": "20 x 64.03609 = the area under the offset curve carried on straight to y = -5, integrated (offset_definition_saved.rs)"
+   },
+   "tol": 0.0001
+  },
+  {
+   "name": "fillet offset",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -15,
+        0
+       ],
+       [
+        -5,
+        6
+       ],
+       [
+        5,
+        6
+       ],
+       [
+        15,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.offset",
+     "params": {
+      "body": "P",
+      "faces": [
+       [
+        0,
+        4.5,
+        10
+       ]
+      ],
+      "distance": 2,
+      "body_name": "Q"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SG",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -20,
+        -20
+       ],
+       [
+        20,
+        -20
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        -20,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SG",
+      "body_name": "G"
+     }
+    },
+    {
+     "command": "surface.fillet",
+     "params": {
+      "a": {
+       "body": "Q",
+       "point": [
+        0,
+        2.5,
+        18
+       ]
+      },
+      "b": {
+       "body": "G",
+       "point": [
+        0,
+        -2.5,
+        0
+       ]
+      },
+      "radius": 2,
+      "extend": true
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Q": 1501.13244
+    },
+    "how": "offset_definition_saved.rs"
+   },
+   "tol": 2e-05,
+   "vary": [
+    "small",
+    "large",
+    "turn",
+    "far",
+    "undo",
+    "saved"
+   ]
+  },
+  {
+   "name": "fillet thicken",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -15,
+        0
+       ],
+       [
+        -5,
+        6
+       ],
+       [
+        5,
+        6
+       ],
+       [
+        15,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "P"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SG",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -20,
+        -20
+       ],
+       [
+        20,
+        -20
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        -20,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SG",
+      "body_name": "G"
+     }
+    },
+    {
+     "command": "surface.fillet",
+     "params": {
+      "a": {
+       "body": "T",
+       "point": [
+        0,
+        2.5,
+        18
+       ]
+      },
+      "b": {
+       "body": "G",
+       "point": [
+        0,
+        -2.5,
+        0
+       ]
+      },
+      "radius": 2,
+      "extend": true
+     }
+    }
+   ],
+   "tol": 2e-05,
+   "vary": [
+    "small",
+    "large",
+    "turn",
+    "far",
+    "undo",
+    "saved"
+   ]
+  },
+  {
+   "name": "ring offset",
+   "commands": [
+    {
+     "command": "surface.from_net",
+     "params": {
+      "net": {
+       "degree": {
+        "u": 2,
+        "v": 2
+       },
+       "knots": {
+        "u": [
+         0,
+         0,
+         0,
+         1,
+         1,
+         1
+        ],
+        "v": [
+         0,
+         0,
+         0,
+         1,
+         1,
+         1
+        ]
+       },
+       "control_points": [
+        [
+         [
+          25,
+          0,
+          0
+         ],
+         [
+          25,
+          0,
+          5
+         ],
+         [
+          20,
+          0,
+          5
+         ]
+        ],
+        [
+         [
+          25,
+          25,
+          0
+         ],
+         [
+          25,
+          25,
+          5
+         ],
+         [
+          20,
+          20,
+          5
+         ]
+        ],
+        [
+         [
+          0,
+          25,
+          0
+         ],
+         [
+          0,
+          25,
+          5
+         ],
+         [
+          0,
+          20,
+          5
+         ]
+        ]
+       ],
+       "weights": [
+        [
+         1,
+         0.7071067811865476,
+         1
+        ],
+        [
+         0.7071067811865476,
+         0.5000000000000001,
+         0.7071067811865476
+        ],
+        [
+         1,
+         0.7071067811865476,
+         1
+        ]
+       ]
+      },
+      "body_name": "R"
+     }
+    },
+    {
+     "command": "surface.offset",
+     "params": {
+      "body": "R",
+      "faces": [
+       [
+        17.67766952966369,
+        17.67766952966369,
+        0
+       ]
+      ],
+      "distance": 2,
+      "body_name": "Q"
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Q": 422.40517405107744
+    },
+    "how": "quarter of quarter of the torus 20, 7: (pi/2)(20 (pi/2) 7 + 49)"
+   },
+   "tol": 2e-05
+  },
+  {
+   "name": "ring offset twice",
+   "commands": [
+    {
+     "command": "surface.from_net",
+     "params": {
+      "net": {
+       "degree": {
+        "u": 2,
+        "v": 2
+       },
+       "knots": {
+        "u": [
+         0,
+         0,
+         0,
+         1,
+         1,
+         1
+        ],
+        "v": [
+         0,
+         0,
+         0,
+         1,
+         1,
+         1
+        ]
+       },
+       "control_points": [
+        [
+         [
+          25,
+          0,
+          0
+         ],
+         [
+          25,
+          0,
+          5
+         ],
+         [
+          20,
+          0,
+          5
+         ]
+        ],
+        [
+         [
+          25,
+          25,
+          0
+         ],
+         [
+          25,
+          25,
+          5
+         ],
+         [
+          20,
+          20,
+          5
+         ]
+        ],
+        [
+         [
+          0,
+          25,
+          0
+         ],
+         [
+          0,
+          25,
+          5
+         ],
+         [
+          0,
+          20,
+          5
+         ]
+        ]
+       ],
+       "weights": [
+        [
+         1,
+         0.7071067811865476,
+         1
+        ],
+        [
+         0.7071067811865476,
+         0.5000000000000001,
+         0.7071067811865476
+        ],
+        [
+         1,
+         0.7071067811865476,
+         1
+        ]
+       ]
+      },
+      "body_name": "R"
+     }
+    },
+    {
+     "command": "surface.offset",
+     "params": {
+      "body": "R",
+      "faces": [
+       [
+        17.67766952966369,
+        17.67766952966369,
+        0
+       ]
+      ],
+      "distance": 2,
+      "body_name": "Q"
+     }
+    },
+    {
+     "command": "surface.offset",
+     "params": {
+      "body": "Q",
+      "faces": [
+       [
+        19.091883092036785,
+        19.091883092036785,
+        0
+       ]
+      ],
+      "distance": -1,
+      "body_name": "Q2"
+     }
+    }
+   ],
+   "tol": 0.0001
+  },
+  {
+   "name": "flat net offset",
+   "commands": [
+    {
+     "command": "surface.from_net",
+     "params": {
+      "net": {
+       "degree": {
+        "u": 3,
+        "v": 3
+       },
+       "knots": {
+        "u": [
+         0,
+         0,
+         0,
+         0,
+         1,
+         1,
+         1,
+         1
+        ],
+        "v": [
+         0,
+         0,
+         0,
+         0,
+         1,
+         1,
+         1,
+         1
+        ]
+       },
+       "control_points": [
+        [
+         [
+          0,
+          0,
+          0
+         ],
+         [
+          0,
+          10,
+          0
+         ],
+         [
+          0,
+          20,
+          0
+         ],
+         [
+          0,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          10,
+          0,
+          0
+         ],
+         [
+          10,
+          10,
+          0
+         ],
+         [
+          10,
+          20,
+          0
+         ],
+         [
+          10,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          20,
+          0,
+          0
+         ],
+         [
+          20,
+          10,
+          0
+         ],
+         [
+          20,
+          20,
+          0
+         ],
+         [
+          20,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          30,
+          0,
+          0
+         ],
+         [
+          30,
+          10,
+          0
+         ],
+         [
+          30,
+          20,
+          0
+         ],
+         [
+          30,
+          30,
+          0
+         ]
+        ]
+       ]
+      },
+      "body_name": "R"
+     }
+    },
+    {
+     "command": "surface.offset",
+     "params": {
+      "body": "R",
+      "faces": [
+       [
+        15,
+        15,
+        0
+       ]
+      ],
+      "distance": 2,
+      "body_name": "Q"
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "Q": 900
+    },
+    "how": "30 x 30"
+   }
+  },
+  {
+   "name": "flat net offset cuts",
+   "commands": [
+    {
+     "command": "surface.from_net",
+     "params": {
+      "net": {
+       "degree": {
+        "u": 3,
+        "v": 3
+       },
+       "knots": {
+        "u": [
+         0,
+         0,
+         0,
+         0,
+         1,
+         1,
+         1,
+         1
+        ],
+        "v": [
+         0,
+         0,
+         0,
+         0,
+         1,
+         1,
+         1,
+         1
+        ]
+       },
+       "control_points": [
+        [
+         [
+          0,
+          0,
+          0
+         ],
+         [
+          0,
+          10,
+          0
+         ],
+         [
+          0,
+          20,
+          0
+         ],
+         [
+          0,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          10,
+          0,
+          0
+         ],
+         [
+          10,
+          10,
+          0
+         ],
+         [
+          10,
+          20,
+          0
+         ],
+         [
+          10,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          20,
+          0,
+          0
+         ],
+         [
+          20,
+          10,
+          0
+         ],
+         [
+          20,
+          20,
+          0
+         ],
+         [
+          20,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          30,
+          0,
+          0
+         ],
+         [
+          30,
+          10,
+          0
+         ],
+         [
+          30,
+          20,
+          0
+         ],
+         [
+          30,
+          30,
+          0
+         ]
+        ]
+       ]
+      },
+      "body_name": "R"
+     }
+    },
+    {
+     "command": "surface.offset",
+     "params": {
+      "body": "R",
+      "faces": [
+       [
+        15,
+        15,
+        0
+       ]
+      ],
+      "distance": 2,
+      "body_name": "Q"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -10,
+        -10
+       ],
+       [
+        40,
+        -10
+       ],
+       [
+        40,
+        40
+       ],
+       [
+        -10,
+        40
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 20,
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.split_body",
+     "params": {
+      "body": "B",
+      "tool": {
+       "body": "Q",
+       "point": [
+        15,
+        15,
+        2
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "two faces offset",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -15,
+        0
+       ],
+       [
+        -10,
+        3
+       ],
+       [
+        -5,
+        5
+       ],
+       [
+        0,
+        5
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        5
+       ],
+       [
+        5,
+        5
+       ],
+       [
+        10,
+        3
+       ],
+       [
+        15,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1",
+       "s2"
+      ]
+     }
+    },
+    {
+     "command": "surface.offset",
+     "params": {
+      "body": "P",
+      "faces": [
+       [
+        3,
+        4.7,
+        10
+       ],
+       [
+        -3,
+        4.7,
+        10
+       ]
+      ],
+      "distance": 2,
+      "body_name": "Q"
+     }
+    }
+   ],
+   "tol": 2e-05
+  },
+  {
+   "name": "two faces offset thickened",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -15,
+        0
+       ],
+       [
+        -10,
+        3
+       ],
+       [
+        -5,
+        5
+       ],
+       [
+        0,
+        5
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        5
+       ],
+       [
+        5,
+        5
+       ],
+       [
+        10,
+        3
+       ],
+       [
+        15,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1",
+       "s2"
+      ]
+     }
+    },
+    {
+     "command": "surface.offset",
+     "params": {
+      "body": "P",
+      "faces": [
+       [
+        3,
+        4.7,
+        10
+       ],
+       [
+        -3,
+        4.7,
+        10
+       ]
+      ],
+      "distance": 2,
+      "body_name": "Q"
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "Q"
+      ],
+      "thickness": 1,
+      "body_name": "T"
+     }
+    }
+   ],
+   "tol": 2e-05
+  },
+  {
+   "name": "thickened, a block cut from it",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -6,
+        0
+       ],
+       [
+        -2,
+        6
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        6,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "P"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -3,
+        -10
+       ],
+       [
+        3,
+        -10
+       ],
+       [
+        3,
+        20
+       ],
+       [
+        -3,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 5,
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "T",
+      "tools": [
+       "B"
+      ],
+      "operation": "cut"
+     }
+    }
+   ]
+  },
+  {
+   "name": "thickened, a hole in it",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -6,
+        0
+       ],
+       [
+        -2,
+        6
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        6,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "P"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "solid.hole",
+     "params": {
+      "position": [
+       0,
+       4.5,
+       10
+      ],
+      "direction": [
+       0,
+       -1,
+       0
+      ],
+      "diameter": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "thickened, its face taken",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -6,
+        0
+       ],
+       [
+        -2,
+        6
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        6,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "P"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "surface.offset",
+     "params": {
+      "body": "T",
+      "faces": [
+       [
+        0,
+        2.5,
+        10
+       ]
+      ],
+      "distance": 0,
+      "body_name": "K"
+     }
+    }
+   ]
+  },
+  {
+   "name": "thickened, its far face offset",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -6,
+        0
+       ],
+       [
+        -2,
+        6
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        6,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "P"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "surface.offset",
+     "params": {
+      "body": "T",
+      "faces": [
+       [
+        0,
+        2.5,
+        10
+       ]
+      ],
+      "distance": 0.5,
+      "body_name": "K"
+     }
+    }
+   ],
+   "tol": 2e-05
+  },
+  {
+   "name": "offset extended",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -6,
+        0
+       ],
+       [
+        -2,
+        6
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        6,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.offset",
+     "params": {
+      "body": "P",
+      "faces": [
+       [
+        0,
+        4.5,
+        10
+       ]
+      ],
+      "distance": 2,
+      "body_name": "Q"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Q",
+      "edges": [
+       [
+        0,
+        2.5,
+        25
+       ]
+      ],
+      "distance": 5
+     }
+    }
+   ],
+   "tol": 2e-05
+  },
+  {
+   "name": "offset scaled",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -6,
+        0
+       ],
+       [
+        -2,
+        6
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        6,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.offset",
+     "params": {
+      "body": "P",
+      "faces": [
+       [
+        0,
+        4.5,
+        10
+       ]
+      ],
+      "distance": 2,
+      "body_name": "Q"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "Q"
+      ],
+      "factor": 2
+     }
+    }
+   ],
+   "tol": 2e-05
+  },
+  {
+   "name": "offset mirrored",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -6,
+        0
+       ],
+       [
+        -2,
+        6
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        6,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.offset",
+     "params": {
+      "body": "P",
+      "faces": [
+       [
+        0,
+        4.5,
+        10
+       ]
+      ],
+      "distance": 2,
+      "body_name": "Q"
+     }
+    },
+    {
+     "command": "solid.mirror",
+     "params": {
+      "bodies": [
+       "Q"
+      ],
+      "plane": "YZ"
+     }
+    }
+   ],
+   "tol": 2e-05
+  },
+  {
+   "name": "thickened, holes in its kept side",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -15,
+        0
+       ],
+       [
+        -5,
+        6
+       ],
+       [
+        5,
+        6
+       ],
+       [
+        15,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "P"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "solid.hole",
+     "params": {
+      "position": [
+       0,
+       2.5,
+       10
+      ],
+      "direction": [
+       0,
+       1,
+       0
+      ],
+      "diameter": 3
+     }
+    },
+    {
+     "command": "solid.hole",
+     "params": {
+      "position": [
+       0,
+       2.5,
+       2
+      ],
+      "direction": [
+       0,
+       1,
+       0
+      ],
+      "diameter": 2,
+      "depth": 1
+     }
+    }
+   ]
+  },
+  {
+   "name": "thickened, a slanted hole in its kept side",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -15,
+        0
+       ],
+       [
+        -5,
+        6
+       ],
+       [
+        5,
+        6
+       ],
+       [
+        15,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "P"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "solid.hole",
+     "params": {
+      "position": [
+       0,
+       2.5,
+       10
+      ],
+      "direction": [
+       0.6,
+       0.8,
+       0
+      ],
+      "diameter": 3
+     }
+    }
+   ]
+  },
+  {
+   "name": "thickened, a wide counterbore in its kept side",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -15,
+        0
+       ],
+       [
+        -5,
+        6
+       ],
+       [
+        5,
+        6
+       ],
+       [
+        15,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "P"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "solid.hole",
+     "params": {
+      "position": [
+       0,
+       2.5,
+       10
+      ],
+      "direction": [
+       0,
+       1,
+       0
+      ],
+      "diameter": 3,
+      "type": "counterbore",
+      "cb_diameter": 8,
+      "cb_depth": 0.5
+     }
+    }
+   ]
+  },
+  {
+   "name": "thickened, rounded along its kept side",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -15,
+        0
+       ],
+       [
+        -5,
+        6
+       ],
+       [
+        5,
+        6
+       ],
+       [
+        15,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "P"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "edges": [
+       [
+        0,
+        2.5,
+        25
+       ]
+      ],
+      "radius": 0.5
+     }
+    }
+   ],
+   "tol": 2e-05
+  },
+  {
+   "name": "thickened, chamfered along its kept side",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -15,
+        0
+       ],
+       [
+        -5,
+        6
+       ],
+       [
+        5,
+        6
+       ],
+       [
+        15,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "P"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "solid.chamfer",
+     "params": {
+      "edges": [
+       [
+        0,
+        2.5,
+        25
+       ]
+      ],
+      "distance": 0.5
+     }
+    }
+   ],
+   "tol": 2e-05
+  },
+  {
+   "name": "thickened, its kept face moved",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        -15,
+        0
+       ],
+       [
+        -5,
+        6
+       ],
+       [
+        5,
+        6
+       ],
+       [
+        15,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 30,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "P"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "solid.offset_face",
+     "params": {
+      "body": "T",
+      "faces": [
+       [
+        0,
+        2.5,
+        10
+       ]
+      ],
+      "distance": 0.5
+     }
+    }
+   ],
+   "tol": 2e-05
+  },
+  {
+   "name": "flat net thickened alone",
+   "commands": [
+    {
+     "command": "surface.from_net",
+     "params": {
+      "net": {
+       "degree": {
+        "u": 3,
+        "v": 3
+       },
+       "knots": {
+        "u": [
+         0,
+         0,
+         0,
+         0,
+         1,
+         1,
+         1,
+         1
+        ],
+        "v": [
+         0,
+         0,
+         0,
+         0,
+         1,
+         1,
+         1,
+         1
+        ]
+       },
+       "control_points": [
+        [
+         [
+          0,
+          0,
+          0
+         ],
+         [
+          0,
+          10,
+          0
+         ],
+         [
+          0,
+          20,
+          0
+         ],
+         [
+          0,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          10,
+          0,
+          0
+         ],
+         [
+          10,
+          10,
+          0
+         ],
+         [
+          10,
+          20,
+          0
+         ],
+         [
+          10,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          20,
+          0,
+          0
+         ],
+         [
+          20,
+          10,
+          0
+         ],
+         [
+          20,
+          20,
+          0
+         ],
+         [
+          20,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          30,
+          0,
+          0
+         ],
+         [
+          30,
+          10,
+          0
+         ],
+         [
+          30,
+          20,
+          0
+         ],
+         [
+          30,
+          30,
+          0
+         ]
+        ]
+       ]
+      },
+      "body_name": "R"
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "R"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    }
+   ],
+   "tol": 2e-05
+  },
+  {
+   "name": "flat net thickened hole up",
+   "commands": [
+    {
+     "command": "surface.from_net",
+     "params": {
+      "net": {
+       "degree": {
+        "u": 3,
+        "v": 3
+       },
+       "knots": {
+        "u": [
+         0,
+         0,
+         0,
+         0,
+         1,
+         1,
+         1,
+         1
+        ],
+        "v": [
+         0,
+         0,
+         0,
+         0,
+         1,
+         1,
+         1,
+         1
+        ]
+       },
+       "control_points": [
+        [
+         [
+          0,
+          0,
+          0
+         ],
+         [
+          0,
+          10,
+          0
+         ],
+         [
+          0,
+          20,
+          0
+         ],
+         [
+          0,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          10,
+          0,
+          0
+         ],
+         [
+          10,
+          10,
+          0
+         ],
+         [
+          10,
+          20,
+          0
+         ],
+         [
+          10,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          20,
+          0,
+          0
+         ],
+         [
+          20,
+          10,
+          0
+         ],
+         [
+          20,
+          20,
+          0
+         ],
+         [
+          20,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          30,
+          0,
+          0
+         ],
+         [
+          30,
+          10,
+          0
+         ],
+         [
+          30,
+          20,
+          0
+         ],
+         [
+          30,
+          30,
+          0
+         ]
+        ]
+       ]
+      },
+      "body_name": "R"
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "R"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "solid.hole",
+     "params": {
+      "position": [
+       15,
+       15,
+       0
+      ],
+      "direction": [
+       0,
+       0,
+       1
+      ],
+      "diameter": 5
+     }
+    }
+   ],
+   "tol": 2e-05
+  },
+  {
+   "name": "flat net thickened hole down",
+   "commands": [
+    {
+     "command": "surface.from_net",
+     "params": {
+      "net": {
+       "degree": {
+        "u": 3,
+        "v": 3
+       },
+       "knots": {
+        "u": [
+         0,
+         0,
+         0,
+         0,
+         1,
+         1,
+         1,
+         1
+        ],
+        "v": [
+         0,
+         0,
+         0,
+         0,
+         1,
+         1,
+         1,
+         1
+        ]
+       },
+       "control_points": [
+        [
+         [
+          0,
+          0,
+          0
+         ],
+         [
+          0,
+          10,
+          0
+         ],
+         [
+          0,
+          20,
+          0
+         ],
+         [
+          0,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          10,
+          0,
+          0
+         ],
+         [
+          10,
+          10,
+          0
+         ],
+         [
+          10,
+          20,
+          0
+         ],
+         [
+          10,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          20,
+          0,
+          0
+         ],
+         [
+          20,
+          10,
+          0
+         ],
+         [
+          20,
+          20,
+          0
+         ],
+         [
+          20,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          30,
+          0,
+          0
+         ],
+         [
+          30,
+          10,
+          0
+         ],
+         [
+          30,
+          20,
+          0
+         ],
+         [
+          30,
+          30,
+          0
+         ]
+        ]
+       ]
+      },
+      "body_name": "R"
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "R"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "solid.hole",
+     "params": {
+      "position": [
+       15,
+       15,
+       2
+      ],
+      "direction": [
+       0,
+       0,
+       -1
+      ],
+      "diameter": 5
+     }
+    }
+   ],
+   "tol": 2e-05
+  },
+  {
+   "name": "flat net thickened rounded",
+   "commands": [
+    {
+     "command": "surface.from_net",
+     "params": {
+      "net": {
+       "degree": {
+        "u": 3,
+        "v": 3
+       },
+       "knots": {
+        "u": [
+         0,
+         0,
+         0,
+         0,
+         1,
+         1,
+         1,
+         1
+        ],
+        "v": [
+         0,
+         0,
+         0,
+         0,
+         1,
+         1,
+         1,
+         1
+        ]
+       },
+       "control_points": [
+        [
+         [
+          0,
+          0,
+          0
+         ],
+         [
+          0,
+          10,
+          0
+         ],
+         [
+          0,
+          20,
+          0
+         ],
+         [
+          0,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          10,
+          0,
+          0
+         ],
+         [
+          10,
+          10,
+          0
+         ],
+         [
+          10,
+          20,
+          0
+         ],
+         [
+          10,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          20,
+          0,
+          0
+         ],
+         [
+          20,
+          10,
+          0
+         ],
+         [
+          20,
+          20,
+          0
+         ],
+         [
+          20,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          30,
+          0,
+          0
+         ],
+         [
+          30,
+          10,
+          0
+         ],
+         [
+          30,
+          20,
+          0
+         ],
+         [
+          30,
+          30,
+          0
+         ]
+        ]
+       ]
+      },
+      "body_name": "R"
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "R"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "body": "T",
+      "edges": [
+       [
+        15,
+        0,
+        2
+       ]
+      ],
+      "radius": 0.5
+     }
+    }
+   ],
+   "tol": 2e-05
+  },
+  {
+   "name": "flat net thickened face up",
+   "commands": [
+    {
+     "command": "surface.from_net",
+     "params": {
+      "net": {
+       "degree": {
+        "u": 3,
+        "v": 3
+       },
+       "knots": {
+        "u": [
+         0,
+         0,
+         0,
+         0,
+         1,
+         1,
+         1,
+         1
+        ],
+        "v": [
+         0,
+         0,
+         0,
+         0,
+         1,
+         1,
+         1,
+         1
+        ]
+       },
+       "control_points": [
+        [
+         [
+          0,
+          0,
+          0
+         ],
+         [
+          0,
+          10,
+          0
+         ],
+         [
+          0,
+          20,
+          0
+         ],
+         [
+          0,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          10,
+          0,
+          0
+         ],
+         [
+          10,
+          10,
+          0
+         ],
+         [
+          10,
+          20,
+          0
+         ],
+         [
+          10,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          20,
+          0,
+          0
+         ],
+         [
+          20,
+          10,
+          0
+         ],
+         [
+          20,
+          20,
+          0
+         ],
+         [
+          20,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          30,
+          0,
+          0
+         ],
+         [
+          30,
+          10,
+          0
+         ],
+         [
+          30,
+          20,
+          0
+         ],
+         [
+          30,
+          30,
+          0
+         ]
+        ]
+       ]
+      },
+      "body_name": "R"
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "R"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "solid.offset_face",
+     "params": {
+      "body": "T",
+      "faces": [
+       [
+        15,
+        15,
+        2
+       ]
+      ],
+      "distance": 1
+     }
+    }
+   ],
+   "tol": 2e-05
+  },
+  {
+   "name": "flat net thickened cut",
+   "commands": [
+    {
+     "command": "surface.from_net",
+     "params": {
+      "net": {
+       "degree": {
+        "u": 3,
+        "v": 3
+       },
+       "knots": {
+        "u": [
+         0,
+         0,
+         0,
+         0,
+         1,
+         1,
+         1,
+         1
+        ],
+        "v": [
+         0,
+         0,
+         0,
+         0,
+         1,
+         1,
+         1,
+         1
+        ]
+       },
+       "control_points": [
+        [
+         [
+          0,
+          0,
+          0
+         ],
+         [
+          0,
+          10,
+          0
+         ],
+         [
+          0,
+          20,
+          0
+         ],
+         [
+          0,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          10,
+          0,
+          0
+         ],
+         [
+          10,
+          10,
+          0
+         ],
+         [
+          10,
+          20,
+          0
+         ],
+         [
+          10,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          20,
+          0,
+          0
+         ],
+         [
+          20,
+          10,
+          0
+         ],
+         [
+          20,
+          20,
+          0
+         ],
+         [
+          20,
+          30,
+          0
+         ]
+        ],
+        [
+         [
+          30,
+          0,
+          0
+         ],
+         [
+          30,
+          10,
+          0
+         ],
+         [
+          30,
+          20,
+          0
+         ],
+         [
+          30,
+          30,
+          0
+         ]
+        ]
+       ]
+      },
+      "body_name": "R"
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "R"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        10
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        10,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 5,
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "T",
+      "tools": [
+       "B"
+      ],
+      "operation": "cut"
+     }
+    }
+   ],
+   "tol": 2e-05
+  },
+  {
+   "name": "ring thickened alone",
+   "commands": [
+    {
+     "command": "surface.from_net",
+     "params": {
+      "net": {
+       "degree": {
+        "u": 2,
+        "v": 2
+       },
+       "knots": {
+        "u": [
+         0,
+         0,
+         0,
+         1,
+         1,
+         1
+        ],
+        "v": [
+         0,
+         0,
+         0,
+         1,
+         1,
+         1
+        ]
+       },
+       "control_points": [
+        [
+         [
+          25,
+          0,
+          0
+         ],
+         [
+          25,
+          0,
+          5
+         ],
+         [
+          20,
+          0,
+          5
+         ]
+        ],
+        [
+         [
+          25,
+          25,
+          0
+         ],
+         [
+          25,
+          25,
+          5
+         ],
+         [
+          20,
+          20,
+          5
+         ]
+        ],
+        [
+         [
+          0,
+          25,
+          0
+         ],
+         [
+          0,
+          25,
+          5
+         ],
+         [
+          0,
+          20,
+          5
+         ]
+        ]
+       ],
+       "weights": [
+        [
+         1,
+         0.7071067811865476,
+         1
+        ],
+        [
+         0.7071067811865476,
+         0.5000000000000001,
+         0.7071067811865476
+        ],
+        [
+         1,
+         0.7071067811865476,
+         1
+        ]
+       ]
+      },
+      "body_name": "R"
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "R"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    }
+   ],
+   "tol": 2e-05
+  },
+  {
+   "name": "ring thickened hole in",
+   "commands": [
+    {
+     "command": "surface.from_net",
+     "params": {
+      "net": {
+       "degree": {
+        "u": 2,
+        "v": 2
+       },
+       "knots": {
+        "u": [
+         0,
+         0,
+         0,
+         1,
+         1,
+         1
+        ],
+        "v": [
+         0,
+         0,
+         0,
+         1,
+         1,
+         1
+        ]
+       },
+       "control_points": [
+        [
+         [
+          25,
+          0,
+          0
+         ],
+         [
+          25,
+          0,
+          5
+         ],
+         [
+          20,
+          0,
+          5
+         ]
+        ],
+        [
+         [
+          25,
+          25,
+          0
+         ],
+         [
+          25,
+          25,
+          5
+         ],
+         [
+          20,
+          20,
+          5
+         ]
+        ],
+        [
+         [
+          0,
+          25,
+          0
+         ],
+         [
+          0,
+          25,
+          5
+         ],
+         [
+          0,
+          20,
+          5
+         ]
+        ]
+       ],
+       "weights": [
+        [
+         1,
+         0.7071067811865476,
+         1
+        ],
+        [
+         0.7071067811865476,
+         0.5000000000000001,
+         0.7071067811865476
+        ],
+        [
+         1,
+         0.7071067811865476,
+         1
+        ]
+       ]
+      },
+      "body_name": "R"
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "R"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "solid.hole",
+     "params": {
+      "position": [
+       19.091883092036785,
+       19.091883092036785,
+       0
+      ],
+      "direction": [
+       -0.7071067811865476,
+       -0.7071067811865476,
+       0
+      ],
+      "diameter": 2
+     }
+    }
+   ],
+   "tol": 2e-05
+  },
+  {
+   "name": "ring thickened hole beside",
+   "commands": [
+    {
+     "command": "surface.from_net",
+     "params": {
+      "net": {
+       "degree": {
+        "u": 2,
+        "v": 2
+       },
+       "knots": {
+        "u": [
+         0,
+         0,
+         0,
+         1,
+         1,
+         1
+        ],
+        "v": [
+         0,
+         0,
+         0,
+         1,
+         1,
+         1
+        ]
+       },
+       "control_points": [
+        [
+         [
+          25,
+          0,
+          0
+         ],
+         [
+          25,
+          0,
+          5
+         ],
+         [
+          20,
+          0,
+          5
+         ]
+        ],
+        [
+         [
+          25,
+          25,
+          0
+         ],
+         [
+          25,
+          25,
+          5
+         ],
+         [
+          20,
+          20,
+          5
+         ]
+        ],
+        [
+         [
+          0,
+          25,
+          0
+         ],
+         [
+          0,
+          25,
+          5
+         ],
+         [
+          0,
+          20,
+          5
+         ]
+        ]
+       ],
+       "weights": [
+        [
+         1,
+         0.7071067811865476,
+         1
+        ],
+        [
+         0.7071067811865476,
+         0.5000000000000001,
+         0.7071067811865476
+        ],
+        [
+         1,
+         0.7071067811865476,
+         1
+        ]
+       ]
+      },
+      "body_name": "R"
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "R"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "solid.hole",
+     "params": {
+      "position": [
+       19.091883092036785,
+       19.091883092036785,
+       0
+      ],
+      "direction": [
+       -1,
+       0,
+       0
+      ],
+      "diameter": 2
+     }
+    }
+   ],
+   "tol": 2e-05
+  },
+  {
+   "name": "ring thickened rounded",
+   "commands": [
+    {
+     "command": "surface.from_net",
+     "params": {
+      "net": {
+       "degree": {
+        "u": 2,
+        "v": 2
+       },
+       "knots": {
+        "u": [
+         0,
+         0,
+         0,
+         1,
+         1,
+         1
+        ],
+        "v": [
+         0,
+         0,
+         0,
+         1,
+         1,
+         1
+        ]
+       },
+       "control_points": [
+        [
+         [
+          25,
+          0,
+          0
+         ],
+         [
+          25,
+          0,
+          5
+         ],
+         [
+          20,
+          0,
+          5
+         ]
+        ],
+        [
+         [
+          25,
+          25,
+          0
+         ],
+         [
+          25,
+          25,
+          5
+         ],
+         [
+          20,
+          20,
+          5
+         ]
+        ],
+        [
+         [
+          0,
+          25,
+          0
+         ],
+         [
+          0,
+          25,
+          5
+         ],
+         [
+          0,
+          20,
+          5
+         ]
+        ]
+       ],
+       "weights": [
+        [
+         1,
+         0.7071067811865476,
+         1
+        ],
+        [
+         0.7071067811865476,
+         0.5000000000000001,
+         0.7071067811865476
+        ],
+        [
+         1,
+         0.7071067811865476,
+         1
+        ]
+       ]
+      },
+      "body_name": "R"
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "R"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "edges": [
+       [
+        19.091883092036785,
+        19.091883092036785,
+        0
+       ]
+      ],
+      "radius": 0.5
+     }
+    }
+   ],
+   "tol": 2e-05
+  },
+  {
+   "name": "ring thickened face out",
+   "commands": [
+    {
+     "command": "surface.from_net",
+     "params": {
+      "net": {
+       "degree": {
+        "u": 2,
+        "v": 2
+       },
+       "knots": {
+        "u": [
+         0,
+         0,
+         0,
+         1,
+         1,
+         1
+        ],
+        "v": [
+         0,
+         0,
+         0,
+         1,
+         1,
+         1
+        ]
+       },
+       "control_points": [
+        [
+         [
+          25,
+          0,
+          0
+         ],
+         [
+          25,
+          0,
+          5
+         ],
+         [
+          20,
+          0,
+          5
+         ]
+        ],
+        [
+         [
+          25,
+          25,
+          0
+         ],
+         [
+          25,
+          25,
+          5
+         ],
+         [
+          20,
+          20,
+          5
+         ]
+        ],
+        [
+         [
+          0,
+          25,
+          0
+         ],
+         [
+          0,
+          25,
+          5
+         ],
+         [
+          0,
+          20,
+          5
+         ]
+        ]
+       ],
+       "weights": [
+        [
+         1,
+         0.7071067811865476,
+         1
+        ],
+        [
+         0.7071067811865476,
+         0.5000000000000001,
+         0.7071067811865476
+        ],
+        [
+         1,
+         0.7071067811865476,
+         1
+        ]
+       ]
+      },
+      "body_name": "R"
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "R"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "solid.offset_face",
+     "params": {
+      "body": "T",
+      "faces": [
+       [
+        17.64213562373095,
+        17.64213562373095,
+        4.949747468305833
+       ]
+      ],
+      "distance": 0.5
+     }
+    }
+   ],
+   "tol": 2e-05
+  },
+  {
+   "name": "ring thickened cut",
+   "commands": [
+    {
+     "command": "surface.from_net",
+     "params": {
+      "net": {
+       "degree": {
+        "u": 2,
+        "v": 2
+       },
+       "knots": {
+        "u": [
+         0,
+         0,
+         0,
+         1,
+         1,
+         1
+        ],
+        "v": [
+         0,
+         0,
+         0,
+         1,
+         1,
+         1
+        ]
+       },
+       "control_points": [
+        [
+         [
+          25,
+          0,
+          0
+         ],
+         [
+          25,
+          0,
+          5
+         ],
+         [
+          20,
+          0,
+          5
+         ]
+        ],
+        [
+         [
+          25,
+          25,
+          0
+         ],
+         [
+          25,
+          25,
+          5
+         ],
+         [
+          20,
+          20,
+          5
+         ]
+        ],
+        [
+         [
+          0,
+          25,
+          0
+         ],
+         [
+          0,
+          25,
+          5
+         ],
+         [
+          0,
+          20,
+          5
+         ]
+        ]
+       ],
+       "weights": [
+        [
+         1,
+         0.7071067811865476,
+         1
+        ],
+        [
+         0.7071067811865476,
+         0.5000000000000001,
+         0.7071067811865476
+        ],
+        [
+         1,
+         0.7071067811865476,
+         1
+        ]
+       ]
+      },
+      "body_name": "R"
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "R"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        2
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        15,
+        15
+       ],
+       [
+        25,
+        15
+       ],
+       [
+        25,
+        25
+       ],
+       [
+        15,
+        25
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 10,
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "T",
+      "tools": [
+       "B"
+      ],
+      "operation": "cut"
+     }
+    }
+   ],
+   "tol": 2e-05
+  }
+ ]
+}
