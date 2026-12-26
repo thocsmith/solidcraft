@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"r35416k","sha":"8edbd92ad768f998aef7e745a0c757a572ccfe0b","rows":["gate-sc","kern-sc","clip-ks","gate-ks","ks","eng","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","mrg-chk"]},{"run":"r36289v","sha":"57bd5bdd648fea9f82f33d3b2c3d8f07cb264048","rows":["gate-ks","ks","kern-sc","ops-sc","clip-ks","chk","eng","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","mrg-chk"]}]
+        include: [{"run":"mg36298","sha":"72fc8823013aa513abd799e4a0021c78be5fea49","rows":["gate-chk-sc","gate-chk","ksc","clippy","clippy-sc","panic","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]},{"run":"rk38616b","sha":"72acb37d3ce94d4eaa3691d0744c3dce1d6cb0ed","rows":["panic","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","chkm"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -153,14 +153,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[25] }}
         working-directory: src
         run: $ROW 25
-      - name: ${{ matrix.rows[26] }}
-        if: ${{ !cancelled() && matrix.rows[26] }}
-        working-directory: src
-        run: $ROW 26
-      - name: ${{ matrix.rows[27] }}
-        if: ${{ !cancelled() && matrix.rows[27] }}
-        working-directory: src
-        run: $ROW 27
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end

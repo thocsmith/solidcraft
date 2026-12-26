@@ -1,10 +1,4 @@
-gate-ks|root|cargo check -p solidcraft-kernel-solidcore --tests
-ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_ruled surface_trim surfaces:: fill
-kern-sc|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- surface::ruled_strip
-ops-sc|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- ruled_strip
-clip-ks|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings
-chk|root|cargo check -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --tests
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend ruled
+panic|sc|bash ~/drafts-panic-sites.sh
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
@@ -25,4 +19,4 @@ x-ui-text-ids|root|cargo xtask ui-text-ids
 x-skills|root|cargo xtask skills
 x-format-pending|root|bash scripts/test-format-pending.sh
 x-versions-pending|root|bash scripts/test-result-versions-pending.sh
-mrg-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-engine --tests
+chkm|root|cargo check --workspace --all-targets --message-format short
