@@ -1,1 +1,0 @@
-sc-dbg|root|cargo test --manifest-path solidcore/Cargo.toml -p solidcore-ops --test ops -- offset_face_sheet::the_free offset_face_sheet::a_free --nocapture --test-threads=1
