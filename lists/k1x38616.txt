@@ -1,4 +1,0 @@
-gate-sc|root|cargo check --manifest-path solidcore/Cargo.toml -p solidcore-offset -p solidcore-ops --tests
-sc-sheet|root|cargo test --manifest-path solidcore/Cargo.toml -p solidcore-ops --test ops -- offset_face_sheet:: every_test_file_is_built
-sc-shape|root|cargo test --manifest-path solidcore/Cargo.toml -p solidcore-offset --lib -- offset_faces::sheet_shape on_its_own_turn on_one_turn
-sc-free|root|cargo test --manifest-path solidcore/Cargo.toml -p solidcore-ops --lib -- offset::tests::free_edges
