@@ -1,7 +1,8 @@
-gate-clippy|root|cargo clippy -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
-kstub|root|cargo xtask kernel-stub
-stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
-clean|root|git diff --exit-code --stat HEAD
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+k-extend|root|cargo test -p solidcraft-kernel-solidcore --lib -- surface_extend
+eng-ext|root|cargo test -p solidcraft-engine --lib -- extend a_vertex_saved_with_no_name a_pasted_extension
+eng-schema|root|cargo test -p solidcraft-engine --tests -- schema
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
@@ -22,4 +23,3 @@ x-ui-text-ids|root|cargo xtask ui-text-ids
 x-skills|root|cargo xtask skills
 x-format-pending|root|bash scripts/test-format-pending.sh
 x-versions-pending|root|bash scripts/test-result-versions-pending.sh
-mrg-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
