@@ -395,7 +395,7 @@ pub fn extend_trim_beside(
             "a distance not finite and positive",
         ));
     }
-    let mut beside = Vec::with_capacity(on.len());
+    let mut beside = Vec::new();
     for side in on {
         beside.extend(Beside::of(k, on, side.edge, b.tolerance())?.map(|sheet| (side.edge, sheet)));
     }
