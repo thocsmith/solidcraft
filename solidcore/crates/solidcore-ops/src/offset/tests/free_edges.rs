@@ -4,14 +4,21 @@
 
 use std::f64::consts::{FRAC_1_SQRT_2, PI, SQRT_2};
 
+use solidcore::error::EntityRef;
+use solidcore::geom::attribute::ids;
 use solidcore::kernel::Kernel;
 use solidcore::offset::offset_faces::sheet_shape::FreeEdges;
+use solidcore::offset::offset_faces::OffsetFacesExecutive;
 use solidcore::query::api_queries::edge_closest_point;
 use solidcore::topology::brep::p1::edges;
+use solidcore::topology::edgeuse::p1::edge_is_lamina;
 use solidcore::topology::{Brep, EdgeId};
 
+use super::{all_fixes, edge_at, face, order};
+use crate::blend::{blend, Blend, Corners};
 use crate::sweep::{extrude, planar_faces, Curve, DraftCorner};
-use crate::Body;
+use crate::trim::remove_faces;
+use crate::{make_box, session, Body, Order};
 
 /// The edge of `b` through `at`.
 fn edge_through(k: &Kernel, b: &Brep, at: [f64; 3]) -> EdgeId {
@@ -227,5 +234,48 @@ fn an_arc_across_its_face_keeps_the_face_on_its_side() {
         assert!(!turned(&before, was, &right, is, 2.0), "{more}");
         let (wrong, is) = tube(12.0, 120.0 + more, 240.0 - 2.0 * more, -8.0);
         assert!(turned(&before, was, &wrong, is, 2.0), "{more}");
+    }
+}
+
+/// Every free edge a move leaves is held against the one it was: it carries that edge's number. A box
+/// 40 x 30 x 15 with a rounded upright edge whose round is deleted (4 free edges: the two arcs and the two
+/// sides beside it), and one with a round along its top edge, which the move makes anew, and no
+/// bottom (4 free edges).
+#[test]
+fn every_free_edge_is_known_again_after_a_move() {
+    all_fixes();
+    let on = 4.0 * (1.0 - FRAC_1_SQRT_2);
+    let upright = ([0.0, 0.0, 7.5], [on, on, 7.5]);
+    let along_top = ([20.0, 0.0, 15.0], [20.0, 15.0, 0.0]);
+    // (the only face whose box holds the point)
+    let through =
+        |b: &Body, of: &Order, p: [f64; 3]| face(b, of, |bx| bx.contains_point(p.into(), 1e-6));
+    for (rounded, gone) in [upright, along_top] {
+        let b = make_box([0.0; 3], [40.0, 30.0, 15.0]).unwrap();
+        let edge = edge_at(&b, rounded);
+        blend(&b, Blend::Round, &[edge], &[4.0], &[], Corners::Filled).unwrap();
+        let of = order(&b);
+        let sheet = remove_faces(&b, &of, &[through(&b, &of, gone)]).unwrap();
+        let of = order(&sheet);
+        let top = of.faces[through(&sheet, &of, [28.0, 21.0, 15.0])];
+        let mut numbers = session::with_body("OffsetFaces", &sheet, |k, b| {
+            FreeEdges::marked(b)?;
+            OffsetFacesExecutive::new().offset_faces(k, b, &[top], 2.0)?;
+            let mut numbers = Vec::new();
+            for e in edges(b, None)? {
+                if edge_is_lamina(b, e)? {
+                    let marks = b.entity_attributes(EntityRef::Edge(e));
+                    let mark = marks
+                        .iter()
+                        .find(|(_, a)| a.attribute_id() == ids::FREE_EDGE);
+                    numbers.push(mark.and_then(|(_, a)| a.long_value()));
+                }
+            }
+            Ok(Some(numbers))
+        })
+        .unwrap()
+        .unwrap();
+        numbers.sort_unstable();
+        assert_eq!(numbers, [Some(0), Some(1), Some(2), Some(3)], "{gone:?}");
     }
 }
