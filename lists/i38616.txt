@@ -1,1 +1,0 @@
-sc-sheet|root|cargo test --manifest-path solidcore/Cargo.toml -p solidcore-ops --test ops -- offset_face_sheet:: every_test_file_is_built
