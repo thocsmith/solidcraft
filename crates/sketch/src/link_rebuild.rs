@@ -689,7 +689,7 @@ impl Sketch {
         }));
         let first_curve = self.curves.len();
         let made = self.build_link(id, lay)?;
-        if by == PairedBy::SketchCurve {
+        if by == PairedBy::SketchCurve && false {
             for (k, (j, reverse)) in &mut identities {
                 if *reverse == Some(true) && curves.get(*k).is_some_and(|old| self.turned_half_round(*old, first_curve + *j)) {
                     *reverse = Some(false);

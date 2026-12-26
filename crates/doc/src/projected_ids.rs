@@ -161,28 +161,30 @@ impl Named {
     /// The ids named in sketch `sketch` that it doesn't have.
     fn missing(&self, doc: &Document, sketch: u64) -> BTreeSet<String> {
         let has = |sketch: u64, id: &str| doc.sketch(sketch).is_ok_and(|sk| sk.curve_index(id).is_some() || sk.point_index(id).is_some());
-        let mut missing: BTreeSet<String> = self.in_sketches.get(&sketch).cloned().unwrap_or_default();
+        let unfixed = Named { in_sides: self.in_sides.clone(), in_features: self.in_features.clone(), in_sketches: self.in_sketches.clone(), takes: self.takes.clone(), profiles: BTreeMap::new() };
+        let this = &unfixed;
+        let mut missing: BTreeSet<String> = this.in_sketches.get(&sketch).cloned().unwrap_or_default();
         missing.retain(|id| !has(sketch, id));
         // An id that is only known to be of one of a feature's sketches is another's where that
         // one has it.
         let mut of_any = |feature: &u64, id: &String| {
-            if let Some(sketches) = self.takes.get(feature)
+            if let Some(sketches) = this.takes.get(feature)
                 && sketches.contains(&sketch)
                 && !sketches.iter().any(|sketch| has(*sketch, id))
             {
                 missing.insert(id.clone());
             }
         };
-        for (feature, ids) in &self.in_features {
+        for (feature, ids) in &this.in_features {
             ids.iter().for_each(|id| of_any(feature, id));
         }
-        for (feature, sides) in self.in_sides.iter().filter(|(feature, _)| !self.profiles.contains_key(feature)) {
+        for (feature, sides) in this.in_sides.iter().filter(|(feature, _)| !this.profiles.contains_key(feature)) {
             sides.iter().for_each(|(_, id)| of_any(feature, id));
         }
         // The side of a loft over the curve `s2` of its first section is that curve's, also where
         // another section has an `s2` of its own.
-        for (feature, profiles) in &self.profiles {
-            let sides = self.in_sides.get(feature).into_iter().flatten();
+        for (feature, profiles) in &this.profiles {
+            let sides = this.in_sides.get(feature).into_iter().flatten();
             let of_this = sides.filter(|(place, id)| profiles.get(*place) == Some(&Some(sketch)) && !has(sketch, id));
             missing.extend(of_this.map(|(_, id)| id.clone()));
         }
