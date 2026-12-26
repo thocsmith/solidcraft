@@ -1,0 +1,41 @@
+gate-geo|sc|cargo test -p cad-geom --lib -- level_change
+gate-doc|root|cargo check -p solidcraft-doc --tests
+gate-eng|root|cargo check -p solidcraft-engine -p solidcraft-ui-egui --tests
+eng-new|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- midsurface_steps_tests
+cli|root|cargo build -p solidcraft-cli
+hand|root|python3 ~/verify.py run target/debug/solidcraft-cli ~/cases.json --vary small,large,turn,far,undo --timeout 300 --jobs 3
+default|root|python3 ~/verify.py compare ~/default-073.json target/debug/solidcraft-cli ~/default.json --vary small,large,turn,far --timeout 300 --jobs 3
+eng-saved|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- a_midsurface_of_a_stepped_plate_saved_by_0_72_0 midsurface_stepped_wall_saved midsurface_blend_pairs_saved midsurface_steps_saved
+eng-mid|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- midsurface unit::schema
+doc-mid|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- midsurface format:: feature_walk
+ui-mid|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- dialogs_midsurface
+units|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- schema:: length_fields frames
+red|root|bash ~/red.sh
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
+clip-geo|sc|cargo clippy -p cad-geom --all-targets -- -D warnings
+kstub|root|cargo xtask kernel-stub
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+fmt-sc|sc|cargo fmt --all --check
+panic|sc|bash ~/drafts-panic-sites.sh
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
