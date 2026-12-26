@@ -1,0 +1,2 @@
+cli|root|cargo build -p solidcraft-cli
+lane|root|N=$PWD/target/debug/solidcraft-cli; cd ~/x && python3 -B verify.py run $N lane/ext-sides lane/ext-lines lane/ext-curved lane/geo-knot --jobs 4 --timeout 300 --json lane.out | tail -3; python3 ~/x/z.py lane.out
