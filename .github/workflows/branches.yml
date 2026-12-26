@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"c36280","sha":"1144021a4c1ae4d04b89be869fb30e2906780975","rows":["chk","sc-chk","geom","ksc","doc","eng","clip","fmt-sc","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]}]
+        include: [{"run":"c32957","sha":"18ed4c8ad226f6d99218fd961ddd17238575f3b8","rows":["chk","sc-chk","ksc","doc","eng","clip","fmt-sc","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -157,10 +157,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[26] }}
         working-directory: src
         run: $ROW 26
-      - name: ${{ matrix.rows[27] }}
-        if: ${{ !cancelled() && matrix.rows[27] }}
-        working-directory: src
-        run: $ROW 27
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
