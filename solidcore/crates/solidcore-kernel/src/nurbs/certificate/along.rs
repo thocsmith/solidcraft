@@ -38,11 +38,13 @@ impl RailSpans {
         let middle = 0.5 * (from + to);
         let held = self.spans.iter().find(|([_, end], _)| middle <= *end);
         let ([a, b], [x, y, z, w]) = held
-            .or(self.spans.last())
+            .or_else(|| self.spans.last())
             .ok_or_else(|| failed("a curve without spans"))?;
         let at = |t: f64| ((t - a) / (b - a)).clamp(0.0, 1.0);
         let (low, high) = (at(from.min(to)), at(from.max(to)));
-        if !(low < high) {
+        // (no length either where one is not finite)
+        let has_length = low < high;
+        if !has_length {
             return Err(failed("a piece of a curve of no length"));
         }
         let piece = |f, err: f64| {
@@ -151,8 +153,8 @@ pub fn runs_along(
                 return Ok(false);
             };
             // (one a rounding from an end of the piece stands at it)
-            let at = at.clamp(t[0], t[1]);
-            let on = on.clamp(s[0].min(s[1]), s[0].max(s[1]));
+            let at = at.max(t[0]).min(t[1]);
+            let on = on.max(s[0].min(s[1])).min(s[0].max(s[1]));
             for (t, s) in [([at, t[1]], [on, s[1]]), ([t[0], at], [s[0], on])] {
                 if t[0] < t[1] && s[0] != s[1] {
                     pieces.push((t, s, depth));
