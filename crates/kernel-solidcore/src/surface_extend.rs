@@ -249,10 +249,11 @@ fn extend_meeting(body: &Body, at: &[Vec3], opts: &ExtendOptions, notes: &mut Ve
         }
         // Not returned early: a tangent refusal is taken below.
         ExtendLimit::Distance(d) => {
-            continued(body, at, &picked, d, opts.mode, true).map_err(KernelError::from).and_then(|(out, _, free, said, grew)| {
+            continued(body, at, &picked, d, opts.mode, true).map_err(KernelError::from).and_then(|(out, grown, free, said, grew)| {
                 crosses_nothing_now(&out, &free)?;
                 if body.face_count() == 1 {
-                    notes.extend(runs_back_through_nothing(body, &out, &picked, opts.mode, halts)?);
+                    let moved: Vec<(usize, usize)> = grown.iter().flat_map(|(f, edges)| edges.iter().map(|e| (*e, *f))).collect();
+                    notes.extend(runs_back_through_nothing(body, &out, &moved, opts.mode, halts)?);
                 }
                 notes.extend(grown_faces_run_back_through_nothing(&grew, opts.mode)?);
                 notes.extend(said);
@@ -532,8 +533,9 @@ fn continued(
         // one built long to be trimmed back to a target is measured at the middle, as before:
         // the target, not the length, sets where it ends
         let measure = if exact { Measure::AllAlong } else { Measure::AtMiddle };
-        let (out, notes) = one_face(body, &past_seams(body, at)?, distance, mode, measure, false)?;
-        let past = picked.iter().map(|(e, _)| *e).collect();
+        let (out, notes, moved) = one_face(body, &past_seams(body, at)?, distance, mode, measure, false)?;
+        // the edges the extension moved, not `picked`: at a corner the two can name different ones
+        let past = moved.unwrap_or_else(|| picked.iter().map(|(e, _)| *e).collect());
         return Ok((out, BTreeMap::from([(0, past)]), BTreeSet::new(), notes, Vec::new()));
     }
     let r = body.record();
@@ -601,7 +603,7 @@ fn continued(
                     }),
                     None => one_face(&alone, &points, distance, mode, Measure::AtMiddle, keep_side_splits),
                 };
-                let (longer, _) = extended(keep_side_splits).map_err(|e| (e, false))?;
+                let (longer, ..) = extended(keep_side_splits).map_err(|e| (e, false))?;
                 let mut count = longer.edge_count();
                 if !keep_side_splits && count < alone.edge_count() {
                     // Fewer because a neighbour is gone, or because the pieces of a side were joined
@@ -609,7 +611,7 @@ fn continued(
                     // faces part and the retry keeps them. With its splits kept the face has only
                     // the edges that are gone fewer.
                     count = match extended(true) {
-                        Ok((kept, _)) => kept.edge_count(),
+                        Ok((kept, ..)) => kept.edge_count(),
                         Err(e) if crate::watch::cancelled() => return Err((e, false)),
                         Err(_) => alone.edge_count(),
                     };
@@ -764,10 +766,7 @@ fn ended_on(body: &Body, long: &Body, grown: &GrownPast) -> Result<BTreeMap<usiz
     let on = near_the_surface(body).max(far_tolerance(body.size(), long.size()));
     let same = on_tolerance(long, body);
     let (r, before) = (long.record(), body.record());
-    let at = |r: &brep::Brep, v: u32| {
-        let w = r.vertices.get(v as usize).ok_or_else(|| failed("cut back", format!("no vertex {v}")))?;
-        Ok::<_, KernelError>(Vec3::new(w.point[0], w.point[1], w.point[2]))
-    };
+    let at = |r: &brep::Brep, v: u32| r.vertices.get(v as usize).map(|w| w.point).ok_or_else(|| failed("cut back", format!("no vertex {v}")));
     let mut out = BTreeMap::new();
     for e in grown.values().flatten().copied().collect::<BTreeSet<_>>() {
         let old = record_edge(before, e)?.vertices.iter().map(|v| at(before, *v)).collect::<Result<Vec<_>>>()?;
@@ -775,7 +774,11 @@ fn ended_on(body: &Body, long: &Body, grown: &GrownPast) -> Result<BTreeMap<usiz
         let side = edges_from(long, &BTreeSet::from([e]))?;
         for v in side.iter().map(|s| Ok(record_edge(r, *s)?.vertices)).collect::<Result<Vec<_>>>()?.concat() {
             let p = at(r, v)?;
-            if old.iter().all(|o| p.dist(*o) > same) && !body.faces_within(p, on)?.is_empty() {
+            let mut apart = true;
+            for o in &old {
+                apart &= solidcore_ops::measure::point_distance(p, *o).map_err(|e| failed("cut back", e))?.value > same;
+            }
+            if apart && !body.faces_within(Vec3::new(p[0], p[1], p[2]), on)?.is_empty() {
                 out.insert(e, side.clone());
             }
         }
@@ -1791,7 +1794,8 @@ fn edge_middle(r: &brep::Brep, e: usize) -> Result<Vec3> {
 /// distance met where `measure` says ([`Measure::AllAlong`]: every point of the new edge the
 /// distance from the old; [`Measure::AtMiddle`]: at the middle of the side of its surface's box
 /// the edge runs along, for a face that is that whole box). With a note for each edge whose
-/// distance, asked all along it, is met at the middle only.
+/// distance, asked all along it, is met at the middle only. Last, the edges of `body` it moved, as
+/// the extension itself picked them; none where one of them cannot be told.
 fn one_face(
     body: &Body,
     at: &[Vec3],
@@ -1799,7 +1803,7 @@ fn one_face(
     mode: ExtendMode,
     measure: Measure,
     keep_side_splits: bool,
-) -> Attempted<(Body, Vec<ExtendNote>)> {
+) -> Attempted<(Body, Vec<ExtendNote>, Option<BTreeSet<usize>>)> {
     let how = match mode {
         ExtendMode::Natural => Continuation::Natural,
         // Tangent goes on flat, straight along the surface's tangent across the edge: the
@@ -1814,18 +1818,24 @@ fn one_face(
     // The edge each point picks on the sheet as it was, as the extension itself picks it: at a corner
     // the first of the two in the face's loop.
     let mut picks = Vec::new();
-    if at.len() > 1 {
-        for p in at {
-            let edge = sheet.extend_pick([p.x, p.y, p.z], reach).map_err(|e| failed("extend", e))?;
-            picks.push(edge.and_then(|e| record_of(ob.as_ref()?, e)));
-        }
+    for p in at {
+        let edge = sheet.extend_pick([p.x, p.y, p.z], reach).map_err(|e| failed("extend", e))?;
+        picks.push(edge.and_then(|e| record_of(ob.as_ref()?, e)));
     }
     let mut notes = Vec::new();
+    let mut moved = Some(BTreeSet::new());
     for (i, p) in at.iter().enumerate() {
-        let on = match (i, picks.get(i).copied().flatten()) {
-            (1.., Some(edge)) if !picks.iter().take(i).any(|ahead| *ahead == Some(edge)) => still_there(body, &sheet, ob.as_ref(), edge, *p)?,
+        let edge = picks.get(i).copied().flatten().filter(|e| !picks.iter().take(i).any(|ahead| *ahead == Some(*e)));
+        let on = match (i, edge) {
+            (1.., Some(edge)) => still_there(body, &sheet, ob.as_ref(), edge, *p)?,
             _ => *p,
         };
+        // (a point that picks what one ahead of it did picks again on the sheet as it is now)
+        let edge = if i == 0 || edge.is_some() { edge } else { picked_now(&sheet, ob.as_ref(), on, reach)? };
+        moved = moved.zip(edge).map(|(mut moved, edge)| {
+            moved.insert(edge);
+            moved
+        });
         let extended = if keep_side_splits {
             sheet.extend_sheet_keeping_splits([on.x, on.y, on.z], reach, distance, how, measure)
         } else {
@@ -1853,7 +1863,23 @@ fn one_face(
         }),
         _ => None,
     };
-    Ok((out.with_checked_history(history, &crate::record::counts(&[body])), notes))
+    Ok((out.with_checked_history(history, &crate::record::counts(&[body])), notes, moved))
+}
+
+/// The record edge of the body `now` was made from, its edges numbered as `order` says, that the edge
+/// of `now` picked at `p` within `reach` comes from; none where it cannot be told.
+fn picked_now(now: &solidcraft_smlib::Brep, order: Option<&solidcraft_smlib::history::Order>, p: Vec3, reach: f64) -> Result<Option<usize>> {
+    let edge = now.extend_pick([p.x, p.y, p.z], reach).map_err(|e| failed("extend", e))?;
+    let (_, now_order) = body_from_smlib_ordered(now)?;
+    let (Some(edge), Some(order), Some(now_order), Ok(raw)) = (edge, order, now_order, now.history()) else { return Ok(None) };
+    let Ok(history) = raw.history(std::slice::from_ref(order), &now_order) else { return Ok(None) };
+    let origins = record_of(&now_order, edge).and_then(|e| history.edges.get(e)).map(|e| e.origins.as_slice());
+    Ok(origins.and_then(|from| {
+        from.iter().find_map(|o| match o {
+            EdgeOrigin::Edge { operand: 0, edge } => Some(*edge),
+            _ => None,
+        })
+    }))
 }
 
 /// The record edge that edge `e` of the SMLib body numbered by `order` is.
@@ -1886,17 +1912,11 @@ fn still_there(body: &Body, now: &solidcraft_smlib::Brep, order: Option<&solidcr
     )))
 }
 
-/// The middle of `edge` where the whole of it lies on one edge of `now`, within `slack` (seen at its
-/// ends and three points between them); none where it does not.
+/// The middle of `edge` where it runs along one edge of `now`, within `slack`
+/// ([`solidcore_ops::curve::runs_along`]); none where it does not.
 fn on_one_edge(edge: &brep::Edge, now: &brep::Brep, slack: f64) -> Option<Vec3> {
-    let curve = ExactCurve::read(edge.parameters()).ok()?;
-    let [start, end] = edge.interval;
-    let points = [0.5, 0.0, 0.25, 0.75, 1.0].map(|s| curve.point(start + s * (end - start)));
-    let on = |e: &brep::Edge, p: Option<Vec3>| {
-        let near = |p: Vec3| solidcore_ops::curve::closest_point_over(e.parameters(), e.interval, p.into(), slack).ok().flatten();
-        p.and_then(near).is_some_and(|c| c.distance <= slack)
-    };
-    now.edges.iter().any(|e| points.iter().all(|p| on(e, *p))).then_some(points[0]).flatten()
+    let along = |e: &brep::Edge| solidcore_ops::curve::runs_along(edge.parameters(), edge.interval, e.parameters(), e.interval, slack);
+    now.edges.iter().find_map(|e| along(e).ok().flatten()).map(|[x, y, z]| Vec3::new(x, y, z))
 }
 
 /// solidcore-ops' note on the extension of the edge picked at `at`, as the adapter says it.
@@ -6652,7 +6672,7 @@ mod tests {
         let cyl_in = stitched.face_at(wall_pt, 1e-3).unwrap();
         let lid_in = stitched.face_at(lid_pt, 1e-3).unwrap();
         let alone = crate::surfaces::taken(stitched, stitched.record(), &[(cyl_in, false)]).unwrap();
-        let (longer_main, _) = one_face(&alone, &[free_rim], d, ExtendMode::Curvature, Measure::AtMiddle, false).unwrap();
+        let (longer_main, ..) = one_face(&alone, &[free_rim], d, ExtendMode::Curvature, Measure::AtMiddle, false).unwrap();
         let kept = kept_piece(stitched.record(), &[(lid_in, false)]).unwrap();
         let expected = crate::surfaces::sheet_of(
             vec![(longer_main.record().clone(), vec![record::from_face(0, cyl_in, Change::Modified)]), kept],

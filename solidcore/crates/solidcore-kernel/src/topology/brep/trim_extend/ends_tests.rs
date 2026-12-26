@@ -570,6 +570,70 @@ fn a_neighbour_that_rises_between_two_steps_rises() {
     }
 }
 
+/// The rise of [`a_neighbour_that_rises_between_two_steps_rises`], a hundred times as large, beside a
+/// side 1000 long: (-500 t, 1e5 t^2 (1/64 - t)). At t = 1/256 it is 1e5 * 3 / 2^24 = 0.01788 up, and
+/// the side moved that far ends on it there, at x = -500 / 256. It climbs there at 0.0153 in 1, so
+/// the kernel's 1e-6 is 7e-5 along it.
+#[test]
+fn a_side_ends_on_a_neighbour_that_rises_between_two_steps() {
+    let mut k = Kernel::default();
+    let a = 1e5 / 64.0;
+    let low = a - 1e5;
+    let mut curves = sides(&[[-500.0, low], [1000.0, low], [1000.0, 0.0], [0.0, 0.0]]);
+    curves.push(bezier(&[
+        [0.0, 0.0],
+        [-500.0 / 3.0, 0.0],
+        [-1000.0 / 3.0, a / 3.0],
+        [-500.0, low],
+    ]));
+    let (b, f) = planar(&mut k, &curves);
+    let e = edge_between(&b, [1000.0, 0.0], [0.0, 0.0]);
+    let up = 3e5 / 16_777_216.0;
+    let out = extend_trim(&mut k, &b, f, e, up).expect("cut back");
+    let corners = [
+        [-500.0, low],
+        [1000.0, low],
+        [1000.0, up],
+        [-500.0 / 256.0, up],
+    ];
+    let vertices = out.brep.vertex_list();
+    assert_eq!(vertices.len(), corners.len());
+    for w in corners {
+        let near = |v| (out.brep.vertex(v).expect("vertex").point - at(w)).length() < 1e-4;
+        assert!(vertices.iter().any(|&v| near(v)), "no corner at {w:?}");
+    }
+    assert!(out.added.is_empty());
+}
+
+/// A step's top 0.02 wide that sags 2e-7 below its chord, the quadratic (5.02, 10), (5.01, 10 - 4e-7),
+/// (5, 10), is straight to the kernel's 1e-6. Its own offset outward would fold from its radius,
+/// 0.02^2 / (4 * 4e-7) = 250; it moves as its chord, 300 out as anywhere, to the wall beside it.
+#[test]
+fn a_side_straight_within_the_tolerance_moves_as_its_chord() {
+    let mut k = Kernel::default();
+    let mut curves = sides(&[
+        [5.0, 10.0],
+        [5.0, 1000.0],
+        [0.0, 1000.0],
+        [0.0, 0.0],
+        [5.02, 0.0],
+        [5.02, 10.0],
+    ]);
+    curves.push(bezier(&[[5.02, 10.0], [5.01, 10.0 - 4e-7], [5.0, 10.0]]));
+    let (b, f) = planar(&mut k, &curves);
+    let e = edge_between(&b, [5.0, 10.0], [5.02, 10.0]);
+    let out = extend_trim(&mut k, &b, f, e, 300.0).expect("cut back");
+    let corners = [
+        [5.0, 1000.0],
+        [0.0, 1000.0],
+        [0.0, 0.0],
+        [5.02, 0.0],
+        [5.02, 310.0],
+        [5.0, 310.0],
+    ];
+    assert_corners(&out.brep, &corners);
+}
+
 /// A neighbour that winds back over the moved side, the Bezier (25, 10), (5, 10), (14, 32),
 /// (30, -8), (34, 20), (34, 30): the line y = 13 meets it at x = 15.37, 24.39 and 25.77, so the
 /// side cut back to the first would cross the rest of it.
