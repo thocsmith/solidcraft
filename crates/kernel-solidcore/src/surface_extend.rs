@@ -6111,6 +6111,17 @@ mod tests {
         assert_eq!(wall.face_count(), 1);
         assert_eq!(wall.edge_count(), 4, "STEP seam insertion should split the far rim");
 
+        for e in &wall.record().edges {
+            let c = ExactCurve::read(e.parameters()).unwrap();
+            let m = c.point(0.5 * (e.interval[0] + e.interval[1])).unwrap();
+            for d in [1.0, 0.1] {
+                let near = Vec3::new(0.0, 5.0, 0.0);
+                for (name, at) in [("near, this", vec![near, m]), ("this, near", vec![m, near])] {
+                    let got = extend_surface(wall, &at, &natural(d));
+                    println!("PROBE {m} by {d} ({name}): {:?}", got.map(|b| (area(&b) / PI, b.edge_count())).map_err(|e| e.to_string()));
+                }
+            }
+        }
         // 1. Extend on the near rim: lone wall rebuilds with 3 edges (far rim one closed circle).
         let near_rim = Vec3::new(0.0, 5.0, 0.0);
         let far_rim = Vec3::new(0.0, 5.0, 10.0);
