@@ -3181,7 +3181,7 @@ fn a_source_turned_half_round_and_refined_is_not_taken_for_a_reversed_one() {
         control: true,
         degree: 3,
         periodic: false,
-        nurbs: Some(crate::Nurbs { knots: [&[0.0; 4], inner, &[1.0; 4]].concat(), weights: Vec::new() }),
+        nurbs: Some(crate::Nurbs { knots: [&[0.0; 4][..], inner, &[1.0; 4][..]].concat(), weights: Vec::new() }),
     };
     let ess = control(&[[-30.0, 0.0], [-10.0, 20.0], [10.0, -20.0], [30.0, 0.0]], &[]);
     let cases = [
