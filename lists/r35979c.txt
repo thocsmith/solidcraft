@@ -1,1 +1,0 @@
-kern|sc|cargo test -p solidcore --test topology --no-fail-fast -- delete_inner_loop
