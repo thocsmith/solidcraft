@@ -760,6 +760,11 @@ fn edges_from(now: &Body, was: &BTreeSet<usize>) -> Result<BTreeSet<usize>> {
 /// is cut off where no edge kept comes from it ([`edges_from`]). An end that stays where the side
 /// ended before, at a cone's apex or a pole it turns about, is not on the side beside it.
 fn sides_ending_on(body: &Body, long: &Body, grown: &GrownPast) -> Result<BTreeSet<usize>> {
+    Ok(ended_on(body, long, grown)?.into_values().flatten().collect())
+}
+
+/// [`sides_ending_on`] by the edge of `body` each such side was.
+fn ended_on(body: &Body, long: &Body, grown: &GrownPast) -> Result<BTreeMap<usize, BTreeSet<usize>>> {
     let on = near_the_surface(body).max(far_tolerance(body.size(), long.size()));
     let same = on_tolerance(long, body);
     let (r, before) = (long.record(), body.record());
@@ -767,7 +772,7 @@ fn sides_ending_on(body: &Body, long: &Body, grown: &GrownPast) -> Result<BTreeS
         let w = r.vertices.get(v as usize).ok_or_else(|| failed("cut back", format!("no vertex {v}")))?;
         Ok::<_, KernelError>(Vec3::new(w.point[0], w.point[1], w.point[2]))
     };
-    let mut out = BTreeSet::new();
+    let mut out = BTreeMap::new();
     for e in grown.values().flatten().copied().collect::<BTreeSet<_>>() {
         let old = record_edge(before, e)?.vertices.iter().map(|v| at(before, *v)).collect::<Result<Vec<_>>>()?;
         // (the moved edge, and the straight ones that carry it on past its ends)
@@ -775,7 +780,7 @@ fn sides_ending_on(body: &Body, long: &Body, grown: &GrownPast) -> Result<BTreeS
         for v in side.iter().map(|s| Ok(record_edge(r, *s)?.vertices)).collect::<Result<Vec<_>>>()?.concat() {
             let p = at(r, v)?;
             if old.iter().all(|o| p.dist(*o) > same) && !body.faces_within(p, on)?.is_empty() {
-                out.extend(&side);
+                out.insert(e, side.clone());
             }
         }
     }
@@ -2282,7 +2287,10 @@ fn up_to(body: &Body, at: &[Vec3], picked: &[(usize, usize)], tool: &SplitTool, 
 /// `long` (`body` with its faces `grown` continued past their edges, [`continued`]) cut where the
 /// tool meets the shells that grew (the faces edges join to a grown one), keeping the pieces the
 /// faces of `body` lie in: of a face the tool cuts, the region holding a point inside the face as
-/// it was ([`crate::surface_untrim::face_point`]); of one it misses, the face whole. A shell apart
+/// it was ([`crate::surface_untrim::face_point`]), or, past a side that ends on the one beside it
+/// ([`ended_on`]), the region holding the middle of that side as it was (the face goes on past the
+/// target there, on the far side of its neighbour, and a point inside it can lie there); of one it
+/// misses, the face whole. A shell apart
 /// from those is kept whole, the tool crossing it or not: it isn't extended, so there is nothing
 /// to cut back. The pieces are told by the face each is a piece of, not by picks as a Trim's are,
 /// so no pick limit applies. Refused where the tool misses a grown face's extension, wholly or in
@@ -2316,16 +2324,23 @@ fn cut_back(body: &Body, long: &Body, grown: &GrownPast, tool: &SplitTool) -> Re
     let reach = split.size().max(1e-6) * 1e-3;
     let cut: Vec<usize> = faces.iter().copied().filter(|f| !uncut.contains(f)).collect();
     let points = if cut.is_empty() { Vec::new() } else { crate::surface_untrim::face_points(body)? };
+    let ended = ended_on(body, long, grown)?;
     for &f in &cut {
         let was = origin.get(f).copied().ok_or_else(|| failed("cut back", format!("face {f} comes from no face")))?;
-        let inside = points.get(was).copied().ok_or_else(|| failed("cut back", format!("face {was} has no point inside")))?;
-        let piece = split
-            .faces_within(inside, reach)?
-            .into_iter()
-            .filter(|(piece, _)| map.get(*piece) == Some(&f))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .ok_or_else(|| failed("cut back", format!("no piece of face {was} holds its inside")))?;
-        want(piece.0);
+        let past = grown.get(&was).into_iter().flatten().filter(|e| ended.contains_key(e));
+        let mut held = past.map(|e| edge_middle(body.record(), *e)).collect::<Result<Vec<_>>>()?;
+        if held.is_empty() {
+            held.push(points.get(was).copied().ok_or_else(|| failed("cut back", format!("face {was} has no point inside")))?);
+        }
+        for p in held {
+            let piece = split
+                .faces_within(p, reach)?
+                .into_iter()
+                .filter(|(piece, _)| map.get(*piece) == Some(&f))
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .ok_or_else(|| failed("cut back", format!("no piece of face {was} holds its inside")))?;
+            want(piece.0);
+        }
     }
     let kept: Vec<bool> = region.iter().map(|r| wanted.get(*r).copied().unwrap_or(false)).collect();
     // A grown face is cut back where a piece is dropped and no piece kept reaches a corner its
@@ -2351,7 +2366,7 @@ fn cut_back(body: &Body, long: &Body, grown: &GrownPast, tool: &SplitTool) -> Re
     // The split's lines are the cut back, which the pieces kept do not keep.
     let trimmed = if dropped.is_empty() { split.clone() } else { crate::surfaces::faces_taken_away(&split, &dropped)? };
     let cut = crate::record::after(trimmed, &split, &crate::record::counts(&[long]));
-    for side in sides_ending_on(body, long, grown)? {
+    for side in ended.into_values().flatten() {
         if !edges_from(&cut, &BTreeSet::from([side]))?.is_empty() {
             let face = record_edge(long.record(), side)?.uses.first().map(|u| u.face as usize);
             return Err(not_cut(face.and_then(|f| origin.get(f).copied()).ok_or_else(|| failed("cut back", format!("edge {side} has no face")))?));
