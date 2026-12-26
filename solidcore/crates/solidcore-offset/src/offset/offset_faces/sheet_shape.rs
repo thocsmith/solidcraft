@@ -24,13 +24,17 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::curve::curve::CurveKind;
+use crate::curve::curve::p1::GlobalPointSolveOptions;
+use crate::curve::curve::{Curve, CurveKind};
 use crate::error::{EntityRef, Result, SolidError};
 use crate::geom::attribute::{ids, Attribute, AttributeHandle, Behavior};
+use crate::geom::extent1d::Extent1d;
+use crate::geom::global_solver::{SolutionRequested, SolverOperation};
 use crate::kernel::Kernel;
 use crate::math::{Vec3, EFF_ZERO_SQRT};
 use crate::query::edge::closest_point;
 use crate::surface::surface::p2::SurfaceKind;
+use crate::surface::surface::p4::NoObject;
 use crate::topology::brep::p1::{edges as brep_edges, faces as brep_faces, regions, vertices};
 use crate::topology::edgeuse::p1::{edge_is_lamina, face, primary_edgeuse};
 use crate::topology::edgeuse::p3::{evaluate_binormal, BinormalOptions};
@@ -147,7 +151,8 @@ impl SheetShape {
 /// face and the edge along together, so wherever the edge and the edge it came from run over one
 /// another, the face still lies on the same side. An edge that took the rest of its closed curve (a
 /// circle, an ellipse, a closed spline) runs from the one end to the other the other way round, and
-/// has the face on the other side at every point.
+/// has the face on the other side at every point. One that took a whole turn more has the face on the
+/// right side, but passes its own end again on the way ([`comes_round`]), which no edge of a face does.
 ///
 /// **Where it is read.** At an end of either edge that lies over the other: on it, or straight above
 /// it along the face's normal by no more than the faces moved. The two directions from the edge into
@@ -162,8 +167,8 @@ impl SheetShape {
 /// **Where neither reaches over the other**, the edge got longer at both ends and took the rest of the
 /// curve, or slid along by more than all its length. On a curve that bends one way, as a circle and an
 /// ellipse do, the face must lie on the same side of the bend as before ([`Bend`]), also on what
-/// continues it. Any other edge there tells nothing, and is let through: it comes round only where its curve
-/// is closed as it stands, since a spline continued past its ends does not come back to itself.
+/// continues it. Any other edge there tells nothing, and is let through: a closed spline of a higher
+/// degree whose rest shares no point with the edge it was.
 #[derive(Debug)]
 pub struct FreeEdges {
     /// The body as it was.
@@ -195,7 +200,7 @@ impl FreeEdges {
     }
 
     /// Whether a free edge of `after`, the marked body once its faces moved `reach` along their
-    /// normals, runs the other way round than the one it came from. The marks are taken off `after`.
+    /// normals, runs the other way round than the one it came from, or a whole turn more. The marks are taken off `after`.
     ///
     /// # Errors
     ///
@@ -222,7 +227,7 @@ impl FreeEdges {
     }
 
     /// Whether one of `pairs`, a free edge of this body and what it became in `after`, moved no farther
-    /// than `reach`, has its face on the other side.
+    /// than `reach`, has its face on the other side, or runs round more than once.
     ///
     /// # Errors
     ///
@@ -240,6 +245,9 @@ impl FreeEdges {
                 .max(edge::tolerance(&self.before, was)?)
                 .max(edge::tolerance(after, is)?);
             let (mut was, mut is) = (Free(&mut self.before, was), Free(after, is));
+            if comes_round(k, is.curve()?, &edge::interval(is.0, is.1)?, within)? {
+                return Ok(true);
+            }
             let same = match was.over(k, &mut is, reach, within)? {
                 None => is.over(k, &mut was, reach, within)?,
                 read => read,
@@ -338,8 +346,7 @@ impl Free<'_> {
             ),
             None => false,
         };
-        let curve = edge::curve(self.0, self.1)?
-            .ok_or_else(|| SolidError::invalid_input(OP, "a free edge without a curve"))?;
+        let curve = self.curve()?;
         let spline = matches!(curve.kind(), CurveKind::BSpline(_) | CurveKind::Ellipse(_));
         if !spline || curve.degree()? != 2 {
             return Ok(None);
@@ -385,11 +392,48 @@ impl Free<'_> {
         Ok(all)
     }
 
+    fn curve(&self) -> Result<&Curve> {
+        edge::curve(self.0, self.1)?
+            .ok_or_else(|| SolidError::invalid_input(OP, "a free edge without a curve"))
+    }
+
     /// The use of the edge in its face's loop.
     fn edgeuse(&self) -> Result<EdgeuseId> {
         primary_edgeuse(self.0, self.1)?
             .ok_or_else(|| SolidError::invalid_input(OP, "a free edge without an edge use"))
     }
+}
+
+/// Whether `curve` passes one of its two ends over `over` again on the way to the other, within `within`:
+/// an edge that is its own arc and a whole turn more. (Where the two ends are one, a closed curve comes
+/// to it at its end, not on the way.)
+fn comes_round(k: &Kernel, curve: &Curve, over: &Extent1d, within: f64) -> Result<bool> {
+    let options = GlobalPointSolveOptions::<NoObject>::default();
+    for end in [over.min(), over.max()] {
+        let point = curve.evaluate_point(k, end)?;
+        let feet = curve.global_point_solve(
+            k,
+            over,
+            SolverOperation::Minimize,
+            point,
+            within,
+            SolutionRequested::All,
+            &options,
+        )?;
+        for foot in feet.as_slice() {
+            let t = foot.start.param(0)?;
+            let on_the_way = |piece: Extent1d| -> Result<bool> {
+                Ok(!curve.is_degenerate(k, within, Some(&piece))?)
+            };
+            if curve.evaluate_point(k, t)?.distance(point) <= within
+                && on_the_way(Extent1d::from_min_max(over.min(), t))?
+                && on_the_way(Extent1d::from_min_max(t, over.max()))?
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// How many pieces the links `links` (each written from both its ends) join their members into.
@@ -416,6 +460,8 @@ fn joined<T: Copy + Ord>(links: &BTreeMap<T, Vec<T>>) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::nurbs::b_spline_curve::BSplineCurve;
+    use crate::nurbs::math::CPoint;
 
     /// Three strips in a row, each with its own two free ends and the outer two with a free side:
     /// 3 faces, 1 piece, 1 rim of 8 edges.
@@ -435,6 +481,36 @@ mod tests {
         let links = BTreeMap::from([(1, vec![2]), (2, vec![1, 3]), (3, vec![2]), (4, vec![])]);
         assert_eq!(joined(&links), 2);
         assert_eq!(joined(&BTreeMap::<u8, Vec<u8>>::new()), 0);
+    }
+
+    /// A circle of radius 18 run round five quarters, each a span of a rational spline of degree 2. The
+    /// first quarter, the first three and a part of the fourth, and the whole circle, which ends where it
+    /// starts, come by neither of their ends on the way. The whole five quarters come by the start again
+    /// after four and by the end after one.
+    #[test]
+    fn an_arc_and_a_whole_turn_comes_round() {
+        let k = Kernel::default();
+        let half = std::f64::consts::FRAC_1_SQRT_2;
+        // (the homogeneous point: its coordinates times its weight)
+        let at = |quarters: f64, far: f64, w: f64| {
+            let (sin, cos) = (std::f64::consts::FRAC_PI_2 * quarters).sin_cos();
+            CPoint::new(18.0 * far * w * cos, 18.0 * far * w * sin, 0.0, w)
+        };
+        let mut points = vec![at(0.0, 1.0, 1.0)];
+        let mut knots = vec![0.0; 3];
+        for quarter in 0..5_u8 {
+            let from = f64::from(quarter);
+            points.push(at(from + 0.5, 1.0 / half, half));
+            points.push(at(from + 1.0, 1.0, 1.0));
+            knots.extend([from + 1.0; 2]);
+        }
+        knots.push(5.0);
+        let curve = Curve::from(BSplineCurve::from_data(3, 10, 13, 2, &points, &knots).unwrap());
+        for (quarters, round) in [(1.0, false), (3.7, false), (4.0, false), (5.0, true)] {
+            let over = Extent1d::from_min_max(0.0, quarters);
+            let said = comes_round(&k, &curve, &over, 1e-5).unwrap();
+            assert_eq!(said, round, "{quarters}");
+        }
     }
 
     /// The same shape and one with an edge closed to a point are kept; a face come off (2 pieces,

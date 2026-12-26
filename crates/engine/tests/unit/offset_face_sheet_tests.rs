@@ -183,3 +183,41 @@ fn offset_face_refuses_to_push_a_surface_body_through_itself() {
     let e = s.execute("solid.offset_face", &json!({"body": "Hat", "faces": [[20, 25, 0]], "distance": 15})).unwrap_err().to_string();
     assert!(e.contains("pass through itself"), "{e}");
 }
+
+/// A box 40 x 30 x 15 with its upright edge at the origin rounded, r = 0.6356, and the round deleted. The
+/// top moved up 2.3124 keeps its quarter of a circle as its free edge: 2 (1200 - (1 - pi/4) r²) and the
+/// walls (140 - 2 r) x 17.3124 make 4801.555 mm². With the rest of the circle it was pi r² = 1.269 less.
+#[test]
+fn offset_face_keeps_the_free_arc_of_a_deleted_round() {
+    use std::f64::consts::{FRAC_1_SQRT_2, PI};
+    let mut s = crate::session();
+    let r = 0.6356;
+    let on = r * (1.0 - FRAC_1_SQRT_2);
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 15, "body_name": "Hat"}));
+    run(&mut s, "solid.fillet", json!({"edges": [[0, 0, 7.5]], "radius": r}));
+    run(&mut s, "face.delete", json!({"body": "Hat", "faces": [[on, on, 7.5]], "heal": false}));
+    offset(&mut s, json!([28, 21, 15]), json!(2.3124));
+    let area = 2.0 * (1200.0 - (1.0 - PI / 4.0) * r * r) + (140.0 - 2.0 * r) * 17.3124;
+    assert!((area - 4801.555).abs() < 1e-3, "{area}");
+    is_sheet(&mut s, "Hat", 6, area, [0.0, 17.3124]);
+}
+
+/// A box 40 x 30 x 10 whose front top edge has a round of 8, made keeping the edges past it, and whose
+/// back is deleted. The top moved in by 1, the round follows with 1 left of the front below it: the
+/// bottom 1200, the top 40 x 22, the front 40, the round 40 x 4 pi and two ends of 30 x 9 less (1 - pi/4) 64
+/// each, 2532 + 192 pi mm² (100 more before the move). Moved in by 4 the round would take the whole front, which a surface body has
+/// to keep: refused, and the body stays as it was.
+#[test]
+fn offset_face_moves_a_round_that_keeps_its_edges_on_a_surface_body() {
+    use std::f64::consts::PI;
+    let mut s = crate::session();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 10, "body_name": "Hat"}));
+    run(&mut s, "solid.fillet", json!({"edges": [[20, 0, 10]], "radius": 8, "overflow": "keep_edges"}));
+    run(&mut s, "face.delete", json!({"body": "Hat", "faces": [[20, 30, 5]], "heal": false}));
+    let before = 2632.0 + 192.0 * PI;
+    is_sheet(&mut s, "Hat", 6, before, [0.0, 10.0]);
+    s.execute("solid.offset_face", &json!({"body": "Hat", "faces": [[20, 20, 10]], "distance": -4})).unwrap_err();
+    is_sheet(&mut s, "Hat", 6, before, [0.0, 10.0]);
+    offset(&mut s, json!([20, 20, 10]), json!(-1));
+    is_sheet(&mut s, "Hat", 6, 2532.0 + 192.0 * PI, [0.0, 9.0]);
+}

@@ -488,7 +488,8 @@ fn ring(from: f64, turn: f64, scale: f64) -> Body {
 /// upright, so each free arc goes up as it is, over as many degrees t (in radians) as before, under half a
 /// turn or over it. The top and the bottom are each t (25² - 10²) / 2 = 262.5 t, the two ends 15 wide each and
 /// the walls left 10 t or 25 t long, all as high as the ring is after the move:
-/// 525 t + (30 + 10 t + 25 t) (8 + by), less the walls deleted. At 0.1 and 10 times the size too.
+/// 525 t + (30 + 10 t + 25 t) (8 + by), less the walls deleted. Every
+/// third angle is at 0.1 times that size, and every third at 10 times.
 #[test]
 fn the_free_arcs_of_a_part_turn_ring_go_along() {
     all_fixes();
@@ -574,36 +575,103 @@ fn the_free_arc_of_an_ellipse_goes_along() {
     }
 }
 
+/// The solid between z = 0 and 10 inside `outline` and on the side of the slanted plane u = z - 5 where u
+/// is less, u being the distance from the Z axis in the direction `toward` degrees from X.
+fn cut_off_aslant(outline: &[Curve], toward: f64) -> Body {
+    let (sin, cos) = toward.to_radians().sin_cos();
+    let at = |u: f64, z: f64| [50.0 * sin + u * cos, u * sin - 50.0 * cos, z];
+    let corners = [
+        at(-6.0, -1.0),
+        at(60.0, -1.0),
+        at(60.0, 11.0),
+        at(6.0, 11.0),
+    ];
+    let sides: Vec<Curve> = (0..4)
+        .map(|i| Curve::Line {
+            start: corners[i],
+            end: corners[(i + 1) % 4],
+        })
+        .collect();
+    let along = [-sin, cos, 0.0];
+    let tool = extrude(&sides, along, 100.0, 0.0, DraftCorner::default(), true).unwrap();
+    boolean(slab(outline, 10.0), tool, BooleanOp::Subtract)
+        .unwrap()
+        .unwrap()
+}
+
+/// The area of the ellipse with the half axes `a` and `b` on the side of a chord where the distance
+/// from the centre along a direction is less than `u`, `s` being how far the ellipse reaches that way: a
+/// disc's, pi - acos(u / s) + (u / s) sqrt(1 - (u / s)²), stretched by a and b.
+fn part_of_ellipse(a: f64, b: f64, s: f64, u: f64) -> f64 {
+    let part = u / s;
+    a * b * (PI - part.acos() + part * (1.0 - part * part).sqrt())
+}
+
 /// A cylinder of radius 10 about the Z axis from z = 0 to 10, cut off by the plane x = z - 5, without its
-/// round wall: a bottom, a top and the slanted wall between their chords. The free arc of the top truly gets longer
-/// or shorter: moved up by d its chord is at x = 5 + d, and it runs over 2 (pi - acos((5 + d) / 10)). From
-/// 240 degrees that is 269 for d = 2, and 157, under half a turn, for d = -7.
+/// round wall: a bottom, a top and the slanted wall between their chords. The free arc of the top truly gets
+/// longer or shorter: moved up by d its chord is at x = 5 + d, and it runs over 2 (pi - acos((5 + d) / 10)).
+/// From 240 degrees that is 269 for d = 2, and 157, under half a turn, for d = -7.
 ///
 /// The disc's part up to x has the area A(x) = 100 (pi - acos(x / 10)) + x sqrt(100 - x²), and the wall, at 45
 /// degrees, sqrt(2) times the part it stands over: A(5 + d) + A(-5) + sqrt(2) (A(5 + d) - A(-5)).
 #[test]
 fn a_free_arc_that_gets_longer_or_shorter_keeps_its_side() {
     all_fixes();
-    let part = |x: f64| 100.0 * (PI - (x / 10.0).acos()) + x * (100.0 - x * x).sqrt();
     for by in [2.0, -2.0, -7.0] {
-        let whole = slab(&[arc([0.0; 2], 10.0, 0.0, 2.0 * PI)], 10.0);
-        let corners = [[-6.0, -1.0], [30.0, -1.0], [30.0, 11.0], [6.0, 11.0]];
-        let sides: Vec<Curve> = (0..4)
-            .map(|i| {
-                let [from, to] = [corners[i], corners[(i + 1) % 4]];
-                Curve::Line {
-                    start: [from[0], -20.0, from[1]],
-                    end: [to[0], -20.0, to[1]],
-                }
-            })
-            .collect();
-        let along = [0.0, 1.0, 0.0];
-        let tool = extrude(&sides, along, 40.0, 0.0, DraftCorner::default(), true).unwrap();
-        let cut = boolean(whole, tool, BooleanOp::Subtract).unwrap().unwrap();
+        let cut = cut_off_aslant(&[arc([0.0; 2], 10.0, 0.0, 2.0 * PI)], 0.0);
         let b = without(&cut, &[[-10.0, 0.0, 5.0]]);
         assert_eq!(b.counts().unwrap(), [3, 6, 4]);
+        let part = |x: f64| part_of_ellipse(10.0, 10.0, 10.0, x);
         let (top, bottom) = (part(5.0 + by), part(-5.0));
         let area = top + bottom + 2.0_f64.sqrt() * (top - bottom);
         goes_up(&b, [-7.0, 0.0, 10.0], by, area, &format!("{by}"));
+    }
+}
+
+/// The same with the ellipse x²/30² + y²/20² = 1, cut off aslant 40 degrees from its long axis, so its
+/// arcs end off its axes, where they are continued by their mirror images and not by the ellipse: a cut a
+/// turn on is another point there, and must not be taken either.
+///
+/// The ellipse reaches s = sqrt(30² cos²(40) + 20² sin²(40)) = 26.333 that way, and A is
+/// [`part_of_ellipse`]. Where the arc gets shorter it stays on the ellipse. Where it gets longer, for 1.5, the
+/// mirror image leaves the ellipse by under 0.05 mm over the 1.6 mm or so at each end: under 0.13 mm² of
+/// 2687, 5e-5 of it, where the rest of the ellipse would be off by a third.
+#[test]
+fn a_free_arc_of_an_ellipse_cut_off_its_axes_keeps_its_side() {
+    all_fixes();
+    let (a, b) = (30.0, 20.0);
+    let half = 0.5_f64.sqrt();
+    let turn = |angle: f64, far: f64, w: f64| {
+        let (sin, cos) = angle.to_radians().sin_cos();
+        [a * far * cos, b * far * sin, 0.0, w]
+    };
+    let mut points = vec![turn(0.0, 1.0, 1.0)];
+    let mut knots = vec![0.0; 3];
+    for quarter in 0..4_u8 {
+        let from = 90.0 * f64::from(quarter);
+        points.push(turn(from + 45.0, 1.0 / half, half));
+        points.push(turn(from + 90.0, 1.0, 1.0));
+        knots.extend([f64::from(quarter + 1); 2]);
+    }
+    knots.push(4.0);
+    let outline = [Curve::Nurbs {
+        degree: 2,
+        points,
+        knots,
+    }];
+    let (sin, cos) = 40.0_f64.to_radians().sin_cos();
+    let reach = (a * cos).hypot(b * sin);
+    let part = |u: f64| part_of_ellipse(a, b, reach, u);
+    for (by, within) in [(-2.0, 1e-8), (-7.0, 1e-8), (1.5, 5e-5)] {
+        let cut = cut_off_aslant(&outline, 40.0);
+        let sheet = without(&cut, &[[-a, 0.0, 5.0]]);
+        let counts = sheet.counts().unwrap();
+        moved(&sheet, [-20.0, 0.0, 10.0], [0.0, 0.0, by]).unwrap();
+        assert!(sheet.check(CheckLevel::All).unwrap().is_valid(), "{by}");
+        assert_eq!(sheet.counts().unwrap(), counts, "{by}");
+        let (top, bottom) = (part(5.0 + by), part(-5.0));
+        let area = top + bottom + 2.0_f64.sqrt() * (top - bottom);
+        let got = sheet.area(1e-9).unwrap();
+        assert!(rel(got, area) < within, "{by}: area {got}, not {area}");
     }
 }
