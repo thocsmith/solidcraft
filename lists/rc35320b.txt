@@ -1,8 +1,3 @@
-gate-clippy|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-smlib -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
-kcheck|root|cargo check -p solidcraft-kernel --no-default-features
-kstub|root|cargo xtask kernel-stub
-stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
-clean|root|git diff --exit-code --stat HEAD
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
@@ -23,4 +18,8 @@ x-ui-text-ids|root|cargo xtask ui-text-ids
 x-skills|root|cargo xtask skills
 x-format-pending|root|bash scripts/test-format-pending.sh
 x-versions-pending|root|bash scripts/test-result-versions-pending.sh
-mrg-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+chk-sc|sc|cargo check --workspace --all-targets --message-format short
+chk|root|cargo check --workspace --all-targets --message-format short
+blend|sc|cargo test -p solidcore-blend --lib --no-fail-fast -- contact_crossings
+clip-blend|sc|cargo clippy -p solidcore-blend --all-targets -- -D warnings
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- component_clone surface_offset_curve
