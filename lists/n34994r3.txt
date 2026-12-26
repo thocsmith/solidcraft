@@ -1,6 +1,4 @@
-englib|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::sketch cmd::drawing_tests --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
-kstub|root|cargo xtask kernel-stub
-stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+red-engine|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- sketch_rebuild
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
