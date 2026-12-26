@@ -2157,19 +2157,24 @@ const WAY_ACCURACY: f64 = 1e-3;
 ///
 /// Those of [`Curve::length`].
 fn way_along(k: &Kernel, curve: &Curve, from: f64, to: f64) -> Result<f64> {
+    if from == to {
+        return Ok(0.0);
+    }
     let between = Extent1d::from_min_max(smos_min(from, to), smos_max(from, to));
     curve.length(k, &between, WAY_ACCURACY)
 }
 
-/// Not upstream (solidcraft#38616): the candidates `passages` (parameters of `curve`) for the end
-/// of an open edge that `curve` continues, each on the edge's own turn: of the listed parameters where
-/// the curve passes a candidate's point, within `same_tol`, the one nearest `own_end` along the curve,
-/// where the edge itself ends. The points stay as they are; only the turn changes.
+/// Not upstream (solidcraft#38616): where `curve` passes its point at `t`, a candidate for the end of
+/// an open edge that it continues, on the edge's own turn: of every parameter where it passes the point,
+/// within `same_tol`, the one nearest `own_end` along the curve. The edge itself runs over `own` and ends
+/// at `own_end`. The point stays as it is; only the turn changes.
 ///
 /// A neighbour's surface cuts a continued circle once on every turn ([`passages_on_one_turn`] says why
-/// it has several), at one point but for rounding, so the search, which goes by the distance from the
-/// base vertex, took any of them. With the two ends on different turns the edge came back as the rest
-/// of its circle, or the circle several times over.
+/// it has several), at one point but for rounding. The solver gives all of those cuts, some or one of
+/// them, as it takes them for one point, and the search, which goes by the distance from the base
+/// vertex, took any it was given. With the two ends on different turns the edge came back as the rest of
+/// its circle, or the circle several times over. So the passage wanted is solved for, not chosen from
+/// the candidates.
 ///
 /// On a circle the nearest is the edge's own. The cut that ends the edge moves with a face, parallel
 /// to itself, and a plane's cut across a circle runs from the point where the plane first touches to
@@ -2177,49 +2182,79 @@ fn way_along(k: &Kernel, curve: &Curve, from: f64, to: f64) -> Result<f64> {
 /// round. So an end moves by less than half a turn, and every other passage of the same point, whole
 /// turns on, is more than half a turn away.
 ///
-/// Two candidates near each other with no turn between them, the piece of curve from one to the other a
-/// point, are left as they are.
+/// The curve is searched from `own_end` outwards, a piece as long as the edge each way at a time. An
+/// open edge is shorter than a turn, so a point no farther than half the edge from its end is on its
+/// own turn already, and no passage in a piece farther out is nearer than one found.
 ///
 /// # Errors
 ///
-/// Those of the evaluations and of [`way_along`].
+/// Those of the evaluations, of the point solves and of [`way_along`].
 fn on_own_turn(
     k: &Kernel,
     curve: &Curve,
-    passages: &[f64],
+    t: f64,
+    own: &Extent1d,
     own_end: f64,
     same_tol: f64,
-) -> Result<Vec<f64>> {
-    let mut points = Vec::new();
-    for &t in passages {
-        points.push((t, curve.evaluate_point(k, t)?));
+) -> Result<f64> {
+    let away = (t - own_end).abs();
+    if away <= 0.5 * own.length() {
+        return Ok(t);
     }
-    // (each way is measured once, and only for a point the curve passes more than once)
-    let mut ways: Vec<Option<f64>> = vec![None; points.len()];
-    let mut own = Vec::new();
-    for &(t, point) in &points {
-        let mut nearest: Option<(f64, f64)> = None;
-        let mut again = 0_usize;
-        for (&(other, at), way) in points.iter().zip(&mut ways) {
-            let piece = Extent1d::from_min_max(smos_min(t, other), smos_max(t, other));
-            if other != t
-                && (distance(point, at) > same_tol
-                    || curve.is_degenerate(k, same_tol, Some(&piece))?)
-            {
+    let point = curve.evaluate_point(k, t)?;
+    let whole = curve.natural_interval();
+    // (an edge is continued by ten of its lengths each way, 21 in all; where a curve is longer than
+    // that beside its edge, in no more than 64 pieces)
+    let step = smos_max(own.length(), whole.length() / 64.0);
+    if step <= 0.0 {
+        return Ok(t);
+    }
+    let options = GlobalPointSolveOptions::<NoObject>::default();
+    // (past the candidate itself there is nothing nearer)
+    let mut from = 0.0;
+    while from < away {
+        let to = from + step;
+        let mut found: Vec<f64> = Vec::new();
+        for (low, high) in [
+            (own_end + from, own_end + to),
+            (own_end - to, own_end - from),
+        ] {
+            let (low, high) = (smos_max(low, whole.min()), smos_min(high, whole.max()));
+            if low >= high {
                 continue;
             }
-            again += usize::from(other != t);
-            let away = match *way {
-                Some(away) => away,
-                None => *way.insert(way_along(k, curve, own_end, other)?),
-            };
-            if nearest.is_none_or(|(least, _)| away < least) {
-                nearest = Some((away, other));
+            let feet = curve.global_point_solve(
+                k,
+                &Extent1d::from_min_max(low, high),
+                SolverOperation::Minimize,
+                point,
+                same_tol,
+                SolutionRequested::All,
+                &options,
+            )?;
+            for foot in feet.as_slice() {
+                let at = foot.start.param(0)?;
+                if distance(curve.evaluate_point(k, at)?, point) <= same_tol {
+                    found.push(at);
+                }
             }
         }
-        own.push(nearest.filter(|_| again > 0).map_or(t, |(_, on)| on));
+        if let &[only] = found.as_slice() {
+            return Ok(only);
+        }
+        let mut nearest: Option<(f64, f64)> = None;
+        for at in found {
+            let way = way_along(k, curve, own_end, at)?;
+            if nearest.is_none_or(|(least, _)| way < least) {
+                nearest = Some((way, at));
+            }
+        }
+        if let Some((_, at)) = nearest {
+            return Ok(at);
+        }
+        from = to;
     }
-    Ok(own)
+    Ok(t)
 }
 
 /// Not upstream (WR-673, #2174): whether the point of `curve` at `t` is the first trim
@@ -7620,24 +7655,18 @@ impl OffsetGeometryCreation {
                 }
                 _ => None,
             };
-            if let Some(own_end) = own_end {
-                let mut at = Vec::new();
-                let mut passages = Vec::new();
-                for (ix, sol) in solutions.as_slice().iter().enumerate() {
-                    if sol.solution_type != SolutionType::RangeOfValues {
-                        at.push(ix);
-                        passages.push(sol.start.param(0)?);
-                    }
-                }
+            if let (Some(own), Some(own_end)) = (own_span, own_end) {
                 let same_tol = 10.0 * self.this_approx_tol_3d;
                 let curve = curve_of(brep, curve_3d)?;
-                let own = on_own_turn(k, curve, &passages, own_end, same_tol)?;
-                for (ix, t) in at.into_iter().zip(own) {
-                    if let Some(sol) = solutions.get_mut(ix) {
-                        sol.start.parameters[0] = t;
+                for sol in solutions.as_mut_slice() {
+                    if sol.solution_type != SolutionType::RangeOfValues {
+                        let t = sol.start.param(0)?;
+                        sol.start.parameters[0] =
+                            on_own_turn(k, curve, t, &own, own_end, same_tol)?;
                     }
                 }
             }
+
             // search every solution for the one closest to the BaseVertex to use as the trimPoint
             let base_point = brep.vertex_point(base_vertex)?;
             // Not upstream (solidcraft#38616): for a free edge in a local operation the closest is
@@ -13512,11 +13541,12 @@ mod tests {
     }
 
     /// Arcs of radius 18 over 90, 240 and 330 degrees, each continued ten of its lengths each way as
-    /// `ExtendTrimEdges` does it, so round its circle five times or more, and cut anew 20 degrees before or
-    /// past each of its two ends. Each cut is met again on every turn, whichever of its passages is
-    /// listed first. Taken on the arc's own turn, the two cuts leave an arc as long as 18 times its angle, the
-    /// arc's own and 20 degrees more or less at each end: 18 x 50 degrees = 15.708 mm for the shortest, 18 x
-    /// 330 = 103.673 mm for the longest. (330 and 40 more would be past a whole turn, and is left out.)
+    /// `ExtendTrimEdges` does it, so round its circle five times or more, and cut anew 20 degrees before
+    /// or past each of its two ends. Each cut is met again on every turn, and whichever of its passages
+    /// is given, alone, the one on the arc's own turn is found: the two leave an arc as long as 18 times
+    /// its angle, the arc's own and 20 degrees more or less at each end, 18 x 50 degrees = 15.708 mm for
+    /// the shortest and 18 x 330 = 103.673 mm for the longest. (330 and 40 more would be past a whole
+    /// turn, and is left out.)
     #[test]
     fn a_continued_arcs_cuts_are_taken_on_its_own_turn() {
         let k = Kernel::default();
@@ -13577,13 +13607,15 @@ mod tests {
                 }
                 let mut cuts = Vec::new();
                 for (degrees, own_end) in [(first, own.min()), (turn + last, own.max())] {
-                    let mut passages = passages_of(degrees);
+                    let passages = passages_of(degrees);
                     assert!(passages.len() > 4, "{turn}: {passages:?}");
-                    let taken = on_own_turn(&k, &curve, &passages, own_end, 1e-5).unwrap();
-                    assert!(taken.iter().all(|&t| t == taken[0]), "{turn}: {taken:?}");
-                    passages.reverse();
-                    let again = on_own_turn(&k, &curve, &passages, own_end, 1e-5).unwrap();
-                    assert_eq!(again, taken);
+                    let taken: Vec<f64> = passages
+                        .iter()
+                        .map(|&t| on_own_turn(&k, &curve, t, &own, own_end, 1e-5).unwrap())
+                        .collect();
+                    for t in &taken {
+                        assert!((t - taken[0]).abs() < 1e-6, "{turn}: {taken:?}");
+                    }
                     cuts.push(taken[0]);
                 }
                 let between = Extent1d::from_min_max(cuts[0], cuts[1]);

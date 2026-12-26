@@ -425,9 +425,14 @@ fn at_angle(radius: f64, angle: f64, z: f64) -> [f64; 3] {
 /// the smallest of these, 5 mm long, is 2e-7 of its length.
 fn goes_up(b: &Body, at: [f64; 3], by: f64, area: f64, what: &str) {
     let counts = b.counts().unwrap();
+    measures_up(b, at, by, area, what);
+    assert_eq!(b.counts().unwrap(), counts, "{what}");
+}
+
+/// [`goes_up`], its edges uncounted.
+fn measures_up(b: &Body, at: [f64; 3], by: f64, area: f64, what: &str) {
     moved(b, at, [0.0, 0.0, by]).unwrap_or_else(|e| panic!("{what}: {e}"));
     assert!(b.check(CheckLevel::All).unwrap().is_valid(), "{what}");
-    assert_eq!(b.counts().unwrap(), counts, "{what}");
     let got = b.area(1e-9).unwrap();
     assert!(rel(got, area) < 1e-6, "{what}: area {got}, not {area}");
 }
@@ -495,7 +500,7 @@ fn ring(from: f64, turn: f64, scale: f64) -> Body {
 fn the_free_arcs_of_a_part_turn_ring_go_along() {
     all_fixes();
     let sizes = [1.0, 0.1, 10.0];
-    for step in 1..=11_u8 {
+    for step in 1..=11_u16 {
         let turn = PI / 6.0 * f64::from(step);
         let from = 0.7 * f64::from(step);
         let middle = from + turn / 2.0;
@@ -618,7 +623,8 @@ fn part_of_ellipse(a: f64, b: f64, s: f64, u: f64) -> f64 {
 ///
 /// Moved out, the wall's own free edge, an ellipse cut off its axes, would have to run on along itself. The
 /// kernel continues it by its mirror image, which leaves the ellipse, so it misses the corner the top's
-/// arc ends in: the move is refused, and the body stays as it was.
+/// arc ends in: the move is refused, and the body stays as it was. (The same mirror image can cross the
+/// chord the top and the wall share, which then comes back in two pieces, so the edges aren't counted.)
 fn arc_cut_aslant_gets_shorter(outline: &[Curve], [a, b]: [f64; 2], toward: f64) {
     let (sin, cos) = toward.to_radians().sin_cos();
     let reach = (a * cos).hypot(b * sin);
@@ -634,7 +640,9 @@ fn arc_cut_aslant_gets_shorter(outline: &[Curve], [a, b]: [f64; 2], toward: f64)
     };
     let top = [-0.7 * a, 0.0, 10.0];
     for by in [-2.0, -7.0] {
-        goes_up(&sheet(), top, by, area(by), &format!("{by}"));
+        let sheet = sheet();
+        measures_up(&sheet, top, by, area(by), &format!("{by}"));
+        assert_eq!(sheet.counts().unwrap()[0], 3, "{by}");
     }
     let out = sheet();
     moved(&out, top, [0.0, 0.0, 2.0]).unwrap_err();
