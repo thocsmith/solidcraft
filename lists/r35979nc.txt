@@ -1,9 +1,9 @@
-gate-clippy|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-smlib -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
-kcheck|root|cargo check -p solidcraft-kernel --no-default-features
-kstub|root|cargo xtask kernel-stub
-stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
-clean|root|git diff --exit-code --stat HEAD
-mrg-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+kern|sc|cargo test -p solidcore --test topology --no-fail-fast -- delete_inner_loop
+ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- untrim
+fmt-sc|sc|cargo fmt --check
+clippy-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops -p solidcore --all-targets -- -D warnings
+panic|sc|bash ~/drafts-panic-sites.sh
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
