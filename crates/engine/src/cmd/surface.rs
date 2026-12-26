@@ -4,7 +4,7 @@
 use serde_json::Value;
 use solidcraft_doc::{
     BlendSide, EdgeContinuity, Expr, ExtendMode, ExtendTo, FaceAt, FeatureKind, FilletTrim, PatchContinuity, PlaneRef, ProfileSel, RuledCorners,
-    RuledMode, SurfaceFilletType, TrimCurves, UntrimFace, expr::Kind,
+    RuledMode, SurfaceFilletType, TrimCurves, expr::Kind,
 };
 use solidcraft_doc::{BodyName, SketchId};
 use solidcraft_doc::{Dir, FacePick, Position};
@@ -590,7 +590,7 @@ fn untrim(s: &mut Session, p: &Value) -> Result<Value> {
     let kind = FeatureKind::SurfaceUntrim {
         face,
         holes: holes.map(|h| h.into_iter().map(Position).collect()),
-        additional_faces: faces.map(|f| UntrimFace { body: f.body, point: f.point, shown_pick: false }).collect(),
+        additional_faces: faces.collect(),
         outer,
         full,
         in_place,
@@ -821,47 +821,42 @@ pub(super) fn surface_loft_kind(s: &mut Session, p: &Value) -> Result<FeatureKin
 /// Sets `shown_pick` on an Offset Surface, Ruled, Untrim or Patch by edges being made: true when
 /// its source is placed apart from the component the feature is made in (without a body named,
 /// any body). An edit that keeps the body and picks keeps what the feature had, so one saved with
-/// picks where the sheet is modelled stays so. Each face of an Untrim (#34052) has its own, for its
-/// own body, and keeps it when an edit keeps that pick.
+/// picks where the sheet is modelled stays so.
 fn pick_frame(s: &Session, mut kind: FeatureKind) -> FeatureKind {
     use FeatureKind::{Patch, SurfaceOffset, SurfaceRuled, SurfaceUntrim};
     let old = s.redefining.and_then(|id| s.doc.feature(id)).map(|f| &f.kind);
-    // Whether the body, or without one named any body, is placed apart from the active component.
-    let inverse = solidcraft_doc::mat_inverse(&s.placed_document().component_transform(s.active_component));
-    let frames = s.body_frames();
-    let apart = |body: Option<&str>| -> bool {
-        let Some(inverse) = &inverse else { return false };
-        let moved = |m: &solidcraft_doc::Mat| !solidcraft_doc::is_identity(&solidcraft_doc::mat_mul(inverse, m));
-        match body {
-            Some(body) => frames.iter().find(|(_, own, _)| own == body).is_some_and(|(_, _, m)| moved(m)),
-            None => frames.iter().any(|(_, _, m)| moved(m)),
-        }
-    };
-    if let SurfaceUntrim { face, additional_faces, shown_pick, .. } = &mut kind {
-        let had = old.map(FeatureKind::untrim_faces).unwrap_or_default();
-        let shown = |body: &BodyName, point: &Position| {
-            had.iter().find(|had| had.body == *body && had.point == *point).map_or_else(|| apart(Some(body.as_ref())), |had| had.shown_pick)
-        };
-        *shown_pick = shown(&face.body, &face.point);
-        for face in additional_faces {
-            face.shown_pick = shown(&face.body, &face.point);
-        }
-        return kind;
-    }
     let kept = match (old, &kind) {
         (Some(SurfaceOffset { body: a, faces: x, shown_pick, .. }), SurfaceOffset { body: b, faces: y, .. }) if a == b && x == y => Some(*shown_pick),
         (Some(SurfaceRuled { body: a, edges: x, shown_pick, .. }), SurfaceRuled { body: b, edges: y, .. }) if a == b && x == y => Some(*shown_pick),
+        (Some(SurfaceUntrim { face: a, additional_faces: x, shown_pick, .. }), SurfaceUntrim { face: b, additional_faces: y, .. })
+            if a == b && x == y =>
+        {
+            Some(*shown_pick)
+        }
         (Some(Patch { body: a, edges: x, shown_pick, .. }), Patch { body: b, edges: y, .. }) if a == b && x == y => Some(*shown_pick),
         _ => None,
     };
     let shown = kept.unwrap_or_else(|| {
-        apart(match &kind {
-            SurfaceOffset { body, .. } | Patch { body, .. } => body.as_deref(),
-            SurfaceRuled { body, .. } => Some(body.as_ref()),
+        // Several faces of an Untrim (#34052): apart when any of their bodies is.
+        let bodies: Option<Vec<&str>> = match &kind {
+            SurfaceOffset { body, .. } | Patch { body, .. } => body.as_ref().map(|b| vec![&**b]),
+            SurfaceRuled { body, .. } => Some(vec![body]),
+            SurfaceUntrim { face, additional_faces, .. } => Some(std::iter::once(face).chain(additional_faces).map(|f| &*f.body).collect()),
             _ => None,
-        })
+        };
+        let Some(inverse) = solidcraft_doc::mat_inverse(&s.placed_document().component_transform(s.active_component)) else {
+            return false;
+        };
+        let frames = s.body_frames();
+        let apart = |m: &solidcraft_doc::Mat| !solidcraft_doc::is_identity(&solidcraft_doc::mat_mul(&inverse, m));
+        match bodies {
+            Some(bodies) => bodies.iter().any(|body| frames.iter().find(|(_, own, _)| own == body).is_some_and(|(_, _, m)| apart(m))),
+            None => frames.iter().any(|(_, _, m)| apart(m)),
+        }
     });
-    if let SurfaceOffset { shown_pick, .. } | SurfaceRuled { shown_pick, .. } | Patch { shown_pick, .. } = &mut kind {
+    if let SurfaceOffset { shown_pick, .. } | SurfaceRuled { shown_pick, .. } | SurfaceUntrim { shown_pick, .. } | Patch { shown_pick, .. } =
+        &mut kind
+    {
         *shown_pick = shown;
     }
     kind
