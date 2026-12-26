@@ -209,30 +209,40 @@ fn a_side_that_ends_on_its_neighbour_on_a_cylinder_is_cut_all_along_or_refused()
     assert_gained(&out, &sheet, 40.0 * 0.5_f64.det_asin());
 }
 
+/// The point of the cylinder of radius 100 about z over (x, z).
+fn on_wide(x: f64, z: f64) -> Vec3 {
+    Vec3::new(x, (1e4 - x * x).sqrt(), z)
+}
+
 /// On the cylinder of radius 100 about z, 44 wide in x: a step whose top bulges, over the arc
-/// (22, 15)-(2, 15) of radius 50 / 3 about (12, 5 / 3), beside a wall that climbs from (2, 15) to (-22, 22).
-/// Moved out, the top runs on straight along the cylinder past its end to that wall. Up to z = 23, over the
-/// wall's top, a length that takes the whole curve past the plane leaves the lower part of the straight
-/// piece on the wall, never on the plane: refused, up to the plane, a face on it and a body. Up to z = 19 it
-/// is reached all along, the plane cutting off the wall's top too: the sheet is all of the cylinder
-/// over x −22…22 from z = 5 to 19, 14 · 200 asin(0.22) in area.
-#[test]
-fn a_curved_side_that_runs_on_to_its_neighbour_on_a_cylinder_is_cut_all_along_or_refused() {
+/// (22, 15)-(2, 15) of radius 50 / 3 about (12, 5 / 3), beside a wall that climbs from (2, 15) to (-22, 22);
+/// and a point of the top. With `side` -1 the sheet is mirrored in x.
+fn bulged(side: f64) -> (Body, Vec3) {
     let around = Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 100.0, start: FRAC_PI_2 - 0.3, sweep: 0.6 };
     let whole = crate::extrude_sheet(&Plane::XY, &[vec![around]], 0.0, 40.0).unwrap();
     let a = 4.0_f64.det_atan2(3.0);
+    let at = |x: f64, z: f64| [side * x, z];
+    let (start, sweep) = if side > 0.0 { (a, PI - 2.0 * a) } else { (PI - a, 2.0 * a - PI) };
     let outline = vec![
-        line([-22.0, 5.0], [22.0, 5.0]),
-        line([22.0, 5.0], [22.0, 15.0]),
-        Seg2::Arc { center: Vec2::new(12.0, 5.0 / 3.0), radius: 50.0 / 3.0, start: a, sweep: PI - 2.0 * a },
-        line([2.0, 15.0], [-22.0, 22.0]),
-        line([-22.0, 22.0], [-22.0, 5.0]),
+        line(at(-22.0, 5.0), at(22.0, 5.0)),
+        line(at(22.0, 5.0), at(22.0, 15.0)),
+        Seg2::Arc { center: Vec2::new(side * 12.0, 5.0 / 3.0), radius: 50.0 / 3.0, start, sweep },
+        line(at(2.0, 15.0), at(-22.0, 22.0)),
+        line(at(-22.0, 22.0), at(-22.0, 5.0)),
     ];
-    let on = |x: f64, z: f64| Vec3::new(x, (1e4 - x * x).sqrt(), z);
     let xz = Plane::new(Vec3::ZERO, Vec3::X, Vec3::Z).unwrap();
     let tool = crate::extrude_sheet(&xz, &[outline], -110.0, 0.0).unwrap();
-    let sheet = crate::trim_sheet_keep(&whole, &tool, TrimKeep::Side(on(0.0, 10.0))).unwrap();
-    let pick = on(12.0, 5.0 + 40.0 / 3.0);
+    let sheet = crate::trim_sheet_keep(&whole, &tool, TrimKeep::Side(on_wide(0.0, 10.0))).unwrap();
+    (sheet, on_wide(side * 12.0, 5.0 + 40.0 / 3.0))
+}
+
+/// Moved out, the top of [`bulged`] runs on straight along the cylinder past its end to the wall. Up to
+/// z = 23, over the wall's top, a length that takes the whole curve past the plane leaves the lower part
+/// of the straight piece on the wall, never on the plane: refused, up to the plane, a face on it and a
+/// body. Up to z = 19 it is reached all along, the plane cutting off the wall's top too: the sheet is all
+/// of the cylinder over x −22…22 from z = 5 to 19, 14 · 200 asin(0.22) in area.
+#[test]
+fn a_curved_side_that_runs_on_to_its_neighbour_on_a_cylinder_is_cut_all_along_or_refused() {
     let level = |z: f64| {
         let corners = [Vec2::new(-40.0, 60.0), Vec2::new(40.0, 60.0), Vec2::new(40.0, 120.0), Vec2::new(-40.0, 120.0)];
         let plane = Plane::new(Vec3::new(0.0, 0.0, z), Vec3::X, Vec3::Y).unwrap();
@@ -240,12 +250,14 @@ fn a_curved_side_that_runs_on_to_its_neighbour_on_a_cylinder_is_cut_all_along_or
     };
     let (over, under) = (level(23.0), level(19.0));
     let face = |body| SplitTool::Face { body, face: 0 };
-    for limit in [ExtendLimit::UpTo(&slanted(23.0, 0.0)), ExtendLimit::UpTo(&face(&over)), ExtendLimit::UpToBody(&over)] {
-        assert_refused(&sheet, pick, limit);
-    }
-    for limit in [ExtendLimit::UpTo(&slanted(19.0, 0.0)), ExtendLimit::UpTo(&face(&under))] {
-        let out = extended(&sheet, &[pick], ExtendMode::Natural, limit);
-        let (got, want) = (measure(&out).unwrap().area, 2800.0 * 0.22_f64.det_asin());
-        assert!((got - want).abs() < 1e-3 * want, "{got}, not {want}");
+    for (sheet, pick) in [bulged(1.0), bulged(-1.0)] {
+        for limit in [ExtendLimit::UpTo(&slanted(23.0, 0.0)), ExtendLimit::UpTo(&face(&over)), ExtendLimit::UpToBody(&over)] {
+            assert_refused(&sheet, pick, limit);
+        }
+        for limit in [ExtendLimit::UpTo(&slanted(19.0, 0.0)), ExtendLimit::UpTo(&face(&under))] {
+            let out = extended(&sheet, &[pick], ExtendMode::Natural, limit);
+            let (got, want) = (measure(&out).unwrap().area, 2800.0 * 0.22_f64.det_asin());
+            assert!((got - want).abs() < 1e-3 * want, "{got}, not {want}");
+        }
     }
 }
