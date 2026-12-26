@@ -462,9 +462,9 @@ fn a_side_at_an_inside_corner_ends_on_its_neighbour_on_every_surface() {
 /// (-0.8, -0.6), to the wall at (-4, 11.75): one edge with it, at either end of the edge (the sheet
 /// mirrored). At s = 22 it meets the side there, carried up, at
 /// `y = -10 / 3 + sqrt((65 / 3)^2 - 10^2)`. The gain is the arc's sector between its old end at the
-/// wall, `pi - a` from the s axis with `a = atan(4 / 3)`, and that side's, `acos(6 / 13)`, less the old
-/// arc's sector and the triangle (12, -10 / 3), (22, 10), (22, y), and the triangle beside the wall
-/// 5 by 3.75 / 2.
+/// wall, `pi - a` from the s axis with `a = atan(4 / 3)`, and that side's, `acos(6 / 13)`, and the
+/// triangle (12, -10 / 3), (22, 10), (22, y) under it, less the old arc's sector, and the triangle
+/// beside the wall, 5 by 3.75 / 2.
 #[test]
 fn a_curved_side_carried_on_to_its_neighbour_is_one_edge() {
     let mut k = Kernel::default();
@@ -473,7 +473,7 @@ fn a_curved_side_carried_on_to_its_neighbour_is_one_edge() {
     let y = (new * new - 100.0_f64).sqrt() - 10.0 / 3.0;
     let gain = 0.5 * new * new * (PI - a - det::acos(6.0 / 13.0))
         - 0.5 * old * old * (PI - 2.0 * a)
-        - 5.0 * (y - 10.0)
+        + 5.0 * (y - 10.0)
         + 9.375;
     type Path = Box<dyn Fn(f64) -> [f64; 2]>;
     let line = |p: [f64; 2], q: [f64; 2]| -> Path {
