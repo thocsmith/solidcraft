@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"k2x38616","sha":"83c8e29c5a19a345351656eb14162ba63437f087","rows":["cli","sweep","same","hand","eng-new"]}]
+        include: [{"run":"r37052k","sha":"6fc7c94ddff37cc2312d69a70fd6840c3608a90e","rows":["cli","cases","lane"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -61,14 +61,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[2] }}
         working-directory: src
         run: $ROW 2
-      - name: ${{ matrix.rows[3] }}
-        if: ${{ !cancelled() && matrix.rows[3] }}
-        working-directory: src
-        run: $ROW 3
-      - name: ${{ matrix.rows[4] }}
-        if: ${{ !cancelled() && matrix.rows[4] }}
-        working-directory: src
-        run: $ROW 4
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
