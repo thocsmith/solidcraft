@@ -1,0 +1,32 @@
+gate-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc --tests
+gate-eng|root|cargo check -p solidcraft-engine --tests
+k-extend|root|cargo test -p solidcraft-kernel-solidcore --lib -- surface_extend
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- name_lookup feature_walk clipboard extend feature_geometry
+eng-ext|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend tool_face a_vertex_saved_with_no_name a_pasted_extension
+eng-schema|root|cargo test -p solidcraft-engine --tests -- schema
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-engine -p solidcraft-doc --no-default-features --tests --locked
+fmt-sc|sc|cargo fmt --all --check
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- extend dialogs_surface
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
