@@ -1,1 +1,0 @@
-red-MUST-FAIL|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- a_one_face_untrim_of_a_moved
