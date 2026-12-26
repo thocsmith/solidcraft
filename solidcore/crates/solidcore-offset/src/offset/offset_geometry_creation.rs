@@ -13544,7 +13544,7 @@ mod tests {
             // where the curve comes past the angle `degrees`: how far a point is to the left of that
             // ray changes sign there, sampled every 5 degrees or so and halved to the point itself
             let passages_of = |degrees: f64| {
-                let (sin, cos) = degrees.to_radians().sin_cos();
+                let (sin, cos) = det::sin_cos(degrees.to_radians());
                 let left = |t: f64| {
                     let p = curve.evaluate_point(&k, t).unwrap();
                     cos * p.y - sin * p.x

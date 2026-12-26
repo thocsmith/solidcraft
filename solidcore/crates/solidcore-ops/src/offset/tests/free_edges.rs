@@ -7,6 +7,7 @@ use std::f64::consts::{FRAC_1_SQRT_2, PI, SQRT_2};
 use solidcore::error::EntityRef;
 use solidcore::geom::attribute::ids;
 use solidcore::kernel::Kernel;
+use solidcore::math::det;
 use solidcore::offset::offset_faces::sheet_shape::FreeEdges;
 use solidcore::offset::offset_faces::OffsetFacesExecutive;
 use solidcore::query::api_queries::edge_closest_point;
@@ -53,7 +54,7 @@ fn arc(center: [f64; 3], radius: f64, from: f64, turn: f64) -> Curve {
     Curve::Arc {
         center,
         axis: [0.0, 0.0, turn.signum()],
-        reference: [from.cos(), from.sin(), 0.0],
+        reference: [det::cos(from), det::sin(from), 0.0],
         radius,
         start: 0.0,
         end: turn.abs().to_radians(),
@@ -66,7 +67,7 @@ fn oval(half: [f64; 2], z: f64, quarters: u8, clockwise: bool, cubic: bool) -> C
     let way = if clockwise { -1.0 } else { 1.0 };
     let corner = |q: u8| {
         let angle = PI + way * 0.5 * PI * f64::from(q);
-        [angle.cos(), angle.sin()]
+        [det::cos(angle), det::sin(angle)]
     };
     let at = |[x, y]: [f64; 2], w: f64| [half[0] * (1.0 + x), half[1] * (1.0 + y), z, w];
     let sum = |a: [f64; 2], b: [f64; 2], part: f64| [a[0] + part * b[0], a[1] + part * b[1]];
@@ -146,8 +147,8 @@ fn the_rest_of_a_closed_curve_is_told_from_the_edge() {
 /// circle of radius 10 about (0, -4), up to where it meets that side at x = ± sqrt(100 - (foot + 4)²).
 /// Or, `rest`, with the part of the disc below that side added to it: the rest of the circle.
 fn bitten(foot: f64, z: f64, rest: bool) -> Body {
-    let angle = ((foot + 4.0) / 10.0).asin().to_degrees();
-    let half = 10.0 * angle.to_radians().cos();
+    let angle = det::asin((foot + 4.0) / 10.0).to_degrees();
+    let half = 10.0 * det::cos(angle.to_radians());
     let turn = if rest {
         180.0 + 2.0 * angle
     } else {
@@ -198,7 +199,7 @@ fn an_arc_may_get_longer_or_shorter_but_not_change_sides() {
 fn an_arc_that_slides_past_its_old_place_is_let_through() {
     let sector = |from: f64, z: f64| {
         let on = |degrees: f64| {
-            let (sin, cos) = degrees.to_radians().sin_cos();
+            let (sin, cos) = det::sin_cos(degrees.to_radians());
             [10.0 * cos, 10.0 * sin, z]
         };
         let middle = [0.0, 0.0, z];
@@ -225,7 +226,7 @@ fn an_arc_across_its_face_keeps_the_face_on_its_side() {
         let outline = [arc([0.0; 3], radius, from, turn)];
         let corner = DraftCorner::default();
         let sheet = extrude(&outline, up, height.abs(), 0.0, corner, false).unwrap();
-        let (sin, cos) = (from + 0.5 * turn).to_radians().sin_cos();
+        let (sin, cos) = det::sin_cos((from + 0.5 * turn).to_radians());
         (sheet, [radius * cos, radius * sin, 0.0])
     };
     let (before, was) = tube(10.0, 0.0, 120.0, 8.0);

@@ -460,6 +460,7 @@ fn joined<T: Copy + Ord>(links: &BTreeMap<T, Vec<T>>) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::math::det;
     use crate::nurbs::b_spline_curve::BSplineCurve;
     use crate::nurbs::math::CPoint;
 
@@ -493,7 +494,7 @@ mod tests {
         let half = std::f64::consts::FRAC_1_SQRT_2;
         // (the homogeneous point: its coordinates times its weight)
         let at = |quarters: f64, far: f64, w: f64| {
-            let (sin, cos) = (std::f64::consts::FRAC_PI_2 * quarters).sin_cos();
+            let (sin, cos) = det::sin_cos(std::f64::consts::FRAC_PI_2 * quarters);
             CPoint::new(18.0 * far * w * cos, 18.0 * far * w * sin, 0.0, w)
         };
         let mut points = vec![at(0.0, 1.0, 1.0)];

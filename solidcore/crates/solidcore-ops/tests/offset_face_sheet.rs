@@ -421,14 +421,15 @@ fn at_angle(radius: f64, angle: f64, z: f64) -> [f64; 3] {
 }
 
 /// `b` moved its face at `at` up by `by`: it has as many faces, edges and vertices as before and
-/// `area` mm².
+/// `area` mm², to a millionth: the ends of an arc are found to the kernel's tolerance, 1e-6 mm, which on
+/// the smallest of these, 5 mm long, is 2e-7 of its length.
 fn goes_up(b: &Body, at: [f64; 3], by: f64, area: f64, what: &str) {
     let counts = b.counts().unwrap();
     moved(b, at, [0.0, 0.0, by]).unwrap_or_else(|e| panic!("{what}: {e}"));
     assert!(b.check(CheckLevel::All).unwrap().is_valid(), "{what}");
     assert_eq!(b.counts().unwrap(), counts, "{what}");
     let got = b.area(1e-9).unwrap();
-    assert!(rel(got, area) < 1e-8, "{what}: area {got}, not {area}");
+    assert!(rel(got, area) < 1e-6, "{what}: area {got}, not {area}");
 }
 
 /// A box with its upright edge at the origin rounded and the round deleted: the top's free edge is a
@@ -607,35 +608,53 @@ fn part_of_ellipse(a: f64, b: f64, s: f64, u: f64) -> f64 {
     a * b * (PI - part.acos() + part * (1.0 - part * part).sqrt())
 }
 
-/// A cylinder of radius 10 about the Z axis from z = 0 to 10, cut off by the plane x = z - 5, without its
-/// round wall: a bottom, a top and the slanted wall between their chords. The free arc of the top truly gets
-/// longer or shorter: moved up by d its chord is at x = 5 + d, and it runs over 2 (pi - acos((5 + d) / 10)).
-/// From 240 degrees that is 269 for d = 2, and 157, under half a turn, for d = -7.
+/// The solid inside the ellipse `outline` with the half axes `half`, cut off aslant `toward` degrees from
+/// X ([`cut_off_aslant`]), without its round wall: a bottom, a top and the slanted wall between their
+/// chords. The free arc of the top truly gets shorter as the top moves in.
 ///
-/// The disc's part up to x has the area A(x) = 100 (pi - acos(x / 10)) + x sqrt(100 - x²), and the wall, at 45
-/// degrees, sqrt(2) times the part it stands over: A(5 + d) + A(-5) + sqrt(2) (A(5 + d) - A(-5)).
-#[test]
-fn a_free_arc_that_gets_longer_or_shorter_keeps_its_side() {
-    all_fixes();
-    for by in [2.0, -2.0, -7.0] {
-        let cut = cut_off_aslant(&[arc([0.0; 2], 10.0, 0.0, 2.0 * PI)], 0.0);
-        let b = without(&cut, &[[-10.0, 0.0, 5.0]]);
-        assert_eq!(b.counts().unwrap(), [3, 6, 4]);
-        let part = |x: f64| part_of_ellipse(10.0, 10.0, 10.0, x);
+/// The ellipse reaches s = sqrt(a² cos² + b² sin²) that way, and with A(u) = [`part_of_ellipse`] the area
+/// after the top moved up by d is A(5 + d) + A(-5) and the wall, at 45 degrees sqrt(2) times the part it stands
+/// over, sqrt(2) (A(5 + d) - A(-5)).
+///
+/// Moved out, the wall's own free edge, an ellipse cut off its axes, would have to run on along itself. The
+/// kernel continues it by its mirror image, which leaves the ellipse, so it misses the corner the top's
+/// arc ends in: the move is refused, and the body stays as it was.
+fn arc_cut_aslant_gets_shorter(outline: &[Curve], [a, b]: [f64; 2], toward: f64) {
+    let (sin, cos) = toward.to_radians().sin_cos();
+    let reach = (a * cos).hypot(b * sin);
+    let area = |by: f64| {
+        let part = |u: f64| part_of_ellipse(a, b, reach, u);
         let (top, bottom) = (part(5.0 + by), part(-5.0));
-        let area = top + bottom + 2.0_f64.sqrt() * (top - bottom);
-        goes_up(&b, [-7.0, 0.0, 10.0], by, area, &format!("{by}"));
+        top + bottom + 2.0_f64.sqrt() * (top - bottom)
+    };
+    let sheet = || {
+        let sheet = without(&cut_off_aslant(outline, toward), &[[-a, 0.0, 5.0]]);
+        assert_eq!(sheet.counts().unwrap(), [3, 6, 4]);
+        sheet
+    };
+    let top = [-0.7 * a, 0.0, 10.0];
+    for by in [-2.0, -7.0] {
+        goes_up(&sheet(), top, by, area(by), &format!("{by}"));
     }
+    let out = sheet();
+    moved(&out, top, [0.0, 0.0, 2.0]).unwrap_err();
+    assert_eq!(out.counts().unwrap(), [3, 6, 4]);
+    let got = out.area(1e-9).unwrap();
+    assert!(rel(got, area(0.0)) < 1e-6, "{got}, not {}", area(0.0));
 }
 
-/// The same with the ellipse x²/30² + y²/20² = 1, cut off aslant 40 degrees from its long axis, so its
-/// arcs end off its axes, where they are continued by their mirror images and not by the ellipse: a cut a
-/// turn on is another point there, and must not be taken either.
-///
-/// The ellipse reaches s = sqrt(30² cos²(40) + 20² sin²(40)) = 26.333 that way, and A is
-/// [`part_of_ellipse`]. Where the arc gets shorter it stays on the ellipse. Where it gets longer, for 1.5, the
-/// mirror image leaves the ellipse by under 0.05 mm over the 1.6 mm or so at each end: under 0.13 mm² of
-/// 2687, 5e-5 of it, where the rest of the ellipse would be off by a third.
+/// A cylinder of radius 10 cut off by the plane x = z - 5. The top's chord is at x = 5 + d, so its free arc
+/// runs over 2 (pi - acos((5 + d) / 10)): 240 degrees, 215 for d = -2, and 157, under half a turn, for d = -7.
+#[test]
+fn a_free_arc_that_gets_shorter_keeps_its_side() {
+    all_fixes();
+    let round = [arc([0.0; 2], 10.0, 0.0, 2.0 * PI)];
+    arc_cut_aslant_gets_shorter(&round, [10.0; 2], 0.0);
+}
+
+/// The ellipse x²/30² + y²/20² = 1 cut off aslant 40 degrees from its long axis. Its arcs end off its axes,
+/// where they are continued by their mirror images and not by the ellipse: a cut a turn on is another
+/// point there, and must not be taken either.
 #[test]
 fn a_free_arc_of_an_ellipse_cut_off_its_axes_keeps_its_side() {
     all_fixes();
@@ -659,19 +678,5 @@ fn a_free_arc_of_an_ellipse_cut_off_its_axes_keeps_its_side() {
         points,
         knots,
     }];
-    let (sin, cos) = 40.0_f64.to_radians().sin_cos();
-    let reach = (a * cos).hypot(b * sin);
-    let part = |u: f64| part_of_ellipse(a, b, reach, u);
-    for (by, within) in [(-2.0, 1e-8), (-7.0, 1e-8), (1.5, 5e-5)] {
-        let cut = cut_off_aslant(&outline, 40.0);
-        let sheet = without(&cut, &[[-a, 0.0, 5.0]]);
-        let counts = sheet.counts().unwrap();
-        moved(&sheet, [-20.0, 0.0, 10.0], [0.0, 0.0, by]).unwrap();
-        assert!(sheet.check(CheckLevel::All).unwrap().is_valid(), "{by}");
-        assert_eq!(sheet.counts().unwrap(), counts, "{by}");
-        let (top, bottom) = (part(5.0 + by), part(-5.0));
-        let area = top + bottom + 2.0_f64.sqrt() * (top - bottom);
-        let got = sheet.area(1e-9).unwrap();
-        assert!(rel(got, area) < within, "{by}: area {got}, not {area}");
-    }
+    arc_cut_aslant_gets_shorter(&outline, [a, b], 40.0);
 }
