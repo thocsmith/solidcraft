@@ -1,4 +1,0 @@
-gate-ui|root|cargo check -p solidcraft-engine -p solidcraft-ui-egui --tests
-ui|root|cargo test -p solidcraft-ui-egui --lib -- sketch_tools context_menu sketch_trim drag_snap sketch_corner
-clip|root|cargo clippy -p solidcraft-sketch -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
-cli|root|cargo build -p solidcraft-cli
