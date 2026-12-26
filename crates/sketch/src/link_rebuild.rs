@@ -557,25 +557,12 @@ fn paired_points(map: &mut [Option<usize>], cur: &[LCurve], lay: &Layout, identi
 }
 
 impl Sketch {
-    /// Whether curve `new` is open curve `old` turned half round about the middle between its
-    /// ends, rather than `old` read from its other end. Both put each end where the other was, so
-    /// the curve in between tells: its points at a quarter, half and three quarters of the length
-    /// are clearly nearer to where the turn takes the old ones than to the old ones themselves. A
-    /// curve that is the same after half a turn did not move, and counts as read from its other end.
+    /// Whether curve `new` is open curve `old` turned half round, rather than `old` read from its
+    /// other end ([`crate::curves::turned_half_round`]).
     fn turned_half_round(&self, old: usize, new: usize) -> bool {
-        let at = |c: usize, share: f64| crate::solver::point_along(self, c, share);
-        let Some((a, b)) = self.curves.get(old).and_then(|c| c.kind.ends()) else { return false };
-        let (Some(a), Some(b)) = (self.point(a), self.point(b)) else { return false };
-        if a == b {
-            return false;
-        }
-        let (mut turned, mut in_place) = (0.0, 0.0);
-        for share in [0.25, 0.5, 0.75] {
-            let (Some(was), Some(now), Some(back)) = (at(old, share), at(new, share), at(new, 1.0 - share)) else { return false };
-            turned += now.dist(a + b - was);
-            in_place += back.dist(was);
-        }
-        turned < in_place * 0.5
+        let ends = self.curves.get(old).and_then(|c| c.kind.ends()).and_then(|(a, b)| Some([self.point(a)?, self.point(b)?]));
+        let at = |c: usize| move |share: f64| crate::solver::point_along(self, c, share);
+        ends.is_some_and(|ends| crate::curves::turned_half_round(ends, at(old), at(new)))
     }
 
     /// Whether the design names a curve or point of this sketch by an id that it would only have

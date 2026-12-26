@@ -3564,6 +3564,52 @@ fn the_free_ends_of_a_piece_stay_at_their_share_of_a_changed_projected_spline() 
     }
 }
 
+/// Half a turn of the source about the middle between its ends puts each end where the other was,
+/// as reversing it does. The pieces go round with a turned source and stay in place on a reversed
+/// one, with as many points as before or one more. The source is the parabola `y = 14 - 14 (x / 30)²`
+/// of control points (-30, 0), (0, 28), (30, 0), cut from its start to x = -10. One knot more in the
+/// middle gives the points (-30, 0), (-15, 14), (15, 14), (30, 0).
+#[test]
+fn a_piece_goes_round_with_a_source_turned_half_round_and_stays_on_a_reversed_one() {
+    let arch = |points: &[[f64; 2]], side: f64| {
+        let inner = std::iter::repeat_n(0.5, points.len() - 3);
+        let knots = [0.0; 3].into_iter().chain(inner).chain([1.0; 3]).collect();
+        LinkGeom::Spline {
+            pts: points.iter().map(|p| Vec2::new(p[0], p[1]) * side).collect(),
+            control: true,
+            degree: 2,
+            periodic: false,
+            nurbs: Some(crate::Nurbs { knots, weights: Vec::new() }),
+        }
+    };
+    // Each is the same from both sides, so half a turn of it is it upside down, from right to left.
+    let few = [[-30.0, 0.0], [0.0, 28.0], [30.0, 0.0]];
+    let more = [[-30.0, 0.0], [-15.0, 14.0], [15.0, 14.0], [30.0, 0.0]];
+    let back = |points: &[[f64; 2]]| points.iter().rev().copied().collect::<Vec<_>>();
+    let cases = [
+        ("turned", arch(&few, -1.0), -1.0),
+        ("turned, a knot more", arch(&more, -1.0), -1.0),
+        ("reversed", arch(&back(&few), 1.0), 1.0),
+        ("reversed, a knot more", arch(&back(&more), 1.0), 1.0),
+    ];
+    for (what, fresh, side) in cases {
+        let (mut sk, link, source) = projected(arch(&few, 1.0));
+        let cut_at = Vec2::new(-10.0, 14.0 - 14.0 / 9.0);
+        let piece = cut(&mut sk, source, (Vec2::new(-30.0, 0.0), 0.0), (cut_at, 0.35));
+        assert!(solve(&mut sk).ok(), "{what}");
+        let update = sk.update_link_detail(&link, &[fresh]).unwrap();
+        assert!(update.dropped.is_empty() && update.released.is_empty(), "{what}: {update:?}");
+        assert!(sk.solve_holding_cut_ends(None) && solve(&mut sk).ok(), "{what}");
+        sk.refresh_cut_pieces();
+        let at = along(&sk, &piece);
+        assert!(at[0].dist(Vec2::new(-30.0, 0.0) * side) < 1e-5 && at[16].dist(cut_at * side) < 1e-5, "{what}: {at:?}");
+        for p in at.iter().map(|p| *p * side) {
+            assert!((p.y - 14.0 + 14.0 * (p.x / 30.0).powi(2)).abs() < 1e-8, "{what}: {p:?}");
+        }
+        assert_refreshed(&sk, what);
+    }
+}
+
 /// Each end of a piece can move along the projected curve and no other way, so it is one freedom;
 /// a line that it is held on takes that away. A piece next to another has its end in common with
 /// it (Break): three ends are three freedoms. Without the line the end stays on the curve. An end

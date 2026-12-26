@@ -41,6 +41,26 @@ pub const MAX_SPLINE_POINTS: usize = 500;
 /// Chords per curved piece when [`point_along`] measures its length.
 const ALONG_SAMPLES: usize = 64;
 
+/// Whether the curve `new` is the open curve `old`, which runs between `ends`, turned half round
+/// about the middle between them, rather than `old` read from its other end. Both put each end where
+/// the other was, so the curve in between tells: its points at a quarter, half and three quarters of
+/// the length are clearly nearer to where the turn takes the old ones than to the old ones
+/// themselves. A curve that is the same after half a turn did not move, and counts as read from its
+/// other end. `old` and `new` give the point at a share of the length.
+pub(crate) fn turned_half_round(ends: [Vec2; 2], old: impl Fn(f64) -> Option<Vec2>, new: impl Fn(f64) -> Option<Vec2>) -> bool {
+    let [a, b] = ends;
+    if a == b {
+        return false;
+    }
+    let (mut turned, mut in_place) = (0.0, 0.0);
+    for share in [0.25, 0.5, 0.75] {
+        let (Some(was), Some(now), Some(back)) = (old(share), new(share), new(1.0 - share)) else { return false };
+        turned += now.dist(a + b - was);
+        in_place += back.dist(was);
+    }
+    turned < in_place * 0.5
+}
+
 /// The point at share `at` (0 to 1) of the length of the pieces `segs`, measured along them from
 /// the first one's start. Lines and arcs are measured exactly; other pieces over
 /// [`ALONG_SAMPLES`] chords each. The point is evaluated on its piece, so it lies on the curve.
