@@ -1,2 +1,0 @@
-gate-chk-sc|sc|cargo check -p solidcore-kernel -p solidcore-ops --tests
-bends|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- certificate::bends trim_extend::ends
