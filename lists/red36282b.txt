@@ -1,0 +1,1 @@
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- a_pasted_extension_keeps_the_name
