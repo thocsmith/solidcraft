@@ -71,10 +71,10 @@ use solidcore::topology::brep::trim_extend::corner::corner_distances;
 use solidcore::topology::brep::trim_extend::curved::{
     extend_trim_on_surface, extend_trim_past_the_sides_told,
 };
-use solidcore::topology::brep::trim_extend::extend_trim;
 use solidcore::topology::brep::trim_extend::turn::room_to_a_turn;
 /// The room a sheet's edges have round their cylinder ([`extend_room_to_a_turn`]).
 pub use solidcore::topology::brep::trim_extend::turn::TurnRoom;
+use solidcore::topology::brep::trim_extend::{extend_trim, TrimExtension};
 use solidcore::topology::face::{p1 as face_p1, p2 as face_p2, p4 as face_p4};
 use solidcore::topology::{Brep, EdgeId, FaceId};
 use solidcore::{EntityRef, SolidError};
@@ -692,9 +692,21 @@ fn trim_grown(
         }
         Err(e) => return Ok(Err(refused(e))),
     };
+    trim_finished(k, b, f, picked, made)
+}
+
+/// The face `f` of `b` with its trim grown past `picked`, `made`, as the new sheet: its face and
+/// edges tagged as those of `b` they continue.
+fn trim_finished(
+    k: &mut Kernel,
+    b: &Brep,
+    f: FaceId,
+    picked: EdgeId,
+    made: TrimExtension,
+) -> solidcore::Result<Result<Brep>> {
     let mut r = made.brep;
     copy_attributes(b, EntityRef::Face(f), &mut r, EntityRef::Face(made.face))?;
-    // (the straight edges that carry the moved edge on are the picked edge moved out, as it is)
+    // (the edges that carry the moved edge on are the picked edge moved out, as it is)
     let run_on = made.run_on.into_iter().map(|to| (picked, to));
     for (from, to) in made.edges.into_iter().chain(run_on) {
         copy_attributes(b, EntityRef::Edge(from), &mut r, EntityRef::Edge(to))?;
@@ -742,12 +754,7 @@ fn curved_trim_grown(
         }
         Err(e) => return Ok(Err(refused(e))),
     };
-    let mut r = made.brep;
-    copy_attributes(b, EntityRef::Face(f), &mut r, EntityRef::Face(made.face))?;
-    for (from, to) in made.edges {
-        copy_attributes(b, EntityRef::Edge(from), &mut r, EntityRef::Edge(to))?;
-    }
-    finish(k, r, Expect::FACES)
+    trim_finished(k, b, f, picked, made)
 }
 
 /// The side of the box `dom` of face `f`'s surface `surf` that `picked` runs along all of, the
