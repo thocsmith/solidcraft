@@ -1,0 +1,38 @@
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+fmt-sc|sc|cargo fmt --all --check
+kern-sc|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- surface::ruled_strip
+ops-sc|sc|cargo test -p solidcore-ops --no-fail-fast -- ruled_strip
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+panic|sc|bash ~/drafts-panic-sites.sh
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend extend_crossing surface_ruled surface_trim surfaces:: fill
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend extension midsurface format newer_file feature_walk
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::surface:: extend ruled
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- extend ruled unit::schema
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- extend
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
+cli|root|bash ~/keep.sh cli-new
+probe|root|bash ~/probe.sh
+sweep-smooth|root|python3 -I ~/verify.py run ~/cli-new ~/cases-smooth.json --vary large,far --timeout 120
+sweep-new|root|python3 -I ~/verify.py run ~/cli-new ~/cases.json --only '^(?!copy thin)' --vary large,far --timeout 120
+red|root|bash ~/red.sh
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
