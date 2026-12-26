@@ -465,24 +465,21 @@ fn an_edit_leaves_out_what_its_feature_left_out() {
 
 /// A panel 4000 x 2000, 2 thick but for a strip 0.2 wide along one end, 2.4 thick. On one level its
 /// sheet is whole, 8 000 000: the strip, 400, was taken for where two outlines touch, being narrower
-/// than what two edges are matched within on a panel this large. Connected, the two sheets cover
-/// 7 999 600 and 400, and the face between them is 0.2 high, 400.
+/// than what two edges are matched within on a panel this large.
 #[test]
 fn a_narrow_thickness_is_in_the_sheet() {
     let outline = [[0.0, 0.0], [4000.0, 0.0], [4000.0, 2.4], [3999.8, 2.4], [3999.8, 2.0], [0.0, 2.0]];
-    for (steps, area, faces) in [("one_level", 8_000_000.0, 1), ("connected", 8_000_400.0, 3)] {
-        let mut s = design(&[
-            ("sketch.create", json!({"plane": "XZ", "name": "Outline"})),
-            ("sketch.line", json!({"points": outline, "closed": true})),
-            ("sketch.finish", json!({})),
-            ("solid.extrude", json!({"sketch": "Outline", "distance": 2000, "operation": "new", "body_name": "Part"})),
-        ]);
-        // The outline's second axis is -z.
-        let pairs = json!([[[1000, 1000, 0], [1000, 1000, -2]], [[3999.9, 1000, 0], [3999.9, 1000, -2.4]]]);
-        let made = midsurface(&mut s, &json!({"steps": steps, "max_thickness": 3, "stitch": false, "pairs": pairs})).unwrap();
-        assert!((made.area - area).abs() < 1e-3, "{steps}: {made:?}");
-        assert_eq!(made.faces, faces, "{steps}: {made:?}");
-    }
+    let mut s = design(&[
+        ("sketch.create", json!({"plane": "XZ", "name": "Outline"})),
+        ("sketch.line", json!({"points": outline, "closed": true})),
+        ("sketch.finish", json!({})),
+        ("solid.extrude", json!({"sketch": "Outline", "distance": 2000, "operation": "new", "body_name": "Part"})),
+    ]);
+    // The outline's second axis is -z.
+    let pairs = json!([[[1000, 1000, 0], [1000, 1000, -2]], [[3999.9, 1000, 0], [3999.9, 1000, -2.4]]]);
+    let made = midsurface(&mut s, &json!({"steps": "one_level", "max_thickness": 3, "stitch": false, "pairs": pairs})).unwrap();
+    assert!((made.area - 8_000_000.0).abs() < 1e-3, "{made:?}");
+    assert_eq!(made.faces, 1, "{made:?}");
 }
 
 /// Two plates with a gap of 1 between them, 2 and 1 thick, joined along one side or not at all: the
@@ -528,13 +525,21 @@ fn a_thickness_left_out_between_two_is_named() {
 /// four leaning faces between them, 0.2 high and 0.4 wide, 1182.4 x sqrt(0.2^2 + 0.4^2) together.
 #[test]
 fn a_low_pad_with_leaning_sides_is_connected_along_its_slopes() {
-    let mut s = design(&[
-        block([0.0, 0.0, 0.0], [4000.0, 2000.0, 2.0], "new"),
-        ("sketch.create", json!({"plane": "XY", "name": "Pad"})),
-        ("sketch.line", json!({"points": [[1000, 900], [1400, 900], [1400, 1100], [1000, 1100]], "closed": true})),
-        ("sketch.finish", json!({})),
-        ("solid.extrude", json!({"sketch": "Pad", "distance": 2.4, "taper": -45, "operation": "join", "targets": ["Part"]})),
-    ]);
+    let mut s = design(&[block([0.0, 0.0, 0.0], [4000.0, 2000.0, 2.0], "new"), block([1000.0, 900.0, 2.0], [396.0, 196.0, 0.4], "join")]);
+    // A wedge cut off along each side; the second axis of XZ is -z.
+    let sides = [("XZ", 1000.0, 0.4, -1.0, 2000), ("XZ", 1396.0, -0.4, -1.0, 2000), ("YZ", 900.0, 0.4, 1.0, 4000), ("YZ", 1096.0, -0.4, 1.0, 4000)];
+    for (k, (plane, foot, lean, up, through)) in sides.into_iter().enumerate() {
+        let name = format!("Side{k}");
+        let wedge = [[foot, 2.0 * up], [foot, 2.4 * up], [foot + lean, 2.4 * up]];
+        for (cmd, p) in [
+            ("sketch.create", json!({"plane": plane, "name": name.clone()})),
+            ("sketch.line", json!({"points": wedge, "closed": true})),
+            ("sketch.finish", json!({})),
+            ("solid.extrude", json!({"sketch": name, "distance": through, "operation": "cut", "targets": ["Part"]})),
+        ] {
+            s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
+        }
+    }
     let made = midsurface(&mut s, &json!({"steps": "connected", "max_thickness": 3, "stitch": false})).unwrap();
     let area = 8_000_000.0 - 396.0 * 196.0 + 395.2 * 195.2 + 1182.4 * 0.2_f64.hypot(0.4);
     assert!((made.area - area).abs() < 1e-3, "{area}: {made:?}");

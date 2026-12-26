@@ -763,8 +763,9 @@ fn through(mine: &[&Pair], steps: &[Step], pairs: &[Pair], main: f64, level: [f6
                 one.shared = boolean(&one.shared, &strip, BoolOp::Union, base.faces)?;
             }
         }
-        // A step with an edge that nothing straight or square leads on from is left open there.
-        if s.square || s.loose.is_none() {
+        // A step with an edge that nothing straight or square leads on from is left open there, and
+        // so is one over a thickness that isn't built.
+        if !s.ledge && (s.square || s.loose.is_none()) {
             let fresh: Vec<usize> = s.between.iter().filter(|f| !one.stepped.between.contains(f)).copied().collect();
             one.stepped.between.extend(fresh);
         }
