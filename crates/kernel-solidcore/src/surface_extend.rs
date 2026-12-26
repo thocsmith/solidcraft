@@ -1812,14 +1812,124 @@ fn edge_middle(r: &brep::Brep, e: usize) -> Result<Vec3> {
     c.point(0.5 * (edge.interval[0] + edge.interval[1])).ok_or_else(|| failed("edge", format!("edge {e} has no middle")))
 }
 
+/// One of several edges picked together on a face, in its turn ([`in_turn`]).
+struct Turn {
+    /// Its place among the picks.
+    pick: usize,
+    /// Where its distance is met.
+    measure: Measure,
+    /// What is said of it, where that is known already.
+    note: Option<solidcraft_smlib::trim::ExtendNote>,
+}
+
+/// The order the edges at `at` of the one-face sheet `sheet` are extended in, each past the face
+/// the ones before it leave, and how each is measured, chosen before any is extended.
+///
+/// A side extends in one of two ways. Where one distance fits it all along
+/// ([`solidcraft_smlib::Brep::side_is_uniform`]), or its own offset across the surface cannot be
+/// built (it folds past the edge's radius of curvature, say) and the distance is met at its middle
+/// only, the surface grows past it. That needs the face to be its surface's whole box, and leaves
+/// it so. Any other side moves by its offset: the face grows its trim, needs no whole box, and
+/// leaves none. So the sides that grow the surface come first, in the order picked (where the
+/// middle of one lies depends on those before it), then those that grow the trim, in the order
+/// picked.
+///
+/// How a side that no one distance fits is met is asked of it as long as it will be: on the sheet
+/// with the other picked sides grown ([`met_with_the_others`]). They are grown at their middles
+/// there, so near a corner that can differ from the face it meets in its turn. A side refused both
+/// ways there keeps its picked place among those that grow the surface: beside a cone's rim, a
+/// straight side may be continued before the rim has grown towards the apex, and not after.
+///
+/// An edge picked twice (`picks`: the edge each point picks), or one that is not all of a side of the
+/// box (a face trimmed within its surface), leaves the picks in the order they were made, all along
+/// each.
+fn in_turn(
+    sheet: &solidcraft_smlib::Brep,
+    at: &[Vec3],
+    picks: &[Option<usize>],
+    reach: f64,
+    distance: f64,
+    how: Continuation,
+) -> Attempted<Vec<Turn>> {
+    let picked: BTreeSet<usize> = picks.iter().copied().flatten().collect();
+    let mut uniform = Vec::with_capacity(at.len());
+    // a box has four sides
+    if picked.len() == at.len() && at.len() <= 4 {
+        for p in at {
+            uniform.extend(sheet.side_is_uniform([p.x, p.y, p.z], reach, how).map_err(|e| refusal(e, *p, distance))?);
+        }
+    }
+    if uniform.len() != at.len() {
+        return Ok((0..at.len()).map(|pick| Turn { pick, measure: Measure::AllAlong, note: None }).collect());
+    }
+    let (mut first, mut last) = (Vec::new(), Vec::new());
+    for (pick, uniform) in uniform.into_iter().enumerate() {
+        let met = if uniform { HowMet::ByTheSurface } else { met_with_the_others(sheet, at, pick, reach, distance, how)? };
+        match met {
+            HowMet::ByTheSurface => first.push(Turn { pick, measure: Measure::AllAlong, note: None }),
+            HowMet::AtItsMiddle(note) => first.push(Turn { pick, measure: Measure::AtMiddle, note: Some(note) }),
+            HowMet::ByItsOffset => last.push(Turn { pick, measure: Measure::AllAlong, note: None }),
+        }
+    }
+    first.append(&mut last);
+    Ok(first)
+}
+
+/// How the distance of one of several picked sides is met ([`in_turn`]).
+enum HowMet {
+    /// The surface grows past it, or nothing builds with the others grown: it takes its turn among
+    /// the sides that need the whole box.
+    ByTheSurface,
+    /// At its middle only, the surface growing past it, and what is said of that.
+    AtItsMiddle(solidcraft_smlib::trim::ExtendNote),
+    /// All along it, the face growing its trim.
+    ByItsOffset,
+}
+
+/// How the edge at `at[pick]` is extended with the other picked sides of `sheet` grown, each at
+/// its middle ([`in_turn`]). A side whose surface goes no farther is left as it is: it is refused
+/// in its own turn, or grows its trim there.
+fn met_with_the_others(sheet: &solidcraft_smlib::Brep, at: &[Vec3], pick: usize, reach: f64, distance: f64, how: Continuation) -> Attempted<HowMet> {
+    let mut grown: Option<solidcraft_smlib::Brep> = None;
+    let extended = |on: &solidcraft_smlib::Brep, p: Vec3, measure| {
+        on.extend_sheet_measured([p.x, p.y, p.z], reach, distance, how, measure).map_err(|e| refusal(e, p, distance))
+    };
+    for (_, p) in at.iter().enumerate().filter(|(i, _)| *i != pick) {
+        let next = extended(grown.as_ref().unwrap_or(sheet), *p, Measure::AtMiddle);
+        match next {
+            Ok((next, _)) => grown = Some(next),
+            Err(r) if r.halts() => return Err(r),
+            Err(_) => {}
+        }
+    }
+    let Some(p) = at.get(pick) else { return Ok(HowMet::ByTheSurface) };
+    match extended(grown.as_ref().unwrap_or(sheet), *p, Measure::AllAlong) {
+        Ok((_, Some(note))) => Ok(HowMet::AtItsMiddle(note)),
+        Ok((_, None)) => Ok(HowMet::ByItsOffset),
+        Err(r) if r.halts() => Err(r),
+        Err(_) => Ok(HowMet::ByTheSurface),
+    }
+}
+
+/// The refusal `e` of the edge at `p` continued `distance`.
+fn refusal(e: solidcraft_smlib::Error, p: Vec3, distance: f64) -> Refusal {
+    match e {
+        // too far for the surface: the kernel's reason and the longest that works, kept
+        // whole for a search for a length, worded where it is said ([`Refusal::error`])
+        solidcraft_smlib::Error::ExtendTooFar { largest, why } => Refusal::TooFar { at: Some(p), distance, why, largest },
+        e => Refusal::Other(one_face_error(e, p, distance)),
+    }
+}
+
 /// The one face of `body` continued `distance` past each picked edge, as `mode` says, the
 /// distance met where `measure` says ([`Measure::AllAlong`]: every point of the new edge the
 /// distance from the old; [`Measure::AtMiddle`]: at the middle of the side of its surface's box
 /// the edge runs along, for a face that is that whole box), the sides through the points `kept`
 /// keeping their corners ([`corners_kept`]), and with `keep_side_splits` the split vertices along
-/// its other sides. With a note for each edge whose distance, asked all along it, is met at the
-/// middle only. Last, the edges of `body` it moved, as the extension itself picked them; none where
-/// one of them cannot be told.
+/// its other sides. Several edges asked all along are extended in the order [`in_turn`] chooses, else
+/// as picked. With a note for each edge whose distance, asked all along it, is met at the middle
+/// only, in the order picked. Last, the edges of `body` it moved, as the extension itself picked
+/// them; none where one of them cannot be told.
 #[allow(clippy::too_many_arguments)]
 fn one_face(
     body: &Body,
@@ -1851,29 +1961,35 @@ fn one_face(
     let mut notes = Vec::new();
     let kept: Vec<[f64; 3]> = kept.iter().map(|p| [p.x, p.y, p.z]).collect();
     let mut moved = Some(BTreeSet::new());
-    for (i, p) in at.iter().enumerate() {
-        let edge = picks.get(i).copied().flatten().filter(|e| !picks.iter().take(i).any(|ahead| *ahead == Some(*e)));
-        let on = match (i, edge) {
-            (1.., Some(edge)) => still_there(body, &sheet, ob.as_ref(), edge, *p)?,
+    let turns = if measure == Measure::AllAlong && at.len() > 1 {
+        in_turn(&sheet, at, &picks, reach, distance, how)?
+    } else {
+        (0..at.len()).map(|pick| Turn { pick, measure, note: None }).collect()
+    };
+    let mut ahead = Vec::new();
+    for Turn { pick, measure, note: known } in turns {
+        let Some(p) = at.get(pick) else { continue };
+        let first = ahead.is_empty();
+        let edge = picks.get(pick).copied().flatten().filter(|e| !ahead.contains(&Some(*e)));
+        ahead.push(picks.get(pick).copied().flatten());
+        let on = match edge {
+            Some(edge) if !first => still_there(body, &sheet, ob.as_ref(), edge, *p)?,
             _ => *p,
         };
         // (a point that picks what one ahead of it did picks again on the sheet as it is now)
-        let edge = if i == 0 || edge.is_some() { edge } else { picked_now(&sheet, ob.as_ref(), on, reach)? };
+        let edge = if first || edge.is_some() { edge } else { picked_now(&sheet, ob.as_ref(), on, reach)? };
         moved = moved.zip(edge).map(|(mut moved, edge)| {
             moved.insert(edge);
             moved
         });
         let keep = Keeping { corners: &kept, side_splits: keep_side_splits };
         let extended = sheet.extend_sheet_keeping([on.x, on.y, on.z], keep, reach, distance, how, measure);
-        let (next, note) = extended.map_err(|e| match e {
-            // too far for the surface: the kernel's reason and the longest that works, kept
-            // whole for a search for a length, worded where it is said ([`Refusal::error`])
-            solidcraft_smlib::Error::ExtendTooFar { largest, why } => Refusal::TooFar { at: Some(*p), distance, why, largest },
-            e => Refusal::Other(one_face_error(e, *p, distance)),
-        })?;
+        let (next, note) = extended.map_err(|e| refusal(e, *p, distance))?;
         sheet = next;
-        notes.extend(note.and_then(|n| said(n, *p)));
+        notes.extend(known.or(note).and_then(|n| said(n, *p)).map(|n| (pick, n)));
     }
+    notes.sort_by_key(|(pick, _)| *pick);
+    let notes = notes.into_iter().map(|(_, n)| n).collect();
     let (out, order) = body_from_smlib_ordered(&sheet)?;
     let history = match (ob, order) {
         (Some(ob), Some(or)) => sheet.history().map_err(|e| failed("history", e))?.history(&[ob], &or).ok().map(|mut h| {

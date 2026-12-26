@@ -19,7 +19,8 @@ mod common;
 
 use solidcore_ops::eval_curve::ExactCurve;
 use solidcore_ops::extend::{
-    extend_sheet, extend_sheet_measured, Continuation, ExtendNote, ExtendRefusal, Measure,
+    extend_sheet, extend_sheet_measured, side_is_uniform, Continuation, ExtendNote, ExtendRefusal,
+    Measure,
 };
 use solidcore_ops::sweep::{extrude, loft, planar_faces, Curve, DraftCorner};
 use solidcore_ops::trim::trim_sheet;
@@ -685,6 +686,46 @@ fn a_lofted_sheet_is_extended_the_distance_all_along_its_edge() {
     // at the middle 20, but 18.6 at the flat row (the issue measured up to 41.75 on its own
     // sections)
     assert!(at.iter().any(|&a| a < 19.5), "{at:?}");
+}
+
+/// Whether one step of the surface is one distance all along a side is told before anything is
+/// built: a cylinder up its axis, not a loft whose rows differ. An edge that is not all of a side
+/// of its surface's box (the top of a wall cut flat below its surface's) and a plane's are neither.
+#[test]
+fn a_side_says_whether_one_step_extends_it_alike() {
+    let how = Continuation::Natural;
+    let wall = extrude(
+        &[half_circle([0.0, 0.0, 0.0], 10.0)],
+        [0.0, 0.0, 1.0],
+        20.0,
+        0.0,
+        DraftCorner::default(),
+        false,
+    )
+    .unwrap();
+    let (_, order) = wall.to_record().unwrap();
+    let top = edge_through(&wall, &order, [0.0, 10.0, 20.0]);
+    assert_eq!(side_is_uniform(&wall, &order, top, how), Ok(Some(true)));
+    let (loft, order) = issue_loft();
+    let far = edge_through(&loft, &order, [50.0, 120.0, 2.25]);
+    assert_eq!(side_is_uniform(&loft, &order, far, how), Ok(Some(false)));
+    assert_eq!(
+        side_is_uniform(&loft, &order, 99, how),
+        Err(Error::Argument)
+    );
+    let (cut, order) = half_wall(true, flat_cut(15.0));
+    let top = edge_through(&cut, &order, [0.0, 10.0, 15.0]);
+    assert_eq!(side_is_uniform(&cut, &order, top, how), Ok(None));
+    let plane = planar_faces(&[
+        line([0.0, 0.0, 0.0], [9.0, 0.0, 0.0]),
+        line([9.0, 0.0, 0.0], [9.0, 8.0, 0.0]),
+        line([9.0, 8.0, 0.0], [0.0, 8.0, 0.0]),
+        line([0.0, 8.0, 0.0], [0.0, 0.0, 0.0]),
+    ])
+    .unwrap();
+    let (_, order) = plane.to_record().unwrap();
+    let side = edge_through(&plane, &order, [9.0, 4.0, 0.0]);
+    assert_eq!(side_is_uniform(&plane, &order, side, how), Ok(None));
 }
 
 /// The cubic section at `y` with the simple interior knots `knots` (twice differentiable there,

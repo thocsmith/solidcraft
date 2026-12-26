@@ -10733,6 +10733,63 @@ mod tests {
         assert!((area(&opened, "Sheet") - now).abs() < 1e-6, "rebuilt as built here: {}", area(&opened, "Sheet"));
     }
 
+    /// A sheet ruled between a wavy spline at z = 0 and a gentler one at z = 2, nearly flat, so the
+    /// wavy side bends within the sheet: moved 6 out it folds over itself, and its distance is met at
+    /// its middle only, which needs the face to be its surface's whole box. The side opposite is met
+    /// all along, which leaves the face trimmed. 0.69.2 built the two together with the wavy one
+    /// picked first, 1765.1309954300457 mm², and refused them picked the other way round. Now the
+    /// wavy one goes first either way, and only it is said to be met at its middle.
+    #[test]
+    fn a_side_met_at_its_middle_goes_before_one_met_all_along() {
+        let (wavy, top) = ([20.0, 5.0, 0.0], [20.0, 32.0, 2.0]);
+        for mode in ["natural", "tangent", "curvature"] {
+            for edges in [[wavy, top], [top, wavy]] {
+                let mut s = Session::default();
+                let sections = [(0, [[0, 0], [10, 0], [20, 5], [30, 0], [40, 0]]), (2, [[0, 30], [10, 31], [20, 32], [30, 33], [40, 36]])];
+                for (z, points) in sections {
+                    let plane = json!({"origin": [0, 0, z], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]});
+                    run(&mut s, "sketch.create", json!({"name": format!("S{z}"), "plane": plane}));
+                    run(&mut s, "sketch.spline.fit_point", json!({"points": points}));
+                    run(&mut s, "sketch.finish", json!({}));
+                }
+                let sections = json!([{"sketch": "S0", "curves": ["s1"]}, {"sketch": "S2", "curves": ["s1"]}]);
+                run(&mut s, "surface.loft", json!({"sections": sections, "body_name": "Sheet"}));
+                let reply = run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": edges, "mode": mode, "distance": 6}));
+                let said = reply["warning"].as_str().unwrap_or_default();
+                assert_eq!(said.matches("at its middle only").count(), 1, "{mode} {edges:?}: {reply}");
+                assert!(said.contains("the edge at [20, 5, 0]") && said.contains("folds over itself"), "{mode} {edges:?}: {said}");
+                let got = area(&s, "Sheet");
+                assert!((got - 1765.1309954300457).abs() < 1e-4, "{mode} {edges:?}: {got}");
+            }
+        }
+    }
+
+    /// Part of a cone's wall about z, radius 30 at z = 0 and 12 at z = 20, its straight side at
+    /// y = 0 and its small rim extended together, the side picked first. The rim's distance is one
+    /// all along it, so the surface grows past it; the side's offset leaves the surface, so the
+    /// surface grows past it too, by the distance at its middle. That middle is nearer the apex once
+    /// the rim has grown: 308° round and 15 mm the side then goes round into the other, and 300° and
+    /// 12 mm the sheet comes out larger (3927.28 mm²). So the two keep the order picked, and both
+    /// come out as 0.69.2 built them.
+    #[test]
+    fn two_sides_that_both_grow_the_surface_keep_the_order_picked() {
+        for (angle, distance, want) in [(308.0_f64, 15.0, 4078.9763906659587), (300.0, 12.0, 3838.0444984563933)] {
+            let mut s = Session::default();
+            run(&mut s, "sketch.create", json!({"name": "S", "plane": {"origin": [0, 0, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}}));
+            run(&mut s, "sketch.line", json!({"points": [[30, 0], [12, 20]]}));
+            run(&mut s, "sketch.finish", json!({}));
+            run(&mut s, "surface.revolve", json!({"sketch": "S", "curves": ["l1"], "axis": "Z", "angle": angle, "body_name": "Sheet"}));
+            let (sin, cos) = (0.5 * angle).to_radians().det_sin_cos();
+            let edges = json!([[21, 0, 10], [12.0 * cos, -12.0 * sin, 20]]);
+            let reply = run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": edges, "mode": "natural", "distance": distance}));
+            let said = reply["warning"].as_str().unwrap_or_default();
+            assert_eq!(said.matches("at its middle only").count(), 1, "{angle}: {reply}");
+            assert!(said.contains("the edge at [21, 0, 10]"), "{angle}: {said}");
+            let got = area(&s, "Sheet");
+            assert!((got - want).abs() < 1e-4, "{angle}: {got}");
+        }
+    }
+
     /// Extend a cylinder strip: naturally 5 along its axis (10 · π/2 · 25, one face, still a
     /// cylinder), up to the plane z = 30 (10 · π/2 · 30), and by tangent and curvature run-offs
     /// along a straight edge, 20 long: each SMLib's G1 or G2 extension of the surface, so the

@@ -146,12 +146,7 @@ pub(crate) fn extend_sheet_keeping(
     for &p in keep.corners {
         corners.extend(nearest_edge(CALL, sheet, &order, &candidates, p, tol, extend_error)?);
     }
-    let how = match how {
-        Continuation::Natural => solidcore_ops::extend::Continuation::Natural,
-        Continuation::Tangent => solidcore_ops::extend::Continuation::Tangent,
-        Continuation::Curvature => solidcore_ops::extend::Continuation::Curvature,
-        Continuation::Ruled => solidcore_ops::extend::Continuation::Ruled,
-    };
+    let how = continued(how);
     let keep = solidcore_ops::extend::Keeping { corners: &corners, side_splits: keep.side_splits };
     ops_as(CALL, &[("sheet", sheet)], extend_error, || solidcore_ops::extend::extend_sheet_keeping(sheet, &order, edge, keep, distance, how, measure))
 }
@@ -166,6 +161,28 @@ pub(crate) fn extend_pick(sheet: &Body, point: [f64; 3], tol: f64) -> Result<Opt
     let order = sheet.own_order();
     let candidates = candidates(CALL, sheet, &order, extend_error)?;
     nearest_edge(CALL, sheet, &order, &candidates, point, tol, extend_error)
+}
+
+/// Whether the edge of `sheet` that [`extend_pick`] picks at `point` within `tol`, extended as `how`
+/// says, grows its surface by one distance all along it: solidcore-ops'
+/// [`solidcore_ops::extend::side_is_uniform`], `None` for an edge that is not all of one side of a
+/// curved one-face sheet's box.
+pub(crate) fn side_is_uniform(sheet: &Body, point: [f64; 3], tol: f64, how: Continuation) -> Result<Option<bool>> {
+    const CALL: &str = "smlib_side_is_uniform";
+    let edge = extend_pick(sheet, point, tol)?.ok_or(Error::NoMatch { point: 0 })?;
+    let order = sheet.own_order();
+    let how = continued(how);
+    ops_as(CALL, &[("sheet", sheet)], extend_error, || solidcore_ops::extend::side_is_uniform(sheet, &order, edge, how))
+}
+
+/// solidcore-ops' name for `how`.
+fn continued(how: Continuation) -> solidcore_ops::extend::Continuation {
+    match how {
+        Continuation::Natural => solidcore_ops::extend::Continuation::Natural,
+        Continuation::Tangent => solidcore_ops::extend::Continuation::Tangent,
+        Continuation::Curvature => solidcore_ops::extend::Continuation::Curvature,
+        Continuation::Ruled => solidcore_ops::extend::Continuation::Ruled,
+    }
 }
 
 /// How a call words a failure of solidcore-ops.
@@ -222,12 +239,7 @@ pub(crate) fn extend_distances_at_corners(sheet: &Body, points: &[[f64; 3]], tol
     let order = sheet.own_order();
     let all: Vec<usize> = (0..order.edges.len()).collect();
     let edges = nearest_edges(CALL, sheet, &order, &all, points, tol)?;
-    let how = match how {
-        Continuation::Natural => solidcore_ops::extend::Continuation::Natural,
-        Continuation::Tangent => solidcore_ops::extend::Continuation::Tangent,
-        Continuation::Curvature => solidcore_ops::extend::Continuation::Curvature,
-        Continuation::Ruled => solidcore_ops::extend::Continuation::Ruled,
-    };
+    let how = continued(how);
     ops_as(CALL, &[("sheet", sheet)], corner_error, || solidcore_ops::extend::extend_distances_at_corners(sheet, &order, &edges, distance, how))
 }
 

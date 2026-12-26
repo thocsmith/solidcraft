@@ -198,6 +198,15 @@ impl Brep {
         core::trim::extend_pick(self.core(), point, tolerance)
     }
 
+    /// Whether the edge [`Brep::extend_pick`] picks at `point` (within `tolerance`), extended as
+    /// `how` says, grows the surface of `self` by one distance all along it, leaving the face its
+    /// surface's whole box: solidcore-ops' [`solidcore_ops::extend::side_is_uniform`]. `None` where
+    /// the edge is not all of one side of the box of a curved one-face sheet. Nothing is built. For a
+    /// caller that extends several sides and has to choose their order.
+    pub fn side_is_uniform(&self, point: [f64; 3], tolerance: f64, how: Continuation) -> Result<Option<bool>> {
+        core::trim::side_is_uniform(self.core(), point, tolerance, how)
+    }
+
     /// How far each edge of `self` nearest one of `points` (within `tolerance`) moves across its
     /// face when they are extended `distance` together as `how` says, in the order of the points:
     /// the distance, or farther for a face whose trimmed edge moves on to meet its neighbour's at
