@@ -429,3 +429,33 @@ fn a_side_that_turns_about_an_apex_is_no_side_that_ends_on_its_neighbour() {
     let seen = 0.25 * PI * 100.0 + triangle + 50.0 * PI / 6.0;
     assert_area(&out, 2.0_f64.sqrt() * seen);
 }
+
+/// A six-sided sheet drawn either way round, its edges listed either way too: a pick at a corner takes
+/// the same one of the two sides there alone and after the side across from them, whose extension
+/// leaves the corner as it was.
+#[test]
+fn a_pick_at_a_corner_takes_the_same_side_alone_and_after_another() {
+    let corners = [[0.0, 0.0], [30.0, -7.0], [52.0, 11.0], [47.0, 36.0], [19.0, 44.0], [-9.0, 23.0]];
+    let gained = |b: &Body, picks: &[Vec3]| {
+        let area = |b: &Body| measure(b).unwrap().area;
+        area(&extended(b, picks, ExtendLimit::Distance(1.0)).unwrap()) - area(b)
+    };
+    let mut drawn = vec![corners];
+    drawn.push(corners);
+    drawn[1].reverse();
+    for at in drawn {
+        let one_way = outline(&at);
+        let mut record = one_way.record().clone();
+        crate::surfaces::list_edges_backwards(&mut record);
+        for b in [one_way, Body::from_record(record).unwrap()] {
+            for i in 0..6 {
+                let corner = Vec3::new(at[i][0], at[i][1], 0.0);
+                let [p, q] = [at[(i + 2) % 6], at[(i + 3) % 6]];
+                let across = Vec3::new(0.4 * p[0] + 0.6 * q[0], 0.4 * p[1] + 0.6 * q[1], 0.0);
+                let (alone, first) = (gained(&b, &[corner]), gained(&b, &[across]));
+                let both = gained(&b, &[across, corner]);
+                assert!((both - alone - first).abs() < 1e-6, "corner {i}: {both}, not {alone} and {first}");
+            }
+        }
+    }
+}

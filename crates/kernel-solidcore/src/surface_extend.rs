@@ -1786,9 +1786,21 @@ fn one_face(
     let reach = body.size() * 0.05 + 1e-6;
     let (sb, ob) = smlib_operand_ordered(body)?;
     let mut sheet = sb.tagged(0).map_err(|e| failed("tag", e))?;
+    // The edge each point picks on the sheet as it was, as the extension itself picks it: at a corner
+    // the first of the two in the face's loop.
+    let mut picks = Vec::new();
+    if at.len() > 1 {
+        for p in at {
+            let edge = sheet.extend_pick([p.x, p.y, p.z], reach).map_err(|e| failed("extend", e))?;
+            picks.push(edge.and_then(|e| record_of(ob.as_ref()?, e)));
+        }
+    }
     let mut notes = Vec::new();
     for (i, p) in at.iter().enumerate() {
-        let on = if i == 0 { *p } else { still_there(body, &sheet, ob.as_ref(), at.get(..i).unwrap_or_default(), *p)? };
+        let on = match (i, picks.get(i).copied().flatten()) {
+            (1.., Some(edge)) if !picks.iter().take(i).any(|ahead| *ahead == Some(edge)) => still_there(body, &sheet, ob.as_ref(), edge, *p)?,
+            _ => *p,
+        };
         let extended = if keep_side_splits {
             sheet.extend_sheet_keeping_splits([on.x, on.y, on.z], reach, distance, how, measure)
         } else {
@@ -1819,29 +1831,29 @@ fn one_face(
     Ok((out.with_checked_history(history, &crate::record::counts(&[body])), notes))
 }
 
-/// Where to pick, on `now`, the edge of one-face `body` that `p` picks: `now` is `body`, its edges
-/// numbered as `order` says and tagged with that, with the edges picked ahead of it (at `ahead`)
-/// extended, which can cut an edge back at an inside corner. The middle of the edge of `now` that
-/// comes from it by its tag, however short, as by now the edge nearest `p` can be the one that cut
-/// it back, also where the picked edge still runs by `p`. `p` itself where the edge is one of those
-/// ahead (picked twice), or where the edges cannot be told apart by their tags. Refused where no
-/// edge comes from it.
-fn still_there(body: &Body, now: &solidcraft_smlib::Brep, order: Option<&solidcraft_smlib::history::Order>, ahead: &[Vec3], p: Vec3) -> Result<Vec3> {
-    let record = crate::native::brep_record(body)?;
-    // What cannot be picked here is left to the extension to say.
-    let (Ok(ahead), Ok(picked)) = (picked_edges(&record, body.size(), ahead), picked_edges(&record, body.size(), &[p])) else { return Ok(p) };
-    let Some((edge, _)) = picked.first().filter(|e| !ahead.contains(e)) else { return Ok(p) };
+/// The record edge that edge `e` of the SMLib body numbered by `order` is.
+fn record_of(order: &solidcraft_smlib::history::Order, e: usize) -> Option<usize> {
+    if order.edges.is_empty() { Some(e) } else { order.edges.get(e).copied() }
+}
+
+/// Where to pick, on `now`, the record edge `edge` of one-face `body`, which `p` picked there: `now`
+/// is `body`, its edges numbered as `order` says and tagged with that, with other edges, picked ahead
+/// of it, extended, which can cut an edge back at an inside corner. The middle of the edge of `now`
+/// that comes from it by its tag, however short, as by now the edge nearest `p` can be the one that
+/// cut it back, also where the picked edge still runs by `p`. `p` itself where the edges cannot be
+/// told apart by their tags. Refused where no edge comes from it.
+fn still_there(body: &Body, now: &solidcraft_smlib::Brep, order: Option<&solidcraft_smlib::history::Order>, edge: usize, p: Vec3) -> Result<Vec3> {
     let raw = now.history().map_err(|e| failed("history", e))?;
     let (now, now_order) = body_from_smlib_ordered(now)?;
     let (Some(order), Some(now_order)) = (order, now_order) else { return Ok(p) };
     let Ok(history) = raw.history(std::slice::from_ref(order), &now_order) else { return Ok(p) };
-    let from = EdgeOrigin::Edge { operand: 0, edge: *edge };
+    let from = EdgeOrigin::Edge { operand: 0, edge };
     if let Some(left) = history.edges.iter().position(|e| e.origins.contains(&from)) {
         return edge_middle(now.record(), left);
     }
     // The pieces of a side can be joined to one edge, which comes from one of them only (#34349):
     // the picked edge is there where the whole of it lies on one edge of `now`.
-    if let Some(middle) = on_one_edge(record_edge(&record, *edge)?, now.record(), body.size() * 1e-7 + 1e-9) {
+    if let Some(middle) = on_one_edge(record_edge(body.record(), edge)?, now.record(), body.size() * 1e-7 + 1e-9) {
         return Ok(middle);
     }
     Err(KernelError::Invalid(format!(
