@@ -310,18 +310,19 @@ fn a_side_that_ends_on_its_neighbour_is_cut_all_along_by_what_it_reaches() {
     assert_refused(extended(&s, &[STEP], ExtendLimit::UpToBody(&wall)));
 }
 
-/// The same with the sheet turned by quarters about the origin, the plane with it: 491 + 340 whichever
-/// way it lies. The plane runs on through the wall, and the piece kept is the one along the side
-/// picked, wherever in the sheet the kernel's own point inside the face is.
+/// Up to the level y = 22, which runs on through the wall beside the side: all of the sheet under it,
+/// 40 by 22, whichever way the sheet lies (turned by quarters about the origin, the plane with it). The
+/// piece kept is the one along the side picked. The kernel's own point inside the face is a twentieth
+/// of the way up the sheet, and with the wall pointing down that is past the level.
 #[test]
 fn a_side_that_ends_on_its_neighbour_keeps_its_own_piece_whichever_way_the_sheet_lies() {
     let ell = [[0.0, 0.0], [40.0, 0.0], [40.0, 10.0], [20.0, 10.0], [20.0, 25.0], [0.0, 25.0]];
     for (c, s) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
         let turned = |[x, y]: [f64; 2]| [c * x - s * y, s * x + c * y];
-        let ([px, py], [nx, ny], [x, y]) = (turned([20.0, 22.0]), turned([0.5, 1.0]), turned([STEP.x, STEP.y]));
+        let ([px, py], [nx, ny], [x, y]) = (turned([20.0, 22.0]), turned([0.0, 1.0]), turned([STEP.x, STEP.y]));
         let plane = SplitTool::Plane(Plane::from_normal(Vec3::new(px, py, 0.0), Vec3::new(nx, ny, 0.0)).unwrap());
         let out = extended(&outline(&ell.map(turned)), &[Vec3::new(x, y, 0.0)], ExtendLimit::UpTo(&plane)).unwrap();
-        assert_flat_area(&out, 491.0 + 340.0);
+        assert_flat_area(&out, 880.0);
     }
 }
 
