@@ -215,21 +215,24 @@ fn arc_of(k: &Kernel, c: &Curve, tol: f64) -> Result<Option<(Point3, f64)>> {
 
 /// Whether the offset of the curved edge `picked`, `distance` outward, folds: the distance
 /// reaches the edge's radius of curvature on that side, within `tol`, anywhere along it
-/// ([`turns_within`]).
-fn folds(picked: &Use, normal: Vec3, distance: f64, tol: f64) -> Result<bool> {
+/// ([`turns_within`]). An edge taken for straight ([`is_straight`]) never does: it moves as the line
+/// between its ends, not as an offset of its curve, so how it bends within `tol` of that line moves
+/// nothing.
+fn folds(k: &Kernel, picked: &Use, normal: Vec3, distance: f64, tol: f64) -> Result<bool> {
     if is_straight(&picked.curve, tol)? {
         return Ok(false);
     }
     // outward is to the right of the run, so towards the left of a curve run the other way
     let axis = if picked.same { -normal } else { normal };
     let ivl = [picked.interval.min(), picked.interval.max()];
-    turns_within(spline_of(&picked.curve)?, ivl, axis, distance + tol)
+    turns_within(k, spline_of(&picked.curve)?, ivl, axis, distance + tol)
 }
 
 /// The refusal of an offset the kernel could not make, or not meet with a neighbour, for `e`: a
 /// distance too long where the offset folds ([`folds`]), else `e`. A stop or a port defect is
 /// passed on.
 pub(super) fn not_offset(
+    k: &Kernel,
     picked: &Use,
     normal: Vec3,
     distance: f64,
@@ -237,7 +240,7 @@ pub(super) fn not_offset(
     e: SolidError,
 ) -> Result<SolidError> {
     native_failure::<()>(Err(e.clone()))?;
-    Ok(if folds(picked, normal, distance, tol)? {
+    Ok(if folds(k, picked, normal, distance, tol)? {
         too_far(ExtendRefusal::Folds)
     } else {
         e
@@ -340,7 +343,7 @@ fn rises(k: &Kernel, asked: &Asked<'_>, c: &Corner<'_>) -> Result<bool> {
     };
     let u = c.neighbour;
     let ivl = [u.interval.min(), u.interval.max()];
-    leaves(spline_of(&u.curve)?, ivl, c.at_max(), &beside, asked.tol)
+    leaves(k, spline_of(&u.curve)?, ivl, c.at_max(), &beside, asked.tol)
 }
 
 /// Where the moved edge or its continuation meets the neighbour of corner `c`, nearest the corner
@@ -607,7 +610,7 @@ pub(super) fn outline(k: &Kernel, asked: &Asked<'_>) -> Result<Outline> {
     let (Some(after), Some(before)) = (asked.round.first(), asked.round.last()) else {
         return Err(unsupported("an outer loop of two edges"));
     };
-    if folds(picked, asked.normal, asked.distance, tol)? {
+    if folds(k, picked, asked.normal, asked.distance, tol)? {
         return Err(too_far(ExtendRefusal::Folds));
     }
     let [met0, met1] = asked.met;

@@ -687,7 +687,7 @@ pub(crate) fn grown(k: &Kernel, b: &Brep, f: FaceId, e: EdgeId, how: Move) -> Re
         let side = if picked.same { normal } else { -normal };
         match offset(k, &picked.curve, side, distance, 0.1 * tol) {
             Ok(moved) => Some(moved),
-            Err(e) => return Err(ends::not_offset(&picked, normal, distance, tol, e)?),
+            Err(e) => return Err(ends::not_offset(k, &picked, normal, distance, tol, e)?),
         }
     };
 
@@ -750,7 +750,7 @@ pub(crate) fn grown(k: &Kernel, b: &Brep, f: FaceId, e: EdgeId, how: Move) -> Re
         let run = Moved { run, straight };
         let meets = |ray, at_end| match meet(k, ray, &run, at_end, tol) {
             Ok(met) => Ok(met),
-            Err(e) => Err(ends::not_offset(&picked, normal, distance, tol, e)?),
+            Err(e) => Err(ends::not_offset(k, &picked, normal, distance, tol, e)?),
         };
         let met = [meets(before_ray, false)?, meets(after_ray, true)?];
         // a curved moved edge met the wrong way round: the neighbours have crossed before it

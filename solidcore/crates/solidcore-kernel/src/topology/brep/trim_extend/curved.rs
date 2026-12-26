@@ -1106,7 +1106,7 @@ fn lies_along(
         let proved = || {
             let (curve, on) = (ends::spline_of(&u.curve)?, ends::spline_of(&line.whole)?);
             let over = [u.interval.min(), u.interval.max()];
-            runs_along(curve, over, on, between, [&to_line, &to_curve], tol)
+            runs_along(k, curve, over, on, between, [&to_line, &to_curve], tol)
         };
         if native_failure(proved())? == Some(true) {
             return Ok(Some(held));

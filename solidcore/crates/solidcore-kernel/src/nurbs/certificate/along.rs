@@ -17,8 +17,9 @@
 //! Deviations: none (no upstream counterpart). No recursion: the pieces wait on a list.
 
 use super::bends::{range, widened, SpanOver, MAX_HALVINGS, MAX_PIECES};
-use super::{failed, RailSpans};
+use super::{failed, RailSpans, OP};
 use crate::error::Result;
+use crate::kernel::Kernel;
 use crate::math::{det, Point3};
 use crate::nurbs::crv_basic::Curve as NurbCurve;
 use crate::nurbs::math::gamma;
@@ -112,8 +113,11 @@ fn evened((h, w): SpanOver) -> Result<SpanOver> {
 ///
 /// # Errors
 ///
-/// Those of [`RailSpans::about`], of a product of too high a degree and of `feet`.
+/// Those of [`RailSpans::about`], of a product of too high a degree and of `feet`, and a stop, asked
+/// for at every piece.
+#[allow(clippy::too_many_arguments)]
 pub fn runs_along(
+    k: &Kernel,
     curve: &NurbCurve,
     over: [f64; 2],
     line: &NurbCurve,
@@ -134,6 +138,7 @@ pub fn runs_along(
     let mut pieces = vec![(over, between, 0)];
     let mut taken = 0;
     while let Some((t, s, depth)) = pieces.pop() {
+        k.check_cancelled(OP)?;
         taken += 1;
         if taken > MAX_PIECES {
             return Ok(false);
@@ -229,6 +234,7 @@ mod tests {
             ];
             let foot = |t: f64| Ok(Some(t));
             let got = runs_along(
+                &Kernel::default(),
                 &bezier(&net),
                 [0.0, 1.0],
                 &line,
@@ -271,7 +277,15 @@ mod tests {
                 let between = over.map(|x| to_line(x).expect("read").expect("a foot"));
                 for (line, along) in [(half(r), true), (half(r + 2e-6), false)] {
                     let feet: [&dyn Fn(f64) -> Result<Option<f64>>; 2] = [&to_line, &to_curve];
-                    let got = runs_along(&quarter, over, &line, between, feet, TOL);
+                    let got = runs_along(
+                        &Kernel::default(),
+                        &quarter,
+                        over,
+                        &line,
+                        between,
+                        feet,
+                        TOL,
+                    );
                     assert_eq!(got.expect("read"), along, "{m} {over:?}");
                 }
             }
@@ -318,6 +332,15 @@ mod tests {
         };
         let (a, b) = (poly([0.0, 3.0, 10.0]), poly([0.0, 6.0, 10.0]));
         let feet: [&dyn Fn(f64) -> Result<Option<f64>>; 2] = [&to_line, &to_curve];
-        assert!(runs_along(&a, [0.0, 2.0], &b, [0.0, 2.0], feet, TOL).expect("read"));
+        assert!(runs_along(
+            &Kernel::default(),
+            &a,
+            [0.0, 2.0],
+            &b,
+            [0.0, 2.0],
+            feet,
+            TOL
+        )
+        .expect("read"));
     }
 }

@@ -16,8 +16,9 @@
 //!
 //! Deviations: none (no upstream counterpart).
 
-use super::{failed, RailSpans};
+use super::{failed, RailSpans, OP};
 use crate::error::Result;
+use crate::kernel::Kernel;
 use crate::math::{Point3, Vec3};
 use crate::nurbs::crv_basic::Curve as NurbCurve;
 use crate::nurbs::math::gamma;
@@ -31,12 +32,21 @@ pub(super) const MAX_HALVINGS: usize = 50;
 /// Most pieces one span is taken in (a resource bound).
 pub(super) const MAX_PIECES: usize = 1 << 14;
 
-/// A curve stands still where its speed is so small that this many times the rounding of its turning
-/// could be a fold, or this many times the rounding of its speed's square the whole of it.
-const STILL: f64 = 8.0;
+/// A span an interval reaches into: `H` and `W` over the whole of it, and the stretch of its
+/// parameter, from 0 to 1, that the interval holds.
+type SpanReached = (Bounded3, Bounded, [f64; 2]);
 
 /// One span over an interval: `H` and `W`.
 pub(super) type SpanOver = (Bounded3, Bounded);
+
+/// `f` over the stretch `[from, to]` of its parameter.
+fn over_stretch(f: &Bounded, [from, to]: [f64; 2]) -> Bounded {
+    if from > 0.0 || to < 1.0 {
+        f.restrict(from, to, 0.0, 1.0)
+    } else {
+        f.clone()
+    }
+}
 
 /// The least and the largest value of `f`, by its coefficients and their error.
 pub(super) fn range(f: &Bounded) -> [f64; 2] {
@@ -62,25 +72,18 @@ fn along(h: &Bounded3, v: Vec3, bi: &Binomials) -> Result<Bounded> {
 }
 
 impl RailSpans {
-    /// The spans over `[t0, t1]`, in order, each restricted to it.
-    fn within(&self, [t0, t1]: [f64; 2]) -> Vec<SpanOver> {
+    /// The spans that reach into `[t0, t1]`, in order.
+    fn within(&self, [t0, t1]: [f64; 2]) -> Vec<SpanReached> {
         let mut out = Vec::new();
         for ([a, b], [x, y, z, w]) in &self.spans {
             let (lo, hi) = (t0.max(*a), t1.min(*b));
             if lo >= hi {
                 continue;
             }
-            let (from, to) = ((lo - a) / (b - a), (hi - a) / (b - a));
-            let part = |f: &Bernstein2, err: f64| {
-                let f = Bounded { f: f.clone(), err };
-                if from > 0.0 || to < 1.0 {
-                    f.restrict(from, to, 0.0, 1.0)
-                } else {
-                    f
-                }
-            };
-            let h = [x, y, z].map(|f| part(f, self.err_xyz));
-            out.push((h, part(w, self.err_w)));
+            let stretch = [(lo - a) / (b - a), (hi - a) / (b - a)];
+            let held = |f: &Bernstein2, err: f64| Bounded { f: f.clone(), err };
+            let h = [x, y, z].map(|f| held(f, self.err_xyz));
+            out.push((h, held(w, self.err_w), stretch));
         }
         out
     }
@@ -88,23 +91,33 @@ impl RailSpans {
 
 /// Whether `nurb` over `interval`, a curve in a plane, anywhere turns counter-clockwise about
 /// `axis` (the plane's unit normal) on a radius of `radius` or less: its offset by `radius` to its
-/// left folds there. `false` is proved. `true` is proved but where the curve's tightest radius is
-/// `radius` to within rounding, or no more than [`MAX_PIECES`] pieces tell it apart. Where the
-/// curve stands still, to within rounding ([`STILL`]), it has no curvature: passed over.
+/// left folds there. `false` is proved. `true` is proved but where rounding, or [`MAX_PIECES`] and
+/// [`MAX_HALVINGS`], do not tell the two apart: where the curve's tightest radius is `radius` to
+/// within rounding, where the curve stands still (its curvature has no bound beside such a point,
+/// or none that these show), and where it is so far out that its bends are lost in the rounding.
 ///
 /// With `N = H' W - H W'`, `C' = N / W^2` and `C' x C'' = N x N' / W^4`, so the curvature about
-/// `axis` is `axis . (N x N') W^2 / |N|^3`.
+/// `axis` is `axis . (N x N') W^2 / |N|^3`. Formed over each whole span, then taken over the
+/// interval's stretch of it: a sliver of a span would leave nothing of `N` but its rounding.
 ///
 /// # Errors
 ///
-/// Those of [`RailSpans::about`], and of a product of too high a degree.
-pub fn turns_within(nurb: &NurbCurve, interval: [f64; 2], axis: Vec3, radius: f64) -> Result<bool> {
+/// Those of [`RailSpans::about`], of a product of too high a degree, and a stop, asked for at every
+/// span and piece.
+pub fn turns_within(
+    k: &Kernel,
+    nurb: &NurbCurve,
+    interval: [f64; 2],
+    axis: Vec3,
+    radius: f64,
+) -> Result<bool> {
     let bi = Binomials::new();
     let near = nurb
         .cpts()
         .first()
         .map_or(Point3::ZERO, |c| Point3::new(c.x, c.y, c.z));
-    for (h, w) in RailSpans::about(nurb, near)?.within(interval) {
+    for (h, w, stretch) in RailSpans::about(nurb, near)?.within(interval) {
+        k.check_cancelled(OP)?;
         let n = sub3_bounded(
             &mul3_bounded(&deriv_u3_bounded(&h), &w, &bi)?,
             &mul3_bounded(&h, &w.deriv_u(), &bi)?,
@@ -115,9 +128,11 @@ pub fn turns_within(nurb: &NurbCurve, interval: [f64; 2], axis: Vec3, radius: f6
         if !(turn.is_finite() && speed.is_finite()) {
             return Err(failed("a curve's bending that is not finite"));
         }
+        let [turn, speed, w] = [turn, speed, w].map(|f| over_stretch(&f, stretch));
         let mut pieces = vec![(turn, speed, w, 0)];
         let mut taken = 0;
         while let Some((turn, speed, w, depth)) = pieces.pop() {
+            k.check_cancelled(OP)?;
             taken += 1;
             let ([t0, t1], [s0, s1], [w0, w1]) = (range(&turn), range(&speed), range(&w));
             // `radius` times the curvature is at most 1 where `radius turn W^2 <= speed^(3/2)`
@@ -129,17 +144,8 @@ pub fn turns_within(nurb: &NurbCurve, interval: [f64; 2], axis: Vec3, radius: f6
             if t0 > 0.0 && w0 > 0.0 && widened([radius * t0 * w0 * w0, 0.0])[0] >= most {
                 return Ok(true);
             }
-            if s1 <= STILL * speed.err || most <= STILL * radius * turn.err * w1 * w1 {
-                continue;
-            }
-            if taken >= MAX_PIECES {
+            if taken >= MAX_PIECES || depth >= MAX_HALVINGS {
                 return Ok(true);
-            }
-            if depth >= MAX_HALVINGS {
-                if s0 > 0.0 {
-                    return Ok(true);
-                }
-                continue;
             }
             let ((ta, tb), (sa, sb), (wa, wb)) =
                 (turn.halves(true), speed.halves(true), w.halves(true));
@@ -182,9 +188,10 @@ pub struct Beside {
 ///
 /// # Errors
 ///
-/// `Unsupported` where rounding hides a quarter of `tol`; those of [`RailSpans::about`], and of a
-/// product of too high a degree.
+/// `Unsupported` where rounding hides a quarter of `tol`; those of [`RailSpans::about`], of a
+/// product of too high a degree, and a stop, asked for at every span and piece.
 pub fn leaves(
+    k: &Kernel,
     nurb: &NurbCurve,
     interval: [f64; 2],
     from_max: bool,
@@ -202,7 +209,10 @@ pub fn leaves(
     }
     // (taken from the end, the one at the point last)
     let mut pieces = Vec::new();
-    for (h, w) in spans {
+    for (h, w, stretch) in spans {
+        k.check_cancelled(OP)?;
+        let h = h.map(|f| over_stretch(&f, stretch));
+        let w = over_stretch(&w, stretch);
         let up = along(&h, beside.out, &bi)?;
         let gone = dot_bounded(&h, &h, &bi)?;
         let ww = w.mul(&w, &bi)?;
@@ -228,6 +238,7 @@ pub fn leaves(
     let mut taken = 0;
     let mut end = [0.0, 0.0];
     while let Some((forms, round, depth)) = pieces.pop() {
+        k.check_cancelled(OP)?;
         taken += 1;
         let [up, gone, w, ww] = &forms;
         let (w, ww) = (range(w), range(ww));
@@ -277,6 +288,8 @@ pub fn leaves(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::SolidError;
+    use crate::kernel::CancelToken;
     use crate::nurbs::math::CPoint;
 
     /// The Bézier curve on `net` over [0, 1], each point with its weight.
@@ -306,29 +319,96 @@ mod tests {
         ];
         let curve = bezier(&net);
         for (radius, within) in [(0.01, true), (0.005_001, true), (0.004_999, false)] {
-            let got = turns_within(&curve, WHOLE, -Vec3::Z, radius).expect("read");
+            let got =
+                turns_within(&Kernel::default(), &curve, WHOLE, -Vec3::Z, radius).expect("read");
             assert_eq!(got, within, "{radius}");
-            let other = turns_within(&curve, WHOLE, Vec3::Z, radius).expect("read");
+            let other =
+                turns_within(&Kernel::default(), &curve, WHOLE, Vec3::Z, radius).expect("read");
             assert!(!other, "{radius}");
         }
         // the bend is not in the rest of it
-        let rest = turns_within(&curve, [1.0 / 32.0, 1.0], -Vec3::Z, 0.01).expect("read");
+        let rest = turns_within(
+            &Kernel::default(),
+            &curve,
+            [1.0 / 32.0, 1.0],
+            -Vec3::Z,
+            0.01,
+        )
+        .expect("read");
         assert!(!rest);
     }
 
-    /// A quarter circle of radius 5, a rational quadratic, turns on 5 all along; and a curve that
-    /// stands still at its start, (0, 0), (0, 0), (1, 0), (2, -1), has no curvature there and bends
-    /// clockwise after it.
+    /// A quarter circle of radius 5, a rational quadratic, turns on 5 all along.
     #[test]
     fn an_arc_turns_on_its_radius() {
         let w = 0.5_f64.sqrt();
         let arc = bezier(&[([5.0, 0.0], 1.0), ([5.0, 5.0], w), ([0.0, 5.0], 1.0)]);
         for (radius, within) in [(5.001, true), (4.999, false)] {
-            let got = turns_within(&arc, WHOLE, Vec3::Z, radius).expect("read");
+            let got = turns_within(&Kernel::default(), &arc, WHOLE, Vec3::Z, radius).expect("read");
             assert_eq!(got, within, "{radius}");
         }
-        let still = [[0.0, 0.0], [0.0, 0.0], [1.0, 0.0], [2.0, -1.0]].map(|p| (p, 1.0));
-        assert!(!turns_within(&bezier(&still), WHOLE, Vec3::Z, 1.0).expect("read"));
+    }
+
+    /// `(t^2 (3 - t), -t^3)` stands still at its start, where `C' x C'' = -18 t^2` and `|C'|` is near
+    /// `6 t`: it bends clockwise on a radius of about `12 t`, so any offset to that side folds. The
+    /// other way it doesn't bend, but no coefficient shows that beside the start: it counts as folding.
+    #[test]
+    fn a_curve_that_stands_still_is_not_proved_free_of_folds() {
+        let still = bezier(&[[0.0, 0.0], [0.0, 0.0], [1.0, 0.0], [2.0, -1.0]].map(|p| (p, 1.0)));
+        for axis in [Vec3::Z, -Vec3::Z] {
+            assert!(turns_within(&Kernel::default(), &still, WHOLE, axis, 1.0).expect("read"));
+        }
+        // (at 1/4 its radius is |(21/16, -3/16)|^3 / (18/16) = 2.07, and grows from there)
+        let rest = turns_within(&Kernel::default(), &still, [0.25, 1.0], -Vec3::Z, 1.0);
+        assert!(!rest.expect("read"));
+    }
+
+    /// `(F + t, t^2)` turns counter-clockwise on a radius of 1/2 at its start. With `F` = 2^51 the
+    /// error bound of its coefficients is past all of its bend: not proved to stay off a radius of 1.
+    #[test]
+    fn a_bend_lost_in_the_rounding_is_not_proved_absent() {
+        let f = 2.0_f64.powi(51);
+        let far = bezier(&[
+            ([f, 0.0], 1.0),
+            ([f + 0.5, 0.0], 1.0),
+            ([f + 1.0, 1.0], 1.0),
+        ]);
+        assert!(turns_within(&Kernel::default(), &far, WHOLE, Vec3::Z, 1.0).expect("read"));
+    }
+
+    /// The parabola `(t, t^2)` in two spans, over a stretch that ends 2^-52 into the second: its
+    /// radius is 1/2 at the start and larger after, so the offset by 0.49 doesn't fold.
+    #[test]
+    fn a_sliver_of_a_span_bends_as_its_span_does() {
+        let net = [[0.0, 0.0], [0.25, 0.0], [0.75, 0.5], [1.0, 1.0]];
+        let points = net.map(|[x, y]| CPoint::new(x, y, 0.0, 1.0)).to_vec();
+        let knots = vec![0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0];
+        let curve = NurbCurve::new(points, 2, knots).expect("a curve");
+        let sliver = [0.0, 0.5 + f64::EPSILON];
+        for (radius, within) in [(0.49, false), (0.51, true)] {
+            let got = turns_within(&Kernel::default(), &curve, sliver, Vec3::Z, radius);
+            assert_eq!(got.expect("read"), within, "{radius}");
+        }
+    }
+
+    /// A stop is seen before a piece is taken.
+    #[test]
+    fn a_stop_is_passed_on() {
+        let mut k = Kernel::default();
+        let stop = CancelToken::new();
+        stop.cancel();
+        k.set_cancel_token(stop);
+        let curve = bezier(&[([0.0, 0.0], 1.0), ([-2.5, 0.0], 1.0), ([-5.0, 1.0], 1.0)]);
+        let turned = turns_within(&k, &curve, WHOLE, Vec3::Z, 1.0);
+        assert!(
+            matches!(turned, Err(SolidError::Cancelled { .. })),
+            "{turned:?}"
+        );
+        let left = leaves(&k, &curve, WHOLE, false, &line(1.0), 1e-6);
+        assert!(
+            matches!(left, Err(SolidError::Cancelled { .. })),
+            "{left:?}"
+        );
     }
 
     fn line(reach: f64) -> Beside {
@@ -357,13 +437,14 @@ mod tests {
         .map(|p| (p, 1.0));
         let mut back = net;
         back.reverse();
+        let k = Kernel::default();
         for (reach, flat, outward) in [(2e-4, 0.02, true), (1.0, 0.02, false), (1.0, 0.008, true)] {
             let beside = Beside {
                 flat,
                 ..line(reach)
             };
             for (net, from_max) in [(net, false), (back, true)] {
-                let got = leaves(&bezier(&net), WHOLE, from_max, &beside, 1e-6).expect("read");
+                let got = leaves(&k, &bezier(&net), WHOLE, from_max, &beside, 1e-6).expect("read");
                 assert_eq!(got, outward, "{reach} {flat} {from_max}");
             }
         }
@@ -381,7 +462,8 @@ mod tests {
             circle: Some((Point3::new(0.0, 5.0 * up, 0.0), 5.0)),
             ..line(1.0)
         };
-        let read = |c: &NurbCurve, b: &Beside| leaves(c, WHOLE, false, b, 1e-6).expect("read");
+        let k = Kernel::default();
+        let read = |c: &NurbCurve, b: &Beside| leaves(&k, c, WHOLE, false, b, 1e-6).expect("read");
         assert!(read(&quarter(5.0, 1.0), &line(1.0)));
         assert!(!read(&quarter(5.0, -1.0), &line(1.0)));
         for up in [1.0, -1.0] {
