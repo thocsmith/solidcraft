@@ -1,1 +1,0 @@
-probe|root|cargo test -p solidcraft-kernel-solidcore --lib -- --nocapture issue_34349_lone
