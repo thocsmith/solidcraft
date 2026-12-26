@@ -5,6 +5,8 @@ use cad_geom::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::MeshGeom;
+use solidcraft_kernel::api::record::brep::Curve;
+use solidcraft_kernel::curves::curve_distance;
 use solidcraft_sketch::{ConstraintKind, CurveKind, Sketch};
 
 use crate::Session;
@@ -260,6 +262,95 @@ fn a_rebuild_the_solve_would_move_is_refused() {
     assert_eq!(sketch(&s).curves, before.curves);
 }
 
+/// The clamped control spline `id` of `sk` as a kernel curve on [0, 1]: its own knots, or the even
+/// ones of a drawn control spline.
+fn record(sk: &Sketch, id: &str) -> Curve {
+    let CurveKind::Spline { pts, control: true, degree, nurbs, .. } = &sk.curves[sk.curve_index(id).unwrap()].kind else {
+        panic!("{id} is not a control spline")
+    };
+    let k = usize::from(*degree);
+    let spans = pts.len() - k;
+    let even = || (0..=pts.len() + k).map(|i| (i.saturating_sub(k) as f64 / spans as f64).min(1.0)).collect();
+    let points = pts.iter().map(|p| sk.point(*p).unwrap()).map(|q| [q.x, q.y, 0.0]).collect();
+    Curve::Spline { knots: nurbs.as_ref().map_or_else(even, |n| n.knots.clone()), points }
+}
+
+/// The bound holds for the spline that is stored. A control spline ends on a point at x = `run`,
+/// the length of a block's edge that another sketch measures. The block's own sketch is then
+/// dragged from 30 to 28 wide, which leaves the measuring sketch and the spline as they were
+/// stored, at 30, while the spline shows ending at 28. The edit's own solve uses the 28: a rebuild
+/// of the stored curve, checked against the stored 30, would have its end moved 2 mm after the
+/// check. The rebuilt spline ends at 28 and is within its bound of the one that showed, as the
+/// kernel certifies the two at the same parameters. With the block left at 30 likewise.
+#[test]
+fn the_bound_holds_for_the_spline_stored_when_a_measurement_its_end_follows_changed() {
+    for width in [28.0, 30.0] {
+        let mut s = new_sketch();
+        let block = s.active_sketch.unwrap();
+        let base = json!({"points": [[0, 0], [30, 0], [30, 20], [0, 20]], "closed": true, "ids": ["b1", "b2", "b3", "b4"]});
+        run(&mut s, "sketch.line", base);
+        run(&mut s, "sketch.constraint.horizontal", json!({"line": "b1"}));
+        run(&mut s, "sketch.constraint.vertical", json!({"line": "b2"}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "solid.extrude", json!({"sketch": block, "distance": 5}));
+        run(&mut s, "sketch.create", json!({"plane": "XY"}));
+        let measuring = s.active_sketch.unwrap();
+        run(&mut s, "sketch.dimension", json!({"entities": [{"edge": [15, 0, 0]}], "driven": true, "name": "run"}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "sketch.create", json!({"plane": "XY"}));
+        let outline = s.active_sketch.unwrap();
+        run(&mut s, "sketch.point", json!({"point": ["run", "2"], "id": "end"}));
+        let points = json!([[0, 0], [5, 8], [10, -6], [15, 9], [20, -4], [25, 7], "end"]);
+        let id = run(&mut s, "sketch.spline.control_point", json!({"points": points}))["curves"][0].as_str().unwrap().to_string();
+        run(&mut s, "sketch.finish", json!({}));
+        if width != 30.0 {
+            run(&mut s, "sketch.edit", json!({"sketch": block}));
+            run(&mut s, "sketch.move_point", json!({"point": "b2.start", "to": [width, 0]}));
+            run(&mut s, "sketch.finish", json!({}));
+        }
+        run(&mut s, "sketch.edit", json!({"sketch": outline}));
+        // What makes the case: the measurement stored with the design is not the model's, and the
+        // spline stored is not the one that shows.
+        let kept = s.doc.sketch(measuring).unwrap().driven_dimensions()[0].2.unwrap();
+        let live = s.model.state().driven_params()["run"].v;
+        assert!((kept - 30.0).abs() < 1e-6 && (live - width).abs() < 1e-6, "stored {kept}, live {live}");
+        let shown = sketch(&s);
+        let end_x = |sk: &Sketch| sk.point(*spline(sk, &id).0.last().unwrap()).unwrap().x;
+        assert!((end_x(&shown) - width).abs() < 1e-6 && (end_x(s.doc.sketch(outline).unwrap()) - 30.0).abs() < 1e-6);
+
+        let r = run(&mut s, CMD, json!({"curve": id, "degree": 5, "tolerance": 0.01}));
+        let bound = r["bound"].as_f64().unwrap();
+        assert!(bound <= 0.01, "{width}: {r}");
+        for after in [s.doc.sketch(outline).unwrap().clone(), sketch(&s)] {
+            assert!((end_x(&after) - width).abs() < 1e-6, "{width}: ends at {}", end_x(&after));
+            let apart = curve_distance(&record(&shown, &id), &record(&after, &id)).unwrap();
+            assert!(apart <= bound + 1e-6, "{width}: {apart} mm from the spline that showed, reported {bound}");
+        }
+    }
+}
+
+/// The same check on a drawing sheet's sketch, whose edits are stored another way: a fixed point
+/// held on the spline would move the rebuilt one, so it is refused and the sheet keeps its spline.
+#[test]
+fn a_rebuild_the_solve_would_move_is_refused_on_a_sheet_too() {
+    let mut s = crate::session();
+    let made = run(&mut s, "drawing.create", json!({}));
+    run(&mut s, "drawing.sketch.create", json!({"owner": made["sheets"][0]["id"]}));
+    let points: Vec<[f64; 2]> = sine_points().iter().map(|q| [q[0] + 50.0, q[1] + 50.0]).collect();
+    let id = run(&mut s, "sketch.spline.fit_point", json!({"points": points}))["curves"][0].as_str().unwrap().to_string();
+    run(&mut s, "sketch.point", json!({"point": [56.25, 55], "id": "pin", "connect": false}));
+    run(&mut s, "sketch.constraint.fix", json!({"entity": "pin", "fixed": true}));
+    let held = run(&mut s, "sketch.constraint.coincident", json!({"a": "pin", "b": id}))["constraint"].clone();
+    let before = s.doc.to_json();
+    let why = refusal(&mut s, json!({"curve": id, "tolerance": 0.01}));
+    assert!(why.contains("would move the rebuilt control points"), "{why}");
+    assert_eq!(s.doc.to_json(), before);
+    // without the constraint the same spline is rebuilt
+    run(&mut s, "sketch.delete", json!({"entities": [held]}));
+    let r = run(&mut s, CMD, json!({"curve": id, "tolerance": 0.01}));
+    assert_eq!(r["points"], 27, "{r}");
+}
+
 /// A 3D sketch spline is named as one that is not rebuilt yet, not as an unknown curve.
 #[test]
 fn a_3d_sketch_spline_is_not_rebuilt_yet() {
@@ -491,6 +582,33 @@ fn a_line_on_a_control_point_beside_the_spline_does_not_stop_the_rebuild() {
             let sk = sketch(&s);
             let CurveKind::Line { a, .. } = sk.curves[sk.curve_index("side").unwrap()].kind else { panic!("a line") };
             assert_eq!(sk.point(a).unwrap(), cad_values::Vec2::new(2.0, 2.3));
+        }
+    }
+}
+
+/// A control point can lie on the spline without a repeated knot. The cubic (0, 0), (3, 3), (0, 5),
+/// (15, 0) of one span is at ((3 * 3 + 3 * 0 + 15) / 8, (3 * 3 + 3 * 5) / 8) = (3, 3) at the
+/// parameter 1/2: its own second control point. A line from that point meets the spline there, so
+/// the rebuild (to its chord, along y = 0) is refused, naming the line. With the third control
+/// point at (0, 6) the spline is at (3, 27/8) there and passes 0.3 mm beside the point, so the line
+/// is not joined to it and the rebuild goes ahead.
+#[test]
+fn a_line_on_a_control_point_the_spline_happens_to_pass_through_is_joined_to_it() {
+    for (third, joined) in [(5, true), (6, false)] {
+        let mut s = new_sketch();
+        run(&mut s, "sketch.spline.control_point", json!({"points": [[0, 0], [3, 3], [0, third], [15, 0]]}));
+        let id = the_spline(&s);
+        let sk = sketch(&s);
+        let second = sk.points[spline(&sk, &id).0[1]].id.clone();
+        run(&mut s, "sketch.line", json!({"points": [second.as_str(), [3, 8]], "ids": ["side"]}));
+        let before = sketch(&s);
+        let ask = json!({"curve": id, "degree": 1, "points": 2});
+        if joined {
+            let why = refusal(&mut s, ask);
+            assert!(why.contains(&format!("`side` is joined to the spline at `{second}`")), "{why}");
+            assert_eq!(sketch(&s).curves, before.curves);
+        } else {
+            assert_eq!(run(&mut s, CMD, ask)["points"], 2);
         }
     }
 }
