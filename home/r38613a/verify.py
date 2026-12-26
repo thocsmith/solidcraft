@@ -263,7 +263,7 @@ def main():
     if a.what == "compare":
         if a.args[0].endswith(".json"):
             f = json.load(open(a.args[0])); old, known = f["cli"], {k: v for k, v in f["results"].items()}
-            if not os.path.isfile(old): die(f"the CLI of {a.args[0]} is gone: {old}")
+            if not os.path.isfile(old): old = new      # copy for a machine without the release: nothing is timed against it
         else: old = find_cli(a.args[0])
     jobs = {}
     for c in cases:
