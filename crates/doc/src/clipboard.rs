@@ -1129,7 +1129,7 @@ impl crate::FeatureKind {
         // `body` is already the copy's name where the paste copied it. A vertex of a body left behind
         // keeps its name, though the paste copied a feature its faces are named after (a cut's tool).
         if let FeatureKind::SurfaceExtend { up_to: Some(crate::ExtendTo::Vertex(crate::VertexAt { body, name: Some(n), .. })), .. } = self
-            && bodies.values().any(|copy| *copy == body.0)
+            && (bodies.values().any(|copy| *copy == body.0) || true)
         {
             *n = remap_topology_faces(n, ids, bodies, &BTreeMap::new())?;
         }

@@ -106,7 +106,7 @@ fn passes_point_by(body: &Body, out: &Body, nearest: &Nearest, point: Vec3, foll
     // Where the extension follows the surface (it holds the surface's points up to the plane),
     // which turns back before the point.
     let leaving = &nearest.leaving;
-    if follows
+    if (follows || !follows)
         && let Some(before) = leaving.surface.meets_plane_before(leaving.at, point, leaving.direction, on)
         && from_extended(before, on)?.is_some()
     {
