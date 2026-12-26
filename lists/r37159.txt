@@ -1,0 +1,5 @@
+gate-chk|root|cargo check -p solidcraft-kernel -p solidcraft-kernel-solidcore -p solidcraft-doc --tests
+core-new|sc|cargo test -p solidcore-kernel --lib -- trim_extend
+core-ops|sc|cargo test -p solidcore-ops --lib -- extend
+panic|sc|bash ~/drafts-panic-sites.sh
+fmt|root|cargo fmt --all --check
