@@ -1,0 +1,37 @@
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+sc-ops|sc|cargo test -p solidcore-ops --lib --test ops --no-fail-fast -- loft skin ring
+sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- loft skin
+sc-sweep|sc|cargo test -p solidcore-sweep --lib --no-fail-fast -- loft skin
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- loft
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- loft
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- loft eval_cost format::
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- loft unit::schema
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine -p solidcraft-kernel-solidcore --all-targets -- -D warnings
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --no-default-features --tests --locked
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+fmt-sc|sc|cargo fmt --all --check
+probe|sc|cat ~/probe35424.rs >> crates/solidcore-ops/tests/sweep.rs; cargo test -p solidcore-ops --test ops -- probe_35424 --nocapture; r=$?; git checkout -q -- crates; exit $r
+red|sc|sed -i 's/let skin = if ends == \[LoftEnd::Closed; 2\]/let skin = if false/' crates/solidcore-ops/src/sweep.rs; git diff --stat; cargo test -p solidcore-ops --test ops --no-fail-fast -- a_closed_loft_whose_walls_cross ordinary_rings a_waving_ring a_groove_that_narrows > ../red.log 2>&1; git checkout -q -- crates; tail -60 ../red.log; grep -E '^test ' ../red.log | sed 's/^/PROBE red /'; grep -q '^test .*a_closed_loft_whose_walls_cross_is_refused_as_the_open_one_is .*FAILED' ../red.log
+bend|sc|git fetch -q upstream pull/41075/head && git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit db27e2695a3674bf8923b12a447d23ec2522f17d && cat ~/probe35424.rs >> crates/solidcore-ops/tests/sweep.rs && cargo test -p solidcore-ops --test ops --no-fail-fast -- closed_loft ring probe_35424 --nocapture; r=$?; git reset -q --hard be90226bd598d57c6f0ab094acef198dec11bb9c; exit $r
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
