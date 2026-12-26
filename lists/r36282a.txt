@@ -1,12 +1,8 @@
 chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- ruled_strip stop::
-kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_ruled surface_trim
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::surface:: extend
-clip-sc|sc|cargo clippy -p solidcore-ops --all-targets -- -D warnings
-clip|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings
-fmt-sc|sc|cargo fmt --all --check
-panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- clipboard extend
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend cmd::clipboard paste
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
