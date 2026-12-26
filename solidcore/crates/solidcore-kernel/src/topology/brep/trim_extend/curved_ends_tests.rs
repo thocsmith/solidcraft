@@ -28,11 +28,18 @@ impl On {
     /// The curve through `path` (`[s, h]` at 0 to 1) on the surface: the cubic through 33 of its
     /// points with its own derivatives at the ends, within 1e-7 of it for the curves here.
     fn curve(&self, path: impl Fn(f64) -> [f64; 2]) -> Curve {
+        self.through(32, path)
+    }
+
+    /// [`Self::curve`] through one more than `steps` points, for a longer path.
+    fn through(&self, steps: i32, path: impl Fn(f64) -> [f64; 2]) -> Curve {
         let point = |t: f64| {
             let [s, h] = path(t);
             (self.at)(s, h)
         };
-        let params: Vec<f64> = (0..=32).map(|i| f64::from(i) / 32.0).collect();
+        let params: Vec<f64> = (0..=steps)
+            .map(|i| f64::from(i) / f64::from(steps))
+            .collect();
         let points: Vec<Point3> = params.iter().map(|&t| point(t)).collect();
         let along = |t: f64| (point(t + 1e-5) - point(t - 1e-5)) * 5e4;
         Curve::from(
@@ -497,14 +504,14 @@ fn what_carries_a_curved_side_on_to_its_neighbour_is_told_as_part_of_it() {
             let side = if mirrored { -1.0 } else { 1.0 };
             let curves = if mirrored {
                 let back = outline.iter().rev().map(|path| {
-                    on.curve(|t| {
+                    on.through(64, |t| {
                         let [s, h] = path(1.0 - t);
                         [-s, h]
                     })
                 });
                 back.collect()
             } else {
-                outline.iter().map(|path| on.curve(path)).collect()
+                outline.iter().map(|path| on.through(64, path)).collect()
             };
             let (mut b, f) = on.face(&mut k, curves);
             let e = on.edge(&k, &b, side * 12.0, 40.0 / 3.0);
