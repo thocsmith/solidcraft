@@ -1,8 +1,9 @@
-chk|root|cargo check -p solidcraft-kernel -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui -p solidcraft-cli --all-targets --keep-going --message-format short
-ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend extend_crossing
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- eval_surface extend
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend law strip
-clippy|root|cargo clippy -p solidcraft-doc -p solidcraft-kernel-solidcore --all-targets -- -D warnings
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- side_part parted extend_crossing surface_extend
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend eval_surface
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend parts beside
+kstub|root|cargo xtask kernel-stub
+clippy|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
