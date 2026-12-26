@@ -259,6 +259,11 @@ impl Front {
         self.lost.len() == self.faces.len()
     }
 
+    /// Whether anything has closed so far.
+    pub(crate) const fn any_closed(&self) -> bool {
+        self.now > 0.0
+    }
+
     /// How many closings are followed at most: one for each face and edge of the sheet.
     pub(crate) fn rounds(&self) -> usize {
         self.faces.len() + self.of_source.len()
@@ -1004,7 +1009,7 @@ fn runs_straight(k: &Kernel, brep: &Brep, e: EdgeId) -> Result<bool> {
 mod tests {
     use super::*;
     use crate::offset::construction::mitres::sheets::build_offset_sheets;
-    use crate::offset::construction::mitres::{MitreOptions, OffsetSpec};
+    use crate::offset::construction::mitres::{assemble_along_front, MitreOptions, OffsetSpec};
     use crate::primitive::api_primitives::create_box;
 
     /// The front of a block 4 × 10 × 20 moved in, with the block.
@@ -1031,6 +1036,30 @@ mod tests {
                 (i, at)
             })
             .collect()
+    }
+
+    /// Before anything has closed, S2 gives with the front what it gives without: a block's sheets
+    /// at 0 and moved in by 1, each reaching no further than its face, as an unmoved one does that
+    /// could not be extended. The corners at 0 lie on the bounds of theirs, and it keeps them there.
+    #[test]
+    fn a_front_nothing_has_closed_on_gives_what_no_front_gives() {
+        let mut k = Kernel::default();
+        let mut block = create_box(&mut k, Point3::new(0.0, 0.0, 0.0), 4.0, 10.0, 20.0).unwrap();
+        let spec = OffsetSpec::Thicken { d1: 0.0, d2: -1.0 };
+        let options = MitreOptions::default();
+        let mut plan = build_offset_sheets(&k, &mut block, &spec, &options).unwrap();
+        let front = Front::of(&k, &block, SheetSide::Reversed, &plan).unwrap();
+        assert!(!front.any_closed());
+        for sheet in &mut plan.sheets {
+            sheet.extended_surface = sheet.base_surface.clone();
+        }
+        let [without, with] = [None, Some(&front)].map(|front| {
+            let (raw, _) =
+                assemble_along_front(&k, &mut block, &spec, &options, plan.clone(), front).unwrap();
+            let sheets = raw.sheets.iter().map(|s| (s.uv_domain, &s.loops));
+            format!("{:?}", sheets.collect::<Vec<_>>())
+        });
+        assert_eq!(with, without);
     }
 
     /// Set in the corner of an edge along +x and one along +y, an edge cuts the corner off or
@@ -1064,6 +1093,7 @@ mod tests {
         assert!((closing.at - 2.0).abs() < 1e-12, "{closing:?}");
         assert_eq!(closing.edges.len(), 4, "{closing:?}");
         assert_eq!(front.close(&k, &closing, &images, 3.0).unwrap(), Ok(true));
+        assert!(front.any_closed());
         assert_eq!(front.lost().len(), 4);
         assert!(front.rim().is_empty());
         let met: Vec<&FrontEdge> = front.met().map(|(_, e)| e).collect();

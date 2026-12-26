@@ -2598,8 +2598,8 @@ pub(crate) fn assemble_along_front(
     }
 
     // Where edges have closed, a plane may have to reach corners its face's neighbours alone do
-    // not put on it (#32961).
-    if front.is_some() {
+    // not put on it (#32961). Before any has, the sheets are those S1 made, as without a front.
+    if front.is_some_and(Front::any_closed) {
         for ts in &mut out_sheets {
             k.check_cancelled(OP)?;
             let corners: Vec<Point3> = ts
