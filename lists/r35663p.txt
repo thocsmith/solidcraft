@@ -1,9 +1,10 @@
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- side_part parted extend_crossing surface_extend
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend eval_surface
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend parts beside
-kstub|root|cargo xtask kernel-stub
-clippy|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+chk-sc|sc|cargo check -p solidcore-kernel -p solidcore-ops --all-targets --message-format short
+k-ext|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend shrink surface::extend
+ops-ext|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- extend shrink
+sml|root|cargo test -p solidcraft-smlib --lib --no-fail-fast -- every_entry_point extend shrink trim
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend shrink extend_crossing
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+chk|root|cargo check -p solidcraft-smlib -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets --message-format short
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
