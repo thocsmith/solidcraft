@@ -4,7 +4,7 @@
 //! of one `s` a ruling or a meridian, both.
 
 use super::ends_tests::{
-    area, assert_grown, circle, cone, cylinder_part, every, sphere, torus, On, PI,
+    area, assert_grown, circle, cone, cylinder_part, every, sphere, stepped, torus, On, PI,
 };
 use super::*;
 use crate::geom::axis2_placement::Axis2Placement;
@@ -247,6 +247,61 @@ fn a_near_miss_is_no_meeting() {
         if let Some((p, _, _)) = met {
             // the chord's 5e-4 along the tangent: the arc is (5e-4)^2 / 40 below it
             assert!((p - foot).length() < 1e-6, "{off}: {p:?}");
+        }
+    }
+}
+
+/// A moved edge has no continuation for a parameter line to meet only where its geodesic runs off the
+/// surface: any other failure is passed on, and none stands for a geodesic's.
+#[test]
+fn only_a_surface_that_ends_is_no_continuation() {
+    let stopped = || SolidError::NotConverged {
+        operation: OP,
+        iterations: 7,
+    };
+    let ends = || too_long(ExtendRefusal::LeavesSurface);
+    assert!(matches!(continuation(Err(ends()), true), Ok(None)));
+    for (found, line) in [
+        (stopped(), true),
+        (too_long(ExtendRefusal::Folds), true),
+        (unsupported("another"), true),
+        (ends(), false),
+        (stopped(), false),
+    ] {
+        let passed = continuation(Err(found.clone()), line).map(|_| ());
+        assert_eq!(passed, Err(found));
+    }
+    let on = bent_patch();
+    let line = on.line([0.0, 0.0], [1.0, 0.0]);
+    assert!(matches!(continuation(Ok(line), true), Ok(Some(_))));
+}
+
+/// The step's edge moved down 2 at an inside corner ends on the wall, cut back to there. A wall that
+/// keeps its corner, another face's too, is not cut: refused.
+#[test]
+fn a_wall_that_keeps_its_corner_is_not_cut_back() {
+    let mut k = Kernel::default();
+    for on in [cone(&k, 1.0), sphere(&k)] {
+        let (b, f) = on.face(&mut k, stepped(&on, 0.0, 0.0, 6.0));
+        let (edge, wall) = (on.edge(&k, &b, 5.0, 0.0), on.edge(&k, &b, 0.0, -3.0));
+        for kept in [&[][..], &[wall]] {
+            let beside = Neighbours {
+                kept,
+                all_carried: false,
+            };
+            let how = Continuity::Natural;
+            let out = extend_trim_keeping_on_surface(&mut k, &b, f, edge, 2.0, how, beside);
+            match out {
+                Ok(out) => {
+                    assert!(kept.is_empty(), "{}: a wall cut back", on.name);
+                    on.assert_corners(&out.brep, &[[0.0, -2.0]]);
+                }
+                Err(SolidError::Unsupported { reason, .. }) => {
+                    assert!(!kept.is_empty(), "{}: {reason}", on.name);
+                    assert!(reason.contains("another face"), "{}: {reason}", on.name);
+                }
+                Err(e) => panic!("{}: {e:?}", on.name),
+            }
         }
     }
 }
@@ -701,6 +756,7 @@ fn an_edge_joined_from_two_is_read_as_joined() {
         orientation: OrientType::Same,
     };
     let trim = Trim {
+        run_on: Vec::new(),
         outer: vec![
             (made(20.0, [0.0, 10.0]), false),
             (made(10.0, [0.0, 5.0]), false),
@@ -717,6 +773,36 @@ fn an_edge_joined_from_two_is_read_as_joined() {
     assert_eq!(trim.built().len(), 2);
     let held = holds(&k, &on.surface, &probe, &trim.built(), 1e-6);
     assert_eq!(held, Ok(false));
+}
+
+/// The moved edge's own pieces past its ends, told by their place in the new face: one joined to it
+/// is part of it, one beside a neighbour joined to its own stands an edge earlier.
+#[test]
+fn a_piece_joined_to_the_moved_edge_is_no_edge_of_its_own() {
+    let k = Kernel::default();
+    let on = bent_patch();
+    let made = |s: f64| NewCurve {
+        from: None,
+        curve: on.line([s, 0.0], [s, 10.0]),
+        orientation: OrientType::Same,
+    };
+    // an old side; a neighbour and its piece; a piece of the moved edge, the moved edge
+    for (one, edges, run_on) in [
+        (vec![], 5, vec![3]),
+        (vec![(1, 2, made(1.0))], 4, vec![2]),
+        (vec![(3, 2, made(3.0))], 4, vec![]),
+        (vec![(1, 2, made(1.0)), (3, 2, made(3.0))], 3, vec![]),
+    ] {
+        let trim = Trim {
+            outer: (0..5).map(|i| (made(f64::from(i)), i > 1)).collect(),
+            run_on: vec![3],
+            carried: true,
+            one,
+            ways: [Way::Geodesic, Way::Geodesic],
+        };
+        let (made, told) = trim.into_edges();
+        assert_eq!((made.len(), told), (edges, run_on));
+    }
 }
 
 /// An edge as far off the face as its body allows, 0.9 of the tolerance above the middle of the

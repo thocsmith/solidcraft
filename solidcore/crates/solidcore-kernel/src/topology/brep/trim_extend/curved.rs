@@ -86,6 +86,7 @@ use crate::nurbs::b_spline_curve::BSplineCurve;
 use crate::nurbs::b_spline_curve_n_lib::TrimMode;
 use crate::nurbs::b_spline_surface::p1::SurfParamType;
 use crate::nurbs::b_spline_surface_n_lib::p2::{EvaluateFlags, OrientType};
+use crate::nurbs::certificate::runs_along;
 use crate::primitive::primitive_creation::p3::bspline_with_nurb;
 use crate::query::curve_surface_gap::curve_surface_gap_bound_within;
 use crate::surface::extend::{Continuity, ExtendRefusal, SideExtension};
@@ -234,6 +235,8 @@ struct Trim {
     /// moved edge, the lengthened neighbours, the carried and added pieces): where the trim has
     /// grown.
     outer: Vec<(NewCurve, bool)>,
+    /// Which of `outer` carry the moved edge on past its own ends ([`TrimExtension::run_on`]).
+    run_on: Vec<usize>,
     /// Whether both neighbours, carried on, met the moved edge; not where a corner was
     /// [`settled`].
     carried: bool,
@@ -283,10 +286,12 @@ impl Trim {
         }
     }
 
-    /// The new face's edges round the outer loop.
-    fn into_edges(self) -> Vec<NewCurve> {
+    /// The new face's edges round the outer loop, and which of them carry the moved edge on
+    /// ([`TrimExtension::run_on`]): a piece joined to it is part of it.
+    fn into_edges(self) -> (Vec<NewCurve>, Vec<usize>) {
         let mut one = self.one.into_iter().peekable();
         let mut edges = Vec::new();
+        let mut run_on = Vec::new();
         let mut within = 0_usize;
         for (i, (curve, _)) in self.outer.into_iter().enumerate() {
             if within > 0 {
@@ -295,10 +300,13 @@ impl Trim {
                 edges.push(edge);
                 within = count.saturating_sub(1);
             } else {
+                if self.run_on.contains(&i) {
+                    run_on.push(edges.len());
+                }
                 edges.push(curve);
             }
         }
-        edges
+        (edges, run_on)
     }
 }
 
@@ -521,7 +529,7 @@ pub fn extend_trim_keeping_on_surface(
         .dot(normal_at(k, &own, &whole, middle)?)
         < 0.0;
 
-    let mut curves = trim.into_edges();
+    let (mut curves, run_on) = trim.into_edges();
     let mut counts = vec![curves.len()];
     for l in loops.into_iter().skip(1) {
         counts.push(l.len());
@@ -539,11 +547,17 @@ pub fn extend_trim_keeping_on_surface(
         domain,
         counts,
         curves,
+        run_on,
         tol,
     };
     let mut nb = new_brep(k, USE_DEFAULT, USE_DEFAULT)?;
     nb.set_tolerance(tol);
-    let Built { face, edges, added } = build_into(k, &mut nb, g)?;
+    let Built {
+        face,
+        edges,
+        added,
+        run_on,
+    } = build_into(k, &mut nb, g)?;
     // built facing the surface's normal (`build_into`): turned over (its surface's u and v
     // swapped) where that is not the way the old face faced
     if old_same == flip {
@@ -561,6 +575,7 @@ pub fn extend_trim_keeping_on_surface(
         face,
         edges,
         added,
+        run_on,
     })
 }
 
@@ -594,7 +609,7 @@ fn tangents(k: &Kernel, s: &Surface, uv: Point2) -> Result<(Vec3, Vec3)> {
 }
 
 /// The unit normal `S_u x S_v` of `s` (over `dom`) at the foot of `p`.
-fn normal_at(k: &Kernel, s: &Surface, dom: &Extent2d, p: Point3) -> Result<Vec3> {
+pub(super) fn normal_at(k: &Kernel, s: &Surface, dom: &Extent2d, p: Point3) -> Result<Vec3> {
     let (uv, _) = foot(k, s, dom, p)?;
     let (su, sv) = tangents(k, s, uv)?;
     su.cross(sv)
@@ -607,7 +622,7 @@ fn normal_at(k: &Kernel, s: &Surface, dom: &Extent2d, p: Point3) -> Result<Vec3>
 /// primary use, read for the upward use's): the face then lies to the loop's left about it.
 /// `old_same`: the upward use runs with the surface's normal. A face is valid only with its
 /// outer loop counter-clockwise about its own normal (the upward use's); any other is refused.
-fn winds_left(k: &Kernel, b: &Brep, f: FaceId, old_same: bool) -> Result<bool> {
+pub(super) fn winds_left(k: &Kernel, b: &Brep, f: FaceId, old_same: bool) -> Result<bool> {
     let l = *fp2::outer_loops(b, f)?
         .first()
         .ok_or_else(|| SolidError::invalid_input(OP, "a face without an outer loop"))?;
@@ -1060,8 +1075,8 @@ fn ways_of(
 }
 
 /// The parameter held along the line of `s` (over its box `dom`) that the neighbour of corner `c`
-/// runs along, within the tolerance, if any: read at [`ends::steps_of`]'s steps, 32 between two
-/// knots of the neighbour, not proved between them.
+/// is proved to run along, within the tolerance, if any ([`runs_along`]). One not proved to is no
+/// line's: it keeps its own curve.
 fn lies_along(
     k: &Kernel,
     s: &Surface,
@@ -1069,26 +1084,31 @@ fn lies_along(
     c: &ends::Corner<'_>,
     tol: f64,
 ) -> Result<Option<SurfParamType>> {
+    let u = c.neighbour;
+    // where a point of one curve lies on the other, over a part of it
+    let foot = |on: &Curve, over: &Extent1d, p: Point3| -> Result<Option<f64>> {
+        let d = on.drop_point(k, over, p, None, tol, None, SolverOperation::Minimize)?;
+        Ok((d.success && d.distance <= tol).then_some(d.parameter))
+    };
     for held in [SurfParamType::U, SurfParamType::V] {
         let Some(line) = line_of(k, s, dom, dom, c, held, tol)? else {
             continue;
         };
-        let span = line.whole.natural_interval();
-        let mut near = line.corner;
-        let mut on = true;
-        for t in ends::steps_of(k, c)? {
-            let p = c.neighbour.curve.evaluate_point(k, t)?;
-            let least = SolverOperation::Minimize;
-            let d = line
-                .whole
-                .drop_point(k, &span, p, None, tol, Some(near), least)?;
-            if !(d.success && d.distance <= tol) {
-                on = false;
-                break;
-            }
-            near = d.parameter;
-        }
-        if on {
+        let between = if c.at_max() {
+            [line.far, line.corner]
+        } else {
+            [line.corner, line.far]
+        };
+        let part = Extent1d::from_raw(line.far.min(line.corner), line.far.max(line.corner));
+        let to_line = |t: f64| foot(&line.whole, &part, u.curve.evaluate_point(k, t)?);
+        let to_curve = |t: f64| foot(&u.curve, &u.interval, line.whole.evaluate_point(k, t)?);
+        // (a curve without a net, or of too high a degree, is not proved)
+        let proved = || {
+            let (curve, on) = (ends::spline_of(&u.curve)?, ends::spline_of(&line.whole)?);
+            let over = [u.interval.min(), u.interval.max()];
+            runs_along(curve, over, on, between, [&to_line, &to_curve], tol)
+        };
+        if native_failure(proved())? == Some(true) {
             return Ok(Some(held));
         }
     }
@@ -1329,6 +1349,19 @@ fn meeting(
     Ok(first)
 }
 
+/// The moved edge's continuation past its end, `found` its geodesic there: none for a parameter line
+/// (`line`) to meet where it runs off the surface. Any other failure says nothing of where the
+/// surface ends, and is passed on.
+fn continuation(found: Result<Curve>, line: bool) -> Result<Option<Curve>> {
+    match found {
+        Err(SolidError::ExtendRefused {
+            refusal: ExtendRefusal::LeavesSurface,
+            ..
+        }) if line => Ok(None),
+        found => found.map(Some),
+    }
+}
+
 /// The corner where the neighbour ending at `from`, carried on along `carry`, first meets the
 /// moved edge carried on past its end `tip` along its geodesic there (`reach` long). One corner,
 /// found where the geometry puts it: the moved edge's end itself where it
@@ -1337,8 +1370,8 @@ fn meeting(
 /// edge; else where it crosses the moved edge's continuation, which leaves its end away from it,
 /// the moved edge then carried on to the corner; `None` where it meets neither. A parameter line
 /// makes a corner only where it meets one of them within the tolerance: a moved edge whose
-/// geodesic runs off the surface at its end, or does not settle there, has no continuation for it
-/// to meet. On a plane the geodesics are the straight lines [`super::extend_trim`] carries along;
+/// geodesic runs off the surface at its end has no continuation for it to meet, and one that does
+/// not settle there is refused ([`continuation`]). On a plane the geodesics are the straight lines [`super::extend_trim`] carries along;
 /// on a cylinder or cone its rulings and helices.
 #[allow(clippy::too_many_arguments)]
 fn corner(
@@ -1378,14 +1411,12 @@ fn corner(
         let along = carry.up_to(k, along)?;
         return Ok(Some(Corner::carried(p, Some(t), along, None)));
     }
-    let on = match geodesic(k, s, dom, lines, tip.end, tip.away, reach, tol) {
-        // no continuation: no corner for a parameter line, and for a geodesic a meeting as near
-        // as the intersector has it
-        Err(e) if carry.line || beside.is_some() => {
-            native_failure::<()>(Err(e))?;
-            None
-        }
-        on => Some(on?),
+    let found = geodesic(k, s, dom, lines, tip.end, tip.away, reach, tol);
+    let on = if beside.is_some() {
+        // none: a meeting as near as the intersector has it, or no corner for a parameter line
+        native_failure(found)?
+    } else {
+        continuation(found, carry.line)?
     };
     let met = match &on {
         Some(on) => {
@@ -1618,7 +1649,8 @@ struct Tip<'a> {
 /// it in the loop's order: by how the neighbour runs there ([`ends::runs`], the rule of
 /// [`super::ends`], its straight lines the surface's geodesics). `met` is where the neighbour,
 /// carried on, meets the moved edge ([`corner`]), if it does; `bend` the picked edge's own
-/// curvature outward at the corner.
+/// curvature outward at the corner; `stays` whether the neighbour keeps its corner
+/// ([`Way::Piece`]): one the moved edge would cut back is refused.
 #[allow(clippy::too_many_arguments)]
 fn settled(
     k: &Kernel,
@@ -1629,6 +1661,7 @@ fn settled(
     tip: Tip<'_>,
     met: Option<Corner>,
     bend: f64,
+    stays: bool,
     distance: f64,
     tol: f64,
 ) -> Result<Corner> {
@@ -1653,6 +1686,9 @@ fn settled(
             added: None,
             whole: None,
         }),
+        Runs::Into if stays => Err(unsupported(
+            "a neighbouring edge another face has the corner of, which the moved edge cuts back",
+        )),
         Runs::Into => on_neighbour(k, s, dom, lines, c, tip, distance, tol),
     }
 }
@@ -1662,6 +1698,44 @@ fn never() -> SolidError {
     unsupported("a neighbouring edge carried along its tangent never meets the moved edge")
 }
 
+/// Steps a neighbour's curvature is read at between two of its knots ([`steps_of`]).
+const READ_STEPS: u32 = 32;
+
+/// The parameters the neighbour of corner `c` is read at, from the corner on: [`READ_STEPS`]
+/// steps between two knots of its curve.
+fn steps_of(k: &Kernel, c: &ends::Corner<'_>) -> Result<Vec<f64>> {
+    let u = c.neighbour;
+    let (a, z) = (u.interval.min(), u.interval.max());
+    let (knots, _) = u.curve.knots(k, None)?;
+    let mut stops = vec![a];
+    stops.extend(knots.into_iter().filter(|t| *t > a && *t < z));
+    stops.push(z);
+    if c.at_max() {
+        stops.reverse();
+    }
+    let mut steps = vec![c.parameter()];
+    for span in stops.windows(2) {
+        let &[from, to] = span else { continue };
+        for i in 1..=READ_STEPS {
+            steps.push(from + (to - from) * (f64::from(i) / f64::from(READ_STEPS)));
+        }
+    }
+    Ok(steps)
+}
+
+/// The curvature of `c` at `t` towards `out`, a unit direction square to it there: positive
+/// where the curve bends that way.
+fn curvature(k: &Kernel, c: &Curve, t: f64, from_left: bool, out: Vec3) -> Result<f64> {
+    let d = c.evaluate(k, t, 2, from_left, true)?;
+    let (Some(d1), Some(d2)) = (d.get(1), d.get(2)) else {
+        return Err(SolidError::invalid_input(
+            OP,
+            "a curve without two derivatives",
+        ));
+    };
+    Ok(d2.dot(out) / d1.length_squared())
+}
+
 /// The side the neighbour of corner `c`, which runs along the picked edge there, strays to across
 /// the surface from a curve that leaves the corner with it, bending outward by the geodesic
 /// curvature `past` (0: the geodesic along the edge's tangent): outward (`true`) or inward,
@@ -1669,7 +1743,7 @@ fn never() -> SolidError {
 /// far it strays, `h`, is its geodesic curvature less `past` integrated twice along it
 /// (`h'' = kg - K h`, the surface's own curvature `K` moving it by less than the tolerance's share
 /// while `h` is that small), and counts past the tolerance and the kernel's angle tolerance: the
-/// edges are often fits, whose curvature is only near. Read at [`ends::steps_of`]'s steps.
+/// edges are often fits, whose curvature is only near. Read at [`steps_of`]'s steps.
 ///
 /// It curves outward where it strays outward from both the edge's tangent geodesic and the edge
 /// continued at its own curvature `bend` there: from the one of them farther out,
@@ -1702,13 +1776,13 @@ fn strays(
         1.0
     };
     let (mut height, mut slope, mut run) = (0.0_f64, 0.0_f64, 0.0_f64);
-    for step in ends::steps_of(k, c)?.windows(2) {
+    for step in steps_of(k, c)?.windows(2) {
         let &[from, to] = step else { continue };
         // each end read from inside the step
         let read = |t: f64, other: f64| -> Result<(f64, f64)> {
             let from_left = t > other;
             let (across, speed) = across(t, from_left)?;
-            let kg = ends::curvature(k, curve, t, from_left, across * sign)?;
+            let kg = curvature(k, curve, t, from_left, across * sign)?;
             Ok((kg - past, speed))
         };
         let ((k0, v0), (k1, v1)) = (read(from, to)?, read(to, from)?);
@@ -1816,7 +1890,7 @@ fn on_neighbour(
     let (point, side) = if (p - far).length() <= tol {
         (far, ends::Side::Gone)
     } else {
-        (p, ends::Side::Cut(Some(on_neighbour)))
+        (p, ends::Side::Cut(on_neighbour))
     };
     // met at the moved edge's own end (within the tolerance), it is not carried on
     let (t, added) = match (t, &on) {
@@ -2128,11 +2202,36 @@ fn trimmed(
                     // the corner before is at the run's start, the other at its end
                     let at_max = picked.same != c.before;
                     let t = if at_max { ivl.max() } else { ivl.min() };
-                    ends::curvature(k, &picked.curve, t, at_max, c.out)
+                    curvature(k, &picked.curve, t, at_max, c.out)
                 };
+                let [stay0, stay1] = [*way0, *way1].map(|way| way == Way::Piece);
                 (
-                    settled(k, on, &dom, lines, &c0, tip0, a, bend(&c0)?, distance, tol)?,
-                    settled(k, on, &dom, lines, &c1, tip1, z, bend(&c1)?, distance, tol)?,
+                    settled(
+                        k,
+                        on,
+                        &dom,
+                        lines,
+                        &c0,
+                        tip0,
+                        a,
+                        bend(&c0)?,
+                        stay0,
+                        distance,
+                        tol,
+                    )?,
+                    settled(
+                        k,
+                        on,
+                        &dom,
+                        lines,
+                        &c1,
+                        tip1,
+                        z,
+                        bend(&c1)?,
+                        stay1,
+                        distance,
+                        tol,
+                    )?,
                 )
             }
         };
@@ -2207,6 +2306,9 @@ fn trimmed(
             let edge = one_edge(k, &run, base, tol)?;
             one.extend(edge.map(|edge| (new_outer.len(), run.len(), edge)));
         }
+        let at = new_outer.len();
+        let run_on = (0..run.len()).filter(|i| *i != base).map(|i| at + i);
+        let run_on = run_on.collect();
         new_outer.extend(run);
         // the edge after and what joins it to the last corner
         let first = new_outer.len();
@@ -2218,6 +2320,7 @@ fn trimmed(
         new_outer.extend(made);
         Ok(Trim {
             outer: new_outer,
+            run_on,
             carried: pair.carried(),
             one,
             ways: pair.ways,
@@ -2384,6 +2487,7 @@ mod tests {
     use crate::surface::cone::Cone;
     use crate::surface::surface::p2::SurfaceKind;
     use crate::topology::brep::side_extend::on_edge;
+    use crate::topology::brep::trim_extend::turn::{room_to_a_turn, TurnRoom};
 
     const TOL: f64 = 1e-6;
     const PI: f64 = std::f64::consts::PI;
@@ -2570,6 +2674,7 @@ mod tests {
                     OrientType::Same,
                 ),
             ],
+            run_on: Vec::new(),
             tol: TOL,
         };
         let mut b = new_brep(k, USE_DEFAULT, USE_DEFAULT).unwrap();
@@ -2755,6 +2860,8 @@ mod tests {
                     "{how:?}: no corner at {at:?}"
                 );
             }
+            // those two are the moved top's own, not a neighbour's
+            assert_eq!(out.run_on, out.added, "{how:?}");
             // each point of the moved top on the cylinder and, up to where it is carried on, 5
             // from the old top, unrolled
             let moved = out
@@ -2940,6 +3047,7 @@ mod tests {
                     orientation,
                 })
                 .collect(),
+            run_on: Vec::new(),
             tol: TOL,
         };
         let mut b = new_brep(k, USE_DEFAULT, USE_DEFAULT).unwrap();
@@ -2961,6 +3069,11 @@ mod tests {
     /// The face on the half cylinder `h` high bounded by the unrolled outline `pts` (each side
     /// along s an arc round the axis, each along z a ruling), run counter-clockwise.
     fn unrolled_face(k: &mut Kernel, h: f64, pts: &[(f64, f64)]) -> (Brep, FaceId) {
+        unrolled_face_on(k, 180.0, h, pts)
+    }
+
+    /// [`unrolled_face`] on the cylinder round `turn` degrees.
+    fn unrolled_face_on(k: &mut Kernel, turn: f64, h: f64, pts: &[(f64, f64)]) -> (Brep, FaceId) {
         let mut pts = pts.to_vec();
         let n = pts.len();
         let twice: f64 = (0..n)
@@ -2997,8 +3110,119 @@ mod tests {
                 ));
             }
         }
-        let s = cylinder(k, 180.0, h);
+        let s = cylinder(k, turn, h);
         face_on(k, s, curves)
+    }
+
+    /// The room round the turn of the edges of a face through `at`, moved out together.
+    fn turn_room(k: &Kernel, b: &Brep, f: FaceId, at: &[[f64; 3]]) -> Option<TurnRoom> {
+        let picked: Vec<_> = at.iter().map(|&p| (f, edge_at(k, b, p))).collect();
+        room_to_a_turn(k, b, &picked).unwrap()
+    }
+
+    /// The half tube of radius 10 trimmed out of the whole cylinder, 20 high, from s = 0 to
+    /// s = 10 pi (#38414): from either side the other is half a turn off, 10 pi = 31.4159 round,
+    /// less the 21 tolerances (2.1e-5) the two edges need between them. Both moved out together
+    /// share it. The side at s = 10 pi goes out to the ruling the surface closes along, and
+    /// builds nine tolerances short of the limit; the side at s = 0 lies on that ruling and crosses
+    /// it at once: no distance is named, nor for the two together. The top is no ruling: it has no
+    /// such limit.
+    #[test]
+    fn a_half_tubes_side_has_the_other_half_turn() {
+        let mut k = Kernel::default();
+        let half = [(0.0, 0.0), (10.0 * PI, 0.0), (10.0 * PI, 20.0), (0.0, 20.0)];
+        let (b, f) = unrolled_face_on(&mut k, 360.0, 20.0, &half);
+        let (far, near) = ([-10.0, 0.0, 10.0], [10.0, 0.0, 10.0]);
+        let room = turn_room(&k, &b, f, &[far]).unwrap();
+        assert!((room.limit - (10.0 * PI - 2.1e-5)).abs() < 1e-9, "{room:?}");
+        let builds = room.builds.unwrap();
+        assert!((builds - (10.0 * PI - 3e-5)).abs() < 1e-9, "{room:?}");
+        let room = turn_room(&k, &b, f, &[near]).unwrap();
+        assert!((room.limit - (10.0 * PI - 2.1e-5)).abs() < 1e-9, "{room:?}");
+        assert_eq!(room.builds, None);
+        let both = turn_room(&k, &b, f, &[far, near]).unwrap();
+        assert!((both.limit - (5.0 * PI - 1.05e-5)).abs() < 1e-9, "{both:?}");
+        assert_eq!(both.builds, None);
+        assert_eq!(turn_room(&k, &b, f, &[[0.0, 10.0, 20.0]]), None);
+    }
+
+    /// A face that is all of a half cylinder keeps its surface's own limit. Trimmed to a quarter
+    /// (s = 5 pi) within it, its side has three quarters of a turn, 15 pi, and no distance is
+    /// named: the surface is not the whole turn.
+    #[test]
+    fn a_face_within_less_than_a_turn_names_no_distance() {
+        let mut k = Kernel::default();
+        let whole = [(0.0, 0.0), (10.0 * PI, 0.0), (10.0 * PI, 20.0), (0.0, 20.0)];
+        let (b, f) = unrolled_face(&mut k, 20.0, &whole);
+        assert_eq!(turn_room(&k, &b, f, &[[-10.0, 0.0, 10.0]]), None);
+        let quarter = [(0.0, 0.0), (5.0 * PI, 0.0), (5.0 * PI, 20.0), (0.0, 20.0)];
+        let (b, f) = unrolled_face(&mut k, 20.0, &quarter);
+        let room = turn_room(&k, &b, f, &[[0.0, 10.0, 10.0]]).unwrap();
+        assert!((room.limit - (15.0 * PI - 2.1e-5)).abs() < 1e-9, "{room:?}");
+        assert_eq!(room.builds, None);
+    }
+
+    /// A step cut into the half tube's far side: 10 high it ends at s = 10 pi, above that at
+    /// s = 5 pi. The lower side meets s = 0 half a turn on, 10 pi, the step beside it off its
+    /// heights. The upper one's lower corner turns back over the face, so its heights change as
+    /// it moves out: its room is not told. The two picked together keep the lower one's limit, but
+    /// not the distance it builds at, which nothing says the upper one builds at too.
+    #[test]
+    fn a_stepped_side_has_room_only_where_it_is_certain() {
+        let mut k = Kernel::default();
+        let stepped = [
+            (0.0, 0.0),
+            (10.0 * PI, 0.0),
+            (10.0 * PI, 10.0),
+            (5.0 * PI, 10.0),
+            (5.0 * PI, 20.0),
+            (0.0, 20.0),
+        ];
+        let (b, f) = unrolled_face_on(&mut k, 360.0, 20.0, &stepped);
+        let room = turn_room(&k, &b, f, &[[-10.0, 0.0, 5.0]]).unwrap();
+        assert!((room.limit - (10.0 * PI - 2.1e-5)).abs() < 1e-9, "{room:?}");
+        assert!(room.builds.is_some(), "{room:?}");
+        let (lower, upper) = ([-10.0, 0.0, 5.0], [0.0, 10.0, 15.0]);
+        assert_eq!(turn_room(&k, &b, f, &[upper]), None);
+        for (picks, pick) in [([lower, upper], 0), ([upper, lower], 1)] {
+            let both = turn_room(&k, &b, f, &picks).unwrap();
+            assert_eq!((both.pick, both.limit), (pick, room.limit));
+            assert_eq!(both.builds, None);
+        }
+    }
+
+    /// An arm of the face, heights 10 to 20, ends at s = 10, a slot of 30.5 or 31.5 tolerances
+    /// (1e-6) short of the column beside it. Less the 21 the two need between them, it may move
+    /// 9.5 or 10.5 tolerances; nine less is 0.5, within the tolerance and so no extension at all
+    /// (none is named), or 1.5.
+    #[test]
+    fn a_distance_within_the_tolerance_is_not_named() {
+        for (slot, limit, builds) in [
+            (3.05e-5, 9.5e-6, None),
+            (3.15e-5, 1.05e-5, Some(1.5e-6_f64)),
+        ] {
+            let mut k = Kernel::default();
+            let far = 10.0 + slot;
+            let slotted = [
+                (0.0, 0.0),
+                (20.0, 0.0),
+                (20.0, 20.0),
+                (far, 20.0),
+                (far, 5.0),
+                (5.0, 5.0),
+                (5.0, 10.0),
+                (10.0, 10.0),
+                (10.0, 20.0),
+                (0.0, 20.0),
+            ];
+            let (b, f) = unrolled_face_on(&mut k, 360.0, 20.0, &slotted);
+            let room = turn_room(&k, &b, f, &[unrolled_point(10.0, 15.0)]).unwrap();
+            assert!((room.limit - limit).abs() < 1e-9, "{room:?}");
+            assert_eq!(room.builds.is_some(), builds.is_some(), "{room:?}");
+            if let (Some(got), Some(want)) = (room.builds, builds) {
+                assert!((got - want).abs() < 1e-9, "{room:?}");
+            }
+        }
     }
 
     /// The way face `f` of `b` faces at `p`: its surface's normal there, turned where its upward
