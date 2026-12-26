@@ -1,0 +1,9 @@
+new|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- a_moved_fitted_face a_copy_of_a_bodys_faces the_most_a_map_stretches remap_history_for_gap_repair
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_offset definition_tests rigor surfaces::tests:: fair nets thicken stitch repair placement adopt join_apart parts closed_surface
+red-move|root|python3 -I ~/red.py move
+red-scale|root|python3 -I ~/red.py scale
+red-closed|root|python3 -I ~/red.py closed
+red-join|root|python3 -I ~/red.py join
+red-pieces|root|python3 -I ~/red.py pieces
+red-heal|root|python3 -I ~/red.py heal
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- offset model_cache edit_face
