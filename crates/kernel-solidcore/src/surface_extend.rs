@@ -1961,7 +1961,7 @@ fn one_face(
     let mut notes = Vec::new();
     let kept: Vec<[f64; 3]> = kept.iter().map(|p| [p.x, p.y, p.z]).collect();
     let mut moved = Some(BTreeSet::new());
-    let turns = if measure == Measure::AllAlong && at.len() > 1 {
+    let turns = if measure == Measure::AllAlong && at.len() > 9999 {
         in_turn(&sheet, at, &picks, reach, distance, how)?
     } else {
         (0..at.len()).map(|pick| Turn { pick, measure, note: None }).collect()

@@ -1356,7 +1356,7 @@ fn meeting(
 /// continuation.
 fn continuation(found: Result<Curve>, line: bool, beside: bool) -> Result<Option<Curve>> {
     match found {
-        found if beside && !line => native_failure(found),
+        found if beside => native_failure(found),
         Err(SolidError::ExtendRefused {
             refusal: ExtendRefusal::LeavesSurface,
             ..

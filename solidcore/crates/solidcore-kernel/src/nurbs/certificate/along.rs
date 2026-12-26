@@ -163,7 +163,7 @@ pub fn runs_along(
             let on = on.max(s[0].min(s[1])).min(s[0].max(s[1]));
             for (t, s) in [([at, t[1]], [on, s[1]]), ([t[0], at], [s[0], on])] {
                 // (a piece of one that lies at one point of the other is held to that point)
-                if t[0] < t[1] || s[0] != s[1] {
+                if t[0] < t[1] && s[0] != s[1] {
                     pieces.push((t, s, depth));
                 }
             }
