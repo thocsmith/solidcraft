@@ -867,6 +867,18 @@ pub(super) fn surface_loft_kind(s: &mut Session, p: &Value) -> Result<FeatureKin
     })
 }
 
+/// Whether `back` is the saved point `saved`, sent out through the placements `through` and taken
+/// back again: the two are apart by rounding only. On its way a point is mapped by at most two
+/// placements, their product and two inverses, each step wrong by a few units of rounding of the
+/// lengths it adds up, the point's own and the placements' translations: 52 `f64::EPSILON` of
+/// their sum when every step rounds the worst way (3.5 for a map or a product, 19 for an inverse
+/// and its use), so 64 holds them all. At 1e6 mm from the origin that is 1.5e-8 mm, and any point
+/// further off is another pick.
+fn comes_back_to<'a>(saved: cad_values::Vec3, back: cad_values::Vec3, through: impl Iterator<Item = &'a solidcraft_doc::Mat>) -> bool {
+    let far = |m: &solidcraft_doc::Mat| cad_values::Vec3::new(m[3][0], m[3][1], m[3][2]).len();
+    saved.dist(back) <= 64.0 * f64::EPSILON * (saved.len() + through.map(far).sum::<f64>())
+}
+
 /// Sets `shown_pick` on an Offset Surface, Ruled, Untrim or Patch by edges being made: true when
 /// its source is placed apart from the component the feature is made in (without a body named,
 /// any body). An edit that keeps the body and picks keeps what the feature had, so one saved with
@@ -900,9 +912,12 @@ fn pick_frame(s: &Session, mut kind: FeatureKind) -> FeatureKind {
         let active = active.and_then(|m| Some((m, solidcraft_doc::mat_inverse(&m)?)));
         let shown = |body: &BodyName, point: &mut Position| {
             let own = active.map_or(point.0, |(_, back)| solidcraft_doc::apply_point(&back, point.0));
-            // (to rounding: the point went out of the component's frame and back)
+            // The frames the point can have gone through: the component's, and where the body is shown.
+            let name: &str = body.as_ref();
+            let on_body = frames.iter().find(|(world, ..)| world == name).map(|(.., m)| *m);
+            let through = [active.map(|(m, _)| m), on_body];
             let kept = |(face, _): &&(UntrimFace, cad_values::Vec3)| {
-                face.body == *body && face.point.0.dist(own) <= 1e-9 * (1.0 + face.point.0.len()) && same_way(body)
+                face.body == *body && comes_back_to(face.point.0, own, through.iter().flatten()) && same_way(body)
             };
             let Some((face, now)) = had.iter().find(kept) else { return apart(Some(body.as_ref())) };
             if *now != face.point.0 {
@@ -10854,6 +10869,95 @@ mod tests {
         let saved = serde_json::to_value(&s.doc.feature(made["feature"].as_u64().unwrap()).unwrap().kind).unwrap();
         assert!(saved.get("shown_pick").is_none(), "{saved}");
         assert_eq!(saved["additional_faces"][0]["shown_pick"], json!(true), "{saved}");
+    }
+
+    /// A saved point sent out through a component's frame, and one also through the frame its body
+    /// is shown in, comes back as itself, whatever the turn and however far the placements are, up
+    /// to 1e8 mm. A point a real distance off is another one there too: 0.05 mm at 1e8 mm, and
+    /// 1e-6 mm by the origin.
+    #[test]
+    fn a_saved_pick_comes_back_through_its_frames_and_a_point_beside_it_does_not() {
+        use cad_values::Vec3;
+        use solidcraft_doc::{Mat, apply_point, mat_inverse, mat_mul};
+        let placed = |far: f64, k: f64| -> Mat {
+            let axis = Vec3::new(1.0, 0.3 * k, 2.0 - 0.7 * k);
+            solidcraft_doc::rigid(Vec3::new(far, -0.61 * far, 0.37 * far), Vec3::ZERO, axis, 0.41 + 0.83 * k)
+        };
+        for size in [0.7, 14.3, 1234.567, 1e6 / 3.0, 1e8 / 3.0] {
+            let saved = Vec3::new(size, -0.77 * size, 0.123 * size);
+            for far in [0.1, 137.7, 1e5 / 7.0, 1e8 / 1.7] {
+                for k in 0..12 {
+                    let (own, body) = (placed(far, f64::from(k)), placed(-0.9 * far, 11.5 - f64::from(k)));
+                    let (back, off_body) = (mat_inverse(&own).unwrap(), mat_inverse(&body).unwrap());
+                    let copied = apply_point(&back, apply_point(&own, saved));
+                    assert!(comes_back_to(saved, copied, [own].iter()), "{size} {far} {k}: {copied:?}");
+                    // As an untrim in place is given it: shown on the body, taken to the component.
+                    let shown = apply_point(&mat_mul(&own, &off_body), apply_point(&body, saved));
+                    let in_place = apply_point(&back, shown);
+                    assert!(comes_back_to(saved, in_place, [own, body].iter()), "{size} {far} {k}: {in_place:?}");
+                }
+            }
+        }
+        for (at, beside) in [(1e8, 0.05), (1e6, 5e-4), (0.0, 1e-6)] {
+            let saved = Vec3::new(at, 4.0, 2.0);
+            let own = placed(at, 1.0);
+            assert!(!comes_back_to(saved, saved + Vec3::new(0.0, beside, 0.0), [own].iter()), "{beside} beside {at}");
+        }
+    }
+
+    /// A point a real distance from the saved one is a new pick, however far out the sheet is
+    /// modelled: sheet A at z = 1e6, picked at x 14 where it is modelled, its part then moved by
+    /// 10. Its copy is at 0…20 and stays there when the same point is given again, and goes to
+    /// 10…30, where A is shown, when it is picked 0.0005 further along. Before, any point within
+    /// 1e-9 of the distance from the origin, 0.001 here, passed as the saved pick.
+    #[test]
+    fn an_untrim_edited_to_a_point_beside_the_saved_one_far_out_is_picked_again() {
+        let z = 1e6;
+        for (x, at) in [(14.0, 0.0), (14.0005, 10.0)] {
+            let mut s = Session::default();
+            untrim_part(&mut s, "PA", |s| untrim_sheet(s, "A", z, true));
+            let made = run(&mut s, "surface.untrim", json!({"face": {"body": "A", "point": [14, 2, z]}, "body_name": "A copy"}));
+            move_part_along_x(&mut s, "PA", 10.0);
+            assert_eq!(untrim_square_at(&s, "A copy", z), Ok(Some(0.0)), "made at x 14");
+            let params = json!({"face": {"body": "A", "point": [x, 2, z]}, "body_name": "A copy"});
+            run(&mut s, "timeline.redefine", json!({"feature": made["feature"], "command": "surface.untrim", "params": params}));
+            assert_eq!(untrim_square_at(&s, "A copy", z), Ok(Some(at)), "edited to x {x}");
+        }
+    }
+
+    /// Each face of an Untrim is found again on its own: the tops of two boxes copied out, Plate's
+    /// of 10 high and Block's 100 along x, the name saved for Block's then found on no face and
+    /// Plate made 20 high. Plate's is given where it is now, z = 20, and only Block's by its saved
+    /// point. Before, the one that was lost took Plate's back to its saved point too, z = 10.
+    #[test]
+    fn one_face_of_an_untrim_not_found_again_leaves_the_others_found() {
+        for lost in [0, 1] {
+            let mut s = Session::default();
+            run(&mut s, "solid.box", json!({"length": 40, "width": 20, "height": 10, "body_name": "Plate", "name": "Plate"}));
+            run(&mut s, "solid.box", json!({"length": 40, "width": 20, "height": 10, "corner": [100, 0, 0], "body_name": "Block", "name": "Block"}));
+            let mut faces = vec![json!({"body": "Block", "point": [105, 5, 10]}), json!({"body": "Plate", "point": [5, 5, 10]})];
+            if lost == 1 {
+                faces.reverse();
+            }
+            let made = run(&mut s, "surface.untrim", json!({"faces": faces, "outer": true}));
+            run(&mut s, "timeline.edit", json!({"feature": "Plate", "set": {"height": "20"}}));
+            let mut f = s.doc.feature(made["feature"].as_u64().unwrap()).unwrap().clone();
+            assert!(f.face_names.len() == 2 && f.face_names.iter().all(|n| !n.is_empty()), "{:?}", f.face_names);
+            // Each face's body and its point now, to 1e-6.
+            let now = |f: &solidcraft_doc::Feature| -> Vec<(String, [i64; 3])> {
+                let found = solidcraft_doc::untrim_faces_now(&s.doc, &s.model.state(), f);
+                let rounded = |p: cad_values::Vec3| [p.x, p.y, p.z].map(|v| (v * 1e6).round() as i64);
+                found.into_iter().map(|(face, now)| (face.body.to_string(), rounded(now))).collect()
+            };
+            let mut want =
+                vec![("Block".to_string(), [105_000_000, 5_000_000, 10_000_000]), ("Plate".to_string(), [5_000_000, 5_000_000, 20_000_000])];
+            if lost == 1 {
+                want.reverse();
+            }
+            assert_eq!(now(&f), want, "both found");
+            f.face_names[lost] = "F9999:end".into();
+            assert_eq!(now(&f), want, "face {lost} not found again");
+        }
     }
 
     /// `untrim-parts-moved-after-0.72.0.sc`, written by the 0.72.0 release CLI: the sheets of

@@ -433,9 +433,12 @@ pub struct PatchEdge {
 /// the two apart. While the pick stays as it is shown, the command gets the saved one back.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UntrimKept {
-    /// The pick as the Face box holds it.
+    /// The pick as the Face box holds it, on the body as it is shown: `A (Part:2)` where the first
+    /// placement of its part is suppressed.
     body: String,
     shown: Vec3,
+    /// The body as the feature names it.
+    own: String,
     /// The feature untrims the face where it is, not a copy: what the pick stands for.
     on_body: bool,
     /// The saved point as the command takes it.
@@ -2162,15 +2165,20 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             let st = app.session.model.state();
             // The saved face a pick still is, untrimmed the way it was (in place, or a copy).
             let saved = |body: &str, point: Vec3| {
-                let on_body = *in_place && st.body(body).is_some_and(|b| b.body.is_surface());
-                kept.iter().find(|k| k.body == body && k.shown == point && k.on_body == on_body)
+                let on_body = |k: &UntrimKept| *in_place && st.body(&k.own).is_some_and(|b| b.body.is_surface());
+                kept.iter().find(|k| k.body == body && k.shown == point && k.on_body == on_body(k))
             };
             let picks: Vec<(&str, Vec3)> = items(inputs, 0)
                 .iter()
                 .filter_map(|x| if let Sel::Face { body, point, .. } = x { Some((body.as_str(), *point)) } else { None })
                 .collect();
-            let faces: Vec<Value> =
-                picks.iter().map(|&(body, point)| json!({"body": body, "point": pt(saved(body, point).map_or(point, |k| k.saved))})).collect();
+            let faces: Vec<Value> = picks
+                .iter()
+                .map(|&(body, point)| match saved(body, point) {
+                    Some(k) => json!({"body": k.own, "point": pt(k.saved)}),
+                    None => json!({"body": body, "point": pt(point)}),
+                })
+                .collect();
             // One face as `face`, as before; several as `faces` (#34052).
             let multi = faces.len() > 1;
             let mut p = match faces.as_slice() {
@@ -2394,16 +2402,28 @@ fn body_frame(s: &solidcraft_engine::Session, name: &str, frame: &Mat) -> Mat {
     s.placed_document().body_frames(&st).into_iter().find(|(world, ..)| world == name).map_or(*frame, |(.., m)| m)
 }
 
+/// The frame `timeline.redefine` reads an edited feature of `component` in: the active component's,
+/// `frame`, or that of the first placement of another component that is placed now. `frame` where
+/// it is placed nowhere.
+fn redefined_frame(s: &solidcraft_engine::Session, component: u64, frame: &Mat) -> Mat {
+    if component == 0 || component == s.active_component {
+        return *frame;
+    }
+    s.occurrence_placement(&s.doc.first_placed_path(component)).map_or(*frame, |placement| placement.world)
+}
+
 /// The dialog for editing the Untrim `f`, its faces and holes on the bodies where they are shown
-/// now, wherever they were picked. Every face or none: one not found again leaves the box empty, to
-/// be picked again, rather than an edit that quietly drops it.
+/// now, wherever they were picked: on a further placement of a part (`A (Part:2)`) while a
+/// configuration suppresses the first. Every face or none: one not found again leaves the box
+/// empty, to be picked again, rather than an edit that quietly drops it.
 /// `frame` maps the feature's component frame to the world.
 pub fn untrim_for_feature(app: &SolveApp, f: &solidcraft_engine::doc::Feature, frame: &Mat) -> Option<(Kind, Vec<SelInput>, Map<String, Value>)> {
     use solidcraft_engine::doc::{IDENTITY, apply_point, mat_inverse, mat_mul};
     let FeatureKind::SurfaceUntrim { holes, outer, full, in_place, .. } = &f.kind else { return None };
     let s = &app.session;
     let st = s.model.state();
-    let placed = s.placed_document().body_frames(&st);
+    let frame = redefined_frame(s, f.component, frame);
+    let placed = s.placed_document().body_frames_with_source(&st);
     let world = crate::open_meshing::session_world(s);
     // Each face with the way from its saved frame to where its body is shown.
     let found = || -> Option<Vec<(Sel, UntrimKept, Mat)>> {
@@ -2411,9 +2431,10 @@ pub fn untrim_for_feature(app: &SolveApp, f: &solidcraft_engine::doc::Feature, f
         let show = |(face, now): (solidcraft_engine::doc::UntrimFace, Vec3)| {
             // Only ever on the face's own body: a body that is gone finds nothing.
             let name: &str = face.body.as_ref();
-            let drawn = world.body(name)?;
             let own = st.body(name)?;
-            let to_world = placed.iter().find(|(world, ..)| world == name).map_or(IDENTITY, |(.., m)| *m);
+            let placement = placed.iter().find(|(world, ..)| world == name).or_else(|| placed.iter().find(|(_, source, ..)| source == name));
+            let (shown_as, to_world) = placement.map_or((name, IDENTITY), |(world, .., m)| (world.as_str(), *m));
+            let drawn = world.body(shown_as)?;
             let on_body = *in_place && own.body.is_surface();
             // From the body as modelled to the frame the pick is read in, as the evaluation does.
             let read_in = if face.shown_pick && !on_body { solidcraft_engine::doc::shown_in_frame(&s.doc, f.component, own).ok()? } else { IDENTITY };
@@ -2421,15 +2442,18 @@ pub fn untrim_for_feature(app: &SolveApp, f: &solidcraft_engine::doc::Feature, f
             let at = apply_point(&on_model, now);
             let shown = apply_point(&to_world, at);
             let index = solidcraft_engine::doc::appearance::face_index_at(drawn, shown)?;
-            let given = if on_body { to_world } else { *frame };
+            // In place, the command takes a point from where the body is shown under its own name;
+            // where only a further placement is shown, in the component, as a copy's.
+            let given = if on_body && shown_as == name { to_world } else { frame };
             let kept = UntrimKept {
-                body: name.to_string(),
+                body: shown_as.to_string(),
                 shown,
+                own: name.to_string(),
                 on_body,
                 saved: apply_point(&given, face.point.0),
                 holes: mat_mul(&given, &mat_mul(&read_in, &mat_inverse(&to_world)?)),
             };
-            Some((Sel::Face { body: name.to_string(), index, point: shown }, kept, mat_mul(&to_world, &on_model)))
+            Some((Sel::Face { body: shown_as.to_string(), index, point: shown }, kept, mat_mul(&to_world, &on_model)))
         };
         faces.into_iter().map(show).collect()
     };

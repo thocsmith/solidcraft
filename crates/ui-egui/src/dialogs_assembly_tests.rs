@@ -4097,6 +4097,61 @@ fn an_unchanged_edit_of_an_untrim_of_moved_parts_changes_nothing() {
     }
 }
 
+/// Edit Feature on an Untrim while a configuration suppresses the first placement of PA, so that its
+/// sheet A is only shown as `A (PA:2)`, 50 further along y: the Face box holds that, and OK with
+/// nothing changed leaves everything where it is and the feature as it was saved. For A alone (every
+/// hole, or its hole picked) and with a face of B, copied and in place, made in the root and in PA,
+/// and edited from either. Before, the box was empty: A was looked for under its own name only.
+#[test]
+fn an_unchanged_edit_of_an_untrim_with_the_first_placement_suppressed_changes_nothing() {
+    let a = json!({"body": "A", "point": [11, 2, 0]});
+    let b = json!({"body": "B", "point": [104, 2, 30]});
+    let picks = [
+        (vec![&a], false, false),
+        (vec![&a], true, false),
+        (vec![&a], false, true),
+        (vec![&a], true, true),
+        (vec![&a, &b], false, false),
+        (vec![&b, &a], true, false),
+    ];
+    for (made_in, edited_from) in [("root", "root"), ("root", "PA"), ("PA", "root"), ("PA", "PA")] {
+        for (faces, in_place, hole) in &picks {
+            let case = format!("made in {made_in}, edited from {edited_from}, {faces:?} in place {in_place} hole {hole}");
+            let mut s = untrim_parts("root");
+            untrim_move(&mut s, "PA", json!([7, 0, 0]), true);
+            s.execute("occurrence.copy", &json!({"component": "PA", "translate": [0, 50, 0]})).unwrap();
+            s.execute("component.activate", &json!({"component": made_in})).unwrap();
+            let mut p = json!({"faces": faces, "in_place": in_place});
+            if *hole {
+                p["holes"] = json!([[22, 10, 0]]);
+            }
+            let id = s.execute("surface.untrim", &p).unwrap_or_else(|e| panic!("{case}: {e}"))["feature"].as_u64().unwrap();
+            s.execute("component.activate", &json!({"component": "root"})).unwrap();
+            let first = s.doc.occurrences.iter().find(|o| o.name == "PA:1").unwrap().id;
+            s.execute("config.configure", &json!({"occurrences": [first]})).unwrap();
+            s.execute("config.row", &json!({"name": "Without first", "values": {format!("suppress_occurrence:{first}"): true}})).unwrap();
+            s.execute("config.activate", &json!({"row": "Without first"})).unwrap();
+            s.execute("component.activate", &json!({"component": edited_from})).unwrap();
+            let (shown, saved) = (untrim_shown(&s), untrim_saved(&s, id));
+            assert!(shown.iter().all(|(name, _)| name != "A") && shown.iter().any(|(name, _)| name == "A (PA:2)"), "{case}: {shown:?}");
+            assert_eq!(shown.iter().filter(|(_, m)| m[6] == 40_000_000).count(), faces.len(), "{case}: {shown:?}");
+            let kind = s.doc.feature(id).unwrap().kind.clone();
+            let (s, held) = untrim_edited(s, id, |d| assert_eq!(d.inputs[1].items.len(), usize::from(*hole), "{case}"));
+            assert_eq!(held.len(), faces.len(), "{case}: {held:?}");
+            for (sel, face) in held.iter().zip(faces) {
+                let Sel::Face { body, point, .. } = sel else { panic!("{case}: {sel:?}") };
+                // A is shown 7 along x and 50 along y from where it is modelled, B 100 along x.
+                let want = if face["body"] == "A" { ("A (PA:2)", 11.0, 52.0) } else { ("B", 104.0, 2.0) };
+                assert_eq!(body, want.0, "{case}");
+                assert!((point.x - want.1).abs() < 1e-6 && (point.y - want.2).abs() < 1e-6, "{case}: {point:?}");
+            }
+            assert_eq!(untrim_shown(&s), shown, "{case}");
+            assert_eq!(untrim_saved(&s, id), saved, "{case}");
+            assert_eq!(serde_json::to_value(&s.doc.feature(id).unwrap().kind).unwrap(), serde_json::to_value(&kind).unwrap(), "{case}");
+        }
+    }
+}
+
 /// An edit of an Untrim made in a part that is turned: the points go out of its frame and back
 /// with rounding, and each face still keeps the frame it was picked in. PA, turned 30° about z,
 /// takes its own A and B, 100 away and picked where it is shown; then PB moves by 1.

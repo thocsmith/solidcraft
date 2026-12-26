@@ -31568,6 +31568,18 @@ fn thread_target_bodies<'a>(doc: &Document, st: &'a ModelState, kind: &FeatureKi
 /// it to be picked again), or when the frame the faces are looked up in cannot be made. A hole
 /// placed by length expressions is looked up where they evaluate in `vals`, not where it was made.
 fn with_named_face_points(doc: &Document, vals: &BTreeMap<String, Value>, state: &ModelState, f: &Feature) -> Result<Option<(Feature, Vec<String>)>> {
+    named_face_points(doc, vals, state, f, false)
+}
+
+/// [`with_named_face_points`]; with `keep_lost`, a point whose name no longer finds its face stays
+/// where it is saved, and the feature's other points still go to their faces.
+fn named_face_points(
+    doc: &Document,
+    vals: &BTreeMap<String, Value>,
+    state: &ModelState,
+    f: &Feature,
+    keep_lost: bool,
+) -> Result<Option<(Feature, Vec<String>)>> {
     // The feature's stored face names resolve with its own plain marker: the incremental
     // evaluator and the replay both come through here outside `eval_feature`.
     let _plain = crate::name_lookup::plain_face_names(f.plain_face_names);
@@ -31776,6 +31788,7 @@ fn with_named_face_points(doc: &Document, vals: &BTreeMap<String, Value>, state:
                 }
                 notes.push(format!("face `{n}` is no longer named so: the one face at [{}, {}, {}] is used", p.x, p.y, p.z));
             }
+            None if keep_lost => {}
             None => return Err(DocError::reselect(n.as_str())),
         }
     }
@@ -42929,10 +42942,11 @@ pub fn shown_in_frame(doc: &Document, comp: u64, body: &ModelBody) -> Result<Mat
 
 /// The faces of the Untrim `f` ([`FeatureKind::untrim_faces`]), each with the point its evaluation
 /// finds it by in `st`, the model before `f`: where its saved name finds the face now, in the same
-/// frame, or its saved point, where it has no name or a name no longer finds its face.
+/// frame, or its saved point, where it has no name or a name no longer finds its face. Each face on
+/// its own: one that is not found leaves the others where their names find them.
 pub fn untrim_faces_now(doc: &Document, st: &ModelState, f: &Feature) -> Vec<(crate::UntrimFace, Vec3)> {
     let saved = f.kind.untrim_faces();
-    let named = with_named_face_points(doc, &BTreeMap::new(), st, f).ok().flatten();
+    let named = named_face_points(doc, &BTreeMap::new(), st, f, true).ok().flatten();
     let now = named.map_or_else(|| saved.clone(), |(g, _)| g.kind.untrim_faces());
     saved.into_iter().zip(now).map(|(face, now)| (face, now.point.0)).collect()
 }
