@@ -489,49 +489,58 @@ fn ring(from: f64, turn: f64, scale: f64) -> Body {
     slab(&outline, 8.0 * scale)
 }
 
-/// Part-turn rings of radii 10 and 25, 8 high, over 30 to 330 degrees, without their inner wall, their
-/// outer one, or both (two free arcs on one face), the top moved out by 3 or in by 3. The walls stand
-/// upright, so each free arc goes up as it is, over as many degrees t (in radians) as before, under half a
-/// turn or over it. The top and the bottom are each t (25² - 10²) / 2 = 262.5 t, the two ends 15 wide each and
-/// the walls left 10 t or 25 t long, all as high as the ring is after the move:
-/// 525 t + (30 + 10 t + 25 t) (8 + by), less the walls deleted. Every
-/// third angle is at 0.1 times that size, and every third at 10 times.
-#[test]
-fn the_free_arcs_of_a_part_turn_ring_go_along() {
+/// Part-turn rings of radii 10 and 25, 8 high, over 30 to 330 degrees, with only the walls `kept` of
+/// their inner and outer one, the top moved out by 3 and in by 3. The walls stand upright, so each free
+/// arc goes up as it is, over as many degrees t (in radians) as before, under half a turn or over it. The
+/// top and the bottom are each t (25² - 10²) / 2 = 262.5 t, the two ends 15 wide each and the walls 10 t
+/// and 25 t long, all as high as the ring is after the move: 525 t + (30 + 10 t + 25 t) (8 + by), less the
+/// walls deleted. Every third angle is at 0.1 times that size, and every third at 10 times.
+fn free_arcs_of_rings_go_along(kept: [bool; 2]) {
     all_fixes();
     let sizes = [1.0, 0.1, 10.0];
     for step in 1..=11_u16 {
         let turn = PI / 6.0 * f64::from(step);
         let from = 0.7 * f64::from(step);
         let middle = from + turn / 2.0;
-        for (kept, by) in [
-            ([false, true], 3.0),
-            ([false, true], -3.0),
-            ([true, false], 3.0),
-            ([true, false], -3.0),
-            ([false, false], 3.0),
-            ([false, false], -3.0),
-        ] {
-            let scale = sizes[usize::from(step) % 3];
-            let gone: Vec<[f64; 3]> = [10.0, 25.0]
-                .into_iter()
-                .zip(kept)
-                .filter(|&(_, kept)| !kept)
-                .map(|(r, _)| at_angle(r * scale, middle, 4.0 * scale))
-                .collect();
+        let scale = sizes[usize::from(step) % 3];
+        let gone: Vec<[f64; 3]> = [10.0, 25.0]
+            .into_iter()
+            .zip(kept)
+            .filter(|&(_, kept)| !kept)
+            .map(|(r, _)| at_angle(r * scale, middle, 4.0 * scale))
+            .collect();
+        let walls = [10.0 * turn, 25.0 * turn]
+            .into_iter()
+            .zip(kept)
+            .filter(|&(_, kept)| kept)
+            .map(|(long, _)| long)
+            .sum::<f64>();
+        for by in [3.0, -3.0] {
             let b = without(&ring(from, turn, scale), &gone);
-            let walls = [10.0 * turn, 25.0 * turn]
-                .into_iter()
-                .zip(kept)
-                .filter(|&(_, kept)| kept)
-                .map(|(long, _)| long)
-                .sum::<f64>();
             let area = (525.0 * turn + (30.0 + walls) * (8.0 + by)) * scale * scale;
             let top = at_angle(17.5 * scale, middle, 8.0 * scale);
             let what = format!("{} degrees x{scale}, walls {kept:?}, {by}", 30 * step);
             goes_up(&b, top, by * scale, area, &what);
         }
     }
+}
+
+/// [`free_arcs_of_rings_go_along`] with the inner wall deleted: the shorter arcs are free.
+#[test]
+fn the_free_inner_arcs_of_a_part_turn_ring_go_along() {
+    free_arcs_of_rings_go_along([false, true]);
+}
+
+/// [`free_arcs_of_rings_go_along`] with the outer wall deleted: the longer arcs are free.
+#[test]
+fn the_free_outer_arcs_of_a_part_turn_ring_go_along() {
+    free_arcs_of_rings_go_along([true, false]);
+}
+
+/// [`free_arcs_of_rings_go_along`] with both walls deleted: two free arcs on one face.
+#[test]
+fn both_free_arcs_of_a_part_turn_ring_go_along() {
+    free_arcs_of_rings_go_along([false, false]);
 }
 
 /// A sector of the ellipse x²/30² + y²/20² = 1, a quarter or three quarters of it round from (30, 0), 10
