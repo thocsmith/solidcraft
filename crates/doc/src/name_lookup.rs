@@ -1311,17 +1311,33 @@ pub fn locate_vertex(b: &ModelBody, name: &str, near: Vec3) -> Result<VertexHit,
 /// it can pass to another vertex as the body changes ([`locate_vertex`] finds that one). Where the
 /// faces are named otherwise now, the vertex their history leads to, at the same point.
 pub(crate) fn numbered_vertex_in_place(b: &ModelBody, name: &str, near: Vec3) -> Option<Vec3> {
-    let tolerance = saved_point_tolerance(b);
-    let in_place = |p: &Vec3| solidcraft_kernel::points::points_meet((*p).into(), near.into(), tolerance).unwrap_or(false);
+    let in_place = still_at(b, near);
     let faces = strip_edge_number(name);
     let index = naming::vertex_name_index(b);
     let mut on =
-        index.names.iter().enumerate().filter(|(_, n)| strip_edge_number(n) == faces).filter_map(|(v, _)| b.body.vertex_point(v)).filter(in_place);
+        index.names.iter().enumerate().filter(|(_, n)| strip_edge_number(n) == faces).filter_map(|(v, _)| b.body.vertex_point(v)).filter(&in_place);
     match (on.next(), on.next()) {
         (Some(p), None) => Some(p),
         (Some(_), Some(_)) => None,
         (None, _) => locate_vertex(b, name, near).ok().map(|hit| hit.point).filter(in_place),
     }
+}
+
+/// Where the vertex saved at `near` with no name is, if it has not moved: the one vertex of `b` at
+/// `near` to rounding. `None` where there is none there, or several.
+pub(crate) fn unnamed_vertex_in_place(b: &ModelBody, near: Vec3) -> Option<Vec3> {
+    if b.body.is_mesh() {
+        return None;
+    }
+    let mut on = (0..b.body.topology().vertex_count()).filter_map(|v| b.body.vertex_point(v)).filter(still_at(b, near));
+    on.next().filter(|_| on.next().is_none())
+}
+
+/// Whether a point of `b` is the one saved at `near`, to rounding ([`saved_point_tolerance`]): not
+/// a pick's reach, which is for a point given on the screen.
+fn still_at(b: &ModelBody, near: Vec3) -> impl Fn(&Vec3) -> bool + use<> {
+    let tolerance = saved_point_tolerance(b);
+    move |p| solidcraft_kernel::points::points_meet((*p).into(), near.into(), tolerance).unwrap_or(false)
 }
 
 /// Find a saved Sketch Project vertex in its body, recovering numbered face pieces when the

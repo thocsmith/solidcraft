@@ -12,7 +12,10 @@
 //! extension (the plane holds the edge's direction and the normal). A curved one stops where it
 //! first meets the plane: through a point on it that it reaches before turning back on itself.
 //! Past that (a point more than a quarter turn round a cylinder from the edge) it would stop short,
-//! and is refused; a point off a curved extension is said ([`ExtendNote::PassesPointBy`]).
+//! and is refused; a point off a curved extension is said ([`ExtendNote::PassesPointBy`]). Both
+//! are read on the faces the extension grew or added, not on the rest of the body.
+
+use std::collections::BTreeSet;
 
 use solidcraft_geom::prelude::*;
 
@@ -21,8 +24,11 @@ use solidcore_ops::eval_surface::{ExactSurface, Form, Ruling};
 use solidcore_ops::ruled_strip::ruling_angle;
 use solidcore_record::{Plane, Vec3, brep};
 
-use super::{ExtendLimit, ExtendMode, ExtendNote, ExtendOptions, extend_surface_noted, in_outer_loop, off_seams, picked_edges, record_edge};
+use super::{
+    ExtendLimit, ExtendMode, ExtendNote, ExtendOptions, extend_surface_noted, failed, grown, in_outer_loop, off_seams, picked_edges, record_edge,
+};
 use crate::body::{Body, ops_failure};
+use crate::history::FaceOrigin;
 use crate::{KernelError, Result, SplitTool};
 
 /// How the extension leaves the picked edge nearest the point.
@@ -34,6 +40,15 @@ struct Leaving {
     /// The surface of the edge's face by its own form (a cylinder, though the face's parameters
     /// may be on a spline of it), or that spline where it has no other to evaluate.
     surface: ExactSurface,
+}
+
+/// The edge an extension up to a point is measured from.
+struct Nearest {
+    leaving: Leaving,
+    /// How far the target point is from it.
+    distance: f64,
+    /// The faces of the body that grow, or that a strip is built off.
+    faces: BTreeSet<usize>,
 }
 
 /// `body`'s boundary edges picked by `at` extended up to `point` (`mode`, `neighbours`, and for an
@@ -50,47 +65,74 @@ struct Leaving {
 /// extension could not be measured; and [`super::extend_surface`]'s, up to that plane.
 pub fn extend_up_to_point(body: &Body, at: &[Vec3], point: Vec3, mode: ExtendMode, neighbours: bool, angle: f64) -> Result<(Body, Vec<ExtendNote>)> {
     body.require_brep("extend")?;
-    let (plane, leaving) = up_to_point_plane(body, at, point, mode, angle)?;
+    let (plane, nearest) = up_to_point_plane(body, at, point, mode, angle)?;
     let tool = SplitTool::Plane(plane);
     let (out, mut notes) = extend_surface_noted(body, at, &ExtendOptions { mode, limit: ExtendLimit::UpTo(&tool), neighbours, angle })?;
-    if !matches!(leaving.surface.form(), Form::Plane { .. }) {
-        notes.extend(passes_point_by(&out, &leaving, point, body.tolerance().max(body.size() * 1e-6))?);
+    if !matches!(nearest.leaving.surface.form(), Form::Plane { .. }) {
+        notes.extend(passes_point_by(body, &out, &nearest, point)?);
     }
     Ok((out, notes))
 }
 
-/// What is to be said of `out`, a sheet extended off a curved face as `leaving` says, where it
-/// passes `point` by more than `on`; `None` where it reaches the point.
+/// What is to be said of `out`, `body` extended off a curved face from the edge `nearest`, where
+/// the extension passes `point` by more than the bodies' tolerance; `None` where it reaches it.
 ///
 /// # Errors
 /// [`KernelError::Invalid`] where it stops short of a point on its surface, and
 /// [`KernelError::Failed`] where the point's distance from it could not be measured.
-fn passes_point_by(out: &Body, leaving: &Leaving, point: Vec3, on: f64) -> Result<Option<ExtendNote>> {
-    // The extended sheet holds the edge's point, so `point` is no farther from it than from
-    // there: no face within that reach is a distance that could not be measured, and whether the
+fn passes_point_by(body: &Body, out: &Body, nearest: &Nearest, point: Vec3) -> Result<Option<ExtendNote>> {
+    let on = body.tolerance().max(out.tolerance());
+    let extended = extended_faces(out, &nearest.faces)?;
+    let from_extended = |p: Vec3, reach: f64| -> Result<Option<f64>> {
+        let near = out.faces_within(p, reach)?.into_iter().filter(|(f, _)| extended.contains(f));
+        Ok(near.map(|(_, d)| d).min_by(f64::total_cmp))
+    };
+    // The extended faces hold the edge's point, so `point` is no farther from them than from
+    // there: none within that reach is a distance that could not be measured, and whether the
     // extension stops short of the point is then not known.
-    let reach = leaving.at.dist(point) * (1.0 + 1e-9) + on;
-    let Some((distance, _)) = out.face_and_dist_at(point, reach) else {
+    let Some(distance) = from_extended(point, nearest.distance * (1.0 + 1e-9) + on)? else {
         return Err(KernelError::Failed("extend: whether the extension reaches the point could not be measured".into()));
     };
-    if distance <= on {
+    // A point the face held before it grew says nothing of how far the extension got.
+    let held = || Ok::<_, KernelError>(body.faces_within(point, on)?.iter().any(|(f, _)| nearest.faces.contains(f)));
+    if distance <= on && !held()? {
         return Ok(None);
     }
-    // Where the extension follows the surface (it holds the surface's points just before the
-    // plane, as a natural one does and a flat one does not), which turns back before the point.
-    let turns_back = leaving.surface.meets_plane_before(leaving.at, point, leaving.direction, on);
-    if turns_back.is_some_and(|before| out.face_and_dist_at(before, on).is_some()) {
+    // Where the extension follows the surface (it holds the surface's points up to the plane, as
+    // a natural one does and a flat one does not), which turns back before the point.
+    let leaving = &nearest.leaving;
+    if let Some(before) = leaving.surface.meets_plane_before(leaving.at, point, leaving.direction, on)
+        && from_extended(before, on)?.is_some()
+    {
         return Err(KernelError::Invalid(
             "the extension would stop short of the point: the surface turns back on itself before it gets there (pick a nearer point first, or give a distance)".into(),
         ));
     }
-    Ok(Some(ExtendNote::PassesPointBy { distance }))
+    Ok((distance > on).then_some(ExtendNote::PassesPointBy { distance }))
+}
+
+/// The faces of `out` an extension made or grew: the strips built off picked edges, or, where it
+/// has none, the faces that come from those of `grew`, the body's own faces that grow. By `out`'s
+/// history; a body of one face needs none.
+fn extended_faces(out: &Body, grew: &BTreeSet<usize>) -> Result<BTreeSet<usize>> {
+    if out.face_count() == 1 {
+        return Ok(BTreeSet::from([0]));
+    }
+    let h = out.history().ok_or_else(|| failed("up to a point", "the result has no history"))?;
+    let which = |of: &dyn Fn(&FaceOrigin) -> bool| -> BTreeSet<usize> {
+        h.faces.iter().enumerate().filter(|(_, f)| f.origins.iter().any(of)).map(|(i, _)| i).collect()
+    };
+    let strips = which(&|o| matches!(o, FaceOrigin::Edge { .. }));
+    if !strips.is_empty() {
+        return Ok(strips);
+    }
+    Ok(which(&|o| matches!(o, FaceOrigin::Face { operand: 0, face } if grew.contains(face))))
 }
 
 /// The plane an extension of `body`'s edges picked by `at` goes up to so that it reaches `point`,
 /// and how it leaves the edge nearest `point`. Of edges equally near (two that meet at the corner
 /// nearest `point`), the one `point` lies farthest past.
-fn up_to_point_plane(body: &Body, at: &[Vec3], point: Vec3, mode: ExtendMode, angle: f64) -> Result<(Plane, Leaving)> {
+fn up_to_point_plane(body: &Body, at: &[Vec3], point: Vec3, mode: ExtendMode, angle: f64) -> Result<(Plane, Nearest)> {
     if !point.is_finite() {
         return Err(KernelError::Invalid("the point to extend up to is not finite".into()));
     }
@@ -103,24 +145,24 @@ fn up_to_point_plane(body: &Body, at: &[Vec3], point: Vec3, mode: ExtendMode, an
     let tol = (body.size() * 1e-9).max(1e-12);
     // Each picked edge's point nearest the target: how far, and its parameter.
     let mut near: Vec<(f64, usize, usize, f64)> = Vec::new();
-    for (e, f) in picked_edges(&r, body.size(), at)? {
+    let picked = picked_edges(&r, body.size(), at)?;
+    for &(e, f) in &picked {
         let edge = record_edge(&r, e)?;
         let found = solidcore_ops::curve::closest_point_over(edge.parameters(), edge.interval, [point.x, point.y, point.z], tol)
             .map_err(|err| ops_failure("the picked edge's point nearest the point to extend up to", err))?;
         near.extend(found.map(|c| (c.distance, e, f, c.parameter)));
     }
     let least = near.iter().map(|n| n.0).fold(f64::INFINITY, f64::min);
-    let mut best: Option<(f64, Leaving)> = None;
-    for &(_, e, f, t) in near.iter().filter(|n| n.0 <= least + tol) {
+    let mut best: Option<(f64, f64, Leaving)> = None;
+    for &(distance, e, f, t) in near.iter().filter(|n| n.0 <= least + tol) {
         let leaving = leaving(&r, body, (e, f), t, mode, angle)?;
-        let edge_side = Plane::from_normal(leaving.at, leaving.direction)
-            .ok_or_else(|| KernelError::Invalid("the extension has no direction at the picked edge".into()))?;
-        let past = edge_side.height(point);
-        if best.as_ref().is_none_or(|(b, _)| past > *b) {
-            best = Some((past, leaving));
+        let past = solidcore_ops::cylinder_wall::height_along(xyz(point), xyz(leaving.at), xyz(leaving.direction));
+        if best.as_ref().is_none_or(|(b, ..)| past > *b) {
+            best = Some((past, distance, leaving));
         }
     }
-    let (past, leaving) = best.ok_or_else(|| KernelError::Invalid("no point of the picked edges is nearest the point to extend up to".into()))?;
+    let (past, distance, leaving) =
+        best.ok_or_else(|| KernelError::Invalid("no point of the picked edges is nearest the point to extend up to".into()))?;
     if past <= body.tolerance() {
         return Err(KernelError::Invalid(
             "the point to extend up to lies behind the picked edge or on it: it must lie past the edge, the way the extension runs".into(),
@@ -128,7 +170,21 @@ fn up_to_point_plane(body: &Body, at: &[Vec3], point: Vec3, mode: ExtendMode, an
     }
     let plane = Plane::from_normal(point, leaving.direction)
         .ok_or_else(|| KernelError::Invalid("the extension has no direction at the picked edge".into()))?;
-    Ok((plane, leaving))
+    // Those picked and, but for an Angle strip, the ones that grow with them. Where those can't,
+    // the extension is a strip as well, or was refused.
+    let mut faces: BTreeSet<usize> = picked.iter().map(|(_, f)| *f).collect();
+    if mode != ExtendMode::Law {
+        match grown(body, &r, &picked) {
+            Ok(grown) => faces.extend(grown.faces.into_keys()),
+            Err(KernelError::Invalid(_)) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok((plane, Nearest { leaving, distance, faces }))
+}
+
+fn xyz(p: Vec3) -> [f64; 3] {
+    [p.x, p.y, p.z]
 }
 
 /// How the extension leaves edge `e` of face `f` at the edge's parameter `t`.
@@ -301,6 +357,78 @@ mod tests {
         assert!(matches!(notes.as_slice(), [ExtendNote::PassesPointBy { distance }] if (distance - off).abs() < 1e-6), "{notes:?} vs {off}");
     }
 
+    /// The strip of the last test, and a square of its own, 2 x 2 about (−5, 12, 10) on the plane
+    /// y = 12. The strip up to (−5, 12, 10) stops at x = −5, 120°, and the point, over the strip at
+    /// atan2(12, −5) = 112.6°, is hypot(5, 12) − 10 = 3 off it: the square, which holds the point
+    /// and does not grow, is not where the extension got to.
+    #[test]
+    fn a_point_on_a_part_that_does_not_grow_is_still_passed_by() {
+        let arc = vec![Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 10.0, start: 0.0, sweep: FRAC_PI_2 }];
+        let c = crate::extrude_sheet(&Plane::XY, &[arc], 0.0, 20.0).unwrap();
+        let line = vec![Seg2::Line { a: Vec2::new(-6.0, 12.0), b: Vec2::new(-4.0, 12.0) }];
+        let square = crate::extrude_sheet(&Plane::XY, &[line], 9.0, 11.0).unwrap();
+        let pieces = [&c, &square]
+            .iter()
+            .enumerate()
+            .map(|(i, b)| {
+                let kept = (0..b.face_count()).map(|f| crate::record::from_face(i, f, crate::history::Change::Kept)).collect();
+                (b.record().clone(), kept)
+            })
+            .collect();
+        let both = crate::surfaces::sheet_of(pieces, false, &[&c, &square]).unwrap();
+        assert_eq!(both.face_count(), 2);
+        let p = Vec3::new(-5.0, 12.0, 10.0);
+        for body in [&c, &both] {
+            let (out, notes) = extend_up_to_point(body, &[Vec3::new(0.0, 10.0, 10.0)], p, ExtendMode::Natural, true, 0.0).unwrap();
+            assert_eq!(out.face_count(), body.face_count());
+            assert!(matches!(notes.as_slice(), [ExtendNote::PassesPointBy { distance }] if (distance - 3.0).abs() < 1e-6), "{notes:?}");
+        }
+    }
+
+    /// Whether the point is reached is asked at the bodies' tolerance, however tall the strip is:
+    /// 100 000 high, its edge at 90° up to a point at 180.1° stops at 179.9°, 2 · 10 sin 0.1° =
+    /// 0.035 short, and is refused as the short strip is.
+    #[test]
+    fn a_tall_strip_that_stops_just_short_of_the_point_is_refused() {
+        let arc = vec![Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 10.0, start: 0.0, sweep: FRAC_PI_2 }];
+        let tall = crate::extrude_sheet(&Plane::XY, &[arc], 0.0, 100_000.0).unwrap();
+        let turn = 180.1f64.to_radians();
+        let p = Vec3::new(10.0 * turn.det_cos(), 10.0 * turn.det_sin(), 10.0);
+        let e = up_to(&tall, &[Vec3::new(0.0, 10.0, 10.0)], p, ExtendMode::Natural, 0.0).unwrap_err().to_string();
+        assert!(e.contains("stop short of the point"), "{e}");
+    }
+
+    /// A point the strip holds already is not reached by growing it. The strip runs 0…200°, and its
+    /// edge at 200° is left along (sin 20°, −cos 20°): the point at 10°, 170° on round the cylinder,
+    /// lies 10 sin 170° = 1.74 past the edge that way, and its plane is met first at 210°, so the
+    /// extension would stop there, and trim the strip's start back to that plane.
+    #[test]
+    fn a_point_the_strip_already_holds_is_refused_where_the_extension_stops_short_of_it() {
+        let arc = vec![Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 10.0, start: 0.0, sweep: 200f64.to_radians() }];
+        let c = crate::extrude_sheet(&Plane::XY, &[arc], 0.0, 20.0).unwrap();
+        let on = |deg: f64| Vec3::new(10.0 * deg.to_radians().det_cos(), 10.0 * deg.to_radians().det_sin(), 10.0);
+        let e = up_to(&c, &[on(200.0)], on(10.0), ExtendMode::Natural, 0.0).unwrap_err().to_string();
+        assert!(e.contains("stop short of the point"), "{e}");
+    }
+
+    /// A Tangent strip never turns back, however near the edge the plane lies. The edge at 90° up to
+    /// the point at 269.5°, x = −10 sin 0.5° = −0.087: the strip runs flat at y = 10 to there. What
+    /// it holds nearest the point is its other edge, (10, 0), hypot(10 + 0.087, 10 cos 0.5°) =
+    /// 14.2 from it. The Natural one would stop at 90.5°: refused.
+    #[test]
+    fn a_tangent_strip_up_to_a_plane_just_past_the_edge_is_built_and_says_how_far() {
+        let arc = vec![Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 10.0, start: 0.0, sweep: FRAC_PI_2 }];
+        let c = crate::extrude_sheet(&Plane::XY, &[arc], 0.0, 20.0).unwrap();
+        let side = [Vec3::new(0.0, 10.0, 10.0)];
+        let half = 0.5f64.to_radians();
+        let p = Vec3::new(-10.0 * half.det_sin(), -10.0 * half.det_cos(), 10.0);
+        let (_, notes) = extend_up_to_point(&c, &side, p, ExtendMode::Tangent, true, 0.0).unwrap();
+        let far = (10.0 + 10.0 * half.det_sin()).hypot(10.0 * half.det_cos());
+        assert!(matches!(notes.as_slice(), [ExtendNote::PassesPointBy { distance }] if (distance - far).abs() < 1e-6), "{notes:?}");
+        let e = up_to(&c, &side, p, ExtendMode::Natural, 0.0).unwrap_err().to_string();
+        assert!(e.contains("stop short of the point"), "{e}");
+    }
+
     /// A tube of radius 5 about z, 10 high, its seam at x = 5: a pick where the seam meets the top
     /// rim, (5, 0, 10), extends the rim up to a point as it does up to a plane. Up to (0, 5, 15), on
     /// the tube continued, it is 15 high, 2π · 5 · 15, and passes through the point.
@@ -321,13 +449,13 @@ mod tests {
         let arc = vec![Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 10.0, start: 0.0, sweep: FRAC_PI_2 }];
         let c = crate::extrude_sheet(&Plane::XY, &[arc], 0.0, 20.0).unwrap();
         let p = Vec3::new(-5.0, 5.0 * 3f64.sqrt(), 10.0);
-        let (_, leaving) = up_to_point_plane(&c, &[Vec3::new(0.0, 10.0, 10.0)], p, ExtendMode::Natural, 0.0).unwrap();
+        let (_, nearest) = up_to_point_plane(&c, &[Vec3::new(0.0, 10.0, 10.0)], p, ExtendMode::Natural, 0.0).unwrap();
         let far = Plane { origin: Vec3::new(0.0, 0.0, 1000.0), ..Plane::XY };
         let square = Region2 {
             outer: Loop2::polygon(&[Vec2::new(0.0, 0.0), Vec2::new(20.0, 0.0), Vec2::new(20.0, 20.0), Vec2::new(0.0, 20.0)]),
             holes: vec![],
         };
-        let e = passes_point_by(&patch_region(&far, &square).unwrap(), &leaving, p, 1e-4).unwrap_err();
+        let e = passes_point_by(&c, &patch_region(&far, &square).unwrap(), &nearest, p).unwrap_err();
         assert!(matches!(&e, KernelError::Failed(why) if why.contains("could not be measured")), "{e}");
     }
 

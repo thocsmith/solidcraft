@@ -76,7 +76,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("surface_extend")
         .contract(&SURFACE_EXTEND_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params(concat!("body: surface name; edges: [[x,y,z]] (points on boundary edges to push out); distance: expr (unless up_to; ignored with one: a strip's end edge at a base's corner whose next edge carries another strip grows by it alone, its side running on free past the corner, out of the faces round it); mode?: natural (the surface itself continued: a B-spline's end spans continued, which keeps planes and surfaces of revolution on themselves; the default) | tangent (the face continued flat, tangent to its surface across the edge, G1: straight along the tangent there, never bending) | curvature (continued keeping the surface's curvature across the edge too, G2); natural, tangent and curvature extend a trimmed edge of a curved face too: the edge moved across the surface, its neighbours carried on along the surface to meet it (always, whatever neighbours says), the surface continued where the new edge passes its bounds (a cone, sphere or torus as itself in every mode), refused where the moved edge would fold over itself (a distance past its radius of curvature on the surface) or a neighbour meets it at less than 30 deg | law (a ruled strip built from the picked edges themselves, one chain of them, so trimmed edges extend too; it leaves the edge at `angle` to the surface); angle?: expr (law only, default 0 deg: tangent to the surface; positive turns the strip toward the side the face's normal points to; between -90 and 90 deg, both included: 90 deg is perpendicular to the surface, on the side the face's normal points to, -90 deg on the other); up_to?: plane (XY|XZ|YZ|plane name|{origin, normal}) | {body, point} (a face, its surface extended) | {body} (a whole body, where the surface first runs into any of its faces; natural or law: an Angle strip stops there; where the body is smaller than the extension, the surfaces of the faces it meets first are extended for the cut, as with {body, point}) | \"bounds\" (natural: back to the surface's own bounds, undoing a trim) | \"each_other\" (extend two faces at each other: `edges` picks exactly two edges, the end edge of each of two faces at a corner they share, as two Angle strips off a base's two edges at its corner; each face is continued in its own surface past its edge (natural, tangent or curvature, not law) until it reaches the other's surface, both are cut where they meet and sewn there: the joint runs from the corner up to the shorter face's top, and the taller keeps its part above that; refused, with the reason, when the two don't meet past their end edges within 4 times the body's size, when the meeting would cut into either face, when a face's side at either end of its end edge would run across or along a face round it, or when a face beside a side would have to grow too; `distance` and `neighbours` are not used) | {point: [x,y,z]} | {body, vertex: [x,y,z]} (a point, or a vertex of a body, which the extension follows as the body changes, refused once it is gone; any mode: up to the plane through it square to the direction the extension leaves the picked edge nearest it in, an Angle strip's ruling; the new edge passes through it, or, where it lies off the extension, stops level with it, which a curved extension says; refused when it lies behind the edge or on it, or more than a quarter turn round a cylinder, cone, sphere or torus from the edge); extend_target?: bool (default false; with up_to {body}: the faces of that body the extension stops on grow too, their surfaces continued, so the two meet all along the extension's far end; a surface body's faces only, a solid's are refused); neighbours?: bool (default true: the edges next to an extended edge are lengthened to meet it; false: the extension's sides run square to the edge); stays_surface?: bool (default true: a result whose shells close stays a surface body, which Stitch makes a solid; false: it becomes a solid, as features saved before it keep)", feature_common_doc!())),
+        .params(concat!("body: surface name; edges: [[x,y,z]] (points on boundary edges to push out); distance: expr (unless up_to; ignored with one: a strip's end edge at a base's corner whose next edge carries another strip grows by it alone, its side running on free past the corner, out of the faces round it); mode?: natural (the surface itself continued: a B-spline's end spans continued, which keeps planes and surfaces of revolution on themselves; the default) | tangent (the face continued flat, tangent to its surface across the edge, G1: straight along the tangent there, never bending) | curvature (continued keeping the surface's curvature across the edge too, G2); natural, tangent and curvature extend a trimmed edge of a curved face too: the edge moved across the surface, its neighbours carried on along the surface to meet it (always, whatever neighbours says), the surface continued where the new edge passes its bounds (a cone, sphere or torus as itself in every mode), refused where the moved edge would fold over itself (a distance past its radius of curvature on the surface) or a neighbour meets it at less than 30 deg | law (a ruled strip built from the picked edges themselves, one chain of them, so trimmed edges extend too; it leaves the edge at `angle` to the surface); angle?: expr (law only, default 0 deg: tangent to the surface; positive turns the strip toward the side the face's normal points to; between -90 and 90 deg, both included: 90 deg is perpendicular to the surface, on the side the face's normal points to, -90 deg on the other); up_to?: plane (XY|XZ|YZ|plane name|{origin, normal}) | {body, point} (a face, its surface extended) | {body} (a whole body, where the surface first runs into any of its faces; natural or law: an Angle strip stops there; where the body is smaller than the extension, the surfaces of the faces it meets first are extended for the cut, as with {body, point}) | \"bounds\" (natural: back to the surface's own bounds, undoing a trim) | \"each_other\" (extend two faces at each other: `edges` picks exactly two edges, the end edge of each of two faces at a corner they share, as two Angle strips off a base's two edges at its corner; each face is continued in its own surface past its edge (natural, tangent or curvature, not law) until it reaches the other's surface, both are cut where they meet and sewn there: the joint runs from the corner up to the shorter face's top, and the taller keeps its part above that; refused, with the reason, when the two don't meet past their end edges within 4 times the body's size, when the meeting would cut into either face, when a face's side at either end of its end edge would run across or along a face round it, or when a face beside a side would have to grow too; `distance` and `neighbours` are not used) | {point: [x,y,z]} | {body, vertex: [x,y,z]} (a point, or a vertex of a body, which the extension follows as the body changes, refused once it is gone; any mode: up to the plane through it square to the direction the extension leaves the picked edge nearest it in, an Angle strip's ruling; the new edge passes through it, or, where it lies off the extension, stops level with it, which a curved extension says; refused when it lies behind the edge or on it, or where an extension that follows a cylinder, cone, sphere or torus turns back before it gets there, more than a quarter turn from the edge: a tangent one, which runs off flat, is built and says how far the point is from it; in an edit, the vertex point it was saved with keeps that vertex, wherever it is now); extend_target?: bool (default false; with up_to {body}: the faces of that body the extension stops on grow too, their surfaces continued, so the two meet all along the extension's far end; a surface body's faces only, a solid's are refused); neighbours?: bool (default true: the edges next to an extended edge are lengthened to meet it; false: the extension's sides run square to the edge); stays_surface?: bool (default true: a result whose shells close stays a surface body, which Stitch makes a solid; false: it becomes a solid, as features saved before it keep)", feature_common_doc!())),
     CommandSpec::new("surface.trim", "Trim", crate::checked!("surface.trim", trim)).begins_edit()
         .at("SURFACE", "EDIT")
         .icon("surface_trim")
@@ -1620,16 +1620,22 @@ fn thicken_body(s: &mut Session, p: &Value) -> Result<Value> {
 /// The keys of an explicit plane.
 const PLANE_KEYS: [&str; 4] = ["origin", "normal", "x_dir", "y_dir"];
 
+/// How far apart (mm) the saved point and one sent back unchanged may be: the rounding of its trip
+/// through the frame the body is shown in, far below the distance of two vertices.
+const SENT_BACK: f64 = 1e-6;
+
 /// The vertex of body `tb` at `point`, both in the body's own frame, as an extension goes up to it
 /// (#34040). An edit that sends the vertex back as it is saved keeps it, wherever the body has
-/// taken it since: its point is where it lay when picked, to the rounding of the trip through the shown
-/// frame, far below any two vertices' distance. A new one is picked at a vertex of the body as it
-/// is now, and named, so it is found again by its name.
+/// taken it since, as an edited pattern keeps the placements of bodies sent back by their own
+/// names: a point there is not read as another vertex that stands there now, or an edit of the
+/// distance alone would change the target. Any other point is a new pick, of a vertex of the body
+/// as it is now, and named, so it is found again by its name: to take the vertex that stands where
+/// the saved one was picked, give it a little off that place, within a pick's reach.
 fn vertex_target(s: &Session, tb: &str, point: cad_values::Vec3, cmd: &str) -> Result<VertexAt> {
     if let Some(FeatureKind::SurfaceExtend { up_to: Some(ExtendTo::Vertex(saved)), .. }) =
         s.redefining.and_then(|id| s.doc.feature(id)).map(|f| &f.kind)
         && saved.body.0 == tb
-        && saved.point.0.dist(point) <= 1e-6
+        && solidcraft_kernel::points::points_meet(saved.point.0.into(), point.into(), SENT_BACK).unwrap_or(false)
     {
         return Ok(saved.clone());
     }
@@ -10569,7 +10575,9 @@ mod tests {
     /// sheet reaches x = 27 + L: with L = 8, 35 x 20 = 700; L changed to 10, 37 x 20 = 740; to 20,
     /// 47 x 20 = 940, though the box's near corner at x = 27 is then nearer the pick (8 against
     /// 12). Edit Feature sends the vertex back where it was picked: it is kept, and an Angle strip at
-    /// 0 degrees is 940 again. A pick at no vertex of the box is refused, as a new vertex too.
+    /// 0 degrees is 940 again. A pick at no vertex of the box is refused, as a new vertex too. With a
+    /// step added beside the box up to x = 35, another corner stands where the first was picked:
+    /// that point is still the vertex saved there, x = 47; given 0.01 off, it is the corner there now.
     #[test]
     fn extend_up_to_a_vertex_follows_it() {
         let mut s = Session::default();
@@ -10599,6 +10607,50 @@ mod tests {
         run(&mut s, "timeline.redefine", edit([35.0, -5.0, -3.0]));
         assert!((area(&s, "Sheet") - 940.0).abs() < 1e-9, "edited: {}", area(&s, "Sheet"));
         assert!((bbox(&s, "Sheet").max.x - 47.0).abs() < 1e-9);
+        // The step beside the box, y from −8 to −5, ends at x = 35: a corner at (35, −5, −3).
+        let step = json!({"corner": [27, -8, -3], "length": 8, "width": 3, "height": 6, "operation": "join", "targets": ["Block"], "name": "Step"});
+        run(&mut s, "solid.box", step);
+        run(&mut s, "timeline.reorder", json!({"feature": "Step", "before": id}));
+        assert!((area(&s, "Sheet") - 940.0).abs() < 1e-9, "beside the step: {}", area(&s, "Sheet"));
+        run(&mut s, "timeline.redefine", edit([35.0, -5.0, -3.0]));
+        assert!((area(&s, "Sheet") - 940.0).abs() < 1e-9, "sent back: {}", area(&s, "Sheet"));
+        run(&mut s, "timeline.redefine", edit([35.01, -5.0, -3.0]));
+        assert!((area(&s, "Sheet") - 700.0).abs() < 1e-9, "picked anew: {}", area(&s, "Sheet"));
+    }
+
+    /// A vertex saved with no name (a body whose faces have none) is the one still at its point, and
+    /// not one within a pick's reach of it: the corner (35, -5, -3) of a box 40 wide, moved 0.05 by
+    /// its length, is refused, and is found again where it was.
+    #[test]
+    fn a_vertex_saved_with_no_name_is_only_the_one_at_its_point() {
+        let mut s = Session::default();
+        run(&mut s, "parameters.add", json!({"name": "L", "expression": "8", "unit": "mm"}));
+        sheet(&mut s, "XY", "Sheet", [0.0, 0.0], [20.0, 20.0]);
+        run(&mut s, "solid.box", json!({"corner": [27, -5, -3], "length": "L", "width": 40, "height": 6, "body_name": "Block"}));
+        let up_to = json!({"body": "Block", "vertex": [35, -5, -3]});
+        let made = run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [[20, 10, 0]], "up_to": up_to}));
+        let id = made["feature"].as_u64().unwrap();
+        let mut doc: Value = serde_json::from_str(&s.doc.to_json()).unwrap();
+        let feature = doc["features"].as_array_mut().unwrap().iter_mut().find(|f| f["id"] == id).unwrap();
+        fn unname(v: &mut Value) -> usize {
+            match v {
+                Value::Object(o) if o.contains_key("body") && o.contains_key("point") && o.contains_key("name") => {
+                    o.remove("name");
+                    1
+                }
+                Value::Object(o) => o.values_mut().map(unname).sum(),
+                Value::Array(a) => a.iter_mut().map(unname).sum(),
+                _ => 0,
+            }
+        }
+        assert_eq!(unname(feature), 1, "{feature}");
+        let mut s = Session::new(solidcraft_doc::Document::from_json(&doc.to_string()).unwrap());
+        assert!((area(&s, "Sheet") - 700.0).abs() < 1e-9, "{}", area(&s, "Sheet"));
+        run(&mut s, "parameters.change", json!({"name": "L", "expression": "8.05"}));
+        let error = s.model.result(id).unwrap().error.clone().unwrap_or_default();
+        assert!(error.contains("the vertex of `Block` to extend up to") && error.contains("pick it again"), "{error}");
+        run(&mut s, "parameters.change", json!({"name": "L", "expression": "8"}));
+        assert!((area(&s, "Sheet") - 700.0).abs() < 1e-9, "{}", area(&s, "Sheet"));
     }
 
     /// A vertex target that is gone fails its extension, saying so, and is not swapped for the

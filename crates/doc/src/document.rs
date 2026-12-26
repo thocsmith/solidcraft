@@ -5607,8 +5607,7 @@ impl VertexAt {
                 let hit = crate::naming::locate_vertex(b, name, point).map_err(gone)?;
                 Ok((hit.point, hit.note(name)))
             }
-            None => crate::naming::vertex_index_at(b, point)
-                .and_then(|i| b.body.vertex_point(i))
+            None => crate::name_lookup::unnamed_vertex_in_place(b, point)
                 .map(|at| (at, None))
                 .ok_or_else(|| gone("no vertex is at its saved point any more".into())),
         }
