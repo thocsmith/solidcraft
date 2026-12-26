@@ -1,4 +1,5 @@
-gate-clippy|root|cargo clippy -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
+gate-clippy|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-smlib -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
+kcheck|root|cargo check -p solidcraft-kernel --no-default-features
 kstub|root|cargo xtask kernel-stub
 stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
 clean|root|git diff --exit-code --stat HEAD

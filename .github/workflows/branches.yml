@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"r35543qr","sha":"f8e5f18b21ae0648bf488321e023c8984fa1795f","rows":["red-MUST-FAIL"]},{"run":"r35543qa","sha":"d4adf9955b83555e423779c8cc8eec706d551570","rows":["gate-chk","doc","engine","integ","ui"]},{"run":"r35543qb","sha":"d4adf9955b83555e423779c8cc8eec706d551570","rows":["gate-clippy","kstub","stub","clean","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","mrg-chk"]}]
+        include: [{"run":"r35979a","sha":"2858d1be5373d8b2829cf50f1ae1362835c21c51","rows":["gate-chk","ksc","smlib","kernel","doc","engine","integ","ui"]},{"run":"r35979b","sha":"2858d1be5373d8b2829cf50f1ae1362835c21c51","rows":["gate-clippy","kcheck","kstub","stub","clean","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","mrg-chk"]},{"run":"r35979c","sha":"2858d1be5373d8b2829cf50f1ae1362835c21c51","rows":["chk-sc","kern","ops","fmt-sc","clippy-sc","panic"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -149,6 +149,10 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[24] }}
         working-directory: src
         run: $ROW 24
+      - name: ${{ matrix.rows[25] }}
+        if: ${{ !cancelled() && matrix.rows[25] }}
+        working-directory: src
+        run: $ROW 25
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
