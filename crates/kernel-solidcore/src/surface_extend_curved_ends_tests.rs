@@ -261,3 +261,19 @@ fn a_curved_side_that_runs_on_to_its_neighbour_on_a_cylinder_is_cut_all_along_or
         }
     }
 }
+
+/// Moved 2, the top of [`bulged`] and the straight piece that carries it on to the wall are one edge:
+/// five sides, as before. Up to the slanted plane z = 19 + 0.05 x that one edge is all on the plane, which
+/// cuts the wall's top off too: ∫ (14 + 0.05 x) ds over x −22…22, the x part nothing.
+#[test]
+fn a_curved_side_and_what_carries_it_on_are_one_edge() {
+    let tool = slanted(19.0, 0.05);
+    for side in [1.0, -1.0] {
+        let (sheet, pick) = bulged(side);
+        let out = extended(&sheet, &[pick], ExtendMode::Natural, ExtendLimit::Distance(2.0));
+        assert_eq!((sheet.edge_count(), out.edge_count()), (5, 5));
+        let out = extended(&sheet, &[pick], ExtendMode::Natural, ExtendLimit::UpTo(&tool));
+        assert_eq!(out.edge_count(), 4);
+        assert_gained(&out, &sheet, 2800.0 * 0.22_f64.det_asin() - measure(&sheet).unwrap().area);
+    }
+}
