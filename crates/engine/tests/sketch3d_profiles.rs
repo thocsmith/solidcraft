@@ -727,6 +727,26 @@ fn a_patched_saddle_follows_a_split_curve() {
     assert!(e.contains("another curve joins them"), "{e}");
 }
 
+/// A corner of the patched loop rounded is followed too: the loop is the four lines and the arc.
+/// The two lines meet at 87.8°, so a 3 mm round takes about 9·(cot 43.9° − 0.8046) = 2.1 mm² off
+/// the corner; the fill settles a little differently elsewhere.
+#[test]
+fn a_patched_saddle_follows_a_rounded_corner() {
+    let mut s = sketch_3d(&SADDLE);
+    run(&mut s, "surface.patch", json!({ "sketch": "A", "profiles_3d": [0] }));
+    let (area, _) = patched(&mut s);
+    let (saddle, _) = loop_of_a(&mut s, 0);
+    edit_a(&mut s, &[("sketch.fillet", json!({ "a": saddle[0], "b": saddle[1], "radius": 3 }))]);
+    assert_eq!(last_error(&s), None);
+    let (rounded, flat) = loop_of_a(&mut s, 0);
+    assert!(!flat && rounded.len() == 5, "{rounded:?}");
+    let mut sorted = rounded;
+    sorted.sort_unstable();
+    assert_eq!(saved_loops(&s), (Vec::new(), vec![sorted]), "the arc is in the saved loop");
+    let (now, edges) = patched(&mut s);
+    assert!((area - now - 2.11).abs() < 0.7 && edges == 5, "{now} vs {area}, {edges} edges");
+}
+
 /// The saddle's two high corners moved down into the plane of the others: the same four curves
 /// now close a planar loop, and the patch is the flat 20 mm square, 400 mm².
 #[test]
