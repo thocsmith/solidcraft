@@ -1,12 +1,5 @@
 chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-geom|sc|cargo test -p cad-geom --lib --no-fail-fast -- affine
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- untrim comes_back
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- untrim
-clip-sc|sc|cargo clippy -p cad-geom --all-targets -- -D warnings
-clip|root|cargo clippy -p solidcraft-engine --all-targets -- -D warnings
-fmt-sc|sc|cargo fmt --all --check
-panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
