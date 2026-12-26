@@ -1,0 +1,3 @@
+gate-chk-sc|sc|cargo check -p solidcore-kernel -p solidcore-ops --tests
+kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend side_extend geodesic_offset side_splits topology::brep::sheet certificate::bends the_generic_phrase_cause_sites_only_shrink
+clippy-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
