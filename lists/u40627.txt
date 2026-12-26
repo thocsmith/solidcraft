@@ -1,4 +1,8 @@
-red-reach|root|python3 -I ~/red.py reach
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- dialogs surface preselect primitive_units text_ids
+scen|root|cargo test -p solidcraft-ui-egui --tests --no-fail-fast -- surface scenario
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- naming name_lookup
+clip|root|cargo clippy -p solidcraft-doc -p solidcraft-ui-egui --all-targets -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
