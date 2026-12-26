@@ -423,7 +423,7 @@ mod tests {
         let half = 0.5f64.to_radians();
         let p = Vec3::new(-10.0 * half.det_sin(), -10.0 * half.det_cos(), 10.0);
         let (_, notes) = extend_up_to_point(&c, &side, p, ExtendMode::Tangent, true, 0.0).unwrap();
-        let far = (10.0 + 10.0 * half.det_sin()).hypot(10.0 * half.det_cos());
+        let far = (10.0 + 10.0 * half.det_sin()).det_hypot(10.0 * half.det_cos());
         assert!(matches!(notes.as_slice(), [ExtendNote::PassesPointBy { distance }] if (distance - far).abs() < 1e-6), "{notes:?}");
         let e = up_to(&c, &side, p, ExtendMode::Natural, 0.0).unwrap_err().to_string();
         assert!(e.contains("stop short of the point"), "{e}");
