@@ -1,2 +1,0 @@
-kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- a_straight_strip_within_tolerance
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- a_pasted_extension_keeps_the_name

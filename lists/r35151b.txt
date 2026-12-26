@@ -1,0 +1,33 @@
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+geom|sc|cargo test -p cad-geom --lib --no-fail-fast -- stepped_lines space_section
+sk|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- loops3d profiles --skip turned_copies_of_a_letter
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- sketch3d_profiles fillet
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- patch
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- patch loop follow format::
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- fill patch
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- patch
+clip|root|cargo clippy -p solidcraft-sketch -p solidcraft-doc -p solidcraft-engine -p solidcraft-kernel-solidcore -p solidcraft-ui-egui --all-targets -- -D warnings
+clip-sc|sc|cargo clippy -p cad-geom --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh

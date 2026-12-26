@@ -1,2 +1,0 @@
-ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- a_closed_loft_is_one_ring
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- a_closed_loft_through_half_a_ring_starts a_closed_loft_refuses_what_has_ends
