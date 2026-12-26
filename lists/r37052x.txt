@@ -1,0 +1,1 @@
+kscx|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_trim midsurface stitch extended_split
