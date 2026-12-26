@@ -1,0 +1,9 @@
+gate-sc|root|cargo check --manifest-path solidcore/Cargo.toml -p solidcore-offset -p solidcore-ops --tests
+sc-shape|root|cargo test --manifest-path solidcore/Cargo.toml -p solidcore-offset --lib -- offset_faces::
+sc-sheet|root|cargo test --manifest-path solidcore/Cargo.toml -p solidcore-ops --test ops -- offset_face_sheet:: every_test_file_is_built
+sc-local|root|cargo test --manifest-path solidcore/Cargo.toml -p solidcore-offset --lib -- local_operation::
+sc-geo|root|cargo test --manifest-path solidcore/Cargo.toml -p solidcore-offset --lib -- offset_geometry_creation::
+sc-ops|root|cargo test --manifest-path solidcore/Cargo.toml -p solidcore-ops --lib -- offset::
+sc-fork|root|cargo test --manifest-path solidcore/Cargo.toml -p solidcore -- offset_faces local_operation
+sc-clip|root|cargo clippy --manifest-path solidcore/Cargo.toml -p solidcore-offset -p solidcore-ops --all-targets -- -D warnings
+panic|sc|bash ~/drafts-panic-sites.sh
