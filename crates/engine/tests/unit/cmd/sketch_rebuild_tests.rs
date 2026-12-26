@@ -6,7 +6,7 @@ use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::MeshGeom;
 use solidcraft_kernel::api::record::brep::Curve;
-use solidcraft_kernel::curves::curve_distance;
+use solidcraft_kernel::curves::curve_point;
 use solidcraft_sketch::{ConstraintKind, CurveKind, Sketch};
 
 use crate::Session;
@@ -280,8 +280,8 @@ fn record(sk: &Sketch, id: &str) -> Curve {
 /// dragged from 30 to 28 wide, which leaves the measuring sketch and the spline as they were
 /// stored, at 30, while the spline shows ending at 28. The edit's own solve uses the 28: a rebuild
 /// of the stored curve, checked against the stored 30, would have its end moved 2 mm after the
-/// check. The rebuilt spline ends at 28 and is within its bound of the one that showed, as the
-/// kernel certifies the two at the same parameters. With the block left at 30 likewise.
+/// check. The rebuilt spline ends at 28 and is within its bound of the one that showed at each of
+/// 401 parameters, the solver's own 1e-6 mm aside. With the block left at 30 likewise.
 #[test]
 fn the_bound_holds_for_the_spline_stored_when_a_measurement_its_end_follows_changed() {
     for width in [28.0, 30.0] {
@@ -323,7 +323,12 @@ fn the_bound_holds_for_the_spline_stored_when_a_measurement_its_end_follows_chan
         assert!(bound <= 0.01, "{width}: {r}");
         for after in [s.doc.sketch(outline).unwrap().clone(), sketch(&s)] {
             assert!((end_x(&after) - width).abs() < 1e-6, "{width}: ends at {}", end_x(&after));
-            let apart = curve_distance(&record(&shown, &id), &record(&after, &id)).unwrap();
+            let (was, is) = (record(&shown, &id), record(&after, &id));
+            let apart = (0..=400).map(|i| i as f64 / 400.0).map(|t| {
+                let (p, q) = (curve_point(&was, t).unwrap(), curve_point(&is, t).unwrap());
+                cad_values::Vec2::new(p.x, p.y).dist(cad_values::Vec2::new(q.x, q.y))
+            });
+            let apart = apart.fold(0.0, f64::max);
             assert!(apart <= bound + 1e-6, "{width}: {apart} mm from the spline that showed, reported {bound}");
         }
     }

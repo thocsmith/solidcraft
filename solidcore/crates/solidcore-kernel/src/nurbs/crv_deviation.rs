@@ -74,7 +74,6 @@ use crate::error::{Result, SolidError};
 use crate::eval::pcurve::knot_shift_bound;
 use crate::math::Vec3;
 use crate::nurbs::crv_basic::Curve;
-use crate::nurbs::geom::Interval;
 use crate::nurbs::knots::{Side, MAX_DEGREE};
 use crate::nurbs::math::{gamma, CPoint, NOW, NOZ};
 
@@ -264,7 +263,7 @@ pub fn onto_unit_interval(c: &Curve, within: f64) -> Result<Option<(Curve, f64)>
     if !fac.is_normal() {
         return Ok(None);
     }
-    unit.reparam_to_interval(Interval { ul: 0.0, ur: 1.0 })?;
+    unit.reparam_to_interval(crate::nurbs::geom::Interval { ul: 0.0, ur: 1.0 })?;
     let kept = c
         .knots()
         .windows(2)
