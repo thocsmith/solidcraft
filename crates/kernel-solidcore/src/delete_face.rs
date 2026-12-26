@@ -66,6 +66,8 @@ enum Closing {
 /// solidcore's tries at closing a gap, beside each other, each under the token of its own try,
 /// which one closing before it stops.
 fn tries_beside(places: &[usize], attempt: &solidcore_ops::trim::ExtensionTry<'_>) -> Option<(solidcore_ops::Body, solidcore_ops::history::History)> {
+    #[cfg(test)]
+    TRIED.with(|n| n.set(n.get() + 1));
     crate::par::first_beside(places, |place| match solidcraft_smlib::stop::token() {
         Some(token) => solidcore_ops::cancel::within(&token, || attempt(place)),
         None => attempt(place),
@@ -284,10 +286,38 @@ fn next_in_chain(body: &Body, rec: &Brep, del: &BTreeSet<usize>) -> Option<(usiz
 std::thread_local! {
     /// For tests: how often this thread worded a [`curved_refusal`].
     static WORDED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// For tests: how often this thread proved the edges round a ring of rounds smooth.
+    pub(crate) static PROVED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// For tests: whether the work is stopped just before that proof.
+    static STOP_AT_PROOF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// For tests: how often this thread had solidcore try to close a gap by extensions.
+    pub(crate) static TRIED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+std::thread_local! {
+    /// Whether nobody reads why this thread's Delete Face refuses ([`unexplained`]).
+    static UNEXPLAINED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `run`, a [`delete_faces`] whose refusal is not shown to anybody: what is only worked out
+/// to word it (which round to pick as well, which edges are smooth for that) is left out. What
+/// heals and what is refused stay the same.
+pub(crate) fn unexplained<R>(run: impl FnOnce() -> R) -> R {
+    struct Reset(bool);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            UNEXPLAINED.with(|u| u.set(self.0));
+        }
+    }
+    let _reset = Reset(UNEXPLAINED.with(|u| u.replace(true)));
+    run()
 }
 
 /// The refusal for a gap that a curved neighbour `f` of face `by` cannot close.
 fn curved_refusal(body: &Body, rec: &Brep, del: &BTreeSet<usize>, by: usize, f: usize) -> KernelError {
+    if UNEXPLAINED.with(std::cell::Cell::get) {
+        return fail(format!("face {by} borders face {f}"));
+    }
     #[cfg(test)]
     WORDED.with(|n| n.set(n.get() + 1));
     let next = (round_chain(rec, del)).then(|| next_in_chain(body, rec, del)).flatten();
@@ -990,6 +1020,9 @@ const OPEN_GAP: &str = "the neighbouring faces do not close the gap";
 /// [`delete_faces`] never takes away a face that was not picked ([`delete_faces_grown`] takes
 /// these). `None` keeps the plain refusal.
 fn open_gap_with_faces_to_add(body: &Body, faces: &[usize]) -> Option<KernelError> {
+    if UNEXPLAINED.with(std::cell::Cell::get) {
+        return None;
+    }
     let rec = crate::native::shared_brep_record(body).ok()?;
     let del: BTreeSet<usize> = faces.iter().copied().collect();
     let stranded = stranded_faces(&rec, &del);
@@ -1146,6 +1179,10 @@ fn ring_of_rounds_off(body: &Body, faces: &[usize]) -> Result<Option<Body>> {
 /// they meet. Only where each face of the pick runs smoothly into both sides, the walls and the
 /// floor, as a round does: a chamfer or a hole's wall is no round, and its refusal stands. A round
 /// may also have an edge that is not smooth, where it runs past a corner onto the next wall.
+///
+/// The ring is closed first, and only one that closes has its edges proved smooth: the proof can
+/// take over a minute for free-form rounds, and a ring that does not close is refused either way.
+/// An edge whose normals already show a crease ends it before both.
 fn heal_ring_of_rounds(body: &Body, faces: &[usize]) -> Result<Option<Body>> {
     let rec = crate::native::brep_record(body)?;
     let del: BTreeSet<usize> = faces.iter().copied().collect();
@@ -1158,21 +1195,48 @@ fn heal_ring_of_rounds(body: &Body, faces: &[usize]) -> Result<Option<Body>> {
             sides.iter().any(|f| del.contains(f)) && sides.iter().any(|f| !del.contains(f))
         })
         .collect();
-    // (the loops first: the proof that an edge is smooth can take long)
     let loops = loops_of(&rec, &around);
     if loops.len() != 2 {
         return Ok(None);
     }
-    let smooth = crate::blend::smooth_joins(body, &around)?;
-    let runs_into = |f: usize, side: &BTreeSet<u32>| {
-        around.iter().zip(&smooth).any(|(&e, &smooth)| {
-            smooth && rec.edges.get(e).is_some_and(|edge| faces_of(edge).contains(&f) && edge.vertices.iter().any(|v| side.contains(v)))
+    // Whether every face of the pick has, on each side, an edge of `around` (by its place there)
+    // that passes `smooth`.
+    let runs_into_both = |smooth: &dyn Fn(usize, usize) -> bool| {
+        del.iter().all(|&f| {
+            loops.iter().all(|side| {
+                around.iter().enumerate().any(|(i, &e)| {
+                    let beside = rec.edges.get(e).is_some_and(|edge| faces_of(edge).contains(&f) && edge.vertices.iter().any(|v| side.contains(v)));
+                    beside && smooth(i, e)
+                })
+            })
         })
     };
-    if !del.iter().all(|&f| loops.iter().all(|side| runs_into(f, side))) {
+    let creased = |e: usize| match rec.edges.get(e).map(faces_of).as_deref() {
+        Some(&[f, g]) => later_round::creased(body, e, f, g),
+        _ => false,
+    };
+    if !runs_into_both(&|_, e| !creased(e)) {
         return Ok(None);
     }
-    match heal_extending(body, &rec, &del, Closing::Ring)? {
+    let healed = match guard("delete face", || heal_extending(body, &rec, &del, Closing::Ring)) {
+        Ok(None) => return Ok(None),
+        Err(e) if stopped() => return Err(e),
+        healed => healed,
+    };
+    #[cfg(test)]
+    {
+        PROVED.with(|n| n.set(n.get() + 1));
+        if STOP_AT_PROOF.with(std::cell::Cell::get)
+            && let Some(stop) = solidcraft_smlib::stop::current()
+        {
+            stop.stop();
+        }
+    }
+    let smooth = crate::blend::smooth_joins(body, &around)?;
+    if !runs_into_both(&|i, _| smooth.get(i) == Some(&true)) {
+        return Ok(None);
+    }
+    match healed? {
         Some(healed) => without_slits(body, healed),
         None => Ok(None),
     }
@@ -4881,6 +4945,60 @@ mod tests {
             assert!(why.contains(&format!("face {} (a plane), borders face", top[0])), "{why}");
         });
         assert!(refused > 0);
+    }
+
+    /// A block 60 x 40 x 20 with a pocket 12 deep in it, the lens two circles of radius 25 share
+    /// whose centres are 30 apart, and `finish` along the two arcs of its floor; the two faces that
+    /// makes; and the volume without them. The lens is `2 (25^2 asin(20/25) - 20 * 15)`.
+    fn lens_pocket(finish: impl Fn(&crate::Body, &[Vec3]) -> crate::Result<crate::Body>) -> (crate::Body, Vec<usize>, f64) {
+        let disc = |y: f64| cylinder(Vec3::new(30.0, y, 8.0), Vec3::Z, 25.0, 20.0).unwrap();
+        let lens = boolean(&disc(5.0), &disc(35.0), BoolOp::Intersect).unwrap().unwrap();
+        let block = box_solid(Vec3::ZERO, Vec3::new(60.0, 40.0, 20.0)).unwrap();
+        let pocket = boolean(&block, &lens, BoolOp::Cut).unwrap().unwrap();
+        let body = finish(&pocket, &[Vec3::new(30.0, 10.0, 8.0), Vec3::new(30.0, 30.0, 8.0)]).unwrap();
+        let faces = &body.history().unwrap().faces;
+        let made: Vec<usize> = (0..faces.len()).filter(|&i| faces[i].change == crate::history::Change::Generated).collect();
+        assert_eq!(made.len(), 2, "{made:?}");
+        (body, made, 48_000.0 - 12.0 * 2.0 * (625.0 * 0.8_f64.det_asin() - 300.0))
+    }
+
+    /// A ring of rounds comes off once its edges are proved smooth, and a ring of chamfers is told
+    /// from it by its creases: neither closed nor proved, and refused as it was.
+    #[test]
+    fn a_ring_of_rounds_is_proved_smooth_and_a_ring_of_chamfers_is_not_tried() {
+        let counted = |b: &crate::Body, faces: &[usize]| {
+            super::TRIED.with(|n| n.set(0));
+            super::PROVED.with(|n| n.set(0));
+            let healed = super::heal_ring_of_rounds(b, faces).unwrap();
+            (healed, super::TRIED.with(std::cell::Cell::get), super::PROVED.with(std::cell::Cell::get))
+        };
+        let (rounded, rounds, sharp) = lens_pocket(|b, at| fillet(b, at, 2.0));
+        let (healed, tried, proved) = counted(&rounded, &rounds);
+        assert_eq!((tried, proved), (1, 1));
+        let v = healed.expect("the ring closes").volume_at(1e-8).unwrap();
+        assert!((v - sharp).abs() < 1e-6 * sharp, "{v}, not {sharp}");
+
+        let (chamfered, chamfers, _) = lens_pocket(|b, at| chamfer(b, at, 2.0));
+        let (healed, tried, proved) = counted(&chamfered, &chamfers);
+        assert!(healed.is_none());
+        assert_eq!((tried, proved), (0, 0));
+        let why = delete_faces(&chamfered, &chamfers).unwrap_err().to_string();
+        assert!(why.contains("no round or chamfer could be taken off with this selection"), "{why}");
+    }
+
+    /// A stop at any check of a ring's heal, while it is closed or while its edges are proved smooth,
+    /// is passed on: never read as a ring that does not close. One that comes just before the proof
+    /// is passed on by the proof itself.
+    #[test]
+    fn a_stop_during_the_ring_heal_is_not_a_refusal() {
+        let (rounded, rounds, _) = lens_pocket(|b, at| fillet(b, at, 2.0));
+        a_stop_is_never_no_heal(|| super::heal_ring_of_rounds(&rounded, &rounds));
+        let stop = solidcraft_smlib::stop::Stop::new();
+        super::STOP_AT_PROOF.with(|s| s.set(true));
+        let answer = stop.within(|| super::heal_ring_of_rounds(&rounded, &rounds));
+        super::STOP_AT_PROOF.with(|s| s.set(false));
+        assert!(stop.is_stopped());
+        assert!(answer.is_err(), "a stop at the proof was read as no ring");
     }
 
     /// The cone run's result is taken only where the neighbours' extension does not heal: it finds

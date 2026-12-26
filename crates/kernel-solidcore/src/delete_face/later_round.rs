@@ -58,13 +58,24 @@ fn later_round(body: &Body, rec: &Brep, del: &BTreeSet<usize>, patch: usize) -> 
 /// on smoothly across its sections, also into a fitted corner patch, which is a small part of that
 /// off at most. An edge whose normals cannot be read is not taken for a crease.
 fn turns(body: &Body, e: usize, f: usize, g: usize) -> bool {
-    let Some(form) = body.ops_body() else { return false };
+    normals_apart(body, e, f, g).is_some_and(|(apart, _)| apart > 45.0)
+}
+
+/// How far apart (degrees) the outward normals of faces `f` and `g` are at the middle of their
+/// edge `e`, and the larger of the two normals' proved bounds. `None` where one cannot be read.
+fn normals_apart(body: &Body, e: usize, f: usize, g: usize) -> Option<(f64, f64)> {
+    let form = body.ops_body()?;
     let (ops, order) = &*form;
-    let normal = |face: usize| ops.face_normal_at_edge(order, e, face).ok().map(|n| n.value);
-    match (normal(f), normal(g)) {
-        (Some(a), Some(b)) => solidcore_ops::measure::angle_between_deg(a, b) > 45.0,
-        _ => false,
-    }
+    let normal = |face: usize| ops.face_normal_at_edge(order, e, face).ok();
+    let (a, b) = (normal(f)?, normal(g)?);
+    Some((solidcore_ops::measure::angle_between_deg(a.value, b.value), a.bound.max(b.bound)))
+}
+
+/// Whether the middle of edge `e` between faces `f` and `g` alone proves that the edge is not
+/// smooth ([`crate::blend::smooth_joins`], half a degree all along it): the normals there are over
+/// 1 degree apart, each within a thousandth (0.06 degrees) of the exact one. `false` proves nothing.
+pub(super) fn creased(body: &Body, e: usize, f: usize, g: usize) -> bool {
+    normals_apart(body, e, f, g).is_some_and(|(apart, bound)| apart > 1.0 && bound <= 1e-3)
 }
 
 /// A free-form face beside a selected face `by`, not selected, that is the corner patch of a
