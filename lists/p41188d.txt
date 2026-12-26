@@ -1,2 +1,0 @@
-gate-chk|root|cargo check -p solidcraft-kernel-solidcore --tests
-diag|root|cargo test -p solidcraft-kernel-solidcore --lib -- --nocapture --test-threads=1 refused_rounds_cost a_ring_of_rounds_is_proved a_stop_during_the_ring
