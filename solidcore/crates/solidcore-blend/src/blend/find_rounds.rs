@@ -479,9 +479,19 @@ fn rail_of(
 }
 
 /// How far the section turns between two of `rails` that face each other across less than half a
-/// turn (the module's rule); the least of them where there are several.
+/// turn (the module's rule); the least of them where there are several. Half a turn is told to
+/// 2 degrees, as a rail's direction is; how little a round turns has no such limit, only that the
+/// two rails are not one place.
 fn turn_between(rails: &[Rail]) -> Turn {
-    let ahead = |a: &Rail, b: &Rail| (b.out - a.out).dot(a.into) > SECTION_SINE;
+    let ahead = |a: &Rail, b: &Rail| {
+        let past_a_quarter = a.out.dot(b.out) < 0.0;
+        let least = if past_a_quarter {
+            SECTION_SINE
+        } else {
+            EFF_ZERO_SQRT
+        };
+        (b.out - a.out).dot(a.into) > least
+    };
     let mut turn = Turn::None;
     for (i, a) in rails.iter().enumerate() {
         for b in rails.iter().skip(i + 1) {
@@ -845,6 +855,20 @@ mod tests {
         assert_eq!(turned(0.258_819_045, 0.965_925_826), Turn::Round);
         let sin = 7.0 / 40.0;
         assert_eq!(turned(sin, sqrt(1.0 - sin * sin)), Turn::Wide);
+    }
+
+    /// Between two faces that meet at 1 degree the round turns 1 degree, less than the 2 degrees
+    /// to which half a turn is told, and is one. 179 degrees is half a turn to that; two pieces of
+    /// one rail, that go into the face the same way, are no two sides.
+    #[test]
+    fn a_round_may_turn_as_little_as_it_likes() {
+        // sin and cos of half a degree
+        let (sin, cos) = (0.008_726_535_498, 0.999_961_923_064);
+        let turned = |c: f64, s: f64| turn_between(&[rail([c, s], [s, -c]), rail([c, -s], [s, c])]);
+        assert_eq!(turned(cos, sin), Turn::Round);
+        assert_eq!(turned(sin, cos), Turn::None);
+        let one_side = [rail([cos, sin], [sin, -cos]), rail([cos, sin], [sin, -cos])];
+        assert_eq!(turn_between(&one_side), Turn::None);
     }
 
     fn faces(of: &[u32]) -> BTreeSet<FaceId> {

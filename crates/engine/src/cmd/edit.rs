@@ -6056,7 +6056,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
             && parameters.get("faces").and_then(Value::as_array).is_none_or(Vec::is_empty)
         {
             parameters.remove("faces");
-            parameters.entry("rounds_up_to").or_insert_with(|| json!(limit));
+            parameters.entry("rounds_up_to").or_insert_with(|| stored_length(limit));
             if let Some(body) = body {
                 parameters.entry("body").or_insert_with(|| json!(body));
             }

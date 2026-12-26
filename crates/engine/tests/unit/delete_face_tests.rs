@@ -754,3 +754,85 @@ fn the_rounded_end_of_a_lever_stays_and_is_named() {
     assert_eq!(r["note"], json!("Delete Face: took 4 rounds (4 faces) of 3 mm or less off P"), "{r}");
     near(&mut s);
 }
+
+/// The radius of a stored rule is in mm whatever the design's units: an edit that gives none keeps
+/// it. Here 3 mm takes the rim of 2 and leaves the uprights of 8; read as 3 in it would take both.
+#[test]
+fn an_edit_in_inches_keeps_the_stored_radius() {
+    let mut s = block_with_rounds();
+    let r = run(&mut s, "face.delete", json!({"body": "P", "rounds_up_to": 3}));
+    let id = r["feature"].as_u64().unwrap();
+    run(&mut s, "document.units", json!({"units": "in"}));
+    run(&mut s, "timeline.redefine", json!({"feature": id, "command": "face.delete", "params": {"name": "Sharp rim"}}));
+    let got = volume(&mut s, "P");
+    assert!((got - NO_RIM).abs() < 1e-6 * NO_RIM, "{got}, not {NO_RIM}");
+    // A radius that is given is in the design's units: 0.4 in is 10.16 mm.
+    run(&mut s, "timeline.redefine", json!({"feature": id, "command": "face.delete", "params": {"rounds_up_to": 0.4}}));
+    let got = volume(&mut s, "P");
+    assert!((got - 120_000.0).abs() < 1e-6 * 120_000.0, "{got}");
+}
+
+/// A radius given as a formula is checked as the feature reads it: in an inch design with w = 20 mm,
+/// `1 - w` is 25.4 - 20 = 5.4 mm, which takes the rim of 2 and leaves the uprights of 8, and
+/// `w - 1` is -5.4 mm, no radius.
+#[test]
+fn a_formula_for_the_radius_is_checked_as_it_is_built() {
+    let mut s = block_with_rounds();
+    run(&mut s, "document.units", json!({"units": "in"}));
+    run(&mut s, "parameters.add", json!({"name": "w", "expression": "20 mm"}));
+    let e = s.execute("face.delete", &json!({"rounds_up_to": "w - 1"})).unwrap_err().to_string();
+    assert!(e.contains("more than 0"), "{e}");
+    run(&mut s, "face.delete", json!({"rounds_up_to": "1 - w"}));
+    let got = volume(&mut s, "P");
+    assert!((got - NO_RIM).abs() < 1e-6 * NO_RIM, "{got}, not {NO_RIM}");
+}
+
+/// A block 100 x 60 whose top is two flats that meet at 1 degree in the middle, 20 high at its
+/// sides, the edge between them rounded 200: the round turns 1 degree, and comes off. Sharp, the
+/// block is `(100 * 20 + 50^2 tan 0.5) * 60`.
+#[test]
+fn a_round_that_turns_one_degree_comes_off() {
+    let half = 0.5f64.to_radians();
+    let (sin, cos, tan) = (half.det_sin(), half.det_cos(), half.det_tan());
+    let apex = 20.0 + 50.0 * tan;
+    let (a, b) = ([50.0 - 200.0 * sin, apex - 200.0 * sin * tan], [50.0 + 200.0 * sin, apex - 200.0 * sin * tan]);
+    let mut s = crate::session();
+    run(&mut s, "sketch.create", json!({"plane": "XZ", "name": "Outline"}));
+    run(&mut s, "sketch.line", json!({"points": [a, [0, 20], [0, 0], [100, 0], [100, 20], b]}));
+    run(&mut s, "sketch.arc.three_point", json!({"start": a, "through": [50.0, apex - 200.0 / cos + 200.0], "end": b}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"sketch": "Outline", "distance": 60, "operation": "new", "body_name": "P"}));
+    assert_eq!(faces(&s, "P"), 8);
+    let r = run(&mut s, "face.delete", json!({"rounds_up_to": 201}));
+    assert_eq!(r["note"], json!("Delete Face: took 1 round (1 face) of 201 mm or less off P"), "{r}");
+    let (got, want) = (volume(&mut s, "P"), (2000.0 + 2500.0 * tan) * 60.0);
+    assert!((got - want).abs() < 1e-7 * want, "{got}, not {want}");
+    assert_eq!(faces(&s, "P"), 7);
+}
+
+/// `delete-face-listed-rim-0.73.0.sc`, saved by the SolidCraft 0.73.0 release, is
+/// [`block_with_rounds`] with the eight faces of its rim listed in a Delete Face. Such a feature is
+/// still what it was: it rebuilds to the same block with nothing to say, is saved without
+/// `rounds_up_to`, and takes the listed faces only, also when the uprights become 3. Edited to
+/// take every round up to 3 it takes the uprights too.
+#[test]
+fn a_listed_rim_saved_by_0_73_0_is_what_it_was() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/delete-face-listed-rim-0.73.0.sc");
+    let mut s = crate::session();
+    s.open_stale = Some(Box::new(|_| panic!("nothing view-only is shown")));
+    run(&mut s, "doc.open", json!({"path": path}));
+    let near = |s: &mut Session, want: f64, when: &str| {
+        let got = volume(s, "P");
+        assert!((got - want).abs() < 1e-7 * want, "{when}: {got}, not {want}");
+    };
+    near(&mut s, NO_RIM, "as saved");
+    let said = s.settle_recheck(true).join(" ");
+    assert!(!said.contains("came out differently"), "{said}");
+    near(&mut s, NO_RIM, "rebuilt");
+    let saved = s.doc.to_json();
+    assert!(saved.contains("Sharp rim") && !saved.contains("rounds_up_to"), "{saved}");
+    run(&mut s, "parameters.change", json!({"name": "side", "expression": "3 mm"}));
+    near(&mut s, (6000.0 - (4.0 - std::f64::consts::PI) * 9.0) * 20.0, "uprights of 3");
+    run(&mut s, "timeline.redefine", json!({"feature": "Sharp rim", "command": "face.delete", "params": {"body": "P", "rounds_up_to": 3}}));
+    near(&mut s, 120_000.0, "every round up to 3");
+}

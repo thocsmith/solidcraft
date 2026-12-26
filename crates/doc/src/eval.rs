@@ -2468,8 +2468,9 @@ pub struct RoundsReport {
     pub wide: Vec<kernel::RoundsKept>,
 }
 
-/// The most rounds left on that a message names; it counts the rest.
-const MAX_ROUNDS_NAMED: usize = 5;
+/// The most rounds left on whose reason a message gives; of the rest it gives the places, so that
+/// each of them can be picked.
+const MAX_ROUNDS_EXPLAINED: usize = 5;
 
 impl RoundsReport {
     /// How many rounds came off, for the command's reply.
@@ -2493,16 +2494,25 @@ impl RoundsReport {
     }
 }
 
-/// `what` and the rounds of `kept`, the first [`MAX_ROUNDS_NAMED`] by name and the rest counted.
+/// `what` and all the rounds of `kept`: the first [`MAX_ROUNDS_EXPLAINED`] each with why, the rest
+/// by a point on each.
 fn named_rounds(what: &str, kept: &[kernel::RoundsKept]) -> Option<String> {
     if kept.is_empty() {
         return None;
     }
-    let mut words: Vec<String> = kept.iter().take(MAX_ROUNDS_NAMED).map(round_words).collect();
-    if let Some(more) = kept.len().checked_sub(MAX_ROUNDS_NAMED).filter(|n| *n > 0) {
-        words.push(format!("and {more} more"));
+    let mut words: Vec<String> = kept.iter().take(MAX_ROUNDS_EXPLAINED).map(round_words).collect();
+    let rest = kept.get(MAX_ROUNDS_EXPLAINED..).unwrap_or_default();
+    if !rest.is_empty() {
+        let places: Vec<String> = rest.iter().filter_map(|k| k.at).map(point_words).collect();
+        let at = if places.is_empty() { String::new() } else { format!(" at {}", places.join(", ")) };
+        words.push(format!("and {} more{at}", rest.len()));
     }
     Some(format!("{what} {}", words.join("; ")))
+}
+
+/// A point, to a thousandth.
+fn point_words(p: Vec3) -> String {
+    format!("({}, {}, {})", length_words(p.x), length_words(p.y), length_words(p.z))
 }
 
 /// A length to a thousandth, without trailing zeros.
@@ -2516,7 +2526,7 @@ fn round_words(kept: &kernel::RoundsKept) -> String {
     let [least, most] = kept.set.radii.map(length_words);
     let radius = if least == most { format!("{most} mm") } else { format!("{least} to {most} mm") };
     let what = if kept.set.rounds == 1 { format!("the round of {radius}") } else { format!("the {} joined rounds of {radius}", kept.set.rounds) };
-    let at = kept.at.map(|p| format!(" at ({}, {}, {})", length_words(p.x), length_words(p.y), length_words(p.z))).unwrap_or_default();
+    let at = kept.at.map(|p| format!(" at {}", point_words(p))).unwrap_or_default();
     let why = kept.why.strip_prefix("Delete Face: ").unwrap_or(&kept.why);
     format!("{what}{at} ({why})")
 }
@@ -15389,6 +15399,30 @@ pub(crate) fn val_with(vals: &BTreeMap<String, Value>, e: &str, k: Kind, members
         return expr::eval_with_defaults_members(e, &look, members, defaults)?.to_kind_in(k, defaults);
     }
     expr::eval_with_defaults_members(e, &look, members, expr::Defaults::default())?.to_kind(k)
+}
+
+#[cfg(test)]
+mod rounds_left_tests {
+    use super::*;
+
+    /// Seven rounds of 2 that stay, at x = 1 to 7: the first five with the reason, and the places
+    /// of the last two, so all seven can be found from the message.
+    #[test]
+    fn every_round_left_is_named_by_its_place() {
+        let kept = |x: f64| kernel::RoundsKept {
+            set: kernel::RoundSet { faces: vec![0], radii: [2.0, 2.0], rounds: 1, beside: Vec::new() },
+            at: Some(Vec3::new(x, 0.0, -0.5)),
+            why: "Delete Face: no".into(),
+        };
+        let all: Vec<_> = (1..=7).map(|i| kept(f64::from(i))).collect();
+        let words = named_rounds("could not take off", &all).unwrap();
+        assert_eq!(words.matches("the round of 2 mm at (").count(), 5, "{words}");
+        assert_eq!(words.matches("(no)").count(), 5, "{words}");
+        assert!(words.ends_with("; and 2 more at (6, 0, -0.5), (7, 0, -0.5)"), "{words}");
+        assert!((1..=7).all(|i| words.contains(&format!("({i}, 0, -0.5)"))), "{words}");
+        assert!(!named_rounds("left", &all[..5]).unwrap().contains("more"));
+        assert_eq!(named_rounds("left", &[]), None);
+    }
 }
 
 #[cfg(test)]

@@ -10899,7 +10899,7 @@ fn delete_rounds(s: &mut Session, p: &Value, limit: Expr) -> Result<Value> {
         ));
     }
     check_expr(s, &limit, Kind::Length, cmd, "rounds_up_to")?;
-    if !typed_value(&s.doc, &limit, Kind::Length).is_ok_and(|v| v > 0.0) {
+    if !built_length(s, &limit).is_ok_and(|v| v > 0.0) {
         return Err(bad(cmd, "`rounds_up_to` must be more than 0"));
     }
     let state = s.model.state();
