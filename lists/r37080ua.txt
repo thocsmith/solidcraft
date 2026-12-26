@@ -1,5 +1,10 @@
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- surface_extend extend extension mutual_trim surface_trim
-engint|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema::surface surface_extend mutual_trim
+gate-chk-sc|sc|cargo check -p solidcore-kernel -p solidcore-ops --tests
+kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend side_extend side_splits topology::brep::sheet certificate::bends query::deviation the_generic_phrase_cause_sites_only_shrink
+opsx|sc|cargo test -p solidcore-ops --no-fail-fast --test ops -- extend_plane:: extend_dispatch:: extend_split_sheet:: curve_closest_point::
+opsl|sc|cargo test -p solidcore-ops --no-fail-fast --lib -- stop:: ruled_strip::
+clippy-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+panic|sc|bash ~/drafts-panic-sites.sh
+fmt-sc|sc|cargo fmt --all --check
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
