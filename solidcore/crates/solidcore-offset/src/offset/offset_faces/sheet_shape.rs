@@ -422,6 +422,10 @@ fn comes_round(k: &Kernel, curve: &Curve, over: &Extent1d, within: f64) -> Resul
         )?;
         for foot in feet.as_slice() {
             let t = foot.start.param(0)?;
+            // (a circle's solve can answer with the angle a turn on, which is not on the edge)
+            if !(over.min() < t && t < over.max()) {
+                continue;
+            }
             let on_the_way = |piece: Extent1d| -> Result<bool> {
                 Ok(!curve.is_degenerate(k, within, Some(&piece))?)
             };
