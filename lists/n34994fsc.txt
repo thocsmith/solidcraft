@@ -1,21 +1,14 @@
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-sc-geom|sc|cargo test -p cad-geom --lib -- space_section
-sc-kern|sc|cargo test -p solidcore-kernel --lib -- validation::slices validation::crossing
-sc-clip|sc|cargo clippy -p cad-geom -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
-kern-new|root|cargo test -p solidcraft-kernel-solidcore --lib -- loft_space_solid
-kern-loft|root|cargo test -p solidcraft-kernel-solidcore --lib -- loft surfaces fill boundary_network validity
-eng-new|root|cargo test -p solidcraft-engine --test integration -- sketch3d_profiles::
-eng-loft|root|cargo test -p solidcraft-engine --lib --test integration -- loft
-doc|root|cargo test -p solidcraft-doc --lib -- loft format:: lineage
-cli|root|cargo build -p solidcraft-cli
-clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
-fmt-sc|sc|cargo fmt --all --check
-panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- crv_fit::within crv_deviation knot_shift_bound curve_cusps
+opsreb|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- rebuild_within
+opslib|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- curve_fit
+red-search-MUST-FAIL|sc|set -e; git show 770d76412b1922bc6a635e3d67f76cc910d98e31lidcore-kernel/src/nurbs/crv_fit/within.rs > crates/solidcore-kernel/src/nurbs/crv_fit/within.rs; git show 770d76412b1922bc6a635e3d67f76cc910d98e31lidcore-ops/src/curve_fit.rs > crates/solidcore-ops/src/curve_fit.rs; c=0; cargo test -p solidcore-ops --test ops --no-fail-fast -- rebuild_within || c=$?; git checkout -q HEAD -- .; exit $c
+red-bound-MUST-FAIL|sc|set -e; sed -i 's/if !(within.is_finite() \&\& within >= 0.0) {/if false {/' crates/solidcore-kernel/src/nurbs/crv_deviation.rs; git diff --stat; c=0; cargo test -p solidcore-kernel --lib --no-fail-fast -- crv_deviation || c=$?; git checkout -q HEAD -- .; exit $c
+clip-sc|sc|cargo clippy --workspace --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --check
+panic|sc|git fetch -q upstream main; python3 scripts/ci/check_panic_sites.py --base upstream/main
+backend|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- backend::curves
 kstub|root|cargo xtask kernel-stub
 stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
-rv|root|cargo test -p solidcraft-kernel --lib -- result_versions
-cases|root|python3 ~/verify.py run target/debug/solidcraft-cli ~/cases.json --all
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check

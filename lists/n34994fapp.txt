@@ -1,0 +1,6 @@
+clip|root|cargo clippy --workspace --all-targets -- -D warnings
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- feature_walk sketch_point_users
+sketch|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- --skip turned_copies_of_a_letter
+engine|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- sketch_rebuild spline unit::schema gears
+englib|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- hostile_params_never_panic params_docs cmd::sketch --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+red-engine-MUST-FAIL|root|set -e; git show 770d76412b1922bc6a635e3d67f76cc910d98e31rates/engine/src/cmd/sketch_rebuild.rs > crates/engine/src/cmd/sketch_rebuild.rs; c=0; cargo test -p solidcraft-engine --test integration --no-fail-fast -- sketch_rebuild || c=$?; git checkout -q HEAD -- .; exit $c

@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"m40389","sha":"768ea769c5d4a6efdc835b64f663243de7fbbe08","rows":["chk","sc-chk","sc-test","sc-geom","sc-clip","kern-loft","eng-ring","eng-loft","doc","cli","clip","fmt-sc","panic","kstub","stub","rv","cases","probe","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]},{"run":"m40390","sha":"90b6374c8a3eb2d5d4ac73cb7acde605d3c2294b","rows":["chk","sc-chk","ks-ext","eng-new","eng-surf","doc","cli","clip","fmt-sc","panic","kstub","stub","rv","cases","time","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]},{"run":"m40391","sha":"f062983b6cd234fecd623c0ee13d58d7ed5e1d58","rows":["chk","sc-chk","sc-geom","sc-kern","sc-clip","kern-new","kern-loft","eng-new","eng-loft","doc","cli","clip","fmt-sc","panic","kstub","stub","rv","cases","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]}]
+        include: [{"run":"n34994fsc","sha":"fc3633625fc1c92710243f0da180432024d9fd95","rows":["kern","opsreb","opslib","red-search-MUST-FAIL","red-bound-MUST-FAIL","clip-sc","fmt-sc","panic","backend","kstub","stub","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]},{"run":"n34994fapp","sha":"fc3633625fc1c92710243f0da180432024d9fd95","rows":["clip","doc","sketch","engine","englib","red-engine-MUST-FAIL"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -173,34 +173,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[30] }}
         working-directory: src
         run: $ROW 30
-      - name: ${{ matrix.rows[31] }}
-        if: ${{ !cancelled() && matrix.rows[31] }}
-        working-directory: src
-        run: $ROW 31
-      - name: ${{ matrix.rows[32] }}
-        if: ${{ !cancelled() && matrix.rows[32] }}
-        working-directory: src
-        run: $ROW 32
-      - name: ${{ matrix.rows[33] }}
-        if: ${{ !cancelled() && matrix.rows[33] }}
-        working-directory: src
-        run: $ROW 33
-      - name: ${{ matrix.rows[34] }}
-        if: ${{ !cancelled() && matrix.rows[34] }}
-        working-directory: src
-        run: $ROW 34
-      - name: ${{ matrix.rows[35] }}
-        if: ${{ !cancelled() && matrix.rows[35] }}
-        working-directory: src
-        run: $ROW 35
-      - name: ${{ matrix.rows[36] }}
-        if: ${{ !cancelled() && matrix.rows[36] }}
-        working-directory: src
-        run: $ROW 36
-      - name: ${{ matrix.rows[37] }}
-        if: ${{ !cancelled() && matrix.rows[37] }}
-        working-directory: src
-        run: $ROW 37
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
