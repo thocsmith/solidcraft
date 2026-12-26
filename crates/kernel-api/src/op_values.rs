@@ -113,7 +113,8 @@ pub struct FaceOffset {
     /// so it stays on one face, or a piece it runs on along was left out. Each with its reason.
     pub warnings: Vec<String>,
     /// From an edge: the edge's point nearest the point asked, where the link finds the edge
-    /// again next time (so it follows the edge as the model changes).
+    /// again next time (so it follows the edge as the model changes). For both sides, asked at a
+    /// corner of the face, a point inside the edge instead.
     pub edge_at: Option<Vec3>,
     /// From curves: the side of them that was asked for (before any flip), which
     /// [`OffsetToward::Side`] asks for again wherever the curves go. None from an edge, and where

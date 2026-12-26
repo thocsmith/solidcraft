@@ -745,40 +745,96 @@ fn on_second_side(e: KernelError) -> KernelError {
 
 /// The edge of face `face` nearest `at`, its point there, and the face across it ([`face_across`]).
 /// Where `at` is as near to other edges of the face (a corner, where a saved point also lands once its
-/// edge has become shorter), the first of them that has a face across.
+/// edge has become shorter), the first of them that has a face across, with a point inside that edge:
+/// kept at the corner, it would pick another edge once this one has no face across any more, or the
+/// offset one side only.
 ///
 /// # Errors
 /// Those of [`face_across`] of the nearest edge, where none of them has one.
 fn across_edge(body: &Body, face: usize, at: Vec3) -> Result<(PickedEdge, usize)> {
+    let edges = edges_at(body, face, at)?;
+    let mut refusal = None;
+    for &picked in &edges {
+        match face_across(body, face, picked.edge) {
+            Err(e @ KernelError::Invalid(_)) => {
+                refusal.get_or_insert(e);
+            }
+            across => return Ok((if edges.len() > 1 { inside_edge(body, picked) } else { picked }, across?)),
+        }
+    }
+    Err(refusal.unwrap_or_else(|| KernelError::Invalid("offset curve: the face has no edges".into())))
+}
+
+/// The edges of face `face` that `at` picks, each with its point nearest `at`: the nearest first
+/// ([`edge_source`]'s), then every other as near as that, so more than one at a corner of the face.
+fn edges_at(body: &Body, face: usize, at: Vec3) -> Result<Vec<PickedEdge>> {
     let size = body.size().max(1e-9);
     let (_, on_edge, edge) = edge_source(body, face, at, size)?;
-    let refusal = match face_across(body, face, edge) {
-        Err(e @ KernelError::Invalid(_)) => e,
-        across => return Ok((PickedEdge { edge, at: on_edge }, across?)),
-    };
+    let reach = at.dist(on_edge) + size * 1e-6;
     let r = body.record();
     let loops = r.faces.get(face).map(|f| f.loops.as_slice()).unwrap_or_default();
-    let mut others: Vec<usize> = Vec::new();
+    let mut found = vec![PickedEdge { edge, at: on_edge }];
     for wire in loops {
         let brep::Loop::Edges { edges } = wire else { continue };
-        others.extend(edges.iter().map(|u| u.edge as usize).filter(|&other| other != edge));
+        for other in edges.iter().map(|u| u.edge as usize) {
+            if found.iter().any(|f| f.edge == other) {
+                continue;
+            }
+            let Some(e) = r.edges.get(other) else { continue };
+            let near = match solidcore_ops::curve::closest_point_over(e.parameters(), e.interval, at.into(), size * 1e-9) {
+                Ok(Some(near)) => near,
+                Err(e) if crate::body::ops_stopped(&e) => return Err(refused(e)),
+                Ok(None) | Err(_) => continue,
+            };
+            if near.distance <= reach {
+                found.push(PickedEdge { edge: other, at: Vec3::from(near.point) });
+            }
+        }
     }
-    for other in others {
-        let Some(e) = r.edges.get(other) else { continue };
-        let near = match solidcore_ops::curve::closest_point_over(e.parameters(), e.interval, at.into(), size * 1e-9) {
-            Ok(Some(near)) => near,
-            Err(e) if crate::body::ops_stopped(&e) => return Err(refused(e)),
-            Ok(None) | Err(_) => continue,
+    Ok(found)
+}
+
+/// `picked`, at an end of its edge, with its point a tenth of the edge's interval in from that end,
+/// where it is that edge's alone; as it is where the edge's curve can't be read.
+fn inside_edge(body: &Body, picked: PickedEdge) -> PickedEdge {
+    let inside = || {
+        let e = body.record().edges.get(picked.edge)?;
+        let c = ExactCurve::read(e.parameters()).ok()?;
+        let [lo, hi] = e.interval;
+        let near_lo = c.point(lo)?.dist(picked.at) <= c.point(hi)?.dist(picked.at);
+        let [from, to] = if near_lo { [lo, hi] } else { [hi, lo] };
+        c.point(from + 0.1 * (to - from))
+    };
+    PickedEdge { at: inside().unwrap_or(picked.at), ..picked }
+}
+
+/// The point that keeps an offset from an edge of face `face` on the edge it follows when an edit gives
+/// it its second side or takes that away (#37157). It was picked at `was`, for both sides when `both`;
+/// the edit picks at `at`. One side alone is of the edge nearest its point, both sides of the first as
+/// near that has a face across ([`across_edge`]), so at a corner of the face the two can be different
+/// edges. Where they are, and `at` is on the edge followed so far too, that is a point inside it. None
+/// otherwise: `at` picks the edge followed, or was picked elsewhere.
+///
+/// # Errors
+/// A stop, and where `at` is on no edge of the face.
+pub fn offset_edge_kept(body: &Body, face: usize, was: Vec3, at: Vec3, both: bool) -> Result<Option<Vec3>> {
+    let picks = |p: Vec3, both: bool| {
+        let edge = if both {
+            across_edge(body, face, p).map(|(picked, _)| picked.edge)
+        } else {
+            edge_source(body, face, p, body.size().max(1e-9)).map(|(.., edge)| edge)
         };
-        if near.distance > at.dist(on_edge) + size * 1e-6 {
-            continue;
+        match edge {
+            Ok(edge) => Ok(Some(edge)),
+            Err(stop @ KernelError::Stopped(_)) => Err(stop),
+            Err(_) => Ok(None),
         }
-        match face_across(body, face, other) {
-            Err(KernelError::Invalid(_)) => {}
-            across => return Ok((PickedEdge { edge: other, at: Vec3::from(near.point) }, across?)),
-        }
+    };
+    let Some(followed) = picks(was, both)? else { return Ok(None) };
+    if picks(at, !both)? == Some(followed) {
+        return Ok(None);
     }
-    Err(refusal)
+    Ok(edges_at(body, face, at)?.into_iter().find(|e| e.edge == followed).map(|e| inside_edge(body, e).at))
 }
 
 /// The face across the edge `edge` of face `face`: the one other face that meets `face` smoothly all
@@ -816,7 +872,7 @@ fn face_across(body: &Body, face: usize, edge: usize) -> Result<usize> {
     Ok(across)
 }
 
-/// An edge picked by its index in the body, and its point nearest the pick.
+/// An edge picked by its index in the body, and a point on it that picks it ([`across_edge`]).
 #[derive(Clone, Copy)]
 struct PickedEdge {
     edge: usize,

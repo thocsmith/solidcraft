@@ -1,1 +1,2 @@
 | crates/engine/src/tests/fixtures/offset-curve-each-side-0.73.0.sc | SolidCraft contributors | original test design (three offset curves on a bent sheet, a loft between two of them) saved by SolidCraft 0.73.0 from a command script; no third-party geometry | MIT OR Apache-2.0 |
+| crates/engine/src/tests/fixtures/offset-curve-at-a-corner-0.73.0.sc | SolidCraft contributors | original test design (two offset curves on a bent sheet, each from an edge picked at a corner) saved by SolidCraft 0.73.0 from a command script; no third-party geometry | MIT OR Apache-2.0 |

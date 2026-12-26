@@ -2235,18 +2235,7 @@ pub fn face_offset(st: &ModelState, src: &LinkSource) -> Result<(LinkSource, f64
         solidcraft_sketch::FaceOffsetMeasure::Straight => crate::kernel::OffsetMeasure::Straight,
     };
     let lost = |what: &str| DocError::Invalid(format!("{what} no longer exists"));
-    let (bi, mesh) = body_mesh(st, body, *at)?;
-    let (f, q, d) = nearest_face(&mesh, *at).ok_or_else(|| lost("the face"))?;
-    let size = mesh.bounds().diagonal().max(1e-9);
-    if d > size * 0.25 {
-        return Err(lost("the face"));
-    }
-    let target = st
-        .bodies
-        .get(bi)
-        .filter(|b| !b.body.is_mesh())
-        .ok_or_else(|| DocError::Invalid("an offset curve needs a face of a solid or surface body, not a mesh".into()))?;
-    let face = usize::try_from(f).map_err(|_| DocError::Invalid("face index exceeds platform limit".into()))?;
+    let (target, face, q, size) = offset_face(st, body, *at)?;
     let tol = tolerance.unwrap_or(solidcraft_sketch::FACE_OFFSET_TOLERANCE);
     // on over the faces joined smoothly, or cut at the edge of the face picked, as a release did
     let runs_on = *across_smooth_edges;
@@ -2318,6 +2307,25 @@ pub fn face_offset(st: &ModelState, src: &LinkSource) -> Result<(LinkSource, f64
     Ok((found, size, offset))
 }
 
+/// The face an offset curve's point `at` picks on `body` (the nearest body where that is empty): its
+/// body, its index there, the point moved onto it and the body's size.
+fn offset_face<'a>(st: &'a ModelState, body: &str, at: Vec3) -> Result<(&'a crate::ModelBody, usize, Vec3, f64)> {
+    let lost = |what: &str| DocError::Invalid(format!("{what} no longer exists"));
+    let (bi, mesh) = body_mesh(st, body, at)?;
+    let (f, q, d) = nearest_face(&mesh, at).ok_or_else(|| lost("the face"))?;
+    let size = mesh.bounds().diagonal().max(1e-9);
+    if d > size * 0.25 {
+        return Err(lost("the face"));
+    }
+    let target = st
+        .bodies
+        .get(bi)
+        .filter(|b| !b.body.is_mesh())
+        .ok_or_else(|| DocError::Invalid("an offset curve needs a face of a solid or surface body, not a mesh".into()))?;
+    let face = usize::try_from(f).map_err(|_| DocError::Invalid("face index exceeds platform limit".into()))?;
+    Ok((target, face, q, size))
+}
+
 /// Give `src`, the new values of the offset curve `old`, the side `old` keeps, when both are taken
 /// from the same curve: a change of the distance alone must not pick the side again from a point
 /// the curve has since moved past (#37146). [`face_offset`] uses it only if `src` has the face
@@ -2338,6 +2346,28 @@ pub fn keep_offset_reach(old: &LinkSource, src: &mut LinkSource) {
     if let (LinkSource::FaceOffset { across_smooth_edges: kept, .. }, LinkSource::FaceOffset { across_smooth_edges, .. }) = (old, src) {
         *across_smooth_edges = *kept;
     }
+}
+
+/// Have `src`, the new values of the offset curve `old`, stay on the edge `old` follows when it gives
+/// `old` its second side or takes that away ([`crate::kernel::offset_edge_kept`], #37157): picked at a
+/// corner of the face, one side and both sides can be of different edges there. Only on the face `old`
+/// is on; another face picks its own edge.
+pub fn keep_offset_edge(st: &ModelState, old: &LinkSource, src: &mut LinkSource) -> Result<()> {
+    let LinkSource::FaceOffset { body: old_body, at: old_at, from: old_from, second: had, .. } = old else { return Ok(()) };
+    let LinkSource::FaceOffset { body, at, from, second, .. } = src else { return Ok(()) };
+    let (LinkSource::Edge { at: was, .. }, LinkSource::Edge { at: pick, .. }) = (old_from.as_ref(), from.as_mut()) else { return Ok(()) };
+    if had.is_some() == second.is_some() {
+        return Ok(());
+    }
+    // a face that is not found is refused, or followed no more, by the offset itself
+    let (Ok((of, on, ..)), Ok((target, face, ..))) = (offset_face(st, old_body, *old_at), offset_face(st, body, *at)) else { return Ok(()) };
+    if of.name == target.name
+        && on == face
+        && let Some(inside) = crate::kernel::offset_edge_kept(&target.body, face, *was, *pick, had.is_some())?
+    {
+        *pick = inside;
+    }
+    Ok(())
 }
 
 /// Curve `curve` of sketch `sketch` now runs the other way along the same path: the offset curves

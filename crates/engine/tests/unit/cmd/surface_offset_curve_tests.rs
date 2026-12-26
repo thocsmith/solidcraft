@@ -2056,6 +2056,70 @@ fn offset_curves_saved_by_0_73_0_have_one_side_until_given_a_second() {
     assert!(opened.iter().zip(&made).all(|(now, was)| now.source.second == was.source.second), "{opened:?}");
 }
 
+/// `offset-curve-at-a-corner-0.73.0.sc`, saved by the 0.73.0 release CLI, has the sheet `W` of
+/// `offset_curve_runs_on_across_a_smooth_edge` and the 3D sketch `C` with two offset curves 3 into its
+/// plane, each from an edge picked at a corner of the plane: j1 at (20, 0, 0), where the release took the
+/// border z = 0 (z = 3), j2 at (20, 0, 10), where it took the smooth edge x = 20 (x = 17). Edited, each
+/// stays on its edge under its id (#37157):
+/// - j1 at 4 is z = 4. The border has no other side, so a second side is refused and nothing changes,
+///   though the smooth edge at that corner has one.
+/// - j2 with 4 to the other side is x = 17 and 0.4 rad round the cylinder; one side again, x = 17.
+///
+/// A new curve to both sides picked where j1 was is of the smooth edge. One side again, picked by the
+/// same words, it is x = 17 still, not j1's border, and x = 15 at 5, with the point the sketch keeps.
+#[test]
+fn an_offset_curve_picked_at_a_corner_stays_on_its_edge_when_its_second_side_comes_or_goes() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/offset-curve-at-a-corner-0.73.0.sc");
+    let mut s = crate::session();
+    s.open_stale = Some(Box::new(|_| panic!("nothing view-only is shown")));
+    run(&mut s, "doc.open", json!({ "path": path }));
+    let was = sketch_wires(&s, "C");
+    assert_eq!(was.len(), 2);
+    let said = s.settle_recheck(true).join(" ");
+    assert!(!said.contains("came out differently") && !said.contains("Saved Model"), "{said}");
+    assert_same_wires(&sketch_wires(&s, "C"), &was);
+
+    run(&mut s, "sketch.edit", json!({"sketch": "C"}));
+    let off = |z: f64, more: Value| {
+        let mut p = json!({"face": [10, 0, 5], "body": "W", "from": {"edge": [20, 0, z]}, "distance": 3});
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        p
+    };
+    // each curve of the reply, all of its points where `at` says
+    let is = |s: &Session, r: &Value, first: &str, at: &[&dyn Fn(&Vec3) -> f64]| {
+        let pieces = wire_points(s, r, 8);
+        assert_eq!((pieces.len(), &r["wires"][0]), (at.len(), &json!(first)), "{r}");
+        for (p, off_by) in pieces.iter().zip(at) {
+            assert!(p.iter().all(|q| off_by(q).abs() < 0.02), "{p:?}");
+        }
+    };
+    let x_17 = |p: &Vec3| (p.x - 17.0).det_hypot(p.y);
+    let round = |p: &Vec3| (p.x - 20.0 - 10.0 * 0.4f64.det_sin()).det_hypot(p.y - 10.0 + 10.0 * 0.4f64.det_cos());
+    let r = run(&mut s, "surface.offset_curve", off(0.0, json!({"distance": 4, "link": "j1"})));
+    is(&s, &r, "w1", &[&|p| (p.z - 4.0).det_hypot(p.y)]);
+    for more in [json!({"distance2": 4, "link": "j1"}), json!({"both_sides": true, "link": "j1"})] {
+        let e = s.execute("surface.offset_curve", &off(0.0, more)).unwrap_err().to_string();
+        assert!(e.contains("the face ends at this edge"), "{e}");
+        assert!(sketch_wires(&s, "C").iter().filter(|w| w.id == "w1").flat_map(|w| &w.pts).all(|p| (p.z - 4.0).abs() < 1e-6));
+    }
+    let r = run(&mut s, "surface.offset_curve", off(10.0, json!({"distance2": 4, "link": "j2"})));
+    is(&s, &r, "w2", &[&x_17, &round]);
+    let r = run(&mut s, "surface.offset_curve", off(10.0, json!({"both_sides": false, "link": "j2"})));
+    is(&s, &r, "w2", &[&x_17]);
+
+    let r = run(&mut s, "surface.offset_curve", off(0.0, json!({"distance2": 4})));
+    let (link, first) = (r["link"].as_str().unwrap().to_string(), r["wires"][0].as_str().unwrap().to_string());
+    is(&s, &r, &first, &[&x_17, &round]);
+    let r = run(&mut s, "surface.offset_curve", off(0.0, json!({"both_sides": false, "link": link})));
+    is(&s, &r, &first, &[&x_17]);
+    run(&mut s, "sketch.finish", json!({}));
+    change_offsets(&mut s, "C", &[(link.as_str(), json!({"distance": 5}))]);
+    let wires = sketch_wires(&s, "C");
+    assert_eq!(wires.len(), 3, "{wires:?}");
+    let last = wires.iter().find(|w| w.id == first).unwrap();
+    assert!(last.pts.iter().all(|p| (p.x - 15.0).abs() < 1e-6), "{:?}", last.pts);
+}
+
 /// A new offset runs on across a smooth edge and saves that it does. `across_smooth_edges` false cuts
 /// it at its face's edge: 20 long on the sheet of `offset_curve_runs_on_across_a_smooth_edge`, not
 /// 20 + 5 π. An edit that leaves the option out keeps either, one that gives it switches, and the

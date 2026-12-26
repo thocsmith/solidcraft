@@ -580,6 +580,7 @@ pub use offset_curve::FaceOffset;
 pub use offset_curve::OffsetFrom;
 pub use offset_curve::OffsetMeasure;
 pub use offset_curve::OffsetPiece;
+pub use offset_curve::offset_edge_kept;
 pub use offset_curve::offset_on_face;
 pub use offset_curve::offset_on_face_alone;
 pub use offset_curve::offset_on_face_both;

@@ -2029,6 +2029,14 @@ pub fn offset_on_face_both(
     refused("offset on face")
 }
 
+/// The point that keeps an offset from an edge on the edge it follows when its second side comes or goes.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn offset_edge_kept(_body: &Body, _face: usize, _was: Vec3, _at: Vec3, _both: bool) -> Result<Option<Vec3>> {
+    refused("offset on face")
+}
+
 /// Where a loft end's arrows point: unanswered in the stub build.
 #[must_use]
 pub fn loft_end_arrows(_given: &solidcraft_kernel_api::op_values::LoftArrowsGiven) -> Option<(Vec3, Option<Vec3>)> {

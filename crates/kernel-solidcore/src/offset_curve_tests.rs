@@ -351,6 +351,43 @@ fn an_offset_to_both_sides_of_an_edge_needs_a_face_across_it() {
     assert!(e.contains("meets itself"), "{e}");
 }
 
+/// An edge picked at a corner of its face (#37157). On the sheet of the test above, (20, 0, 0) is the
+/// end of the plane's border z = 0 and of the smooth edge x = 20. One side, 3, is of the border: z =
+/// 3. Both sides are of the edge with a face across: x = 17 and 0.3 rad round the cylinder. The point
+/// kept for them is a tenth of that edge in, (20, 0, 1), from which one side alone is x = 17 as well.
+/// Given its second side, the first stays on the border, by the point (18, 0, 0) a tenth of it in, and
+/// both sides from there are refused. With the second taken away it stays on the smooth edge. A point
+/// inside an edge, and one on another edge than the one followed, stay as picked.
+#[test]
+fn an_edge_picked_at_a_corner_stays_the_edge_when_its_other_side_comes_or_goes() {
+    let quarter = Seg2::Arc { center: Vec2::new(20.0, 10.0), radius: 10.0, start: -PI / 2.0, sweep: PI / 2.0 };
+    let body = extrude_sheet(&Plane::XY, &[vec![Seg2::Line { a: Vec2::new(0.0, 0.0), b: Vec2::new(20.0, 0.0) }, quarter]], 0.0, 10.0).unwrap();
+    let toward = Vec3::new(10.0, 0.0, 5.0);
+    let face = face_at(&body, toward);
+    let [corner, middle] = [Vec3::new(20.0, 0.0, 0.0), Vec3::new(20.0, 0.0, 5.0)];
+    let one = |at: Vec3| offset_on_face_to(&body, face, OffsetFrom::Edge(at), 3.0, toward, TOL, false).unwrap();
+    let both = |at: Vec3| offset_on_face_both(&body, face, OffsetFrom::Edge(at), [3.0, 3.0], toward, TOL, false, OffsetMeasure::Surface, true);
+    let at_17 = |r: &FaceOffset| r.curves.iter().flat_map(|c| points(c, 16)).all(|p| (p.x - 17.0).det_hypot(p.y) < 1e-4);
+    let alone = one(corner);
+    // over the joined faces the border runs on round the cylinder: on the plane it is z = 3
+    assert!(alone.curves.iter().flat_map(|c| points(c, 16)).all(|p| (p.z - 3.0).abs() < 1e-3), "{alone:?}");
+    let r = both(corner).unwrap();
+    assert!(at_17(&r), "{r:?}");
+    let inside = r.edge_at.unwrap();
+    assert!(inside.dist(Vec3::new(20.0, 0.0, 1.0)) < 1e-9, "{inside:?}");
+    assert!(at_17(&one(inside)));
+
+    let kept = |was: Vec3, at: Vec3, both: bool| offset_edge_kept(&body, face, was, at, both).unwrap();
+    let border = kept(corner, corner, false).unwrap();
+    assert!(border.dist(Vec3::new(18.0, 0.0, 0.0)) < 1e-9, "{border:?}");
+    let e = both(border).unwrap_err().to_string();
+    assert!(e.contains("the face ends at this edge"), "{e}");
+    for was in [corner, inside] {
+        assert!(kept(was, corner, true).unwrap().dist(inside) < 1e-9);
+    }
+    assert_eq!([kept(middle, middle, false), kept(middle, middle, true), kept(corner, middle, false)], [None; 3]);
+}
+
 /// Both sides of an edge are of that edge alone (#37157). The sheet of the test above 20 high, its
 /// plane taken away above z = 10: from the edge they share, x = 20 up to z = 10, one side runs on along
 /// the cylinder's own border above it, z 10 to 20, whose offset lies on the cylinder. To both sides

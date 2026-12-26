@@ -138,6 +138,7 @@ fn offset_curve(s: &mut Session, p: &Value) -> Result<Value> {
                     solidcraft_doc::project::keep_offset_reach(old, src);
                 }
                 let kept = keeps_second && keep_second_side(old, src);
+                solidcraft_doc::project::keep_offset_edge(st, old, src)?;
                 report(st, src).map_err(|e| match e {
                     // the edit said nothing of a second side (the window has no field for it): what
                     // takes it away, as the way out
