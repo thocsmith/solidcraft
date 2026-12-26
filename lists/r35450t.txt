@@ -1,6 +1,9 @@
-ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- offset_curve inset several_faces iso surface_extend
-integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- offset_curve offset_curves distance_expression spline_is_reversed spline_reverse offset_distance straight_distance offset_rings repair_link repaired_link sketch_3d inset 3d_blend saved_by_0_7 unit::schema
-clip|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings
+chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sketch|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- link wire blend
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- offset on_face link clipboard wire constraint cache eval_cost format::
+weld|root|cargo test -p solidcraft-feature-weld --lib --no-fail-fast -- spot a_row
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- component_clone sketch_project sketch_links blend_curve3d face_offset schemas_and_the_key_check_agree hostile_params_never_panic params_docs
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
