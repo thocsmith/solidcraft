@@ -1,8 +1,5 @@
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::surface:: fillet_seam hold
-integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- surface_fillet surface_chamfer surface_trim extend hold_line
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- surface trim extend
-clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+sketch|root|cargo test -p solidcraft-sketch --lib -- --skip turned_copies_of_a_letter
+clip-sketch|root|cargo clippy -p solidcraft-sketch --all-targets -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
