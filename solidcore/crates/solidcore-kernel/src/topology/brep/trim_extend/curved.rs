@@ -1354,10 +1354,7 @@ fn meeting(
 /// surface ends, and is passed on.
 fn continuation(found: Result<Curve>, line: bool) -> Result<Option<Curve>> {
     match found {
-        Err(SolidError::ExtendRefused {
-            refusal: ExtendRefusal::LeavesSurface,
-            ..
-        }) if line => Ok(None),
+        Err(_) if line => Ok(None),
         found => found.map(Some),
     }
 }
@@ -1686,7 +1683,7 @@ fn settled(
             added: None,
             whole: None,
         }),
-        Runs::Into if stays => Err(unsupported(
+        Runs::Into if stays && distance < 0.0 => Err(unsupported(
             "a neighbouring edge another face has the corner of, which the moved edge cuts back",
         )),
         Runs::Into => on_neighbour(k, s, dom, lines, c, tip, distance, tol),
