@@ -1,10 +1,9 @@
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- fitted rigor moved round transform blend_corner
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- offset format::
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- offset definition
-clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
-fmt-sc|sc|cargo fmt --all --check
+eng-new|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- midsurface_steps_tests
+cli|root|cargo build -p solidcraft-cli
+hand|root|python3 ~/verify.py run target/debug/solidcraft-cli ~/cases.json --vary small,large,turn,far,undo,saved --timeout 300 --jobs 3
+default|root|python3 ~/verify.py compare ~/default-073.json target/debug/solidcraft-cli ~/default.json --vary small,large,turn,far --timeout 300 --jobs 3
+units|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- schema:: length_fields frames
+panic|sc|bash ~/drafts-panic-sites.sh
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
