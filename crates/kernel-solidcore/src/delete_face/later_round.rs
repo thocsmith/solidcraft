@@ -73,6 +73,7 @@ fn turns(body: &Body, e: usize, f: usize, g: usize) -> bool {
 /// tangent chain, not a later one). `by` with no one radius (a free-form face itself) takes any
 /// later round.
 pub(super) fn corner_patch(body: &Body, rec: &Brep, del: &BTreeSet<usize>) -> Option<(usize, usize)> {
+    let _t = solidcraft_profile::span("dbg", "corner_patch");
     let tol = crate::body::round_edge_tolerance_at(body.size());
     let mut found = BTreeSet::new();
     for &by in del {
@@ -112,6 +113,7 @@ fn across(rec: &Brep, f: usize) -> Vec<(usize, usize)> {
 /// sharp edge) is new. `None` where the later round cannot be found, a step does not go, or the
 /// result does not check valid; a stop is passed on.
 pub(super) fn heal_through_later_round(body: &Body, rec: &Brep, del: &BTreeSet<usize>, patch: usize) -> Result<Option<Through>> {
+    let _t = solidcraft_profile::span("dbg", "heal_through_later_round");
     // Its own steps are Delete Faces: one that meets another later round's patch is refused,
     // never healed this way again (two rounds each ending in the other's patch would not end).
     let Some(_inside) = Inside::enter() else { return Ok(None) };
@@ -340,6 +342,7 @@ pub(super) enum Through {
 /// later round that could not run on round the sharp corner) or parts the body's skin; a stop is
 /// passed on.
 pub(super) fn heal_round_by_round(body: &Body, rec: &Brep, del: &BTreeSet<usize>) -> Result<Option<Body>> {
+    let _t = solidcraft_profile::span("dbg", "heal_round_by_round");
     // Also inside [`heal_through_later_round`], where another later round still holds one of the
     // rounds once the first is off. It ends: each step has fewer rounds to take off.
     let rounds = apart(rec, del);
@@ -420,6 +423,7 @@ fn past_later_neighbour(
     steps: &[History],
     picked: &[usize],
 ) -> Result<Option<(Body, Vec<History>, bool)>> {
+    let _t = solidcraft_profile::span("dbg", "past_later_neighbour");
     let stopped = || solidcraft_smlib::stop::current().is_some_and(|s| s.is_stopped());
     let refs: Vec<&History> = steps.iter().collect();
     let crec = current.record();
@@ -537,6 +541,7 @@ struct Undone {
 /// face, not by the feature alone, and the piece done again would not be the feature's whole
 /// change once the face is gone (a window cut into the volume a deleted round took away).
 fn undo_near(body: &Body, made: &BTreeSet<usize>, margin: f64, earlier: &Body, all_kept: bool, apart: &BTreeSet<usize>) -> Result<Option<Undone>> {
+    let _t = solidcraft_profile::span("dbg", "undo_near");
     let stopped = || solidcraft_smlib::stop::current().is_some_and(|s| s.is_stopped());
     let boolean = |a: &Body, b: &Body, op: crate::BoolOp| -> Result<Option<Option<Body>>> {
         match crate::boolean(a, b, op) {
@@ -731,6 +736,7 @@ fn middle(body: &Body, e: usize, stopped: impl Fn() -> bool) -> Result<Option<Ve
 /// Whether `body` checks valid ([`crate::validation::failing_check`]); a check that does not
 /// finish is a refusal, a stop passed on.
 fn passes(body: &Body, stopped: impl Fn() -> bool) -> Result<bool> {
+    let _t = solidcraft_profile::span("dbg", "passes");
     match crate::validation::failing_check(body) {
         Ok(checked) => Ok(matches!(checked, crate::validation::Checked::Passed)),
         Err(err) if stopped() => Err(err),

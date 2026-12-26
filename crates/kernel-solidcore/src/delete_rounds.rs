@@ -109,8 +109,10 @@ pub fn delete_rounds(body: &Body, limit: f64, before: Vec<Option<(usize, Body)>>
             taken.extend(ask);
         } else {
             let on = steps.last().unwrap_or(body);
+            let began = std::time::Instant::now();
             let healed =
                 if steps.is_empty() { knowing_earlier_bodies(before.clone(), || delete_faces(on, &faces)) } else { delete_faces(on, &faces) };
+            eprintln!("ASK {} sets {:?} faces, step {}: {:.2} s {}", ask.len(), faces.len(), steps.len(), began.elapsed().as_secs_f64(), match &healed { Ok(_) => "ok".into(), Err(e) => e.to_string() });
             match healed {
                 Ok(healed) => {
                     now.step(&healed)?;

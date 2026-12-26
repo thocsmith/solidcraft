@@ -74,6 +74,7 @@ fn tries_beside(places: &[usize], attempt: &solidcore_ops::trim::ExtensionTry<'_
 
 /// Extend the supports of a recognized feature. Carry the original face and edge names into the repaired body.
 fn heal_from_extensions(body: &Body, selected: &BTreeSet<usize>, neighbours: &BTreeSet<usize>, closing: Closing) -> Result<Option<Body>> {
+    let _t = solidcraft_profile::span("dbg", "heal_from_extensions");
     let Some(form) = body.ops_body() else { return Ok(None) };
     let (operand, order) = &*form;
     let picks: Vec<_> = selected.iter().copied().collect();
@@ -125,6 +126,7 @@ fn round_junction_faces(
     selected: &BTreeSet<usize>,
     adjacent: &impl Fn(usize) -> BTreeSet<usize>,
 ) -> Option<BTreeSet<usize>> {
+    let _t = solidcraft_profile::span("dbg", "round_junction_faces");
     let mut removed = selected.clone();
     let mut has_corner = false;
     for &face in selected {
@@ -267,6 +269,7 @@ fn round_radius(rec: &Brep, f: usize) -> Option<f64> {
 /// along their edge, and is no wider a round than the picked ones (a curved wall a round is
 /// tangent to is not one of them). As `(f, by)`, the lowest first.
 fn next_in_chain(body: &Body, rec: &Brep, del: &BTreeSet<usize>) -> Option<(usize, usize)> {
+    let _t = solidcraft_profile::span("dbg", "next_in_chain");
     // A free-form round has no radius to compare by, so the picked ones that have one decide.
     let picked: Vec<f64> = del.iter().filter_map(|&d| round_radius(rec, d)).collect();
     let alike = |f: usize| round_radius(rec, f).is_none_or(|a| picked.is_empty() || picked.iter().any(|b| (a - b).abs() <= 1e-6 * a.max(1.0)));
@@ -288,6 +291,7 @@ std::thread_local! {
 
 /// The refusal for a gap that a curved neighbour `f` of face `by` cannot close.
 fn curved_refusal(body: &Body, rec: &Brep, del: &BTreeSet<usize>, by: usize, f: usize) -> KernelError {
+    let _t = solidcraft_profile::span("dbg", "curved_refusal");
     #[cfg(test)]
     WORDED.with(|n| n.set(n.get() + 1));
     let next = (round_chain(rec, del)).then(|| next_in_chain(body, rec, del)).flatten();
@@ -880,6 +884,7 @@ pub fn delete_faces_grown(body: &Body, faces: &[usize]) -> Result<Grown> {
 /// selection is not that shape, a neighbour is curved, or the heal or its check refuses; a stop
 /// is passed on.
 fn heal_rebounding(body: &Body, faces: &[usize]) -> Result<Option<Body>> {
+    let _t = solidcraft_profile::span("dbg", "heal_rebounding");
     let healed = guard("delete face", || {
         body.require_brep("Delete Face")?;
         let rec = crate::native::brep_record(body)?;
@@ -990,6 +995,7 @@ const OPEN_GAP: &str = "the neighbouring faces do not close the gap";
 /// [`delete_faces`] never takes away a face that was not picked ([`delete_faces_grown`] takes
 /// these). `None` keeps the plain refusal.
 fn open_gap_with_faces_to_add(body: &Body, faces: &[usize]) -> Option<KernelError> {
+    let _t = solidcraft_profile::span("dbg", "open_gap_with_faces_to_add");
     let rec = crate::native::shared_brep_record(body).ok()?;
     let del: BTreeSet<usize> = faces.iter().copied().collect();
     let stranded = stranded_faces(&rec, &del);
@@ -1147,6 +1153,7 @@ fn ring_of_rounds_off(body: &Body, faces: &[usize]) -> Result<Option<Body>> {
 /// floor, as a round does: a chamfer or a hole's wall is no round, and its refusal stands. A round
 /// may also have an edge that is not smooth, where it runs past a corner onto the next wall.
 fn heal_ring_of_rounds(body: &Body, faces: &[usize]) -> Result<Option<Body>> {
+    let _t = solidcraft_profile::span("dbg", "heal_ring_of_rounds");
     let rec = crate::native::brep_record(body)?;
     let del: BTreeSet<usize> = faces.iter().copied().collect();
     if del.iter().any(|&f| f >= rec.faces.len()) || !round_chain(&rec, &del) || curved_neighbour(&rec, &del, |_| false).is_none() {
@@ -1203,6 +1210,7 @@ type Join<'a> = &'a dyn Fn(&Body, &[usize]) -> Result<Option<(Body, History)>>;
 /// [`heal_selection_with`] with the join [`rejoin_split_pieces`] asks for given (`join`), so a test
 /// can refuse it.
 fn heal_selection_joining(body: &Body, faces: &[usize], cone: bool, join: Join<'_>) -> Result<Body> {
+    let _t = solidcraft_profile::span("dbg", "heal_selection_joining");
     body.require_brep("Delete Face")?;
     let rec = crate::native::shared_brep_record(body)?;
     let n = rec.faces.len();
@@ -1223,7 +1231,7 @@ fn heal_selection_joining(body: &Body, faces: &[usize], cone: bool, join: Join<'
     // Classified before any healing: a curved neighbour the healer cannot take goes to fillet
     // removal. A record the healer cannot assemble takes none, so its error stands only when
     // every neighbour is planar.
-    let gap = guard("delete face", || Gap::new(&rec, &del, size, body));
+    let gap = { let _t = solidcraft_profile::span("dbg", "gap_new"); guard("delete face", || Gap::new(&rec, &del, size, body)) };
     // Gap::new fails only where main's healer failed before its first feature heal (no
     // assembly, or no neighbours), so these keep main's order.
     if let Ok(g) = &gap
@@ -1332,6 +1340,7 @@ fn heal_selection_joining(body: &Body, faces: &[usize], cone: bool, join: Join<'
 /// goes on as it did, so no delete the corner solve closed is refused for it. A stop is passed
 /// on. The result's history is over `[body]`: the joined face comes from the pieces it is made of.
 fn rejoin_split_pieces(body: &Body, rec: &Brep, del: &BTreeSet<usize>, size: f64, join: Join<'_>) -> Result<Option<Body>> {
+    let _t = solidcraft_profile::span("dbg", "rejoin_split_pieces");
     let n = rec.faces.len();
     let tol = (size * 1e-7).max(1e-9) * 100.0;
     let plane = |f: usize| surf_of(rec, f).filter(|s| matches!(s, Surf::Plane { .. }));
@@ -1400,6 +1409,7 @@ fn confirm_planar_heal(
     walls: Option<&HashMap<usize, (Vec3, f64)>>,
     healed: Body,
 ) -> Result<Body> {
+    let _t = solidcraft_profile::span("dbg", "confirm_planar_heal");
     let unverified = match checked_locally(body, &healed) {
         Ok(None) => return Ok(healed),
         Ok(Some(failure)) => Unverified::Failed(failure),
@@ -1444,6 +1454,7 @@ fn stopped() -> bool {
 /// because SMLib refuses `result` ([`crate::validation::Checked::gate`]), is the error why, never
 /// a pass.
 fn checked_locally(input: &Body, result: &Body) -> Result<Option<crate::validation::CheckFailure>> {
+    let _t = solidcraft_profile::span("dbg", "checked_locally");
     let Some(history) = result.history() else { return crate::validation::failing_check(result)?.gate() };
     let (before, after) = (input.record(), result.record());
     let mut faces: BTreeSet<usize> = history
@@ -1487,6 +1498,7 @@ fn checked_locally(input: &Body, result: &Body) -> Result<Option<crate::validati
 /// solidcore-ops form of the body, or the check's own error) is the error why, never a pass: the
 /// caller then does not take the result.
 fn crossing_loop(body: &Body, faces: &[usize]) -> Result<Option<crate::validation::CheckFailure>> {
+    let _t = solidcraft_profile::span("dbg", "crossing_loop");
     let form = body.ops_body_result("Delete Face's loop check", || fail("a mesh has no loops to check"))?;
     let (operand, order) = &*form;
     #[cfg(test)]
@@ -1688,6 +1700,7 @@ enum ConeRun {
 }
 
 fn heal_by_cone(body: &Body, faces: &[usize]) -> Result<Option<Body>> {
+    let _t = solidcraft_profile::span("dbg", "heal_by_cone");
     Ok(match cone_run(body, faces, true)? {
         ConeRun::Healed(healed) => Some(*healed),
         ConeRun::Not | ConeRun::Blocked | ConeRun::Unchecked => None,
@@ -1703,6 +1716,7 @@ fn heal_by_cone(body: &Body, faces: &[usize]) -> Result<Option<Body>> {
 /// Any other selection's `healed` is given back as it is, as is one where the cone's way cannot
 /// be tested.
 fn cone_past_floor(body: &Body, faces: &[usize], healed: Body) -> Result<Body> {
+    let _t = solidcraft_profile::span("dbg", "cone_past_floor");
     let clear = guard("delete face", || {
         let Some(run) = cone_run_on(body, faces)?.filter(|run| !run.blocked) else { return Ok(true) };
         let Some(cut) = &run.plug.cut else { return Ok(true) };
@@ -2013,6 +2027,7 @@ fn cone_run(body: &Body, faces: &[usize], past_floor: bool) -> Result<ConeRun> {
 /// selection is not that shape, or the cut fails, or its check fails or cannot run; a stopped
 /// boolean or check is passed on as the stop.
 fn heal_by_flat_cap(body: &Body, faces: &[usize]) -> Result<Option<Body>> {
+    let _t = solidcraft_profile::span("dbg", "heal_by_flat_cap");
     use solidcore_ops::flat_cap::slab;
     let rec = crate::native::brep_record(body)?;
     let del: BTreeSet<usize> = faces.iter().copied().collect();
@@ -2147,6 +2162,7 @@ fn heal_extending_curved(body: &Body, rec: &Brep, del: &BTreeSet<usize>) -> Resu
 /// The gap `del` leaves closed by its neighbours, extended as `closing` says, where every face
 /// that was not picked is still in the result ([`heal_extending_curved`]).
 fn heal_extending(body: &Body, rec: &Brep, del: &BTreeSet<usize>, closing: Closing) -> Result<Option<Body>> {
+    let _t = solidcraft_profile::span("dbg", "heal_extending");
     let neighbours: BTreeSet<usize> =
         rec.edges.iter().map(faces_of).filter(|fs| fs.iter().any(|f| del.contains(f))).flatten().filter(|f| !del.contains(f)).collect();
     let ring = matches!(closing, Closing::Ring);
@@ -2180,6 +2196,7 @@ fn heal_extending(body: &Body, rec: &Brep, del: &BTreeSet<usize>, closing: Closi
 /// no area goes with the round ([`delete_fillet_chain`]). Where solidcore cannot tell, `del`
 /// as it is.
 fn with_faces_left_without_area(body: &Body, del: &BTreeSet<usize>) -> Result<BTreeSet<usize>> {
+    let _t = solidcraft_profile::span("dbg", "with_faces_left_without_area");
     let Some(form) = body.ops_body() else { return Ok(del.clone()) };
     let picks: Vec<usize> = del.iter().copied().collect();
     let find = || solidcore_ops::trim::faces_left_without_area(&form.0, &form.1, &picks);
@@ -2226,6 +2243,7 @@ fn slit_end_dangles(rec: &Brep, e: u32) -> bool {
 /// steps over `[input]`. `None` where the merge fails or leaves a slit: a body the next delete
 /// beside it would open is no result. A stop is passed on.
 fn without_slits(input: &Body, healed: Body) -> Result<Option<Body>> {
+    let _t = solidcraft_profile::span("dbg", "without_slits");
     let record = crate::native::shared_brep_record(&healed)?;
     if !has_slit(&record) {
         return Ok(Some(healed));
@@ -2256,6 +2274,7 @@ fn slit_merged(input: &Body, healed: &Body, merged: Result<Body>) -> Result<Opti
 /// turned faces, a straight round growing into rolling-ball corners, a feature between a
 /// sphere and a plane. A heal's refusal is returned, not passed over.
 fn heal_features(body: &Body, rec: &Brep, del: &BTreeSet<usize>, gap: &Gap) -> Result<Option<Body>> {
+    let _t = solidcraft_profile::span("dbg", "heal_features");
     let neighbours = &gap.neighbours;
     let plane = |f: &usize| matches!(surf_of(rec, *f), Some(Surf::Plane { .. }));
     if neighbours.len() == 2
@@ -3359,6 +3378,7 @@ fn round_chain(rec: &Brep, del: &BTreeSet<usize>) -> bool {
 /// Retain the identity of every surviving face, including supports that ran on to the sharp
 /// edges. An edge that used to bound the removed chain is now the meeting of its supports.
 fn delete_fillet_chain(body: &Body, selected: &BTreeSet<usize>) -> Result<Option<Body>> {
+    let _t = solidcraft_profile::span("dbg", "delete_fillet_chain");
     let Some(form) = body.ops_body() else { return Ok(None) };
     let faces = selected.iter().copied().collect::<Vec<_>>();
     let edit = || solidcore_ops::blend::delete_fillet_chain(&form.0, &form.1, &faces);
