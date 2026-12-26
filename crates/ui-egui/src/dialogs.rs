@@ -1300,6 +1300,11 @@ fn adopt_dialog(app: &mut SolveApp, mut prepared: solidcraft_engine::ComputedCom
         prepared.coalesce_undo("Align");
     } else if d.editing.is_none() && matches!(d.kind, Kind::Surface(crate::dialogs_surface::Surf::SplitFace { .. })) {
         prepared.coalesce_undo("Split Face");
+    } else if matches!(d.kind, Kind::SketchModify(crate::sketch_modify_ui::Mod::Move { .. }))
+        && crate::sketch_modify_ui::several_destinations(&d.inputs, &d.extra)
+    {
+        // One command for each To point (#36933), one Undo for all the copies.
+        prepared.coalesce_undo("Move/Copy Sketch Entities");
     }
     let revision = app.session.revision;
     let replies = app.session.accept_commands(prepared).map_err(|e| e.to_string())?;
@@ -14635,6 +14640,12 @@ pub(crate) fn face_sel_shown_on(s: &Session, body: &str, p0: Vec3) -> Option<Sel
     face_sel_on(s, Some(body), p0)
 }
 
+/// [`edge_sel_on`], on the body called `body` only, of a point already where the model shows it.
+pub(crate) fn edge_sel_shown_on(s: &Session, body: &str, p0: Vec3) -> Option<Sel> {
+    let _world = WorldRefill::start();
+    edge_sel_on(s, Some(body), p0)
+}
+
 /// [`face_sel`], searching only the body called `only` when given (a pick saved on that body).
 pub(crate) fn face_sel_on(s: &Session, only: Option<&str>, p0: Vec3) -> Option<Sel> {
     use solidcraft_engine::kernel::{self, FaceSurface};
@@ -17654,6 +17665,7 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
                 .or_else(|| crate::dialogs_frame::trim_for_feature(app, other))
                 .or_else(|| crate::dialogs_gusset::for_feature(app, other, f.component, &feature_frame(s, f.component)))
                 .or_else(|| crate::dialogs_frame_plate::for_feature(app, other, f.component, &feature_frame(s, f.component)))
+                .or_else(|| crate::dialogs_surface::untrim_for_feature(app, &f, &feature_frame(s, f.component)))
                 .or_else(|| crate::dialogs_surface::for_feature(app, other, &feature_frame(s, f.component), &f.face_names))?;
             let mut d = Dialog::new(kind, inputs);
             d.extra = extra;

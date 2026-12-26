@@ -385,19 +385,27 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             };
             round_seam_where_shown(doc, st, f, [a, b], *picks_on_bodies, *trim, *extend, &round)
         }
-        FeatureKind::SurfaceChamfer { a, b, distance, distance2, angle, flip, trim, extend, picks_on_bodies, up } => {
+        FeatureKind::SurfaceChamfer { a, b, distance, distance2, angle, reference, flip, trim, extend, picks_on_bodies, up } => {
             let d = val(vals, distance, Kind::Length)?;
             if !(d.is_finite() && d > 0.0) {
                 return Err(DocError::Invalid("Surface Chamfer: the distance must be positive".into()));
             }
-            let two_sided = distance2.is_some() || angle.is_some();
-            if two_sided && up.is_some_and(|up| !crate::is_direction(up)) {
+            let by_up = f.kind.chamfers_by_up();
+            if by_up && up.is_some_and(|up| !crate::is_direction(up)) {
                 return Err(DocError::Invalid("Surface Chamfer: the up saved with it is not a direction: pick one of its surfaces again".into()));
             }
-            // In the frame the two are cut in, as the sewn body is.
-            let first = kernel::FirstFace { along: up.map(|[x, y, z]| Vec3::new(x, y, z)), flip: *flip };
+            // A surface is sewn before a solid's faces ([`round_to_faces`]), otherwise `a` before `b`
+            // ([`mutual_trim`]).
+            let place_of_a = usize::from(!st.body(&a.body).is_some_and(|m| m.body.is_surface()));
+            let sewn_from = match reference {
+                crate::ChamferReference::Upward => None,
+                crate::ChamferReference::First => Some(place_of_a),
+                crate::ChamferReference::Second => Some(1 - place_of_a),
+            };
+            // `up` is in the frame the two are cut in, as the sewn body is.
+            let first = kernel::FirstFace { along: up.map(|[x, y, z]| Vec3::new(x, y, z)), flip: *flip, sewn_from };
             let bevel = |body: &kernel::Body, seams: &[Vec<Vec3>], whole: bool| {
-                if two_sided && whole {
+                if by_up && whole {
                     one_reference_along_each_seam(body, seams, first)?;
                 }
                 super::chamfer_with(vals, body, &seams.concat(), d, distance2, angle, first)
@@ -1869,16 +1877,24 @@ fn untrim_faces(doc: &Document, st: &mut ModelState, f: &Feature, picks: &[Untri
     {
         let modelled: &ModelState = st;
         let shown = if copied.iter().any(|pick| pick.shown_pick) { Some(crate::eval::state_in_frame(doc, modelled, f.component)?) } else { None };
-        let mut seen: Vec<(&str, usize)> = Vec::new();
+        // The faces copied so far, as the bodies are modelled: a body may number its faces otherwise
+        // where it is shown (the kernel makes some anew to move them), so two picks of one body in
+        // different frames are told apart on the modelled one, each point taken back to it.
+        let mut seen: Vec<(&str, Option<usize>)> = Vec::new();
         for &pick in &copied {
             let from = shown.as_deref().filter(|_| pick.shown_pick).unwrap_or(modelled);
             let mb = from.body(&pick.body).ok_or_else(|| DocError::Unknown(format!("body `{}`", pick.body)))?;
             let fi = find(mb, pick).map_err(|e| named(pick, e))?;
-            if seen.contains(&(pick.body.as_ref(), fi)) {
+            let on_model = match modelled.body(&pick.body).filter(|_| pick.shown_pick) {
+                Some(own) => crate::mat_inverse(&crate::eval::shown_in_frame(doc, f.component, own)?)
+                    .and_then(|back| crate::appearance::face_index_at(own, crate::apply_point(&back, pick.point.0))),
+                None => Some(fi),
+            };
+            if on_model.is_some() && seen.contains(&(pick.body.as_ref(), on_model)) {
                 again.push(pick);
                 continue;
             }
-            seen.push((pick.body.as_ref(), fi));
+            seen.push((pick.body.as_ref(), on_model));
             // (a copy leaves its body as it was: no face of it with free edges)
             let (copy, _) = one(mb, fi, pick, false).map_err(|e| named(pick, e))?;
             made.push(mb.traced().then(copy));
@@ -2751,14 +2767,15 @@ fn seam_point(p: Vec3) -> String {
 }
 
 /// A two-sided Surface Chamfer (`distance` along the reference surface, `distance2` or `angle` on
-/// the other) of the seams of `sewn` (each its edges' middles), refused where the reference
-/// surface would change partway along a seam. The reference is chosen at each edge by `first` (the
+/// the other) whose `reference` is upward, of the seams of `sewn` (each its edges' middles),
+/// refused where the reference surface would change partway along a seam. The reference is chosen at each edge by `first` (the
 /// face whose normal there points most upward, the design's +Z when the chamfer was made, most
 /// downward with `flip`, as the chamfer builds it: [`kernel::sewn_seam_changing_chamfer_side`]);
 /// along a seam that crosses faces leaning in turn more and less than the other surface's, it
 /// would be one surface at some edges and the other at the rest, the two distances swapping sides
 /// partway along. Which way a sewn face points is the stitch's choice, so such a swap is no result
-/// to build: the seam is refused, naming it, and an equal bevel (`distance` alone) builds it.
+/// to build: the seam is refused, naming it, and an equal bevel (`distance` alone) builds it, as
+/// does a `reference` that names the surface.
 fn one_reference_along_each_seam(sewn: &kernel::Body, seams: &[Vec<Vec3>], first: kernel::FirstFace) -> Result<()> {
     let Some(k) = kernel::sewn_seam_changing_chamfer_side(sewn, seams, first)? else { return Ok(()) };
     let at = seams.get(k).and_then(|seam| seam.first()).map(|p| seam_point(*p)).unwrap_or_default();
@@ -2766,7 +2783,7 @@ fn one_reference_along_each_seam(sewn: &kernel::Body, seams: &[Vec<Vec3>], first
     Err(DocError::Invalid(format!(
         "Surface Chamfer: along the seam through {at} mm the reference surface (the one whose normal points most {way}, chosen at each \
          edge of the seam) is one surface at some edges and the other at the rest, so the two distances would swap sides partway along \
-         the seam: give `distance` alone for an equal bevel, which builds it"
+         the seam: give `distance` alone for an equal bevel, which builds it, or set `reference` to first or second"
     )))
 }
 
@@ -3858,6 +3875,61 @@ mod tests {
             super::super::append_warning(&mut warning, said);
         }
         assert!(warning.as_deref().is_some_and(|w| w.starts_with("earlier; the edge at")), "{warning:?}");
+    }
+
+    /// Two picks of one body in different frames are told apart by the face they are on, not by its
+    /// number in each frame. A 40 × 20 × 10 box in a part shown 100 along x, its shown body
+    /// numbered otherwise (the box turned by 180° about its middle, which is the same box with the
+    /// numbers of its ends swapped, as a move that makes a body anew may leave it). The end at
+    /// x = 0, picked where it is modelled, and the other one, picked where it is shown at x = 140,
+    /// have one number and are two copies, 20 · 10 = 200 each, at x = 0 and x = 140. The end at
+    /// x = 0 picked in both frames has two numbers and is copied once, said so.
+    #[test]
+    fn untrim_tells_picks_of_one_body_in_two_frames_apart_by_their_face() {
+        let at = |x: f64, y: f64| [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [x, y, 0.0, 1.0]];
+        let mut doc = Document::new("frames");
+        let part = doc.add_component(Some("Part"), 0).unwrap();
+        doc.occurrences.last_mut().unwrap().transform = at(100.0, 0.0);
+        let face = |x: f64, shown_pick: bool| UntrimFace { body: "Box".into(), point: crate::Position(Vec3::new(x, 10.0, 5.0)), shown_pick };
+        let mut own = ModelBody::new("Box".into(), kernel::box_solid(Vec3::ZERO, Vec3::new(40.0, 20.0, 10.0)).unwrap(), 0);
+        (own.component, own.transferred) = (part, true);
+        let turned = [[-1.0, 0.0, 0.0, 0.0], [0.0, -1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [140.0, 20.0, 0.0, 1.0]];
+        let shown = ModelBody::new("Box".into(), kernel::transform_matrix(&own.body, turned).unwrap(), 0);
+        let number = |body: &ModelBody, x: f64| crate::appearance::face_index_at(body, Vec3::new(x, 10.0, 5.0)).unwrap();
+        assert_eq!(number(&own, 0.0), number(&shown, 140.0));
+        assert_ne!(number(&own, 0.0), number(&shown, 100.0));
+        let moved = std::sync::Arc::new(std::sync::Mutex::new(crate::eval::FrameBodies::default()));
+        moved.lock().unwrap().keep(&own, &at(100.0, 0.0), &shown);
+        let ask = UntrimAsk { holes: Some(Vec::new()), outer: kernel::UntrimOuter::Span, in_place: false };
+        for (picks, copies) in [
+            ([face(0.0, false), face(140.0, true)], vec![0.0, 140.0]),
+            ([face(140.0, true), face(0.0, false)], vec![140.0, 0.0]),
+            ([face(0.0, false), face(100.0, true)], vec![0.0]),
+            ([face(100.0, true), face(0.0, false)], vec![100.0]),
+        ] {
+            let mut design = doc.clone();
+            let [first, second] = picks.clone();
+            let kind = FeatureKind::SurfaceUntrim {
+                face: FaceAt { body: first.body, point: first.point },
+                holes: Some(Vec::new()),
+                additional_faces: vec![second],
+                outer: true,
+                full: false,
+                in_place: false,
+                shown_pick: first.shown_pick,
+            };
+            design.add_feature(kind, None).unwrap();
+            let f = design.features.last().unwrap().clone();
+            let mut st = ModelState { bodies: vec![own.clone()], frame_bodies: std::sync::Arc::downgrade(&moved), ..ModelState::default() };
+            let mut warning = None;
+            untrim_faces(&design, &mut st, &f, &picks, &ask, &mut warning).unwrap();
+            let made: Vec<(f64, f64)> = st.bodies[1..].iter().map(|b| kernel::measure(&b.body).unwrap()).map(|m| (m.bbox.min.x, m.area)).collect();
+            assert_eq!(made.len(), copies.len(), "{picks:?}: {made:?}");
+            for ((x, area), want) in made.iter().zip(&copies) {
+                assert!((x - want).abs() < 1e-6 && (area - 200.0).abs() < 1e-6, "{picks:?}: {made:?}");
+            }
+            assert_eq!(warning.is_some_and(|w: String| w.contains("already picked")), copies.len() == 1, "{picks:?}");
+        }
     }
 
     fn too_large(why: &str) -> DocError {
