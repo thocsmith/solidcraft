@@ -77,6 +77,12 @@
 //!   drop, whose solve can give a point of another turn only (#38395). In a local operation `d` is
 //!   no face's own move, and the vertex itself is dropped onto the curve (solidcraft#38616).
 //!   Solidcore-native, no fork commit.
+//! - **An open edge's cuts, on its own turn.** Where a neighbour's surface cuts the continued curve,
+//!   it does so on every turn, at one point but for rounding. `extend_trim_edges` knows where the edge
+//!   itself runs, and each end takes the passage nearest its own end along the curve
+//!   (`on_own_turn`). Upstream takes whichever is a rounding nearer the base vertex, and the two ends could
+//!   be on different turns: the free arc of a flat face beside a deleted round came back as the rest of
+//!   its circle (solidcraft#38616). Solidcore-native, no fork commit.
 //! - **An edge between coplanar planes, at its vertex's image.** `trim_extended_edge` takes
 //!   the vertex's image as an end candidate, as for a lamina edge, for an edge between two
 //!   planar faces on one plane whose tangent neighbours at the vertex run between the same
@@ -2138,6 +2144,66 @@ fn middle_passage(
         }
     }
     Ok(taken.map(|(_, t)| t))
+}
+
+/// Not upstream (solidcraft#38616): the candidates `passages` (parameters of `curve`) for the end
+/// of an open edge that `curve` continues, each on the edge's own turn: of the parameters where the
+/// curve passes a candidate's point, within `same_tol`, the one nearest `own_end` along the curve,
+/// where the edge itself ends.
+///
+/// A neighbour's surface cuts a continued arc once on every turn ([`passages_on_one_turn`] says why it
+/// has several), at one point but for rounding, so the search, which goes by the distance from the base
+/// vertex, took any of them. With the two ends on different turns the edge came back as the rest of
+/// its circle, or the circle several times over.
+///
+/// The nearest is the edge's own. The cut that ends the edge moves with a face, parallel to
+/// itself: across a circle or an ellipse a plane's cut runs from the point where the plane first
+/// touches to the one opposite, half of it round at the most, where the edge would have closed or come
+/// all the way round. So an end moves by less than half a turn, and every other passage of the
+/// same point, whole turns on, is more than half a turn away.
+///
+/// Two candidates near each other with no turn between them, the piece of curve from one to the other a
+/// point, are left as they are.
+///
+/// # Errors
+///
+/// Those of the evaluations and of [`Curve::length`].
+fn on_own_turn(
+    k: &Kernel,
+    curve: &Curve,
+    passages: &[f64],
+    own_end: f64,
+    same_tol: f64,
+) -> Result<Vec<f64>> {
+    let mut points = Vec::new();
+    for &t in passages {
+        points.push((t, curve.evaluate_point(k, t)?));
+    }
+    let between = |a: f64, b: f64| Extent1d::from_min_max(smos_min(a, b), smos_max(a, b));
+    let mut own = Vec::new();
+    for &(t, point) in &points {
+        let mut nearest = t;
+        let mut least = None;
+        for &(other, again) in &points {
+            if other == t
+                || distance(point, again) > same_tol
+                || curve.is_degenerate(k, same_tol, Some(&between(t, other)))?
+            {
+                continue;
+            }
+            let from = match least {
+                Some(from) => from,
+                None => curve.length(k, &between(own_end, t), same_tol)?,
+            };
+            let away = curve.length(k, &between(own_end, other), same_tol)?;
+            if away < from {
+                nearest = other;
+            }
+            least = Some(smos_min(away, from));
+        }
+        own.push(nearest);
+    }
+    Ok(own)
 }
 
 /// Not upstream (WR-673, #2174): whether the point of `curve` at `t` is the first trim
@@ -7520,6 +7586,37 @@ impl OffsetGeometryCreation {
                     tol_3d,
                 )? {
                     solutions = met;
+                }
+            }
+
+            // Not upstream (solidcraft#38616): an open edge's end stays on the edge's own turn of
+            // a curve that comes round ([`on_own_turn`]). The curve runs the way the edge does, so
+            // the edge use starts at the span's upper end where it runs against its edge. (A range
+            // of values is a piece of curve, not a point.)
+            if let Some(own) = own_span {
+                if !brep.edge_is_closed(base_edge)? {
+                    let along = brep.edgeuse_orientation(base_edgeuse)? != OrientType::Opposite;
+                    let own_end = if (i == 0) == along {
+                        own.min()
+                    } else {
+                        own.max()
+                    };
+                    let mut at = Vec::new();
+                    let mut passages = Vec::new();
+                    for (ix, sol) in solutions.as_slice().iter().enumerate() {
+                        if sol.solution_type != SolutionType::RangeOfValues {
+                            at.push(ix);
+                            passages.push(sol.start.param(0)?);
+                        }
+                    }
+                    let same_tol = 10.0 * self.this_approx_tol_3d;
+                    let curve = curve_of(brep, curve_3d)?;
+                    let own = on_own_turn(k, curve, &passages, own_end, same_tol)?;
+                    for (ix, t) in at.into_iter().zip(own) {
+                        if let Some(sol) = solutions.get_mut(ix) {
+                            sol.start.parameters[0] = t;
+                        }
+                    }
                 }
             }
 
@@ -13380,6 +13477,92 @@ mod tests {
         let other_interval = line(ivl.min(), ivl.max() + 1.0);
         assert!(reseated_b_splines(&k, &[&whole, &other_interval], at).is_none());
         assert!(reseated_b_splines(&k, &[&whole, &rim(2, 0.0, 360.0)], ivl.min()).is_none());
+    }
+
+    /// Arcs of radius 18 over 90, 240 and 330 degrees, each continued ten of its lengths each way as
+    /// `ExtendTrimEdges` does it, so round its circle five times or more, and cut anew 20 degrees before or
+    /// past each of its two ends. Each cut is met again on every turn, whichever of its passages is
+    /// listed first. Taken on the arc's own turn, the two cuts leave an arc as long as 18 times its angle, the
+    /// arc's own and 20 degrees more or less at each end: 18 x 50 degrees = 15.708 mm for the shortest, 18 x
+    /// 330 = 103.673 mm for the longest. (330 and 40 more would be past a whole turn, and is left out.)
+    #[test]
+    fn a_continued_arcs_cuts_are_taken_on_its_own_turn() {
+        let k = Kernel::default();
+        for turn in [90.0_f64, 240.0, 330.0] {
+            let arc = BSplineCurve::create_circle_segment(
+                3,
+                &Axis2Placement::default(),
+                18.0,
+                0.0,
+                turn,
+                NurbCircleParam::Quadratic,
+            )
+            .unwrap();
+            let own = arc.natural_interval();
+            let reach = 10.0 * own.length();
+            let continued = arc
+                .create_extended_curve(own.min() - reach, ContinuityType::G1G2, true)
+                .unwrap()
+                .unwrap()
+                .create_extended_curve(own.max() + reach, ContinuityType::G1G2, true)
+                .unwrap()
+                .unwrap();
+            let curve = Curve::from(continued);
+            let whole = curve.natural_interval();
+            // where the curve comes past the angle `degrees`: how far a point is to the left of that
+            // ray changes sign there, sampled every 5 degrees or so and halved to the point itself
+            let passages_of = |degrees: f64| {
+                let (sin, cos) = degrees.to_radians().sin_cos();
+                let left = |t: f64| {
+                    let p = curve.evaluate_point(&k, t).unwrap();
+                    cos * p.y - sin * p.x
+                };
+                let step = own.length() * 5.0 / turn;
+                let mut passages = Vec::new();
+                let mut t = whole.min();
+                while t + step <= whole.max() {
+                    let (mut low, mut high) = (t, t + step);
+                    t = high;
+                    if !(left(low) < 0.0 && left(high) >= 0.0) {
+                        continue;
+                    }
+                    for _ in 0..80 {
+                        let mid = 0.5 * (low + high);
+                        if left(mid) < 0.0 {
+                            low = mid;
+                        } else {
+                            high = mid;
+                        }
+                    }
+                    passages.push(high);
+                }
+                passages
+            };
+            for (first, last) in [(-20.0, 20.0), (-20.0, -20.0), (20.0, 20.0), (20.0, -20.0)] {
+                let left = turn + last - first;
+                if left >= 360.0 {
+                    continue;
+                }
+                let mut cuts = Vec::new();
+                for (degrees, own_end) in [(first, own.min()), (turn + last, own.max())] {
+                    let mut passages = passages_of(degrees);
+                    assert!(passages.len() > 4, "{turn}: {passages:?}");
+                    let taken = on_own_turn(&k, &curve, &passages, own_end, 1e-5).unwrap();
+                    assert!(taken.iter().all(|&t| t == taken[0]), "{turn}: {taken:?}");
+                    passages.reverse();
+                    let again = on_own_turn(&k, &curve, &passages, own_end, 1e-5).unwrap();
+                    assert_eq!(again, taken);
+                    cuts.push(taken[0]);
+                }
+                let between = Extent1d::new(cuts[0], cuts[1]);
+                let length = curve.length(&k, &between, 1e-9).unwrap();
+                let expected = 18.0 * left.to_radians();
+                assert!(
+                    (length - expected).abs() < 1e-6,
+                    "{turn} from {first} to {last}: {length}, not {expected}"
+                );
+            }
+        }
     }
 
     /// A quarter circle of radius 18 continued ten of its lengths each way, as

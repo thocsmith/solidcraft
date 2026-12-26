@@ -18,18 +18,29 @@
 //! still joined along all they shared, and the longer one ends in a free edge along the other.
 //!
 //! The counts say nothing of a gap a join took into the tolerance of the vertex or edge it made, so
-//! the largest of those tolerances is held too.
+//! the largest of those tolerances is held too. Nor do they tell a free edge from the rest of the
+//! closed curve it runs on, which has the same two ends: [`FreeEdges`] holds each to the edge it
+//! was.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::error::Result;
+use crate::curve::curve::CurveKind;
+use crate::error::{EntityRef, Result, SolidError};
+use crate::geom::attribute::{ids, Attribute, AttributeHandle, Behavior};
+use crate::kernel::Kernel;
+use crate::math::{Vec3, EFF_ZERO_SQRT};
+use crate::query::edge::closest_point;
+use crate::surface::surface::p2::SurfaceKind;
 use crate::topology::brep::p1::{edges as brep_edges, faces as brep_faces, regions, vertices};
-use crate::topology::edgeuse::p1::edge_is_lamina;
-use crate::topology::{edge, vertex, Brep, FaceId, VertexId};
+use crate::topology::edgeuse::p1::{edge_is_lamina, face, primary_edgeuse};
+use crate::topology::edgeuse::p3::{evaluate_binormal, BinormalOptions};
+use crate::topology::{edge, vertex, Brep, EdgeId, EdgeuseId, FaceId, VertexId};
 
 /// How many of the body's tolerances apart two ends may lie that a move joins as one: the offset
 /// takes a corner it meets again within ten of its tolerances for the same corner.
 const JOINED_WITHIN: f64 = 10.0;
+
+const OP: &str = "offset::offset_faces::sheet_shape::FreeEdges";
 
 /// How a surface body hangs together: counts of its topology, and how loosely it is joined.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -126,6 +137,258 @@ impl SheetShape {
             && after.pieces == self.pieces
             && after.rims == self.rims
             && after.free_edges <= self.free_edges
+    }
+}
+
+/// The free edges of a surface body before some of its faces move, each to be held against what the
+/// move makes of it.
+///
+/// **What is held.** A face lies on one side of its free edge. A move along the normals takes the
+/// face and the edge along together, so wherever the edge and the edge it came from run over one
+/// another, the face still lies on the same side. An edge that took the rest of its closed curve (a
+/// circle, an ellipse, a closed spline) runs from the one end to the other the other way round, and
+/// has the face on the other side at every point.
+///
+/// **Where it is read.** At an end of either edge that lies over the other: on it, or straight above
+/// it along the face's normal by no more than the faces moved. The two directions from the edge into
+/// the face are the same there or opposite, exactly but for rounding, as an offset face has the normal
+/// of the face it came from. So there is no limit to tune, and no length to compare: an edge may get longer
+/// or shorter by any amount where the faces beside it lean.
+///
+/// - One that got longer at an end reaches over that end of the edge it was.
+/// - One that got shorter at an end has that end over it.
+/// - The rest of the curve meets the edge it was at an end, or runs over one where the edge got shorter.
+///
+/// **Where neither reaches over the other**, the edge got longer at both ends and took the rest of the
+/// curve, or slid along by more than all its length. On a curve that bends one way, as a circle and an
+/// ellipse do, the face must lie on the same side of the bend as before ([`Bend`]), also on what
+/// continues it. Any other edge there tells nothing, and is let through: it comes round only where its curve
+/// is closed as it stands, since a spline continued past its ends does not come back to itself.
+#[derive(Debug)]
+pub struct FreeEdges {
+    /// The body as it was.
+    before: Brep,
+    /// Its free edges, by the number each carries.
+    edges: Vec<EdgeId>,
+}
+
+impl FreeEdges {
+    /// The free edges of `b`, each marked with its number ([`ids::FREE_EDGE`]) so that what a move
+    /// makes of it is known. [`Self::turned_in`] takes the marks off again.
+    ///
+    /// # Errors
+    ///
+    /// Those of the copy, the topology queries and the attribute store.
+    pub fn marked(b: &mut Brep) -> Result<Self> {
+        let before = b.clone_standing_for_self()?;
+        let mut edges = Vec::new();
+        let mut number = 0_i64;
+        for e in brep_edges(b, None)? {
+            if edge_is_lamina(b, e)? {
+                let mark = Attribute::long(ids::FREE_EDGE, number, Behavior::Copy);
+                b.add_attribute(EntityRef::Edge(e), mark)?;
+                edges.push(e);
+                number += 1;
+            }
+        }
+        Ok(Self { before, edges })
+    }
+
+    /// Whether a free edge of `after`, the marked body once its faces moved `reach` along their
+    /// normals, runs the other way round than the one it came from. The marks are taken off `after`.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::turned`] and of the attribute store.
+    pub fn turned_in(&mut self, k: &Kernel, after: &mut Brep, reach: f64) -> Result<bool> {
+        let mut pairs = Vec::new();
+        for e in brep_edges(after, None)? {
+            let marks: Vec<(AttributeHandle, Option<i64>)> = after
+                .entity_attributes(EntityRef::Edge(e))
+                .into_iter()
+                .filter(|(_, a)| a.attribute_id() == ids::FREE_EDGE)
+                .map(|(h, a)| (h, a.long_value()))
+                .collect();
+            let free = edge_is_lamina(after, e)?;
+            for (mark, number) in marks {
+                after.remove_attribute(EntityRef::Edge(e), mark)?;
+                let was = number.and_then(|n| self.edges.get(usize::try_from(n).ok()?));
+                if let (true, Some(&was)) = (free, was) {
+                    pairs.push([was, e]);
+                }
+            }
+        }
+        self.turned(k, after, &pairs, reach)
+    }
+
+    /// Whether one of `pairs`, a free edge of this body and what it became in `after`, moved no farther
+    /// than `reach`, has its face on the other side.
+    ///
+    /// # Errors
+    ///
+    /// Those of the evaluations and point solves.
+    pub fn turned(
+        &mut self,
+        k: &Kernel,
+        after: &mut Brep,
+        pairs: &[[EdgeId; 2]],
+        reach: f64,
+    ) -> Result<bool> {
+        let joined = JOINED_WITHIN * self.before.tolerance().max(after.tolerance());
+        for &[was, is] in pairs {
+            let within = joined
+                .max(edge::tolerance(&self.before, was)?)
+                .max(edge::tolerance(after, is)?);
+            let (mut was, mut is) = (Free(&mut self.before, was), Free(after, is));
+            let same = match was.over(k, &mut is, reach, within)? {
+                None => is.over(k, &mut was, reach, within)?,
+                read => read,
+            };
+            let same = match same {
+                None => match (was.bend(k)?, is.bend(k)?) {
+                    (Some(was), Some(is)) => was.as_in(&is),
+                    _ => None,
+                },
+                read => read,
+            };
+            if same == Some(false) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+/// A free edge of a body.
+struct Free<'a>(&'a mut Brep, EdgeId);
+
+/// The side of its bend a free edge's face lies on, where the edge bends one way.
+#[derive(Debug, Clone, Copy)]
+enum Bend {
+    /// Of an edge that bends in its flat face: whether the face lies on the side it bends to.
+    Inside(bool),
+    /// Of an edge across its face, such as the end of a tube: the unit normal of the plane it bends in,
+    /// on the face's side. It turns over nowhere along a plane's section of a face, which the plane
+    /// is nowhere tangent to.
+    Across(Vec3),
+}
+
+impl Bend {
+    /// Whether the face lies on the same side here as in `other`; `None` where the two can't be told.
+    fn as_in(&self, other: &Self) -> Option<bool> {
+        match (self, other) {
+            (Self::Inside(a), Self::Inside(b)) => Some(a == b),
+            // (of two planes that are not one and the same or side by side, neither side is the other's)
+            (Self::Across(a), Self::Across(b)) if a.cross(*b).length() <= EFF_ZERO_SQRT => {
+                Some(a.dot(*b) > 0.0)
+            }
+            _ => None,
+        }
+    }
+}
+
+impl Free<'_> {
+    /// At the edge's parameter `t`: its point, its direction and the direction from it into its face,
+    /// square to it.
+    fn at(&mut self, k: &Kernel, t: f64) -> Result<[Vec3; 3]> {
+        let u = self.edgeuse()?;
+        let read = evaluate_binormal(k, self.0, u, t, true, &BinormalOptions::default())?;
+        Ok([read.point, read.tangent.unitize()?, read.binormal])
+    }
+
+    /// Whether the face lies on the same side of this edge as `other`'s does of `other`, read at an end
+    /// of `other` that lies over this edge ([`FreeEdges`]); `None` where neither end does.
+    fn over(
+        &mut self,
+        k: &Kernel,
+        other: &mut Free<'_>,
+        reach: f64,
+        within: f64,
+    ) -> Result<Option<bool>> {
+        let ends = edge::interval(other.0, other.1)?;
+        for t in [ends.min(), ends.max()] {
+            let [end, _, into_other] = other.at(k, t)?;
+            let Some(foot) = closest_point(k, self.0, self.1, end)? else {
+                continue;
+            };
+            let [point, along, into] = self.at(k, foot.parameter)?;
+            let gap = end - point;
+            // (square to the edge and to the way into the face: along the normal)
+            let above = gap.dot(along).abs() <= within && gap.dot(into).abs() <= within;
+            if above && gap.length() <= reach + within {
+                return Ok(Some(into.dot(into_other) > 0.0));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The side of its bend the face lies on, where the edge bends one way all along; `None` for one
+    /// that is straight, bends both ways or can't be told.
+    ///
+    /// Read on a spline of degree 2, rational or not, as a circle, an ellipse and every piece of
+    /// them are: each of its spans is a piece of one conic, which bends one way, so one reading in
+    /// each span the edge runs over is the whole of it.
+    fn bend(&mut self, k: &Kernel) -> Result<Option<Bend>> {
+        let over = edge::interval(self.0, self.1)?;
+        let u = self.edgeuse()?;
+        let flat = match face(self.0, u)? {
+            Some(f) => matches!(
+                self.0.face(f)?.surface.as_ref().map(|s| s.kind()),
+                Some(SurfaceKind::Plane(_))
+            ),
+            None => false,
+        };
+        let curve = edge::curve(self.0, self.1)?
+            .ok_or_else(|| SolidError::invalid_input(OP, "a free edge without a curve"))?;
+        let spline = matches!(curve.kind(), CurveKind::BSpline(_) | CurveKind::Ellipse(_));
+        if !spline || curve.degree()? != 2 {
+            return Ok(None);
+        }
+        let mut ends = vec![over.min()];
+        let (knots, _) = curve.knots(k, None)?;
+        ends.extend(
+            knots
+                .into_iter()
+                .filter(|&t| over.min() < t && t < over.max()),
+        );
+        ends.push(over.max());
+        let mut bends = Vec::new();
+        for (&from, &to) in ends.iter().zip(ends.iter().skip(1)) {
+            let t = 0.5 * (from + to);
+            let d = curve.evaluate(k, t, 2, true, true)?;
+            let (Some(&first), Some(&second)) = (d.get(1), d.get(2)) else {
+                return Ok(None);
+            };
+            bends.push((t, first, second));
+        }
+        let mut all: Option<Bend> = None;
+        for (t, first, second) in bends {
+            let [_, _, into] = self.at(k, t)?;
+            // (square to the plane the edge bends in; on a straight span only rounding is left of it)
+            let axis = first.cross(second);
+            if axis.length() <= EFF_ZERO_SQRT * first.length() * (first.length() + second.length())
+            {
+                return Ok(None);
+            }
+            let axis = axis.unitize()?;
+            let here = if flat {
+                Bend::Inside(axis.cross(first).dot(into) > 0.0)
+            } else {
+                Bend::Across(if axis.dot(into) > 0.0 { axis } else { -axis })
+            };
+            match all {
+                None => all = Some(here),
+                Some(before) if before.as_in(&here) == Some(true) => {}
+                Some(_) => return Ok(None),
+            }
+        }
+        Ok(all)
+    }
+
+    /// The use of the edge in its face's loop.
+    fn edgeuse(&self) -> Result<EdgeuseId> {
+        primary_edgeuse(self.0, self.1)?
+            .ok_or_else(|| SolidError::invalid_input(OP, "a free edge without an edge use"))
     }
 }
 

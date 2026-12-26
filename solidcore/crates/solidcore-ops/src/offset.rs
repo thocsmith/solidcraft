@@ -49,7 +49,7 @@ use solidcore::offset::offset_executive::p2::{
 };
 use solidcore::offset::offset_executive::past_axis::torus_grown_past_its_hole;
 use solidcore::offset::offset_executive::tube_pinch::offset_with_pinched_rims;
-use solidcore::offset::offset_faces::sheet_shape::SheetShape;
+use solidcore::offset::offset_faces::sheet_shape::{FreeEdges, SheetShape};
 use solidcore::offset::offset_faces::{OffsetFacesExecutive, OffsetFacesRefusal};
 use solidcore::offset::thin_features::shell_brep_with_walls;
 use solidcore::offset::wall_room::{
@@ -1150,9 +1150,9 @@ pub fn offset_faces_with(
 /// goes with the face; the free edges of the faces beside it run on along themselves to the moved
 /// face.
 ///
-/// What it made is held to the shape the body had ([`SheetShape::kept_by`]), which stands in for
-/// the test a solid's result gets. Returns the axes of the rounds the move extended, as
-/// [`offset_faces_with`].
+/// What it made is held to the shape the body had ([`SheetShape::kept_by`]) and its free edges to the
+/// way they ran ([`FreeEdges`]), which stands in for the test a solid's result gets. Returns the
+/// axes of the rounds the move extended, as [`offset_faces_with`].
 ///
 /// # Errors
 /// [`Error::Unsupported`] for a body with three faces at an edge, or some faces of which close round
@@ -1169,6 +1169,7 @@ fn move_sheet_faces(
     if !sheet.is_plain() {
         return Ok(Err(Error::Unsupported(SHEET_BRANCHES)));
     }
+    let mut free = FreeEdges::marked(b)?;
     let mut exec = OffsetFacesExecutive::new();
     if let Err(e) = exec.offset_faces(k, b, picked, distance) {
         return Ok(Err(
@@ -1177,6 +1178,9 @@ fn move_sheet_faces(
     }
     if !sheet.kept_by(&SheetShape::of(b)?) {
         return Ok(Err(Error::Unsupported(SHEET_COMES_APART)));
+    }
+    if free.turned_in(k, b, distance.abs())? {
+        return Ok(Err(Error::Unsupported(SHEET_EDGE_TURNED)));
     }
     Ok(Ok(round_axes(&exec)))
 }
@@ -1190,6 +1194,10 @@ const SHEET_BRANCHES: &str = "a surface body where three or more faces meet at a
 const SHEET_COMES_APART: &str = "the faces beside the moved one no longer meet it all along the \
                                  edges they share, up to the surface body's free edges, or one \
                                  of them closes; try another distance";
+
+/// Why [`move_sheet_faces`] refuses a free edge that comes out as the rest of its closed curve.
+const SHEET_EDGE_TURNED: &str = "a free edge of the surface body comes out running the other way \
+                                 round its curve; try another distance";
 
 /// The axes of the rounds `exec`'s move extended ([`OffsetFacesExecutive::rounds_kept`]).
 fn round_axes(exec: &OffsetFacesExecutive) -> Vec<RoundAxis> {
