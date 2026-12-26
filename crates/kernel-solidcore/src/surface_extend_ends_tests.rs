@@ -310,6 +310,21 @@ fn a_side_that_ends_on_its_neighbour_is_cut_all_along_by_what_it_reaches() {
     assert_refused(extended(&s, &[STEP], ExtendLimit::UpToBody(&wall)));
 }
 
+/// The same with the sheet turned by quarters about the origin, the plane with it: 491 + 340 whichever
+/// way it lies. The plane runs on through the wall, and the piece kept is the one along the side
+/// picked, wherever in the sheet the kernel's own point inside the face is.
+#[test]
+fn a_side_that_ends_on_its_neighbour_keeps_its_own_piece_whichever_way_the_sheet_lies() {
+    let ell = [[0.0, 0.0], [40.0, 0.0], [40.0, 10.0], [20.0, 10.0], [20.0, 25.0], [0.0, 25.0]];
+    for (c, s) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
+        let turned = |[x, y]: [f64; 2]| [c * x - s * y, s * x + c * y];
+        let ([px, py], [nx, ny], [x, y]) = (turned([20.0, 22.0]), turned([0.5, 1.0]), turned([STEP.x, STEP.y]));
+        let plane = SplitTool::Plane(Plane::from_normal(Vec3::new(px, py, 0.0), Vec3::new(nx, ny, 0.0)).unwrap());
+        let out = extended(&outline(&ell.map(turned)), &[Vec3::new(x, y, 0.0)], ExtendLimit::UpTo(&plane)).unwrap();
+        assert_flat_area(&out, 491.0 + 340.0);
+    }
+}
+
 /// The L's wall 35 high, 25 of it over the foot, and the line y = 27.5 − 7 (x − 20) / 24: the side's middle is 14.5833 under it, 14
 /// square across (the line's normal is (7, 24) / 25), so the search's first length, 1.25 times that, is
 /// 17.5 and puts the side's end on the wall at 27.5, on the line itself, and the rest past it. Nothing
