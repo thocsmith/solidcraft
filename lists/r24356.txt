@@ -1,2 +1,0 @@
-panic|sc|bash ~/drafts-panic-sites.sh
-fmt|root|cargo fmt --all --check
