@@ -1,9 +1,9 @@
-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-sketch|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- link wire blend
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- offset on_face link clipboard wire constraint cache eval_cost format::
-weld|root|cargo test -p solidcraft-feature-weld --lib --no-fail-fast -- spot a_row
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- offset_curve offset_curves distance_expression spline_is_reversed spline_reverse offset_distance straight_distance offset_rings repair_link repaired_link sketch_3d inset 3d_blend saved_by_0_7 unit::schema
 eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- component_clone sketch_project sketch_links blend_curve3d face_offset schemas_and_the_key_check_agree hostile_params_never_panic params_docs
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- dialogs_offset_curve
+kcheck|root|cargo check -p solidcraft-kernel --no-default-features
+stub|root|cargo xtask kernel-stub && cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+clip|root|cargo clippy -p solidcraft-feature-weld -p solidcraft-kernel -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-sketch -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
