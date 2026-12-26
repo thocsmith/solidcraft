@@ -1,4 +1,6 @@
-red-engine|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- sketch_rebuild
+kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- crv_fit::within crv_deviation knot_shift_bound
+clip-sc|sc|cargo clippy --workspace --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --check
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
