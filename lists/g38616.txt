@@ -1,4 +1,4 @@
-sc-chk|root|cargo check --manifest-path solidcore/Cargo.toml -p solidcore-offset -p solidcore-ops --tests
+gate-sc|root|cargo check --manifest-path solidcore/Cargo.toml -p solidcore-offset -p solidcore-ops --tests
 sc-shape|root|cargo test --manifest-path solidcore/Cargo.toml -p solidcore-offset --lib -- offset_faces::
 sc-sheet|root|cargo test --manifest-path solidcore/Cargo.toml -p solidcore-ops --test ops -- offset_face_sheet:: every_test_file_is_built
 sc-local|root|cargo test --manifest-path solidcore/Cargo.toml -p solidcore-offset --lib -- local_operation::
