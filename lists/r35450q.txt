@@ -1,8 +1,10 @@
 chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
 chk|root|cargo check --workspace --all-targets --keep-going --message-format short
 ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- offset_curve inset several_faces iso surface_extend
-clip|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings
-eng2|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- offset_curve component_clone face_offset sketch_links
+panic|sc|bash ~/drafts-panic-sites.sh
+kcheck|root|cargo check -p solidcraft-kernel --no-default-features
+stub|root|cargo xtask kernel-stub && cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+clip|root|cargo clippy -p solidcraft-feature-weld -p solidcraft-kernel -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-sketch -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
