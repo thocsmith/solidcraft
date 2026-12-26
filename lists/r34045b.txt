@@ -1,0 +1,1 @@
+eng-edit|root|cargo test -p solidcraft-engine --lib -- cmd::edit:: frames --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
