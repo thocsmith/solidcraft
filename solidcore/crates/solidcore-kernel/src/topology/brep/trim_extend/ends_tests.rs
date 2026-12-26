@@ -125,6 +125,33 @@ fn an_offset_that_folds_is_refused() {
     }
 }
 
+/// The parabola x = 10 y^2 from (0.244, -0.156) up to (969, 9.84), the sheet to its left: outward it
+/// bends on a radius of 1 / 20 at y = 0, a 64th of the way along its parameter, and on 1.77 at its start
+/// and a 32nd along. Moved out 0.1 it folds.
+#[test]
+fn an_offset_that_folds_between_two_steps_is_refused() {
+    let mut k = Kernel::default();
+    // (1000 s^2, 10 s) with s = t - 1/64
+    let s = 1.0 / 64.0;
+    let [from, to] = [
+        [1000.0 * s * s, -10.0 * s],
+        [1000.0 * (1.0 - s) * (1.0 - s), 10.0 * (1.0 - s)],
+    ];
+    let mut curves = sides(&[
+        to,
+        [to[0], 20.0],
+        [-10.0, 20.0],
+        [-10.0, -20.0],
+        [from[0], -20.0],
+        from,
+    ]);
+    curves.push(bezier(&[from, [from[0] - 1000.0 * s, 5.0 - 10.0 * s], to]));
+    let (b, f) = planar(&mut k, &curves);
+    let e = edge_between(&b, from, to);
+    let out = extend_trim(&mut k, &b, f, e, 0.1);
+    assert_eq!(refusal(out), ExtendRefusal::Folds);
+}
+
 /// An L whose step's top dips, the arc (20, 10)-(40, 10) of radius 50 / 3 about (30, 70 / 3), its end
 /// normals along (3, 4) / 5 and (-3, 4) / 5. Moved out `d` it ends at (20 + 0.6 d, 10 + 0.8 d) and runs
 /// on from there at 3 in 4 to the wall x = 20, at y = 10 + 1.25 d, as it does to the side x = 40. The
@@ -475,6 +502,69 @@ fn a_side_ends_on_a_neighbour_that_curves_away_from_no_curvature() {
         ],
     );
     assert!(out.added.is_empty());
+}
+
+/// A neighbour that rises beside the picked side's line and falls again between two 32nds of its
+/// parameter, (-5 t, 1000 t^2 (1/64 - t)): 5.65e-4 up at t = 1/96, 0.0153 down at 1/32. It leaves
+/// outward, wherever the side is moved to: past half a degree, at a slope of up to 0.0122. The arc of
+/// radius 3 that falls from a slope of 0.004 rises 2.4e-5 first, within half a degree: a side moved 1
+/// ends square beside it, as beside any rounded corner, and one moved 1e-5 ends on it.
+#[test]
+fn a_neighbour_that_rises_between_two_steps_rises() {
+    let k = Kernel::default();
+    let a = 1000.0 / 64.0;
+    let hump = bezier(&[
+        [0.0, 0.0],
+        [-5.0 / 3.0, 0.0],
+        [-10.0 / 3.0, a / 3.0],
+        [-5.0, a - 1000.0],
+    ]);
+    let (sin, cos) = (0.004, det::sqrt(1.0 - 0.004 * 0.004));
+    let round = arc(
+        [-3.0 * sin, -3.0 * cos],
+        3.0,
+        [0.0, 0.0],
+        [-3.0 * sin - 3.0, -3.0 * cos],
+    );
+    let used = |curve: Curve, at: usize| Use {
+        edge: EdgeId::from_index(at),
+        interval: curve.natural_interval(),
+        curve,
+        same: true,
+    };
+    let side = || create_line_segment(at([10.0, 0.0]), at([0.0, 0.0])).expect("line");
+    for (neighbour, distance, outward) in [
+        (&hump, 2e-4, true),
+        (&hump, 1.0, true),
+        (&round, 1.0, false),
+        (&round, 1e-5, true),
+    ] {
+        let picked = used(Curve::from(side()), 0);
+        let others = [used(neighbour.copy(&k).expect("a copy"), 1)];
+        let moved = Moved {
+            run: used(Curve::from(side()), 0),
+            straight: true,
+        };
+        let asked = Asked {
+            picked: &picked,
+            round: &others,
+            moved: &moved,
+            met: [false, false],
+            normal: Vec3::Z,
+            distance,
+            size: 1000.0,
+            tol: 1e-6,
+        };
+        let c = Corner {
+            at: at([0.0, 0.0]),
+            out: Vec3::Y,
+            carried: Vec3::X,
+            neighbour: &others[0],
+            before: false,
+            met: false,
+        };
+        assert_eq!(rises(&k, &asked, &c).expect("read"), outward, "{distance}");
+    }
 }
 
 /// A neighbour that winds back over the moved side, the Bezier (25, 10), (5, 10), (14, 32),

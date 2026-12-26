@@ -851,6 +851,44 @@ fn never() -> SolidError {
     unsupported("a neighbouring edge carried along its tangent never meets the moved edge")
 }
 
+/// Steps a neighbour's curvature is read at between two of its knots ([`steps_of`]).
+const READ_STEPS: u32 = 32;
+
+/// The parameters the neighbour of corner `c` is read at, from the corner on: [`READ_STEPS`]
+/// steps between two knots of its curve.
+fn steps_of(k: &Kernel, c: &ends::Corner<'_>) -> Result<Vec<f64>> {
+    let u = c.neighbour;
+    let (a, z) = (u.interval.min(), u.interval.max());
+    let (knots, _) = u.curve.knots(k, None)?;
+    let mut stops = vec![a];
+    stops.extend(knots.into_iter().filter(|t| *t > a && *t < z));
+    stops.push(z);
+    if c.at_max() {
+        stops.reverse();
+    }
+    let mut steps = vec![c.parameter()];
+    for span in stops.windows(2) {
+        let &[from, to] = span else { continue };
+        for i in 1..=READ_STEPS {
+            steps.push(from + (to - from) * (f64::from(i) / f64::from(READ_STEPS)));
+        }
+    }
+    Ok(steps)
+}
+
+/// The curvature of `c` at `t` towards `out`, a unit direction square to it there: positive
+/// where the curve bends that way.
+fn curvature(k: &Kernel, c: &Curve, t: f64, from_left: bool, out: Vec3) -> Result<f64> {
+    let d = c.evaluate(k, t, 2, from_left, true)?;
+    let (Some(d1), Some(d2)) = (d.get(1), d.get(2)) else {
+        return Err(SolidError::invalid_input(
+            OP,
+            "a curve without two derivatives",
+        ));
+    };
+    Ok(d2.dot(out) / d1.length_squared())
+}
+
 /// The side the neighbour of corner `c`, which runs along the picked edge there, strays to across
 /// the surface from a curve that leaves the corner with it, bending outward by the geodesic
 /// curvature `past` (0: the geodesic along the edge's tangent): outward (`true`) or inward,
@@ -858,7 +896,7 @@ fn never() -> SolidError {
 /// far it strays, `h`, is its geodesic curvature less `past` integrated twice along it
 /// (`h'' = kg - K h`, the surface's own curvature `K` moving it by less than the tolerance's share
 /// while `h` is that small), and counts past the tolerance and the kernel's angle tolerance: the
-/// edges are often fits, whose curvature is only near. Read at [`ends::steps_of`]'s steps.
+/// edges are often fits, whose curvature is only near. Read at [`steps_of`]'s steps.
 ///
 /// It curves outward where it strays outward from both the edge's tangent geodesic and the edge
 /// continued at its own curvature `bend` there: from the one of them farther out,
@@ -891,13 +929,13 @@ fn strays(
         1.0
     };
     let (mut height, mut slope, mut run) = (0.0_f64, 0.0_f64, 0.0_f64);
-    for step in ends::steps_of(k, c)?.windows(2) {
+    for step in steps_of(k, c)?.windows(2) {
         let &[from, to] = step else { continue };
         // each end read from inside the step
         let read = |t: f64, other: f64| -> Result<(f64, f64)> {
             let from_left = t > other;
             let (across, speed) = across(t, from_left)?;
-            let kg = ends::curvature(k, curve, t, from_left, across * sign)?;
+            let kg = curvature(k, curve, t, from_left, across * sign)?;
             Ok((kg - past, speed))
         };
         let ((k0, v0), (k1, v1)) = (read(from, to)?, read(to, from)?);
@@ -1289,7 +1327,7 @@ fn trimmed(
                 // the corner before is at the run's start, the other at its end
                 let at_max = picked.same != c.before;
                 let t = if at_max { ivl.max() } else { ivl.min() };
-                ends::curvature(k, &picked.curve, t, at_max, c.out)
+                curvature(k, &picked.curve, t, at_max, c.out)
             };
             (
                 settled(k, on, &dom, lines, &c0, tip0, a, bend(&c0)?, distance, tol)?,
@@ -1746,7 +1784,6 @@ mod tests {
             // the moved top, two pieces carried along its end tangents, the sides lengthened
             // to them, the bottom
             assert_eq!(out.added.len(), 2, "{how:?}");
-            assert_eq!(out.run_on, out.added, "{how:?}");
             assert_eq!(out.brep.edge_list().len(), 6, "{how:?}");
             for x in [10.0, -10.0] {
                 let at = Point3::new(x, 0.0, corner);
@@ -1758,6 +1795,8 @@ mod tests {
                     "{how:?}: no corner at {at:?}"
                 );
             }
+            // those two are the moved top's own, not a neighbour's
+            assert_eq!(out.run_on, out.added, "{how:?}");
             // each point of the moved top on the cylinder and 5 from the old top, unrolled
             let moved = out
                 .edges

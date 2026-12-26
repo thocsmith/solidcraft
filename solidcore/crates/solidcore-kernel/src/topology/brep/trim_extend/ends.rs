@@ -7,9 +7,9 @@
 //! moved edge moves there, it ends by where the neighbour runs:
 //! - the neighbour carried on leaves outward: where it meets the moved edge or its continuation;
 //! - the neighbour runs along the edge there, within the kernel's angle tolerance, and does not
-//!   curve outward ([`rises`]; a rounded corner, or an arc drawn in two): at the moved edge's own
+//!   leave it outward ([`rises`]; a rounded corner, or an arc drawn in two): at the moved edge's own
 //!   end, joined to `P` by a straight side square to the edge, the neighbour kept;
-//! - the neighbour itself heads outward (an inside corner), or runs along the edge and curves
+//! - the neighbour itself heads outward (an inside corner), or runs along the edge and leaves it
 //!   outward: where the moved edge or its continuation meets the neighbour, which is cut back to
 //!   there, and left out when they meet at its other end.
 //!
@@ -23,6 +23,7 @@
 //!
 //! Deviations: none (no upstream counterpart). No recursion.
 
+use crate::curve::curve::p2::CurveKind;
 use crate::curve::curve::Curve;
 use crate::error::intersect::IntersectFailure;
 use crate::error::{native_failure, Result, SolidError};
@@ -32,6 +33,8 @@ use crate::kernel::Kernel;
 use crate::math::{det, Point3, Vec3};
 use crate::nurbs::b_spline_curve_n_lib::TrimMode;
 use crate::nurbs::b_spline_surface_n_lib::p2::OrientType;
+use crate::nurbs::certificate::{leaves, on_circle, turns_within, Beside, OnCircle};
+use crate::nurbs::crv_basic::Curve as NurbCurve;
 use crate::primitive::api_curves::create_line_segment;
 use crate::surface::extend::ExtendRefusal;
 
@@ -42,9 +45,6 @@ use super::{
 
 /// Points an edge is tested at for being an arc ([`Curve::is_arc`]).
 const ARC_SAMPLES: u64 = 17;
-
-/// Steps a spline edge's curvature is read at between two knots ([`folds`]).
-const FOLD_STEPS: u32 = 32;
 
 /// What [`outline`] is asked: the picked edge and its loop, and how it moves.
 pub(super) struct Asked<'a> {
@@ -173,53 +173,36 @@ fn out_at(k: &Kernel, u: &Use, at_end: bool, normal: Vec3) -> Result<Vec3> {
         .map_err(|_| unsupported("an edge along the plane's normal"))
 }
 
-/// The centre and radius of the circle `c` lies on, within a tenth of `tol`.
-fn arc_of(k: &Kernel, c: &Curve, tol: f64) -> Result<Option<(Point3, f64)>> {
-    Ok(c.is_arc(k, ARC_SAMPLES, 0.1 * tol)?
-        .map(|(frame, radius, _, _)| (frame.origin(), radius)))
+/// The B-spline a curve is, or a conic's.
+fn spline_of(c: &Curve) -> Result<&NurbCurve> {
+    c.b_spline_base()
+        .ok_or_else(|| unsupported("an edge that is no line, conic or spline"))?
+        .nurb_ref()
 }
 
-/// The curvature of `c` at `t` towards `out`, a unit direction square to it there: positive
-/// where the curve bends that way.
-pub(super) fn curvature(k: &Kernel, c: &Curve, t: f64, from_left: bool, out: Vec3) -> Result<f64> {
-    let d = c.evaluate(k, t, 2, from_left, true)?;
-    let (Some(d1), Some(d2)) = (d.get(1), d.get(2)) else {
-        return Err(SolidError::invalid_input(
-            OP,
-            "a curve without two derivatives",
-        ));
+/// The centre and radius of the circle `c` lies on: read within a tenth of `tol`, and for a spline
+/// proved within `tol` all along ([`on_circle`]).
+fn arc_of(k: &Kernel, c: &Curve, tol: f64) -> Result<Option<(Point3, f64)>> {
+    let Some((frame, radius, _, _)) = c.is_arc(k, ARC_SAMPLES, 0.1 * tol)? else {
+        return Ok(None);
     };
-    Ok(d2.dot(out) / d1.length_squared())
+    let center = frame.origin();
+    let proved = !matches!(c.kind(), CurveKind::BSpline(_))
+        || on_circle(k, spline_of(c)?, center, frame.z_axis(), radius, tol)? == OnCircle::Within;
+    Ok(proved.then_some((center, radius)))
 }
 
 /// Whether the offset of the curved edge `picked`, `distance` outward, folds: the distance
-/// reaches the edge's radius of curvature on that side. Exact for an arc (its offset shrinks to
-/// the centre); a spline's curvature is read at [`FOLD_STEPS`] steps between its knots.
-fn folds(k: &Kernel, picked: &Use, normal: Vec3, distance: f64, tol: f64) -> Result<bool> {
+/// reaches the edge's radius of curvature on that side, within `tol`, anywhere along it
+/// ([`turns_within`]).
+fn folds(picked: &Use, normal: Vec3, distance: f64, tol: f64) -> Result<bool> {
     if is_straight(&picked.curve, tol)? {
         return Ok(false);
     }
-    if let Some((center, radius)) = arc_of(k, &picked.curve, tol)? {
-        let out = out_at(k, picked, false, normal)?;
-        return Ok((center - picked.start(k)?).dot(out) > 0.0 && distance >= radius - tol);
-    }
-    for span in stops_of(k, picked)?.windows(2) {
-        let &[from, to] = span else { continue };
-        for i in 0..=FOLD_STEPS {
-            let t = from + (to - from) * (f64::from(i) / f64::from(FOLD_STEPS));
-            let last = i == FOLD_STEPS;
-            let d = picked.curve.evaluate(k, t, 1, last, true)?;
-            let Some(d1) = d.get(1) else { continue };
-            let run = if picked.same { *d1 } else { -*d1 };
-            let Ok(out) = run.cross(normal).unitize() else {
-                continue;
-            };
-            if curvature(k, &picked.curve, t, last, out)? * distance >= 1.0 {
-                return Ok(true);
-            }
-        }
-    }
-    Ok(false)
+    // outward is to the right of the run, so towards the left of a curve run the other way
+    let axis = if picked.same { -normal } else { normal };
+    let ivl = [picked.interval.min(), picked.interval.max()];
+    turns_within(spline_of(&picked.curve)?, ivl, axis, distance + tol)
 }
 
 /// The refusal of an offset the kernel could not make, or not meet with a neighbour, for `e`: a
@@ -234,7 +217,7 @@ pub(super) fn not_offset(
     e: SolidError,
 ) -> Result<SolidError> {
     native_failure::<()>(Err(e.clone()))?;
-    Ok(if folds(k, picked, normal, distance, tol)? {
+    Ok(if folds(picked, normal, distance, tol)? {
         too_far(ExtendRefusal::Folds)
     } else {
         e
@@ -317,62 +300,27 @@ fn ended(k: &Kernel, asked: &Asked<'_>, c: &Corner<'_>) -> Result<End> {
     Ok(End { met, side })
 }
 
-/// Whether the curved neighbour of corner `c`, which runs along the picked edge there, curves
-/// outward: followed from the corner, it first strays more than `tol` to the outward side of
-/// both the edge's tangent and the circle an arc edge runs on. A neighbour on that very circle (the
-/// rest of an arc drawn in two) never does, nor one between the two. Read at
-/// [`FOLD_STEPS`] steps between the neighbour's knots.
+/// Whether the curved neighbour of corner `c`, which runs along the picked edge there, leaves it
+/// outward ([`leaves`]): followed from the corner, it comes as far out as the edge moves, or out of
+/// the angle in which it runs along the edge, before it strays `tol` to the inward side; or it ends
+/// out. Out is outward of the edge's tangent and of the circle an arc edge runs on: a neighbour on
+/// that very circle (the rest of an arc drawn in two) never is, nor one between the two.
 fn rises(k: &Kernel, asked: &Asked<'_>, c: &Corner<'_>) -> Result<bool> {
-    let tol = asked.tol;
     let circle = if asked.moved.straight {
         None
     } else {
-        arc_of(k, &asked.picked.curve, tol)?
+        arc_of(k, &asked.picked.curve, asked.tol)?
     };
-    let height = |p: Point3| {
-        let over = (p - c.at).dot(c.out);
-        let Some((center, radius)) = circle else {
-            return over;
-        };
-        let past = (p - center).length() - radius;
-        // outward is towards the centre of an arc that curves into the face
-        let inward = (center - c.at).dot(c.out) > 0.0;
-        over.min(if inward { -past } else { past })
+    let beside = Beside {
+        at: c.at,
+        out: c.out,
+        circle,
+        reach: asked.distance,
+        flat: det::sin(k.tolerances.ang_tol_rad()),
     };
-    for t in steps_of(k, c)?.into_iter().skip(1) {
-        let h = height(c.neighbour.curve.evaluate_point(k, t)?);
-        if h.abs() > tol {
-            return Ok(h > 0.0);
-        }
-    }
-    Ok(false)
-}
-
-/// The parameters the neighbour of corner `c` is read at, from the corner on: [`FOLD_STEPS`]
-/// steps between two knots of its curve.
-pub(super) fn steps_of(k: &Kernel, c: &Corner<'_>) -> Result<Vec<f64>> {
-    let mut stops = stops_of(k, c.neighbour)?;
-    if c.at_max() {
-        stops.reverse();
-    }
-    let mut steps = vec![c.parameter()];
-    for span in stops.windows(2) {
-        let &[from, to] = span else { continue };
-        for i in 1..=FOLD_STEPS {
-            steps.push(from + (to - from) * (f64::from(i) / f64::from(FOLD_STEPS)));
-        }
-    }
-    Ok(steps)
-}
-
-/// The ends of `u`'s interval and its curve's knots between them, in order.
-fn stops_of(k: &Kernel, u: &Use) -> Result<Vec<f64>> {
-    let (a, z) = (u.interval.min(), u.interval.max());
-    let (knots, _) = u.curve.knots(k, None)?;
-    let mut stops = vec![a];
-    stops.extend(knots.into_iter().filter(|t| *t > a && *t < z));
-    stops.push(z);
-    Ok(stops)
+    let u = c.neighbour;
+    let ivl = [u.interval.min(), u.interval.max()];
+    leaves(spline_of(&u.curve)?, ivl, c.at_max(), &beside, asked.tol)
 }
 
 /// Where the moved edge or its continuation meets the neighbour of corner `c`, nearest the corner
@@ -644,7 +592,7 @@ pub(super) fn outline(k: &Kernel, asked: &Asked<'_>) -> Result<Outline> {
     let (Some(after), Some(before)) = (asked.round.first(), asked.round.last()) else {
         return Err(unsupported("an outer loop of two edges"));
     };
-    if folds(k, picked, asked.normal, asked.distance, tol)? {
+    if folds(picked, asked.normal, asked.distance, tol)? {
         return Err(too_far(ExtendRefusal::Folds));
     }
     let [met0, met1] = asked.met;
