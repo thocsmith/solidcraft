@@ -1,0 +1,3 @@
+gate-chk|root|cargo check -p solidcraft-smlib -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend
+smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast -- entry_point trim extend trace
