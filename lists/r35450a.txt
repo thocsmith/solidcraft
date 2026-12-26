@@ -1,0 +1,1 @@
+sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- curve::straight_offset curve::geodesic trim_extend query::face the_ray_box_holds face_reach_box eval::
