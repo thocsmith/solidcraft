@@ -1,0 +1,2 @@
+redk|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend
+red|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend_ends_tests
