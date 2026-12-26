@@ -1,8 +1,10 @@
 chk|root|cargo check --workspace --all-targets --keep-going --message-format short
 sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-sc-gap|sc|cargo test -p solidcore-ops -p solidcore-kernel --lib --no-fail-fast -- curve_gap surface_cvs knots
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- knots nurbs format::
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- knots nurbs
+geom|sc|cargo test -p cad-geom --lib --no-fail-fast -- sheet_walls taper
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- thicken wall offset_backend
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- thicken format::
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- thicken
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
 fmt-sc|sc|cargo fmt --all --check
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
