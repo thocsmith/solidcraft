@@ -1,0 +1,43 @@
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+fmt-sc|sc|cargo fmt --all --check
+values|sc|cargo test -p cad-values --lib --no-fail-fast
+affine|sc|cargo test -p cad-geom --lib --no-fail-fast -- affine
+kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- query::same_surface surface_of_revolution
+ops-sc|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- surface_cvs
+ops-t|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- offset
+clip-sc|sc|cargo clippy -p cad-values -p cad-geom -p solidcore-convert -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_offset offset splitface surface_kind placement thicken held topo seam delete_face
+sk|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- link
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- intersection project model_cache format offset clipboard
+holes|root|cargo test -p solidcraft-feature-holes --lib --no-fail-fast
+fab|root|cargo test -p solidcraft-feature-fabrication --lib --no-fail-fast -- machinability
+eng-new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- offset_definition_saved
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- sketch_project component_clone cmd::surface:: split thicken
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- sketch_edit_removed unit::schema surface_offset intersection split_face delete_face hostile_params
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-sketch -p solidcraft-doc -p solidcraft-engine -p solidcraft-feature-holes -p solidcraft-feature-fabrication -p solidcraft-ui-egui --all-targets -- -D warnings
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+cli|root|bash ~/keep.sh cli-new
+compare|root|python3 -I ~/verify.py compare ~/old.json ~/cli-new ~/cases.json --vary all --timeout 120
+red|root|bash ~/red.sh
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
