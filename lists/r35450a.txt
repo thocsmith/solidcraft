@@ -1,0 +1,34 @@
+chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- curve::straight_offset curve::geodesic trim_extend query::face the_ray_box_holds face_reach_box eval::
+sc-geom|sc|cargo test -p cad-geom --lib --no-fail-fast -- vec_geom
+sc-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- tangent:: curve:: face_boxes measure::
+sc-ops2|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- curve_offset_on_surface::
+sc-blend|sc|cargo test -p solidcore-blend --lib --no-fail-fast -- contact_crossings
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- offset_curve inset several_faces iso surface_extend
+sketch|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- link wire blend
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- offset on_face link clipboard wire constraint cache eval_cost format::
+weld|root|cargo test -p solidcraft-feature-weld --lib --no-fail-fast -- spot a_row
+fmt-sc|sc|cargo fmt --all --check
+clip-sc|sc|cargo clippy -p cad-geom -p solidcore-kernel -p solidcore-ops -p solidcore-blend --all-targets -- -D warnings
+panic|sc|bash ~/drafts-panic-sites.sh
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
