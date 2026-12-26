@@ -1,0 +1,40 @@
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+new|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- joined_sheets
+surf|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surfaces:: surface_extend surface_offset surface_trim surface_untrim seam_ends splitface history bead foot_blend tangent_chain
+blend|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- blend fillet chamfer --skip a_round_ending_in_an_earlier_round_matches_both_together
+rv|root|cargo test -p solidcraft-kernel --lib -- result_versions
+eng-new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- rounds_where_sheets_meet stitched_walls_one_line
+eng-surf|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- surface stitch fillet chamfer
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- surface stitch fillet chamfer
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- surface_fillet surface_chamfer extend
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets -- -D warnings
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+cli|root|cargo build -p solidcraft-cli
+grid|root|python3 ~/cigrid.py target/debug/solidcraft-cli ~/grid.json.gz 3
+base-src|root|true && git checkout -q f7a3751bc4932f6158db24bd6f70e35c2045502d -- crates/kernel-solidcore/src/blend.rs crates/kernel-solidcore/src/blend_smlib.rs crates/kernel-solidcore/src/surfaces.rs && git status --short
+base-new-MUST-FAIL|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- rounds_where_sheets_meet
+base-ref|root|cargo test -p solidcraft-engine --lib -- surface_chamfer_refuses_a_reference_that_changes_along_a_seam
+base-cli|root|cargo build -p solidcraft-cli
+base-grid|root|python3 ~/cigrid.py target/debug/solidcraft-cli ~/grid.json.gz 3 ": extend:"
+base-end|root|true && git checkout -q HEAD -- crates && git status --short
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
