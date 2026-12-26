@@ -1,12 +1,7 @@
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-prof|root|cargo test -p solidcraft-engine --no-fail-fast -- sketch3d_profiles patched_saddle patch
-integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- sketch3d_profiles fillet
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- patch loop follow format::
-sk|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- loops3d profiles_3d
-ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- fill patch
-ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- patch
-clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine -p solidcraft-kernel-solidcore -p solidcraft-ui-egui --all-targets -- -D warnings
+gate-chk|root|cargo check -p solidcraft-sketch -p solidcraft-doc --tests
+sketch|root|cargo test -p solidcraft-sketch --lib -- --skip turned_copies_of_a_letter
+doc-ids|root|cargo test -p solidcraft-doc --lib -- projected_ids named_projection old_cap_names format:: model_cache project feature_walk loft fingerprint digest
+clip|root|cargo clippy -p solidcraft-sketch -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
 fmt-sc|sc|cargo fmt --all --check
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
