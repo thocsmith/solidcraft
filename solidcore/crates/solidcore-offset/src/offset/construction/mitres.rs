@@ -2597,6 +2597,26 @@ pub(crate) fn assemble_along_front(
         }
     }
 
+    // Where edges have closed, a plane may have to reach corners its face's neighbours alone do
+    // not put on it (#32961).
+    if front.is_some() {
+        for ts in &mut out_sheets {
+            k.check_cancelled(OP)?;
+            let corners: Vec<Point3> = ts
+                .loops
+                .iter()
+                .flat_map(|lp| &lp.edges)
+                .filter_map(|oe| out_edges.get(oe.edge.0))
+                .flat_map(|e| [e.start, e.end])
+                .filter_map(|v| out_vertices.get(v.0).map(|v| v.point))
+                .collect();
+            if let Some(grown) = sheets::plane_reaching(k, &ts.surface, &corners, tol)? {
+                ts.uv_domain = grown.natural_uv_domain_with_nurb(k)?;
+                ts.surface = grown;
+            }
+        }
+    }
+
     for sw_sheet in built_step_sheets {
         out_sheets.push(sw_sheet);
     }

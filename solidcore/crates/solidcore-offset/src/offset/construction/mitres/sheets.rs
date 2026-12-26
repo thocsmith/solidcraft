@@ -36,7 +36,7 @@ use solidcore_kernel::error::{
 };
 use solidcore_kernel::geom::axis2_placement::Axis2Placement;
 use solidcore_kernel::geom::global_solver::{SolutionRequested, SolverOperation};
-use solidcore_kernel::geom::vector2d::Point2;
+use solidcore_kernel::geom::vector2d::{Point2, Vec2};
 use solidcore_kernel::geom::vector3d::{Point3, Vec3};
 use solidcore_kernel::kernel::Kernel;
 use solidcore_kernel::math::{det, PI};
@@ -871,6 +871,46 @@ const fn side_across(side: SheetSide) -> SheetSide {
 /// and face of `Σ` is where it was.
 pub(super) fn boundary_margin(tol: f64) -> f64 {
     tol * 100.0 * 4.0
+}
+
+/// The plane `surface` grown so each of `points` (on it) lies inside its domain by
+/// [`boundary_margin`]; `None` where each does by half of that as it is, or it is no plane.
+///
+/// A sheet reaches as far as the face's own neighbours meet it (`reach::extension_reach`).
+/// Once an edge has closed (tangency-labs/solidcraft#32961), two edges meet that were not
+/// neighbours, which can be any way past that: the slanted top of a strip meets the line the
+/// strip closes into further out the less it slants.
+///
+/// # Errors
+///
+/// A cancellation; surface evaluation and extension errors.
+pub(super) fn plane_reaching(
+    k: &Kernel,
+    surface: &Surface,
+    points: &[Point3],
+    tol: f64,
+) -> Result<Option<Surface>> {
+    if !matches!(surface.kind(), SurfaceKind::Plane(_)) {
+        return Ok(None);
+    }
+    let dom = surface.natural_uv_domain_with_nurb(k)?;
+    let corner = surface.evaluate_point(k, dom.min())?;
+    let far_u = surface.evaluate_point(k, Vec2::new(dom.u_max(), dom.v_min()))?;
+    let far_v = surface.evaluate_point(k, Vec2::new(dom.u_min(), dom.v_max()))?;
+    let mut past = f64::NEG_INFINITY;
+    for far in [far_u, far_v] {
+        let side = far - corner;
+        let along = side.unitize()?;
+        for &p in points {
+            let at = (p - corner).dot(along);
+            past = past.max(-at).max(at - side.length());
+        }
+    }
+    let margin = boundary_margin(tol);
+    if past <= -0.5 * margin {
+        return Ok(None);
+    }
+    extend_analytic_surface(k, surface, past + margin).map(Some)
 }
 
 /// Extends an exact analytic surface (`Plane`, `Cone`, `Sphere`, `Torus`) along each valid

@@ -1067,14 +1067,19 @@ fn d_side_pieces(
         let mut agrees = None;
         for &(sid, sign) in &piece.sources_sigma {
             // the part of a hole past its sheet's outer loop (a hole beside a mitre that trims
-            // the face short of it) is no part of the sheet: the face is trimmed away there
-            if piece.sheet_winding(sid) != 1 {
-                continue;
-            }
+            // the face short of it) is no part of the sheet: the face is trimmed away there.
+            // Where faces closed at the rim, a loop that crosses itself has such a part too, and
+            // it is the face turned over (`ArrangementOptions::signed_loops`): taken away, and
+            // (iii) looks at what is beside it. The two are not told apart there.
+            let turned_part = match piece.sheet_winding(sid) {
+                1 => false,
+                -1 if lost_at_rim.is_some_and(|faces| !faces.is_empty()) => true,
+                _ => continue,
+            };
             if let Some((f, turned)) = d_side_source(raw, sid, distance) {
                 source = Some(f);
                 let lost = lost_at_rim.is_some_and(|faces| faces.contains(&f));
-                if sign == outward && !turned && !lost {
+                if sign == outward && !turned && !lost && !turned_part {
                     agrees = Some(sign);
                     break;
                 }

@@ -7352,9 +7352,11 @@ fn a_sheet_leaves_out_the_faces_its_neighbours_close_over() {
 /// joined, and that is what is said: two walls 40 tall and 6 apart on a floor, moved in by 4,
 /// have passed each other, and being parallel meet nowhere. A groove 6 wide and 3 deep in a flat,
 /// moved to its side by 8, closes, and the two halves of the flat are one plane, which has no line
-/// to meet in. A step of uneven height past the distance (9.387) where its upper end has closed
-/// too leaves the wall leaning on it a loop that crosses itself; the part turned over lies
-/// against the other wall. A block 10 across moved in by 6 has every face closed: nothing is left.
+/// to meet in. A step of uneven height past the distance (9.387) where the leaning wall's top edge
+/// has come down to the place the three meet leaves that wall a loop that crosses itself; the part
+/// turned over lies against the other wall (by 9.5 and 11 the step itself still has a triangle
+/// above that place, 1.157 and 0.035 in area, that must not go unsaid). A block 10 across moved
+/// in by 6 has every face closed: nothing is left.
 #[test]
 fn faces_with_no_place_to_meet_over_a_lost_one_are_not_joined() {
     use solidcore::math::Point3;
@@ -7380,9 +7382,12 @@ fn faces_with_no_place_to_meet_over_a_lost_one_are_not_joined() {
             "{points:?}: {error}"
         );
     }
-    for d in [11.0, 12.0] {
+    for d in [9.5, 11.0, 12.0] {
         let mut source = s6_polygons(&mut k, &s6_uneven_step());
-        let error = s6_offset_dropping(&mut k, &mut source, d).unwrap_err();
+        let made = s6_offset_dropping(&mut k, &mut source, d);
+        let error = made
+            .err()
+            .unwrap_or_else(|| panic!("the uneven step by {d} joined"));
         assert!(
             matches!(
                 error.offset_failure(),
@@ -7536,8 +7541,10 @@ fn s6_polygon_area(points: &[[f64; 3]]) -> f64 {
 ///   sizes, and three (at 5.03, 5.84 and 6.62), in 12. Each wall keeps its own top edge, moved
 ///   along its normal, up to the line the walls meet in;
 /// - a plate 40 × 50 with a triangular tab 10 high square to it, in 11, and with a lip 4 high at
-///   one end and 6 at the other, in 5 and 7: the plate ends under the tab's or lip's offset, and
-///   by 5 the lip still has the triangle past the middle, 20 wide and 1 high.
+///   one end and 6 at the other, in 5, 7 and 9: the plate ends under the tab's or lip's offset,
+///   and by 5 the lip still has the triangle past the middle, 20 wide and 1 high. By 7 and 9 its
+///   top meets the plate's level 20 and 60 past the plate's end, off the sheets as their own
+///   faces' neighbours would have them.
 #[test]
 fn corners_round_a_lost_face_are_solved_again() {
     let r2 = 2f64.sqrt();
@@ -7675,7 +7682,8 @@ fn corners_round_a_lost_face_are_solved_again() {
         ),
         ("tab", tab, 11.0, 1, 1560.0),
         ("uneven lip", lip.clone(), 5.0, 2, 1810.0),
-        ("uneven lip", lip, 7.0, 1, 1720.0),
+        ("uneven lip", lip.clone(), 7.0, 1, 1720.0),
+        ("uneven lip", lip, 9.0, 1, 1640.0),
         ("tray", tray(6.0, 20.0, false), 10.0, 4, roof(10.0, 7.0)),
         ("tray", tray(6.0, 20.0, false), 30.0, 4, roof(30.0, 7.0)),
         (
@@ -7695,36 +7703,38 @@ fn corners_round_a_lost_face_are_solved_again() {
         ("corner", corner, 4.0, 3, 768.0),
         ("uneven step", step, 6.0, 3, stepped),
     ];
+    // every row runs, so one that fails does not hide the ones after it
+    let mut wrong = Vec::new();
     for (what, faces, d, left, want) in rows {
         let mut k = Kernel::default();
         let mut source = s6_polygons(&mut k, &faces);
         assert_eq!(source.face_list().len(), faces.len(), "{what} by {d}");
-        let mut made = s6_offset_dropping(&mut k, &mut source, d)
-            .unwrap_or_else(|e| panic!("{what} by {d}: {e}"));
-        assert_eq!(
-            check_brep(&mut k, &mut made, CheckLevel::Level2)
-                .unwrap()
-                .failures()
-                .count(),
-            0,
-            "{what} by {d}: valid"
-        );
+        let mut made = match s6_offset_dropping(&mut k, &mut source, d) {
+            Ok(made) => made,
+            Err(e) => {
+                wrong.push(format!("{what} by {d}: {e}"));
+                continue;
+            }
+        };
+        let failures = check_brep(&mut k, &mut made, CheckLevel::Level2)
+            .unwrap()
+            .failures()
+            .count();
         let tags: std::collections::BTreeSet<Vec<i64>> = made
             .face_list()
             .iter()
             .map(|&f| s6_tags(&made, f))
             .collect();
-        assert_eq!(
-            (made.face_list().len(), tags.len()),
-            (left, left),
-            "{what} by {d}: {tags:?}"
-        );
+        let found = (failures, made.face_list().len(), tags.len());
         let area = s6_area(&k, &mut made);
-        assert!(
-            (area - want).abs() < 1e-8 * want,
-            "{what} by {d}: area {area} against {want}"
-        );
+        if found != (0, left, left) || (area - want).abs() >= 1e-8 * want {
+            wrong.push(format!(
+                "{what} by {d}: (failures, faces, sources) {found:?}, area {area} against {left} \
+                 faces and {want}"
+            ));
+        }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// How long a corrugation takes whose floors, 6 to 8 wide, close one after another
