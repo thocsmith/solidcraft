@@ -1,0 +1,43 @@
+gate-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+geom|sc|cargo test -p cad-geom --lib --no-fail-fast -- path:: profile:: rational sketch::
+kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- prism::
+prism|sc|cargo test -p solidcore-sweep --lib --no-fail-fast -- prism::tests loft_sections
+ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- prism::
+clippy-sc|sc|cargo clippy -p cad-geom -p solidcore-kernel -p solidcore-sweep -p solidcore-ops --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
+red1-co|root|sed -i -e 's/Seg2::Bezier { n, p } | Seg2::Rational { n, p, .. } =>/Seg2::Bezier { n, p } =>/' -e 's/Seg2::Arc { .. } => {}/Seg2::Arc { .. } | Seg2::Rational { .. } => {}/' solidcore/crates/solidcore-kernel/src/prism/sheet.rs && sed -i 's/^const EVEN_WEIGHTS: f64 = 4.0;/const EVEN_WEIGHTS: f64 = f64::INFINITY;/' solidcore/crates/solidcore-kernel/src/prism/profile/rational_area.rs && sed -i 's/let mut splits = 2 \* MAX_BEZIER_DEGREE;/let mut splits = 1;/' solidcore/crates/cad-geom/src/rational_piece.rs && test $(git diff --name-only | wc -l) = 3
+red-geom-MUST-FAIL|sc|cargo test -p cad-geom --lib --no-fail-fast -- a_span_that_passes_its_own_end
+red-area-MUST-FAIL|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- weights_far_apart_keep weights_in_turn_far
+red-step-MUST-FAIL|sc|cargo test -p solidcore-sweep --lib --no-fail-fast -- a_short_step_beside_a_rational
+red-ops-MUST-FAIL|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- a_step_beside_a_weighted_curve
+red-back|root|git restore solidcore && git diff --exit-code -- solidcore
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sketch|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- --skip turned_copies_of_a_letter_share_one_answer
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- prism rational sketch_loop section
+flat|root|cargo test -p solidcraft-feature-sheet-metal --lib --no-fail-fast -- flat
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- sheet_surface rational format
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- weighted_profile rational sketch_support sheet_surface_cut
+eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- knots_tests rational weight unit::schema
+clippy|root|cargo clippy -p solidcraft-sketch -p solidcraft-doc -p solidcraft-engine -p solidcraft-kernel-solidcore -p solidcraft-feature-sheet-metal --all-targets -- -D warnings
+stub|root|cargo xtask kernel-stub && cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+panic|sc|python3 -I scripts/ci/check_panic_sites.py --base $(git -c user.name=x -c user.email=x@example.invalid commit-tree $(git rev-parse upstream/main:solidcore) -m base)
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
