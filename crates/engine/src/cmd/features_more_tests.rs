@@ -13798,6 +13798,31 @@ fn a_closed_loft_through_half_a_ring_starts_at_either_end() {
     }
 }
 
+#[test]
+fn probe_a_half_ring_a_hair_off_one_plane() {
+    for off in [1e-8, -1e-8, 1e-7] {
+        let mut s = Session::default();
+        for (name, origin, x_dir) in
+            [("E0", [50.0, 0.0, 0.0], [1.0, 0.0, 0.0]), ("Mid", [0.0, 50.0, 0.0], [0.0, 1.0, 0.0]), ("E1", [-50.0, off, 0.0], [1.0, 0.0, 0.0])]
+        {
+            let plane = json!({"origin": origin, "x_dir": x_dir, "y_dir": [0, 0, 1]});
+            run(&mut s, "sketch.create", json!({"plane": plane, "name": name}));
+            run(&mut s, "sketch.circle.center", json!({"center": [0, 0], "radius": 5}));
+            run(&mut s, "sketch.finish", json!({}));
+        }
+        let want = 2500.0 * std::f64::consts::PI * (79.0 + 52.0 * 2f64.sqrt()) / 70.0;
+        for (i, order) in [["E0", "Mid", "E1"], ["Mid", "E1", "E0"], ["E1", "E0", "Mid"]].into_iter().enumerate() {
+            let sections: Vec<serde_json::Value> = order.iter().map(|name| json!({"sketch": name})).collect();
+            let half = format!("Half{i}");
+            match s.execute("solid.loft", &json!({"sections": sections, "closed": true, "operation": "new", "body_name": half})) {
+                Ok(_) => println!("PROBE {off} {order:?}: {} want {want}", body_volume(&s, &half)),
+                Err(e) => println!("PROBE {off} {order:?}: refused {e}"),
+            }
+        }
+    }
+    panic!("probe");
+}
+
 /// #34056: a closed ring is a body like another: cut, then saved and opened again. The issue's
 /// ring cut level at z = 2: at each height its section is the curve's area `61/20` times
 /// `ρ₂² − ρ₁² = 4 R √(r² − z²)`, so `610 √(25 − z²)` integrated from −5 to 2,
