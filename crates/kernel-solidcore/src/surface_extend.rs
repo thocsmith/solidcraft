@@ -3041,7 +3041,6 @@ fn law(body: &Body, at: &[Vec3], count: usize, angle: f64, distance: f64) -> Res
 fn law_folds(e: &KernelError) -> Refused {
     match e {
         KernelError::Invalid(m) if m.contains("fold over itself") || m.contains("cut a strip away entirely") => Refused::TooLong { largest: None },
-        KernelError::Stopped(_) => Refused::Stopped,
         _ => Refused::Other,
     }
 }

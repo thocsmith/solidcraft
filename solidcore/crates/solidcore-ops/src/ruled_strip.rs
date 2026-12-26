@@ -144,7 +144,7 @@ pub fn up_to_target<T, E>(
                 let largest = match classify(&e) {
                     Refused::TooLong { largest } => largest,
                     // a strip that fails at the length the kernel names is nearly too long
-                    Refused::Other if named => None,
+                    Refused::Other | Refused::Stopped if named => None,
                     Refused::Other | Refused::Stopped => return Err(e),
                 };
                 too_long = Some(length);
@@ -175,7 +175,6 @@ pub fn up_to_target<T, E>(
         match attempt(mid) {
             Ok(Some(cut)) => return Ok(Reach::Cut(cut)),
             Ok(None) => lo = mid,
-            Err(e) if classify(&e) == Refused::Stopped => return Err(e),
             Err(_) => hi = mid,
         }
     }
