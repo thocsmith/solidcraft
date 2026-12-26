@@ -1,5 +1,0 @@
-gate-chk|root|cargo check -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets --keep-going --message-format short
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- untrim face_slot format feature_walk extension
-engine|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- untrim cmd::surface::tests:: another_lies_on frames schemas_and_the_key_check_agree every_length_and_point_field
-integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema surface
-ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- untrim dialogs_surface
