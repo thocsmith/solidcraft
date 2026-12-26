@@ -780,7 +780,7 @@ fn ended_on(body: &Body, long: &Body, grown: &GrownPast) -> Result<BTreeMap<usiz
             let p = at(r, v)?;
             let mut apart = true;
             for o in &old {
-                apart &= solidcore_ops::measure::point_distance(p, *o).map_err(|e| failed("cut back", e))?.value > same;
+                apart &= solidcore_ops::measure::point_distance(p, *o).map_err(|e| failed("cut back", e.to_string()))?.value > same;
             }
             if apart && !body.faces_within(Vec3::new(p[0], p[1], p[2]), on)?.is_empty() {
                 out.insert(e, side.clone());
@@ -2056,12 +2056,12 @@ fn still_there(body: &Body, now: &solidcraft_smlib::Brep, order: Option<&solidcr
 /// of its own length: an edge shorter than `slack` that only ended on another is as near to that one
 /// from end to end, and does not lie on it.
 fn lies_on_an_edge(edge: &brep::Edge, now: &Body, slack: f64) -> Result<bool> {
-    let length = solidcore_ops::curve::arc_length(edge.parameters(), Some(edge.interval)).map_err(|e| failed("extend", e))?;
+    let length = solidcore_ops::curve::arc_length(edge.parameters(), Some(edge.interval)).map_err(|e| failed("extend", e.to_string()))?;
     let tol = slack.min(0.25 * length);
     let form = now.ops_body().ok_or_else(|| failed("extend", "the surface has no solidcore form"))?;
     let (ops, order) = &*form;
     let all: Vec<usize> = (0..now.edge_count()).collect();
-    ops.curve_on_edges(order, &all, edge.parameters(), edge.interval, tol).map_err(|e| failed("extend", e))
+    ops.curve_on_edges(order, &all, edge.parameters(), edge.interval, tol).map_err(|e| failed("extend", e.to_string()))
 }
 
 /// solidcore-ops' note on the extension of the edge picked at `at`, as the adapter says it.
