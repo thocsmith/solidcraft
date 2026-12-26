@@ -412,7 +412,7 @@ fn extended(
         domain,
         counts,
         curves,
-        run_on: trim.run_on,
+        run_on: Vec::new(),
         tol,
     };
     let mut nb = new_brep(k, USE_DEFAULT, USE_DEFAULT)?;
