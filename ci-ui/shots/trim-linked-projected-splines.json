@@ -98,7 +98,7 @@
     }
    }
   ],
-  "plain": [
+  "crossed": [
    {
     "command": "sketch.create",
     "params": {
@@ -162,6 +162,22 @@
       }
      ]
     }
+   },
+   {
+    "command": "sketch.line",
+    "params": {
+     "points": [
+      [
+       4,
+       -6
+      ],
+      [
+       4,
+       24
+      ]
+     ],
+     "connect": false
+    }
    }
   ]
  },
@@ -199,8 +215,8 @@
     {
      "click": {
       "world": [
-       0,
-       14,
+       -3.85,
+       14.6,
        0
       ]
      },
@@ -232,8 +248,8 @@
     {
      "move": {
       "world": [
-       0,
-       14,
+       -3.85,
+       14.6,
        0
       ]
      }
@@ -244,8 +260,8 @@
     {
      "click": {
       "world": [
-       0,
-       14,
+       -3.85,
+       14.6,
        0
       ]
      }
@@ -279,6 +295,36 @@
     {
      "key": "Escape",
      "when": "after"
+    },
+    {
+     "drag": [
+      {
+       "world": [
+        30,
+        8,
+        0
+       ]
+      },
+      {
+       "world": [
+        27,
+        5.6,
+        0
+       ]
+      },
+      {
+       "world": [
+        22,
+        2.6,
+        0
+       ]
+      }
+     ],
+     "when": "after"
+    },
+    {
+     "shot": "linked-trim-7-dragged",
+     "when": "after"
     }
    ]
   },
@@ -295,7 +341,7 @@
      600
     ]
    ],
-   "model": "plain",
+   "model": "crossed",
    "view": "top",
    "steps": [
     {
@@ -313,16 +359,28 @@
      "start": "sketch.break"
     },
     {
-     "click": {
+     "move": {
       "world": [
-       0,
-       14,
+       -3.85,
+       14.6,
        0
       ]
      }
     },
     {
-     "shot": "linked-break-1-result"
+     "shot": "linked-break-1-pointer"
+    },
+    {
+     "click": {
+      "world": [
+       -3.85,
+       14.6,
+       0
+      ]
+     }
+    },
+    {
+     "shot": "linked-break-2-result"
     },
     {
      "key": "Escape",
@@ -336,22 +394,22 @@
      "drag": [
       {
        "world": [
-        0,
-        14,
-        0
-       ]
-      },
-      {
-       "world": [
+        30,
         8,
-        10,
         0
        ]
       },
       {
        "world": [
-        18,
-        2,
+        27,
+        5.6,
+        0
+       ]
+      },
+      {
+       "world": [
+        22,
+        2.6,
         0
        ]
       }
@@ -359,7 +417,7 @@
      "when": "after"
     },
     {
-     "shot": "linked-break-2-dragged",
+     "shot": "linked-break-3-dragged",
      "when": "after"
     }
    ]

@@ -1,3 +1,3 @@
 # What this run tests: name, head, merge base with main. Full ids only. Written by run.sh.
-main 58c8a69ee352ca588c29c8ee73cd7884c8314796
-trim-linked-projected-splines d4188c584706c897d0ba8d70ad84c54350a2e29e d5e61c2e0b6eafeeba1f3f6c3c5c6606abb4a7f0
+main a6a61610f732eb6b8e9a34330ed86fd9da625b3e
+trim-linked-projected-splines 582120375f4668daaf78f47e77c8cd5ff233e544 d5e61c2e0b6eafeeba1f3f6c3c5c6606abb4a7f0
