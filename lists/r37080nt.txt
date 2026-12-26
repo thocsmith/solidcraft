@@ -1,0 +1,5 @@
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_trim midsurface stitch extended_split
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend
+clippy|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-smlib --all-targets -- -D warnings
+rustdoc|root|cargo doc -q --no-deps -p solidcraft-kernel-solidcore
+smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast -- entry_point trim extend trace
