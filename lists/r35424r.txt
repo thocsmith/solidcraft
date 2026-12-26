@@ -1,6 +1,6 @@
 chk|root|cargo check --workspace --all-targets --keep-going --message-format short
 sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-sc-ops|sc|cargo test -p solidcore-ops --lib --test ops --no-fail-fast -- loft skin ring
+sc-ops|sc|cargo test -p solidcore-ops --lib --test ops --no-fail-fast -- loft skin ordinary_rings a_waving_ring
 sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- loft skin
 sc-sweep|sc|cargo test -p solidcore-sweep --lib --no-fail-fast -- loft skin
 eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- loft
@@ -14,7 +14,7 @@ panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
 fmt-sc|sc|cargo fmt --all --check
 probe|sc|cat ~/probe35424.rs >> crates/solidcore-ops/tests/sweep.rs; cargo test -p solidcore-ops --test ops -- probe_35424 --nocapture; r=$?; git checkout -q -- crates; exit $r
 red|sc|sed -i 's/let skin = if ends == \[LoftEnd::Closed; 2\]/let skin = if false/' crates/solidcore-ops/src/sweep.rs; git diff --stat; cargo test -p solidcore-ops --test ops --no-fail-fast -- a_closed_loft_whose_walls_cross ordinary_rings a_waving_ring a_groove_that_narrows > ../red.log 2>&1; git checkout -q -- crates; tail -60 ../red.log; grep -E '^test ' ../red.log | sed 's/^/PROBE red /'; grep -q '^test .*a_closed_loft_whose_walls_cross_is_refused_as_the_open_one_is .*FAILED' ../red.log
-bend|sc|git fetch -q upstream pull/41075/head && git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit db27e2695a3674bf8923b12a447d23ec2522f17d && cat ~/probe35424.rs >> crates/solidcore-ops/tests/sweep.rs && cargo test -p solidcore-ops --test ops --no-fail-fast -- closed_loft ring probe_35424 --nocapture; r=$?; git reset -q --hard be90226bd598d57c6f0ab094acef198dec11bb9c; exit $r
+bend|sc|git fetch -q upstream pull/41075/head && git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit db27e2695a3674bf8923b12a447d23ec2522f17d && cat ~/probe35424.rs >> crates/solidcore-ops/tests/sweep.rs && cargo test -p solidcore-ops --test ops --no-fail-fast -- loft skin ordinary_rings a_waving_ring probe_35424 --nocapture; r=$?; git reset -q --hard e59b4c6ab013d44f9d5d0ab9992a08e77d7ca250; exit $r
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
