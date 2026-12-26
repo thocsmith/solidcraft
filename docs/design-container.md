@@ -248,6 +248,15 @@ so a version that doesn't know it evaluates the design again: drafted or separat
 that varies (`+own-distances`; `own_distances` in the records lists the kinds of features, and
 `surface_offset_varying` where a Surface Offset's distance varies).
 
+Because the whole of `document.json` is hashed, a tool that edits it in place, even only its
+`metadata` (a PDM or ERP updating a description or a part number), leaves the cache unused: the
+next open evaluates the design again. Where SolidCraft can run, change the properties with it,
+which keeps the cache:
+
+```sh
+solidcraft-cli exec --in part.scprt --save part.scprt document.metadata.set '{"values": {"description": "Bracket"}}'
+```
+
 The evaluation source (`SOLIDCRAFT_EVALUATION_SOURCE`, `crates/io/build.rs`) is a
 digest of the committed source a model is computed from: the `doc` crate and every
 workspace crate it is built from (a test checks the list against their manifests),
