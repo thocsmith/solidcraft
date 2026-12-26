@@ -70,7 +70,8 @@ pub struct MidsurfaceParams {
     pub exclude: Option<Vec<Point3>>,
     /// Pairs not to build, given as in `pairs`, 10,000 at most. With `steps: one_level` they also
     /// stay out of the sheet that runs through their wall: the way to leave one thickness out of it
-    /// that has its flat side in common with the others. Default: none.
+    /// that has its flat side in common with the others. An edit of a feature that is on one level
+    /// already keeps out what it was made without, unless `pairs` names it. Default: none.
     #[serde(default)]
     #[schemars(length(max = 10000))]
     pub exclude_pairs: Option<Vec<[Point3; 2]>>,

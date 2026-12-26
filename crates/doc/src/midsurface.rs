@@ -56,8 +56,8 @@ use crate::{DocError, Result};
 use solidcraft_feature_sheet_metal::Query;
 
 mod steps;
-use steps::{NO_STEP, ONE_LEVEL, Settled, Stepped};
-pub use steps::{StepMode, any_step, limit_with_steps, with_their_steps};
+use steps::{NO_STEP, ONE_LEVEL, OneWall, Settled, Stepped};
+pub use steps::{StepMode, any_step, left_out_by, limit_with_steps, with_their_steps};
 
 /// The most faces a body may have to be analysed.
 pub const MAX_FACES: usize = 20_000;
@@ -1836,7 +1836,8 @@ pub fn analyze(body: &Body, opts: &Options) -> Result<Analysis> {
             }
         }
     }
-    for (wall, patches) in rivalries(&mut pairs, tol, opts.steps.patch_share())? {
+    let one_wall = OneWall::of(body, &q, &pairs, opts.steps);
+    for (wall, patches) in rivalries(&mut pairs, tol, &one_wall)? {
         let a = pairs.get(wall).and_then(|p| p.faces.first()).and_then(|f| flats.get(*f)).and_then(Option::as_ref);
         if let Some(a) = a {
             unblock_from_patches(&q, a, &mut pairs, (wall, &patches), &samples, tol);
@@ -2023,11 +2024,11 @@ fn patched_area(wall: &Pair, patches: &[&Pair], sag: f64, slack: f64) -> Option<
 /// can stand apart (a drafted pair beside a flat one) is where they meet, not a competition.
 ///
 /// A flat pair whose only competitors are patches on it ([`patch_on`]), together standing on no
-/// more than `share` of it ([`patched_area`]), is not left for a decision: the patches are, unless
-/// `share` is all of it, when the caller has said what the steps between them do
-/// ([`StepMode::patch_share`]) and no choice is left between them. Returns each such pair with its
-/// patches.
-fn rivalries(pairs: &mut [Pair], tol: f64, share: f64) -> Result<Vec<(usize, Vec<usize>)>> {
+/// more than [`PATCH_SHARE`] of it ([`patched_area`]), is not left for a decision: the patches are.
+/// Patches that are thicknesses of the pair's own wall (`one_wall`) may stand on any share of it
+/// and are not left for one either: the caller has said what the steps between them do. Returns
+/// each such pair with its patches.
+fn rivalries(pairs: &mut [Pair], tol: f64, one_wall: &OneWall) -> Result<Vec<(usize, Vec<usize>)>> {
     let slack = tol.clamp(1e-9, 1e-4);
     // Curved edges are compared on chords as fine as the outlines are read.
     let sag = tol * 100.0;
@@ -2114,6 +2115,7 @@ fn rivalries(pairs: &mut [Pair], tol: f64, share: f64) -> Result<Vec<(usize, Vec
                 if area <= 0.0 {
                     continue;
                 }
+                let share = if one_wall.holds((i, p.faces), (j, r.faces)) { 1.0 } else { PATCH_SHARE };
                 for (patch, wall, under) in [(i, j, r), (j, i, p)] {
                     if pairs.get(patch).is_some_and(|x| patch_on(x, under, area, finer, share))
                         && let Some(slot) = patches.get_mut(wall)
@@ -2141,29 +2143,36 @@ fn rivalries(pairs: &mut [Pair], tol: f64, share: f64) -> Result<Vec<(usize, Vec
         }
     }
     let mut walls: Vec<(usize, Vec<usize>)> = Vec::new();
-    // With every share taken, a wall cleared leaves its patches with no rival below them, and one
-    // of those with patches of its own (a pad on a pad) can then be cleared too.
+    // A wall cleared leaves the steps on it with no rival below them, and one of those with steps
+    // of its own (a pad on a pad) can then be cleared too.
     loop {
         let mut cleared: Vec<(usize, Vec<usize>)> = Vec::new();
         for (i, (notes, on_it)) in rivalry.iter_mut().zip(&mut patches).enumerate() {
             if on_it.is_empty() || on_it.len() != notes.len() {
                 continue;
             }
-            let under: Vec<&Pair> = on_it.iter().filter_map(|j| pairs.get(*j)).collect();
-            let wall = pairs.get(i).is_some_and(|p| patched_area(p, &under, sag, slack).is_some_and(|a| a <= p.overlap_area * share));
-            if wall {
+            let Some(p) = pairs.get(i) else { continue };
+            let (steps, others): (Vec<(usize, &Pair)>, Vec<(usize, &Pair)>) =
+                on_it.iter().filter_map(|j| pairs.get(*j).map(|r| (*j, r))).partition(|(j, r)| one_wall.holds((i, p.faces), (*j, r.faces)));
+            let within = |on: &[(usize, &Pair)], share: f64| {
+                let on: Vec<&Pair> = on.iter().map(|(_, r)| *r).collect();
+                on.is_empty() || patched_area(p, &on, sag, slack).is_some_and(|a| a <= p.overlap_area * share)
+            };
+            if within(&steps, 1.0) && within(&others, PATCH_SHARE) {
                 notes.clear();
                 cleared.push((i, std::mem::take(on_it)));
             }
         }
-        let more = share >= 1.0 && !cleared.is_empty();
-        if more {
-            for (wall, on_it) in &cleared {
-                let Some(under) = pairs.get(*wall).map(|p| format!("competes with the pair of faces {:?}:", p.faces)) else { continue };
-                for patch in on_it {
-                    if let Some(notes) = rivalry.get_mut(*patch) {
-                        notes.retain(|n| !n.starts_with(&under));
-                    }
+        let mut more = false;
+        for (wall, on_it) in &cleared {
+            let Some(p) = pairs.get(*wall) else { continue };
+            let under = format!("competes with the pair of faces {:?}:", p.faces);
+            for patch in on_it {
+                if pairs.get(*patch).is_some_and(|r| one_wall.holds((*wall, p.faces), (*patch, r.faces)))
+                    && let Some(notes) = rivalry.get_mut(*patch)
+                {
+                    notes.retain(|n| !n.starts_with(&under));
+                    more = true;
                 }
             }
         }
@@ -5565,7 +5574,7 @@ pub fn report_chosen(analysis: &Analysis, chosen: &[Pair], sheets: &[Sheet]) -> 
     }
     let mut c = completeness(analysis, &built);
     // The faces a wall steps over lie between its levels: its sheets, or the faces between them,
-    // stand for them.
+    // stand for them, where the step was made.
     let stepped_over = |f: &usize| sheets.iter().any(|s| s.stepped.between.contains(f));
     c.reported.retain(|(f, _)| !stepped_over(f));
     let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
@@ -6467,7 +6476,7 @@ mod tests {
         let first = stand_in(plate.faces, vec![at(0.0, 0.0, 200.0, 10.0)]);
         let other = [plate.faces[0], 99];
         let mut pairs = vec![first.clone(), stand_in(other, vec![at(-1.0, -1.0, 1.0, 1.0), at(50.0, 9.99, 150.0, 15.0)])];
-        rivalries(&mut pairs, 1e-6, PATCH_SHARE).unwrap();
+        rivalries(&mut pairs, 1e-6, &OneWall::default()).unwrap();
         assert!(pairs.iter().all(|p| p.confidence == Confidence::Review), "{pairs:?}");
         assert!(pairs[0].notes.iter().any(|n| n.contains("competes") && n.contains("1.0 mm²")), "{:?}", pairs[0].notes);
         // The square joined to the strip (one piece, as wide on average as 2 x 2 / 202 = 0.02):
@@ -6475,12 +6484,12 @@ mod tests {
         let joined = planar_regions_boolean(&[at(-1.0, -1.0, 1.0, 1.0)], &[at(0.5, 0.5, 150.0, 0.51)], BoolOp::Union, 1e-6).unwrap();
         assert_eq!(joined.len(), 1, "{joined:?}");
         let mut pairs = vec![first.clone(), stand_in(other, joined)];
-        rivalries(&mut pairs, 1e-6, PATCH_SHARE).unwrap();
+        rivalries(&mut pairs, 1e-6, &OneWall::default()).unwrap();
         assert!(pairs.iter().all(|p| p.confidence == Confidence::Review), "{pairs:?}");
         assert!(pairs[0].notes.iter().any(|n| n.contains("competes")), "{:?}", pairs[0].notes);
         // The strip alone is where they touch: no decision.
         let mut pairs = vec![first.clone(), stand_in(other, vec![at(50.0, 9.99, 150.0, 15.0)])];
-        rivalries(&mut pairs, 1e-6, PATCH_SHARE).unwrap();
+        rivalries(&mut pairs, 1e-6, &OneWall::default()).unwrap();
         assert!(pairs.iter().all(|p| p.confidence == Confidence::High && p.notes.is_empty()), "{pairs:?}");
     }
 
@@ -6508,7 +6517,7 @@ mod tests {
         // Patches of 10 x 10, 9 x 9 and 8 x 8 from one corner: 245 mm2 added up, past a
         // twentieth of the wall's 4000, but they stand on 100.
         let mut pairs = wall_with_patches(Vec::new(), &[rect(10.0, 10.0), rect(9.0, 9.0), rect(8.0, 8.0)]);
-        rivalries(&mut pairs, 1e-6, PATCH_SHARE).unwrap();
+        rivalries(&mut pairs, 1e-6, &OneWall::default()).unwrap();
         assert_eq!(pairs[0].confidence, Confidence::High, "{:?}", pairs[0].notes);
     }
 
@@ -6518,7 +6527,7 @@ mod tests {
         // twentieth (200); in a mouth its own size, on 100.
         for (mouth, confidence) in [(20.0, Confidence::Review), (10.0, Confidence::High)] {
             let mut pairs = wall_with_patches(vec![rect(mouth, mouth)], &[rect(10.0, 10.0)]);
-            rivalries(&mut pairs, 1e-6, PATCH_SHARE).unwrap();
+            rivalries(&mut pairs, 1e-6, &OneWall::default()).unwrap();
             assert_eq!(pairs[0].confidence, confidence, "{mouth}: {:?}", pairs[0].notes);
         }
     }
@@ -6557,7 +6566,7 @@ mod tests {
         let first = Pair { shared: vec![at(0.0, 0.0, 20.0, 10.0), disc], ..plate.clone() };
         let second = Pair { faces: [plate.faces[0], 99], shared: vec![at(5.0, 9.91, 10.0, 20.0)], ..plate.clone() };
         let mut pairs = vec![first, second];
-        rivalries(&mut pairs, 0.0005, PATCH_SHARE).unwrap();
+        rivalries(&mut pairs, 0.0005, &OneWall::default()).unwrap();
         assert!(pairs.iter().all(|p| p.confidence == Confidence::Review), "{pairs:?}");
         assert!(pairs[0].notes.iter().any(|n| n.contains("competes")), "{:?}", pairs[0].notes);
     }
@@ -6579,7 +6588,7 @@ mod tests {
         let first = Pair { shared: vec![at(0.0, 0.0, 20.0, 10.0), disc], ..plate.clone() };
         let second = Pair { faces: [plate.faces[0], 99], shared: vec![at(5.0, 9.999, 10.0, 20.0)], ..plate.clone() };
         let mut pairs = vec![first, second];
-        rivalries(&mut pairs, 0.0005, PATCH_SHARE).unwrap();
+        rivalries(&mut pairs, 0.0005, &OneWall::default()).unwrap();
         assert!(pairs.iter().all(|p| p.confidence == Confidence::Review), "{pairs:?}");
     }
 
@@ -6639,7 +6648,7 @@ mod tests {
         };
         for pairs in [vec![drafted.clone(), flat.clone()], vec![flat.clone(), drafted.clone()]] {
             let mut pairs = pairs;
-            rivalries(&mut pairs, 1e-6, PATCH_SHARE).unwrap();
+            rivalries(&mut pairs, 1e-6, &OneWall::default()).unwrap();
             assert!(pairs.iter().all(|p| p.confidence == Confidence::High && p.notes.is_empty()), "{pairs:?}");
         }
     }
@@ -6654,7 +6663,7 @@ mod tests {
         let round: Vec<Vec2> = (0..n).map(|k| Vec2::from_angle(std::f64::consts::TAU * f64::from(k) / f64::from(n)) * 10.0).collect();
         let crowded = Pair { faces: [plate.faces[0], 99], shared: vec![Region2 { outer: Loop2::polygon(&round), holes: vec![] }], ..plate.clone() };
         let mut pairs = vec![plate, crowded];
-        rivalries(&mut pairs, 1e-6, PATCH_SHARE).unwrap();
+        rivalries(&mut pairs, 1e-6, &OneWall::default()).unwrap();
         for p in &pairs {
             assert!(p.confidence == Confidence::Review && p.notes.iter().any(|n| n.starts_with("could not be compared")), "{p:?}");
         }

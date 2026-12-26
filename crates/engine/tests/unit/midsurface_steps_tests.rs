@@ -44,17 +44,21 @@ fn midsurface(s: &mut Session, extra: &Value) -> Result<Made, String> {
         p[k.as_str()] = v.clone();
     }
     let reply = s.execute("surface.midsurface", &p).map_err(|e| e.to_string())?;
-    let warning = reply.get("warning").and_then(Value::as_str).unwrap_or_default().to_string();
+    Ok(made(s, reply.get("warning").and_then(Value::as_str).unwrap_or_default()))
+}
+
+/// What the bodies other than `Part` are now.
+fn made(s: &Session, warning: &str) -> Made {
     let state = s.model.state();
     let made: Vec<_> = state.bodies.iter().filter(|b| b.name != "Part").collect();
-    let mut out = Made { area: 0.0, faces: 0, bodies: made.len(), z: [f64::INFINITY, f64::NEG_INFINITY], warning };
+    let mut out = Made { area: 0.0, faces: 0, bodies: made.len(), z: [f64::INFINITY, f64::NEG_INFINITY], warning: warning.to_string() };
     for b in made {
         let bounds = b.body.exact_bounds().unwrap();
         out.area += solidcraft_kernel::measure(&b.body).unwrap().area;
         out.faces += b.body.face_count();
         out.z = [out.z[0].min(bounds.min.z), out.z[1].max(bounds.max.z)];
     }
-    Ok(out)
+    out
 }
 
 #[track_caller]
@@ -429,4 +433,91 @@ fn a_narrow_sloped_step_is_in_the_sheet_on_one_level() {
     assert!((made.area - 8_000_000.0).abs() < 1e-3, "{made:?}");
     assert_eq!((made.faces, made.bodies), (1, 1), "{made:?}");
     assert!((made.z[1] - made.z[0]).abs() < 1e-6, "{made:?}");
+}
+
+/// The same plate, its thin half left out by its pair or by its top face, then edited as the window
+/// does: the stored pair goes back, nothing says that another was left out, and `stitch` changes. The
+/// sheet stays the thick half's, 50 x 60 at z = 2, and the warning names the other thickness. An edit
+/// whose `pairs` name both halves gets both, 100 x 60.
+#[test]
+fn an_edit_leaves_out_what_its_feature_left_out() {
+    let (thick, thin) = (json!([[25, 30, 4], [25, 30, 0]]), json!([[75, 30, 2], [75, 30, 0]]));
+    for (key, left) in [("exclude_pairs", json!([thin.clone()])), ("exclude", json!([[75, 30, 2]]))] {
+        let mut s = stepped_plate();
+        let mut first = json!({"name": "M", "steps": "one_level", "pairs": [thick.clone()]});
+        first[key] = left;
+        check(&midsurface(&mut s, &first).unwrap(), 3000.0, 1, [2.0, 2.0]);
+        let id = s.doc.features.iter().find(|f| f.name == "M").unwrap().id;
+        let mut edit = |pairs: Value| {
+            let params =
+                json!({"body": "Part", "body_name": "Mid", "steps": "one_level", "stitch": false, "max_thickness": "4.5 mm", "pairs": pairs});
+            s.execute("timeline.redefine", &json!({"feature": id, "command": "surface.midsurface", "params": params})).unwrap();
+            made(&s, &s.model.result(id).and_then(|f| f.warning.clone()).unwrap_or_default())
+        };
+        for _ in 0..2 {
+            let made = edit(json!([thick.clone()]));
+            check(&made, 3000.0, 1, [2.0, 2.0]);
+            assert!(made.warning.contains("also step to the pairs of faces"), "{key}: {}", made.warning);
+        }
+        check(&edit(json!([thick.clone(), thin.clone()])), 6000.0, 1, [1.0, 1.0]);
+    }
+}
+
+/// A panel 4000 x 2000, 2 thick but for a strip 0.2 wide along one end, 2.4 thick. On one level its
+/// sheet is whole, 8 000 000: the strip, 400, was taken for where two outlines touch, being narrower
+/// than what two edges are matched within on a panel this large. Connected, the two sheets cover
+/// 7 999 600 and 400, and the face between them is 0.2 high, 400.
+#[test]
+fn a_narrow_thickness_is_in_the_sheet() {
+    let outline = [[0.0, 0.0], [4000.0, 0.0], [4000.0, 2.4], [3999.8, 2.4], [3999.8, 2.0], [0.0, 2.0]];
+    for (steps, area, faces) in [("one_level", 8_000_000.0, 1), ("connected", 8_000_400.0, 3)] {
+        let mut s = design(&[
+            ("sketch.create", json!({"plane": "XZ", "name": "Outline"})),
+            ("sketch.line", json!({"points": outline, "closed": true})),
+            ("sketch.finish", json!({})),
+            ("solid.extrude", json!({"sketch": "Outline", "distance": 2000, "operation": "new", "body_name": "Part"})),
+        ]);
+        // The outline's second axis is -z.
+        let pairs = json!([[[1000, 1000, 0], [1000, 1000, -2]], [[3999.9, 1000, 0], [3999.9, 1000, -2.4]]]);
+        let made = midsurface(&mut s, &json!({"steps": steps, "max_thickness": 3, "stitch": false, "pairs": pairs})).unwrap();
+        assert!((made.area - area).abs() < 1e-3, "{steps}: {made:?}");
+        assert_eq!(made.faces, faces, "{steps}: {made:?}");
+    }
+}
+
+/// Two plates with a gap of 1 between them, 2 and 1 thick, joined along one side or not at all: the
+/// pair of the two outer faces, 4 apart, spans the gap. No wall steps between any two of the three
+/// pairs, so what `steps` says settles nothing: they need a decision as they do with the default.
+#[test]
+fn walls_with_a_gap_between_them_are_no_steps_of_one() {
+    let joined = [block([0.0, 0.0, 0.0], [100.0, 60.0, 4.0], "new"), block([10.0, 0.0, 2.0], [90.0, 60.0, 1.0], "cut")];
+    let apart = [block([0.0, 0.0, 0.0], [100.0, 60.0, 2.0], "new"), block([0.0, 0.0, 3.0], [100.0, 60.0, 1.0], "join")];
+    for part in [joined, apart] {
+        for steps in ["apart", "one_level", "connected"] {
+            let e = midsurface(&mut design(&part), &json!({"steps": steps, "max_thickness": 5})).unwrap_err();
+            assert!(e.contains("no pairs to build") && e.contains("3 of them needing a decision"), "{steps}: {e}");
+        }
+    }
+}
+
+/// A terrace 120 x 60, 6, 4 and 2 thick over 40 each, its middle thickness left out: the sheets of
+/// the other two, 40 x 60 each, stay apart, with either choice. The step between them was not made,
+/// so the middle's own face is named as not built. With all three, one level is whole: 120 x 60.
+#[test]
+fn a_thickness_left_out_between_two_is_named() {
+    let terrace = [
+        block([0.0, 0.0, 0.0], [40.0, 60.0, 6.0], "new"),
+        block([40.0, 0.0, 0.0], [40.0, 60.0, 4.0], "join"),
+        block([80.0, 0.0, 0.0], [40.0, 60.0, 2.0], "join"),
+    ];
+    let (first, middle, last) = (json!([[20, 30, 6], [20, 30, 0]]), json!([[60, 30, 4], [60, 30, 0]]), json!([[100, 30, 2], [100, 30, 0]]));
+    for steps in ["connected", "one_level"] {
+        let two = json!({"steps": steps, "max_thickness": 7, "pairs": [first.clone(), last.clone()], "exclude_pairs": [middle.clone()]});
+        let made = midsurface(&mut design(&terrace), &two).unwrap();
+        assert!((made.area - 4800.0).abs() < 1e-5 && made.faces == 2, "{steps}: {made:?}");
+        assert!(made.warning.contains("in a pair that was not chosen"), "{steps}: {}", made.warning);
+    }
+    let all = midsurface(&mut design(&terrace), &json!({"steps": "one_level", "max_thickness": 7})).unwrap();
+    assert!((all.area - 7200.0).abs() < 1e-5 && all.faces == 1, "{all:?}");
+    assert!(!all.warning.contains("not chosen"), "{}", all.warning);
 }

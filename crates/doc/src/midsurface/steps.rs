@@ -34,12 +34,52 @@ pub enum StepMode {
     Connected,
 }
 
-impl StepMode {
-    /// The most of a wall's sheet that patches on it may cover for them to be the wall's steps, not
-    /// other walls competing with it: a twentieth ([`PATCH_SHARE`]) until the caller has said what
-    /// a step does, and then any.
-    pub(super) fn patch_share(self) -> f64 {
-        if self == StepMode::Apart { PATCH_SHARE } else { 1.0 }
+/// Which pairs are thicknesses of one wall that steps: those between which no choice is left once
+/// the caller has said what a step does. Empty until then ([`StepMode::Apart`]).
+#[derive(Default)]
+pub(super) struct OneWall(BTreeMap<(usize, usize), usize>);
+
+impl OneWall {
+    /// Read from the body's faces, as [`steps_of`] reads the steps of the pairs built. Every pair
+    /// found is asked about here, so what stops the way is each face of a pair parallel to the
+    /// wall, and what closes a wall that is sure to be one.
+    pub(super) fn of(body: &Body, q: &Query, pairs: &[Pair], how: StepMode) -> OneWall {
+        let on = by_face(pairs);
+        if how == StepMode::Apart || on.values().all(|list| list.len() < 2) {
+            return OneWall::default();
+        }
+        let borders = borders_of(body, q);
+        let rims = rims_of(q, &borders, pairs.iter().filter(|p| p.confidence == Confidence::High), edge_slack(body));
+        // Pairs with a face in common are parallel, and so are those they lead to.
+        let mut parallel = Groups((0..pairs.len()).collect());
+        for list in on.values() {
+            for (i, j) in list.iter().zip(list.iter().skip(1)) {
+                parallel.join(*i, *j);
+            }
+        }
+        let mut held: BTreeMap<usize, HashSet<usize>> = BTreeMap::new();
+        for (i, p) in pairs.iter().enumerate().filter(|(_, p)| can_step(p)) {
+            held.entry(parallel.of(i)).or_default().extend(p.faces);
+        }
+        let mut walls = BTreeMap::new();
+        for (flat, list) in on.iter().filter(|(_, list)| list.len() > 1) {
+            let others: Vec<(usize, usize)> = list.iter().filter_map(|i| pairs.get(*i).map(|p| (*i, across(p, *flat)))).collect();
+            let Some(held) = list.first().and_then(|i| held.get(&parallel.of(*i))) else { continue };
+            let mut wall = Groups((0..others.len()).collect());
+            for (a, (_, from)) in others.iter().enumerate() {
+                let (_, reached) = over_steps(&borders, *from, *flat, held, &rims);
+                for (b, _) in others.iter().enumerate().filter(|(_, (_, to))| reached.contains(to)) {
+                    wall.join(a, b);
+                }
+            }
+            walls.extend(others.iter().enumerate().map(|(k, (i, _))| ((*flat, *i), wall.of(k))));
+        }
+        OneWall(walls)
+    }
+
+    /// Whether pairs `i` and `j`, of the faces `p` and `r`, are two thicknesses of one wall.
+    pub(super) fn holds(&self, (i, p): (usize, [usize; 2]), (j, r): (usize, [usize; 2])) -> bool {
+        p.iter().filter(|f| r.contains(f)).any(|f| self.0.get(&(*f, i)).is_some_and(|wall| self.0.get(&(*f, j)) == Some(wall)))
     }
 }
 
@@ -50,7 +90,8 @@ pub(super) struct Stepped {
     pub(super) also: [Vec<usize>; 2],
     /// The pairs its sheet runs through on its own level, by their faces.
     pub(super) through: Vec<[usize; 2]>,
-    /// The faces between its level and the others'.
+    /// The faces between its level and the others' that the sheets stand for: not those of a step
+    /// left open.
     pub(super) between: Vec<usize>,
     /// What of it another thickness covers, cut out of it: never a hole to fill.
     cut: Vec<Region2>,
@@ -123,6 +164,8 @@ pub(super) struct Link {
     pub(super) pairs: [usize; 2],
     faces: [usize; 2],
     by: Between,
+    /// The faces the step is made of.
+    between: Vec<usize>,
     /// Why some of the step is not connected.
     why: Option<&'static str>,
 }
@@ -169,7 +212,7 @@ fn rims_of<'a>(q: &Query, borders: &[Vec<usize>], walls: impl Iterator<Item = &'
     for p in walls {
         let [a, b] = p.faces;
         let (Some(on_a), Some(on_b)) = (borders.get(a), borders.get(b)) else { continue };
-        let half = 0.5 * p.thickest + matching;
+        let half = 0.5 * p.thickest + level_slack(matching);
         let between = |f: usize| {
             p.round.is_some()
                 || edge_points(q, f).is_some_and(|points| points.iter().all(|at| distance_along(*at, p.mid.point, p.mid.outward).abs() <= half))
@@ -304,7 +347,17 @@ fn step_between(q: &Query, flat: usize, [(i, p, pf), (j, r, rf)]: [(usize, &Pair
         Ok(out)
     };
     let (ours, theirs) = (along(p, pf)?, along(r, rf)?);
-    // Each edge of ours with those of theirs it runs beside, over the straight edges between.
+    // A face between them that lies on one level is another thickness of the wall.
+    let level = |f: usize| {
+        edge_points(q, f).is_some_and(|points| {
+            let heights = points.iter().map(|at| distance_along(*at, p.mid.point, p.mid.outward));
+            let (lo, hi) = heights.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), h| (lo.min(h), hi.max(h)));
+            hi - lo <= level_slack(matching)
+        })
+    };
+    let ledges: Vec<usize> = between.iter().copied().filter(|f| level(*f)).collect();
+    // Each edge of ours with those of theirs it runs beside, over the straight edges between: never
+    // over another thickness, which is no slope from one to the other.
     let mut runs: Vec<(usize, usize)> = Vec::new();
     for e in &ours {
         let (Some(here), Some(first)) = (straight(q, *e, &p.mid)?, over_edge(q, *e, pf)) else { continue };
@@ -313,7 +366,7 @@ fn step_between(q: &Query, flat: usize, [(i, p, pf), (j, r, rf)]: [(usize, &Pair
         while let Some(f) = open.pop_front() {
             for other in face_edges(q, f).into_iter().filter(|x| x != e) {
                 let Some(g) = over_edge(q, other, f) else { continue };
-                if g != rf && (!between.contains(&g) || met.contains(&g)) {
+                if g != rf && (!between.contains(&g) || ledges.contains(&g) || met.contains(&g)) {
                     continue;
                 }
                 if !straight(q, other, &p.mid)?.is_some_and(|there| side_by_side(here, there, matching)) {
@@ -372,20 +425,19 @@ fn step_between(q: &Query, flat: usize, [(i, p, pf), (j, r, rf)]: [(usize, &Pair
         .collect();
     let loose = (!loose.is_empty()).then(|| if loose.iter().all(|e| q.edge_is_line(*e)) { UNMATCHED } else { CURVED });
     let lines = if square { made_one(lines, [&our_loops, &their_loops], matching) } else { lines };
-    // A face between them that lies on one level is another thickness of the wall.
-    let level = |f: usize| {
-        edge_points(q, f).is_some_and(|points| {
-            let heights = points.iter().map(|at| distance_along(*at, p.mid.point, p.mid.outward));
-            let (lo, hi) = heights.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), h| (lo.min(h), hi.max(h)));
-            hi - lo <= level_slack(matching)
-        })
-    };
-    let ledge = between.iter().any(|f| level(*f));
+    let ledge = !ledges.is_empty();
     Ok(Step { flat, pairs: [i, j], others: [pf, rf], between, straight: lines, edges: [ours, theirs], square, loose, ledge })
 }
 
-/// How far apart two levels of a wall must lie to be two, and the two edges of a step that leans:
-/// the joints' `matching` is for edges, and on a large part lies past a real difference.
+/// How near two edges of `body` must lie to be matched, as the joints match them.
+fn edge_slack(body: &Body) -> f64 {
+    (body.size() * 1e-6).max(1e-6) * 100.0
+}
+
+/// How far apart two levels of a wall must lie to be two, and the two edges of a step that leans,
+/// and how wide a part of a wall must be to be one ([`only_touch`]): the body's own tolerance. The
+/// joints' `matching` is for telling which edge is which, and on a large part lies past a real
+/// difference: it never decides what the sheet covers.
 fn level_slack(matching: f64) -> f64 {
     matching * 0.01
 }
@@ -436,9 +488,10 @@ fn boolean(a: &[Region2], b: &[Region2], op: BoolOp, faces: [usize; 2]) -> Resul
         .map_err(|e| stop_or(e, |e| DocError::Invalid(format!("midsurface: the steps of the wall of faces {faces:?}: {e}"))))
 }
 
-/// Whether `regions` are nothing but where two outlines touch, no piece wider than `matching`.
+/// Whether `regions` are nothing but where two outlines touch: no piece is wider than the body's
+/// own tolerance, however large the part is.
 fn only_touch(regions: &[Region2], matching: f64) -> bool {
-    undecided_area(regions, matching) <= 0.0
+    undecided_area(regions, level_slack(matching)) <= 0.0
 }
 
 /// The pairs `chosen` with every other pair of `analysis` that one of their walls steps to: what a
@@ -447,7 +500,7 @@ fn only_touch(regions: &[Region2], matching: f64) -> bool {
 /// analysis's order.
 pub fn with_their_steps(body: &Body, analysis: &Analysis, chosen: Vec<Pair>, excluded: &[usize], left_out: &[[usize; 2]]) -> Vec<Pair> {
     let q = Query::of(body);
-    let matching = (body.size() * 1e-6).max(1e-6) * 100.0;
+    let matching = edge_slack(body);
     let borders = borders_of(body, &q);
     let on = by_face(&analysis.pairs);
     let mut taken: Vec<bool> = analysis.pairs.iter().map(|p| chosen.iter().any(|c| c.faces == p.faces)).collect();
@@ -486,6 +539,14 @@ pub fn with_their_steps(body: &Body, analysis: &Analysis, chosen: Vec<Pair>, exc
     out
 }
 
+/// The pairs of `analysis` that the walls of a feature on one level step to and it doesn't have, by
+/// their faces: `points` are its own, as stored. One of those that is no pair any more says nothing.
+pub fn left_out_by(body: &Body, analysis: &Analysis, points: &[[[f64; 3]; 2]]) -> Vec<[usize; 2]> {
+    let own: Vec<Pair> = points.iter().filter_map(|two| pairs_at(body, analysis, &[*two]).ok()).flatten().collect();
+    let all = with_their_steps(body, analysis, own.clone(), &[], &[]);
+    all.iter().map(|p| p.faces).filter(|faces| !own.iter().any(|p| p.faces == *faces)).collect()
+}
+
 /// The largest thickness to scan for with `opts` when none was asked for and its steps are to be
 /// built on: its own (what [`suggested_max_thickness`] gives for the walls alone), or the thickest
 /// one that a wall within it steps to, which would else be left out as past the limit.
@@ -508,7 +569,7 @@ pub fn limit_with_steps(body: &Body, opts: &Options) -> Result<f64> {
 /// # Errors
 /// A refusal of the kernel's; work that was stopped.
 pub fn any_step(body: &Body, pairs: &[Pair]) -> Result<bool> {
-    Ok(!steps_of(body, &Query::of(body), pairs, (body.size() * 1e-6).max(1e-6) * 100.0)?.is_empty())
+    Ok(!steps_of(body, &Query::of(body), pairs, edge_slack(body))?.is_empty())
 }
 
 /// `pairs` as a build makes its sheets of them when a step does what `how` says. A level with no
@@ -519,7 +580,7 @@ pub fn any_step(body: &Body, pairs: &[Pair]) -> Result<bool> {
 /// A level off the wall, or measured from a flat side the wall does not have; a refusal of the
 /// kernel's; work that was stopped.
 pub(super) fn settle(body: &Body, pairs: &[Pair], how: StepMode) -> Result<Settled> {
-    let matching = (body.size() * 1e-6).max(1e-6) * 100.0;
+    let matching = edge_slack(body);
     let q = Query::of(body);
     let steps = if how == StepMode::Apart { Vec::new() } else { steps_of(body, &q, pairs, matching)? };
     match how {
@@ -697,12 +758,15 @@ fn through(mine: &[&Pair], steps: &[Step], pairs: &[Pair], main: f64, level: [f6
                 outline.push(Vec2::new(u, v));
             }
             let strip = [Region2 { outer: Loop2::polygon(&outline).ccw(), holes: Vec::new() }];
-            if !only_touch(&boolean(&strip, &one.shared, BoolOp::Cut, base.faces)?, level_slack(matching)) {
+            if !only_touch(&boolean(&strip, &one.shared, BoolOp::Cut, base.faces)?, matching) {
                 one.shared = boolean(&one.shared, &strip, BoolOp::Union, base.faces)?;
             }
         }
-        let fresh: Vec<usize> = s.between.iter().filter(|f| !one.stepped.between.contains(f)).copied().collect();
-        one.stepped.between.extend(fresh);
+        // A step with an edge that nothing straight or square leads on from is left open there.
+        if s.square || s.loose.is_none() {
+            let fresh: Vec<usize> = s.between.iter().filter(|f| !one.stepped.between.contains(f)).copied().collect();
+            one.stepped.between.extend(fresh);
+        }
     }
     one.overlap_area = one.shared.iter().map(|r| r.area()).sum();
     let elsewhere: Vec<String> =
@@ -736,15 +800,9 @@ fn connected(q: &Query, pairs: &[Pair], steps: Vec<Step>, matching: f64) -> Resu
     }
     for (s, round) in steps.into_iter().zip(round) {
         let [i, j] = s.pairs;
-        for n in s.pairs {
-            if let Some(p) = pairs.get_mut(n) {
-                let fresh: Vec<usize> = s.between.iter().filter(|f| !p.stepped.between.contains(f)).copied().collect();
-                p.stepped.between.extend(fresh);
-            }
-        }
         let (Some(p), Some(r)) = (pairs.get(i), pairs.get(j)) else { continue };
         let theirs = regions_in(r, &p.frame)?;
-        let link = |by: Between, why| Link { pairs: s.pairs, faces: s.others, by, why };
+        let link = |by: Between, why| Link { pairs: s.pairs, faces: s.others, by, between: s.between.clone(), why };
         if round.as_ref().is_some_and(|o| o.cut.is_none()) {
             links.push(link(Between::Straight(Vec::new()), Some(FOOT)));
         } else if s.ledge {
@@ -961,10 +1019,11 @@ pub(super) fn connect(built: &mut Vec<(usize, Sheet)>, before: &[(usize, Sheet)]
                 },
             ));
         }
-        if let Some(why) = why
-            && let Some((_, sheet)) = built.iter_mut().find(|(m, s)| *m == i && !s.collapsed)
-        {
-            say(sheet, format!("a joint with the sheet of faces {theirs:?} was not made all along the step between them: {why}"));
+        let Some((_, sheet)) = built.iter_mut().find(|(m, s)| *m == i && !s.collapsed) else { continue };
+        match why {
+            Some(why) => say(sheet, format!("a joint with the sheet of faces {theirs:?} was not made all along the step between them: {why}")),
+            // Only a step made whole stands for the faces it is made of.
+            None => sheet.stepped.between.extend(link.between),
         }
     }
     built.extend(faces);
