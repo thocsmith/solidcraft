@@ -13554,7 +13554,7 @@ mod tests {
                     assert_eq!(again, taken);
                     cuts.push(taken[0]);
                 }
-                let between = Extent1d::new(cuts[0], cuts[1]);
+                let between = Extent1d::from_min_max(cuts[0], cuts[1]);
                 let length = curve.length(&k, &between, 1e-9).unwrap();
                 let expected = 18.0 * left.to_radians();
                 assert!(
