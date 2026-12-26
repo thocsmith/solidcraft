@@ -3037,10 +3037,11 @@ fn law(body: &Body, at: &[Vec3], count: usize, angle: f64, distance: f64) -> Res
 /// ([`solidcore_ops::ruled_strip::up_to_target`]): a strip that folds over itself, or whose
 /// corners cut one of its strips away, is too long (naming no length); any other is not. Both
 /// are this crate's own refusals ([`crate::surface_ruled`]): told by their words until they are
-/// typed (#32938).
+/// typed (#32938). Stopped work ends the search: it says nothing about the length.
 fn law_folds(e: &KernelError) -> Refused {
     match e {
         KernelError::Invalid(m) if m.contains("fold over itself") || m.contains("cut a strip away entirely") => Refused::TooLong { largest: None },
+        KernelError::Stopped(_) => Refused::Stopped,
         _ => Refused::Other,
     }
 }
@@ -3182,7 +3183,11 @@ fn law_past_the_body(
     inside: &[Vec3],
     missed: KernelError,
 ) -> Result<(Body, Vec<usize>)> {
-    let Ok(long) = law(body, at, edges.len(), angle, reach) else { return Err(missed) };
+    let long = match law(body, at, edges.len(), angle, reach) {
+        Ok(long) => long,
+        Err(e @ KernelError::Stopped(_)) => return Err(e),
+        Err(_) => return Err(missed),
+    };
     let met = crate::surface_trim::faces_met_first(&long, body, inside, target)?;
     let met = stopping_faces(body, target, met, missed)?;
     let tools: Vec<SplitTool> = met.iter().map(|(face, _)| SplitTool::Face { body: target, face: *face }).collect();
@@ -5503,6 +5508,34 @@ mod tests {
         noted(&mut refused, internal.clone(), false);
         assert_eq!(refused, Some(internal.clone()));
         assert_eq!(reached_body(Reach::Cut(7), refused, 0.0), Err(internal));
+    }
+
+    /// Work stopped while a strip is built up to a target is told as the stop, never as a fold
+    /// (#36283's review). The strip misses at 1, 2, 4 and 8, folds at 16, and the bisection
+    /// between, which takes any other failure as a fold, tries 12: there the stop ends the
+    /// search, 6 tries in all, and a failure that is no stop runs it out as a fold.
+    #[test]
+    fn a_stop_while_a_strip_is_built_is_told_as_the_stop() {
+        let search = |at_12: KernelError| {
+            let mut tries = 0;
+            let found = solidcore_ops::ruled_strip::up_to_target(
+                1.0,
+                2000.0,
+                |length: f64| {
+                    tries += 1;
+                    match length {
+                        l if l < 10.0 => Ok(None::<Body>),
+                        l if l < 16.0 => Err(at_12.clone()),
+                        _ => Err(KernelError::Invalid("the strip would fold over itself".into())),
+                    }
+                },
+                law_folds,
+            );
+            (found.map(|reach| matches!(reach, Reach::Folded)), tries)
+        };
+        let stop = KernelError::Stopped("SMLib ruled surface: cancelled".into());
+        assert_eq!(search(stop.clone()), (Err(stop), 6));
+        assert_eq!(search(KernelError::Failed("the far edge shrinks to a point".into())).0, Ok(true));
     }
 
     /// Up to a whole body (a box from x = 13 to 20 covering the edge's whole length, z −5 to 5):
