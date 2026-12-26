@@ -144,6 +144,51 @@ fn a_3d_line_drawn_back_over_a_sketch_line_encloses_nothing() {
     assert!(loops(&sk).is_empty());
 }
 
+/// Curves whose ends meet only because they are shorter than the merge distance (10⁻⁵ mm), or that
+/// run out and back along one line, enclose nothing, whatever kind they are; a little larger, a
+/// curve that closes on itself is a loop.
+#[test]
+fn curves_that_stay_on_a_point_or_a_line_enclose_nothing() {
+    let one = |w: Wire| {
+        let mut sk = Sketch::new();
+        sk.view.three_d = true;
+        sk.wires.push(w);
+        loops(&sk)
+    };
+    let none: Vec<Vec<String>> = Vec::new();
+    // A line 5·10⁻⁶ mm long, its two ends one node.
+    assert_eq!(one(wire("w", &[v(0.0, 0.0, 0.0), v(5e-6, 0.0, 0.0)])), none);
+    // A curve of three corners in space, 4·10⁻⁶ mm along each axis and back; and 40 mm along each.
+    let ring = |a: f64| [v(0.0, 0.0, 0.0), v(a, 0.0, 0.0), v(a, a, 0.0), v(0.0, a, a), v(0.0, 0.0, 0.0)];
+    assert_eq!(one(wire("w", &ring(4e-6))), none);
+    assert_eq!(one(wire("w", &ring(40.0))), vec![vec!["w"]]);
+    // Drawn splines: through points out and back along a line, and round the same corners.
+    let spline = |fit: &[Vec3]| {
+        let mut sk = Sketch::new();
+        sk.view.three_d = true;
+        sk.add_drawn_wire_in(fit, WireSpace::Component).unwrap();
+        loops(&sk).len()
+    };
+    let along = |t: f64| v(3.0 * t, 4.0 * t, 12.0 * t);
+    assert_eq!(spline(&[along(0.0), along(1.0), along(2.0), along(0.5), along(0.0)]), 0);
+    assert_eq!(spline(&ring(4e-6)), 0);
+    assert_eq!(spline(&ring(40.0)), 1);
+    // A spline drawn along a sketch line, its points on it: the two enclose nothing. Its middle
+    // points 1 mm off the line, they do.
+    let over = |aside: f64| {
+        let mut sk = Sketch::new();
+        sk.view.three_d = true;
+        let a = sk.add_point(Vec2 { x: 0.0, y: 0.0 }, None).unwrap();
+        let b = sk.add_point(Vec2 { x: 20.0, y: 0.0 }, None).unwrap();
+        sk.add_curve(CurveKind::Line { a, b }, None).unwrap();
+        let fit = [v(20.0, 0.0, 0.0), v(13.0, 0.0, aside), v(6.0, 0.0, aside), v(0.0, 0.0, 0.0)];
+        sk.add_drawn_wire_in(&fit, WireSpace::Component).unwrap();
+        find_planar_3d_profiles(&sk, Plane::XY).len() + loops(&sk).len()
+    };
+    assert_eq!(over(0.0), 0);
+    assert!(over(1.0) > 0);
+}
+
 #[test]
 fn without_3d_sketch_on_there_are_no_loops() {
     let mut sk = saddle();

@@ -254,12 +254,18 @@ fn edge_points(v: Option<&Value>, cmd: &str, message: &str) -> Result<Vec<cad_va
 /// The loops picked by `indices` as `sketch.inspect` lists them under `profiles_3d`, as a Patch
 /// saves them: a planar loop by its index (`add_feature` adds its curves, #36913), and one that
 /// lies in no plane by its curves' ids alone, since those are listed after the planar ones and move
-/// as planar loops are drawn (#34059). An index past both lists stays an index, which the patch
-/// refuses.
+/// as planar loops are drawn (#34059). A Patch that is edited keeps by its curves a loop it had by
+/// its curves, though the loop has come to lie in a plane since: it stays that patch, in its place
+/// among the others, when the loop is bent out of the plane again. An index past both lists stays
+/// an index, which the patch refuses.
 fn patch_loops(s: &Session, sketch: u64, indices: Vec<usize>) -> (Vec<usize>, Vec<Vec<String>>) {
     let st = s.model.state();
     let Some(ss) = st.sketch(sketch) else { return (indices, Vec::new()) };
-    if indices.iter().all(|&i| i < ss.profiles_3d.len()) {
+    let had: &[Vec<String>] = match s.redefining.and_then(|id| s.doc.feature(id)).map(|f| &f.kind) {
+        Some(FeatureKind::Patch { sketch: Some(of), spatial_loops, .. }) if of.0 == sketch => spatial_loops,
+        _ => &[],
+    };
+    if had.is_empty() && indices.iter().all(|&i| i < ss.profiles_3d.len()) {
         return (indices, Vec::new());
     }
     let loops = ss.closed_3d_loops();
@@ -268,6 +274,7 @@ fn patch_loops(s: &Session, sketch: u64, indices: Vec<usize>) -> (Vec<usize>, Ve
     for i in indices {
         match loops.get(i) {
             Some(l @ solidcraft_sketch::ClosedLoop3D::Spatial(_)) => by_curves.push(l.outline_ids()),
+            Some(l) if l.whole() && had.contains(&l.outline_ids()) => by_curves.push(l.outline_ids()),
             _ => by_index.push(i),
         }
     }

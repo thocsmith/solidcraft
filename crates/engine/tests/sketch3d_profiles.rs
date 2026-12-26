@@ -762,6 +762,54 @@ fn a_patched_saddle_moved_into_a_plane_is_that_plane() {
     assert!((area - 400.0).abs() < 1e-6 && edges == 4, "{area}, {edges} edges");
 }
 
+/// Two patched loops in no plane, the first then moved into one: the patch made again with the
+/// loops where they are listed now, as Edit Feature does, still has both by their curves and in
+/// their order, so the bodies keep their names and the first loop can be bent again. A flat loop
+/// picked beside them is saved by its index, as in a new patch.
+#[test]
+fn a_patch_edited_while_its_loop_is_flat_keeps_the_loop_by_its_curves() {
+    let second = SADDLE.map(|[x, y, z]| [x + 100.0, y, z + 5.0 * y / 20.0]);
+    let mut s = sketch_3d(&SADDLE);
+    edit_a(&mut s, &[("sketch.line3d", json!({ "points": second }))]);
+    let (a, b) = (loop_of_a(&mut s, 0).0, loop_of_a(&mut s, 1).0);
+    run(&mut s, "surface.patch", json!({ "sketch": "A", "profiles_3d": [1, 0], "name": "P" }));
+    let saved = saved_loops(&s);
+    assert_eq!(saved, (Vec::new(), vec![b.clone(), a.clone()]));
+    let sizes = |s: &mut Session| {
+        let m = run(s, "inspect.measure", json!({}));
+        let bodies = m["bodies"].as_array().unwrap().iter();
+        bodies.map(|b| (b["name"].as_str().unwrap().to_string(), b["area_mm2"].as_f64().unwrap())).collect::<Vec<_>>()
+    };
+    let before = sizes(&mut s);
+    let heights = |z: f64| [(0, [20.0, 0.0, z]), (2, [0.0, 20.0, z])];
+    let moved = |s: &mut Session, z: f64| {
+        let to = heights(z).map(|(k, to)| ("sketch.move3d", json!({ "wire": a[k], "index": 1, "to": to })));
+        edit_a(s, &to);
+    };
+    moved(&mut s, 0.0);
+    assert_eq!((loop_of_a(&mut s, 0), loop_of_a(&mut s, 1)), ((a.clone(), true), (b.clone(), false)));
+    let flat = sizes(&mut s);
+    assert!((flat[1].1 - 400.0).abs() < 1e-6, "{flat:?}");
+    let again = |s: &mut Session, loops: Value| {
+        let params = json!({ "sketch": "A", "profiles_3d": loops, "name": "P" });
+        run(s, "timeline.redefine", json!({ "feature": "P", "command": "surface.patch", "params": params }));
+    };
+    again(&mut s, json!([1, 0]));
+    assert_eq!(saved_loops(&s), saved, "the same loops, the same way");
+    assert_eq!(sizes(&mut s), flat);
+    moved(&mut s, 4.0);
+    assert_eq!(last_error(&s), None);
+    assert_eq!(sizes(&mut s), before);
+
+    // Flat again, with a flat triangle beside it that the patch takes too.
+    moved(&mut s, 0.0);
+    edit_a(&mut s, &[("sketch.line3d", json!({ "points": TRIANGLE }))]);
+    let triangle = usize::from(loop_of_a(&mut s, 0).0 == a);
+    assert!(loop_of_a(&mut s, 1 - triangle).0 == a && loop_of_a(&mut s, triangle).1 && loop_of_a(&mut s, 2).0 == b);
+    again(&mut s, json!([2, 1 - triangle, triangle]));
+    assert_eq!(saved_loops(&s), (vec![triangle], saved.1));
+}
+
 /// The saddle's corners moved so that the four curves cross in the plane z = 0 (a bow tie, its
 /// first and third lines crossing): they bound no one face, so the patch is refused by name, not
 /// built on a boundary that crosses itself; nor does the list offer those four curves as a loop.

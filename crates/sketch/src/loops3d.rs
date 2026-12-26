@@ -11,19 +11,24 @@
 //! curves meet at a node holds several loops and none is the piece's own; it is left out. A loop
 //! needs a 3D curve (one of the sketch's own curves only is a 2D profile), and a loop the planar
 //! search already lists (as its outer loop) is not listed again; nor is one that crosses itself in
-//! a plane (four lines drawn as a bow tie), where that search lists the parts it closes.
+//! a plane (four lines drawn as a bow tie), where that search lists the parts it closes; nor
+//! curves that all run along one line, or are no longer than the merge distance: they enclose
+//! nothing.
 //!
 //! [`ClosedLoops3D`] is the one list of both kinds, numbered as `sketch.inspect` shows it: every
 //! command that takes a 3D loop by its index, or finds a saved one by its curves, reads it there.
 
 use std::collections::{HashMap, HashSet};
 
+use cad_geom::path::PathSpan;
+use cad_geom::space_section::span_hull;
+use cad_geom::stepped_lines::hulls_along_one_line;
 use cad_values::{Plane, Vec3};
 use solidcraft_geom::prelude::*;
 
 use crate::model::Sketch;
 use crate::profiles3d::{MERGE_TOL, Nodes, Profile3D, sorted_ids};
-use crate::wire::WireSpace;
+use crate::wire::{Wire, WireSpace};
 
 /// A closed chain of sketch curves lying in no plane of its own.
 #[derive(Clone, Debug, PartialEq)]
@@ -123,6 +128,37 @@ struct Link {
     wire: bool,
     /// Whether the curve is one straight piece (a line, or a 3D curve of two points).
     straight: bool,
+    /// Control points whose hull holds the curve, where it is known by such.
+    hull: Option<Vec<[f64; 3]>>,
+}
+
+/// Control points whose hull holds the 3D curve `w`: a drawn arc's or spline's own, a linked
+/// spline's, or the points of a curve that is its polyline. `None` for other linked curves.
+fn wire_hull(w: &Wire) -> Option<Vec<[f64; 3]>> {
+    use solidcraft_kernel::api::record::brep::Curve;
+    let all = |points: &[Vec3]| points.iter().map(|&p| p.into()).collect::<Vec<[f64; 3]>>();
+    if let Some(arc) = &w.arc {
+        let span = PathSpan::Arc { a: arc.start, center: arc.center, axis: arc.normal, angle: crate::wire::arc_sweep(arc) };
+        return span_hull(&span);
+    }
+    if w.control.is_some() {
+        return Some(all(&w.fit));
+    }
+    if w.fit.len() >= 3 {
+        return solidcraft_geom::catmull_rom::beziers(&w.fit).map(|spans| all(spans.as_flattened()));
+    }
+    if w.exact.is_empty() {
+        return Some(all(&w.pts));
+    }
+    let mut out = Vec::new();
+    for piece in &w.exact {
+        match &piece.curve {
+            Curve::Line { start, end } => out.extend([*start, *end]),
+            Curve::Polyline { points } | Curve::Spline { points, .. } => out.extend(points),
+            _ => return None,
+        }
+    }
+    Some(out)
 }
 
 /// The closed loops of `sk`'s curves that lie in no plane, in the order of their first curve in
@@ -155,7 +191,8 @@ pub(crate) fn find_spatial_3d_loops(sk: &Sketch, plane: Plane, planar: &[Profile
         // A closed curve of the sketch plane (a circle) is a 2D profile of its own.
         if a.dist(b) > MERGE_TOL {
             let straight = matches!(c.kind, crate::model::CurveKind::Line { .. });
-            links.push(Link { a: node(a), b: node(b), id: c.id.clone(), wire: false, straight });
+            let spans: Option<Vec<_>> = segs.iter().map(|s| span_hull(&PathSpan::of_sketch(&plane, s))).collect();
+            links.push(Link { a: node(a), b: node(b), id: c.id.clone(), wire: false, straight, hull: spans.map(|s| s.concat()) });
         }
     }
     for w in &sk.wires {
@@ -167,7 +204,7 @@ pub(crate) fn find_spatial_3d_loops(sk: &Sketch, plane: Plane, planar: &[Profile
             continue;
         }
         // A closed wire (its ends one node) is a loop of one curve.
-        links.push(Link { a: node(a), b: node(b), id: w.id.clone(), wire: true, straight: w.pts.len() == 2 });
+        links.push(Link { a: node(a), b: node(b), id: w.id.clone(), wire: true, straight: w.pts.len() == 2, hull: wire_hull(w) });
     }
     // Curves hanging off a loop are dropped: a node on one curve end only takes that curve with
     // it, until every node left joins two or more ends.
@@ -274,9 +311,16 @@ pub(crate) fn find_spatial_3d_loops(sk: &Sketch, plane: Plane, planar: &[Profile
         if here != first.a || order.len() != piece.len() {
             continue;
         }
-        // Two straight curves between the same two ends (a 3D line drawn over a sketch line)
-        // run along one line and enclose nothing.
-        if order.len() == 2 && order.iter().all(|&i| links.get(i).is_some_and(|l| l.straight)) {
+        // One straight curve (shorter than the merge distance, its ends one node), or two between
+        // the same two ends (a 3D line drawn over a sketch line), run along one line and enclose
+        // nothing.
+        if order.len() <= 2 && order.iter().all(|&i| links.get(i).is_some_and(|l| l.straight)) {
+            continue;
+        }
+        // Nor do curves of any kind that stay within the merge distance of one line, or of one
+        // point: a spline of that size, or one drawn along a line.
+        let hulls: Option<Vec<_>> = order.iter().map(|&i| links.get(i).and_then(|l| l.hull.as_deref())).collect();
+        if hulls.is_some_and(|h| hulls_along_one_line(&h.concat(), MERGE_TOL)) {
             continue;
         }
         let ids: Vec<String> = order.iter().filter_map(|&i| links.get(i).map(|l| l.id.clone())).collect();
