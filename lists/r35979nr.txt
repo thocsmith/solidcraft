@@ -1,9 +1,7 @@
-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-kern|sc|cargo test -p solidcore --test topology --no-fail-fast -- delete_inner_loop
-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- untrim
-fmt-sc|sc|cargo fmt --check
-clippy-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops -p solidcore --all-targets -- -D warnings
-panic|sc|bash ~/drafts-panic-sites.sh
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- an_untrim_faces_wrapper_failure
+engine|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- one_face_of_an_untrim_not_found_again a_saved_pick_comes_back an_untrim_edited_to_a_point_beside
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema::surface
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- an_unchanged_edit_of_an_untrim
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
