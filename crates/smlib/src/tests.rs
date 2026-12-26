@@ -1260,7 +1260,7 @@ fn a_tagged_union_is_the_union_of_tagged_copies() {
 #[test]
 fn a_traced_pick_at_a_corner_is_the_edge_extended() {
     let corners = [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], [0.0, 10.0, 0.0]];
-    let line = |i: usize| Curve::Line { start: corners[i], end: corners[(i + 1) % 4] };
+    let line = |i: usize| crate::sweeps::Curve::Line { start: corners[i], end: corners[(i + 1) % 4] };
     let mut apart = 0;
     for order in [[0, 1, 2, 3], [0, 3, 2, 1], [2, 0, 3, 1]] {
         let sheet = Brep::planar_faces(&order.map(line)).unwrap();
