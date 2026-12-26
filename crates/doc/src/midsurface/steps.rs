@@ -369,7 +369,7 @@ fn step_between(q: &Query, flat: usize, [(i, p, pf), (j, r, rf)]: [(usize, &Pair
                 if g != rf && (!between.contains(&g) || ledges.contains(&g) || met.contains(&g)) {
                     continue;
                 }
-                if !straight(q, other, &p.mid)?.is_some_and(|there| side_by_side(here, there, matching)) {
+                if !straight(q, other, &p.mid)?.is_some_and(|there| side_by_side(here, there, level_slack(matching))) {
                     continue;
                 }
                 if g == rf {
@@ -400,12 +400,12 @@ fn step_between(q: &Query, flat: usize, [(i, p, pf), (j, r, rf)]: [(usize, &Pair
         if let (Some(line), Some(points)) = (straight(q, e, &p.mid)?, edge_points(q, side)) {
             let mut over = true;
             for at in points {
-                over = over && on_line(line, ms::onto_plane(&p.mid, at).map_err(ops_err("a face at a step"))?, matching);
+                over = over && on_line(line, ms::onto_plane(&p.mid, at).map_err(ops_err("a face at a step"))?, level_slack(matching));
             }
             return Ok(over);
         }
         for other in face_edges(q, side).into_iter().filter(|x| over_edge(q, *x, side) == Some(to)) {
-            if seen(q, other, &p.mid, 4)?.is_some_and(|there| same_curve(&here, &there, matching)) {
+            if seen(q, other, &p.mid, 4)?.is_some_and(|there| same_curve(&here, &there, level_slack(matching))) {
                 return Ok(true);
             }
         }
@@ -435,9 +435,10 @@ fn edge_slack(body: &Body) -> f64 {
 }
 
 /// How far apart two levels of a wall must lie to be two, and the two edges of a step that leans,
-/// and how wide a part of a wall must be to be one ([`only_touch`]): the body's own tolerance. The
-/// joints' `matching` is for telling which edge is which, and on a large part lies past a real
-/// difference: it never decides what the sheet covers.
+/// how wide a part of a wall must be to be one ([`only_touch`]), and how nearly a step is square or
+/// its edges are parallel or on one line: the body's own tolerance. The joints' `matching` is for
+/// telling which edge is which, and on a large part lies past a real difference: it never decides
+/// what shape the sheet has.
 fn level_slack(matching: f64) -> f64 {
     matching * 0.01
 }
@@ -455,7 +456,7 @@ fn made_one(lines: Vec<[[[f64; 3]; 2]; 2]>, loops: [&Vec<Vec<[f64; 3]>>; 2], mat
     for mut line in lines {
         // Each it joins may bring it up to one more.
         while let Some((k, whole)) = out.iter().enumerate().find_map(|(k, [a, b])| {
-            let whole = [as_one(*a, line[0], matching)?, as_one(*b, line[1], matching)?];
+            let whole = [as_one(*a, line[0], level_slack(matching))?, as_one(*b, line[1], level_slack(matching))?];
             (one_side(whole[0], loops[0]) && one_side(whole[1], loops[1])).then_some((k, whole))
         }) {
             out.remove(k);
@@ -849,7 +850,7 @@ fn opening_round(q: &Query, pairs: &[Pair], s: &Step, matching: f64) -> Result<O
             }
             // The step's own edges on the wall bound it; or, the step being square, the pad's sheet
             // covers what the pad stands on.
-            let cut = if runs_along(q, under, &opening.outer, foot, matching)? {
+            let cut = if runs_along(q, under, &opening.outer, foot, level_slack(matching))? {
                 Some(opening.clone())
             } else if s.square && covered.len() == 1 && only_touch(&boolean(&covered, one, BoolOp::Cut, under.faces)?, matching) {
                 covered.into_iter().next()
@@ -857,7 +858,7 @@ fn opening_round(q: &Query, pairs: &[Pair], s: &Step, matching: f64) -> Result<O
                 None
             };
             let whole = match &cut {
-                Some(c) => s.square && runs_along(q, under, &c.outer, top, matching)?,
+                Some(c) => s.square && runs_along(q, under, &c.outer, top, level_slack(matching))?,
                 None => false,
             };
             return Ok(Some(Opening { wall, pad, cut, whole }));
@@ -869,7 +870,7 @@ fn opening_round(q: &Query, pairs: &[Pair], s: &Step, matching: f64) -> Result<O
 /// Whether every side of `outline`, in pair `p`'s frame, lies along the body's `edges`, seen on the
 /// pair's mid-plane: a straight side along straight ones that reach both its ends, a curved one by
 /// its middle.
-fn runs_along(q: &Query, p: &Pair, outline: &Loop2, edges: &[usize], matching: f64) -> Result<bool> {
+fn runs_along(q: &Query, p: &Pair, outline: &Loop2, edges: &[usize], slack: f64) -> Result<bool> {
     let frame = frame_of(&p.frame);
     let on = |at: Vec2| -> Result<[f64; 3]> {
         let there = ms::from_frame(&frame, [at.x, at.y]).map_err(ops_err("an outline at a step"))?;
@@ -885,10 +886,10 @@ fn runs_along(q: &Query, p: &Pair, outline: &Loop2, edges: &[usize], matching: f
     for s in &outline.segs {
         let found = if matches!(s, Seg2::Line { .. }) {
             let side = [on(s.start())?, on(s.end())?];
-            together(side[0], side[1], matching) || spanned_by(side, &lines, matching)
+            together(side[0], side[1], slack) || spanned_by(side, &lines, slack)
         } else {
             let middle = on(s.point_at(0.5))?;
-            curves.iter().any(|c| on_curve(c, middle, matching))
+            curves.iter().any(|c| on_curve(c, middle, slack))
         };
         if !found {
             return Ok(false);

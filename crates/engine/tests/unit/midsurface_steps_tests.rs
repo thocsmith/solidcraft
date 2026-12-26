@@ -521,3 +521,22 @@ fn a_thickness_left_out_between_two_is_named() {
     assert!((all.area - 7200.0).abs() < 1e-5 && all.faces == 1, "{all:?}");
     assert!(!all.warning.contains("not chosen"), "{}", all.warning);
 }
+
+/// A panel 4000 x 2000 x 2 with a pad 0.4 high whose sides lean by as much: 396 x 196 at its foot,
+/// 395.2 x 195.2 at its top. The step isn't square, though the sides lean by less than what two edges
+/// are matched within on a panel this large: the two sheets cover 8 000 000 - 77616 and 77143.04, and
+/// four leaning faces between them, 0.2 high and 0.4 wide, 1182.4 x sqrt(0.2^2 + 0.4^2) together.
+#[test]
+fn a_low_pad_with_leaning_sides_is_connected_along_its_slopes() {
+    let mut s = design(&[
+        block([0.0, 0.0, 0.0], [4000.0, 2000.0, 2.0], "new"),
+        ("sketch.create", json!({"plane": "XY", "name": "Pad"})),
+        ("sketch.line", json!({"points": [[1000, 900], [1400, 900], [1400, 1100], [1000, 1100]], "closed": true})),
+        ("sketch.finish", json!({})),
+        ("solid.extrude", json!({"sketch": "Pad", "distance": 2.4, "taper": -45, "operation": "join", "targets": ["Part"]})),
+    ]);
+    let made = midsurface(&mut s, &json!({"steps": "connected", "max_thickness": 3, "stitch": false})).unwrap();
+    let area = 8_000_000.0 - 396.0 * 196.0 + 395.2 * 195.2 + 1182.4 * 0.2_f64.hypot(0.4);
+    assert!((made.area - area).abs() < 1e-3, "{area}: {made:?}");
+    assert_eq!(made.faces, 6, "{made:?}");
+}
