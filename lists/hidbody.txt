@@ -1,0 +1,28 @@
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::net_edits:: cmd::edit_face:: cmd::control_net::
+clip|root|cargo clippy -p solidcraft-engine --all-targets -- -D warnings
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+red-main-exit0|root|true; git checkout -q 5241b501ba87f5d224bb547ca0d450d45191a71b -- crates/engine/src/cmd/net_edits.rs crates/engine/src/cmd/edit_face.rs; cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::net_edits:: cmd::edit_face:: 2>&1 | tee /tmp/red.log; git checkout -q HEAD -- crates/engine/src/cmd/net_edits.rs crates/engine/src/cmd/edit_face.rs; touch crates/engine/src/cmd/net_edits.rs crates/engine/src/cmd/edit_face.rs; git status --short; for t in net_edits::tests::a_rebuild_is_edited_while_its_body_is_hidden net_edits::tests::a_hidden_body_given_by_name_takes_its_pick net_edits::tests::a_named_placement_keeps_its_pick_where_another_one_meets_it net_edits::tests::a_pick_off_the_named_placement_is_another_placement_s edit_face::tests::a_face_of_a_hidden_body_given_by_name_is_edited; do grep -q "^test cmd::$t ... FAILED" /tmp/red.log || { echo "did not fail: $t"; exit 1; }; done; grep -E "^test result: FAILED.* 5 failed" /tmp/red.log
+red-first-exit0|root|true; git checkout -q 5506dce6a6ae8a532b3630eb71aece676fd0cb95 -- crates/engine/src/cmd/net_edits.rs crates/engine/src/cmd/edit_face.rs; cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::net_edits:: cmd::edit_face:: 2>&1 | tee /tmp/red2.log; git checkout -q HEAD -- crates/engine/src/cmd/net_edits.rs crates/engine/src/cmd/edit_face.rs; touch crates/engine/src/cmd/net_edits.rs crates/engine/src/cmd/edit_face.rs; git status --short; grep -q "^test cmd::net_edits::tests::a_named_placement_keeps_its_pick_where_another_one_meets_it ... FAILED" /tmp/red2.log && grep -E "^test result: FAILED.* 1 failed" /tmp/red2.log
+kstub|root|cargo xtask kernel-stub
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
