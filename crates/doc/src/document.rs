@@ -11868,9 +11868,10 @@ impl Document {
     /// Give each offset curve of a sketch typed with its distance as an expression the distance it
     /// comes to (in place, #34047). One that cannot be evaluated, or comes to 0 or less, keeps the
     /// distance it had; the first such is the error, after every other has its distance.
+    /// A frozen one keeps the distance its curves were made with, as the link refresh keeps those.
     pub fn apply_offset_distances(&self, vals: &std::collections::BTreeMap<String, expr::Value>, sk: &mut Sketch) -> Result<()> {
         let mut offset_error = None;
-        for link in &mut sk.links {
+        for link in sk.links.iter_mut().filter(|l| !l.frozen) {
             let solidcraft_sketch::LinkSource::FaceOffset { distance, distance_expr: Some(e), .. } = &mut link.source else { continue };
             match crate::eval::val(vals, e, Kind::Length) {
                 Ok(v) if v.is_finite() && v > 0.0 => *distance = v,

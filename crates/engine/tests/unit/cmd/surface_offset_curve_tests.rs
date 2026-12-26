@@ -1498,6 +1498,44 @@ fn resuming_an_offset_curve_whose_distance_no_longer_evaluates_warns() {
     assert!(warned, "{r}");
 }
 
+/// A frozen offset curve takes no distance from its expression, so one that no longer gives any is
+/// no error of the sketch: `L - 8 mm` frozen at L = 10 mm is the line y = 2, and stays it, with the
+/// distance 2, at L = 5 mm (-3) and at L = 12 mm (4). Resumed there it is the line y = 4.
+#[test]
+fn a_frozen_offset_curve_keeps_its_distance_whatever_its_expression_comes_to() {
+    let mut s = crate::session();
+    run(&mut s, "parameters.add", json!({"name": "L", "expression": "10 mm"}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [20, 20]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.patch", json!({"sketch": "S", "body_name": "Sheet"}));
+    run(&mut s, "sketch.create3d", json!({"name": "C"}));
+    let id = s.active_sketch.unwrap();
+    let r = run(&mut s, "surface.offset_curve", json!({"face": [10, 10, 0], "body": "Sheet", "from": {"edge": [10, 0, 0]}, "distance": "L - 8 mm"}));
+    let link = r["link"].as_str().unwrap().to_string();
+    run(&mut s, "sketch.freeze_link", json!({"links": [link]}));
+    run(&mut s, "sketch.finish", json!({}));
+    let is_at = |s: &Session, y: f64| {
+        assert_eq!(s.model.results.iter().find(|r| r.name == "C").unwrap().error, None, "y = {y}");
+        let p = sketch_wire_points(s, id, 4).concat();
+        assert!(!p.is_empty() && p.iter().all(|q| (q.y - y).abs() < 1e-6), "not at y = {y}: {p:?}");
+        let state = s.model.state();
+        let solidcraft_sketch::LinkSource::FaceOffset { distance, .. } = &state.sketch(id).unwrap().sketch.link(&link).unwrap().source else {
+            panic!("not an offset curve")
+        };
+        assert!((distance - y).abs() < 1e-9, "the distance is {distance}, not {y}");
+    };
+    is_at(&s, 2.0);
+    for l in ["5 mm", "12 mm"] {
+        run(&mut s, "parameters.change", json!({"name": "L", "expression": l}));
+        is_at(&s, 2.0);
+    }
+    run(&mut s, "sketch.edit", json!({"sketch": "C"}));
+    run(&mut s, "sketch.resume_link", json!({"links": [link]}));
+    run(&mut s, "sketch.finish", json!({}));
+    is_at(&s, 4.0);
+}
+
 /// The wires of sketch `name` as the model holds them now.
 fn sketch_wires(s: &Session, name: &str) -> Vec<solidcraft_sketch::Wire> {
     let id = s.doc.find_feature(name).unwrap_or_else(|| panic!("no sketch {name}")).id;
