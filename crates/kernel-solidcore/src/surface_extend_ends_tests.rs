@@ -430,9 +430,9 @@ fn a_side_that_turns_about_an_apex_is_no_side_that_ends_on_its_neighbour() {
     assert_area(&out, 2.0_f64.sqrt() * seen);
 }
 
-/// A six-sided sheet drawn either way round, its edges listed either way too: a pick at a corner takes
-/// the same one of the two sides there alone and after the side across from them, whose extension
-/// leaves the corner as it was.
+/// A six-sided sheet drawn either way round, and turned over, which lists its edges the other way: a pick
+/// at a corner takes the same one of the two sides there alone and after the side across from them, whose
+/// extension leaves the corner as it was.
 #[test]
 fn a_pick_at_a_corner_takes_the_same_side_alone_and_after_another() {
     let corners = [[0.0, 0.0], [30.0, -7.0], [52.0, 11.0], [47.0, 36.0], [19.0, 44.0], [-9.0, 23.0]];
@@ -445,9 +445,8 @@ fn a_pick_at_a_corner_takes_the_same_side_alone_and_after_another() {
     drawn[1].reverse();
     for at in drawn {
         let one_way = outline(&at);
-        let mut record = one_way.record().clone();
-        crate::surfaces::list_edges_backwards(&mut record);
-        for b in [one_way, Body::from_record(record).unwrap()] {
+        let over = crate::surfaces::reverse_faces(&one_way, &[]).unwrap();
+        for b in [one_way, over] {
             for i in 0..6 {
                 let corner = Vec3::new(at[i][0], at[i][1], 0.0);
                 let [p, q] = [at[(i + 2) % 6], at[(i + 3) % 6]];
