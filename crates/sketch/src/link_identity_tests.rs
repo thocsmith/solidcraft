@@ -3169,28 +3169,50 @@ fn a_share_of_a_projected_spline_stays_in_place_when_its_source_is_reversed_and_
 /// reversing it does. What tells them apart is the curve in between: a turned source runs as it
 /// did, so the point at a quarter stays at a quarter and goes round with it, by (x, y) -> (-x, -y).
 /// A reversed one is still where it was, also when a fit point of it was moved a little, and so is
-/// a curve that half a turn takes onto itself: the point stays in place, at three quarters now.
+/// a curve that half a turn takes onto itself: the point stays in place, at three quarters now. That
+/// curve is one of fit points, which another one changes a little, and one of control points (-30, 0),
+/// (-10, 20), (10, -20), (30, 0), which one knot more, at 1/2 or at 1/4, doesn't change at all.
 #[test]
 fn a_source_turned_half_round_and_refined_is_not_taken_for_a_reversed_one() {
     // Steep on the left, so that a quarter of the length is far from three quarters.
     let hill = [[-30.0, 0.0], [-20.0, 16.0], [30.0, 0.0]];
     let wave = [[-30.0, 0.0], [-15.0, 10.0], [0.0, 0.0], [15.0, -10.0], [30.0, 0.0]];
-    let cases: [(&str, &[[f64; 2]], &[[f64; 2]], f64); 4] = [
-        ("turned", &hill, &[[30.0, 0.0], [20.0, -16.0], [0.0, -10.6], [-30.0, 0.0]], 0.25),
-        ("reversed", &hill, &[[30.0, 0.0], [0.0, 10.6], [-20.0, 16.0], [-30.0, 0.0]], 0.75),
-        ("reversed, a fit point moved", &hill, &[[30.0, 0.0], [0.0, 13.0], [-20.0, 16.0], [-30.0, 0.0]], 0.75),
-        ("the same after half a turn", &wave, &[[30.0, 0.0], [15.0, -10.0], [7.0, -5.5], [0.0, 0.0], [-15.0, 10.0], [-30.0, 0.0]], 0.75),
+    let control = |points: &[[f64; 2]], inner: &[f64]| LinkGeom::Spline {
+        pts: points.iter().map(|p| Vec2::new(p[0], p[1])).collect(),
+        control: true,
+        degree: 3,
+        periodic: false,
+        nurbs: Some(crate::Nurbs { knots: [&[0.0; 4][..], inner, &[1.0; 4][..]].concat(), weights: Vec::new() }),
+    };
+    let ess = control(&[[-30.0, 0.0], [-10.0, 20.0], [10.0, -20.0], [30.0, 0.0]], &[]);
+    let cases = [
+        ("turned", fit(&hill), fit(&[[30.0, 0.0], [20.0, -16.0], [0.0, -10.6], [-30.0, 0.0]]), 0.25),
+        ("reversed", fit(&hill), fit(&[[30.0, 0.0], [0.0, 10.6], [-20.0, 16.0], [-30.0, 0.0]]), 0.75),
+        ("reversed, a fit point moved", fit(&hill), fit(&[[30.0, 0.0], [0.0, 13.0], [-20.0, 16.0], [-30.0, 0.0]]), 0.75),
+        ("the same after half a turn", fit(&wave), fit(&[[30.0, 0.0], [15.0, -10.0], [7.0, -5.5], [0.0, 0.0], [-15.0, 10.0], [-30.0, 0.0]]), 0.75),
+        (
+            "the same after half a turn, a knot more at 1/2",
+            ess.clone(),
+            control(&[[30.0, 0.0], [20.0, -10.0], [0.0, 0.0], [-20.0, 10.0], [-30.0, 0.0]], &[0.5]),
+            0.75,
+        ),
+        (
+            "the same after half a turn, a knot more at 1/4",
+            ess,
+            control(&[[30.0, 0.0], [15.0, -15.0], [-5.0, 10.0], [-25.0, 5.0], [-30.0, 0.0]], &[0.75]),
+            0.75,
+        ),
     ];
     for (what, source, fresh, share) in cases {
         let mut sk = Sketch::new();
-        let link = sk.add_link(LinkKind::Project, sketch_curve("s1"), &[fit(source)]).unwrap();
+        let link = sk.add_link(LinkKind::Project, sketch_curve("s1"), &[source]).unwrap();
         let spline = sk.link_curves(&link)[0];
         let was = crate::solver::point_along(&sk, spline, 0.25).unwrap();
         let p = sk.add_point(was, None).unwrap();
         sk.add_constraint(ConstraintKind::PointAlong { p, c: spline, at: 0.25 }, None).unwrap();
         assert!(solve(&mut sk).ok(), "{what}");
         let id = sk.points[p].id.clone();
-        let update = sk.update_link_detail(&link, &[fit(fresh)]).unwrap();
+        let update = sk.update_link_detail(&link, &[fresh]).unwrap();
         assert!(update.rebuilt && update.dropped.is_empty(), "{what}: {update:?}");
         assert!(matches!(sk.constraints[0].kind, ConstraintKind::PointAlong { at, .. } if at == share), "{what}: {:?}", sk.constraints[0]);
         assert!(solve(&mut sk).ok(), "{what}");
