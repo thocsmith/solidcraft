@@ -1,9 +1,9 @@
 chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- side_part parted extend_crossing surface_extend
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend eval_surface
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend parts beside
-kstub|root|cargo xtask kernel-stub
-clippy|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+sc-gap|sc|cargo test -p solidcore-ops -p solidcore-kernel --lib --no-fail-fast -- curve_gap surface_cvs to_nurbs
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- nurbs format::
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- to_nurbs convert
+fmt-sc|sc|cargo fmt --all --check
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
