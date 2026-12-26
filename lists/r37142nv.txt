@@ -1,0 +1,3 @@
+cli|root|cargo build -p solidcraft-cli
+cases|root|for f in cyl dist slope slant curve body; do JOBS=4 python3 ~/x/read.py target/debug/solidcraft-cli ~/x/$f.json $f.out; done; python3 ~/x/z.py cyl.out dist.out slope.out slant.out curve.out body.out
+lane|root|N=$PWD/target/debug/solidcraft-cli; cd ~/x && python3 -B verify.py run $N lane/ext-sides lane/ext-lines lane/ext-curved lane/geo-knot --jobs 4 --timeout 300 --json lane.out | tail -3; python3 ~/x/z.py lane.out
