@@ -137,11 +137,14 @@ pub(super) fn sheet_target(s: &Session, p: &Value, cmd: &str) -> Result<std::syn
 /// Apply an existing geometry tool through R2. The legacy callback may read its
 /// Document, but any attempted source mutation is refused before publication.
 /// This is the sheet receiver of this store, not a second store or solver.
-pub(super) fn edit_sheet<T>(
+/// `check` gets what `change` returned and the solved sketch before the drawing keeps it
+/// ([`super::sketch::edit_checked`]).
+pub(super) fn edit_sheet_checked<T>(
     s: &mut Session,
     p: &Value,
     cmd: &str,
     change: impl FnOnce(&mut Sketch, &mut Document) -> Result<T>,
+    check: impl FnOnce(&T, &Sketch) -> Result<()>,
 ) -> Result<(T, Option<crate::schema::frame::SketchSolve>)> {
     let entry = sheet_target(s, p, cmd)?;
     let design = s.doc.clone();
@@ -164,9 +167,21 @@ pub(super) fn edit_sheet<T>(
         if drawing.sheet_sketch(entry.sketch).is_none_or(|record| record.owner != entry.owner) {
             return Err(bad(cmd, "the edited sketch's owner changed"));
         }
+        check(&out, &solved.sketch)?;
         Ok(solved)
     })?;
     Ok((out, Some(super::sketch::solve_info(&solved.report))))
+}
+
+/// [`edit_sheet_checked`] with nothing more to check.
+#[cfg(test)]
+pub(super) fn edit_sheet<T>(
+    s: &mut Session,
+    p: &Value,
+    cmd: &str,
+    change: impl FnOnce(&mut Sketch, &mut Document) -> Result<T>,
+) -> Result<(T, Option<crate::schema::frame::SketchSolve>)> {
+    edit_sheet_checked(s, p, cmd, change, |_, _| Ok(()))
 }
 
 #[cfg(test)]
