@@ -1,9 +1,9 @@
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- offset_curve offset_curves distance_expression offset_distance straight_distance offset_rings repair_link repaired_link saved_by_0_7
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- sketch_project sketch_links face_offset
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- offset link
-clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
-red-frz|root|sed -i 's/sk.links.iter_mut().filter(.l. !l.frozen)/sk.links.iter_mut()/' crates/doc/src/document.rs && ! git diff --quiet crates/doc/src/document.rs && ! cargo test -p solidcraft-engine --test integration --no-fail-fast -- a_frozen_offset_curve_keeps_its_distance
+gate-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --tests
+ks-off|root|cargo test -p solidcraft-kernel-solidcore --lib -- offset swept_face surface_extend
+eng-new|root|cargo test -p solidcraft-engine --test integration -- offset_face_sheet_tests
+eng-off|root|cargo test -p solidcraft-engine --lib --test integration -- offset_face schema
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+kstub|root|cargo xtask kernel-stub
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
