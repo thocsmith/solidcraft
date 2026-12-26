@@ -6751,7 +6751,7 @@ mod tests {
         let cyl_in = stitched.face_at(wall_pt, 1e-3).unwrap();
         let lid_in = stitched.face_at(lid_pt, 1e-3).unwrap();
         let alone = crate::surfaces::taken(stitched, stitched.record(), &[(cyl_in, false)]).unwrap();
-        let (longer_main, _) = one_face(&alone, &[free_rim], d, ExtendMode::Curvature, Measure::AtMiddle, false).unwrap();
+        let (longer_main, _) = one_face(&alone, &[free_rim], &[], d, ExtendMode::Curvature, Measure::AtMiddle, false).unwrap();
         let kept = kept_piece(stitched.record(), &[(lid_in, false)]).unwrap();
         let expected = crate::surfaces::sheet_of(
             vec![(longer_main.record().clone(), vec![record::from_face(0, cyl_in, Change::Modified)]), kept],

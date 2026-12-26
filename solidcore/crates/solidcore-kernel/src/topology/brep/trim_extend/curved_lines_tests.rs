@@ -282,8 +282,8 @@ fn only_a_surface_that_ends_is_no_continuation() {
 fn a_wall_that_keeps_its_corner_is_not_cut_back() {
     let mut k = Kernel::default();
     for on in [cone(&k, 1.0), sphere(&k)] {
-        let (b, f) = on.face(&mut k, stepped(&on, 0.0, 0.0, 6.0));
-        let (edge, wall) = (on.edge(&k, &b, 5.0, 0.0), on.edge(&k, &b, 0.0, -3.0));
+        let (b, f) = on.face(&mut k, stepped(&on, 0.0, 0.0, 3.0));
+        let (edge, wall) = (on.edge(&k, &b, 5.0, 0.0), on.edge(&k, &b, 0.0, -1.0));
         for kept in [&[][..], &[wall]] {
             let beside = Neighbours {
                 kept,
