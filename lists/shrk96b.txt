@@ -1,0 +1,37 @@
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend
+ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- extend shrink
+replay|sc|cargo test -p solidcore-ops --test kernel_cases --no-fail-fast -- extend_sheet shrink_sheet_replays extend_hole_replays
+smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast -- trace entry_point extend shrink
+adapter|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend kernel_case
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend schema::
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend
+sc-clip|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clip|root|cargo clippy -p solidcraft-smlib -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets -- -D warnings
+panic|sc|git fetch -q upstream main; python3 scripts/ci/check_panic_sites.py --base upstream/main
+fmt-sc|sc|cargo fmt --all --check
+without-the-checks-MUST-FAIL|sc|sed -i -e 's/a.from.is_some() && crosses_itself(k/false \&\& &/' -e 's/if closes {/if closes \&\& false {/' -e 's/ > ANG_TOL_DEG.to_radians()/ > 1.0e9 * ANG_TOL_DEG/' -e 's/let seam = /let seam = false \&\& /' crates/solidcore-kernel/src/topology/brep/trim_extend/shrink/crossings.rs; sed -i -e 's/if bends_within($/if false \&\& bends_within(/' crates/solidcore-kernel/src/topology/brep/trim_extend/shrink.rs; git diff --stat; cargo test -p solidcore-kernel --lib --no-fail-fast -- shrink::tests::narrow 2>&1 | tee /tmp/o; git checkout -q HEAD -- crates/solidcore-kernel/src/topology/brep/trim_extend/shrink.rs crates/solidcore-kernel/src/topology/brep/trim_extend/shrink/crossings.rs; ! grep -q '^test .*FAILED' /tmp/o
+old-kernel-MUST-FAIL|sc|git cat-file -e 3cca21cf8720e46c9ab49bbea484c23ec9a57109 || git fetch -q --depth 1 https://github.com/tangency-labs/solidcraft 3cca21cf8720e46c9ab49bbea484c23ec9a57109; git show 3cca21cf8720e46c9ab49bbea484c23ec9a57109:solidcore/crates/solidcore-kernel/src/topology/brep/trim_extend/shrink.rs > crates/solidcore-kernel/src/topology/brep/trim_extend/shrink.rs; sed -i '/^mod narrow;$/d' crates/solidcore-kernel/src/topology/brep/trim_extend/shrink/tests.rs; git diff --stat; cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend::shrink::tests 2>&1 | tee /tmp/o; git checkout -q HEAD -- crates/solidcore-kernel/src/topology/brep/trim_extend/shrink.rs crates/solidcore-kernel/src/topology/brep/trim_extend/shrink/tests.rs; ! grep -q '^test .*FAILED' /tmp/o
+old-trace-MUST-FAIL|root|git cat-file -e 3cca21cf8720e46c9ab49bbea484c23ec9a57109 || git fetch -q --depth 1 https://github.com/tangency-labs/solidcraft 3cca21cf8720e46c9ab49bbea484c23ec9a57109; git show 3cca21cf8720e46c9ab49bbea484c23ec9a57109:crates/smlib/src/core/picked.rs > crates/smlib/src/core/picked.rs; git diff --stat; cargo test -p solidcraft-smlib --lib --no-fail-fast -- trace 2>&1 | tee /tmp/o; git checkout -q HEAD -- crates/smlib/src/core/picked.rs; ! grep -q '^test .*FAILED' /tmp/o
+old-search-MUST-FAIL|root|sed -i 's/trace::scoped(None, || {/trace::scoped(solidcraft_smlib::trace::current(), || {/' crates/kernel-solidcore/src/surface_extend.rs; git diff --stat; cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- the_search_for_the_refused_edge_is_not_traced a_pull_back_too_far_says_why 2>&1 | tee /tmp/o; git checkout -q HEAD -- crates/kernel-solidcore/src/surface_extend.rs; ! grep -q '^test .*FAILED' /tmp/o
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
