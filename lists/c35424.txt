@@ -1,0 +1,33 @@
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- loft
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- loft
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- loft eval_cost format::
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- loft
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- loft unit::schema
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- loft
+clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine -p solidcraft-kernel-solidcore --all-targets -- -D warnings
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
+sc-ops|sc|cargo test -p solidcore-ops --lib --test ops --no-fail-fast -- loft
+sc-sweep|sc|cargo test -p solidcore --test sweep --no-fail-fast -- loft
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
