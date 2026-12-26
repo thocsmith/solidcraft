@@ -1,3 +1,0 @@
-cli|root|cargo build -p solidcraft-cli
-hand|root|python3 ~/verify.py run target/debug/solidcraft-cli ~/cases.json --vary all --all --timeout 300 --jobs 3
-default|root|python3 ~/verify.py compare ~/default-073.json target/debug/solidcraft-cli ~/default.json --vary small,large,turn,far --timeout 300 --jobs 3
