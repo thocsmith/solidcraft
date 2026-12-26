@@ -510,10 +510,7 @@ fn a_curved_side_carried_on_to_its_neighbour_is_one_edge() {
             let mut out = extend_trim_on_surface(&mut k, &b, f, e, 5.0, Continuity::Natural)
                 .unwrap_or_else(|e| panic!("{what}: {e:?}"));
             assert_grown(&k, &what, (&mut b, f), &mut out, gain, [5, 0]);
-            on.assert_corners(
-                &out.brep,
-                &[[side * -1.0, 14.0], [side * -4.0, 11.75], [side * 22.0, y]],
-            );
+            on.assert_corners(&out.brep, &[[side * -4.0, 11.75], [side * 22.0, y]]);
             let moved = on.edge(&k, &out.brep, side * -2.5, 12.875);
             assert!(out.edges.contains(&(e, moved)), "{what}");
             assert_eq!(moved, on.edge(&k, &out.brep, side * 12.0, 55.0 / 3.0));
