@@ -2179,9 +2179,7 @@ fn trimmed(
         let [way0, way1] = &mut ways;
         let (e0, e1) = match (meets(&c0, tip0, way0), meets(&c1, tip1, way1)) {
             // (two that meet it the wrong way round along a line are not settled)
-            (Ok(Some(a)), Ok(Some(z)))
-                if in_order(&a, &z) || ways.iter().any(|way| way.is_line()) =>
-            {
+            (Ok(Some(a)), Ok(Some(z))) if in_order(&a, &z) || way0.is_line() || way1.is_line() => {
                 (a, z)
             }
             (a, z) if all_carried => (a?.ok_or_else(never)?, z?.ok_or_else(never)?),

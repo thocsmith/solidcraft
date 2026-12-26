@@ -779,7 +779,6 @@ fn an_edge_joined_from_two_is_read_as_joined() {
 /// is part of it, one beside a neighbour joined to its own stands an edge earlier.
 #[test]
 fn a_piece_joined_to_the_moved_edge_is_no_edge_of_its_own() {
-    let k = Kernel::default();
     let on = bent_patch();
     let made = |s: f64| NewCurve {
         from: None,
