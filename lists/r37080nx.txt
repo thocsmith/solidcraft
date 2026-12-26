@@ -1,0 +1,1 @@
+clippy-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
