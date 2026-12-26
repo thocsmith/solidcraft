@@ -7596,3 +7596,71 @@ fn joint_tool_keeps_angle_unfocused_and_allows_visibility_shortcut_on_selected_b
     assert!(h.app.session.occurrence_hidden(&[occ_a]), "V must hide A:1 after selecting it in Browser with both components picked");
     assert_eq!(angle_text(&h), "0 deg", "Angle must stay 0 deg when toggling visibility for Alignments");
 }
+
+/// Two parts for an Untrim: sheet A in part PA (z = 0) and sheet B in part PB (z = 30), each a
+/// 20 × 20 square at x 0…20 with a Ø10 hole round (10, 10), PB then moved 100 along x.
+fn untrim_parts(active: &str) -> Session {
+    let mut s = solidcraft_engine_app::session();
+    for (part, name, z) in [("PA", "A", 0), ("PB", "B", 30)] {
+        for (command, params) in [
+            ("component.activate", json!({"component": "root"})),
+            ("component.create", json!({"name": part, "grounded": false})),
+            ("sketch.create", json!({"plane": "XY", "offset": z, "name": format!("S{name}")})),
+            ("sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [20, 20]})),
+            ("sketch.finish", json!({})),
+            ("surface.patch", json!({"sketch": format!("S{name}"), "body_name": name})),
+            ("sketch.create", json!({"plane": "XY", "offset": z, "name": format!("H{name}")})),
+            ("sketch.circle.center", json!({"center": [10, 10], "diameter": 10})),
+            ("sketch.finish", json!({})),
+            ("surface.trim", json!({"body": name, "curves": {"sketch": format!("H{name}")}, "keep": [2, 2, z]})),
+        ] {
+            s.execute(command, &params).unwrap();
+        }
+    }
+    untrim_move(&mut s, "PB", json!([100, 0, 0]), true);
+    s.execute("component.activate", &json!({"component": active})).unwrap();
+    s
+}
+
+/// `part` moved by `by` in the world; not `captured`: left as an uncaptured move.
+fn untrim_move(s: &mut Session, part: &str, by: serde_json::Value, captured: bool) {
+    s.execute("occurrence.move", &json!({"occurrence": format!("{part}:1"), "space": "world", "translate": by, "capture": captured})).unwrap();
+}
+
+/// Every body where it is shown: its name, box corners and area, to 1e-5.
+fn untrim_shown(s: &Session) -> Vec<(String, [i64; 7])> {
+    let st = s.world_state().unwrap();
+    let measured = |b: &solidcraft_engine::doc::ModelBody| {
+        let m = solidcraft_engine::kernel::measure(&b.body).unwrap();
+        let (low, high) = (m.bbox.min, m.bbox.max);
+        [low.x, low.y, low.z, high.x, high.y, high.z, m.area].map(|v| (v * 1e5).round() as i64)
+    };
+    st.bodies.iter().map(|b| (b.name.clone(), measured(b))).collect()
+}
+
+/// Edit Feature on the Untrim `id`, its dialog changed by `change`, and OK. What the Face box held.
+fn untrim_edited(s: Session, id: u64, change: impl Fn(&mut Dialog)) -> (Session, Vec<Sel>) {
+    let mut app = SolveApp::new(s, Services::default());
+    let (end, at) = (app.session.doc.features.len(), app.session.doc.feature_index(id).unwrap());
+    app.session.execute("timeline.roll_to", &json!({"position": at})).unwrap();
+    let mut d = crate::dialogs::for_feature(&app, id, Some(at)).unwrap();
+    let faces = d.inputs[0].items.clone();
+    change(&mut d);
+    let commands = apply_commands(&app, &d).unwrap();
+    app.session.execute("timeline.roll_to", &json!({"position": end})).unwrap();
+    for (command, params) in &commands {
+        app.session.execute(command, params).unwrap_or_else(|e| panic!("{command} {params}: {e}"));
+    }
+    (std::mem::take(&mut app.session), faces)
+}
+
+/// One face on main: an unchanged OK after the part moved by 100.
+#[test]
+fn a_one_face_untrim_of_a_moved_part_through_an_unchanged_edit() {
+    let mut s = untrim_parts("root");
+    let id = s.execute("surface.untrim", &json!({"face": {"body": "A", "point": [4, 2, 0]}})).unwrap()["feature"].as_u64().unwrap();
+    untrim_move(&mut s, "PA", json!([100, 0, 0]), true);
+    let shown = untrim_shown(&s);
+    let (s, held) = untrim_edited(s, id, |_| {});
+    assert_eq!(untrim_shown(&s), shown, "{held:?}");
+}
