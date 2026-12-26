@@ -127,7 +127,8 @@ fn an_offset_that_folds_is_refused() {
 
 /// The parabola x = 10 y^2 from (0.244, -0.156) up to (969, 9.84), the sheet to its left: outward it
 /// bends on a radius of 1 / 20 at y = 0, a 64th of the way along its parameter, and on 1.77 at its start
-/// and a 32nd along. Moved out 0.1 it folds.
+/// and a 32nd along. The side after it runs on along its tangent there, (1968.75, 10), so that the edge
+/// ends square. Moved out 0.1 it folds.
 #[test]
 fn an_offset_that_folds_between_two_steps_is_refused() {
     let mut k = Kernel::default();
@@ -137,9 +138,11 @@ fn an_offset_that_folds_between_two_steps_is_refused() {
         [1000.0 * s * s, -10.0 * s],
         [1000.0 * (1.0 - s) * (1.0 - s), 10.0 * (1.0 - s)],
     ];
+    let on = [to[0] + 98.4375, to[1] + 0.5];
     let mut curves = sides(&[
         to,
-        [to[0], 20.0],
+        on,
+        [on[0], 20.0],
         [-10.0, 20.0],
         [-10.0, -20.0],
         [from[0], -20.0],

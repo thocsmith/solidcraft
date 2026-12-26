@@ -31,6 +31,9 @@ const MAX_HALVINGS: usize = 50;
 /// Most pieces one span is taken in (a resource bound).
 const MAX_PIECES: usize = 1 << 14;
 
+/// A curve stands still where the square of its speed is no more than this many times its error.
+const STILL: f64 = 8.0;
+
 /// One span over an interval: `H` and `W`.
 type SpanOver = (Bounded3, Bounded);
 
@@ -85,8 +88,8 @@ impl RailSpans {
 /// Whether `nurb` over `interval`, a curve in a plane, anywhere turns counter-clockwise about
 /// `axis` (the plane's unit normal) on a radius of `radius` or less: its offset by `radius` to its
 /// left folds there. `false` is proved. `true` is proved but where the curve's tightest radius is
-/// `radius` to within rounding, or no more than [`MAX_PIECES`] pieces tell it apart. A point where
-/// the curve stands still has no curvature and is passed over.
+/// `radius` to within rounding, or no more than [`MAX_PIECES`] pieces tell it apart. Where the
+/// curve stands still, to within rounding, it has no curvature: passed over.
 ///
 /// With `N = H' W - H W'`, `C' = N / W^2` and `C' x C'' = N x N' / W^4`, so the curvature about
 /// `axis` is `axis . (N x N') W^2 / |N|^3`.
@@ -124,6 +127,9 @@ pub fn turns_within(nurb: &NurbCurve, interval: [f64; 2], axis: Vec3, radius: f6
             let most = widened([0.0, s1 * s1.max(0.0).sqrt()])[1];
             if t0 > 0.0 && w0 > 0.0 && widened([radius * t0 * w0 * w0, 0.0])[0] >= most {
                 return Ok(true);
+            }
+            if s1 <= STILL * speed.err {
+                continue;
             }
             if taken >= MAX_PIECES {
                 return Ok(true);
