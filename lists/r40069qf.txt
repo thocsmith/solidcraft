@@ -1,0 +1,22 @@
+eng-new|root|cargo test -p solidcraft-engine --lib -- live_cut_refuses_what_it_cannot_follow trimming_a_projected_spline_leaves_pieces_that_follow_it the_ends_of_the_pieces_of_a_broken_projected_spline_drag_along_it the_end_of_a_piece_of_a_projected_ellipse_drags_over_its_start_and_back a_piece_keeps_its_last_shape_while_its_cutters_give_it_none deleting_what_holds_a_piece_leaves_it_live_or_releases_it_and_says_so a_piece_of_a_projected_spline_refuses_what_its_source_decides a_copied_moved_or_unlinked_piece_is_an_ordinary_spline an_offset_of_a_piece_follows_the_projected_spline a_loft_on_a_projected_piece_survives_a_drag_and_a_moved_source the_pieces_of_a_projected_spline_survive_a_refined_source lofts_on_neighbouring_pieces_of_one_projected_spline_stitch drawing_over_the_hidden_points_of_a_piece_joins_only_what_shows auto_constrain_passes_over_the_hidden_points_of_a_piece both_trims_take_an_uncrossed_projected_spline_away_whole a_stroke_over_an_uncrossed_projected_edge_goes_on_after_it trimming_an_own_spline_passes_over_the_hidden_rest_of_a_projected_edge an_edit_names_the_pieces_that_the_changed_model_released line_pieces_saved_by_0_72_0_follow_as_before a_piece_edited_by_0_72_0_opens_and_follows_or_is_an_ordinary_spline
+eng-proj|root|cargo test -p solidcraft-engine --lib -- cmd::sketch_project:: cmd::sketch_links:: cmd::sketch_modify:: cmd::sketch::drag_live_tests:: cmd::sketch_drag:: cmd::sketch_constraints:: cmd::sketch_create:: cmd::sketch_divide::
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
