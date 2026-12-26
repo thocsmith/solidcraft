@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"s37078c","sha":"b5ce9c1324d23b7ca51e72f80a3fa78a72e2dc8e","rows":["chk","sc-chk","st","k","cli","cmp","time","ksc","doc","eng","ui","red","clip","sc-clip","kstub","stub","fmt-sc","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","panic","mrg-chk","mrg-sc-chk"]},{"run":"s24356c","sha":"f7c1b7d42484fb61d0e32278a8893ab18854207e","rows":["chk","sc-chk","st","k","sc-geom","cli","cmp","shells","ksc","doc","eng","eng-schema","smlib","ui","red","clip","sc-clip","kstub","stub","fmt-sc","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","panic","mrg-chk","mrg-sc-chk"]}]
+        include: [{"run":"fx1227a","sha":"86dc7e8fd3ed285223bd76114f9110db16cd816e","rows":["gate-chk","geom","sketch","nofix-sketch","doc-link","rv","clip-geom","fmt-sc","panic","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]},{"run":"fx1227b","sha":"86dc7e8fd3ed285223bd76114f9110db16cd816e","rows":["gate-eng","eng-proj","eng-schema","nofix-eng","clip"]},{"run":"fx1227c","sha":"86dc7e8fd3ed285223bd76114f9110db16cd816e","rows":["chk","sc-chk","stub"]},{"run":"fx1227d","sha":"71492773eaafa69c4e6adaa18a855fc65d645930","rows":["gate-chk","nurbs","sketch","nofix-sketch","nofix-spans","sketch-time","doc-link","rv","clip-nurbs","fmt-sc","panic","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]},{"run":"fx1227e","sha":"71492773eaafa69c4e6adaa18a855fc65d645930","rows":["gate-eng","eng-proj","eng-open","eng-schema","nofix-eng"]},{"run":"fx1227f","sha":"71492773eaafa69c4e6adaa18a855fc65d645930","rows":["chk","sc-chk","stub"]},{"run":"fx1227g","sha":"71492773eaafa69c4e6adaa18a855fc65d645930","rows":["gate-ui","ui","clip","cli"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -173,54 +173,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[30] }}
         working-directory: src
         run: $ROW 30
-      - name: ${{ matrix.rows[31] }}
-        if: ${{ !cancelled() && matrix.rows[31] }}
-        working-directory: src
-        run: $ROW 31
-      - name: ${{ matrix.rows[32] }}
-        if: ${{ !cancelled() && matrix.rows[32] }}
-        working-directory: src
-        run: $ROW 32
-      - name: ${{ matrix.rows[33] }}
-        if: ${{ !cancelled() && matrix.rows[33] }}
-        working-directory: src
-        run: $ROW 33
-      - name: ${{ matrix.rows[34] }}
-        if: ${{ !cancelled() && matrix.rows[34] }}
-        working-directory: src
-        run: $ROW 34
-      - name: ${{ matrix.rows[35] }}
-        if: ${{ !cancelled() && matrix.rows[35] }}
-        working-directory: src
-        run: $ROW 35
-      - name: ${{ matrix.rows[36] }}
-        if: ${{ !cancelled() && matrix.rows[36] }}
-        working-directory: src
-        run: $ROW 36
-      - name: ${{ matrix.rows[37] }}
-        if: ${{ !cancelled() && matrix.rows[37] }}
-        working-directory: src
-        run: $ROW 37
-      - name: ${{ matrix.rows[38] }}
-        if: ${{ !cancelled() && matrix.rows[38] }}
-        working-directory: src
-        run: $ROW 38
-      - name: ${{ matrix.rows[39] }}
-        if: ${{ !cancelled() && matrix.rows[39] }}
-        working-directory: src
-        run: $ROW 39
-      - name: ${{ matrix.rows[40] }}
-        if: ${{ !cancelled() && matrix.rows[40] }}
-        working-directory: src
-        run: $ROW 40
-      - name: ${{ matrix.rows[41] }}
-        if: ${{ !cancelled() && matrix.rows[41] }}
-        working-directory: src
-        run: $ROW 41
-      - name: ${{ matrix.rows[42] }}
-        if: ${{ !cancelled() && matrix.rows[42] }}
-        working-directory: src
-        run: $ROW 42
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
