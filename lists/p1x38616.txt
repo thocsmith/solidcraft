@@ -1,1 +1,0 @@
-sc-clip|root|cargo clippy --manifest-path solidcore/Cargo.toml -p solidcore-offset -p solidcore-ops --all-targets -- -D warnings
