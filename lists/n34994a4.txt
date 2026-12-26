@@ -1,9 +1,5 @@
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-eng|root|cargo test -p solidcraft-engine --no-fail-fast --lib --test unit -- offset_face face_edits delete_face
-clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets -- -D warnings
-sc-clip|sc|cargo clippy -p solidcore-ops -p solidcore-offset --all-targets -- -D warnings
-fmt-sc|sc|cargo fmt --all --check
+engine|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- sketch_rebuild spline
+clip|root|cargo clippy -p solidcraft-sketch -p solidcraft-engine --all-targets -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
