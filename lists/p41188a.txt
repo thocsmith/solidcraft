@@ -1,0 +1,3 @@
+cli|root|cargo build -p solidcraft-cli
+spans|root|bash ~/spans.sh
+perf|root|bash ~/perf.sh
