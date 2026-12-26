@@ -1884,19 +1884,24 @@ fn still_there(body: &Body, now: &solidcraft_smlib::Brep, order: Option<&solidcr
     }
     // The pieces of a side can be joined to one edge, which comes from one of them only (#34349):
     // the picked edge is there where the whole of it lies on one edge of `now`.
-    if let Some(middle) = on_one_edge(record_edge(body.record(), edge)?, now.record(), body.size() * 1e-7 + 1e-9) {
-        return Ok(middle);
+    if lies_on_an_edge(record_edge(body.record(), edge)?, &now, body.size() * 1e-7 + 1e-9)? {
+        return edge_middle(body.record(), edge);
     }
     Err(KernelError::Invalid(format!(
         "the edge at {p} is gone once the edges picked before it are extended: they run along it to its other end (leave it out, or extend it first)"
     )))
 }
 
-/// The middle of `edge` where it runs along one edge of `now`, within `slack`
-/// ([`solidcore_ops::curve::runs_along`]); none where it does not.
-fn on_one_edge(edge: &brep::Edge, now: &brep::Brep, slack: f64) -> Option<Vec3> {
-    let along = |e: &brep::Edge| solidcore_ops::curve::runs_along(edge.parameters(), edge.interval, e.parameters(), e.interval, slack);
-    now.edges.iter().find_map(|e| along(e).ok().flatten()).map(|[x, y, z]| Vec3::new(x, y, z))
+/// Whether all of `edge` is proved to lie on one edge of `now`, within `slack` and within a quarter
+/// of its own length: an edge shorter than `slack` that only ended on another is as near to that one
+/// from end to end, and does not lie on it.
+fn lies_on_an_edge(edge: &brep::Edge, now: &Body, slack: f64) -> Result<bool> {
+    let length = solidcore_ops::curve::arc_length(edge.parameters(), Some(edge.interval)).map_err(|e| failed("extend", e))?;
+    let tol = slack.min(0.25 * length);
+    let form = now.ops_body().ok_or_else(|| failed("extend", "the surface has no solidcore form"))?;
+    let (ops, order) = &*form;
+    let all: Vec<usize> = (0..now.edge_count()).collect();
+    ops.curve_on_edges(order, &all, edge.parameters(), edge.interval, tol).map_err(|e| failed("extend", e))
 }
 
 /// solidcore-ops' note on the extension of the edge picked at `at`, as the adapter says it.
