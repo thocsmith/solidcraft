@@ -7,6 +7,7 @@
 //! constants; they still bound profiles and take constraints and dimensions like any curve.
 
 use cad_geom::det::DetMath;
+use cad_geom::edge_ends::same_place;
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::TAU;
 
@@ -20,10 +21,15 @@ use crate::model::{Curve, CurveKind, Result, Sketch, SketchBatch, SketchError, i
 /// Points of one link closer than this are merged into one point.
 const MERGE_TOL: f64 = 1e-7;
 
+#[path = "link_kept.rs"]
+mod kept;
 #[path = "link_loops.rs"]
 mod loops;
 #[path = "link_rebuild.rs"]
 mod rebuild;
+
+pub use kept::NameNow;
+
 /// Most entities a single link may produce.
 pub const MAX_LINK_ENTITIES: usize = 20_000;
 
@@ -254,6 +260,10 @@ pub enum LinkSource {
     /// the document evaluates it into `distance` before the link is refreshed
     /// (`Document::apply_text_values`), as a text's. It never says the side: 0 or less is refused.
     /// `measure`: along the face (the default) or in a straight line.
+    /// `across_smooth_edges`: the offset runs on over the edges where the face meets another of its
+    /// body smoothly, and from an `Edge` along the edges continuing it tangentially (#34046). A link
+    /// saved without it came from a release that cut the offset at the face's edge, and keeps the
+    /// cut, so what is built on its curves goes on following (#35317).
     /// `second`: the same source offset to its other side too, by its own distance (#37157). From an
     /// edge that is onto the face across it, which must meet this one smoothly there.
     FaceOffset {
@@ -271,6 +281,8 @@ pub enum LinkSource {
         distance_expr: Option<String>,
         #[serde(default, skip_serializing_if = "FaceOffsetMeasure::is_surface")]
         measure: FaceOffsetMeasure,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        across_smooth_edges: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         second: Option<SecondOffset>,
     },
@@ -1052,7 +1064,7 @@ fn same_shape(a: &LCurve, b: &LCurve) -> bool {
 
 /// Whether two readings of a linked point are the same point: within [`same_geometry`]'s tolerance.
 fn near_point(p: Vec2, q: Vec2) -> bool {
-    p.dist(q) <= SAME_TOL * (1.0 + p.len().max(q.len()))
+    same_place(p, q, SAME_TOL)
 }
 
 /// How far (relative) a re-read link may move and still be the same geometry.
@@ -1870,12 +1882,14 @@ impl Sketch {
     }
 
     /// The index of the first linked curve lying on `c` of `lay`: lines with either end first,
-    /// circles by centre and radius, arcs by centre and ends; other curves never match.
+    /// circles by centre and radius, arcs by centre and ends; other curves never match. What is only
+    /// kept for a dimension ([`Link::kept_from`]) shows nothing.
     fn linked_curve_on(&self, lay: &Layout, c: &LCurve) -> Option<usize> {
         let at = |i: usize| self.points.get(i).map(|p| p.pos);
         let near = |i: usize, q: Option<Vec2>| lay.pts.get(i).zip(q).is_some_and(|(p, q)| p.dist(q) <= MERGE_TOL);
+        let kept: Vec<&str> = self.links.iter().filter(|l| l.kept_from().is_some()).map(|l| l.id.as_str()).collect();
         self.curves.iter().position(|k| {
-            k.link.is_some()
+            k.link.as_deref().is_some_and(|link| !kept.contains(&link))
                 && match (c, &k.kind) {
                     (&LCurve::Line(a, b), CurveKind::Line { a: p, b: q }) => {
                         (near(a, at(*p)) && near(b, at(*q))) || (near(a, at(*q)) && near(b, at(*p)))
