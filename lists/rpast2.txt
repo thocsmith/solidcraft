@@ -1,0 +1,35 @@
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+k-new|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- intersection_past intersection_curve_tests surface_trim surface_extend
+was|root|bash ~/was.sh 59f0b4a204 "crates/kernel-solidcore/src/intersection_past.rs crates/kernel-solidcore/src/splitface.rs" intersection_past a_second_line_too_far_off_is_told a_gap_at_a_small_round_part_does_not_hide_the_rest_of_the_line
+eng-new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- intersection_curve_past_edge cmd::sketch_project:: cmd::component_clone:: mutual_trim
+eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema unit::sketch_edit_removed
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- project clipboard model_cache format:: named_projection feature_refs
+sketch|root|cargo test -p solidcraft-sketch --lib -- --skip turned_copies_of_a_letter
+rv|root|cargo test -p solidcraft-kernel --lib -- result_versions
+clip|root|cargo clippy -p solidcraft-sketch -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+kstub|root|cargo xtask kernel-stub
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+cli|root|bash ~/keep.sh cli-new
+cli-old|root|bash ~/old.sh
+compare|root|python3 -I ~/verify.py compare ~/cli-old ~/cli-new ~/cases.json --vary all --timeout 120
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+m-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
