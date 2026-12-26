@@ -867,18 +867,6 @@ pub(super) fn surface_loft_kind(s: &mut Session, p: &Value) -> Result<FeatureKin
     })
 }
 
-/// Whether `back` is the saved point `saved`, sent out through the placements `through` and taken
-/// back again: the two are apart by rounding only. On its way a point is mapped by at most two
-/// placements, their product and two inverses, each step wrong by a few units of rounding of the
-/// lengths it adds up, the point's own and the placements' translations: 52 `f64::EPSILON` of
-/// their sum when every step rounds the worst way (3.5 for a map or a product, 19 for an inverse
-/// and its use), so 64 holds them all. At 1e6 mm from the origin that is 1.5e-8 mm, and any point
-/// further off is another pick.
-fn comes_back_to<'a>(saved: cad_values::Vec3, back: cad_values::Vec3, through: impl Iterator<Item = &'a solidcraft_doc::Mat>) -> bool {
-    let far = |m: &solidcraft_doc::Mat| cad_values::Vec3::new(m[3][0], m[3][1], m[3][2]).len();
-    saved.dist(back) <= 64.0 * f64::EPSILON * (saved.len() + through.map(far).sum::<f64>())
-}
-
 /// Sets `shown_pick` on an Offset Surface, Ruled, Untrim or Patch by edges being made: true when
 /// its source is placed apart from the component the feature is made in (without a body named,
 /// any body). An edit that keeps the body and picks keeps what the feature had, so one saved with
@@ -917,7 +905,9 @@ fn pick_frame(s: &Session, mut kind: FeatureKind) -> FeatureKind {
             let on_body = frames.iter().find(|(world, ..)| world == name).map(|(.., m)| *m);
             let through = [active.map(|(m, _)| m), on_body];
             let kept = |(face, _): &&(UntrimFace, cad_values::Vec3)| {
-                face.body == *body && comes_back_to(face.point.0, own, through.iter().flatten()) && same_way(body)
+                // apart from the saved point by the rounding of that way only: any other is another pick
+                let same_point = cad_geom::affine::point_returns(face.point.0.into(), own.into(), through.iter().flatten());
+                face.body == *body && same_point && same_way(body)
             };
             let Some((face, now)) = had.iter().find(kept) else { return apart(Some(body.as_ref())) };
             if *now != face.point.0 {
@@ -10879,6 +10869,7 @@ mod tests {
     fn a_saved_pick_comes_back_through_its_frames_and_a_point_beside_it_does_not() {
         use cad_values::Vec3;
         use solidcraft_doc::{Mat, apply_point, mat_inverse, mat_mul};
+        let comes_back_to = |saved: Vec3, back: Vec3, through: &[Mat]| cad_geom::affine::point_returns(saved.into(), back.into(), through);
         let placed = |far: f64, k: f64| -> Mat {
             let axis = Vec3::new(1.0, 0.3 * k, 2.0 - 0.7 * k);
             solidcraft_doc::rigid(Vec3::new(far, -0.61 * far, 0.37 * far), Vec3::ZERO, axis, 0.41 + 0.83 * k)
@@ -10890,18 +10881,18 @@ mod tests {
                     let (own, body) = (placed(far, f64::from(k)), placed(-0.9 * far, 11.5 - f64::from(k)));
                     let (back, off_body) = (mat_inverse(&own).unwrap(), mat_inverse(&body).unwrap());
                     let copied = apply_point(&back, apply_point(&own, saved));
-                    assert!(comes_back_to(saved, copied, [own].iter()), "{size} {far} {k}: {copied:?}");
+                    assert!(comes_back_to(saved, copied, &[own]), "{size} {far} {k}: {copied:?}");
                     // As an untrim in place is given it: shown on the body, taken to the component.
                     let shown = apply_point(&mat_mul(&own, &off_body), apply_point(&body, saved));
                     let in_place = apply_point(&back, shown);
-                    assert!(comes_back_to(saved, in_place, [own, body].iter()), "{size} {far} {k}: {in_place:?}");
+                    assert!(comes_back_to(saved, in_place, &[own, body]), "{size} {far} {k}: {in_place:?}");
                 }
             }
         }
         for (at, beside) in [(1e8, 0.05), (1e6, 5e-4), (0.0, 1e-6)] {
             let saved = Vec3::new(at, 4.0, 2.0);
             let own = placed(at, 1.0);
-            assert!(!comes_back_to(saved, saved + Vec3::new(0.0, beside, 0.0), [own].iter()), "{beside} beside {at}");
+            assert!(!comes_back_to(saved, saved + Vec3::new(0.0, beside, 0.0), &[own]), "{beside} beside {at}");
         }
     }
 
