@@ -1,0 +1,11 @@
+gate-ks|root|cargo check -p solidcraft-kernel-solidcore --tests
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend extend_crossing surface_ruled surface_trim surfaces:: fill
+kern-sc|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- surface::ruled_strip
+ops-sc|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- ruled_strip
+cli|root|bash ~/keep.sh cli-new
+sweep-smooth|root|python3 -I ~/verify.py run ~/cli-new ~/cases-smooth.json --vary all --timeout 120
+sweep-new|root|python3 -I ~/verify.py run ~/cli-new ~/cases.json --only '^(?!copy thin)' --vary all --timeout 120
+sweep-thin|root|python3 -I ~/verify.py run ~/cli-new ~/cases.json --only '^copy thin' --vary large,far,undo,saved --timeout 120
+sweep-old|root|python3 -I ~/verify.py run ~/cli-new ~/old.json --vary all --timeout 120
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend ruled
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend midsurface
