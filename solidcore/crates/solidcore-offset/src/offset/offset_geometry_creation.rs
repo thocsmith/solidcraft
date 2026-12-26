@@ -7525,6 +7525,26 @@ impl OffsetGeometryCreation {
 
             // search every solution for the one closest to the BaseVertex to use as the trimPoint
             let base_point = brep.vertex_point(base_vertex)?;
+            #[allow(clippy::print_stderr)]
+            if brep.edge_is_lamina(base_edge)? && executive.is_local_operation() {
+                let c = curve_of(brep, curve_3d)?;
+                let ivl = c.natural_interval();
+                let mut list = String::new();
+                for (ix, sol) in solutions.as_slice().iter().enumerate() {
+                    let t = sol.start.param(0)?;
+                    let p = c.evaluate_point(k, t)?;
+                    let of = face_solutions.iter().position(|&(lo, hi)| lo <= ix && ix < hi);
+                    list.push_str(&format!(" [{t:.9} off {:.17e} face {of:?}]", distance(p, base_point)));
+                }
+                let mut turn = String::new();
+                for q in 0..=8 {
+                    let p = c.evaluate_point(k, ivl.evaluate(f64::from(q) / 8.0))?;
+                    turn.push_str(&format!(" ({:.3} {:.3} {:.3})", p.x, p.y, p.z));
+                }
+                let whole = c.length(k, &ivl, 1e-6)?;
+                let own = match own_span { Some(o) => c.length(k, &o, 1e-6)?, None => 0.0 };
+                eprintln!("TRIM end {i} same {:?} own {own_span:?} of {ivl:?} length {whole:.4} own {own:.4} image {vertex_image} cands{list} at{turn}", brep.edgeuse_orientation(base_edgeuse)?);
+            }
             // Not upstream (WR-673, #2174; the fork's
             // tangency-labs/smlib@7ee0876): an open edge's second trim point is where its
             // other vertex goes, never the first trim point again reached round a closed 3D
@@ -7833,6 +7853,10 @@ impl OffsetGeometryCreation {
             }
         }
 
+        #[allow(clippy::print_stderr)]
+        if brep.edge_is_lamina(base_edge)? && executive.is_local_operation() {
+            eprintln!("TRIM taken {trim_ivl:?} ends {ends:?}");
+        }
         // cull zero length curves
         let scaled_zero = EFF_ZERO * (1.0 + trim_ivl.max_dimension());
         if trim_ivl.length() > scaled_zero {
