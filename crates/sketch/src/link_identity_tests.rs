@@ -3,22 +3,12 @@ use crate::{ConstraintKind, solve};
 use cad_geom::det::DetMath;
 
 fn square(size: f64) -> Vec<LinkGeom> {
-    let pts = [
-        Vec2::new(-size, -size),
-        Vec2::new(size, -size),
-        Vec2::new(size, size),
-        Vec2::new(-size, size),
-    ];
-    (0..4)
-        .map(|i| LinkGeom::Line(pts[i], pts[(i + 1) % 4]))
-        .collect()
+    let pts = [Vec2::new(-size, -size), Vec2::new(size, -size), Vec2::new(size, size), Vec2::new(-size, size)];
+    (0..4).map(|i| LinkGeom::Line(pts[i], pts[(i + 1) % 4])).collect()
 }
 
 fn face() -> LinkSource {
-    LinkSource::Face {
-        body: "Case".into(),
-        at: Vec3::ZERO,
-    }
+    LinkSource::Face { body: "Case".into(), at: Vec3::ZERO }
 }
 
 /// #38476: a projected line that comes back from its other end, where the outline also gains an edge
@@ -28,37 +18,25 @@ fn face() -> LinkSource {
 fn a_projected_line_laid_out_again_from_its_other_end_keeps_its_direction() {
     let names = |n: usize| (0..n).map(|i| format!("e{i}")).collect::<Vec<_>>();
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Project, face(), &square(10.0))
-        .unwrap();
+    let link = sk.add_link(LinkKind::Project, face(), &square(10.0)).unwrap();
     sk.set_link_curve_edges(&link, &square(10.0), &names(4));
-    let ids: Vec<String> = sk
-        .link_curves(&link)
-        .iter()
-        .map(|c| sk.curves[*c].id.clone())
-        .collect();
+    let ids: Vec<String> = sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect();
     let ends = |sk: &Sketch, id: &str| match sk.curves[sk.curve_index(id).unwrap()].kind {
         CurveKind::Line { a, b } => (sk.points[a].pos, sk.points[b].pos),
         ref other => panic!("{other:?}"),
     };
     // Twice the size, a hole added, and the first edge given from its other end.
     let mut fresh = square(20.0);
-    let LinkGeom::Line(a, b) = fresh[0] else {
-        panic!()
-    };
+    let LinkGeom::Line(a, b) = fresh[0] else { panic!() };
     fresh[0] = LinkGeom::Line(b, a);
     fresh.push(LinkGeom::Circle(Vec2::ZERO, 2.0));
-    let update = sk
-        .update_link_named_detail(&link, &fresh, &names(5))
-        .unwrap();
+    let update = sk.update_link_named_detail(&link, &fresh, &names(5)).unwrap();
     assert!(update.rebuilt, "another edge lays the outline out again");
     assert_eq!(ends(&sk, &ids[0]), (a, b), "from -X to +X, as before");
     assert_eq!(ends(&sk, &ids[1]), (b, Vec2::new(20.0, 20.0)));
     assert!(solve(&mut sk).ok());
     // The same outline again changes nothing.
-    let update = sk
-        .update_link_named_detail(&link, &fresh, &names(5))
-        .unwrap();
+    let update = sk.update_link_named_detail(&link, &fresh, &names(5)).unwrap();
     assert!(!update.rebuilt);
     assert_eq!(ends(&sk, &ids[0]), (a, b));
 }
@@ -77,64 +55,32 @@ fn named_projection_kind_changes_keep_ids_and_offset_direction_only_for_the_same
                 control: true,
                 degree: 2,
                 periodic: false,
-                nurbs: Some(crate::Nurbs {
-                    knots: vec![0., 0., 0., 1., 1., 1.],
-                    weights: vec![1., std::f64::consts::FRAC_1_SQRT_2, 1.],
-                }),
+                nurbs: Some(crate::Nurbs { knots: vec![0., 0., 0., 1., 1., 1.], weights: vec![1., std::f64::consts::FRAC_1_SQRT_2, 1.] }),
             }];
-            let link = sk
-                .add_link(
-                    LinkKind::Project,
-                    LinkSource::Edge {
-                        body: "Cap".into(),
-                        at: Vec3::ZERO,
-                    },
-                    &saved,
-                )
-                .unwrap();
+            let link = sk.add_link(LinkKind::Project, LinkSource::Edge { body: "Cap".into(), at: Vec3::ZERO }, &saved).unwrap();
             if change != "unnamed" {
                 sk.links[0].edge_name = Some("cap-edge".into());
             }
             let source = sk.curve_index("s1").unwrap();
             let made = sk.offset_freeform_chain(&[(source, true)], 0.2).unwrap();
-            sk.record_freeform_chain_offset(&[(source, true)], &made, 0.2)
-                .unwrap();
+            sk.record_freeform_chain_offset(&[(source, true)], &made, 0.2).unwrap();
             let outputs = sk.freeform_chain_offsets[0].outputs.clone();
             // A point of the sketch's own held on the saved spline (#20327 review).
-            let held = sk
-                .add_point(
-                    Vec2::new(
-                        std::f64::consts::FRAC_1_SQRT_2,
-                        std::f64::consts::FRAC_1_SQRT_2,
-                    ),
-                    None,
-                )
-                .unwrap();
+            let held = sk.add_point(Vec2::new(std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2), None).unwrap();
             let held_id = sk.points[held].id.clone();
-            sk.add_constraint(ConstraintKind::PointOnCurve { p: held, c: source }, None)
-                .unwrap();
-            let arc = LinkGeom::Arc {
-                c: Vec2::ZERO,
-                a: Vec2::new(1., 0.),
-                b: Vec2::new(0., 1.),
-            };
+            sk.add_constraint(ConstraintKind::PointOnCurve { p: held, c: source }, None).unwrap();
+            let arc = LinkGeom::Arc { c: Vec2::ZERO, a: Vec2::new(1., 0.), b: Vec2::new(0., 1.) };
             let (fresh, names) = match change {
                 "split" => (
                     vec![
                         LinkGeom::Arc {
                             c: Vec2::ZERO,
                             a: Vec2::new(1., 0.),
-                            b: Vec2::new(
-                                std::f64::consts::FRAC_1_SQRT_2,
-                                std::f64::consts::FRAC_1_SQRT_2,
-                            ),
+                            b: Vec2::new(std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2),
                         },
                         LinkGeom::Arc {
                             c: Vec2::ZERO,
-                            a: Vec2::new(
-                                std::f64::consts::FRAC_1_SQRT_2,
-                                std::f64::consts::FRAC_1_SQRT_2,
-                            ),
+                            a: Vec2::new(std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2),
                             b: Vec2::new(0., 1.),
                         },
                     ],
@@ -144,10 +90,7 @@ fn named_projection_kind_changes_keep_ids_and_offset_direction_only_for_the_same
                     vec![LinkGeom::Arc {
                         c: Vec2::ZERO,
                         a: Vec2::new(1., 0.),
-                        b: Vec2::new(
-                            std::f64::consts::FRAC_1_SQRT_2,
-                            std::f64::consts::FRAC_1_SQRT_2,
-                        ),
+                        b: Vec2::new(std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2),
                     }],
                     vec!["cap-edge".into()],
                 ),
@@ -155,25 +98,12 @@ fn named_projection_kind_changes_keep_ids_and_offset_direction_only_for_the_same
                 _ => (vec![arc], vec!["cap-edge".into()]),
             };
             sk.update_link_named(&link, &fresh, &names).unwrap();
-            assert_eq!(
-                sk.freeform_chain_offsets.len(),
-                1,
-                "a rebuild never silently breaks an offset"
-            );
+            assert_eq!(sk.freeform_chain_offsets.len(), 1, "a rebuild never silently breaks an offset");
             assert_eq!(sk.freeform_chain_offsets[0].outputs, outputs);
             if change == "same" {
-                assert!(matches!(
-                    sk.curves[sk.curve_index("s1").unwrap()].kind,
-                    CurveKind::Arc { .. }
-                ));
-                assert_eq!(
-                    sk.freeform_chain_offsets[0].sources,
-                    vec![("s1".into(), !reverse)]
-                );
-                let (held, s1) = (
-                    sk.point_index(&held_id).unwrap(),
-                    sk.curve_index("s1").unwrap(),
-                );
+                assert!(matches!(sk.curves[sk.curve_index("s1").unwrap()].kind, CurveKind::Arc { .. }));
+                assert_eq!(sk.freeform_chain_offsets[0].sources, vec![("s1".into(), !reverse)]);
+                let (held, s1) = (sk.point_index(&held_id).unwrap(), sk.curve_index("s1").unwrap());
                 assert!(
                     sk.constraints.iter().any(|k| matches!(k.kind, ConstraintKind::PointOnCurve { p, c } if p == held && c == s1)),
                     "a point held on the spline stays held on the arc it is again"
@@ -181,27 +111,15 @@ fn named_projection_kind_changes_keep_ids_and_offset_direction_only_for_the_same
                 sk.refresh_offsets().unwrap();
                 assert_eq!(sk.freeform_chain_offsets[0].outputs, outputs);
             } else {
-                assert!(
-                    sk.curve_index("s1").is_none(),
-                    "{change} cannot claim the saved source"
-                );
-                assert!(
-                    sk.refresh_offsets()
-                        .unwrap_err()
-                        .to_string()
-                        .contains("source vanished")
-                );
+                assert!(sk.curve_index("s1").is_none(), "{change} cannot claim the saved source");
+                assert!(sk.refresh_offsets().unwrap_err().to_string().contains("source vanished"));
             }
         }
     }
 }
 
 fn ring(outer_first: bool, outer: f64, inner: f64) -> Vec<LinkGeom> {
-    let (first, second) = if outer_first {
-        (outer, inner)
-    } else {
-        (inner, outer)
-    };
+    let (first, second) = if outer_first { (outer, inner) } else { (inner, outer) };
     square(first).into_iter().chain(square(second)).collect()
 }
 
@@ -209,25 +127,19 @@ fn ring(outer_first: bool, outer: f64, inner: f64) -> Vec<LinkGeom> {
 fn saved_face_link_keeps_inner_ids_when_boundary_order_changes() {
     let mut sk = Sketch::new();
     // An older saved face may have enumerated its inner boundary first.
-    let link = sk
-        .add_link(LinkKind::Project, face(), &ring(false, 10.0, 8.0))
-        .unwrap();
+    let link = sk.add_link(LinkKind::Project, face(), &ring(false, 10.0, 8.0)).unwrap();
     let inner = sk.link_curves(&link)[0];
     let corner = match sk.curves[inner].kind {
         CurveKind::Line { a, .. } => a,
         _ => panic!(),
     };
     let free = sk.add_point(Vec2::new(-8.0, -8.0), None).unwrap();
-    sk.add_constraint(ConstraintKind::Coincident { p: free, q: corner }, None)
-        .unwrap();
+    sk.add_constraint(ConstraintKind::Coincident { p: free, q: corner }, None).unwrap();
     let serialized = serde_json::to_string(&sk).unwrap();
     let mut sk: Sketch = serde_json::from_str(&serialized).unwrap();
     let before = sk.clone();
     assert!(!sk.update_link(&link, &ring(true, 10.0, 8.0)).unwrap());
-    assert_eq!(
-        sk, before,
-        "canonical outer-first enumeration must not reinterpret saved ids"
-    );
+    assert_eq!(sk, before, "canonical outer-first enumeration must not reinterpret saved ids");
     assert!(solve(&mut sk).ok());
     assert_eq!(sk.points[free].pos, Vec2::new(-8.0, -8.0));
 }
@@ -235,32 +147,16 @@ fn saved_face_link_keeps_inner_ids_when_boundary_order_changes() {
 #[test]
 fn resized_and_reordered_face_keeps_constraints_on_the_same_boundary() {
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Project, face(), &ring(false, 10.0, 8.0))
-        .unwrap();
+    let link = sk.add_link(LinkKind::Project, face(), &ring(false, 10.0, 8.0)).unwrap();
     let points = sk.link_points(&link);
     let original: Vec<Vec2> = points.iter().map(|p| sk.points[*p].pos).collect();
-    let ids: Vec<String> = sk
-        .link_curves(&link)
-        .iter()
-        .map(|c| sk.curves[*c].id.clone())
-        .collect();
+    let ids: Vec<String> = sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect();
     let free = sk.add_point(Vec2::new(-8.0, -8.0), None).unwrap();
-    sk.add_constraint(
-        ConstraintKind::Coincident {
-            p: free,
-            q: points[0],
-        },
-        None,
-    )
-    .unwrap();
+    sk.add_constraint(ConstraintKind::Coincident { p: free, q: points[0] }, None).unwrap();
     let fresh: Vec<LinkGeom> = ring(true, 10.0, 8.0)
         .into_iter()
         .map(|g| match g {
-            LinkGeom::Line(a, b) => LinkGeom::Line(
-                Vec2::new(b.x * 2.0, b.y * 3.0),
-                Vec2::new(a.x * 2.0, a.y * 3.0),
-            ),
+            LinkGeom::Line(a, b) => LinkGeom::Line(Vec2::new(b.x * 2.0, b.y * 3.0), Vec2::new(a.x * 2.0, a.y * 3.0)),
             _ => panic!(),
         })
         .collect();
@@ -268,13 +164,7 @@ fn resized_and_reordered_face_keeps_constraints_on_the_same_boundary() {
     for (p, old) in points.iter().zip(original) {
         assert_eq!(sk.points[*p].pos, Vec2::new(old.x * 2.0, old.y * 3.0));
     }
-    assert_eq!(
-        ids,
-        sk.link_curves(&link)
-            .iter()
-            .map(|c| sk.curves[*c].id.clone())
-            .collect::<Vec<_>>()
-    );
+    assert_eq!(ids, sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect::<Vec<_>>());
     assert!(solve(&mut sk).ok());
     assert!(sk.points[free].pos.dist(Vec2::new(-16.0, -24.0)) < 1e-7);
 }
@@ -282,9 +172,7 @@ fn resized_and_reordered_face_keeps_constraints_on_the_same_boundary() {
 #[test]
 fn ambiguous_face_refresh_preserves_last_geometry_and_marks_link_lost() {
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Project, face(), &ring(true, 10.0, 9.9))
-        .unwrap();
+    let link = sk.add_link(LinkKind::Project, face(), &ring(true, 10.0, 9.9)).unwrap();
     let before = sk.clone();
     assert!(sk.update_link(&link, &ring(false, 10.0, 2.0)).is_err());
     assert_eq!(sk.points, before.points);
@@ -297,10 +185,7 @@ fn large_face_permutation_is_bounded_and_preserves_geometry() {
     let mut sk = Sketch::new();
     let geom: Vec<LinkGeom> = (1..=129).flat_map(|i| square(i as f64)).collect();
     let link = sk.add_link(LinkKind::Project, face(), &geom).unwrap();
-    assert!(
-        !sk.update_link(&link, &geom).unwrap(),
-        "ordered unchanged geometry needs no permutation scan"
-    );
+    assert!(!sk.update_link(&link, &geom).unwrap(), "ordered unchanged geometry needs no permutation scan");
     let before = sk.clone();
     let reversed: Vec<LinkGeom> = (1..=129).rev().flat_map(|i| square(i as f64)).collect();
     assert!(sk.update_link(&link, &reversed).is_err());
@@ -314,21 +199,10 @@ fn a_small_ordered_move_of_a_large_face_updates_points_without_losing_identity()
     let geom: Vec<_> = (1..=129).flat_map(|i| square(f64::from(i))).collect();
     let link = sk.add_link(LinkKind::Project, face(), &geom).unwrap();
     let points = sk.link_points(&link);
-    let ids: Vec<_> = sk
-        .link_curves(&link)
-        .iter()
-        .map(|i| sk.curves[*i].id.clone())
-        .collect();
+    let ids: Vec<_> = sk.link_curves(&link).iter().map(|i| sk.curves[*i].id.clone()).collect();
     let old: Vec<_> = points.iter().map(|i| sk.points[*i].pos).collect();
     let free = sk.add_point(Vec2::new(-129.0, -129.0), None).unwrap();
-    sk.add_constraint(
-        ConstraintKind::Coincident {
-            p: free,
-            q: points[0],
-        },
-        None,
-    )
-    .unwrap();
+    sk.add_constraint(ConstraintKind::Coincident { p: free, q: points[0] }, None).unwrap();
     let constraint = sk.constraints[0].clone();
     let shift = Vec2::new(1e-8, -1e-8);
     let fresh: Vec<_> = geom
@@ -341,20 +215,10 @@ fn a_small_ordered_move_of_a_large_face_updates_points_without_losing_identity()
     assert!(!sk.update_link(&link, &fresh).unwrap());
     assert!(!sk.link(&link).unwrap().lost);
     assert_eq!(points, sk.link_points(&link));
-    assert_eq!(
-        ids,
-        sk.link_curves(&link)
-            .iter()
-            .map(|i| sk.curves[*i].id.clone())
-            .collect::<Vec<_>>()
-    );
+    assert_eq!(ids, sk.link_curves(&link).iter().map(|i| sk.curves[*i].id.clone()).collect::<Vec<_>>());
     assert_eq!(sk.constraints, vec![constraint]);
     for (i, p) in points.iter().zip(&old) {
-        assert_eq!(
-            sk.points[*i].pos,
-            *p + shift,
-            "the change must be applied, not ignored"
-        );
+        assert_eq!(sk.points[*i].pos, *p + shift, "the change must be applied, not ignored");
     }
     let moved = sk.clone();
     let large_move: Vec<_> = fresh
@@ -383,21 +247,10 @@ fn small_moves_of_large_faces_use_relative_scale_and_apply_the_edit() {
         let mut sk = Sketch::new();
         let link = sk.add_link(LinkKind::Project, face(), &geom).unwrap();
         let points = sk.link_points(&link);
-        let ids: Vec<_> = sk
-            .link_curves(&link)
-            .iter()
-            .map(|i| sk.curves[*i].id.clone())
-            .collect();
+        let ids: Vec<_> = sk.link_curves(&link).iter().map(|i| sk.curves[*i].id.clone()).collect();
         let old: Vec<_> = points.iter().map(|i| sk.points[*i].pos).collect();
         let free = sk.add_point(origin, None).unwrap();
-        sk.add_constraint(
-            ConstraintKind::Coincident {
-                p: free,
-                q: points[0],
-            },
-            None,
-        )
-        .unwrap();
+        sk.add_constraint(ConstraintKind::Coincident { p: free, q: points[0] }, None).unwrap();
         let constraint = sk.constraints[0].clone();
         let shift = Vec2::new(delta, -delta);
         let fresh: Vec<_> = geom
@@ -410,20 +263,10 @@ fn small_moves_of_large_faces_use_relative_scale_and_apply_the_edit() {
         assert!(!sk.update_link(&link, &fresh).unwrap(), "offset={offset}");
         assert!(!sk.link(&link).unwrap().lost);
         assert_eq!(points, sk.link_points(&link));
-        assert_eq!(
-            ids,
-            sk.link_curves(&link)
-                .iter()
-                .map(|i| sk.curves[*i].id.clone())
-                .collect::<Vec<_>>()
-        );
+        assert_eq!(ids, sk.link_curves(&link).iter().map(|i| sk.curves[*i].id.clone()).collect::<Vec<_>>());
         assert_eq!(sk.constraints, vec![constraint]);
         for (id, old) in points.iter().zip(old) {
-            assert_eq!(
-                sk.points[*id].pos,
-                old + shift,
-                "offset={offset}: apply the geometry change"
-            );
+            assert_eq!(sk.points[*id].pos, old + shift, "offset={offset}: apply the geometry change");
         }
     }
 }
@@ -433,22 +276,11 @@ fn geometric_refresh_updates_conic_and_ellipse_scalar_values() {
     let mut sk = Sketch::new();
     let geom = |rho, minor| {
         vec![
-            LinkGeom::Conic {
-                a: Vec2::new(1.0, 1.0),
-                apex: Vec2::new(2.0, 3.0),
-                b: Vec2::new(4.0, 1.0),
-                rho,
-            },
-            LinkGeom::Ellipse {
-                c: Vec2::new(10.0, 10.0),
-                major: Vec2::new(14.0, 10.0),
-                minor,
-            },
+            LinkGeom::Conic { a: Vec2::new(1.0, 1.0), apex: Vec2::new(2.0, 3.0), b: Vec2::new(4.0, 1.0), rho },
+            LinkGeom::Ellipse { c: Vec2::new(10.0, 10.0), major: Vec2::new(14.0, 10.0), minor },
         ]
     };
-    let link = sk
-        .add_link(LinkKind::Project, LinkSource::Origin, &geom(0.4, 2.0))
-        .unwrap();
+    let link = sk.add_link(LinkKind::Project, LinkSource::Origin, &geom(0.4, 2.0)).unwrap();
     assert!(!sk.update_link(&link, &geom(0.6, 3.0)).unwrap());
     assert!(matches!(sk.curves[0].kind, CurveKind::Conic { rho, .. } if rho == 0.6));
     assert!(matches!(sk.curves[1].kind, CurveKind::Ellipse { r, .. } if r == 3.0));
@@ -457,11 +289,7 @@ fn geometric_refresh_updates_conic_and_ellipse_scalar_values() {
 #[test]
 fn many_curves_sharing_few_points_do_not_enter_permutation_matching() {
     let mut sk = Sketch::new();
-    let arc = |c: Vec2| LinkGeom::Arc {
-        c,
-        a: c + Vec2::X,
-        b: c + Vec2::Y,
-    };
+    let arc = |c: Vec2| LinkGeom::Arc { c, a: c + Vec2::X, b: c + Vec2::Y };
     let geom = vec![arc(Vec2::new(1.0, 1.0)); 513];
     let link = sk.add_link(LinkKind::Project, face(), &geom).unwrap();
     assert_eq!(sk.link_points(&link).len(), 3);
@@ -476,52 +304,15 @@ fn many_curves_sharing_few_points_do_not_enter_permutation_matching() {
 #[test]
 fn concentric_face_resize_keeps_inner_outer_circle_identity() {
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(
-            LinkKind::Project,
-            face(),
-            &[
-                LinkGeom::Circle(Vec2::ZERO, 8.0),
-                LinkGeom::Circle(Vec2::ZERO, 10.0),
-            ],
-        )
-        .unwrap();
-    let ids: Vec<String> = sk
-        .link_curves(&link)
-        .iter()
-        .map(|i| sk.curves[*i].id.clone())
-        .collect();
-    assert!(
-        !sk.update_link(
-            &link,
-            &[
-                LinkGeom::Circle(Vec2::ZERO, 20.0),
-                LinkGeom::Circle(Vec2::ZERO, 16.0)
-            ]
-        )
-        .unwrap()
-    );
+    let link = sk.add_link(LinkKind::Project, face(), &[LinkGeom::Circle(Vec2::ZERO, 8.0), LinkGeom::Circle(Vec2::ZERO, 10.0)]).unwrap();
+    let ids: Vec<String> = sk.link_curves(&link).iter().map(|i| sk.curves[*i].id.clone()).collect();
+    assert!(!sk.update_link(&link, &[LinkGeom::Circle(Vec2::ZERO, 20.0), LinkGeom::Circle(Vec2::ZERO, 16.0)]).unwrap());
     assert!(matches!(sk.curves[0].kind, CurveKind::Circle { r, .. } if r == 16.0));
     assert!(matches!(sk.curves[1].kind, CurveKind::Circle { r, .. } if r == 20.0));
-    assert_eq!(
-        ids,
-        sk.link_curves(&link)
-            .iter()
-            .map(|i| sk.curves[*i].id.clone())
-            .collect::<Vec<_>>()
-    );
+    assert_eq!(ids, sk.link_curves(&link).iter().map(|i| sk.curves[*i].id.clone()).collect::<Vec<_>>());
     // Coincident circles do not have a unique boundary identity.
     let before = sk.clone();
-    assert!(
-        sk.update_link(
-            &link,
-            &[
-                LinkGeom::Circle(Vec2::ZERO, 18.0),
-                LinkGeom::Circle(Vec2::ZERO, 18.0)
-            ]
-        )
-        .is_err()
-    );
+    assert!(sk.update_link(&link, &[LinkGeom::Circle(Vec2::ZERO, 18.0), LinkGeom::Circle(Vec2::ZERO, 18.0)]).is_err());
     assert_eq!(sk.points, before.points);
     assert_eq!(sk.curves, before.curves);
 }
@@ -534,126 +325,61 @@ fn resized_dense_rim_matches_arc_centres_by_role_before_proximity() {
         let c = Vec2::new(x, -16.5);
         let left = c - Vec2::X * 3.0;
         let right = c + Vec2::X * 3.0;
-        out.push(LinkGeom::Arc {
-            c,
-            a: right,
-            b: left,
-        });
-        out.push(LinkGeom::Arc {
-            c,
-            a: left,
-            b: right,
-        });
+        out.push(LinkGeom::Arc { c, a: right, b: left });
+        out.push(LinkGeom::Arc { c, a: left, b: right });
         out
     };
-    let link = sk
-        .add_link(LinkKind::Project, face(), &geometry(38.0, -26.5))
-        .unwrap();
-    let arcs: Vec<usize> = sk
-        .link_curves(&link)
-        .into_iter()
-        .filter(|i| matches!(sk.curves[*i].kind, CurveKind::Arc { .. }))
-        .collect();
+    let link = sk.add_link(LinkKind::Project, face(), &geometry(38.0, -26.5)).unwrap();
+    let arcs: Vec<usize> = sk.link_curves(&link).into_iter().filter(|i| matches!(sk.curves[*i].kind, CurveKind::Arc { .. })).collect();
     let ids: Vec<String> = arcs.iter().map(|i| sk.curves[*i].id.clone()).collect();
     // The old centre is spatially closer in normalized space to a fresh endpoint.
     // Both semicircles must still keep the same shared centre and logical endpoints.
     assert!(!sk.update_link(&link, &geometry(43.0, -31.5)).unwrap());
     for i in &arcs {
-        let CurveKind::Arc { c, a, b } = sk.curves[*i].kind else {
-            panic!()
-        };
+        let CurveKind::Arc { c, a, b } = sk.curves[*i].kind else { panic!() };
         assert_eq!(sk.points[c].pos, Vec2::new(-31.5, -16.5));
         assert!((sk.points[a].pos.dist(sk.points[c].pos) - 3.0).abs() < 1e-9);
         assert!((sk.points[b].pos.dist(sk.points[c].pos) - 3.0).abs() < 1e-9);
     }
-    assert_eq!(
-        ids,
-        arcs.iter()
-            .map(|i| sk.curves[*i].id.clone())
-            .collect::<Vec<_>>()
-    );
+    assert_eq!(ids, arcs.iter().map(|i| sk.curves[*i].id.clone()).collect::<Vec<_>>());
 }
 
 #[test]
 fn nested_face_resize_matches_each_loop_before_nearby_outer_vertices() {
     let rectangle = |x: f64, y: f64| {
-        let p = [
-            Vec2::new(-x, -y),
-            Vec2::new(x, -y),
-            Vec2::new(x, y),
-            Vec2::new(-x, y),
-        ];
-        (0..4)
-            .map(|i| LinkGeom::Line(p[i], p[(i + 1) % 4]))
-            .collect::<Vec<_>>()
+        let p = [Vec2::new(-x, -y), Vec2::new(x, -y), Vec2::new(x, y), Vec2::new(-x, y)];
+        (0..4).map(|i| LinkGeom::Line(p[i], p[(i + 1) % 4])).collect::<Vec<_>>()
     };
     let mut sk = Sketch::new();
-    let old: Vec<_> = rectangle(38.0, 28.0)
-        .into_iter()
-        .chain(rectangle(40.0, 30.0))
-        .collect();
+    let old: Vec<_> = rectangle(38.0, 28.0).into_iter().chain(rectangle(40.0, 30.0)).collect();
     let link = sk.add_link(LinkKind::Project, face(), &old).unwrap();
-    let ids: Vec<_> = sk
-        .link_curves(&link)
-        .iter()
-        .map(|i| sk.curves[*i].id.clone())
-        .collect();
+    let ids: Vec<_> = sk.link_curves(&link).iter().map(|i| sk.curves[*i].id.clone()).collect();
     let points = sk.link_points(&link);
     let before: Vec<_> = points.iter().map(|i| sk.points[*i].pos).collect();
-    let fresh: Vec<_> = rectangle(41.0, 36.0)
-        .into_iter()
-        .chain(rectangle(38.0, 33.0))
-        .collect();
+    let fresh: Vec<_> = rectangle(41.0, 36.0).into_iter().chain(rectangle(38.0, 33.0)).collect();
     assert!(!sk.update_link(&link, &fresh).unwrap());
     assert!(!sk.link(&link).unwrap().lost);
     for (i, p) in points.iter().zip(before) {
-        let expected = if p.x.abs() == 38.0 {
-            Vec2::new(p.x, p.y.signum() * 33.0)
-        } else {
-            Vec2::new(p.x.signum() * 41.0, p.y.signum() * 36.0)
-        };
+        let expected = if p.x.abs() == 38.0 { Vec2::new(p.x, p.y.signum() * 33.0) } else { Vec2::new(p.x.signum() * 41.0, p.y.signum() * 36.0) };
         assert_eq!(sk.points[*i].pos, expected);
     }
-    assert_eq!(
-        ids,
-        sk.link_curves(&link)
-            .iter()
-            .map(|i| sk.curves[*i].id.clone())
-            .collect::<Vec<_>>()
-    );
+    assert_eq!(ids, sk.link_curves(&link).iter().map(|i| sk.curves[*i].id.clone()).collect::<Vec<_>>());
 }
 
 #[test]
 fn growing_face_retains_stationary_hole_arcs_and_shared_centre() {
     let geometry = |width: f64| {
-        let p = [
-            Vec2::ZERO,
-            Vec2::new(width, 0.0),
-            Vec2::new(width, 30.0),
-            Vec2::new(0.0, 30.0),
-        ];
-        let mut out: Vec<_> = (0..4)
-            .map(|i| LinkGeom::Line(p[i], p[(i + 1) % 4]))
-            .collect();
+        let p = [Vec2::ZERO, Vec2::new(width, 0.0), Vec2::new(width, 30.0), Vec2::new(0.0, 30.0)];
+        let mut out: Vec<_> = (0..4).map(|i| LinkGeom::Line(p[i], p[(i + 1) % 4])).collect();
         let c = Vec2::new(20.0, 15.0);
         out.extend([
-            LinkGeom::Arc {
-                c,
-                a: c + Vec2::X * 5.0,
-                b: c - Vec2::X * 5.0,
-            },
-            LinkGeom::Arc {
-                c,
-                a: c - Vec2::X * 5.0,
-                b: c + Vec2::X * 5.0,
-            },
+            LinkGeom::Arc { c, a: c + Vec2::X * 5.0, b: c - Vec2::X * 5.0 },
+            LinkGeom::Arc { c, a: c - Vec2::X * 5.0, b: c + Vec2::X * 5.0 },
         ]);
         out
     };
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Project, face(), &geometry(40.0))
-        .unwrap();
+    let link = sk.add_link(LinkKind::Project, face(), &geometry(40.0)).unwrap();
     let saved = sk.clone();
     assert!(!sk.update_link(&link, &geometry(50.0)).unwrap());
     assert!(!sk.link(&link).unwrap().lost);
@@ -673,27 +399,9 @@ fn crossed_face_boundaries_refuse_without_retargeting_ids() {
     // A hole crossing the face's round edge from inside (9.5) and from outside (10.5).
     for x in [9.5, 10.5] {
         let mut sk = Sketch::new();
-        let link = sk
-            .add_link(
-                LinkKind::Project,
-                face(),
-                &[
-                    LinkGeom::Circle(Vec2::ZERO, 10.0),
-                    LinkGeom::Circle(Vec2::ZERO, 1.0),
-                ],
-            )
-            .unwrap();
+        let link = sk.add_link(LinkKind::Project, face(), &[LinkGeom::Circle(Vec2::ZERO, 10.0), LinkGeom::Circle(Vec2::ZERO, 1.0)]).unwrap();
         let saved = sk.clone();
-        assert!(
-            sk.update_link(
-                &link,
-                &[
-                    LinkGeom::Circle(Vec2::ZERO, 10.0),
-                    LinkGeom::Circle(Vec2::new(x, 0.0), 1.0)
-                ]
-            )
-            .is_err()
-        );
+        assert!(sk.update_link(&link, &[LinkGeom::Circle(Vec2::ZERO, 10.0), LinkGeom::Circle(Vec2::new(x, 0.0), 1.0)]).is_err());
         assert_eq!(sk.points, saved.points);
         assert_eq!(sk.curves, saved.curves);
         assert!(sk.link(&link).unwrap().lost);
@@ -706,49 +414,21 @@ fn crossed_face_boundaries_refuse_without_retargeting_ids() {
 #[test]
 fn a_hole_tangent_to_another_loop_projects_and_refreshes() {
     let rect = |x1: f64, y1: f64| {
-        let p = [
-            Vec2::ZERO,
-            Vec2::new(x1, 0.0),
-            Vec2::new(x1, y1),
-            Vec2::new(0.0, y1),
-        ];
-        (0..4)
-            .map(|i| LinkGeom::Line(p[i], p[(i + 1) % 4]))
-            .collect::<Vec<_>>()
+        let p = [Vec2::ZERO, Vec2::new(x1, 0.0), Vec2::new(x1, y1), Vec2::new(0.0, y1)];
+        (0..4).map(|i| LinkGeom::Line(p[i], p[(i + 1) % 4])).collect::<Vec<_>>()
     };
     let with = |mut outer: Vec<LinkGeom>, holes: &[LinkGeom]| {
         outer.extend_from_slice(holes);
         outer
     };
     let faces = [
-        with(
-            rect(20.0, 30.0),
-            &[LinkGeom::Circle(Vec2::new(15.0, 15.0), 5.0)],
-        ),
-        with(
-            vec![LinkGeom::Circle(Vec2::ZERO, 10.0)],
-            &[LinkGeom::Circle(Vec2::new(9.0, 0.0), 1.0)],
-        ),
-        with(
-            rect(40.0, 30.0),
-            &[
-                LinkGeom::Circle(Vec2::new(10.0, 15.0), 5.0),
-                LinkGeom::Circle(Vec2::new(20.0, 15.0), 5.0),
-            ],
-        ),
+        with(rect(20.0, 30.0), &[LinkGeom::Circle(Vec2::new(15.0, 15.0), 5.0)]),
+        with(vec![LinkGeom::Circle(Vec2::ZERO, 10.0)], &[LinkGeom::Circle(Vec2::new(9.0, 0.0), 1.0)]),
+        with(rect(40.0, 30.0), &[LinkGeom::Circle(Vec2::new(10.0, 15.0), 5.0), LinkGeom::Circle(Vec2::new(20.0, 15.0), 5.0)]),
         // The edge's midpoint (20, 15), and the round edge's seam point (10, 0), lie within
         // rounding of the hole but a long way from the point of tangency: they decide nothing.
-        with(
-            rect(20.0, 30.0),
-            &[LinkGeom::Circle(Vec2::new(15.0, 15.0001), 5.0)],
-        ),
-        with(
-            vec![LinkGeom::Circle(Vec2::ZERO, 10.0)],
-            &[LinkGeom::Circle(
-                Vec2::new(8.99999999955, 8.99999999985e-5),
-                1.0,
-            )],
-        ),
+        with(rect(20.0, 30.0), &[LinkGeom::Circle(Vec2::new(15.0, 15.0001), 5.0)]),
+        with(vec![LinkGeom::Circle(Vec2::ZERO, 10.0)], &[LinkGeom::Circle(Vec2::new(8.99999999955, 8.99999999985e-5), 1.0)]),
     ];
     for (n, geom) in faces.iter().enumerate() {
         let mut sk = Sketch::new();
@@ -760,18 +440,12 @@ fn a_hole_tangent_to_another_loop_projects_and_refreshes() {
     // The hole moved off the edge is followed; moved through it, it crosses and refuses.
     let mut sk = Sketch::new();
     let link = sk.add_link(LinkKind::Project, face(), &faces[0]).unwrap();
-    let off = with(
-        rect(20.0, 30.0),
-        &[LinkGeom::Circle(Vec2::new(14.0, 15.0), 5.0)],
-    );
+    let off = with(rect(20.0, 30.0), &[LinkGeom::Circle(Vec2::new(14.0, 15.0), 5.0)]);
     sk.update_link(&link, &off).unwrap();
     assert!(!sk.link(&link).unwrap().lost);
     sk.update_link(&link, &faces[0]).unwrap();
     assert!(!sk.link(&link).unwrap().lost);
-    let through = with(
-        rect(20.0, 30.0),
-        &[LinkGeom::Circle(Vec2::new(15.5, 15.0), 5.0)],
-    );
+    let through = with(rect(20.0, 30.0), &[LinkGeom::Circle(Vec2::new(15.5, 15.0), 5.0)]);
     assert!(sk.update_link(&link, &through).is_err());
     assert!(sk.link(&link).unwrap().lost);
 }
@@ -794,27 +468,13 @@ fn a_hole_tangent_to_an_edge_at_a_corner_point_projects() {
             let corner = o + d * 10.0;
             // The hole is a whole circle, and the edge's first arc starts a hair past the touch.
             let past = o + Vec2::from_angle(turn + 1e-10) * 10.0;
-            faces.push(
-                [
-                    circle(o, 10.0, past).to_vec(),
-                    vec![LinkGeom::Circle(hole, 1.0)],
-                ]
-                .concat(),
-            );
+            faces.push([circle(o, 10.0, past).to_vec(), vec![LinkGeom::Circle(hole, 1.0)]].concat());
             // Both circles end at the corner.
             faces.push([circle(o, 10.0, corner), circle(hole, 1.0, corner)].concat());
             // A straight edge, split at the corner, that the hole ends at too.
             let (side, foot) = (d.perp() * 20.0, corner - d * 30.0);
-            let p = [
-                corner - side,
-                corner,
-                corner + side,
-                foot + side,
-                foot - side,
-            ];
-            let plate = (0..5)
-                .map(|i| LinkGeom::Line(p[i], p[(i + 1) % 5]))
-                .collect::<Vec<_>>();
+            let p = [corner - side, corner, corner + side, foot + side, foot - side];
+            let plate = (0..5).map(|i| LinkGeom::Line(p[i], p[(i + 1) % 5])).collect::<Vec<_>>();
             faces.push([plate, circle(hole, 1.0, corner).to_vec()].concat());
         }
     }
@@ -833,26 +493,14 @@ fn a_hole_tangent_to_an_edge_at_a_corner_point_projects() {
 fn loops_that_share_a_corner_and_meet_elsewhere_are_refused() {
     let arc = |c: Vec2, a: Vec2, b: Vec2| LinkGeom::Arc { c, a, b };
     let v = Vec2::new;
-    let edge = [
-        arc(Vec2::ZERO, v(10.0, 0.0), v(0.0, 10.0)),
-        arc(Vec2::ZERO, v(0.0, 10.0), v(0.0, -10.0)),
-        arc(Vec2::ZERO, v(0.0, -10.0), v(10.0, 0.0)),
-    ];
+    let edge =
+        [arc(Vec2::ZERO, v(10.0, 0.0), v(0.0, 10.0)), arc(Vec2::ZERO, v(0.0, 10.0), v(0.0, -10.0)), arc(Vec2::ZERO, v(0.0, -10.0), v(10.0, 0.0))];
     // A circle through the corner (10, 0) that crosses the edge there and once more.
-    let crossing = [
-        arc(v(10.0, 1.0), v(10.0, 0.0), v(10.0, 2.0)),
-        arc(v(10.0, 1.0), v(10.0, 2.0), v(10.0, 0.0)),
-    ];
+    let crossing = [arc(v(10.0, 1.0), v(10.0, 0.0), v(10.0, 2.0)), arc(v(10.0, 1.0), v(10.0, 2.0), v(10.0, 0.0))];
     // A hole from the corner to the far side of the edge, touching it at (-10, 0).
-    let touching = [
-        LinkGeom::Line(v(10.0, 0.0), v(-9.0, 1.0)),
-        arc(v(-9.0, 0.0), v(-9.0, 1.0), v(-9.0, -1.0)),
-        LinkGeom::Line(v(-9.0, -1.0), v(10.0, 0.0)),
-    ];
-    for (name, hole) in [
-        ("crossing", &crossing[..]),
-        ("touching elsewhere", &touching[..]),
-    ] {
+    let touching =
+        [LinkGeom::Line(v(10.0, 0.0), v(-9.0, 1.0)), arc(v(-9.0, 0.0), v(-9.0, 1.0), v(-9.0, -1.0)), LinkGeom::Line(v(-9.0, -1.0), v(10.0, 0.0))];
+    for (name, hole) in [("crossing", &crossing[..]), ("touching elsewhere", &touching[..])] {
         let geom = [&edge[..], hole].concat();
         let mut sk = Sketch::new();
         let link = sk.add_link(LinkKind::Project, face(), &geom).unwrap();
@@ -866,15 +514,8 @@ fn loops_that_share_a_corner_and_meet_elsewhere_are_refused() {
 /// overlap the block's edge when it is 29.
 fn corner_face(pad_x: f64) -> Vec<LinkGeom> {
     let rect = |x0: f64, y0: f64, x1: f64, y1: f64| {
-        let p = [
-            Vec2::new(x0, y0),
-            Vec2::new(x1, y0),
-            Vec2::new(x1, y1),
-            Vec2::new(x0, y1),
-        ];
-        (0..4)
-            .map(|i| LinkGeom::Line(p[i], p[(i + 1) % 4]))
-            .collect::<Vec<_>>()
+        let p = [Vec2::new(x0, y0), Vec2::new(x1, y0), Vec2::new(x1, y1), Vec2::new(x0, y1)];
+        (0..4).map(|i| LinkGeom::Line(p[i], p[(i + 1) % 4])).collect::<Vec<_>>()
     };
     let mut g = rect(0.0, 0.0, 50.0, 40.0);
     g.extend(rect(15.0, 10.0, 30.0, 25.0));
@@ -893,18 +534,13 @@ fn moved(geom: Vec<LinkGeom>, by: Vec2) -> Vec<LinkGeom> {
 }
 
 fn link_positions(sk: &Sketch, link: &str) -> Vec<Vec2> {
-    sk.link_points(link)
-        .iter()
-        .map(|p| sk.points[*p].pos)
-        .collect()
+    sk.link_points(link).iter().map(|p| sk.points[*p].pos).collect()
 }
 
 #[test]
 fn face_with_two_inner_loops_meeting_at_one_corner_projects_and_refreshes() {
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Project, face(), &corner_face(30.0))
-        .unwrap();
+    let link = sk.add_link(LinkKind::Project, face(), &corner_face(30.0)).unwrap();
     assert_eq!(sk.link_curves(&link).len(), 12);
     // The corner is one shared point: 11 points, not 12.
     assert_eq!(sk.link_points(&link).len(), 11);
@@ -925,21 +561,10 @@ fn corner_face_with_a_hole_level_with_a_corner_refreshes_unchanged() {
     // point lies on that edge's line, which is no vertex of the circle and decides nothing.
     // A square hole with corners on that line has real vertices there: the other edges decide.
     let square = |x: f64, y: f64| {
-        let p = [
-            Vec2::new(x, y),
-            Vec2::new(x + 4.0, y),
-            Vec2::new(x + 4.0, y + 4.0),
-            Vec2::new(x, y + 4.0),
-        ];
-        (0..4)
-            .map(|i| LinkGeom::Line(p[i], p[(i + 1) % 4]))
-            .collect::<Vec<_>>()
+        let p = [Vec2::new(x, y), Vec2::new(x + 4.0, y), Vec2::new(x + 4.0, y + 4.0), Vec2::new(x, y + 4.0)];
+        (0..4).map(|i| LinkGeom::Line(p[i], p[(i + 1) % 4])).collect::<Vec<_>>()
     };
-    let holes = [
-        vec![LinkGeom::Circle(Vec2::new(40.0, 10.0), 2.0)],
-        vec![LinkGeom::Circle(Vec2::new(5.0, 35.0), 2.0)],
-        square(38.0, 10.0),
-    ];
+    let holes = [vec![LinkGeom::Circle(Vec2::new(40.0, 10.0), 2.0)], vec![LinkGeom::Circle(Vec2::new(5.0, 35.0), 2.0)], square(38.0, 10.0)];
     for (n, hole) in holes.into_iter().enumerate() {
         let mut with_hole = corner_face(30.0);
         with_hole.extend(hole);
@@ -956,32 +581,17 @@ fn corner_face_reread_within_rounding_keeps_its_saved_points_and_a_real_move_fol
     // millimetre off what the sketch saved, and the next feature (a sweep from that sketch,
     // #15049) is built from those coordinates: rounding is not a change there.
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Project, face(), &corner_face(30.0))
-        .unwrap();
+    let link = sk.add_link(LinkKind::Project, face(), &corner_face(30.0)).unwrap();
     let saved = link_positions(&sk, &link);
     let noise = Vec2::new(3e-9, -2e-9);
-    assert!(
-        !sk.update_link(&link, &moved(corner_face(30.0), noise))
-            .unwrap()
-    );
+    assert!(!sk.update_link(&link, &moved(corner_face(30.0), noise)).unwrap());
     assert!(!sk.link(&link).unwrap().lost);
-    assert_eq!(
-        link_positions(&sk, &link),
-        saved,
-        "rounding leaves the saved points where they were"
-    );
+    assert_eq!(link_positions(&sk, &link), saved, "rounding leaves the saved points where they were");
     // A move beyond that is followed, as for any face.
     let shift = Vec2::new(5e-7, 0.0);
-    assert!(
-        !sk.update_link(&link, &moved(corner_face(30.0), shift))
-            .unwrap()
-    );
+    assert!(!sk.update_link(&link, &moved(corner_face(30.0), shift)).unwrap());
     for (now, before) in link_positions(&sk, &link).into_iter().zip(&saved) {
-        assert!(
-            now.dist(*before + shift) < 1e-12,
-            "{now:?} moved from {before:?}"
-        );
+        assert!(now.dist(*before + shift) < 1e-12, "{now:?} moved from {before:?}");
     }
     // A circle on that face still takes a new radius while its points stay as saved.
     let mut with_hole = corner_face(30.0);
@@ -993,23 +603,12 @@ fn corner_face_reread_within_rounding_keeps_its_saved_points_and_a_real_move_fol
     resized.push(LinkGeom::Circle(Vec2::new(5.0, 35.0), 2.000002));
     assert!(!sk.update_link(&link, &resized).unwrap());
     assert_eq!(link_positions(&sk, &link), saved);
-    assert!(
-        sk.curves
-            .iter()
-            .any(|c| matches!(c.kind, CurveKind::Circle { r, .. } if (r - 2.000002).abs() < 1e-12)),
-        "the radius follows the face"
-    );
+    assert!(sk.curves.iter().any(|c| matches!(c.kind, CurveKind::Circle { r, .. } if (r - 2.000002).abs() < 1e-12)), "the radius follows the face");
     // A face whose loops do not touch has no such exception: it takes what it is read as.
     let mut plain = Sketch::new();
-    let rim = plain
-        .add_link(LinkKind::Project, face(), &ring(true, 10.0, 8.0))
-        .unwrap();
+    let rim = plain.add_link(LinkKind::Project, face(), &ring(true, 10.0, 8.0)).unwrap();
     let was = link_positions(&plain, &rim);
-    assert!(
-        !plain
-            .update_link(&rim, &moved(ring(true, 10.0, 8.0), noise))
-            .unwrap()
-    );
+    assert!(!plain.update_link(&rim, &moved(ring(true, 10.0, 8.0), noise)).unwrap());
     for (now, before) in link_positions(&plain, &rim).into_iter().zip(&was) {
         assert!(now.dist(*before + noise) < 1e-12);
     }
@@ -1018,12 +617,7 @@ fn corner_face_reread_within_rounding_keeps_its_saved_points_and_a_real_move_fol
 #[test]
 fn resized_rounded_rim_retains_inner_outer_roles_with_shared_arc_centres() {
     let rounded = |x: f64, y: f64, r: f64| {
-        let centres = [
-            Vec2::new(x - r, -y + r),
-            Vec2::new(x - r, y - r),
-            Vec2::new(-x + r, y - r),
-            Vec2::new(-x + r, -y + r),
-        ];
+        let centres = [Vec2::new(x - r, -y + r), Vec2::new(x - r, y - r), Vec2::new(-x + r, y - r), Vec2::new(-x + r, -y + r)];
         let mut out = Vec::new();
         for i in 0..4 {
             let start = -std::f64::consts::FRAC_PI_2 + i as f64 * std::f64::consts::FRAC_PI_2;
@@ -1031,40 +625,20 @@ fn resized_rounded_rim_retains_inner_outer_roles_with_shared_arc_centres() {
             let a = centres[i] + Vec2::from_angle(start) * r;
             let b = centres[i] + Vec2::from_angle(start + std::f64::consts::FRAC_PI_2) * r;
             out.push(LinkGeom::Line(previous, a));
-            out.push(LinkGeom::Arc {
-                c: centres[i],
-                a,
-                b,
-            });
+            out.push(LinkGeom::Arc { c: centres[i], a, b });
         }
         out
     };
     let mut sk = Sketch::new();
-    let old: Vec<_> = rounded(38.0, 28.0, 2.0)
-        .into_iter()
-        .chain(rounded(40.0, 30.0, 4.0))
-        .collect();
+    let old: Vec<_> = rounded(38.0, 28.0, 2.0).into_iter().chain(rounded(40.0, 30.0, 4.0)).collect();
     let link = sk.add_link(LinkKind::Project, face(), &old).unwrap();
     let curves = sk.link_curves(&link);
     let ids: Vec<_> = curves.iter().map(|i| sk.curves[*i].id.clone()).collect();
-    let fresh: Vec<_> = rounded(41.0, 36.0, 4.0)
-        .into_iter()
-        .chain(rounded(38.0, 33.0, 1.0))
-        .collect();
+    let fresh: Vec<_> = rounded(41.0, 36.0, 4.0).into_iter().chain(rounded(38.0, 33.0, 1.0)).collect();
     assert!(!sk.update_link(&link, &fresh).unwrap());
     assert!(!sk.link(&link).unwrap().lost);
-    assert_eq!(
-        ids,
-        sk.link_curves(&link)
-            .iter()
-            .map(|i| sk.curves[*i].id.clone())
-            .collect::<Vec<_>>()
-    );
-    for (old, fresh) in curves.iter().zip(
-        rounded(38.0, 33.0, 1.0)
-            .into_iter()
-            .chain(rounded(41.0, 36.0, 4.0)),
-    ) {
+    assert_eq!(ids, sk.link_curves(&link).iter().map(|i| sk.curves[*i].id.clone()).collect::<Vec<_>>());
+    for (old, fresh) in curves.iter().zip(rounded(38.0, 33.0, 1.0).into_iter().chain(rounded(41.0, 36.0, 4.0))) {
         match (&sk.curves[*old].kind, fresh) {
             (CurveKind::Line { a, b }, LinkGeom::Line(p, q)) => {
                 assert!(sk.points[*a].pos.dist(p) < 1e-10);
@@ -1083,21 +657,12 @@ fn resized_rounded_rim_retains_inner_outer_roles_with_shared_arc_centres() {
 #[test]
 fn far_translated_small_hole_crossing_long_edge_is_not_certified_separate() {
     let mut sk = Sketch::new();
-    let p = [
-        Vec2::new(-1e8, 1.0),
-        Vec2::new(1e8, 1.0),
-        Vec2::new(1e8, 10.0),
-        Vec2::new(-1e8, 10.0),
-    ];
-    let mut old: Vec<_> = (0..4)
-        .map(|i| LinkGeom::Line(p[i], p[(i + 1) % 4]))
-        .collect();
+    let p = [Vec2::new(-1e8, 1.0), Vec2::new(1e8, 1.0), Vec2::new(1e8, 10.0), Vec2::new(-1e8, 10.0)];
+    let mut old: Vec<_> = (0..4).map(|i| LinkGeom::Line(p[i], p[(i + 1) % 4])).collect();
     old.push(LinkGeom::Circle(Vec2::new(1e6, 5.0), 2.0));
     let link = sk.add_link(LinkKind::Project, face(), &old).unwrap();
     let saved = sk.clone();
-    let mut fresh: Vec<_> = (0..4)
-        .map(|i| LinkGeom::Line(p[i], p[(i + 1) % 4]))
-        .collect();
+    let mut fresh: Vec<_> = (0..4).map(|i| LinkGeom::Line(p[i], p[(i + 1) % 4])).collect();
     fresh.push(LinkGeom::Circle(Vec2::new(1e6, 0.0), 2.0));
     assert!(sk.update_link(&link, &fresh).is_err());
     assert_eq!(sk.points, saved.points);
@@ -1112,22 +677,14 @@ fn equal_nested_sibling_candidates_remain_ambiguous_after_loop_classification() 
         .add_link(
             LinkKind::Project,
             face(),
-            &[
-                LinkGeom::Circle(Vec2::ZERO, 10.0),
-                LinkGeom::Circle(Vec2::new(-2.0, 0.0), 1.0),
-                LinkGeom::Circle(Vec2::new(2.0, 0.0), 1.0),
-            ],
+            &[LinkGeom::Circle(Vec2::ZERO, 10.0), LinkGeom::Circle(Vec2::new(-2.0, 0.0), 1.0), LinkGeom::Circle(Vec2::new(2.0, 0.0), 1.0)],
         )
         .unwrap();
     let saved = sk.clone();
     assert!(
         sk.update_link(
             &link,
-            &[
-                LinkGeom::Circle(Vec2::ZERO, 10.0),
-                LinkGeom::Circle(Vec2::new(0.0, -2.0), 1.0),
-                LinkGeom::Circle(Vec2::new(0.0, 2.0), 1.0)
-            ]
+            &[LinkGeom::Circle(Vec2::ZERO, 10.0), LinkGeom::Circle(Vec2::new(0.0, -2.0), 1.0), LinkGeom::Circle(Vec2::new(0.0, 2.0), 1.0)]
         )
         .is_err()
     );
@@ -1139,31 +696,10 @@ fn equal_nested_sibling_candidates_remain_ambiguous_after_loop_classification() 
 #[test]
 fn tiny_circle_crossing_huge_round_boundary_is_not_certified_separate() {
     let mut sk = Sketch::new();
-    let direction = Vec2::new(
-        std::f64::consts::FRAC_1_SQRT_2,
-        std::f64::consts::FRAC_1_SQRT_2,
-    );
-    let link = sk
-        .add_link(
-            LinkKind::Project,
-            face(),
-            &[
-                LinkGeom::Circle(Vec2::ZERO, 1e8),
-                LinkGeom::Circle(direction * (1e8 + 10.0), 2.0),
-            ],
-        )
-        .unwrap();
+    let direction = Vec2::new(std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2);
+    let link = sk.add_link(LinkKind::Project, face(), &[LinkGeom::Circle(Vec2::ZERO, 1e8), LinkGeom::Circle(direction * (1e8 + 10.0), 2.0)]).unwrap();
     let saved = sk.clone();
-    assert!(
-        sk.update_link(
-            &link,
-            &[
-                LinkGeom::Circle(Vec2::ZERO, 1e8),
-                LinkGeom::Circle(direction * (1e8 + 1.0), 2.0)
-            ]
-        )
-        .is_err()
-    );
+    assert!(sk.update_link(&link, &[LinkGeom::Circle(Vec2::ZERO, 1e8), LinkGeom::Circle(direction * (1e8 + 1.0), 2.0)]).is_err());
     assert_eq!(sk.points, saved.points);
     assert_eq!(sk.curves, saved.curves);
     assert!(sk.link(&link).unwrap().lost);
@@ -1172,9 +708,7 @@ fn tiny_circle_crossing_huge_round_boundary_is_not_certified_separate() {
 #[test]
 fn huge_loop_does_not_make_nearby_bowtie_edges_topologically_adjacent() {
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Project, face(), &square(10.0))
-        .unwrap();
+    let link = sk.add_link(LinkKind::Project, face(), &square(10.0)).unwrap();
     let saved = sk.clone();
     let p = [
         Vec2::ZERO,
@@ -1185,9 +719,7 @@ fn huge_loop_does_not_make_nearby_bowtie_edges_topologically_adjacent() {
         Vec2::new(9e8, 10.0),
         Vec2::new(0.0, 10.0),
     ];
-    let crossed: Vec<_> = (0..p.len())
-        .map(|i| LinkGeom::Line(p[i], p[(i + 1) % p.len()]))
-        .collect();
+    let crossed: Vec<_> = (0..p.len()).map(|i| LinkGeom::Line(p[i], p[(i + 1) % p.len()])).collect();
     assert!(sk.update_link(&link, &crossed).is_err());
     assert_eq!(sk.points, saved.points);
     assert_eq!(sk.curves, saved.curves);
@@ -1200,44 +732,21 @@ fn edge_on_face_lays_out_as_one_silhouette_line_and_stays_current() {
     // A vertical wall seen from above: its top and bottom edges project onto the same segment,
     // its vertical edges onto points.
     let (a, b) = (Vec2::new(40.0, 0.0), Vec2::new(40.0, 30.0));
-    let wall = vec![
-        LinkGeom::Line(a, b),
-        LinkGeom::Line(b, b),
-        LinkGeom::Line(b, a),
-        LinkGeom::Line(a, a),
-    ];
+    let wall = vec![LinkGeom::Line(a, b), LinkGeom::Line(b, b), LinkGeom::Line(b, a), LinkGeom::Line(a, a)];
     let link = sk.add_link(LinkKind::Project, face(), &wall).unwrap();
     assert_eq!(sk.link_curves(&link).len(), 1);
-    assert!(
-        !sk.update_link(&link, &wall).unwrap(),
-        "the same silhouette keeps its curve"
-    );
+    assert!(!sk.update_link(&link, &wall).unwrap(), "the same silhouette keeps its curve");
     assert!(!sk.link(&link).unwrap().lost);
     // A notched wall seen edge-on: overlapping pieces along one line, still one line end to end.
     let notched = [(0.0, 12.0), (8.0, 20.0), (18.0, 30.0), (5.0, 25.0)]
         .into_iter()
-        .flat_map(|(y0, y1)| {
-            [
-                LinkGeom::Line(Vec2::new(40.0, y0), Vec2::new(40.0, y1)),
-                LinkGeom::Line(Vec2::new(40.0, y1), Vec2::new(40.0, y0)),
-            ]
-        })
+        .flat_map(|(y0, y1)| [LinkGeom::Line(Vec2::new(40.0, y0), Vec2::new(40.0, y1)), LinkGeom::Line(Vec2::new(40.0, y1), Vec2::new(40.0, y0))])
         .collect::<Vec<_>>();
-    assert!(
-        !sk.update_link(&link, &notched).unwrap(),
-        "the same line keeps its curve"
-    );
-    let [ci] = sk.link_curves(&link)[..] else {
-        panic!("one line")
-    };
-    let CurveKind::Line { a, b } = sk.curves[ci].kind else {
-        panic!("a line")
-    };
+    assert!(!sk.update_link(&link, &notched).unwrap(), "the same line keeps its curve");
+    let [ci] = sk.link_curves(&link)[..] else { panic!("one line") };
+    let CurveKind::Line { a, b } = sk.curves[ci].kind else { panic!("a line") };
     let ends = [sk.points[a].pos, sk.points[b].pos];
-    assert!(
-        ends.contains(&Vec2::new(40.0, 0.0)) && ends.contains(&Vec2::new(40.0, 30.0)),
-        "{ends:?}"
-    );
+    assert!(ends.contains(&Vec2::new(40.0, 0.0)) && ends.contains(&Vec2::new(40.0, 30.0)), "{ends:?}");
     assert!(!sk.link(&link).unwrap().lost);
     // Turned to face the sketch, the wall is its rectangle again.
     assert!(sk.update_link(&link, &square(10.0)).unwrap());
@@ -1251,10 +760,7 @@ fn edge_on_face_lays_out_as_one_silhouette_line_and_stays_current() {
 #[test]
 fn intersected_face_with_a_hole_keeps_both_pieces_on_one_line() {
     // A pipe's top ring (bore 10, outside 22) cut through its axis.
-    let section = vec![
-        LinkGeom::Line(Vec2::new(-22.0, 40.0), Vec2::new(-10.0, 40.0)),
-        LinkGeom::Line(Vec2::new(10.0, 40.0), Vec2::new(22.0, 40.0)),
-    ];
+    let section = vec![LinkGeom::Line(Vec2::new(-22.0, 40.0), Vec2::new(-10.0, 40.0)), LinkGeom::Line(Vec2::new(10.0, 40.0), Vec2::new(22.0, 40.0))];
     let ends = |sk: &Sketch, link: &str| -> Vec<[Vec2; 2]> {
         sk.link_curves(link)
             .iter()
@@ -1266,31 +772,17 @@ fn intersected_face_with_a_hole_keeps_both_pieces_on_one_line() {
     };
     let mut sk = Sketch::new();
     let link = sk.add_link(LinkKind::Intersect, face(), &section).unwrap();
-    let pieces = [
-        [Vec2::new(-22.0, 40.0), Vec2::new(-10.0, 40.0)],
-        [Vec2::new(10.0, 40.0), Vec2::new(22.0, 40.0)],
-    ];
+    let pieces = [[Vec2::new(-22.0, 40.0), Vec2::new(-10.0, 40.0)], [Vec2::new(10.0, 40.0), Vec2::new(22.0, 40.0)]];
     assert_eq!(ends(&sk, &link), pieces, "one line each side of the hole");
-    assert!(
-        !sk.update_link(&link, &section).unwrap(),
-        "the same section keeps its curves"
-    );
+    assert!(!sk.update_link(&link, &section).unwrap(), "the same section keeps its curves");
     assert_eq!(ends(&sk, &link), pieces);
     assert!(!sk.link(&link).unwrap().lost);
     // Intersecting the same face again finds both pieces already there, so nothing is added.
-    assert!(
-        sk.link_geometry_or_points_present(&section, &face(), None),
-        "the section is already linked"
-    );
+    assert!(sk.link_geometry_or_points_present(&section, &face(), None), "the section is already linked");
     // Projected, the same ring seen edge-on is still one line end to end.
     let projected = sk.add_link(LinkKind::Project, face(), &section).unwrap();
-    let [[a, b]] = ends(&sk, &projected)[..] else {
-        panic!("one line")
-    };
-    assert!(
-        [a, b].contains(&Vec2::new(-22.0, 40.0)) && [a, b].contains(&Vec2::new(22.0, 40.0)),
-        "{a:?} {b:?}"
-    );
+    let [[a, b]] = ends(&sk, &projected)[..] else { panic!("one line") };
+    assert!([a, b].contains(&Vec2::new(-22.0, 40.0)) && [a, b].contains(&Vec2::new(22.0, 40.0)), "{a:?} {b:?}");
 }
 
 /// A conic that comes with a link (projected geometry) takes the curve prefix `n` like a drawn
@@ -1300,26 +792,11 @@ fn linked_conic_curves_take_the_n_prefix_not_the_constraints_k() {
     let mut sk = Sketch::new();
     let geom = vec![
         LinkGeom::Line(Vec2::new(0.0, 0.0), Vec2::new(10.0, 0.0)),
-        LinkGeom::Conic {
-            a: Vec2::new(10.0, 0.0),
-            apex: Vec2::new(15.0, 4.0),
-            b: Vec2::new(20.0, 0.0),
-            rho: 0.5,
-        },
+        LinkGeom::Conic { a: Vec2::new(10.0, 0.0), apex: Vec2::new(15.0, 4.0), b: Vec2::new(20.0, 0.0), rho: 0.5 },
     ];
-    let link = sk
-        .add_link(LinkKind::Project, LinkSource::Origin, &geom)
-        .unwrap();
-    let ids: Vec<String> = sk
-        .link_curves(&link)
-        .iter()
-        .map(|c| sk.curves[*c].id.clone())
-        .collect();
-    assert_eq!(
-        ids,
-        vec!["l1".to_string(), "n1".to_string()],
-        "linked curve ids"
-    );
+    let link = sk.add_link(LinkKind::Project, LinkSource::Origin, &geom).unwrap();
+    let ids: Vec<String> = sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect();
+    assert_eq!(ids, vec!["l1".to_string(), "n1".to_string()], "linked curve ids");
 }
 
 /// A face seen edge-on was saved as two lines on the same two points, one each way, and is one
@@ -1331,10 +808,7 @@ fn edge_on_face_saved_as_a_line_pair_keeps_the_line_an_offset_follows() {
     let mut sk = Sketch::new();
     // `add_link` makes one line of a reversed pair, so lay the pair out the way a saved file has it.
     let link = "j1".to_string();
-    let (pa, pb) = (
-        sk.add_point(a, None).unwrap(),
-        sk.add_point(b, None).unwrap(),
-    );
+    let (pa, pb) = (sk.add_point(a, None).unwrap(), sk.add_point(b, None).unwrap());
     for (from, to, id) in [(pa, pb, "l1"), (pb, pa, "l2")] {
         let c = sk.add_line_pts(from, to, Some(id)).unwrap();
         sk.curves[c].link = Some(link.clone());
@@ -1362,16 +836,9 @@ fn edge_on_face_saved_as_a_line_pair_keeps_the_line_an_offset_follows() {
         scan_fit: false,
         read_planes: None,
     });
-    let ids: Vec<String> = sk
-        .link_curves(&link)
-        .iter()
-        .map(|c| sk.curves[*c].id.clone())
-        .collect();
+    let ids: Vec<String> = sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect();
     assert_eq!(ids.len(), 2, "the saved link holds the pair");
-    let (p, q) = (
-        sk.add_point(Vec2::new(5.0, 3.0), None).unwrap(),
-        sk.add_point(Vec2::new(15.0, 3.0), None).unwrap(),
-    );
+    let (p, q) = (sk.add_point(Vec2::new(5.0, 3.0), None).unwrap(), sk.add_point(Vec2::new(15.0, 3.0), None).unwrap());
     let out = sk.add_line_pts(p, q, None).unwrap();
     let out_id = sk.curves[out].id.clone();
     sk.offsets.push(crate::offset::OffsetChain {
@@ -1384,22 +851,13 @@ fn edge_on_face_saved_as_a_line_pair_keeps_the_line_an_offset_follows() {
     });
     sk.refresh_offsets().unwrap();
 
-    sk.update_link(&link, &[LinkGeom::Line(a, Vec2::new(17.0, 5.0))])
-        .unwrap();
+    sk.update_link(&link, &[LinkGeom::Line(a, Vec2::new(17.0, 5.0))]).unwrap();
 
-    let kept: Vec<String> = sk
-        .link_curves(&link)
-        .iter()
-        .map(|c| sk.curves[*c].id.clone())
-        .collect();
+    let kept: Vec<String> = sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect();
     assert_eq!(kept, vec![ids[0].clone()], "the first line keeps its id");
     sk.refresh_offsets().unwrap();
     let end = sk.points[sk.link_points(&link)[1]].pos;
-    assert_eq!(
-        end,
-        Vec2::new(17.0, 5.0),
-        "the line moved to the new geometry"
-    );
+    assert_eq!(end, Vec2::new(17.0, 5.0), "the line moved to the new geometry");
 }
 
 /// #5388: a circle the user drew on a projected hole's centre survives when the face changes
@@ -1409,15 +867,8 @@ fn edge_on_face_saved_as_a_line_pair_keeps_the_line_an_offset_follows() {
 fn rebuilt_face_keeps_a_users_circle_on_its_projected_centre() {
     let mut sk = Sketch::new();
     let hole = |c: Vec2| LinkGeom::Circle(c, 2.1);
-    let face_with = |holes: &[Vec2]| {
-        square(15.0)
-            .into_iter()
-            .chain(holes.iter().map(|c| hole(*c)))
-            .collect::<Vec<_>>()
-    };
-    let link = sk
-        .add_link(LinkKind::Project, face(), &face_with(&[Vec2::ZERO]))
-        .unwrap();
+    let face_with = |holes: &[Vec2]| square(15.0).into_iter().chain(holes.iter().map(|c| hole(*c))).collect::<Vec<_>>();
+    let link = sk.add_link(LinkKind::Project, face(), &face_with(&[Vec2::ZERO])).unwrap();
     // The projected hole's centre point.
     let centre = sk
         .link_curves(&link)
@@ -1427,62 +878,29 @@ fn rebuilt_face_keeps_a_users_circle_on_its_projected_centre() {
             _ => None,
         })
         .unwrap();
-    let mine = sk
-        .add_curve(CurveKind::Circle { c: centre, r: 5.25 }, Some("c_mine"))
-        .unwrap();
+    let mine = sk.add_curve(CurveKind::Circle { c: centre, r: 5.25 }, Some("c_mine")).unwrap();
     assert!(sk.curves[mine].link.is_none());
     // The face gains two more holes: the projection's shape changes, so it is rebuilt.
-    assert!(
-        sk.update_link(
-            &link,
-            &face_with(&[Vec2::ZERO, Vec2::new(-10.0, 0.0), Vec2::new(10.0, 0.0)])
-        )
-        .unwrap()
-    );
+    assert!(sk.update_link(&link, &face_with(&[Vec2::ZERO, Vec2::new(-10.0, 0.0), Vec2::new(10.0, 0.0)])).unwrap());
     let centre_of_mine = |sk: &Sketch| {
-        let kept = sk
-            .curves
-            .iter()
-            .find(|c| c.id == "c_mine")
-            .expect("the user's circle survives the rebuild");
+        let kept = sk.curves.iter().find(|c| c.id == "c_mine").expect("the user's circle survives the rebuild");
         assert!(kept.link.is_none());
         match kept.kind {
             CurveKind::Circle { c, r } => {
                 assert_eq!(r, 5.25);
-                assert!(
-                    sk.points[c].pos.len() < 1e-9,
-                    "still at the hole's centre: {:?}",
-                    sk.points[c].pos
-                );
+                assert!(sk.points[c].pos.len() < 1e-9, "still at the hole's centre: {:?}", sk.points[c].pos);
                 c
             }
             ref k => panic!("not a circle: {k:?}"),
         }
     };
     let c = centre_of_mine(&sk);
-    assert_eq!(
-        sk.points[c].link.as_deref(),
-        Some(link.as_str()),
-        "it stays on the hole's projected centre"
-    );
-    assert_eq!(
-        sk.link_curves(&link).len(),
-        4 + 3,
-        "the projection is the new outline and holes"
-    );
+    assert_eq!(sk.points[c].link.as_deref(), Some(link.as_str()), "it stays on the hole's projected centre");
+    assert_eq!(sk.link_curves(&link).len(), 4 + 3, "the projection is the new outline and holes");
     // The hole it was drawn on goes: the circle stays where it was, on a point of its own.
-    assert!(
-        sk.update_link(
-            &link,
-            &face_with(&[Vec2::new(-10.0, 0.0), Vec2::new(10.0, 0.0)])
-        )
-        .unwrap()
-    );
+    assert!(sk.update_link(&link, &face_with(&[Vec2::new(-10.0, 0.0), Vec2::new(10.0, 0.0)])).unwrap());
     let c = centre_of_mine(&sk);
-    assert!(
-        sk.points[c].link.is_none() && !sk.points[c].fixed,
-        "it sits on a point of its own, not a projected one"
-    );
+    assert!(sk.points[c].link.is_none() && !sk.points[c].fixed, "it sits on a point of its own, not a projected one");
 }
 
 /// #12086: the bottom face of a holder, an arm 2 thick along a hole's ring, projected into a
@@ -1500,79 +918,32 @@ fn a_face_with_a_thin_arm_follows_its_body_made_smaller() {
         vec![
             LinkGeom::Line(p(-r, 0.0), p(-r, -67.0 + s)),
             LinkGeom::Line(p(-r, -67.0 + s), p(-3.0 + s, -67.0 + s)),
-            LinkGeom::Arc {
-                c: Vec2::ZERO,
-                a: p(r, 0.0),
-                b: p(-r, 0.0),
-            },
+            LinkGeom::Arc { c: Vec2::ZERO, a: p(r, 0.0), b: p(-r, 0.0) },
             LinkGeom::Line(p(-3.0 + s, -67.0 + s), p(-3.0 + s, -9.0 + s)),
             LinkGeom::Line(p(-3.0 + s, -9.0 + s), p(55.0 + s, -9.0 + s)),
             LinkGeom::Line(p(r, -7.0 + s), p(r, 0.0)),
             LinkGeom::Line(p(55.0 + s, -7.0 + s), p(r, -7.0 + s)),
             LinkGeom::Line(p(55.0 + s, -9.0 + s), p(55.0 + s, -7.0 + s)),
-            LinkGeom::Arc {
-                c: Vec2::ZERO,
-                a: p(-hole, 0.0),
-                b: p(hole, 0.0),
-            },
-            LinkGeom::Arc {
-                c: Vec2::ZERO,
-                a: p(hole, 0.0),
-                b: p(-hole, 0.0),
-            },
+            LinkGeom::Arc { c: Vec2::ZERO, a: p(-hole, 0.0), b: p(hole, 0.0) },
+            LinkGeom::Arc { c: Vec2::ZERO, a: p(hole, 0.0), b: p(-hole, 0.0) },
         ]
     };
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Project, face(), &holder(10.0))
-        .unwrap();
-    let ids: Vec<String> = sk
-        .link_curves(&link)
-        .iter()
-        .map(|c| sk.curves[*c].id.clone())
-        .collect();
-    let corner = |sk: &Sketch, at: Vec2| {
-        sk.link_points(&link)
-            .into_iter()
-            .find(|p| sk.points[*p].pos.dist(at) < 1e-9)
-            .unwrap()
-    };
+    let link = sk.add_link(LinkKind::Project, face(), &holder(10.0)).unwrap();
+    let ids: Vec<String> = sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect();
+    let corner = |sk: &Sketch, at: Vec2| sk.link_points(&link).into_iter().find(|p| sk.points[*p].pos.dist(at) < 1e-9).unwrap();
     let upper = corner(&sk, Vec2::new(55.0, -7.0));
     let lower = corner(&sk, Vec2::new(55.0, -9.0));
     let free = sk.add_point(Vec2::new(55.0, -7.0), None).unwrap();
-    sk.add_constraint(ConstraintKind::Coincident { p: free, q: upper }, None)
-        .unwrap();
+    sk.add_constraint(ConstraintKind::Coincident { p: free, q: upper }, None).unwrap();
 
-    assert_eq!(
-        sk.update_link(&link, &holder(8.0))
-            .map_err(|e| e.to_string()),
-        Ok(false),
-        "the same outline, moved"
-    );
+    assert_eq!(sk.update_link(&link, &holder(8.0)).map_err(|e| e.to_string()), Ok(false), "the same outline, moved");
     assert!(!sk.link(&link).unwrap().lost);
-    assert_eq!(
-        ids,
-        sk.link_curves(&link)
-            .iter()
-            .map(|c| sk.curves[*c].id.clone())
-            .collect::<Vec<_>>()
-    );
-    assert!(
-        sk.points[upper].pos.dist(Vec2::new(56.0, -6.0)) < 1e-9,
-        "{:?}",
-        sk.points[upper].pos
-    );
-    assert!(
-        sk.points[lower].pos.dist(Vec2::new(56.0, -8.0)) < 1e-9,
-        "{:?}",
-        sk.points[lower].pos
-    );
+    assert_eq!(ids, sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect::<Vec<_>>());
+    assert!(sk.points[upper].pos.dist(Vec2::new(56.0, -6.0)) < 1e-9, "{:?}", sk.points[upper].pos);
+    assert!(sk.points[lower].pos.dist(Vec2::new(56.0, -8.0)) < 1e-9, "{:?}", sk.points[lower].pos);
     assert!(solve(&mut sk).ok());
-    assert!(
-        sk.points[free].pos.dist(Vec2::new(56.0, -6.0)) < 1e-7,
-        "{:?}",
-        sk.points[free].pos
-    );
+    assert!(sk.points[free].pos.dist(Vec2::new(56.0, -6.0)) < 1e-7, "{:?}", sk.points[free].pos);
 }
 
 /// #13471: a face taken with `Intersect` is the face's section with the sketch plane: an open
@@ -1580,17 +951,10 @@ fn a_face_with_a_thin_arm_follows_its_body_made_smaller() {
 /// sketcher must not read that chain as an ambiguous projected boundary and lose the link.
 #[test]
 fn an_intersected_face_section_keeps_its_link_across_a_refresh() {
-    let section = vec![
-        LinkGeom::Line(Vec2::new(0.0, 0.0), Vec2::new(10.0, 0.0)),
-        LinkGeom::Line(Vec2::new(10.0, 0.0), Vec2::new(10.0, 6.0)),
-    ];
+    let section = vec![LinkGeom::Line(Vec2::new(0.0, 0.0), Vec2::new(10.0, 0.0)), LinkGeom::Line(Vec2::new(10.0, 0.0), Vec2::new(10.0, 6.0))];
     let mut sk = Sketch::new();
     let link = sk.add_link(LinkKind::Intersect, face(), &section).unwrap();
-    assert_eq!(
-        sk.update_link(&link, &section).map_err(|e| e.to_string()),
-        Ok(false),
-        "the same section keeps the link"
-    );
+    assert_eq!(sk.update_link(&link, &section).map_err(|e| e.to_string()), Ok(false), "the same section keeps the link");
     assert!(!sk.link(&link).unwrap().lost, "the link is not lost");
 }
 
@@ -1598,45 +962,16 @@ fn an_intersected_face_section_keeps_its_link_across_a_refresh() {
 #[test]
 fn an_intersected_face_section_follows_a_resized_body() {
     let section = |size: f64| -> Vec<LinkGeom> {
-        vec![
-            LinkGeom::Line(Vec2::new(0.0, 0.0), Vec2::new(size, 0.0)),
-            LinkGeom::Line(Vec2::new(size, 0.0), Vec2::new(size, size * 0.6)),
-        ]
+        vec![LinkGeom::Line(Vec2::new(0.0, 0.0), Vec2::new(size, 0.0)), LinkGeom::Line(Vec2::new(size, 0.0), Vec2::new(size, size * 0.6))]
     };
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Intersect, face(), &section(10.0))
-        .unwrap();
-    let ids: Vec<String> = sk
-        .link_curves(&link)
-        .iter()
-        .map(|c| sk.curves[*c].id.clone())
-        .collect();
-    let corner = sk
-        .link_points(&link)
-        .into_iter()
-        .find(|p| sk.points[*p].pos.dist(Vec2::new(10.0, 0.0)) < 1e-9)
-        .unwrap();
-    assert_eq!(
-        sk.update_link(&link, &section(12.0))
-            .map_err(|e| e.to_string()),
-        Ok(false),
-        "the grown section keeps the link"
-    );
+    let link = sk.add_link(LinkKind::Intersect, face(), &section(10.0)).unwrap();
+    let ids: Vec<String> = sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect();
+    let corner = sk.link_points(&link).into_iter().find(|p| sk.points[*p].pos.dist(Vec2::new(10.0, 0.0)) < 1e-9).unwrap();
+    assert_eq!(sk.update_link(&link, &section(12.0)).map_err(|e| e.to_string()), Ok(false), "the grown section keeps the link");
     assert!(!sk.link(&link).unwrap().lost, "the link is not lost");
-    assert_eq!(
-        ids,
-        sk.link_curves(&link)
-            .iter()
-            .map(|c| sk.curves[*c].id.clone())
-            .collect::<Vec<_>>(),
-        "the curves keep their ids"
-    );
-    assert!(
-        sk.points[corner].pos.dist(Vec2::new(12.0, 0.0)) < 1e-9,
-        "{:?}",
-        sk.points[corner].pos
-    );
+    assert_eq!(ids, sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect::<Vec<_>>(), "the curves keep their ids");
+    assert!(sk.points[corner].pos.dist(Vec2::new(12.0, 0.0)) < 1e-9, "{:?}", sk.points[corner].pos);
 }
 
 /// The lines at a point leave it the same ways only when each direction matches a different
@@ -1644,28 +979,12 @@ fn an_intersected_face_section_follows_a_resized_body() {
 /// line turned round.
 #[test]
 fn leaving_directions_match_one_to_one() {
-    let (right, left, up) = (
-        Vec2::new(1.0, 0.0),
-        Vec2::new(-1.0, 0.0),
-        Vec2::new(0.0, 1.0),
-    );
+    let (right, left, up) = (Vec2::new(1.0, 0.0), Vec2::new(-1.0, 0.0), Vec2::new(0.0, 1.0));
     let near_right = Vec2::new(0.995, 0.0998);
-    assert!(
-        super::loops::same_leaving(&[right, up], &[up, right]),
-        "the same lines, read in another order"
-    );
-    assert!(super::loops::same_leaving(
-        &[right, near_right],
-        &[near_right, right]
-    ));
-    assert!(
-        !super::loops::same_leaving(&[right, near_right], &[right, left]),
-        "one line turned round"
-    );
-    assert!(!super::loops::same_leaving(
-        &[right, up],
-        &[right, up, left]
-    ));
+    assert!(super::loops::same_leaving(&[right, up], &[up, right]), "the same lines, read in another order");
+    assert!(super::loops::same_leaving(&[right, near_right], &[near_right, right]));
+    assert!(!super::loops::same_leaving(&[right, near_right], &[right, left]), "one line turned round");
+    assert!(!super::loops::same_leaving(&[right, up], &[right, up, left]));
     assert!(super::loops::same_leaving(&[], &[]));
 }
 
@@ -1677,36 +996,14 @@ fn leaving_directions_match_one_to_one() {
 fn a_rebuilt_link_keeps_its_curves_set_to_construction() {
     let mut sk = Sketch::new();
     let (east, west) = (Vec2::new(5.0, 0.0), Vec2::new(-5.0, 0.0));
-    let corners = [
-        Vec2::new(-20.0, -10.0),
-        Vec2::new(20.0, -10.0),
-        Vec2::new(20.0, 10.0),
-        Vec2::new(-20.0, 10.0),
-    ];
-    let mut saved: Vec<LinkGeom> = (0..4)
-        .map(|k| LinkGeom::Line(corners[k], corners[(k + 1) % 4]))
-        .collect();
-    saved.push(LinkGeom::Arc {
-        c: Vec2::ZERO,
-        a: east,
-        b: west,
-    });
-    saved.push(LinkGeom::Arc {
-        c: Vec2::ZERO,
-        a: west,
-        b: east,
-    });
-    let face = LinkSource::Edge {
-        body: "Body1".into(),
-        at: Vec3::new(5.0, 0.0, 0.0),
-    };
+    let corners = [Vec2::new(-20.0, -10.0), Vec2::new(20.0, -10.0), Vec2::new(20.0, 10.0), Vec2::new(-20.0, 10.0)];
+    let mut saved: Vec<LinkGeom> = (0..4).map(|k| LinkGeom::Line(corners[k], corners[(k + 1) % 4])).collect();
+    saved.push(LinkGeom::Arc { c: Vec2::ZERO, a: east, b: west });
+    saved.push(LinkGeom::Arc { c: Vec2::ZERO, a: west, b: east });
+    let face = LinkSource::Edge { body: "Body1".into(), at: Vec3::new(5.0, 0.0, 0.0) };
     let link = sk.add_link(LinkKind::Project, face, &saved).unwrap();
-    let outline: Vec<String> = sk
-        .link_curves(&link)
-        .iter()
-        .filter(|c| matches!(sk.curves[**c].kind, CurveKind::Line { .. }))
-        .map(|c| sk.curves[*c].id.clone())
-        .collect();
+    let outline: Vec<String> =
+        sk.link_curves(&link).iter().filter(|c| matches!(sk.curves[**c].kind, CurveKind::Line { .. })).map(|c| sk.curves[*c].id.clone()).collect();
     assert_eq!(outline.len(), 4);
     for c in sk.link_curves(&link) {
         if matches!(sk.curves[c].kind, CurveKind::Line { .. }) {
@@ -1714,30 +1011,15 @@ fn a_rebuilt_link_keeps_its_curves_set_to_construction() {
         }
     }
     let notch = Vec2::new(0.0, -10.0);
-    let mut now = vec![
-        LinkGeom::Line(corners[0], notch),
-        LinkGeom::Line(notch, corners[1]),
-    ];
+    let mut now = vec![LinkGeom::Line(corners[0], notch), LinkGeom::Line(notch, corners[1])];
     now.extend((1..4).map(|k| LinkGeom::Line(corners[k], corners[(k + 1) % 4])));
     now.push(LinkGeom::Circle(Vec2::ZERO, 5.0));
     assert!(sk.update_link(&link, &now).unwrap());
     for id in &outline {
-        let c = sk
-            .curves
-            .iter()
-            .find(|c| &c.id == id)
-            .unwrap_or_else(|| panic!("{id} is still in the sketch"));
-        assert!(
-            c.construction,
-            "{id} is still construction after the rebuild"
-        );
+        let c = sk.curves.iter().find(|c| &c.id == id).unwrap_or_else(|| panic!("{id} is still in the sketch"));
+        assert!(c.construction, "{id} is still construction after the rebuild");
     }
-    let rim: Vec<usize> = sk
-        .link_curves(&link)
-        .iter()
-        .copied()
-        .filter(|c| matches!(sk.curves[*c].kind, CurveKind::Arc { .. }))
-        .collect();
+    let rim: Vec<usize> = sk.link_curves(&link).iter().copied().filter(|c| matches!(sk.curves[*c].kind, CurveKind::Arc { .. })).collect();
     assert_eq!(rim.len(), 2, "the rim's two halves");
     assert!(rim.iter().all(|c| !sk.curves[*c].construction));
 }
@@ -1750,64 +1032,24 @@ fn a_rebuilt_link_keeps_its_curves_set_to_construction() {
 fn a_circle_saved_as_two_halves_keeps_its_halves_and_what_was_on_them() {
     let mut sk = Sketch::new();
     let (east, west) = (Vec2::new(5.0, 0.0), Vec2::new(-5.0, 0.0));
-    let halves = [
-        LinkGeom::Arc {
-            c: Vec2::ZERO,
-            a: east,
-            b: west,
-        },
-        LinkGeom::Arc {
-            c: Vec2::ZERO,
-            a: west,
-            b: east,
-        },
-    ];
-    let rim = LinkSource::Edge {
-        body: "Body1".into(),
-        at: Vec3::new(5.0, 0.0, 0.0),
-    };
+    let halves = [LinkGeom::Arc { c: Vec2::ZERO, a: east, b: west }, LinkGeom::Arc { c: Vec2::ZERO, a: west, b: east }];
+    let rim = LinkSource::Edge { body: "Body1".into(), at: Vec3::new(5.0, 0.0, 0.0) };
     let link = sk.add_link(LinkKind::Project, rim, &halves).unwrap();
-    let [first, second] = sk.link_curves(&link)[..] else {
-        panic!("two halves")
-    };
+    let [first, second] = sk.link_curves(&link)[..] else { panic!("two halves") };
     let ids = [sk.curves[first].id.clone(), sk.curves[second].id.clone()];
-    let CurveKind::Arc { b: split, .. } = sk.curves[first].kind else {
-        panic!("an arc")
-    };
-    sk.add_constraint(
-        ConstraintKind::Diameter {
-            c: second,
-            value: 10.0,
-        },
-        None,
-    )
-    .unwrap();
+    let CurveKind::Arc { b: split, .. } = sk.curves[first].kind else { panic!("an arc") };
+    sk.add_constraint(ConstraintKind::Diameter { c: second, value: 10.0 }, None).unwrap();
     let start = sk.add_point(Vec2::new(-20.0, 0.0), None).unwrap();
     let line = sk.add_line_pts(start, split, None).unwrap();
     let line = sk.curves[line].id.clone();
-    sk.update_link(&link, &[LinkGeom::Circle(Vec2::ZERO, 5.0)])
-        .unwrap();
-    let kept: Vec<String> = sk
-        .link_curves(&link)
-        .iter()
-        .map(|c| sk.curves[*c].id.clone())
-        .collect();
+    sk.update_link(&link, &[LinkGeom::Circle(Vec2::ZERO, 5.0)]).unwrap();
+    let kept: Vec<String> = sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect();
     assert_eq!(kept, ids, "both halves keep their ids");
     let second = sk.curve_index(&ids[1]).unwrap();
-    assert!(
-        sk.constraints
-            .iter()
-            .any(|k| matches!(k.kind, ConstraintKind::Diameter { c, .. } if c == second)),
-        "{:?}",
-        sk.constraints
-    );
+    assert!(sk.constraints.iter().any(|k| matches!(k.kind, ConstraintKind::Diameter { c, .. } if c == second)), "{:?}", sk.constraints);
     let line = sk.curve_index(&line).unwrap();
-    let CurveKind::Line { b: end, .. } = sk.curves[line].kind else {
-        panic!("a line")
-    };
-    let CurveKind::Arc { b: split, .. } = sk.curves[sk.curve_index(&ids[0]).unwrap()].kind else {
-        panic!("an arc")
-    };
+    let CurveKind::Line { b: end, .. } = sk.curves[line].kind else { panic!("a line") };
+    let CurveKind::Arc { b: split, .. } = sk.curves[sk.curve_index(&ids[0]).unwrap()].kind else { panic!("an arc") };
     assert_eq!(end, split, "the line still ends where the halves meet");
     assert!(solve(&mut sk).ok());
     assert!(sk.points[end].pos.dist(west) < 1e-9);
@@ -1821,37 +1063,15 @@ fn a_circle_saved_as_two_halves_keeps_its_halves_and_what_was_on_them() {
 fn halves_of_a_projected_circle_an_offset_follows_stay_halves() {
     let mut sk = Sketch::new();
     let (east, west) = (Vec2::new(5.0, 0.0), Vec2::new(-5.0, 0.0));
-    let halves = [
-        LinkGeom::Arc {
-            c: Vec2::ZERO,
-            a: east,
-            b: west,
-        },
-        LinkGeom::Arc {
-            c: Vec2::ZERO,
-            a: west,
-            b: east,
-        },
-    ];
-    let rim = LinkSource::Edge {
-        body: "Body1".into(),
-        at: Vec3::new(5.0, 0.0, 0.0),
-    };
+    let halves = [LinkGeom::Arc { c: Vec2::ZERO, a: east, b: west }, LinkGeom::Arc { c: Vec2::ZERO, a: west, b: east }];
+    let rim = LinkSource::Edge { body: "Body1".into(), at: Vec3::new(5.0, 0.0, 0.0) };
     let link = sk.add_link(LinkKind::Project, rim, &halves).unwrap();
-    let ids: Vec<String> = sk
-        .link_curves(&link)
-        .iter()
-        .map(|c| sk.curves[*c].id.clone())
-        .collect();
+    let ids: Vec<String> = sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect();
     assert_eq!(ids.len(), 2, "two halves");
     let (ie, iw) = (Vec2::new(4.0, 0.0), Vec2::new(-4.0, 0.0));
     let upper = sk.add_arc(Vec2::ZERO, ie, iw, [None; 3], None).unwrap();
-    let CurveKind::Arc { c, a: e, b: w } = sk.curves[upper].kind else {
-        panic!("an arc")
-    };
-    let lower = sk
-        .add_arc(Vec2::ZERO, iw, ie, [Some(c), Some(w), Some(e)], None)
-        .unwrap();
+    let CurveKind::Arc { c, a: e, b: w } = sk.curves[upper].kind else { panic!("an arc") };
+    let lower = sk.add_arc(Vec2::ZERO, iw, ie, [Some(c), Some(w), Some(e)], None).unwrap();
     let outputs = vec![sk.curves[upper].id.clone(), sk.curves[lower].id.clone()];
     sk.offsets.push(crate::offset::OffsetChain {
         sources: vec![(ids[0].clone(), true), (ids[1].clone(), true)],
@@ -1863,24 +1083,14 @@ fn halves_of_a_projected_circle_an_offset_follows_stay_halves() {
     });
     sk.refresh_offsets().unwrap();
 
-    sk.update_link(&link, &[LinkGeom::Circle(Vec2::ZERO, 6.0)])
-        .unwrap();
+    sk.update_link(&link, &[LinkGeom::Circle(Vec2::ZERO, 6.0)]).unwrap();
 
-    let kept: Vec<String> = sk
-        .link_curves(&link)
-        .iter()
-        .map(|c| sk.curves[*c].id.clone())
-        .collect();
+    let kept: Vec<String> = sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect();
     assert_eq!(kept, ids, "both halves keep their ids");
     sk.refresh_offsets().unwrap();
     for id in &outputs {
-        let CurveKind::Arc { c, a, .. } = sk.curves[sk.curve_index(id).unwrap()].kind else {
-            panic!("an arc")
-        };
-        assert!(
-            (sk.points[c].pos.dist(sk.points[a].pos) - 5.0).abs() < 1e-9,
-            "the offset follows the larger circle"
-        );
+        let CurveKind::Arc { c, a, .. } = sk.curves[sk.curve_index(id).unwrap()].kind else { panic!("an arc") };
+        assert!((sk.points[c].pos.dist(sk.points[a].pos) - 5.0).abs() < 1e-9, "the offset follows the larger circle");
     }
 }
 
@@ -1891,54 +1101,25 @@ fn concentric_rims_saved_as_halves_keep_their_ids_read_again_as_circles() {
     let mut sk = Sketch::new();
     let rim = |r: f64| {
         [
-            LinkGeom::Arc {
-                c: Vec2::ZERO,
-                a: Vec2::new(r, 0.0),
-                b: Vec2::new(-r, 0.0),
-            },
-            LinkGeom::Arc {
-                c: Vec2::ZERO,
-                a: Vec2::new(-r, 0.0),
-                b: Vec2::new(r, 0.0),
-            },
+            LinkGeom::Arc { c: Vec2::ZERO, a: Vec2::new(r, 0.0), b: Vec2::new(-r, 0.0) },
+            LinkGeom::Arc { c: Vec2::ZERO, a: Vec2::new(-r, 0.0), b: Vec2::new(r, 0.0) },
         ]
     };
     let saved: Vec<LinkGeom> = rim(10.0).into_iter().chain(rim(4.0)).collect();
     let link = sk.add_link(LinkKind::Project, face(), &saved).unwrap();
-    let ids: Vec<String> = sk
-        .link_curves(&link)
-        .iter()
-        .map(|c| sk.curves[*c].id.clone())
-        .collect();
+    let ids: Vec<String> = sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect();
     assert_eq!(ids.len(), 4, "two rims of two halves");
 
-    sk.update_link(
-        &link,
-        &[
-            LinkGeom::Circle(Vec2::ZERO, 4.0),
-            LinkGeom::Circle(Vec2::ZERO, 10.0),
-        ],
-    )
-    .unwrap();
+    sk.update_link(&link, &[LinkGeom::Circle(Vec2::ZERO, 4.0), LinkGeom::Circle(Vec2::ZERO, 10.0)]).unwrap();
 
-    let kept: Vec<String> = sk
-        .link_curves(&link)
-        .iter()
-        .map(|c| sk.curves[*c].id.clone())
-        .collect();
+    let kept: Vec<String> = sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect();
     assert_eq!(kept, ids, "every half keeps its id");
     let radius = |id: &str| match sk.curves[sk.curve_index(id).unwrap()].kind {
         CurveKind::Arc { c, a, .. } => sk.points[c].pos.dist(sk.points[a].pos),
         _ => f64::NAN,
     };
-    assert!(
-        (radius(&ids[0]) - 10.0).abs() < 1e-9 && (radius(&ids[1]) - 10.0).abs() < 1e-9,
-        "the outer rim"
-    );
-    assert!(
-        (radius(&ids[2]) - 4.0).abs() < 1e-9 && (radius(&ids[3]) - 4.0).abs() < 1e-9,
-        "the inner rim"
-    );
+    assert!((radius(&ids[0]) - 10.0).abs() < 1e-9 && (radius(&ids[1]) - 10.0).abs() < 1e-9, "the outer rim");
+    assert!((radius(&ids[2]) - 4.0).abs() < 1e-9 && (radius(&ids[3]) - 4.0).abs() < 1e-9, "the inner rim");
 }
 
 #[test]
@@ -1947,30 +1128,15 @@ fn a_projected_circle_read_again_a_hair_away_takes_the_fresh_reading() {
     // the hole's circle exactly. It is the same circle (the same curve and point, so whatever
     // is drawn on it stays), now where the model puts it.
     let mut sk = Sketch::new();
-    let edge = LinkSource::Edge {
-        body: "Body3".into(),
-        at: Vec3::ZERO,
-    };
-    let fitted = [LinkGeom::Circle(
-        Vec2::new(25.962298020754407, 4.500001583499248),
-        1.6999986845754604,
-    )];
+    let edge = LinkSource::Edge { body: "Body3".into(), at: Vec3::ZERO };
+    let fitted = [LinkGeom::Circle(Vec2::new(25.962298020754407, 4.500001583499248), 1.6999986845754604)];
     let link = sk.add_link(LinkKind::Project, edge, &fitted).unwrap();
     let curves = sk.link_curves(&link);
     let points = sk.link_points(&link);
     let exact = Vec2::new(25.96229670532913, 4.5);
-    assert!(
-        !sk.update_link(&link, &[LinkGeom::Circle(exact, 1.7)])
-            .unwrap()
-    );
-    assert_eq!(
-        (sk.link_curves(&link), sk.link_points(&link)),
-        (curves.clone(), points)
-    );
-    let Some(CurveKind::Circle { c, r }) = curves.first().map(|ci| sk.curves[*ci].kind.clone())
-    else {
-        panic!("{:?}", sk.curves)
-    };
+    assert!(!sk.update_link(&link, &[LinkGeom::Circle(exact, 1.7)]).unwrap());
+    assert_eq!((sk.link_curves(&link), sk.link_points(&link)), (curves.clone(), points));
+    let Some(CurveKind::Circle { c, r }) = curves.first().map(|ci| sk.curves[*ci].kind.clone()) else { panic!("{:?}", sk.curves) };
     assert_eq!((sk.points[c].pos, r), (exact, 1.7));
 }
 
@@ -1981,47 +1147,19 @@ fn a_projected_circle_read_again_a_hair_away_takes_the_fresh_reading() {
 #[test]
 fn a_rebuilt_face_keeps_the_ids_of_lines_that_did_not_move() {
     // A round hole about `c`, split into two arcs at `c + to` and `c - to`.
-    let hole = |c: Vec2, to: Vec2| {
-        [
-            LinkGeom::Arc {
-                c,
-                a: c + to,
-                b: c - to,
-            },
-            LinkGeom::Arc {
-                c,
-                a: c - to,
-                b: c + to,
-            },
-        ]
-    };
-    let p = [
-        Vec2::new(-96.0, 180.0),
-        Vec2::new(-96.0, -6.0),
-        Vec2::new(96.0, -6.0),
-        Vec2::new(96.0, 180.0),
-    ];
+    let hole = |c: Vec2, to: Vec2| [LinkGeom::Arc { c, a: c + to, b: c - to }, LinkGeom::Arc { c, a: c - to, b: c + to }];
+    let p = [Vec2::new(-96.0, 180.0), Vec2::new(-96.0, -6.0), Vec2::new(96.0, -6.0), Vec2::new(96.0, 180.0)];
     let (big, small) = (Vec2::new(0.0, 90.0), Vec2::new(-48.44, 41.56));
-    let saved: Vec<LinkGeom> = [
-        LinkGeom::Line(p[0], p[1]),
-        LinkGeom::Line(p[1], p[2]),
-        LinkGeom::Line(p[3], p[0]),
-        LinkGeom::Line(p[2], p[3]),
-    ]
-    .into_iter()
-    .chain(hole(big, Vec2::new(-57.0, 0.0)))
-    .chain(hole(small, Vec2::new(-1.6, 1.2)))
-    .collect();
-    let fresh: Vec<LinkGeom> = [
-        LinkGeom::Line(p[1], p[0]),
-        LinkGeom::Line(p[1], p[2]),
-        LinkGeom::Line(p[0], p[3]),
-        LinkGeom::Line(p[2], p[3]),
-    ]
-    .into_iter()
-    .chain(hole(big, Vec2::new(57.0, 0.0)))
-    .chain(hole(small, Vec2::new(2.0, 0.0)))
-    .collect();
+    let saved: Vec<LinkGeom> = [LinkGeom::Line(p[0], p[1]), LinkGeom::Line(p[1], p[2]), LinkGeom::Line(p[3], p[0]), LinkGeom::Line(p[2], p[3])]
+        .into_iter()
+        .chain(hole(big, Vec2::new(-57.0, 0.0)))
+        .chain(hole(small, Vec2::new(-1.6, 1.2)))
+        .collect();
+    let fresh: Vec<LinkGeom> = [LinkGeom::Line(p[1], p[0]), LinkGeom::Line(p[1], p[2]), LinkGeom::Line(p[0], p[3]), LinkGeom::Line(p[2], p[3])]
+        .into_iter()
+        .chain(hole(big, Vec2::new(57.0, 0.0)))
+        .chain(hole(small, Vec2::new(2.0, 0.0)))
+        .collect();
     let mut sk = Sketch::new();
     let link = sk.add_link(LinkKind::Project, face(), &saved).unwrap();
     // Each curve's id, with where it lies: a line by its two ends, an arc by its centre.
@@ -2044,30 +1182,14 @@ fn a_rebuilt_face_keeps_the_ids_of_lines_that_did_not_move() {
         out
     };
     let before = placed(&sk);
-    assert!(
-        sk.update_link(&link, &fresh).unwrap(),
-        "the holes are split at other points: the projection is rebuilt"
-    );
+    assert!(sk.update_link(&link, &fresh).unwrap(), "the holes are split at other points: the projection is rebuilt");
     assert!(!sk.link(&link).unwrap().lost);
-    assert_eq!(
-        placed(&sk),
-        before,
-        "each line keeps its id on the same two ends, each arc on the same hole"
-    );
-    let picked: Vec<String> = before
-        .iter()
-        .filter(|(_, ends)| ends.len() == 2)
-        .map(|(id, _)| id.clone())
-        .collect();
+    assert_eq!(placed(&sk), before, "each line keeps its id on the same two ends, each arc on the same hole");
+    let picked: Vec<String> = before.iter().filter(|(_, ends)| ends.len() == 2).map(|(id, _)| id.clone()).collect();
     assert_eq!(picked.len(), 4);
     let profiles = crate::find_profiles(&sk);
-    let outline = crate::profile_by_curves(&profiles, &picked)
-        .expect("the extrude's saved pick finds its profile");
-    assert_eq!(
-        profiles[outline].hole_curves.len(),
-        2,
-        "with both holes in it"
-    );
+    let outline = crate::profile_by_curves(&profiles, &picked).expect("the extrude's saved pick finds its profile");
+    assert_eq!(profiles[outline].hole_curves.len(), 2, "with both holes in it");
 }
 
 /// #14249: matching the curves nothing holds never takes a match from one the sketch holds. A
@@ -2081,15 +1203,7 @@ fn a_held_round_end_keeps_the_corner_its_free_neighbour_is_as_near_to() {
         let mut out = vec![LinkGeom::Line(o, x)];
         if round {
             let (a, b) = (Vec2::new(100.0, 95.0), Vec2::new(95.0, 100.0));
-            out.extend([
-                LinkGeom::Line(x, a),
-                LinkGeom::Arc {
-                    c: Vec2::new(95.0, 95.0),
-                    a,
-                    b,
-                },
-                LinkGeom::Line(b, y),
-            ]);
+            out.extend([LinkGeom::Line(x, a), LinkGeom::Arc { c: Vec2::new(95.0, 95.0), a, b }, LinkGeom::Line(b, y)]);
         } else {
             let corner = Vec2::new(100.0, 100.0);
             out.extend([LinkGeom::Line(x, corner), LinkGeom::Line(corner, y)]);
@@ -2098,36 +1212,15 @@ fn a_held_round_end_keeps_the_corner_its_free_neighbour_is_as_near_to() {
         out
     };
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Project, face(), &rounded(true))
-        .unwrap();
-    let end = sk
-        .link_points(&link)
-        .into_iter()
-        .find(|p| sk.points[*p].pos == Vec2::new(100.0, 95.0))
-        .unwrap();
+    let link = sk.add_link(LinkKind::Project, face(), &rounded(true)).unwrap();
+    let end = sk.link_points(&link).into_iter().find(|p| sk.points[*p].pos == Vec2::new(100.0, 95.0)).unwrap();
     let free = sk.add_point(Vec2::new(150.0, 95.0), None).unwrap();
-    sk.add_curve(CurveKind::Line { a: end, b: free }, Some("l_mine"))
-        .unwrap();
+    sk.add_curve(CurveKind::Line { a: end, b: free }, Some("l_mine")).unwrap();
     assert!(sk.update_link(&link, &rounded(false)).unwrap());
-    let mine = sk
-        .curves
-        .iter()
-        .find(|c| c.id == "l_mine")
-        .expect("the sketch's line survives the rebuild");
-    let CurveKind::Line { a, .. } = mine.kind else {
-        panic!("not a line")
-    };
-    assert_eq!(
-        sk.points[a].pos,
-        Vec2::new(100.0, 100.0),
-        "it ends on the new corner"
-    );
-    assert_eq!(
-        sk.points[a].link.as_deref(),
-        Some(link.as_str()),
-        "on the projected corner, not a point of its own"
-    );
+    let mine = sk.curves.iter().find(|c| c.id == "l_mine").expect("the sketch's line survives the rebuild");
+    let CurveKind::Line { a, .. } = mine.kind else { panic!("not a line") };
+    assert_eq!(sk.points[a].pos, Vec2::new(100.0, 100.0), "it ends on the new corner");
+    assert_eq!(sk.points[a].link.as_deref(), Some(link.as_str()), "on the projected corner, not a point of its own");
 }
 
 /// #14249: among circles about one centre that nothing holds, one that kept its radius keeps
@@ -2135,16 +1228,9 @@ fn a_held_round_end_keeps_the_corner_its_free_neighbour_is_as_near_to() {
 #[test]
 fn a_rebuilt_face_gives_an_unchanged_concentric_circle_its_own_id() {
     let c = Vec2::new(0.0, 0.0);
-    let rings = |radii: &[f64]| {
-        square(10.0)
-            .into_iter()
-            .chain(radii.iter().map(|r| LinkGeom::Circle(c, *r)))
-            .collect::<Vec<_>>()
-    };
+    let rings = |radii: &[f64]| square(10.0).into_iter().chain(radii.iter().map(|r| LinkGeom::Circle(c, *r))).collect::<Vec<_>>();
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Project, face(), &rings(&[3.0, 4.0]))
-        .unwrap();
+    let link = sk.add_link(LinkKind::Project, face(), &rings(&[3.0, 4.0])).unwrap();
     let id_of = |sk: &Sketch, r: f64| {
         sk.link_curves(&link)
             .into_iter()
@@ -2153,11 +1239,7 @@ fn a_rebuilt_face_gives_an_unchanged_concentric_circle_its_own_id() {
     };
     let four = id_of(&sk, 4.0).unwrap();
     assert!(sk.update_link(&link, &rings(&[1.0, 4.0, 6.0])).unwrap());
-    assert_eq!(
-        id_of(&sk, 4.0),
-        Some(four),
-        "the circle of radius 4 is where it was"
-    );
+    assert_eq!(id_of(&sk, 4.0), Some(four), "the circle of radius 4 is where it was");
 }
 
 /// #18711: a face recorded with the names of its edges, read again sheared far out of its old
@@ -2166,14 +1248,7 @@ fn a_rebuilt_face_gives_an_unchanged_concentric_circle_its_own_id() {
 /// matched by geometry alone, as before.
 #[test]
 fn a_face_read_by_its_edge_names_keeps_its_curves_through_any_order() {
-    let names: Vec<String> = [
-        "F1:side:a|F1:top",
-        "F1:side:b|F1:top",
-        "F1:side:c|F1:top",
-        "F1:side:d|F1:top",
-    ]
-    .map(String::from)
-    .to_vec();
+    let names: Vec<String> = ["F1:side:a|F1:top", "F1:side:b|F1:top", "F1:side:c|F1:top", "F1:side:d|F1:top"].map(String::from).to_vec();
     let shear = |p: Vec2| Vec2::new(p.x + 3.0 * p.y, p.y);
     let sheared: Vec<LinkGeom> = square(10.0)
         .into_iter()
@@ -2188,44 +1263,19 @@ fn a_face_read_by_its_edge_names_keeps_its_curves_through_any_order() {
     let fresh_names: Vec<String> = order.iter().map(|i| names[*i].clone()).collect();
 
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Project, face(), &square(10.0))
-        .unwrap();
+    let link = sk.add_link(LinkKind::Project, face(), &square(10.0)).unwrap();
     sk.set_link_curve_edges(&link, &square(10.0), &names);
     assert_eq!(sk.link(&link).unwrap().curve_edges, names);
-    let ids: Vec<String> = sk
-        .link_curves(&link)
-        .iter()
-        .map(|c| sk.curves[*c].id.clone())
-        .collect();
-    let corner = sk
-        .link_points(&link)
-        .into_iter()
-        .find(|p| sk.points[*p].pos == Vec2::new(10.0, 10.0))
-        .unwrap();
+    let ids: Vec<String> = sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect();
+    let corner = sk.link_points(&link).into_iter().find(|p| sk.points[*p].pos == Vec2::new(10.0, 10.0)).unwrap();
     let free = sk.add_point(Vec2::new(10.0, 10.0), None).unwrap();
-    sk.add_constraint(ConstraintKind::Coincident { p: free, q: corner }, None)
-        .unwrap();
+    sk.add_constraint(ConstraintKind::Coincident { p: free, q: corner }, None).unwrap();
     let unnamed = sk.clone();
 
-    assert_eq!(
-        sk.update_link_named(&link, &fresh, &fresh_names)
-            .map_err(|e| e.to_string()),
-        Ok(false)
-    );
+    assert_eq!(sk.update_link_named(&link, &fresh, &fresh_names).map_err(|e| e.to_string()), Ok(false));
     assert!(!sk.link(&link).unwrap().lost);
-    assert_eq!(
-        ids,
-        sk.link_curves(&link)
-            .iter()
-            .map(|c| sk.curves[*c].id.clone())
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(
-        sk.link(&link).unwrap().curve_edges,
-        names,
-        "the names stay with their curves"
-    );
+    assert_eq!(ids, sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect::<Vec<_>>());
+    assert_eq!(sk.link(&link).unwrap().curve_edges, names, "the names stay with their curves");
     assert_eq!(sk.points[corner].pos, shear(Vec2::new(10.0, 10.0)));
     assert_eq!(sk.constraints.len(), 1);
     assert!(solve(&mut sk).ok());
@@ -2235,9 +1285,7 @@ fn a_face_read_by_its_edge_names_keeps_its_curves_through_any_order() {
     let mut old = unnamed.clone();
     old.links.iter_mut().for_each(|l| l.curve_edges.clear());
     let mut plain = old.clone();
-    let named = old
-        .update_link_named(&link, &fresh, &fresh_names)
-        .map_err(|e| e.to_string());
+    let named = old.update_link_named(&link, &fresh, &fresh_names).map_err(|e| e.to_string());
     let geometric = plain.update_link(&link, &fresh).map_err(|e| e.to_string());
     assert_eq!(named, geometric);
     assert_eq!(old.points, plain.points);
@@ -2254,36 +1302,15 @@ fn a_face_read_by_its_edge_names_keeps_its_curves_through_any_order() {
 fn named_multi_loop_face_keeps_ids_across_large_relative_resize_and_refuses_depth_swap() {
     let hollow = |half: f64, wall: f64| {
         let out = half + wall;
-        let corners = [
-            Vec2::new(-half, half),
-            Vec2::new(-half, -half),
-            Vec2::new(half, -half),
-            Vec2::new(half, half),
-        ];
+        let corners = [Vec2::new(-half, half), Vec2::new(-half, -half), Vec2::new(half, -half), Vec2::new(half, half)];
         vec![
-            LinkGeom::Arc {
-                c: corners[0],
-                a: Vec2::new(-half, out),
-                b: Vec2::new(-out, half),
-            },
+            LinkGeom::Arc { c: corners[0], a: Vec2::new(-half, out), b: Vec2::new(-out, half) },
             LinkGeom::Line(Vec2::new(-out, half), Vec2::new(-out, -half)),
-            LinkGeom::Arc {
-                c: corners[1],
-                a: Vec2::new(-out, -half),
-                b: Vec2::new(-half, -out),
-            },
+            LinkGeom::Arc { c: corners[1], a: Vec2::new(-out, -half), b: Vec2::new(-half, -out) },
             LinkGeom::Line(Vec2::new(-half, out), Vec2::new(half, out)),
             LinkGeom::Line(Vec2::new(-half, -out), Vec2::new(half, -out)),
-            LinkGeom::Arc {
-                c: corners[3],
-                a: Vec2::new(out, half),
-                b: Vec2::new(half, out),
-            },
-            LinkGeom::Arc {
-                c: corners[2],
-                a: Vec2::new(half, -out),
-                b: Vec2::new(out, -half),
-            },
+            LinkGeom::Arc { c: corners[3], a: Vec2::new(out, half), b: Vec2::new(half, out) },
+            LinkGeom::Arc { c: corners[2], a: Vec2::new(half, -out), b: Vec2::new(out, -half) },
             LinkGeom::Line(Vec2::new(out, half), Vec2::new(out, -half)),
             LinkGeom::Line(corners[0], corners[1]),
             LinkGeom::Line(corners[0], corners[3]),
@@ -2296,19 +1323,10 @@ fn named_multi_loop_face_keeps_ids_across_large_relative_resize_and_refuses_dept
     let initial = hollow(12.5, 2.0);
     let link = sk.add_link(LinkKind::Project, face(), &initial).unwrap();
     sk.set_link_curve_edges(&link, &initial, &names);
-    let ids: Vec<String> = sk
-        .link_curves(&link)
-        .iter()
-        .map(|c| sk.curves[*c].id.clone())
-        .collect();
-    let corner = sk
-        .link_points(&link)
-        .into_iter()
-        .find(|p| sk.points[*p].pos.dist(Vec2::new(12.5, 12.5)) < 1e-9)
-        .unwrap();
+    let ids: Vec<String> = sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect();
+    let corner = sk.link_points(&link).into_iter().find(|p| sk.points[*p].pos.dist(Vec2::new(12.5, 12.5)) < 1e-9).unwrap();
     let free = sk.add_point(Vec2::new(12.5, 12.5), None).unwrap();
-    sk.add_constraint(ConstraintKind::Coincident { p: free, q: corner }, None)
-        .unwrap();
+    sk.add_constraint(ConstraintKind::Coincident { p: free, q: corner }, None).unwrap();
     let saved_unnamed = {
         let mut s = sk.clone();
         s.links.iter_mut().for_each(|l| l.curve_edges.clear());
@@ -2320,31 +1338,13 @@ fn named_multi_loop_face_keeps_ids_across_large_relative_resize_and_refuses_dept
         let g = hollow(half, 2.0);
         let fresh: Vec<LinkGeom> = g.iter().rev().cloned().collect();
         let fresh_names: Vec<String> = names.iter().rev().cloned().collect();
-        assert_eq!(
-            sk.update_link_named(&link, &fresh, &fresh_names)
-                .map_err(|e| e.to_string()),
-            Ok(false),
-            "half={half}"
-        );
+        assert_eq!(sk.update_link_named(&link, &fresh, &fresh_names).map_err(|e| e.to_string()), Ok(false), "half={half}");
         assert!(!sk.link(&link).unwrap().lost, "half={half}");
-        assert_eq!(
-            ids,
-            sk.link_curves(&link)
-                .iter()
-                .map(|c| sk.curves[*c].id.clone())
-                .collect::<Vec<_>>(),
-            "half={half}"
-        );
+        assert_eq!(ids, sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect::<Vec<_>>(), "half={half}");
         assert_eq!(sk.link(&link).unwrap().curve_edges, names, "half={half}");
-        assert!(
-            sk.points[corner].pos.dist(Vec2::new(half, half)) < 1e-9,
-            "half={half}"
-        );
+        assert!(sk.points[corner].pos.dist(Vec2::new(half, half)) < 1e-9, "half={half}");
         assert!(solve(&mut sk).ok(), "half={half}");
-        assert!(
-            sk.points[free].pos.dist(Vec2::new(half, half)) < 1e-7,
-            "half={half}"
-        );
+        assert!(sk.points[free].pos.dist(Vec2::new(half, half)) < 1e-7, "half={half}");
     }
 
     // Without edge names, the same 25 -> 60 jump (relative inner-size shift ~0.107 >= 0.1) is still refused.
@@ -2358,36 +1358,15 @@ fn named_multi_loop_face_keeps_ids_across_large_relative_resize_and_refuses_dept
     let r0 = ring(true, 10.0, 9.9);
     let rlink = rsk.add_link(LinkKind::Project, face(), &r0).unwrap();
     rsk.set_link_curve_edges(&rlink, &r0, &ring_names);
-    let rids: Vec<String> = rsk
-        .link_curves(&rlink)
-        .iter()
-        .map(|c| rsk.curves[*c].id.clone())
-        .collect();
+    let rids: Vec<String> = rsk.link_curves(&rlink).iter().map(|c| rsk.curves[*c].id.clone()).collect();
     // Reorder loops in the fresh reading while shrinking the inner hole from 9.9 to 2.0.
     let r1 = ring(false, 10.0, 2.0);
-    let r1_names: Vec<String> = ring_names[4..8]
-        .iter()
-        .chain(&ring_names[0..4])
-        .cloned()
-        .collect();
-    assert_eq!(
-        rsk.update_link_named(&rlink, &r1, &r1_names)
-            .map_err(|e| e.to_string()),
-        Ok(false)
-    );
-    assert_eq!(
-        rids,
-        rsk.link_curves(&rlink)
-            .iter()
-            .map(|c| rsk.curves[*c].id.clone())
-            .collect::<Vec<_>>()
-    );
+    let r1_names: Vec<String> = ring_names[4..8].iter().chain(&ring_names[0..4]).cloned().collect();
+    assert_eq!(rsk.update_link_named(&rlink, &r1, &r1_names).map_err(|e| e.to_string()), Ok(false));
+    assert_eq!(rids, rsk.link_curves(&rlink).iter().map(|c| rsk.curves[*c].id.clone()).collect::<Vec<_>>());
     // Swapping outer and inner names on a changed ring (depth 0 becomes depth 1 and vice versa) must still be refused.
     let swapped = rsk.clone();
-    assert!(
-        rsk.update_link_named(&rlink, &ring(false, 12.0, 4.0), &ring_names)
-            .is_err()
-    );
+    assert!(rsk.update_link_named(&rlink, &ring(false, 12.0, 4.0), &ring_names).is_err());
     assert!(rsk.link(&rlink).unwrap().lost);
     assert_eq!(rsk.points, swapped.points);
     assert_eq!(rsk.curves, swapped.curves);
@@ -2408,26 +1387,15 @@ fn named_multi_loop_face_keeps_ids_across_large_relative_resize_and_refuses_dept
     rot_sk.set_link_curve_edges(&rot_link, &rot0, &ring_names);
     let rot_first = rot_sk.link_curves(&rot_link)[0];
     let rot1 = rot180(ring(true, 12.0, 2.0));
-    assert_eq!(
-        rot_sk
-            .update_link_named(&rot_link, &rot1, &ring_names)
-            .map_err(|e| e.to_string()),
-        Ok(false)
-    );
+    assert_eq!(rot_sk.update_link_named(&rot_link, &rot1, &ring_names).map_err(|e| e.to_string()), Ok(false));
     assert_eq!(rot_sk.link(&rot_link).unwrap().curve_edges, ring_names);
-    let CurveKind::Line { a: ra, b: rb } = rot_sk.curves[rot_first].kind else {
-        panic!()
-    };
-    let LinkGeom::Line(ea, eb) = rot1[0] else {
-        panic!()
-    };
+    let CurveKind::Line { a: ra, b: rb } = rot_sk.curves[rot_first].kind else { panic!() };
+    let LinkGeom::Line(ea, eb) = rot1[0] else { panic!() };
     assert!(rot_sk.points[ra].pos.dist(ea) < 1e-9 && rot_sk.points[rb].pos.dist(eb) < 1e-9);
 
     // Two named sibling holes that rotate to new positions (ambiguous without names) keep their
     // respective identities.
-    let hole_names: Vec<String> = ["o0", "o1", "o2", "o3", "h_left", "h_right"]
-        .map(String::from)
-        .to_vec();
+    let hole_names: Vec<String> = ["o0", "o1", "o2", "o3", "h_left", "h_right"].map(String::from).to_vec();
     let plate = |c1: Vec2, c2: Vec2| {
         let mut g = square(10.0);
         g.push(LinkGeom::Circle(c1, 1.0));
@@ -2441,17 +1409,9 @@ fn named_multi_loop_face_keeps_ids_across_large_relative_resize_and_refuses_dept
     let left_curve = hsk.link_curves(&hlink)[4];
     let right_curve = hsk.link_curves(&hlink)[5];
     let p1 = plate(Vec2::new(0.0, -3.0), Vec2::new(0.0, 3.0));
-    assert_eq!(
-        hsk.update_link_named(&hlink, &p1, &hole_names)
-            .map_err(|e| e.to_string()),
-        Ok(false)
-    );
-    let CurveKind::Circle { c: lc, .. } = hsk.curves[left_curve].kind else {
-        panic!()
-    };
-    let CurveKind::Circle { c: rc, .. } = hsk.curves[right_curve].kind else {
-        panic!()
-    };
+    assert_eq!(hsk.update_link_named(&hlink, &p1, &hole_names).map_err(|e| e.to_string()), Ok(false));
+    let CurveKind::Circle { c: lc, .. } = hsk.curves[left_curve].kind else { panic!() };
+    let CurveKind::Circle { c: rc, .. } = hsk.curves[right_curve].kind else { panic!() };
     assert!(hsk.points[lc].pos.dist(Vec2::new(0.0, -3.0)) < 1e-9);
     assert!(hsk.points[rc].pos.dist(Vec2::new(0.0, 3.0)) < 1e-9);
 }
@@ -2469,69 +1429,32 @@ fn chamfered(size: f64, cut: f64) -> Vec<LinkGeom> {
         Vec2::new(-s, c),
         Vec2::new(-s, -c),
     ];
-    (0..8)
-        .map(|i| LinkGeom::Line(pts[i], pts[(i + 1) % 8]))
-        .collect()
+    (0..8).map(|i| LinkGeom::Line(pts[i], pts[(i + 1) % 8])).collect()
 }
 
 #[test]
 fn rebuilt_face_keeps_constraints_on_edges_that_survive_and_reports_the_rest() {
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Project, face(), &square(10.0))
-        .unwrap();
+    let link = sk.add_link(LinkKind::Project, face(), &square(10.0)).unwrap();
     let top = sk
         .link_curves(&link)
         .into_iter()
-        .find(|c| {
-            sk.curve_link_geom(*c)
-                == Some(LinkGeom::Line(
-                    Vec2::new(10.0, 10.0),
-                    Vec2::new(-10.0, 10.0),
-                ))
-        })
+        .find(|c| sk.curve_link_geom(*c) == Some(LinkGeom::Line(Vec2::new(10.0, 10.0), Vec2::new(-10.0, 10.0))))
         .unwrap();
     let top_id = sk.curves[top].id.clone();
-    let corner = sk
-        .link_points(&link)
-        .into_iter()
-        .find(|p| sk.points[*p].pos == Vec2::new(10.0, -10.0))
-        .unwrap();
+    let corner = sk.link_points(&link).into_iter().find(|p| sk.points[*p].pos == Vec2::new(10.0, -10.0)).unwrap();
     let on_edge = sk.add_point(Vec2::new(3.0, 10.0), None).unwrap();
     let at_corner = sk.add_point(Vec2::new(10.0, -10.0), None).unwrap();
     let on_edge_id = sk.points[on_edge].id.clone();
-    let kept = sk
-        .add_constraint(ConstraintKind::PointOnCurve { p: on_edge, c: top }, None)
-        .unwrap();
-    let lost = sk
-        .add_constraint(
-            ConstraintKind::Coincident {
-                p: at_corner,
-                q: corner,
-            },
-            None,
-        )
-        .unwrap();
+    let kept = sk.add_constraint(ConstraintKind::PointOnCurve { p: on_edge, c: top }, None).unwrap();
+    let lost = sk.add_constraint(ConstraintKind::Coincident { p: at_corner, q: corner }, None).unwrap();
 
     let update = sk.update_link_detail(&link, &chamfered(10.0, 2.0)).unwrap();
     assert!(update.rebuilt);
-    assert_eq!(
-        update.dropped,
-        vec![lost],
-        "only the constraint on the cut-away corner goes"
-    );
-    let top = sk
-        .curve_index(&top_id)
-        .expect("the shortened top edge keeps its id");
-    assert_eq!(
-        sk.curve_link_geom(top),
-        Some(LinkGeom::Line(Vec2::new(8.0, 10.0), Vec2::new(-8.0, 10.0)))
-    );
-    let c = sk
-        .constraints
-        .iter()
-        .find(|c| c.id == kept)
-        .expect("point-on-edge survives the rebuild");
+    assert_eq!(update.dropped, vec![lost], "only the constraint on the cut-away corner goes");
+    let top = sk.curve_index(&top_id).expect("the shortened top edge keeps its id");
+    assert_eq!(sk.curve_link_geom(top), Some(LinkGeom::Line(Vec2::new(8.0, 10.0), Vec2::new(-8.0, 10.0))));
+    let c = sk.constraints.iter().find(|c| c.id == kept).expect("point-on-edge survives the rebuild");
     let on_edge = sk.point_index(&on_edge_id).unwrap();
     assert!(matches!(c.kind, ConstraintKind::PointOnCurve { p, c } if p == on_edge && c == top));
     assert!(solve(&mut sk).ok());
@@ -2542,15 +1465,9 @@ fn rebuilt_face_keeps_constraints_on_edges_that_survive_and_reports_the_rest() {
 #[test]
 fn a_rebuild_that_loses_the_source_releases_its_pieces() {
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Project, face(), &chamfered(10.0, 2.0))
-        .unwrap();
+    let link = sk.add_link(LinkKind::Project, face(), &chamfered(10.0, 2.0)).unwrap();
     let cut_edge = LinkGeom::Line(Vec2::new(10.0, 8.0), Vec2::new(8.0, 10.0));
-    let source = sk
-        .link_curves(&link)
-        .into_iter()
-        .find(|c| sk.curve_link_geom(*c) == Some(cut_edge.clone()))
-        .unwrap();
+    let source = sk.link_curves(&link).into_iter().find(|c| sk.curve_link_geom(*c) == Some(cut_edge.clone())).unwrap();
     let source_id = sk.curves[source].id.clone();
     let a = sk.add_point(Vec2::new(10.0, 8.0), None).unwrap();
     let b = sk.add_point(Vec2::new(9.0, 9.0), None).unwrap();
@@ -2560,13 +1477,8 @@ fn a_rebuild_that_loses_the_source_releases_its_pieces() {
     assert!(sk.cut_source_of(source));
     let update = sk.update_link_detail(&link, &square(10.0)).unwrap();
     assert!(update.rebuilt);
-    assert!(
-        sk.curve_index(&source_id).is_none(),
-        "the chamfer edge is gone from the face"
-    );
-    let piece = sk
-        .curve_index(&piece_id)
-        .expect("the piece stays where it lies");
+    assert!(sk.curve_index(&source_id).is_none(), "the chamfer edge is gone from the face");
+    let piece = sk.curve_index(&piece_id).expect("the piece stays where it lies");
     assert!(sk.curves[piece].cut_from.is_none(), "and names no source");
 }
 
@@ -2577,29 +1489,19 @@ fn a_rebuild_that_loses_the_source_releases_its_pieces() {
 #[test]
 fn a_small_chamfer_on_a_large_face_does_not_give_the_corner_id_to_either_end() {
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Project, face(), &square(500.0))
-        .unwrap();
-    let id_at = |sk: &Sketch, at: Vec2| {
-        sk.link_points(&link)
-            .into_iter()
-            .find(|p| sk.points[*p].pos.dist(at) < 1e-9)
-            .map(|p| sk.points[p].id.clone())
-    };
+    let link = sk.add_link(LinkKind::Project, face(), &square(500.0)).unwrap();
+    let id_at =
+        |sk: &Sketch, at: Vec2| sk.link_points(&link).into_iter().find(|p| sk.points[*p].pos.dist(at) < 1e-9).map(|p| sk.points[p].id.clone());
     let corner = Vec2::new(500.0, 500.0);
     let corner_id = id_at(&sk, corner).unwrap();
     let other_id = id_at(&sk, Vec2::new(-500.0, 500.0)).unwrap();
     let free = sk.add_point(corner, None).unwrap();
     let q = sk.point_index(&corner_id).unwrap();
-    let on_corner = sk
-        .add_constraint(ConstraintKind::Coincident { p: free, q }, None)
-        .unwrap();
+    let on_corner = sk.add_constraint(ConstraintKind::Coincident { p: free, q }, None).unwrap();
     // The untouched corner is held too, so the rebuild carries its id over.
     let other = sk.add_point(Vec2::new(-500.0, 500.0), None).unwrap();
     let r = sk.point_index(&other_id).unwrap();
-    let on_other = sk
-        .add_constraint(ConstraintKind::Coincident { p: other, q: r }, None)
-        .unwrap();
+    let on_other = sk.add_constraint(ConstraintKind::Coincident { p: other, q: r }, None).unwrap();
     let (a, b) = (Vec2::new(500.0, 499.5), Vec2::new(499.5, 500.0));
     let chamfered = [
         LinkGeom::Line(Vec2::new(-500.0, -500.0), Vec2::new(500.0, -500.0)),
@@ -2613,11 +1515,7 @@ fn a_small_chamfer_on_a_large_face_does_not_give_the_corner_id_to_either_end() {
     assert_ne!(id_at(&sk, a).as_deref(), Some(corner_id.as_str()));
     assert_ne!(id_at(&sk, b).as_deref(), Some(corner_id.as_str()));
     assert!(update.dropped.contains(&on_corner), "{:?}", update.dropped);
-    assert_eq!(
-        id_at(&sk, Vec2::new(-500.0, 500.0)),
-        Some(other_id),
-        "an untouched corner keeps its id"
-    );
+    assert_eq!(id_at(&sk, Vec2::new(-500.0, 500.0)), Some(other_id), "an untouched corner keeps its id");
     assert!(!update.dropped.contains(&on_other) && sk.constraints.iter().any(|c| c.id == on_other));
 }
 
@@ -2630,57 +1528,23 @@ fn concentric_arcs_read_with_centres_apart_keep_their_ids() {
     let (r3, s) = (5.0 * 3f64.sqrt(), 5.0 * std::f64::consts::FRAC_1_SQRT_2);
     let boundary = |inner: Vec2| {
         vec![
-            LinkGeom::Arc {
-                c: Vec2::ZERO,
-                a: Vec2::new(r3, -5.),
-                b: Vec2::new(-r3, -5.),
-            },
+            LinkGeom::Arc { c: Vec2::ZERO, a: Vec2::new(r3, -5.), b: Vec2::new(-r3, -5.) },
             LinkGeom::Line(Vec2::new(-r3, -5.), Vec2::new(r3, -5.)),
-            LinkGeom::Arc {
-                c: inner,
-                a: Vec2::new(s, -s),
-                b: Vec2::new(-s, -s),
-            },
+            LinkGeom::Arc { c: inner, a: Vec2::new(s, -s), b: Vec2::new(-s, -s) },
             LinkGeom::Line(Vec2::new(-s, -s), Vec2::new(s, -s)),
         ]
     };
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Project, face(), &boundary(Vec2::ZERO))
-        .unwrap();
-    assert_eq!(
-        sk.link_points(&link).len(),
-        5,
-        "the saved arcs share one centre point"
-    );
-    let ids: Vec<String> = sk
-        .link_curves(&link)
-        .iter()
-        .map(|&i| sk.curves[i].id.clone())
-        .collect();
-    assert!(
-        sk.update_link(&link, &boundary(Vec2::new(0., 5e-7)))
-            .unwrap()
-    );
-    assert_eq!(
-        sk.link_points(&link).len(),
-        6,
-        "the fresh arcs have a centre each"
-    );
+    let link = sk.add_link(LinkKind::Project, face(), &boundary(Vec2::ZERO)).unwrap();
+    assert_eq!(sk.link_points(&link).len(), 5, "the saved arcs share one centre point");
+    let ids: Vec<String> = sk.link_curves(&link).iter().map(|&i| sk.curves[i].id.clone()).collect();
+    assert!(sk.update_link(&link, &boundary(Vec2::new(0., 5e-7))).unwrap());
+    assert_eq!(sk.link_points(&link).len(), 6, "the fresh arcs have a centre each");
     for id in &ids {
-        assert!(
-            sk.curve_index(id)
-                .is_some_and(|i| sk.curves[i].link.as_deref() == Some(link.as_str())),
-            "{id} kept"
-        );
+        assert!(sk.curve_index(id).is_some_and(|i| sk.curves[i].link.as_deref() == Some(link.as_str())), "{id} kept");
     }
-    let CurveKind::Arc { c, .. } = sk.curves[sk.curve_index(&ids[2]).unwrap()].kind else {
-        panic!("the inner rim is an arc")
-    };
-    assert!(
-        sk.points[c].pos.dist(Vec2::new(0., 5e-7)) < 1e-12,
-        "the inner arc keeps its own centre"
-    );
+    let CurveKind::Arc { c, .. } = sk.curves[sk.curve_index(&ids[2]).unwrap()].kind else { panic!("the inner rim is an arc") };
+    assert!(sk.points[c].pos.dist(Vec2::new(0., 5e-7)) < 1e-12, "the inner arc keeps its own centre");
 }
 
 /// A face's rim read again unchanged, but with its pieces numbered afresh (#22919: the pieces of
@@ -2697,16 +1561,7 @@ fn a_face_whose_edge_pieces_are_numbered_afresh_keeps_its_curve_ids() {
         let mut knots = vec![0.; 3];
         knots.extend((1..=inner).map(|i| k * i as f64 / (inner + 1) as f64));
         knots.extend([k; 3]);
-        LinkGeom::Spline {
-            pts,
-            control: true,
-            degree: 2,
-            periodic: false,
-            nurbs: Some(crate::Nurbs {
-                knots,
-                weights: vec![],
-            }),
-        }
+        LinkGeom::Spline { pts, control: true, degree: 2, periodic: false, nurbs: Some(crate::Nurbs { knots, weights: vec![] }) }
     };
     // Two bulging splines, of five and four control points as the two pieces of a cut rim have
     // as many as their lengths need, and two arcs of the unit circle closing one loop, in the
@@ -2717,124 +1572,50 @@ fn a_face_whose_edge_pieces_are_numbered_afresh_keeps_its_curve_ids() {
     // #22919), leaving the spline's start without it; `far`: how far a spline really moved.
     let read = |e: f64, gap: f64, far: f64| {
         vec![
-            spline(
-                vec![
-                    v(1., gap),
-                    v(1.4, 0.6 + e),
-                    v(1.5 + e + far, 1.5),
-                    v(0.6, 1.4),
-                    v(0., 1.),
-                ],
-                30.0 + e,
-            ),
-            LinkGeom::Arc {
-                c: Vec2::ZERO,
-                a: v(0., -1.),
-                b: v(1., 0.),
-            },
-            spline(
-                vec![v(-1., 0.), v(-1.4, -0.8), v(-0.8, -1.4 - e), v(0., -1.)],
-                20.0 - e,
-            ),
-            LinkGeom::Arc {
-                c: Vec2::ZERO,
-                a: v(0., 1.),
-                b: v(-1., 0.),
-            },
+            spline(vec![v(1., gap), v(1.4, 0.6 + e), v(1.5 + e + far, 1.5), v(0.6, 1.4), v(0., 1.)], 30.0 + e),
+            LinkGeom::Arc { c: Vec2::ZERO, a: v(0., -1.), b: v(1., 0.) },
+            spline(vec![v(-1., 0.), v(-1.4, -0.8), v(-0.8, -1.4 - e), v(0., -1.)], 20.0 - e),
+            LinkGeom::Arc { c: Vec2::ZERO, a: v(0., 1.), b: v(-1., 0.) },
         ]
     };
-    let names = |a: u8, b: u8| {
-        vec![
-            format!("rim#{a}"),
-            "rim#2".to_string(),
-            format!("rim#{b}"),
-            "rim#4".to_string(),
-        ]
-    };
+    let names = |a: u8, b: u8| vec![format!("rim#{a}"), "rim#2".to_string(), format!("rim#{b}"), "rim#4".to_string()];
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Project, face(), &read(0., 0., 0.))
-        .unwrap();
-    assert!(
-        !sk.update_link_named(&link, &read(0., 0., 0.), &names(1, 3))
-            .unwrap()
-    );
+    let link = sk.add_link(LinkKind::Project, face(), &read(0., 0., 0.)).unwrap();
+    assert!(!sk.update_link_named(&link, &read(0., 0., 0.), &names(1, 3)).unwrap());
     // Each curve's id with where it is (its geometry's spot), in id order.
     let ids = |sk: &Sketch| {
-        let mut out: Vec<(String, Vec2)> = sk
-            .link_curves(&link)
-            .into_iter()
-            .map(|c| {
-                (
-                    sk.curves[c].id.clone(),
-                    sk.curve_link_geom(c).unwrap().spot(),
-                )
-            })
-            .collect();
+        let mut out: Vec<(String, Vec2)> =
+            sk.link_curves(&link).into_iter().map(|c| (sk.curves[c].id.clone(), sk.curve_link_geom(c).unwrap().spot())).collect();
         out.sort_by(|a, b| a.0.cmp(&b.0));
         out
     };
-    let same_ids = |a: &[(String, Vec2)], b: &[(String, Vec2)]| {
-        a.len() == b.len()
-            && a.iter()
-                .zip(b)
-                .all(|(x, y)| x.0 == y.0 && x.1.dist(y.1) < 1e-6)
-    };
+    let same_ids =
+        |a: &[(String, Vec2)], b: &[(String, Vec2)]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.0 == y.0 && x.1.dist(y.1) < 1e-6);
     let saved = ids(&sk);
     assert_eq!(sk.links[0].curve_edges, names(1, 3));
 
     // Read again: rounding in the last digits, and the splines' numbers the other way round.
-    assert!(
-        !sk.update_link_named(&link, &read(1e-12, 0., 0.), &names(3, 1))
-            .unwrap(),
-        "the same rim is not rebuilt"
-    );
+    assert!(!sk.update_link_named(&link, &read(1e-12, 0., 0.), &names(3, 1)).unwrap(), "the same rim is not rebuilt");
     assert!(same_ids(&ids(&sk), &saved), "{:?}", ids(&sk));
-    assert_eq!(
-        sk.links[0].curve_edges,
-        names(3, 1),
-        "each curve takes the name its edge has now"
-    );
+    assert_eq!(sk.links[0].curve_edges, names(3, 1), "each curve takes the name its edge has now");
     // And with the first spline's start read a rounding off the arc's end as well: the link is
     // made again with the two points apart, each curve under its own id.
-    sk.update_link_named(&link, &read(1e-12, 1e-14, 0.), &names(1, 3))
-        .unwrap();
+    sk.update_link_named(&link, &read(1e-12, 1e-14, 0.), &names(1, 3)).unwrap();
     assert!(same_ids(&ids(&sk), &saved), "{:?}", ids(&sk));
     let edge_of = |sk: &Sketch, id: &str| {
-        let k = sk
-            .link_curves(&link)
-            .into_iter()
-            .position(|c| sk.curves[c].id == id)?;
+        let k = sk.link_curves(&link).into_iter().position(|c| sk.curves[c].id == id)?;
         sk.links[0].curve_edges.get(k).cloned()
     };
-    let first_spline = &saved
-        .iter()
-        .find(|(_, spot)| spot.dist(v(1.5, 1.5)) < 1e-6)
-        .unwrap()
-        .0;
-    assert_eq!(
-        edge_of(&sk, first_spline).as_deref(),
-        Some("rim#1"),
-        "{:?}",
-        sk.links[0].curve_edges
-    );
+    let first_spline = &saved.iter().find(|(_, spot)| spot.dist(v(1.5, 1.5)) < 1e-6).unwrap().0;
+    assert_eq!(edge_of(&sk, first_spline).as_deref(), Some("rim#1"), "{:?}", sk.links[0].curve_edges);
 
     // A spline that really moved is not taken for the one held: it follows.
-    sk.update_link_named(&link, &read(0., 0., 0.1), &names(3, 1))
-        .unwrap();
-    let moved = sk
-        .link_curves(&link)
-        .into_iter()
-        .find_map(|c| match &sk.curves[c].kind {
-            CurveKind::Spline { pts, .. } if sk.points[pts[0]].pos.dist(v(1., 0.)) < 1e-9 => {
-                Some(sk.points[pts[2]].pos)
-            }
-            _ => None,
-        });
-    assert!(
-        moved.is_some_and(|p| p.dist(v(1.6, 1.5)) < 1e-9),
-        "{moved:?}"
-    );
+    sk.update_link_named(&link, &read(0., 0., 0.1), &names(3, 1)).unwrap();
+    let moved = sk.link_curves(&link).into_iter().find_map(|c| match &sk.curves[c].kind {
+        CurveKind::Spline { pts, .. } if sk.points[pts[0]].pos.dist(v(1., 0.)) < 1e-9 => Some(sk.points[pts[2]].pos),
+        _ => None,
+    });
+    assert!(moved.is_some_and(|p| p.dist(v(1.6, 1.5)) < 1e-9), "{moved:?}");
 }
 
 /// The floor and the roof of a channel layer, cut square to its axis: two circles a section
@@ -2842,36 +1623,16 @@ fn a_face_whose_edge_pieces_are_numbered_afresh_keeps_its_curve_ids() {
 /// cones and tori the fit puts both about one point; where they are splines, about centres some
 /// 1e-5 mm apart.
 fn layer_section(sk: &mut Sketch, geom: &[LinkGeom]) -> (String, [String; 2]) {
-    let link = sk
-        .add_link(
-            LinkKind::Intersect,
-            LinkSource::Body {
-                body: "Layer".into(),
-            },
-            geom,
-        )
-        .unwrap();
+    let link = sk.add_link(LinkKind::Intersect, LinkSource::Body { body: "Layer".into() }, geom).unwrap();
     let circles = sk.link_curves(&link);
     assert_eq!(circles.len(), 2);
     let mut ids = Vec::new();
     for (k, c) in circles.into_iter().enumerate() {
         sk.curves[c].construction = true;
-        let CurveKind::Circle { r, .. } = sk.curves[c].kind else {
-            panic!("{:?}", sk.curves[c].kind)
-        };
-        let arc = sk
-            .add_arc(
-                Vec2::ZERO,
-                Vec2::new(0.6, r),
-                Vec2::new(-0.6, r),
-                [None; 3],
-                Some(["on_first", "on_second"][k]),
-            )
-            .unwrap();
-        sk.add_constraint(ConstraintKind::Concentric { a: c, b: arc }, None)
-            .unwrap();
-        sk.add_constraint(ConstraintKind::Equal { a: c, b: arc }, None)
-            .unwrap();
+        let CurveKind::Circle { r, .. } = sk.curves[c].kind else { panic!("{:?}", sk.curves[c].kind) };
+        let arc = sk.add_arc(Vec2::ZERO, Vec2::new(0.6, r), Vec2::new(-0.6, r), [None; 3], Some(["on_first", "on_second"][k])).unwrap();
+        sk.add_constraint(ConstraintKind::Concentric { a: c, b: arc }, None).unwrap();
+        sk.add_constraint(ConstraintKind::Equal { a: c, b: arc }, None).unwrap();
         ids.push(sk.curves[c].id.clone());
     }
     (link, [ids[0].clone(), ids[1].clone()])
@@ -2880,40 +1641,18 @@ fn layer_section(sk: &mut Sketch, geom: &[LinkGeom]) -> (String, [String; 2]) {
 /// The link read again as `geom`, rebuilt, with no constraint dropped; then each of its two
 /// circles is the one of that id, of the radius given, still a construction curve and still
 /// holding the arc drawn on it.
-fn assert_layer_section(
-    sk: &mut Sketch,
-    link: &str,
-    geom: &[LinkGeom],
-    ids: &[String; 2],
-    radii: [f64; 2],
-) {
+fn assert_layer_section(sk: &mut Sketch, link: &str, geom: &[LinkGeom], ids: &[String; 2], radii: [f64; 2]) {
     let update = sk.update_link_detail(link, geom).unwrap();
     assert!(update.rebuilt);
     assert!(update.dropped.is_empty(), "{:?}", update.dropped);
     assert_eq!(sk.constraints.len(), 4, "{:?}", sk.constraints);
     for ((id, radius), arc) in ids.iter().zip(radii).zip(["on_first", "on_second"]) {
-        let c = sk
-            .curve_index(id)
-            .unwrap_or_else(|| panic!("{id} is gone: {:?}", sk.curves));
-        assert!(
-            matches!(sk.curves[c].kind, CurveKind::Circle { r, .. } if r == radius),
-            "{id}: {:?}",
-            sk.curves[c].kind
-        );
-        assert!(
-            sk.curves[c].construction,
-            "{id} must stay out of the profiles"
-        );
+        let c = sk.curve_index(id).unwrap_or_else(|| panic!("{id} is gone: {:?}", sk.curves));
+        assert!(matches!(sk.curves[c].kind, CurveKind::Circle { r, .. } if r == radius), "{id}: {:?}", sk.curves[c].kind);
+        assert!(sk.curves[c].construction, "{id} must stay out of the profiles");
         let arc = sk.curve_index(arc).unwrap();
-        for kind in [
-            ConstraintKind::Concentric { a: c, b: arc },
-            ConstraintKind::Equal { a: c, b: arc },
-        ] {
-            assert!(
-                sk.constraints.iter().any(|k| k.kind == kind),
-                "{id}: {kind:?} is gone: {:?}",
-                sk.constraints
-            );
+        for kind in [ConstraintKind::Concentric { a: c, b: arc }, ConstraintKind::Equal { a: c, b: arc }] {
+            assert!(sk.constraints.iter().any(|k| k.kind == kind), "{id}: {kind:?} is gone: {:?}", sk.constraints);
         }
     }
 }
@@ -2923,17 +1662,8 @@ fn assert_layer_section(
 #[test]
 fn concentric_section_circles_keep_their_identity_when_their_centres_split() {
     let mut sk = Sketch::new();
-    let (link, ids) = layer_section(
-        &mut sk,
-        &[
-            LinkGeom::Circle(Vec2::ZERO, 19.0),
-            LinkGeom::Circle(Vec2::ZERO, 17.5),
-        ],
-    );
-    let split = [
-        LinkGeom::Circle(Vec2::new(3.7e-6, 7.0e-8), 17.54),
-        LinkGeom::Circle(Vec2::new(1.4e-5, 1.5e-7), 18.94),
-    ];
+    let (link, ids) = layer_section(&mut sk, &[LinkGeom::Circle(Vec2::ZERO, 19.0), LinkGeom::Circle(Vec2::ZERO, 17.5)]);
+    let split = [LinkGeom::Circle(Vec2::new(3.7e-6, 7.0e-8), 17.54), LinkGeom::Circle(Vec2::new(1.4e-5, 1.5e-7), 18.94)];
     assert_layer_section(&mut sk, &link, &split, &ids, [18.94, 17.54]);
 }
 
@@ -2942,15 +1672,9 @@ fn concentric_section_circles_keep_their_identity_when_their_centres_split() {
 #[test]
 fn concentric_section_circles_keep_their_identity_when_their_centres_merge() {
     let mut sk = Sketch::new();
-    let apart = [
-        LinkGeom::Circle(Vec2::new(1.4e-5, 1.5e-7), 18.94),
-        LinkGeom::Circle(Vec2::new(3.7e-6, 7.0e-8), 17.54),
-    ];
+    let apart = [LinkGeom::Circle(Vec2::new(1.4e-5, 1.5e-7), 18.94), LinkGeom::Circle(Vec2::new(3.7e-6, 7.0e-8), 17.54)];
     let (link, ids) = layer_section(&mut sk, &apart);
-    let merged = [
-        LinkGeom::Circle(Vec2::ZERO, 17.5),
-        LinkGeom::Circle(Vec2::ZERO, 19.0),
-    ];
+    let merged = [LinkGeom::Circle(Vec2::ZERO, 17.5), LinkGeom::Circle(Vec2::ZERO, 19.0)];
     assert_layer_section(&mut sk, &link, &merged, &ids, [19.0, 17.5]);
 }
 
@@ -2959,15 +1683,9 @@ fn concentric_section_circles_keep_their_identity_when_their_centres_merge() {
 #[test]
 fn concentric_section_circles_keep_their_identity_when_their_centres_merge_off_the_origin() {
     let mut sk = Sketch::new();
-    let apart = [
-        LinkGeom::Circle(Vec2::new(100.0 + 1.4e-5, 1.5e-7), 18.94),
-        LinkGeom::Circle(Vec2::new(100.0 + 3.7e-6, 7.0e-8), 17.54),
-    ];
+    let apart = [LinkGeom::Circle(Vec2::new(100.0 + 1.4e-5, 1.5e-7), 18.94), LinkGeom::Circle(Vec2::new(100.0 + 3.7e-6, 7.0e-8), 17.54)];
     let (link, ids) = layer_section(&mut sk, &apart);
-    let merged = [
-        LinkGeom::Circle(Vec2::new(100.0, 0.0), 17.5),
-        LinkGeom::Circle(Vec2::new(100.0, 0.0), 19.0),
-    ];
+    let merged = [LinkGeom::Circle(Vec2::new(100.0, 0.0), 17.5), LinkGeom::Circle(Vec2::new(100.0, 0.0), 19.0)];
     assert_layer_section(&mut sk, &link, &merged, &ids, [19.0, 17.5]);
 }
 
@@ -2976,13 +1694,7 @@ fn concentric_section_circles_keep_their_identity_when_their_centres_merge_off_t
 #[test]
 fn concentric_section_circles_keep_their_identity_when_their_centres_split_beside_other_geometry() {
     let mut sk = Sketch::new();
-    let (link, ids) = layer_section(
-        &mut sk,
-        &[
-            LinkGeom::Circle(Vec2::ZERO, 19.0),
-            LinkGeom::Circle(Vec2::ZERO, 17.5),
-        ],
-    );
+    let (link, ids) = layer_section(&mut sk, &[LinkGeom::Circle(Vec2::ZERO, 19.0), LinkGeom::Circle(Vec2::ZERO, 17.5)]);
     let split = [
         LinkGeom::Circle(Vec2::new(3.7e-6, 7.0e-8), 17.54),
         LinkGeom::Circle(Vec2::new(1.4e-5, 1.5e-7), 18.94),
@@ -2997,18 +1709,8 @@ fn concentric_section_circles_keep_their_identity_when_their_centres_split_besid
 #[test]
 fn concentric_section_circles_keep_their_order_when_both_resize_past_each_other() {
     let mut sk = Sketch::new();
-    let (link, ids) = layer_section(
-        &mut sk,
-        &[
-            LinkGeom::Circle(Vec2::ZERO, 28.35),
-            LinkGeom::Circle(Vec2::ZERO, 26.69),
-        ],
-    );
-    let after = [
-        LinkGeom::Circle(Vec2::ZERO, 27.09),
-        LinkGeom::Circle(Vec2::ZERO, 25.51),
-        LinkGeom::Point(Vec2::new(40.0, 0.0)),
-    ];
+    let (link, ids) = layer_section(&mut sk, &[LinkGeom::Circle(Vec2::ZERO, 28.35), LinkGeom::Circle(Vec2::ZERO, 26.69)]);
+    let after = [LinkGeom::Circle(Vec2::ZERO, 27.09), LinkGeom::Circle(Vec2::ZERO, 25.51), LinkGeom::Point(Vec2::new(40.0, 0.0))];
     assert_layer_section(&mut sk, &link, &after, &ids, [27.09, 25.51]);
 }
 
@@ -3017,36 +1719,18 @@ fn concentric_section_circles_keep_their_order_when_both_resize_past_each_other(
 /// where one new radius is an old one (a tube of 10 and 8 that becomes 8 and 6).
 #[test]
 fn concentric_circles_get_the_same_ids_updated_in_place_or_rebuilt() {
-    let before = [
-        LinkGeom::Circle(Vec2::ZERO, 10.0),
-        LinkGeom::Circle(Vec2::ZERO, 8.0),
-    ];
-    let after = [
-        LinkGeom::Circle(Vec2::ZERO, 8.0),
-        LinkGeom::Circle(Vec2::ZERO, 6.0),
-    ];
+    let before = [LinkGeom::Circle(Vec2::ZERO, 10.0), LinkGeom::Circle(Vec2::ZERO, 8.0)];
+    let after = [LinkGeom::Circle(Vec2::ZERO, 8.0), LinkGeom::Circle(Vec2::ZERO, 6.0)];
     let mut in_place = Sketch::new();
     let (link, ids) = layer_section(&mut in_place, &before);
     assert!(!in_place.update_link(&link, &after).unwrap());
     let mut rebuilt = Sketch::new();
-    assert_eq!(
-        layer_section(&mut rebuilt, &before),
-        (link.clone(), ids.clone()),
-        "two fresh sketches give the same ids"
-    );
-    let gained = [
-        after[0].clone(),
-        after[1].clone(),
-        LinkGeom::Point(Vec2::new(40.0, 0.0)),
-    ];
+    assert_eq!(layer_section(&mut rebuilt, &before), (link.clone(), ids.clone()), "two fresh sketches give the same ids");
+    let gained = [after[0].clone(), after[1].clone(), LinkGeom::Point(Vec2::new(40.0, 0.0))];
     assert_layer_section(&mut rebuilt, &link, &gained, &ids, [8.0, 6.0]);
     for (id, r) in ids.iter().zip([8.0, 6.0]) {
         let c = in_place.curve_index(id).unwrap();
-        assert!(
-            matches!(in_place.curves[c].kind, CurveKind::Circle { r: s, .. } if s == r),
-            "{id}: {:?}",
-            in_place.curves[c].kind
-        );
+        assert!(matches!(in_place.curves[c].kind, CurveKind::Circle { r: s, .. } if s == r), "{id}: {:?}", in_place.curves[c].kind);
     }
 }
 
@@ -3055,27 +1739,11 @@ fn concentric_circles_get_the_same_ids_updated_in_place_or_rebuilt() {
 #[test]
 fn of_two_concentric_circles_the_one_that_kept_its_radius_is_left() {
     let mut sk = Sketch::new();
-    let (link, ids) = layer_section(
-        &mut sk,
-        &[
-            LinkGeom::Circle(Vec2::ZERO, 4.0),
-            LinkGeom::Circle(Vec2::ZERO, 3.0),
-        ],
-    );
+    let (link, ids) = layer_section(&mut sk, &[LinkGeom::Circle(Vec2::ZERO, 4.0), LinkGeom::Circle(Vec2::ZERO, 3.0)]);
     let on_three: Vec<String> = sk.constraints[2..].iter().map(|k| k.id.clone()).collect();
-    let update = sk
-        .update_link_detail(
-            &link,
-            &[
-                LinkGeom::Circle(Vec2::ZERO, 4.0),
-                LinkGeom::Point(Vec2::new(40.0, 0.0)),
-            ],
-        )
-        .unwrap();
+    let update = sk.update_link_detail(&link, &[LinkGeom::Circle(Vec2::ZERO, 4.0), LinkGeom::Point(Vec2::new(40.0, 0.0))]).unwrap();
     assert_eq!(update.dropped, on_three);
-    let four = sk
-        .curve_index(&ids[0])
-        .expect("the circle of 4 keeps its id");
+    let four = sk.curve_index(&ids[0]).expect("the circle of 4 keeps its id");
     assert!(matches!(sk.curves[four].kind, CurveKind::Circle { r, .. } if r == 4.0));
     assert!(sk.curve_index(&ids[1]).is_none());
 }
@@ -3085,25 +1753,14 @@ fn of_two_concentric_circles_the_one_that_kept_its_radius_is_left() {
 #[test]
 fn the_concentric_circle_left_is_the_nearest_old_one() {
     let mut sk = Sketch::new();
-    let (link, ids) = layer_section(
-        &mut sk,
-        &[
-            LinkGeom::Circle(Vec2::ZERO, 19.0),
-            LinkGeom::Circle(Vec2::ZERO, 17.5),
-        ],
-    );
+    let (link, ids) = layer_section(&mut sk, &[LinkGeom::Circle(Vec2::ZERO, 19.0), LinkGeom::Circle(Vec2::ZERO, 17.5)]);
     let on_roof: Vec<String> = sk.constraints[..2].iter().map(|k| k.id.clone()).collect();
-    let update = sk
-        .update_link_detail(&link, &[LinkGeom::Circle(Vec2::new(3.7e-6, 7.0e-8), 17.54)])
-        .unwrap();
+    let update = sk.update_link_detail(&link, &[LinkGeom::Circle(Vec2::new(3.7e-6, 7.0e-8), 17.54)]).unwrap();
     assert_eq!(update.dropped, on_roof);
     assert_eq!(sk.link_curves(&link).len(), 1);
     let floor = sk.curve_index(&ids[1]).expect("the floor keeps its id");
     assert!(matches!(sk.curves[floor].kind, CurveKind::Circle { r, .. } if r == 17.54));
-    assert!(
-        sk.curve_index(&ids[0]).is_none(),
-        "the roof's circle is gone"
-    );
+    assert!(sk.curve_index(&ids[0]).is_none(), "the roof's circle is gone");
     let arc = sk.curve_index("on_second").unwrap();
     assert_eq!(sk.constraints.len(), 2, "{:?}", sk.constraints);
     assert!(
@@ -3119,18 +1776,8 @@ fn the_concentric_circle_left_is_the_nearest_old_one() {
 #[test]
 fn two_concentric_circles_read_again_as_three_keep_their_order() {
     let mut sk = Sketch::new();
-    let (link, ids) = layer_section(
-        &mut sk,
-        &[
-            LinkGeom::Circle(Vec2::ZERO, 28.35),
-            LinkGeom::Circle(Vec2::ZERO, 26.69),
-        ],
-    );
-    let three = [
-        LinkGeom::Circle(Vec2::ZERO, 27.09),
-        LinkGeom::Circle(Vec2::ZERO, 25.51),
-        LinkGeom::Circle(Vec2::ZERO, 5.0),
-    ];
+    let (link, ids) = layer_section(&mut sk, &[LinkGeom::Circle(Vec2::ZERO, 28.35), LinkGeom::Circle(Vec2::ZERO, 26.69)]);
+    let three = [LinkGeom::Circle(Vec2::ZERO, 27.09), LinkGeom::Circle(Vec2::ZERO, 25.51), LinkGeom::Circle(Vec2::ZERO, 5.0)];
     assert_layer_section(&mut sk, &link, &three, &ids, [27.09, 25.51]);
     assert_eq!(sk.link_curves(&link).len(), 3);
 }
@@ -3140,15 +1787,9 @@ fn two_concentric_circles_read_again_as_three_keep_their_order() {
 #[test]
 fn concentric_section_circles_keep_their_identity_when_their_centres_merge_and_move() {
     let mut sk = Sketch::new();
-    let apart = [
-        LinkGeom::Circle(Vec2::new(1.4e-5, 1.5e-7), 18.94),
-        LinkGeom::Circle(Vec2::new(3.7e-6, 7.0e-8), 17.54),
-    ];
+    let apart = [LinkGeom::Circle(Vec2::new(1.4e-5, 1.5e-7), 18.94), LinkGeom::Circle(Vec2::new(3.7e-6, 7.0e-8), 17.54)];
     let (link, ids) = layer_section(&mut sk, &apart);
-    let moved = [
-        LinkGeom::Circle(Vec2::new(5.0, 0.0), 17.5),
-        LinkGeom::Circle(Vec2::new(5.0, 0.0), 19.0),
-    ];
+    let moved = [LinkGeom::Circle(Vec2::new(5.0, 0.0), 17.5), LinkGeom::Circle(Vec2::new(5.0, 0.0), 19.0)];
     assert_layer_section(&mut sk, &link, &moved, &ids, [19.0, 17.5]);
 }
 
@@ -3160,35 +1801,15 @@ fn a_held_concentric_circle_takes_the_one_left_before_a_free_one() {
     let link = sk
         .add_link(
             LinkKind::Intersect,
-            LinkSource::Body {
-                body: "Layer".into(),
-            },
-            &[
-                LinkGeom::Circle(Vec2::ZERO, 19.0),
-                LinkGeom::Circle(Vec2::ZERO, 18.95),
-            ],
+            LinkSource::Body { body: "Layer".into() },
+            &[LinkGeom::Circle(Vec2::ZERO, 19.0), LinkGeom::Circle(Vec2::ZERO, 18.95)],
         )
         .unwrap();
-    let held = sk
-        .link_curves(&link)
-        .into_iter()
-        .find(|c| matches!(sk.curves[*c].kind, CurveKind::Circle { r, .. } if r == 19.0))
-        .unwrap();
+    let held = sk.link_curves(&link).into_iter().find(|c| matches!(sk.curves[*c].kind, CurveKind::Circle { r, .. } if r == 19.0)).unwrap();
     let id = sk.curves[held].id.clone();
-    let arc = sk
-        .add_arc(
-            Vec2::ZERO,
-            Vec2::new(0.6, 19.0),
-            Vec2::new(-0.6, 19.0),
-            [None; 3],
-            Some("on_held"),
-        )
-        .unwrap();
-    sk.add_constraint(ConstraintKind::Concentric { a: held, b: arc }, None)
-        .unwrap();
-    let update = sk
-        .update_link_detail(&link, &[LinkGeom::Circle(Vec2::ZERO, 18.97)])
-        .unwrap();
+    let arc = sk.add_arc(Vec2::ZERO, Vec2::new(0.6, 19.0), Vec2::new(-0.6, 19.0), [None; 3], Some("on_held")).unwrap();
+    sk.add_constraint(ConstraintKind::Concentric { a: held, b: arc }, None).unwrap();
+    let update = sk.update_link_detail(&link, &[LinkGeom::Circle(Vec2::ZERO, 18.97)]).unwrap();
     assert!(update.dropped.is_empty(), "{:?}", update.dropped);
     let c = sk.curve_index(&id).expect("the held circle keeps its id");
     assert!(matches!(sk.curves[c].kind, CurveKind::Circle { r, .. } if r == 18.97));
@@ -3199,18 +1820,8 @@ fn a_held_concentric_circle_takes_the_one_left_before_a_free_one() {
 #[test]
 fn a_large_circle_and_a_hole_beside_its_centre_keep_their_ids() {
     let mut sk = Sketch::new();
-    let (link, ids) = layer_section(
-        &mut sk,
-        &[
-            LinkGeom::Circle(Vec2::ZERO, 1.0e6),
-            LinkGeom::Circle(Vec2::new(5.0, 0.0), 1.0),
-        ],
-    );
-    let after = [
-        LinkGeom::Circle(Vec2::new(5.0, 0.0), 1.5),
-        LinkGeom::Circle(Vec2::ZERO, 1.1e6),
-        LinkGeom::Point(Vec2::new(40.0, 0.0)),
-    ];
+    let (link, ids) = layer_section(&mut sk, &[LinkGeom::Circle(Vec2::ZERO, 1.0e6), LinkGeom::Circle(Vec2::new(5.0, 0.0), 1.0)]);
+    let after = [LinkGeom::Circle(Vec2::new(5.0, 0.0), 1.5), LinkGeom::Circle(Vec2::ZERO, 1.1e6), LinkGeom::Point(Vec2::new(40.0, 0.0))];
     assert_layer_section(&mut sk, &link, &after, &ids, [1.1e6, 1.5]);
 }
 
@@ -3222,31 +1833,18 @@ fn concentric_circles_keep_their_line_type_through_a_rebuild() {
     let link = sk
         .add_link(
             LinkKind::Intersect,
-            LinkSource::Body {
-                body: "Layer".into(),
-            },
-            &[
-                LinkGeom::Circle(Vec2::ZERO, 10.0),
-                LinkGeom::Circle(Vec2::ZERO, 8.0),
-            ],
+            LinkSource::Body { body: "Layer".into() },
+            &[LinkGeom::Circle(Vec2::ZERO, 10.0), LinkGeom::Circle(Vec2::ZERO, 8.0)],
         )
         .unwrap();
     let circles = sk.link_curves(&link);
     sk.curves[circles[1]].construction = true;
     let ids: Vec<String> = circles.iter().map(|c| sk.curves[*c].id.clone()).collect();
-    let after = [
-        LinkGeom::Circle(Vec2::ZERO, 8.0),
-        LinkGeom::Circle(Vec2::ZERO, 6.0),
-        LinkGeom::Point(Vec2::new(40.0, 0.0)),
-    ];
+    let after = [LinkGeom::Circle(Vec2::ZERO, 8.0), LinkGeom::Circle(Vec2::ZERO, 6.0), LinkGeom::Point(Vec2::new(40.0, 0.0))];
     assert!(sk.update_link(&link, &after).unwrap());
     for (id, (radius, construction)) in ids.iter().zip([(8.0, false), (6.0, true)]) {
         let c = &sk.curves[sk.curve_index(id).unwrap_or_else(|| panic!("{id} is gone"))];
-        assert!(
-            matches!(c.kind, CurveKind::Circle { r, .. } if r == radius),
-            "{id}: {:?}",
-            c.kind
-        );
+        assert!(matches!(c.kind, CurveKind::Circle { r, .. } if r == radius), "{id}: {:?}", c.kind);
         assert_eq!(c.construction, construction, "{id}");
     }
 }
@@ -3259,50 +1857,18 @@ fn a_free_circle_not_told_from_a_held_one_does_not_take_its_place() {
     let link = sk
         .add_link(
             LinkKind::Intersect,
-            LinkSource::Body {
-                body: "Layer".into(),
-            },
-            &[
-                LinkGeom::Circle(Vec2::ZERO, 3.0),
-                LinkGeom::Circle(Vec2::ZERO, 3.0 + 1e-8),
-            ],
+            LinkSource::Body { body: "Layer".into() },
+            &[LinkGeom::Circle(Vec2::ZERO, 3.0), LinkGeom::Circle(Vec2::ZERO, 3.0 + 1e-8)],
         )
         .unwrap();
     let circles = sk.link_curves(&link);
     assert_eq!(circles.len(), 2);
     let ids: Vec<String> = circles.iter().map(|c| sk.curves[*c].id.clone()).collect();
-    let arc = sk
-        .add_arc(
-            Vec2::ZERO,
-            Vec2::new(0.6, 3.0),
-            Vec2::new(-0.6, 3.0),
-            [None; 3],
-            Some("on_held"),
-        )
-        .unwrap();
-    sk.add_constraint(
-        ConstraintKind::Concentric {
-            a: circles[0],
-            b: arc,
-        },
-        None,
-    )
-    .unwrap();
-    let update = sk
-        .update_link_detail(
-            &link,
-            &[
-                LinkGeom::Circle(Vec2::ZERO, 3.1),
-                LinkGeom::Point(Vec2::new(40.0, 0.0)),
-            ],
-        )
-        .unwrap();
+    let arc = sk.add_arc(Vec2::ZERO, Vec2::new(0.6, 3.0), Vec2::new(-0.6, 3.0), [None; 3], Some("on_held")).unwrap();
+    sk.add_constraint(ConstraintKind::Concentric { a: circles[0], b: arc }, None).unwrap();
+    let update = sk.update_link_detail(&link, &[LinkGeom::Circle(Vec2::ZERO, 3.1), LinkGeom::Point(Vec2::new(40.0, 0.0))]).unwrap();
     assert!(update.rebuilt);
-    assert!(
-        ids.iter().all(|id| sk.curve_index(id).is_none()),
-        "{:?}",
-        sk.curves
-    );
+    assert!(ids.iter().all(|id| sk.curve_index(id).is_none()), "{:?}", sk.curves);
 }
 
 /// A circle that kept its radius keeps it beside one halfway between two new ones: of old 5 and
@@ -3310,57 +1876,27 @@ fn a_free_circle_not_told_from_a_held_one_does_not_take_its_place() {
 #[test]
 fn concentric_circles_pair_what_every_best_pairing_agrees_on() {
     let old = [(0, 5.0, true), (1, 9.0, true)];
-    assert_eq!(
-        pair_by_radius(&old, &[(0, 5.0), (1, 8.0), (2, 10.0)]),
-        Some(vec![(0, 0)])
-    );
+    assert_eq!(pair_by_radius(&old, &[(0, 5.0), (1, 8.0), (2, 10.0)]), Some(vec![(0, 0)]));
     // old 3 and 4, new 1, 4 and 6: the order kept, the radii moved least (#14249).
-    assert_eq!(
-        pair_by_radius(
-            &[(0, 3.0, false), (1, 4.0, false)],
-            &[(0, 1.0), (1, 4.0), (2, 6.0)]
-        ),
-        Some(vec![(0, 0), (1, 1)])
-    );
+    assert_eq!(pair_by_radius(&[(0, 3.0, false), (1, 4.0, false)], &[(0, 1.0), (1, 4.0), (2, 6.0)]), Some(vec![(0, 0), (1, 1)]));
     // one old circle halfway between two new ones: neither.
-    assert_eq!(
-        pair_by_radius(&[(0, 3.0, false)], &[(0, 2.0), (1, 4.0)]),
-        Some(vec![])
-    );
+    assert_eq!(pair_by_radius(&[(0, 3.0, false)], &[(0, 2.0), (1, 4.0)]), Some(vec![]));
     // a held circle is paired before a free one nearer.
-    assert_eq!(
-        pair_by_radius(&[(0, 18.95, false), (1, 19.0, true)], &[(0, 18.97)]),
-        Some(vec![(1, 0)])
-    );
+    assert_eq!(pair_by_radius(&[(0, 18.95, false), (1, 19.0, true)], &[(0, 18.97)]), Some(vec![(1, 0)]));
     // as many of each: by rank.
-    assert_eq!(
-        pair_by_radius(&[(0, 10.0, false), (1, 8.0, false)], &[(0, 6.0), (1, 8.0)]),
-        Some(vec![(1, 0), (0, 1)])
-    );
+    assert_eq!(pair_by_radius(&[(0, 10.0, false), (1, 8.0, false)], &[(0, 6.0), (1, 8.0)]), Some(vec![(1, 0), (0, 1)]));
 }
 
 /// What cannot be told apart is not paired, and hostile input is no crash: radii not apart, not
 /// numbers or infinite, an empty side, more than MAX_FAMILY circles a side.
 #[test]
 fn concentric_circles_that_cannot_be_told_apart_are_not_paired() {
-    assert_eq!(
-        pair_by_radius(&[(0, 3.0, false), (1, 3.0, false)], &[(0, 3.0)]),
-        Some(vec![])
-    );
-    assert_eq!(
-        pair_by_radius(&[(0, f64::NAN, false), (1, 3.0, false)], &[(0, 3.0)]),
-        Some(vec![(1, 0)])
-    );
+    assert_eq!(pair_by_radius(&[(0, 3.0, false), (1, 3.0, false)], &[(0, 3.0)]), Some(vec![]));
+    assert_eq!(pair_by_radius(&[(0, f64::NAN, false), (1, 3.0, false)], &[(0, 3.0)]), Some(vec![(1, 0)]));
     // two circles of one radius: the third is still paired.
     let old = [(0, 8.0, false), (1, 8.0, false), (2, 10.0, true)];
-    assert_eq!(
-        pair_by_radius(&old, &[(0, 8.2), (1, 8.2), (2, 10.3)]),
-        Some(vec![(2, 2)])
-    );
-    assert_eq!(
-        pair_by_radius(&[(0, f64::INFINITY, false)], &[(0, 3.0), (1, 4.0)]),
-        Some(vec![])
-    );
+    assert_eq!(pair_by_radius(&old, &[(0, 8.2), (1, 8.2), (2, 10.3)]), Some(vec![(2, 2)]));
+    assert_eq!(pair_by_radius(&[(0, f64::INFINITY, false)], &[(0, 3.0), (1, 4.0)]), Some(vec![]));
     assert_eq!(pair_by_radius(&[], &[(0, 3.0)]), Some(vec![]));
     assert_eq!(pair_by_radius(&[(0, 3.0, false)], &[]), Some(vec![]));
     let many: Vec<(usize, f64)> = (0..=MAX_FAMILY).map(|i| (i, 1.0 + i as f64)).collect();
@@ -3372,41 +1908,21 @@ fn concentric_circles_that_cannot_be_told_apart_are_not_paired() {
 /// matching circles does not cut off a large, ordinary link.
 #[test]
 fn a_rebuilt_link_of_many_held_holes_drops_nothing() {
-    let mut holes: Vec<LinkGeom> = (0..1500)
-        .map(|i| {
-            LinkGeom::Circle(
-                Vec2::new(f64::from(i % 50) * 3.0, f64::from(i / 50) * 3.0),
-                1.0,
-            )
-        })
-        .collect();
+    let mut holes: Vec<LinkGeom> = (0..1500).map(|i| LinkGeom::Circle(Vec2::new(f64::from(i % 50) * 3.0, f64::from(i / 50) * 3.0), 1.0)).collect();
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(
-            LinkKind::Intersect,
-            LinkSource::Body {
-                body: "Plate".into(),
-            },
-            &holes,
-        )
-        .unwrap();
+    let link = sk.add_link(LinkKind::Intersect, LinkSource::Body { body: "Plate".into() }, &holes).unwrap();
     let circles = sk.link_curves(&link);
     assert_eq!(circles.len(), 1500);
     for pair in circles.chunks(2) {
         if let [a, b] = pair {
-            sk.add_constraint(ConstraintKind::Equal { a: *a, b: *b }, None)
-                .unwrap();
+            sk.add_constraint(ConstraintKind::Equal { a: *a, b: *b }, None).unwrap();
         }
     }
     let ids: Vec<String> = circles.iter().map(|c| sk.curves[*c].id.clone()).collect();
     holes.push(LinkGeom::Point(Vec2::new(1.5, 1.5)));
     let update = sk.update_link_detail(&link, &holes).unwrap();
     assert!(update.rebuilt);
-    assert!(
-        update.dropped.is_empty(),
-        "{} dropped",
-        update.dropped.len()
-    );
+    assert!(update.dropped.is_empty(), "{} dropped", update.dropped.len());
     assert!(ids.iter().all(|id| sk.curve_index(id).is_some()));
 }
 
@@ -3418,38 +1934,13 @@ fn a_saved_face_arc_keeps_its_two_curve_ids_when_read_whole() {
     let join = Vec2::new(-5.0, 0.0);
     let end = Vec2::new(0.0, -5.0);
     let chord = LinkGeom::Line(end, start);
-    let saved = [
-        LinkGeom::Arc {
-            c: center,
-            a: start,
-            b: join,
-        },
-        LinkGeom::Arc {
-            c: center,
-            a: join,
-            b: end,
-        },
-        chord.clone(),
-    ];
+    let saved = [LinkGeom::Arc { c: center, a: start, b: join }, LinkGeom::Arc { c: center, a: join, b: end }, chord.clone()];
     let link = sketch.add_link(LinkKind::Project, face(), &saved).unwrap();
-    let ids = |sketch: &Sketch| {
-        sketch
-            .link_curves(&link)
-            .iter()
-            .map(|index| sketch.curves[*index].id.clone())
-            .collect::<Vec<_>>()
-    };
+    let ids = |sketch: &Sketch| sketch.link_curves(&link).iter().map(|index| sketch.curves[*index].id.clone()).collect::<Vec<_>>();
     let before = ids(&sketch);
     let mut changed_arc = sketch.clone();
 
-    let fresh = [
-        LinkGeom::Arc {
-            c: center,
-            a: start,
-            b: end,
-        },
-        chord,
-    ];
+    let fresh = [LinkGeom::Arc { c: center, a: start, b: end }, chord];
     sketch.update_link(&link, &fresh).unwrap();
     assert_eq!(ids(&sketch), before);
     let profiles = crate::find_profiles(&sketch);
@@ -3458,14 +1949,7 @@ fn a_saved_face_arc_keeps_its_two_curve_ids_when_read_whole() {
     assert!((profiles[0].area - major_area).abs() < 1e-9);
 
     // Swapping the ends gives the complementary arc. The saved split is outside it.
-    let other = [
-        LinkGeom::Arc {
-            c: center,
-            a: end,
-            b: start,
-        },
-        LinkGeom::Line(start, end),
-    ];
+    let other = [LinkGeom::Arc { c: center, a: end, b: start }, LinkGeom::Line(start, end)];
     changed_arc.update_link(&link, &other).unwrap();
     assert_eq!(ids(&changed_arc).len(), 2);
     let profiles = crate::find_profiles(&changed_arc);
@@ -3476,11 +1960,7 @@ fn a_saved_face_arc_keeps_its_two_curve_ids_when_read_whole() {
 
 /// `build_link` before #28863, to compare with: each new point and curve id searched the whole
 /// sketch (`add_point`, `fresh`).
-fn build_link_one_id_at_a_time(
-    sk: &mut Sketch,
-    id: &str,
-    lay: &Layout,
-) -> Result<Vec<Option<usize>>> {
+fn build_link_one_id_at_a_time(sk: &mut Sketch, id: &str, lay: &Layout) -> Result<Vec<Option<usize>>> {
     if sk.curves.len().saturating_add(lay.curves.len()) > crate::limits::max_curves() {
         return Err(SketchError::TooLarge);
     }
@@ -3489,11 +1969,7 @@ fn build_link_one_id_at_a_time(
         if let Some(Some(i)) = idx.get(li) {
             return Ok(*i);
         }
-        let p = lay
-            .pts
-            .get(li)
-            .copied()
-            .ok_or_else(|| SketchError::Invalid("link point".into()))?;
+        let p = lay.pts.get(li).copied().ok_or_else(|| SketchError::Invalid("link point".into()))?;
         let i = sk.add_point(p, None)?;
         if let Some(sp) = sk.points.get_mut(i) {
             sp.fixed = true;
@@ -3506,62 +1982,18 @@ fn build_link_one_id_at_a_time(
     };
     for c in &lay.curves {
         let (kind, prefix) = match *c {
-            LCurve::Line(a, b) => (
-                CurveKind::Line {
-                    a: point(sk, a)?,
-                    b: point(sk, b)?,
-                },
-                "l",
-            ),
-            LCurve::Circle(c, r) => (
-                CurveKind::Circle {
-                    c: point(sk, c)?,
-                    r,
-                },
-                "c",
-            ),
-            LCurve::Arc(c, a, b) => (
-                CurveKind::Arc {
-                    c: point(sk, c)?,
-                    a: point(sk, a)?,
-                    b: point(sk, b)?,
-                },
-                "a",
-            ),
-            LCurve::Conic(a, b, x, rho) => (
-                CurveKind::Conic {
-                    a: point(sk, a)?,
-                    b: point(sk, b)?,
-                    apex: point(sk, x)?,
-                    rho,
-                },
-                "n",
-            ),
-            LCurve::Ellipse(c, m, r) => (
-                CurveKind::Ellipse {
-                    c: point(sk, c)?,
-                    m: point(sk, m)?,
-                    r,
-                },
-                "e",
-            ),
+            LCurve::Line(a, b) => (CurveKind::Line { a: point(sk, a)?, b: point(sk, b)? }, "l"),
+            LCurve::Circle(c, r) => (CurveKind::Circle { c: point(sk, c)?, r }, "c"),
+            LCurve::Arc(c, a, b) => (CurveKind::Arc { c: point(sk, c)?, a: point(sk, a)?, b: point(sk, b)? }, "a"),
+            LCurve::Conic(a, b, x, rho) => (CurveKind::Conic { a: point(sk, a)?, b: point(sk, b)?, apex: point(sk, x)?, rho }, "n"),
+            LCurve::Ellipse(c, m, r) => (CurveKind::Ellipse { c: point(sk, c)?, m: point(sk, m)?, r }, "e"),
             LCurve::Spline(a, b, f, n, control, degree, periodic, ref nurbs) => {
                 let mut pts = vec![point(sk, a)?];
                 for i in f..f + n {
                     pts.push(point(sk, i)?);
                 }
                 pts.push(point(sk, b)?);
-                (
-                    CurveKind::Spline {
-                        pts,
-                        control,
-                        degree,
-                        periodic,
-                        nurbs: nurbs.clone(),
-                        handles: Vec::new(),
-                    },
-                    "s",
-                )
+                (CurveKind::Spline { pts, control, degree, periodic, nurbs: nurbs.clone(), handles: Vec::new() }, "s")
             }
         };
         let cid = sk.fresh(prefix)?;
@@ -3598,28 +2030,11 @@ fn a_link_gets_the_ids_one_at_a_time_gave_without_searching_the_sketch_for_them(
     let mut geom = crate::text_geometry("Ag8", Vec2::ZERO, 10.0, 0.0).unwrap();
     geom.extend([
         LinkGeom::Circle(Vec2::new(40.0, 0.0), 3.0),
-        LinkGeom::Arc {
-            c: Vec2::new(50.0, 0.0),
-            a: Vec2::new(53.0, 0.0),
-            b: Vec2::new(50.0, 3.0),
-        },
-        LinkGeom::Conic {
-            a: Vec2::new(60.0, 0.0),
-            apex: Vec2::new(62.0, 4.0),
-            b: Vec2::new(64.0, 0.0),
-            rho: 0.5,
-        },
-        LinkGeom::Ellipse {
-            c: Vec2::new(70.0, 0.0),
-            major: Vec2::new(74.0, 0.0),
-            minor: 2.0,
-        },
+        LinkGeom::Arc { c: Vec2::new(50.0, 0.0), a: Vec2::new(53.0, 0.0), b: Vec2::new(50.0, 3.0) },
+        LinkGeom::Conic { a: Vec2::new(60.0, 0.0), apex: Vec2::new(62.0, 4.0), b: Vec2::new(64.0, 0.0), rho: 0.5 },
+        LinkGeom::Ellipse { c: Vec2::new(70.0, 0.0), major: Vec2::new(74.0, 0.0), minor: 2.0 },
         LinkGeom::Spline {
-            pts: vec![
-                Vec2::new(80.0, 0.0),
-                Vec2::new(82.0, 3.0),
-                Vec2::new(84.0, 0.0),
-            ],
+            pts: vec![Vec2::new(80.0, 0.0), Vec2::new(82.0, 3.0), Vec2::new(84.0, 0.0)],
             control: false,
             degree: 3,
             periodic: false,
@@ -3631,24 +2046,13 @@ fn a_link_gets_the_ids_one_at_a_time_gave_without_searching_the_sketch_for_them(
     let (mut batched, mut one_by_one) = (base.clone(), base);
     crate::tests::take_id_scans();
     let made = batched.build_link("j1", &lay).unwrap();
-    assert_eq!(
-        crate::tests::take_id_scans(),
-        0,
-        "searches of the whole sketch for an id"
-    );
+    assert_eq!(crate::tests::take_id_scans(), 0, "searches of the whole sketch for an id");
     let before = build_link_one_id_at_a_time(&mut one_by_one, "j1", &lay).unwrap();
-    assert!(
-        crate::tests::take_id_scans() >= lay.curves.len() + lay.pts.len(),
-        "one search per entity before"
-    );
+    assert!(crate::tests::take_id_scans() >= lay.curves.len() + lay.pts.len(), "one search per entity before");
     assert_eq!(made, before);
     assert_eq!(batched, one_by_one, "the same entities and ids");
     for prefix in ["p", "l", "c", "a", "n", "e", "s"] {
-        assert_eq!(
-            batched.fresh(prefix).unwrap(),
-            one_by_one.fresh(prefix).unwrap(),
-            "the counters carry on alike"
-        );
+        assert_eq!(batched.fresh(prefix).unwrap(), one_by_one.fresh(prefix).unwrap(), "the counters carry on alike");
     }
 }
 
@@ -3667,14 +2071,8 @@ fn a_link_past_the_point_limit_is_refused_at_the_same_point_as_before() {
     }
     let lay = layout(&square(1.0), LinkKind::Project).unwrap();
     let (mut batched, mut one_by_one) = (base.clone(), base);
-    assert!(matches!(
-        batched.build_link("j1", &lay),
-        Err(SketchError::TooLarge)
-    ));
-    assert!(matches!(
-        build_link_one_id_at_a_time(&mut one_by_one, "j1", &lay),
-        Err(SketchError::TooLarge)
-    ));
+    assert!(matches!(batched.build_link("j1", &lay), Err(SketchError::TooLarge)));
+    assert!(matches!(build_link_one_id_at_a_time(&mut one_by_one, "j1", &lay), Err(SketchError::TooLarge)));
     assert_eq!((batched.points.len(), batched.curves.len()), (max, 2));
     assert_eq!(batched, one_by_one, "the same entities before the refusal");
 }
@@ -3687,11 +2085,7 @@ mod first_use {
 
     /// The numbering before #28652, kept as the reference: `order` by `contains`, each place by
     /// `position`. `compared` counts the entries those scans read.
-    fn old_numbering(
-        lay: &Layout,
-        probe: &[usize],
-        compared: &mut usize,
-    ) -> (Vec<usize>, Vec<usize>) {
+    fn old_numbering(lay: &Layout, probe: &[usize], compared: &mut usize) -> (Vec<usize>, Vec<usize>) {
         let mut order: Vec<usize> = Vec::new();
         let mut find = |order: &[usize], i: usize| {
             let hit = order.iter().position(|q| *q == i);
@@ -3705,9 +2099,7 @@ mod first_use {
                 LCurve::Arc(c, a, b) => vec![c, a, b],
                 LCurve::Conic(a, b, x, _) => vec![a, b, x],
                 LCurve::Ellipse(c, m, _) => vec![c, m],
-                LCurve::Spline(a, b, f, n, ..) => {
-                    std::iter::once(a).chain(f..f + n).chain([b]).collect()
-                }
+                LCurve::Spline(a, b, f, n, ..) => std::iter::once(a).chain(f..f + n).chain([b]).collect(),
             };
             for i in used {
                 if find(&order, i).is_none() {
@@ -3720,22 +2112,13 @@ mod first_use {
                 order.push(*i);
             }
         }
-        let places = probe
-            .iter()
-            .map(|i| find(&order, *i).unwrap_or(usize::MAX))
-            .collect();
+        let places = probe.iter().map(|i| find(&order, *i).unwrap_or(usize::MAX)).collect();
         (order, places)
     }
 
     fn new_numbering(lay: &Layout, probe: &[usize]) -> (Vec<usize>, Vec<usize>) {
         let (order, place) = first_use_order(lay);
-        (
-            order,
-            probe
-                .iter()
-                .map(|i| place.get(i).copied().unwrap_or(usize::MAX))
-                .collect(),
-        )
+        (order, probe.iter().map(|i| place.get(i).copied().unwrap_or(usize::MAX)).collect())
     }
 
     /// Random geometry on a coarse grid, so points are shared, repeated and dropped: every kind
@@ -3748,34 +2131,13 @@ mod first_use {
                 1 => LinkGeom::Circle(p(rng), 1.0 + rng.next()),
                 2 => {
                     let c = p(rng);
-                    LinkGeom::Arc {
-                        c,
-                        a: c + Vec2::new(2.0, 0.0),
-                        b: c + Vec2::new(0.0, 2.0),
-                    }
+                    LinkGeom::Arc { c, a: c + Vec2::new(2.0, 0.0), b: c + Vec2::new(0.0, 2.0) }
                 }
-                3 => LinkGeom::Conic {
-                    a: p(rng),
-                    apex: p(rng) + Vec2::new(0.5, 0.5),
-                    b: p(rng),
-                    rho: 0.5,
-                },
-                4 => LinkGeom::Ellipse {
-                    c: p(rng),
-                    major: p(rng) + Vec2::new(0.25, 0.0),
-                    minor: 0.5,
-                },
+                3 => LinkGeom::Conic { a: p(rng), apex: p(rng) + Vec2::new(0.5, 0.5), b: p(rng), rho: 0.5 },
+                4 => LinkGeom::Ellipse { c: p(rng), major: p(rng) + Vec2::new(0.25, 0.0), minor: 0.5 },
                 5 => {
-                    let pts = (0..2 + (rng.next() * 4.0) as usize)
-                        .map(|_| p(rng) + Vec2::new(rng.next(), rng.next()))
-                        .collect();
-                    LinkGeom::Spline {
-                        pts,
-                        control: false,
-                        degree: 3,
-                        periodic: false,
-                        nurbs: None,
-                    }
+                    let pts = (0..2 + (rng.next() * 4.0) as usize).map(|_| p(rng) + Vec2::new(rng.next(), rng.next())).collect();
+                    LinkGeom::Spline { pts, control: false, degree: 3, periodic: false, nurbs: None }
                 }
                 6 => LinkGeom::Point(p(rng)),
                 7 => LinkGeom::Line(Vec2::new(f64::NAN, 0.0), p(rng)),
@@ -3791,25 +2153,15 @@ mod first_use {
         for round in 0..300 {
             let geom = random_geom(&mut rng, 1 + round % 40);
             for kind in [LinkKind::Project, LinkKind::Intersect] {
-                let Ok(lay) = layout(&geom, kind) else {
-                    continue;
-                };
+                let Ok(lay) = layout(&geom, kind) else { continue };
                 // Every point, and indices past the end that neither numbering holds.
                 let probe: Vec<usize> = (0..lay.pts.len() + 3).chain([usize::MAX]).collect();
-                assert_eq!(
-                    new_numbering(&lay, &probe),
-                    old_numbering(&lay, &probe, &mut 0),
-                    "round {round} {kind:?}"
-                );
+                assert_eq!(new_numbering(&lay, &probe), old_numbering(&lay, &probe, &mut 0), "round {round} {kind:?}");
                 layouts += 1;
             }
         }
         assert!(layouts > 500);
-        let empty = Layout {
-            pts: Vec::new(),
-            lone: Vec::new(),
-            curves: Vec::new(),
-        };
+        let empty = Layout { pts: Vec::new(), lone: Vec::new(), curves: Vec::new() };
         assert_eq!(new_numbering(&empty, &[0]), (Vec::new(), vec![usize::MAX]));
     }
 
@@ -3821,12 +2173,7 @@ mod first_use {
             (0..4000)
                 .map(|k| {
                     let x = f64::from(k);
-                    LinkGeom::Conic {
-                        a: Vec2::new(x, 0.0) + by,
-                        apex: Vec2::new(x + 0.5, 0.5) + by,
-                        b: Vec2::new(x + 1.0, 0.0) + by,
-                        rho: 0.5,
-                    }
+                    LinkGeom::Conic { a: Vec2::new(x, 0.0) + by, apex: Vec2::new(x + 0.5, 0.5) + by, b: Vec2::new(x + 1.0, 0.0) + by, rho: 0.5 }
                 })
                 .collect()
         };
@@ -3834,39 +2181,14 @@ mod first_use {
         // A point of the sketch's own first, and a second link after: the link's points are a
         // run in the middle of the sketch's.
         sk.add_point(Vec2::new(-5.0, -5.0), None).unwrap();
-        let link = sk
-            .add_link(
-                LinkKind::Project,
-                LinkSource::Edge {
-                    body: "Label".into(),
-                    at: Vec3::ZERO,
-                },
-                &chain(Vec2::ZERO),
-            )
-            .unwrap();
-        sk.add_link(
-            LinkKind::Project,
-            LinkSource::Edge {
-                body: "Other".into(),
-                at: Vec3::ZERO,
-            },
-            &square(50.0),
-        )
-        .unwrap();
+        let link = sk.add_link(LinkKind::Project, LinkSource::Edge { body: "Label".into(), at: Vec3::ZERO }, &chain(Vec2::ZERO)).unwrap();
+        sk.add_link(LinkKind::Project, LinkSource::Edge { body: "Other".into(), at: Vec3::ZERO }, &square(50.0)).unwrap();
         let points = sk.link_points(&link);
         assert_eq!(points.len(), 8001);
         for pi in 0..sk.points.len() {
-            assert_eq!(
-                points.binary_search(&pi).ok(),
-                points.iter().position(|q| *q == pi)
-            );
+            assert_eq!(points.binary_search(&pi).ok(), points.iter().position(|q| *q == pi));
         }
-        let ids = |sk: &Sketch| {
-            sk.link_curves(&link)
-                .iter()
-                .map(|c| sk.curves[*c].id.clone())
-                .collect::<Vec<_>>()
-        };
+        let ids = |sk: &Sketch| sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect::<Vec<_>>();
         let before = (ids(&sk), sk.link_points(&link));
         let by = Vec2::new(0.25, 0.75);
         let fresh = chain(by);
@@ -3876,34 +2198,15 @@ mod first_use {
         assert!(!update.rebuilt && update.dropped.is_empty());
         assert_eq!((ids(&sk), sk.link_points(&link)), before);
         for (ci, g) in sk.link_curves(&link).into_iter().zip(&fresh) {
-            let (
-                CurveKind::Conic { a, b, apex, .. },
-                LinkGeom::Conic {
-                    a: fa,
-                    apex: fx,
-                    b: fb,
-                    ..
-                },
-            ) = (&sk.curves[ci].kind, g)
-            else {
-                panic!()
-            };
-            assert_eq!(
-                (sk.points[*a].pos, sk.points[*b].pos, sk.points[*apex].pos),
-                (*fa, *fb, *fx)
-            );
+            let (CurveKind::Conic { a, b, apex, .. }, LinkGeom::Conic { a: fa, apex: fx, b: fb, .. }) = (&sk.curves[ci].kind, g) else { panic!() };
+            assert_eq!((sk.points[*a].pos, sk.points[*b].pos, sk.points[*apex].pos), (*fa, *fb, *fx));
         }
         // Three uses per conic, once each; the scans read about half the order per use.
         let lay = layout(&fresh, LinkKind::Project).unwrap();
         let mut compared = 0;
         let probe: Vec<usize> = lay.curves.iter().flat_map(curve_points).collect();
-        assert_eq!(
-            new_numbering(&lay, &probe),
-            old_numbering(&lay, &probe, &mut compared)
-        );
-        println!(
-            "first-use numbering of 4000 conics: {lookups} table lookups, the scans read {compared} entries"
-        );
+        assert_eq!(new_numbering(&lay, &probe), old_numbering(&lay, &probe, &mut compared));
+        println!("first-use numbering of 4000 conics: {lookups} table lookups, the scans read {compared} entries");
         assert_eq!(lookups, 12_000);
         assert!(compared > 1000 * lookups, "{compared}");
     }
@@ -3924,10 +2227,7 @@ fn renewing_a_face_link_refuses_curves_made_construction_or_followed_by_a_text()
         if hold == "construction" {
             sk.curves.get_mut(first).unwrap().construction = true;
         } else {
-            let style = crate::TextStyle {
-                path: Some(sk.curves[first].id.clone()),
-                ..Default::default()
-            };
+            let style = crate::TextStyle { path: Some(sk.curves[first].id.clone()), ..Default::default() };
             let text = LinkSource::Text {
                 text: "O".into(),
                 at: Vec2::ZERO,
@@ -3938,12 +2238,7 @@ fn renewing_a_face_link_refuses_curves_made_construction_or_followed_by_a_text()
                 style,
                 exprs: Default::default(),
             };
-            sk.add_link(
-                LinkKind::Text,
-                text,
-                &[LinkGeom::Circle(Vec2::new(30.0, 0.0), 0.5)],
-            )
-            .unwrap();
+            sk.add_link(LinkKind::Text, text, &[LinkGeom::Circle(Vec2::new(30.0, 0.0), 0.5)]).unwrap();
         }
         let before = sk.clone();
         assert!(sk.renew_unheld_link(&link, &fresh, &[]).is_err(), "{hold}");
@@ -3961,13 +2256,7 @@ fn partially_named_face_keeps_arc_ids_and_constraints_across_resize_and_rebuild(
     // (inner radius `r_in`, outer radius `r_out`), plus connecting straight segments (12 curves).
     let quarter_ring = |r_in: f64, r_out: f64, flip_line: bool| -> (Vec<LinkGeom>, Vec<String>) {
         let cr = 4.0;
-        let line = |a: Vec2, b: Vec2, flip: bool| {
-            if flip {
-                LinkGeom::Line(b, a)
-            } else {
-                LinkGeom::Line(a, b)
-            }
-        };
+        let line = |a: Vec2, b: Vec2, flip: bool| if flip { LinkGeom::Line(b, a) } else { LinkGeom::Line(a, b) };
         let p0 = Vec2::new(r_in, 0.0);
         let p1 = Vec2::new(r_out - cr, 0.0);
         let p2 = Vec2::new(r_out, cr);
@@ -3981,26 +2270,10 @@ fn partially_named_face_keeps_arc_ids_and_constraints_across_resize_and_rebuild(
         let m_bot = Vec2::new((r_in + r_out - cr) * 0.5, 0.0);
         let m_top = Vec2::new(0.0, (r_in + r_out - cr) * 0.5);
         let geom = vec![
-            LinkGeom::Arc {
-                c: Vec2::ZERO,
-                a: p3,
-                b: p4,
-            },
-            LinkGeom::Arc {
-                c: Vec2::ZERO,
-                a: p0,
-                b: p7,
-            },
-            LinkGeom::Arc {
-                c: c_br,
-                a: p1,
-                b: p2,
-            },
-            LinkGeom::Arc {
-                c: c_tl,
-                a: p5,
-                b: p6,
-            },
+            LinkGeom::Arc { c: Vec2::ZERO, a: p3, b: p4 },
+            LinkGeom::Arc { c: Vec2::ZERO, a: p0, b: p7 },
+            LinkGeom::Arc { c: c_br, a: p1, b: p2 },
+            LinkGeom::Arc { c: c_tl, a: p5, b: p6 },
             line(p0, m_bot, flip_line),
             LinkGeom::Line(m_bot, p1),
             LinkGeom::Line(p2, p3),
@@ -4027,11 +2300,7 @@ fn partially_named_face_keeps_arc_ids_and_constraints_across_resize_and_rebuild(
     let mut sk = Sketch::new();
     let link = sk.add_link(LinkKind::Project, face(), &initial).unwrap();
     sk.set_link_curve_edges(&link, &initial, &initial_names);
-    let initial_ids: Vec<String> = sk
-        .link_curves(&link)
-        .iter()
-        .map(|c| sk.curves[*c].id.clone())
-        .collect();
+    let initial_ids: Vec<String> = sk.link_curves(&link).iter().map(|c| sk.curves[*c].id.clone()).collect();
     let outer_arc = sk.link_curves(&link)[0];
     let inner_arc = sk.link_curves(&link)[1];
 
@@ -4043,11 +2312,8 @@ fn partially_named_face_keeps_arc_ids_and_constraints_across_resize_and_rebuild(
         (inner_arc, 60.0_f64, 0.5_f64),
         (inner_arc, 60.0_f64, 1.0_f64),
     ] {
-        let p = sk
-            .add_point(Vec2::new(r * ang.det_cos(), r * ang.det_sin()), None)
-            .unwrap();
-        sk.add_constraint(ConstraintKind::PointOnCurve { p, c: arc_idx }, None)
-            .unwrap();
+        let p = sk.add_point(Vec2::new(r * ang.det_cos(), r * ang.det_sin()), None).unwrap();
+        sk.add_constraint(ConstraintKind::PointOnCurve { p, c: arc_idx }, None).unwrap();
         held_pts.push((sk.points[p].id.clone(), arc_idx == outer_arc));
     }
     assert_eq!(sk.constraints.len(), 4);
@@ -4057,33 +2323,13 @@ fn partially_named_face_keeps_arc_ids_and_constraints_across_resize_and_rebuild(
     let mut sk_resize = sk.clone();
     let (resized, resized_names) = quarter_ring(25.0, 45.0, true);
     let shift = 3;
-    let fresh: Vec<LinkGeom> = (0..resized.len())
-        .map(|i| resized[(i + shift) % resized.len()].clone())
-        .collect();
-    let fresh_names: Vec<String> = (0..resized_names.len())
-        .map(|i| resized_names[(i + shift) % resized_names.len()].clone())
-        .collect();
-    let update = sk_resize
-        .update_link_named_detail(&link, &fresh, &fresh_names)
-        .unwrap();
-    assert!(
-        !update.rebuilt,
-        "partially named same-topology resize should update in place, not rebuild"
-    );
-    assert!(
-        update.dropped.is_empty(),
-        "no constraints should be dropped: {:?}",
-        update.dropped
-    );
-    let after_ids: Vec<String> = sk_resize
-        .link_curves(&link)
-        .iter()
-        .map(|c| sk_resize.curves[*c].id.clone())
-        .collect();
-    assert_eq!(
-        after_ids, initial_ids,
-        "every curve (named and unnamed) keeps its id"
-    );
+    let fresh: Vec<LinkGeom> = (0..resized.len()).map(|i| resized[(i + shift) % resized.len()].clone()).collect();
+    let fresh_names: Vec<String> = (0..resized_names.len()).map(|i| resized_names[(i + shift) % resized_names.len()].clone()).collect();
+    let update = sk_resize.update_link_named_detail(&link, &fresh, &fresh_names).unwrap();
+    assert!(!update.rebuilt, "partially named same-topology resize should update in place, not rebuild");
+    assert!(update.dropped.is_empty(), "no constraints should be dropped: {:?}", update.dropped);
+    let after_ids: Vec<String> = sk_resize.link_curves(&link).iter().map(|c| sk_resize.curves[*c].id.clone()).collect();
+    assert_eq!(after_ids, initial_ids, "every curve (named and unnamed) keeps its id");
     assert_eq!(sk_resize.link(&link).unwrap().curve_edges, initial_names);
     assert_eq!(sk_resize.constraints.len(), 4);
     assert!(solve(&mut sk_resize).ok());
@@ -4091,11 +2337,7 @@ fn partially_named_face_keeps_arc_ids_and_constraints_across_resize_and_rebuild(
     for (pid, is_outer) in &held_pts {
         let pos = sk_resize.points[sk_resize.point_index(pid).unwrap()].pos;
         let want = if *is_outer { new_r_out } else { 25.0 };
-        assert!(
-            (pos.len() - want).abs() < 1e-6,
-            "{pid}: radius {} vs {want}",
-            pos.len()
-        );
+        assert!((pos.len() - want).abs() < 1e-6, "{pid}: radius {} vs {want}", pos.len());
     }
 
     // Case 2: genuine topology change (extra split on a named line -> 11 curves, forcing rebuild)
@@ -4104,33 +2346,17 @@ fn partially_named_face_keeps_arc_ids_and_constraints_across_resize_and_rebuild(
     let mut sk_rebuild = sk;
     let (mut changed, mut changed_names) = quarter_ring(25.0, 45.0, false);
     // Split line index 5 (`F8:side:l2|F8:top`) into two segments so curve count changes (10 -> 11).
-    let LinkGeom::Line(la, lb) = changed[5] else {
-        panic!()
-    };
+    let LinkGeom::Line(la, lb) = changed[5] else { panic!() };
     let mid = la.lerp(lb, 0.5);
     changed[5] = LinkGeom::Line(la, mid);
     changed.push(LinkGeom::Line(mid, lb));
     changed_names[5] = "F8:side:l2a|F8:top".into();
     changed_names.push("F8:side:l2b|F8:top".into());
-    let update = sk_rebuild
-        .update_link_named_detail(&link, &changed, &changed_names)
-        .unwrap();
+    let update = sk_rebuild.update_link_named_detail(&link, &changed, &changed_names).unwrap();
     assert!(update.rebuilt);
-    assert!(
-        update.dropped.is_empty(),
-        "named resized arcs should keep PointOnCurve across rebuild: {:?}",
-        update.dropped
-    );
-    assert!(
-        sk_rebuild.curve_index(&initial_ids[0]).is_some(),
-        "outer arc keeps id {}",
-        initial_ids[0]
-    );
-    assert!(
-        sk_rebuild.curve_index(&initial_ids[1]).is_some(),
-        "inner arc keeps id {}",
-        initial_ids[1]
-    );
+    assert!(update.dropped.is_empty(), "named resized arcs should keep PointOnCurve across rebuild: {:?}", update.dropped);
+    assert!(sk_rebuild.curve_index(&initial_ids[0]).is_some(), "outer arc keeps id {}", initial_ids[0]);
+    assert!(sk_rebuild.curve_index(&initial_ids[1]).is_some(), "inner arc keeps id {}", initial_ids[1]);
     assert_eq!(sk_rebuild.constraints.len(), 4);
     assert!(solve(&mut sk_rebuild).ok());
 
@@ -4142,18 +2368,14 @@ fn partially_named_face_keeps_arc_ids_and_constraints_across_resize_and_rebuild(
         g.push(LinkGeom::Circle(c2, 1.0));
         g
     };
-    let partial_hole_names: Vec<String> =
-        ["o0", "o1", "o2", "o3", "", ""].map(String::from).to_vec();
+    let partial_hole_names: Vec<String> = ["o0", "o1", "o2", "o3", "", ""].map(String::from).to_vec();
     let mut amb = Sketch::new();
     let h0 = plate(Vec2::new(-3.0, 0.0), Vec2::new(3.0, 0.0));
     let hlink = amb.add_link(LinkKind::Project, face(), &h0).unwrap();
     amb.set_link_curve_edges(&hlink, &h0, &partial_hole_names);
     let saved_amb = amb.clone();
     let h1 = plate(Vec2::new(0.0, -3.0), Vec2::new(0.0, 3.0));
-    assert!(
-        amb.update_link_named(&hlink, &h1, &partial_hole_names)
-            .is_err()
-    );
+    assert!(amb.update_link_named(&hlink, &h1, &partial_hole_names).is_err());
     assert!(amb.link(&hlink).unwrap().lost);
     assert_eq!(amb.points, saved_amb.points);
     assert_eq!(amb.curves, saved_amb.curves);
@@ -4167,23 +2389,9 @@ fn partially_named_face_keeps_arc_ids_and_constraints_across_resize_and_rebuild(
         g.push(LinkGeom::Circle(Vec2::new(3.0, 0.0), 1.0));
         g
     };
-    let stat_ids: Vec<String> = stat
-        .link_curves(&hlink)
-        .iter()
-        .map(|c| stat.curves[*c].id.clone())
-        .collect();
-    assert_eq!(
-        stat.update_link_named(&hlink, &h_resized, &partial_hole_names)
-            .map_err(|e| e.to_string()),
-        Ok(false)
-    );
-    assert_eq!(
-        stat.link_curves(&hlink)
-            .iter()
-            .map(|c| stat.curves[*c].id.clone())
-            .collect::<Vec<_>>(),
-        stat_ids
-    );
+    let stat_ids: Vec<String> = stat.link_curves(&hlink).iter().map(|c| stat.curves[*c].id.clone()).collect();
+    assert_eq!(stat.update_link_named(&hlink, &h_resized, &partial_hole_names).map_err(|e| e.to_string()), Ok(false));
+    assert_eq!(stat.link_curves(&hlink).iter().map(|c| stat.curves[*c].id.clone()).collect::<Vec<_>>(), stat_ids);
 
     // Case 5: rounded-end quarter-ring slot — two named concentric arcs bridged directly by two
     // unnamed semicircular end-arcs. Arc start/end roles distinguish the two unnamed caps even
@@ -4191,59 +2399,26 @@ fn partially_named_face_keeps_arc_ids_and_constraints_across_resize_and_rebuild(
     let slot_ring = |r_in: f64, r_out: f64| -> (Vec<LinkGeom>, Vec<String>) {
         let r_mid = 0.5 * (r_in + r_out);
         let geom = vec![
-            LinkGeom::Arc {
-                c: Vec2::ZERO,
-                a: Vec2::new(r_out, 0.0),
-                b: Vec2::new(0.0, r_out),
-            },
-            LinkGeom::Arc {
-                c: Vec2::ZERO,
-                a: Vec2::new(r_in, 0.0),
-                b: Vec2::new(0.0, r_in),
-            },
-            LinkGeom::Arc {
-                c: Vec2::new(r_mid, 0.0),
-                a: Vec2::new(r_in, 0.0),
-                b: Vec2::new(r_out, 0.0),
-            },
-            LinkGeom::Arc {
-                c: Vec2::new(0.0, r_mid),
-                a: Vec2::new(0.0, r_out),
-                b: Vec2::new(0.0, r_in),
-            },
+            LinkGeom::Arc { c: Vec2::ZERO, a: Vec2::new(r_out, 0.0), b: Vec2::new(0.0, r_out) },
+            LinkGeom::Arc { c: Vec2::ZERO, a: Vec2::new(r_in, 0.0), b: Vec2::new(0.0, r_in) },
+            LinkGeom::Arc { c: Vec2::new(r_mid, 0.0), a: Vec2::new(r_in, 0.0), b: Vec2::new(r_out, 0.0) },
+            LinkGeom::Arc { c: Vec2::new(0.0, r_mid), a: Vec2::new(0.0, r_out), b: Vec2::new(0.0, r_in) },
         ];
-        let names = vec![
-            "F8:side:a1|F8:top".into(),
-            "F8:side:a2|F8:top".into(),
-            String::new(),
-            String::new(),
-        ];
+        let names = vec!["F8:side:a1|F8:top".into(), "F8:side:a2|F8:top".into(), String::new(), String::new()];
         (geom, names)
     };
     let (s0, s0_names) = slot_ring(60.0, 80.0);
     let mut ssk = Sketch::new();
     let slink = ssk.add_link(LinkKind::Project, face(), &s0).unwrap();
     ssk.set_link_curve_edges(&slink, &s0, &s0_names);
-    let sids: Vec<String> = ssk
-        .link_curves(&slink)
-        .iter()
-        .map(|c| ssk.curves[*c].id.clone())
-        .collect();
+    let sids: Vec<String> = ssk.link_curves(&slink).iter().map(|c| ssk.curves[*c].id.clone()).collect();
     let (s1, s1_names) = slot_ring(20.0, 40.0);
     let s1_rev: Vec<LinkGeom> = s1.into_iter().rev().collect();
     let s1_names_rev: Vec<String> = s1_names.into_iter().rev().collect();
-    let update = ssk
-        .update_link_named_detail(&slink, &s1_rev, &s1_names_rev)
-        .unwrap();
+    let update = ssk.update_link_named_detail(&slink, &s1_rev, &s1_names_rev).unwrap();
     assert!(!update.rebuilt);
     assert!(update.dropped.is_empty());
-    assert_eq!(
-        ssk.link_curves(&slink)
-            .iter()
-            .map(|c| ssk.curves[*c].id.clone())
-            .collect::<Vec<_>>(),
-        sids
-    );
+    assert_eq!(ssk.link_curves(&slink).iter().map(|c| ssk.curves[*c].id.clone()).collect::<Vec<_>>(), sids);
 
     // Case 6: named circle A moves while a new unnamed circle B takes A's old centre in a rebuild.
     // Both the saved curve ID and constraints (PointOnCurve) must resolve consistently to A.
@@ -4255,38 +2430,17 @@ fn partially_named_face_keeps_arc_ids_and_constraints_across_resize_and_rebuild(
     let old_a_idx = csk.link_curves(&clink)[0];
     let old_a_id = csk.curves[old_a_idx].id.clone();
     let rider = csk.add_point(Vec2::new(5.0, 0.0), None).unwrap();
-    csk.add_constraint(
-        ConstraintKind::PointOnCurve {
-            p: rider,
-            c: old_a_idx,
-        },
-        None,
-    )
-    .unwrap();
-    let c1 = vec![
-        LinkGeom::Circle(Vec2::new(0.0, 0.0), 5.0),
-        LinkGeom::Circle(Vec2::new(30.0, 0.0), 5.0),
-    ];
+    csk.add_constraint(ConstraintKind::PointOnCurve { p: rider, c: old_a_idx }, None).unwrap();
+    let c1 = vec![LinkGeom::Circle(Vec2::new(0.0, 0.0), 5.0), LinkGeom::Circle(Vec2::new(30.0, 0.0), 5.0)];
     let c1_names = vec!["hole-B".to_string(), "hole-A".to_string()];
-    let update = csk
-        .update_link_named_detail(&clink, &c1, &c1_names)
-        .unwrap();
+    let update = csk.update_link_named_detail(&clink, &c1, &c1_names).unwrap();
     assert!(update.rebuilt);
     assert!(update.dropped.is_empty());
-    let new_a_idx = csk
-        .curve_index(&old_a_id)
-        .expect("hole-A kept its saved curve id");
-    let CurveKind::Circle { c: centre_a, .. } = csk.curves[new_a_idx].kind else {
-        panic!("expected circle")
-    };
+    let new_a_idx = csk.curve_index(&old_a_id).expect("hole-A kept its saved curve id");
+    let CurveKind::Circle { c: centre_a, .. } = csk.curves[new_a_idx].kind else { panic!("expected circle") };
+    assert!(csk.points[centre_a].pos.dist(Vec2::new(30.0, 0.0)) < 1e-9, "saved id followed named hole-A");
     assert!(
-        csk.points[centre_a].pos.dist(Vec2::new(30.0, 0.0)) < 1e-9,
-        "saved id followed named hole-A"
-    );
-    assert!(
-        csk.constraints
-            .iter()
-            .any(|k| matches!(k.kind, ConstraintKind::PointOnCurve { c, .. } if c == new_a_idx)),
+        csk.constraints.iter().any(|k| matches!(k.kind, ConstraintKind::PointOnCurve { c, .. } if c == new_a_idx)),
         "PointOnCurve must point to the same curve as saved id (hole-A, not hole-B): {:?}",
         csk.constraints
     );
@@ -4300,9 +2454,7 @@ fn partially_named_face_keeps_arc_ids_and_constraints_across_resize_and_rebuild(
     let olink = osk.add_link(LinkKind::Intersect, face(), &l0).unwrap();
     osk.set_link_curve_edges(&olink, &l0, &l0_names);
     let src_id = osk.curves[osk.link_curves(&olink)[0]].id.clone();
-    let out = osk
-        .add_line(Vec2::new(0.0, 1.0), Vec2::new(4.0, 1.0), None, None, None)
-        .unwrap();
+    let out = osk.add_line(Vec2::new(0.0, 1.0), Vec2::new(4.0, 1.0), None, None, None).unwrap();
     let out_id = osk.curves[out].id.clone();
     osk.offsets.push(crate::offset::OffsetChain {
         sources: vec![(src_id.clone(), true)],
@@ -4313,32 +2465,18 @@ fn partially_named_face_keeps_arc_ids_and_constraints_across_resize_and_rebuild(
         topology: None,
     });
     osk.refresh_offsets().unwrap();
-    let l1 = vec![
-        LinkGeom::Line(Vec2::new(4.0, 10.0), Vec2::new(0.0, 10.0)),
-        LinkGeom::Line(Vec2::new(20.0, 0.0), Vec2::new(24.0, 0.0)),
-    ];
+    let l1 = vec![LinkGeom::Line(Vec2::new(4.0, 10.0), Vec2::new(0.0, 10.0)), LinkGeom::Line(Vec2::new(20.0, 0.0), Vec2::new(24.0, 0.0))];
     let l1_names = vec!["edge-1".to_string(), "edge-2".to_string()];
-    osk.update_link_named_detail(&olink, &l1, &l1_names)
-        .unwrap();
-    assert!(
-        osk.curve_index(&src_id).is_some(),
-        "curve id itself is preserved"
-    );
-    assert!(
-        osk.refresh_offsets().is_err(),
-        "offset must report unresolved when moved line direction is unknown"
-    );
+    osk.update_link_named_detail(&olink, &l1, &l1_names).unwrap();
+    assert!(osk.curve_index(&src_id).is_some(), "curve id itself is preserved");
+    assert!(osk.refresh_offsets().is_err(), "offset must report unresolved when moved line direction is unknown");
 
     // Case 8: a named spline reversed with a different degree (or reversed with the same degree)
     // must NOT be updated in place by `named_point_map` so a constraint on its left end cannot
     // jump to the opposite end.
     let mut spl = Sketch::new();
     let sp0 = vec![LinkGeom::Spline {
-        pts: vec![
-            Vec2::new(0.0, 0.0),
-            Vec2::new(5.0, 1.0),
-            Vec2::new(10.0, 0.0),
-        ],
+        pts: vec![Vec2::new(0.0, 0.0), Vec2::new(5.0, 1.0), Vec2::new(10.0, 0.0)],
         control: true,
         degree: 2,
         periodic: false,
@@ -4347,46 +2485,24 @@ fn partially_named_face_keeps_arc_ids_and_constraints_across_resize_and_rebuild(
     let sp_names = vec!["spl-1".to_string()];
     let splink = spl.add_link(LinkKind::Project, face(), &sp0).unwrap();
     spl.set_link_curve_edges(&splink, &sp0, &sp_names);
-    let CurveKind::Spline {
-        pts: ref sp_pts, ..
-    } = spl.curves[spl.link_curves(&splink)[0]].kind
-    else {
+    let CurveKind::Spline { pts: ref sp_pts, .. } = spl.curves[spl.link_curves(&splink)[0]].kind else {
         panic!("expected spline");
     };
     let left_end = sp_pts[0];
     let pin = spl.add_point(Vec2::new(0.0, 0.0), None).unwrap();
-    spl.add_constraint(
-        ConstraintKind::Coincident {
-            p: pin,
-            q: left_end,
-        },
-        None,
-    )
-    .unwrap();
+    spl.add_constraint(ConstraintKind::Coincident { p: pin, q: left_end }, None).unwrap();
     let sp1 = vec![LinkGeom::Spline {
-        pts: vec![
-            Vec2::new(10.0, 0.0),
-            Vec2::new(5.0, 2.0),
-            Vec2::new(0.0, 0.0),
-        ],
+        pts: vec![Vec2::new(10.0, 0.0), Vec2::new(5.0, 2.0), Vec2::new(0.0, 0.0)],
         control: true,
         degree: 1,
         periodic: false,
         nurbs: None,
     }];
-    let update = spl
-        .update_link_named_detail(&splink, &sp1, &sp_names)
-        .unwrap();
-    assert!(
-        update.rebuilt,
-        "reversed/re-degreed spline must take the rebuild path, not in-place index pairing"
-    );
+    let update = spl.update_link_named_detail(&splink, &sp1, &sp_names).unwrap();
+    assert!(update.rebuilt, "reversed/re-degreed spline must take the rebuild path, not in-place index pairing");
     assert!(solve(&mut spl).ok());
     let pin_now = spl.points[pin].pos;
-    assert!(
-        pin_now.dist(Vec2::new(0.0, 0.0)) < 1e-6,
-        "left-end constraint stayed at x=0, not x=10: {pin_now:?}"
-    );
+    assert!(pin_now.dist(Vec2::new(0.0, 0.0)) < 1e-6, "left-end constraint stayed at x=0, not x=10: {pin_now:?}");
 
     // Case 9: far from the origin (`x = 1_000_000`), two unnamed holes spaced 0.5 mm apart that
     // both shift 0.9 mm must NOT pass Pass B's exact-geometry fallback (unscaled tolerance).
@@ -4407,11 +2523,7 @@ fn partially_named_face_keeps_arc_ids_and_constraints_across_resize_and_rebuild(
     fsk.set_link_curve_edges(&flink, &f0, &partial_hole_names);
     let saved_fsk = fsk.clone();
     let f1 = far(0.9, 4.0);
-    assert!(
-        fsk.update_link_named(&flink, &f1, &partial_hole_names)
-            .is_err(),
-        "0.9 mm shift at x=1e6 must not match as stationary"
-    );
+    assert!(fsk.update_link_named(&flink, &f1, &partial_hole_names).is_err(), "0.9 mm shift at x=1e6 must not match as stationary");
     assert_eq!(fsk.points, saved_fsk.points);
     assert_eq!(fsk.curves, saved_fsk.curves);
 }
@@ -4419,48 +2531,16 @@ fn partially_named_face_keeps_arc_ids_and_constraints_across_resize_and_rebuild(
 #[test]
 fn circular_face_repartition_keeps_saved_profile_curve_ids() {
     let c = Vec2::ZERO;
-    let points = [
-        Vec2::new(2., 0.),
-        Vec2::new(0., 2.),
-        Vec2::new(-2., 0.),
-        Vec2::new(0., -2.),
-    ];
-    let held: Vec<_> = (0..4)
-        .map(|i| LinkGeom::Arc {
-            c,
-            a: points[i],
-            b: points[(i + 1) % 4],
-        })
-        .collect();
+    let points = [Vec2::new(2., 0.), Vec2::new(0., 2.), Vec2::new(-2., 0.), Vec2::new(0., -2.)];
+    let held: Vec<_> = (0..4).map(|i| LinkGeom::Arc { c, a: points[i], b: points[(i + 1) % 4] }).collect();
     let mut sk = Sketch::new();
     let link = sk.add_link(LinkKind::Project, face(), &held).unwrap();
-    let ids: Vec<_> = sk
-        .link_curves(&link)
-        .iter()
-        .map(|&i| sk.curves[i].id.clone())
-        .collect();
+    let ids: Vec<_> = sk.link_curves(&link).iter().map(|&i| sk.curves[i].id.clone()).collect();
     // An arbitrary new seam, neither a saved vertex nor a half-turn split.
     let seam = Vec2::new(1.2, 1.6);
-    let fresh = [
-        LinkGeom::Arc {
-            c,
-            a: points[2],
-            b: seam,
-        },
-        LinkGeom::Arc {
-            c,
-            a: seam,
-            b: points[2],
-        },
-    ];
+    let fresh = [LinkGeom::Arc { c, a: points[2], b: seam }, LinkGeom::Arc { c, a: seam, b: points[2] }];
     sk.update_link(&link, &fresh).unwrap();
-    assert_eq!(
-        sk.link_curves(&link)
-            .iter()
-            .map(|&i| sk.curves[i].id.clone())
-            .collect::<Vec<_>>(),
-        ids
-    );
+    assert_eq!(sk.link_curves(&link).iter().map(|&i| sk.curves[i].id.clone()).collect::<Vec<_>>(), ids);
     for (index, expected) in sk.link_curves(&link).into_iter().zip(&held) {
         assert_eq!(sk.curve_link_geom(index).as_ref(), Some(expected));
     }
@@ -4469,18 +2549,11 @@ fn circular_face_repartition_keeps_saved_profile_curve_ids() {
     assert!((profiles[0].region.area() - 4. * std::f64::consts::PI).abs() < 1e-10);
     // Partial circles, duplicate coverage and a changed radius are not this recovery.
     assert!(sk.saved_circle_partition(&link, &fresh[..1]).is_none());
-    assert!(
-        sk.saved_circle_partition(&link, &[fresh[0].clone(), fresh[0].clone()])
-            .is_none()
-    );
+    assert!(sk.saved_circle_partition(&link, &[fresh[0].clone(), fresh[0].clone()]).is_none());
     let shifted: Vec<_> = fresh
         .iter()
         .map(|g| match *g {
-            LinkGeom::Arc { c, a, b } => LinkGeom::Arc {
-                c,
-                a: a * 2.,
-                b: b * 2.,
-            },
+            LinkGeom::Arc { c, a, b } => LinkGeom::Arc { c, a: a * 2., b: b * 2. },
             _ => panic!("arc fixture"),
         })
         .collect();
@@ -4501,66 +2574,31 @@ fn intersect_saved_as_chords_redrawn_as_one_ellipse_reports_the_constraint_on_a_
     let mut sk = Sketch::new();
     let link = sk.add_link(LinkKind::Intersect, face(), &chords).unwrap();
     assert_eq!(sk.link_curves(&link).len(), 20);
-    let first = sk
-        .link_curves(&link)
-        .into_iter()
-        .find(|ci| sk.curve_link_geom(*ci) == Some(chords[0].clone()))
-        .unwrap();
+    let first = sk.link_curves(&link).into_iter().find(|ci| sk.curve_link_geom(*ci) == Some(chords[0].clone())).unwrap();
     let mid = Vec2::new((at(0).x + at(1).x) / 2.0, (at(0).y + at(1).y) / 2.0);
     let on_chord = sk.add_point(mid, None).unwrap();
-    let held = sk
-        .add_constraint(
-            ConstraintKind::PointOnCurve {
-                p: on_chord,
-                c: first,
-            },
-            None,
-        )
-        .unwrap();
+    let held = sk.add_constraint(ConstraintKind::PointOnCurve { p: on_chord, c: first }, None).unwrap();
 
-    let CurveKind::Line { a: p, b: q } = sk.curves[first].kind else {
-        panic!("saved chord")
-    };
+    let CurveKind::Line { a: p, b: q } = sk.curves[first].kind else { panic!("saved chord") };
     // The dimension measures the chord between two analytically defined ellipse points,
     // rather than taking a measurement reported by a particular tessellator.
     let length = at(0).dist(at(1));
-    let dimension = sk
-        .add_constraint(
-            ConstraintKind::Distance {
-                p,
-                q,
-                value: length,
-            },
-            None,
-        )
-        .unwrap();
+    let dimension = sk.add_constraint(ConstraintKind::Distance { p, q, value: length }, None).unwrap();
     let saved = serde_json::to_string(&sk).unwrap();
     let mut sk: Sketch = serde_json::from_str(&saved).unwrap();
     assert!(sk.constraints.iter().any(|k| k.id == dimension));
 
-    let ellipse = [LinkGeom::Ellipse {
-        c,
-        major: Vec2::new(c.x + a, c.y),
-        minor: b,
-    }];
+    let ellipse = [LinkGeom::Ellipse { c, major: Vec2::new(c.x + a, c.y), minor: b }];
     let update = sk.update_link_detail(&link, &ellipse).unwrap();
     assert!(update.rebuilt);
-    assert_eq!(
-        update.dropped.len(),
-        2,
-        "both chord constraints are reported: {:?}",
-        update.dropped
-    );
+    assert_eq!(update.dropped.len(), 2, "both chord constraints are reported: {:?}", update.dropped);
     assert!(update.dropped.contains(&held));
     assert!(update.dropped.contains(&dimension));
     assert!(!sk.constraints.iter().any(|k| k.id == held));
     assert!(!sk.constraints.iter().any(|k| k.id == dimension));
     let curves = sk.link_curves(&link);
     assert_eq!(curves.len(), 1);
-    assert!(matches!(
-        sk.curves[curves[0]].kind,
-        CurveKind::Ellipse { .. }
-    ));
+    assert!(matches!(sk.curves[curves[0]].kind, CurveKind::Ellipse { .. }));
     assert!(!sk.link(&link).unwrap().lost);
 }
 
@@ -4570,94 +2608,43 @@ fn intersect_saved_as_chords_redrawn_as_one_ellipse_reports_the_constraint_on_a_
 /// the names of the edges it was on, and nothing of what was kept is left.
 #[test]
 fn a_kept_dimension_reads_its_last_geometry_until_its_edges_are_projected_again() {
-    let names = |n: usize| -> Vec<String> {
-        ["south", "east", "north", "west", "hole"]
-            .iter()
-            .take(n)
-            .map(|name| name.to_string())
-            .collect()
-    };
-    let drilled = |size: f64, x: f64, y: f64| -> Vec<LinkGeom> {
-        square(size)
-            .into_iter()
-            .chain([LinkGeom::Circle(Vec2::new(x, y), 3.0)])
-            .collect()
-    };
+    let names = |n: usize| -> Vec<String> { ["south", "east", "north", "west", "hole"].iter().take(n).map(|name| name.to_string()).collect() };
+    let drilled = |size: f64, x: f64, y: f64| -> Vec<LinkGeom> { square(size).into_iter().chain([LinkGeom::Circle(Vec2::new(x, y), 3.0)]).collect() };
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Project, face(), &drilled(10.0, 2.0, 4.0))
-        .unwrap();
-    sk.update_link_named(&link, &drilled(10.0, 2.0, 4.0), &names(5))
-        .unwrap();
-    let at = |x: f64, y: f64| {
-        sk.points
-            .iter()
-            .position(|p| p.link.is_some() && p.pos.dist(Vec2::new(x, y)) < 1e-9)
-            .unwrap()
-    };
+    let link = sk.add_link(LinkKind::Project, face(), &drilled(10.0, 2.0, 4.0)).unwrap();
+    sk.update_link_named(&link, &drilled(10.0, 2.0, 4.0), &names(5)).unwrap();
+    let at = |x: f64, y: f64| sk.points.iter().position(|p| p.link.is_some() && p.pos.dist(Vec2::new(x, y)) < 1e-9).unwrap();
     let (p, q) = (at(10.0, 10.0), at(2.0, 4.0));
-    let id = sk
-        .add_constraint(ConstraintKind::Distance { p, q, value: 10.0 }, None)
-        .unwrap();
+    let id = sk.add_constraint(ConstraintKind::Distance { p, q, value: 10.0 }, None).unwrap();
     sk.constraints[0].driven = true;
     // What the dimension measures, and the link of both its points.
     let reading = |sk: &Sketch| {
         let kind = &sk.constraints.iter().find(|c| c.id == id)?.kind;
-        let links: Vec<_> = kind
-            .indices()
-            .0
-            .into_iter()
-            .map(|p| sk.points[p].link.clone().unwrap())
-            .collect();
+        let links: Vec<_> = kind.indices().0.into_iter().map(|p| sk.points[p].link.clone().unwrap()).collect();
         assert_eq!(links[0], links[1]);
-        Some((
-            crate::measure_dimension(sk, kind).unwrap(),
-            links[0].clone(),
-        ))
+        Some((crate::measure_dimension(sk, kind).unwrap(), links[0].clone()))
     };
-    let reads = |sk: &Sketch, length: f64, on: &str| {
-        reading(sk).is_some_and(|(v, link)| (v - length).abs() < 1e-9 && link == on)
-    };
+    let reads = |sk: &Sketch, length: f64, on: &str| reading(sk).is_some_and(|(v, link)| (v - length).abs() < 1e-9 && link == on);
     // From (10, 10) to (2, 4): 8 across and 6 up.
     assert!(reads(&sk, 10.0, &link), "{:?}", reading(&sk));
 
     for size in [10.0, 12.0] {
         let saved = sk.clone();
-        sk.update_link_named(&link, &square(size), &names(4))
-            .unwrap();
+        sk.update_link_named(&link, &square(size), &names(4)).unwrap();
         sk.find_kept_dimensions(|_, _| None);
-        assert!(
-            reading(&sk).is_none(),
-            "{size}: there is no hole to find it on"
-        );
+        assert!(reading(&sk).is_none(), "{size}: there is no hole to find it on");
         sk.keep_dimensions(&saved);
-        assert!(
-            reads(&sk, 10.0, &format!("{link}.kept")),
-            "{size}: {:?}",
-            reading(&sk)
-        );
-        let kept: Vec<_> = sk
-            .links
-            .iter()
-            .map(|l| (l.kept_from(), l.frozen, l.hidden))
-            .collect();
-        assert_eq!(
-            kept,
-            [(None, false, false), (Some(link.as_str()), true, true)],
-            "{size}"
-        );
+        assert!(reads(&sk, 10.0, &format!("{link}.kept")), "{size}: {:?}", reading(&sk));
+        let kept: Vec<_> = sk.links.iter().map(|l| (l.kept_from(), l.frozen, l.hidden)).collect();
+        assert_eq!(kept, [(None, false, false), (Some(link.as_str()), true, true)], "{size}");
     }
 
     // From (12, 12) to (0, -4): 12 across and 16 up.
-    sk.update_link_named(&link, &drilled(12.0, 0.0, -4.0), &names(5))
-        .unwrap();
+    sk.update_link_named(&link, &drilled(12.0, 0.0, -4.0), &names(5)).unwrap();
     sk.find_kept_dimensions(|_, _| None);
     assert!(reads(&sk, 20.0, &link), "{:?}", reading(&sk));
     // The origin, four corners and the centre.
-    assert_eq!(
-        (sk.links.len(), sk.curves.len(), sk.points.len()),
-        (1, 5, 6)
-    );
+    assert_eq!((sk.links.len(), sk.curves.len(), sk.points.len()), (1, 5, 6));
 }
 
 /// #36558: a kept dimension goes back to the end of its edge it was on, or stays lost. It runs 15 from
@@ -4667,35 +2654,22 @@ fn a_kept_dimension_reads_its_last_geometry_until_its_edges_are_projected_again(
 /// not a part turned half way round.
 #[test]
 fn a_kept_dimension_never_goes_to_the_other_end_of_its_edge() {
-    let line = |[x, y]: [f64; 2], [to_x, to_y]: [f64; 2]| {
-        LinkGeom::Line(Vec2::new(x, y), Vec2::new(to_x, to_y))
-    };
+    let line = |[x, y]: [f64; 2], [to_x, to_y]: [f64; 2]| LinkGeom::Line(Vec2::new(x, y), Vec2::new(to_x, to_y));
     let post = line([0.0, 0.0], [0.0, 30.0]);
     let hole = LinkGeom::Circle(Vec2::new(0.0, 15.0), 3.0);
-    let names =
-        |names: &[&str]| -> Vec<String> { names.iter().map(|name| name.to_string()).collect() };
+    let names = |names: &[&str]| -> Vec<String> { names.iter().map(|name| name.to_string()).collect() };
     let read = |sk: &mut Sketch, link: &str, geom: &[LinkGeom], edges: &[&str]| {
         sk.update_link_named(link, geom, &names(edges)).unwrap();
     };
-    let length = |sk: &Sketch| {
-        sk.constraints
-            .first()
-            .map(|c| crate::measure_dimension(sk, &c.kind).unwrap())
-    };
+    let length = |sk: &Sketch| sk.constraints.first().map(|c| crate::measure_dimension(sk, &c.kind).unwrap());
     let reads = |sk: &Sketch, wanted: Option<f64>| match (length(sk), wanted) {
         (Some(length), Some(wanted)) => (length - wanted).abs() < 1e-9,
         (length, wanted) => length == wanted,
     };
     let dimensioned = |sk: &mut Sketch| {
-        let at = |y: f64| {
-            sk.points
-                .iter()
-                .position(|p| p.link.is_some() && p.pos.dist(Vec2::new(0.0, y)) < 1e-9)
-                .unwrap()
-        };
+        let at = |y: f64| sk.points.iter().position(|p| p.link.is_some() && p.pos.dist(Vec2::new(0.0, y)) < 1e-9).unwrap();
         let (p, q) = (at(30.0), at(15.0));
-        sk.add_constraint(ConstraintKind::Distance { p, q, value: 15.0 }, None)
-            .unwrap();
+        sk.add_constraint(ConstraintKind::Distance { p, q, value: 15.0 }, None).unwrap();
         sk.constraints[0].driven = true;
     };
     // The plane read again: what the dimension measures is looked for, and kept while it isn't there.
@@ -4718,16 +2692,7 @@ fn a_kept_dimension_never_goes_to_the_other_end_of_its_edge() {
     ] {
         let row = format!("the hole went, the edge runs from {from:?} to {to:?}");
         let mut sk = Sketch::new();
-        let edge = sk
-            .add_link(
-                LinkKind::Project,
-                LinkSource::Edge {
-                    body: "Post".into(),
-                    at: Vec3::ZERO,
-                },
-                std::slice::from_ref(&post),
-            )
-            .unwrap();
+        let edge = sk.add_link(LinkKind::Project, LinkSource::Edge { body: "Post".into(), at: Vec3::ZERO }, std::slice::from_ref(&post)).unwrap();
         read(&mut sk, &edge, std::slice::from_ref(&post), &["post"]);
         let outline = sk.add_link(LinkKind::Project, face(), &plate).unwrap();
         read(&mut sk, &outline, &plate, &sides);
@@ -4752,27 +2717,14 @@ fn a_kept_dimension_never_goes_to_the_other_end_of_its_edge() {
         let row = format!("the edge went, and runs from {from:?} to {to:?}");
         let mut sk = Sketch::new();
         let both = [hole.clone(), post.clone()];
-        let body = sk
-            .add_link(
-                LinkKind::Project,
-                LinkSource::Body {
-                    body: "Post".into(),
-                },
-                &both,
-            )
-            .unwrap();
+        let body = sk.add_link(LinkKind::Project, LinkSource::Body { body: "Post".into() }, &both).unwrap();
         read(&mut sk, &body, &both, &["hole", "post"]);
         dimensioned(&mut sk);
         let saved = sk.clone();
         read(&mut sk, &body, &both[..1], &["hole"]);
         found(&mut sk, &saved, None, &row);
         let saved = sk.clone();
-        read(
-            &mut sk,
-            &body,
-            &[hole.clone(), line(from, to)],
-            &["hole", "post"],
-        );
+        read(&mut sk, &body, &[hole.clone(), line(from, to)], &["hole", "post"]);
         found(&mut sk, &saved, wanted, &row);
     }
 }
@@ -4786,63 +2738,26 @@ fn a_kept_dimension_never_goes_to_the_other_end_of_its_edge() {
 fn a_kept_dimension_goes_back_to_the_edge_of_its_name_and_not_to_one_in_its_place() {
     use crate::NameNow::{One, Pieces};
     let read = |sk: &mut Sketch, link: &str, holes: &[(&str, f64)], named: bool| {
-        let plate: Vec<LinkGeom> = square(20.0)
-            .into_iter()
-            .chain(
-                holes
-                    .iter()
-                    .map(|(_, x)| LinkGeom::Circle(Vec2::new(*x, 15.0), 3.0)),
-            )
-            .collect();
-        let edges = ["south", "east", "north", "west"]
-            .into_iter()
-            .chain(holes.iter().map(|(name, _)| *name));
+        let plate: Vec<LinkGeom> = square(20.0).into_iter().chain(holes.iter().map(|(_, x)| LinkGeom::Circle(Vec2::new(*x, 15.0), 3.0))).collect();
+        let edges = ["south", "east", "north", "west"].into_iter().chain(holes.iter().map(|(name, _)| *name));
         let names: Vec<String> = edges.filter(|_| named).map(str::to_owned).collect();
         sk.update_link_named(link, &plate, &names).unwrap();
     };
     // The link of the hole the diameter is on, and where that is.
     let on = |sk: &Sketch| {
-        let ConstraintKind::Diameter { c, .. } = sk.constraints.first()?.kind else {
-            panic!("{:?}", sk.constraints)
-        };
-        let CurveKind::Circle { c: center, .. } = sk.curves[c].kind else {
-            panic!("{:?}", sk.curves[c])
-        };
+        let ConstraintKind::Diameter { c, .. } = sk.constraints.first()?.kind else { panic!("{:?}", sk.constraints) };
+        let CurveKind::Circle { c: center, .. } = sk.curves[c].kind else { panic!("{:?}", sk.curves[c]) };
         Some((sk.curves[c].link.clone().unwrap(), sk.points[center].pos.x))
     };
     let own = [("hole", 0.0)];
     let (a, b) = ("hole#[a]", "hole#[b]");
     for (saved_named, holes, named, finds, wanted) in [
         (true, &[("other", 0.0)][..], true, None, None),
-        (
-            true,
-            &[("other", 0.0), ("hole", 10.0)][..],
-            true,
-            None,
-            Some(10.0),
-        ),
+        (true, &[("other", 0.0), ("hole", 10.0)][..], true, None, Some(10.0)),
         // Its edge has another name since.
-        (
-            true,
-            &[("other", 0.0), (a, 10.0)][..],
-            true,
-            Some(One(a.into())),
-            Some(10.0),
-        ),
-        (
-            true,
-            &[(a, 0.0), (b, 10.0)][..],
-            true,
-            Some(Pieces(vec![a.into(), b.into()])),
-            Some(0.0),
-        ),
-        (
-            true,
-            &[(b, 10.0)][..],
-            true,
-            Some(Pieces(vec![b.into()])),
-            None,
-        ),
+        (true, &[("other", 0.0), (a, 10.0)][..], true, Some(One(a.into())), Some(10.0)),
+        (true, &[(a, 0.0), (b, 10.0)][..], true, Some(Pieces(vec![a.into(), b.into()])), Some(0.0)),
+        (true, &[(b, 10.0)][..], true, Some(Pieces(vec![b.into()])), None),
         // The hole has no exact name now, and the edges beside it have.
         (true, &[("", 0.0)][..], true, None, None),
         // A projection without names, and a dimension saved without one.
@@ -4853,18 +2768,11 @@ fn a_kept_dimension_goes_back_to_the_edge_of_its_name_and_not_to_one_in_its_plac
     ] {
         let row = format!("saved with a name: {saved_named}; {holes:?}, named: {named}; {finds:?}");
         let mut sk = Sketch::new();
-        let link = sk
-            .add_link(LinkKind::Project, face(), &square(20.0))
-            .unwrap();
+        let link = sk.add_link(LinkKind::Project, face(), &square(20.0)).unwrap();
         let kept = (format!("{link}.kept"), 0.0);
         read(&mut sk, &link, &own, saved_named);
-        let c = sk
-            .curves
-            .iter()
-            .position(|c| matches!(c.kind, CurveKind::Circle { .. }))
-            .unwrap();
-        sk.add_constraint(ConstraintKind::Diameter { c, value: 6.0 }, None)
-            .unwrap();
+        let c = sk.curves.iter().position(|c| matches!(c.kind, CurveKind::Circle { .. })).unwrap();
+        sk.add_constraint(ConstraintKind::Diameter { c, value: 6.0 }, None).unwrap();
         sk.constraints[0].driven = true;
         let saved = sk.clone();
         read(&mut sk, &link, &[], saved_named);
@@ -4879,11 +2787,7 @@ fn a_kept_dimension_goes_back_to_the_edge_of_its_name_and_not_to_one_in_its_plac
         });
         assert_eq!(on(&sk), wanted.map(|x| (link.clone(), x)), "{row}");
         sk.keep_dimensions(&saved);
-        assert_eq!(
-            on(&sk),
-            Some(wanted.map_or(kept, |x| (link.clone(), x))),
-            "{row}"
-        );
+        assert_eq!(on(&sk), Some(wanted.map_or(kept, |x| (link.clone(), x))), "{row}");
     }
 }
 
@@ -4901,54 +2805,23 @@ fn a_kept_diameter_goes_from_a_circle_to_an_arc_and_back_and_what_needs_the_arcs
     // The arc about (x, 0) that runs counter-clockwise between two points given from there.
     let arc = |x: f64, size: f64, from: [f64; 2], to: [f64; 2]| {
         let at = |[dx, dy]: [f64; 2]| Vec2::new(x + dx * size, dy * size);
-        LinkGeom::Arc {
-            c: at([0.0, 0.0]),
-            a: at(from),
-            b: at(to),
-        }
+        LinkGeom::Arc { c: at([0.0, 0.0]), a: at(from), b: at(to) }
     };
     let slotted = |x: f64, size: f64| arc(x, size, [-3.0, 4.0], [3.0, 4.0]);
-    let halves = |x: f64| {
-        vec![
-            ("rim#a", arc(x, 1.0, [3.0, -4.0], [3.0, 4.0])),
-            ("rim#b", arc(x, 1.0, [-3.0, 4.0], [-3.0, -4.0])),
-        ]
-    };
+    let halves = |x: f64| vec![("rim#a", arc(x, 1.0, [3.0, -4.0], [3.0, 4.0])), ("rim#b", arc(x, 1.0, [-3.0, 4.0], [-3.0, -4.0]))];
     let read = |sk: &mut Sketch, link: &str, rim: &[(&str, LinkGeom)]| {
-        let geom: Vec<LinkGeom> = std::iter::once(side.clone())
-            .chain(rim.iter().map(|(_, geom)| geom.clone()))
-            .collect();
-        let names: Vec<String> = std::iter::once("side")
-            .chain(rim.iter().map(|(name, _)| *name))
-            .map(str::to_owned)
-            .collect();
+        let geom: Vec<LinkGeom> = std::iter::once(side.clone()).chain(rim.iter().map(|(_, geom)| geom.clone())).collect();
+        let names: Vec<String> = std::iter::once("side").chain(rim.iter().map(|(name, _)| *name)).map(str::to_owned).collect();
         sk.update_link_named(link, &geom, &names).unwrap();
     };
     let measuring = |sk: &Sketch, what: &str| {
-        let c = sk
-            .curves
-            .iter()
-            .position(|c| matches!(c.kind, CurveKind::Circle { .. } | CurveKind::Arc { .. }))
-            .unwrap();
-        let at = |x: f64, y: f64| {
-            sk.points
-                .iter()
-                .position(|p| p.link.is_some() && p.pos.dist(Vec2::new(x, y)) < 1e-9)
-                .unwrap()
-        };
+        let c = sk.curves.iter().position(|c| matches!(c.kind, CurveKind::Circle { .. } | CurveKind::Arc { .. })).unwrap();
+        let at = |x: f64, y: f64| sk.points.iter().position(|p| p.link.is_some() && p.pos.dist(Vec2::new(x, y)) < 1e-9).unwrap();
         match what {
             "diameter" => ConstraintKind::Diameter { c, value: 10.0 },
             "radius" => ConstraintKind::Radius { c, value: 5.0 },
-            "centre" => ConstraintKind::Distance {
-                p: at(10.0, 0.0),
-                q: at(-20.0, 0.0),
-                value: 30.0,
-            },
-            "end" => ConstraintKind::DistanceX {
-                p: at(13.0, 4.0),
-                q: at(-20.0, 0.0),
-                value: 33.0,
-            },
+            "centre" => ConstraintKind::Distance { p: at(10.0, 0.0), q: at(-20.0, 0.0), value: 30.0 },
+            "end" => ConstraintKind::DistanceX { p: at(13.0, 4.0), q: at(-20.0, 0.0), value: 33.0 },
             "length" => ConstraintKind::ArcLength { c, value: 25.0 },
             _ => panic!("{what}"),
         }
@@ -4957,64 +2830,24 @@ fn a_kept_diameter_goes_from_a_circle_to_an_arc_and_back_and_what_needs_the_arcs
     let reading = |sk: &Sketch| {
         let kind = &sk.constraints.first()?.kind;
         let (points, curves) = kind.indices();
-        let mut links = points
-            .iter()
-            .map(|p| &sk.points[*p].link)
-            .chain(curves.iter().map(|c| &sk.curves[*c].link));
+        let mut links = points.iter().map(|p| &sk.points[*p].link).chain(curves.iter().map(|c| &sk.curves[*c].link));
         let kept = links.any(|link| link.as_deref().unwrap().ends_with(".kept"));
         Some((crate::measure_dimension(sk, kind).unwrap(), kept))
     };
     let reads = |sk: &Sketch, wanted: Option<(f64, bool)>| match (reading(sk), wanted) {
-        (Some((value, kept)), Some((wanted, there))) => {
-            (value - wanted).abs() < 1e-9 && kept == there
-        }
+        (Some((value, kept)), Some((wanted, there))) => (value - wanted).abs() < 1e-9 && kept == there,
         (read, wanted) => read == wanted,
     };
     let one = |geom: LinkGeom| vec![("rim", geom)];
     let rows = [
-        (
-            "diameter",
-            whole(10.0, 1.0),
-            one(slotted(10.0, 1.0)),
-            Some(10.0),
-        ),
-        (
-            "diameter",
-            whole(10.0, 1.0),
-            one(slotted(40.0, 2.0)),
-            Some(20.0),
-        ),
-        (
-            "diameter",
-            slotted(10.0, 1.0),
-            one(whole(10.0, 1.0)),
-            Some(10.0),
-        ),
-        (
-            "diameter",
-            slotted(10.0, 1.0),
-            one(whole(40.0, 2.0)),
-            Some(20.0),
-        ),
-        (
-            "radius",
-            whole(10.0, 1.0),
-            one(slotted(40.0, 2.0)),
-            Some(10.0),
-        ),
+        ("diameter", whole(10.0, 1.0), one(slotted(10.0, 1.0)), Some(10.0)),
+        ("diameter", whole(10.0, 1.0), one(slotted(40.0, 2.0)), Some(20.0)),
+        ("diameter", slotted(10.0, 1.0), one(whole(10.0, 1.0)), Some(10.0)),
+        ("diameter", slotted(10.0, 1.0), one(whole(40.0, 2.0)), Some(20.0)),
+        ("radius", whole(10.0, 1.0), one(slotted(40.0, 2.0)), Some(10.0)),
         // From x -20 to the centre, now at x 40.
-        (
-            "centre",
-            whole(10.0, 1.0),
-            one(slotted(40.0, 2.0)),
-            Some(60.0),
-        ),
-        (
-            "centre",
-            slotted(10.0, 1.0),
-            one(whole(40.0, 2.0)),
-            Some(60.0),
-        ),
+        ("centre", whole(10.0, 1.0), one(slotted(40.0, 2.0)), Some(60.0)),
+        ("centre", slotted(10.0, 1.0), one(whole(40.0, 2.0)), Some(60.0)),
         ("diameter", whole(10.0, 1.0), halves(10.0), Some(10.0)),
         ("diameter", whole(10.0, 1.0), halves(40.0), None),
         ("length", slotted(10.0, 1.0), one(whole(10.0, 1.0)), None),
@@ -5025,15 +2858,7 @@ fn a_kept_diameter_goes_from_a_circle_to_an_arc_and_back_and_what_needs_the_arcs
             let row = format!("{what} from {from:?} to {to:?}, gone in between: {gone}");
             let mut sk = Sketch::new();
             let geom = [side.clone(), from.clone()];
-            let link = sk
-                .add_link(
-                    LinkKind::Project,
-                    LinkSource::Body {
-                        body: "Plate".into(),
-                    },
-                    &geom,
-                )
-                .unwrap();
+            let link = sk.add_link(LinkKind::Project, LinkSource::Body { body: "Plate".into() }, &geom).unwrap();
             read(&mut sk, &link, &one(from.clone()));
             let kind = measuring(&sk, what);
             sk.add_constraint(kind, None).unwrap();
@@ -5049,23 +2874,10 @@ fn a_kept_diameter_goes_from_a_circle_to_an_arc_and_back_and_what_needs_the_arcs
             read(&mut sk, &link, to);
             sk.keep_dimensions(&saved);
             // The model says of a name the projection doesn't have what has its edge now.
-            sk.find_kept_dimensions(|_, name| {
-                (name == "rim").then(|| Pieces(vec!["rim#a".into(), "rim#b".into()]))
-            });
-            assert!(
-                reads(&sk, wanted.map(|value| (value, false))),
-                "{row}: {:?}",
-                reading(&sk)
-            );
+            sk.find_kept_dimensions(|_, name| (name == "rim").then(|| Pieces(vec!["rim#a".into(), "rim#b".into()])));
+            assert!(reads(&sk, wanted.map(|value| (value, false))), "{row}: {:?}", reading(&sk));
             sk.keep_dimensions(&saved);
-            assert!(
-                reads(
-                    &sk,
-                    Some(wanted.map_or((was, true), |value| (value, false)))
-                ),
-                "{row}: {:?}",
-                reading(&sk)
-            );
+            assert!(reads(&sk, Some(wanted.map_or((was, true), |value| (value, false)))), "{row}: {:?}", reading(&sk));
         }
     }
 }
@@ -5075,67 +2887,29 @@ fn a_kept_diameter_goes_from_a_circle_to_an_arc_and_back_and_what_needs_the_arcs
 /// hole at (0, 15) to a point at (30, 15) are 30, and 40 once that is at (40, 15).
 #[test]
 fn a_kept_lone_point_goes_to_another_place_only_with_its_vertex() {
-    let vertex = || LinkSource::Vertex {
-        body: "Post".into(),
-        at: Vec3::ZERO,
-    };
-    let plate: Vec<LinkGeom> = square(20.0)
-        .into_iter()
-        .chain([LinkGeom::Circle(Vec2::new(0.0, 15.0), 3.0)])
-        .collect();
-    let names: Vec<String> = ["south", "east", "north", "west", "hole"]
-        .map(str::to_owned)
-        .into();
-    for (source, x, wanted) in [
-        (vertex(), 30.0, Some(30.0)),
-        (vertex(), 40.0, Some(40.0)),
-        (face(), 30.0, Some(30.0)),
-        (face(), 40.0, None),
-    ] {
+    let vertex = || LinkSource::Vertex { body: "Post".into(), at: Vec3::ZERO };
+    let plate: Vec<LinkGeom> = square(20.0).into_iter().chain([LinkGeom::Circle(Vec2::new(0.0, 15.0), 3.0)]).collect();
+    let names: Vec<String> = ["south", "east", "north", "west", "hole"].map(str::to_owned).into();
+    for (source, x, wanted) in [(vertex(), 30.0, Some(30.0)), (vertex(), 40.0, Some(40.0)), (face(), 30.0, Some(30.0)), (face(), 40.0, None)] {
         let row = format!("{source:?} at {x}");
         let mut sk = Sketch::new();
-        let point = sk
-            .add_link(
-                LinkKind::Project,
-                source,
-                &[LinkGeom::Point(Vec2::new(30.0, 15.0))],
-            )
-            .unwrap();
+        let point = sk.add_link(LinkKind::Project, source, &[LinkGeom::Point(Vec2::new(30.0, 15.0))]).unwrap();
         let outline = sk.add_link(LinkKind::Project, face(), &plate).unwrap();
         sk.update_link_named(&outline, &plate, &names).unwrap();
-        let at = |x: f64| {
-            sk.points
-                .iter()
-                .position(|p| p.pos.dist(Vec2::new(x, 15.0)) < 1e-9)
-                .unwrap()
-        };
+        let at = |x: f64| sk.points.iter().position(|p| p.pos.dist(Vec2::new(x, 15.0)) < 1e-9).unwrap();
         let (p, q) = (at(0.0), at(30.0));
-        sk.add_constraint(ConstraintKind::Distance { p, q, value: 30.0 }, None)
-            .unwrap();
+        sk.add_constraint(ConstraintKind::Distance { p, q, value: 30.0 }, None).unwrap();
         sk.constraints[0].driven = true;
         let saved = sk.clone();
-        sk.update_link_named(&outline, &plate[..4], &names[..4])
-            .unwrap();
+        sk.update_link_named(&outline, &plate[..4], &names[..4]).unwrap();
         sk.keep_dimensions(&saved);
-        assert_eq!(
-            sk.links.iter().filter(|l| l.kept_from().is_some()).count(),
-            2,
-            "{row}"
-        );
+        assert_eq!(sk.links.iter().filter(|l| l.kept_from().is_some()).count(), 2, "{row}");
 
-        sk.update_link(&point, &[LinkGeom::Point(Vec2::new(x, 15.0))])
-            .unwrap();
+        sk.update_link(&point, &[LinkGeom::Point(Vec2::new(x, 15.0))]).unwrap();
         sk.update_link_named(&outline, &plate, &names).unwrap();
         sk.find_kept_dimensions(|_, _| None);
-        let length = sk
-            .constraints
-            .first()
-            .map(|c| crate::measure_dimension(&sk, &c.kind).unwrap());
-        assert_eq!(
-            length.map(|length| (length * 1e9).round() / 1e9),
-            wanted,
-            "{row}"
-        );
+        let length = sk.constraints.first().map(|c| crate::measure_dimension(&sk, &c.kind).unwrap());
+        assert_eq!(length.map(|length| (length * 1e9).round() / 1e9), wanted, "{row}");
     }
 }
 
@@ -5146,69 +2920,35 @@ fn a_saved_slotted_ring_keeps_all_six_arc_ids_when_both_edges_are_read_whole() {
     let c = Vec2::new(0.0, 0.0);
     let at = |r: f64, y: f64| Vec2::new((r * r - y * y).sqrt(), y);
     let arc = |a: Vec2, b: Vec2| LinkGeom::Arc { c, a, b };
-    let [(outer_from, outer_to), (inner_from, inner_to)] =
-        [5.0, 3.0].map(|r| (at(r, 1.0), at(r, -1.0)));
+    let [(outer_from, outer_to), (inner_from, inner_to)] = [5.0, 3.0].map(|r| (at(r, 1.0), at(r, -1.0)));
     let halves = |r: f64| [Vec2::new(0.0, r), Vec2::new(0.0, -r)];
     let pieces = |a: Vec2, b: Vec2, r: f64| {
         let [top, bottom] = halves(r);
         [arc(a, top), arc(top, bottom), arc(bottom, b)]
     };
-    let sides = [
-        LinkGeom::Line(inner_from, outer_from),
-        LinkGeom::Line(outer_to, inner_to),
-    ];
-    let saved = [
-        &pieces(outer_from, outer_to, 5.0)[..],
-        &sides,
-        &pieces(inner_from, inner_to, 3.0),
-    ]
-    .concat();
+    let sides = [LinkGeom::Line(inner_from, outer_from), LinkGeom::Line(outer_to, inner_to)];
+    let saved = [&pieces(outer_from, outer_to, 5.0)[..], &sides, &pieces(inner_from, inner_to, 3.0)].concat();
     let mut sketch = Sketch::new();
     let link = sketch.add_link(LinkKind::Project, face(), &saved).unwrap();
-    let ids = |sketch: &Sketch| {
-        sketch
-            .link_curves(&link)
-            .iter()
-            .map(|index| sketch.curves[*index].id.clone())
-            .collect::<Vec<_>>()
-    };
+    let ids = |sketch: &Sketch| sketch.link_curves(&link).iter().map(|index| sketch.curves[*index].id.clone()).collect::<Vec<_>>();
     let before = ids(&sketch);
-    let area =
-        |r: f64| r * r * (std::f64::consts::PI - (1.0 / r).det_asin()) - (r * r - 1.0).sqrt();
+    let area = |r: f64| r * r * (std::f64::consts::PI - (1.0 / r).det_asin()) - (r * r - 1.0).sqrt();
     let mut one_edge_moved = sketch.clone();
 
-    let fresh = [
-        arc(inner_from, inner_to),
-        sides[1].clone(),
-        arc(outer_from, outer_to),
-        sides[0].clone(),
-    ];
+    let fresh = [arc(inner_from, inner_to), sides[1].clone(), arc(outer_from, outer_to), sides[0].clone()];
     sketch.update_link(&link, &fresh).unwrap();
     assert_eq!(ids(&sketch), before);
     let profiles = crate::find_profiles(&sketch);
     assert_eq!(profiles.len(), 1);
-    assert!(
-        (profiles[0].area - (area(5.0) - area(3.0))).abs() < 1e-9,
-        "{}",
-        profiles[0].area
-    );
+    assert!((profiles[0].area - (area(5.0) - area(3.0))).abs() < 1e-9, "{}", profiles[0].area);
 
     // The saved pieces of an inner edge that is another size now are not kept.
     let (from, to) = (at(3.5, 1.0), at(3.5, -1.0));
-    let moved = [
-        arc(from, to),
-        LinkGeom::Line(outer_to, to),
-        arc(outer_from, outer_to),
-        LinkGeom::Line(from, outer_from),
-    ];
+    let moved = [arc(from, to), LinkGeom::Line(outer_to, to), arc(outer_from, outer_to), LinkGeom::Line(from, outer_from)];
     one_edge_moved.update_link(&link, &moved).unwrap();
     let profiles = crate::find_profiles(&one_edge_moved);
     assert_eq!(profiles.len(), 1);
-    assert!(
-        (profiles[0].area - (area(5.0) - area(3.5))).abs() < 1e-9,
-        "{}",
-        profiles[0].area
-    );
+    assert!((profiles[0].area - (area(5.0) - area(3.5))).abs() < 1e-9, "{}", profiles[0].area);
 }
 
 /// #38882: the slotted ring's outer edge saved in three pieces, beside a round hole saved as its two
@@ -5222,61 +2962,30 @@ fn a_saved_slotted_edge_keeps_its_arc_ids_beside_a_hole_saved_in_halves() {
     let (left, right) = (hole - Vec2::new(r, 0.0), hole + Vec2::new(r, 0.0));
     let arc = |c: Vec2, a: Vec2, b: Vec2| LinkGeom::Arc { c, a, b };
     let chord = LinkGeom::Line(to, from);
-    let saved = [
-        arc(c, from, top),
-        arc(c, top, bottom),
-        arc(c, bottom, to),
-        chord.clone(),
-        arc(hole, right, left),
-        arc(hole, left, right),
-    ];
+    let saved = [arc(c, from, top), arc(c, top, bottom), arc(c, bottom, to), chord.clone(), arc(hole, right, left), arc(hole, left, right)];
     let mut sketch = Sketch::new();
     let link = sketch.add_link(LinkKind::Project, face(), &saved).unwrap();
-    let ids = |sketch: &Sketch| {
-        sketch
-            .link_curves(&link)
-            .iter()
-            .map(|index| sketch.curves[*index].id.clone())
-            .collect::<Vec<_>>()
-    };
+    let ids = |sketch: &Sketch| sketch.link_curves(&link).iter().map(|index| sketch.curves[*index].id.clone()).collect::<Vec<_>>();
     let before = ids(&sketch);
     assert_eq!(before.len(), 6);
 
-    sketch
-        .update_link(&link, &[LinkGeom::Circle(hole, r), chord, arc(c, from, to)])
-        .unwrap();
+    sketch.update_link(&link, &[LinkGeom::Circle(hole, r), chord, arc(c, from, to)]).unwrap();
     assert_eq!(ids(&sketch), before);
     // The disc less what the chord cuts off, with the hole and without.
     let whole = 25.0 * (std::f64::consts::PI - 0.2f64.det_asin()) + 24f64.sqrt();
-    let mut areas: Vec<f64> = crate::find_profiles(&sketch)
-        .iter()
-        .map(|p| p.area)
-        .collect();
+    let mut areas: Vec<f64> = crate::find_profiles(&sketch).iter().map(|p| p.area).collect();
     areas.sort_by(f64::total_cmp);
     assert_eq!(areas.len(), 2, "{areas:?}");
-    assert!(
-        (areas[0] - std::f64::consts::PI).abs() < 1e-9
-            && (areas[1] - (whole - std::f64::consts::PI)).abs() < 1e-9,
-        "{areas:?}"
-    );
+    assert!((areas[0] - std::f64::consts::PI).abs() < 1e-9 && (areas[1] - (whole - std::f64::consts::PI)).abs() < 1e-9, "{areas:?}");
 }
 
 /// A fit point spline as a projection of another sketch's spline reads it.
 fn fit(points: &[[f64; 2]]) -> LinkGeom {
-    LinkGeom::Spline {
-        pts: points.iter().map(|p| Vec2::new(p[0], p[1])).collect(),
-        control: false,
-        degree: 3,
-        periodic: false,
-        nurbs: None,
-    }
+    LinkGeom::Spline { pts: points.iter().map(|p| Vec2::new(p[0], p[1])).collect(), control: false, degree: 3, periodic: false, nurbs: None }
 }
 
 fn sketch_curve(curve: &str) -> LinkSource {
-    LinkSource::SketchCurve {
-        sketch: 1,
-        curve: curve.into(),
-    }
+    LinkSource::SketchCurve { sketch: 1, curve: curve.into() }
 }
 
 /// The arch the tests below refine: from (-30, 0) over (0, 14) to (30, 0).
@@ -5287,32 +2996,20 @@ const ARCH: [[f64; 2]; 3] = [[-30.0, 0.0], [0.0, 14.0], [30.0, 0.0]];
 /// spline's id, the line's and the second point's.
 fn projected_arch() -> (Sketch, String, String, String, String) {
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Project, sketch_curve("s1"), &[fit(&ARCH)])
-        .unwrap();
+    let link = sk.add_link(LinkKind::Project, sketch_curve("s1"), &[fit(&ARCH)]).unwrap();
     let spline = sk.link_curves(&link)[0];
     let (start, end) = sk.curves[spline].kind.ends().unwrap();
     let line = sk.add_line_pts(end, start, None).unwrap();
     let free = sk.add_point(Vec2::new(-30.0, 0.0), None).unwrap();
-    sk.add_constraint(ConstraintKind::PointOnCurve { p: free, c: spline }, None)
-        .unwrap();
-    let (low, high) = (
-        sk.add_point(Vec2::new(0.0, -50.0), None).unwrap(),
-        sk.add_point(Vec2::new(0.0, 90.0), None).unwrap(),
-    );
+    sk.add_constraint(ConstraintKind::PointOnCurve { p: free, c: spline }, None).unwrap();
+    let (low, high) = (sk.add_point(Vec2::new(0.0, -50.0), None).unwrap(), sk.add_point(Vec2::new(0.0, 90.0), None).unwrap());
     (sk.points[low].fixed, sk.points[high].fixed) = (true, true);
     let rail = sk.add_line_pts(low, high, None).unwrap();
     let held = sk.add_point(Vec2::new(0.0, 14.0), None).unwrap();
-    sk.add_constraint(ConstraintKind::PointOnCurve { p: held, c: spline }, None)
-        .unwrap();
-    sk.add_constraint(ConstraintKind::PointOnCurve { p: held, c: rail }, None)
-        .unwrap();
+    sk.add_constraint(ConstraintKind::PointOnCurve { p: held, c: spline }, None).unwrap();
+    sk.add_constraint(ConstraintKind::PointOnCurve { p: held, c: rail }, None).unwrap();
     assert!(solve(&mut sk).ok());
-    let ids = [
-        sk.curves[spline].id.clone(),
-        sk.curves[line].id.clone(),
-        sk.points[held].id.clone(),
-    ];
+    let ids = [sk.curves[spline].id.clone(), sk.curves[line].id.clone(), sk.points[held].id.clone()];
     let [spline, line, held] = ids;
     (sk, link, spline, line, held)
 }
@@ -5330,45 +3027,15 @@ fn ends_of(sk: &Sketch, id: &str) -> [Vec2; 2] {
 #[test]
 fn a_projected_spline_keeps_its_curve_and_constraints_when_its_source_gains_or_loses_a_point() {
     let cases: [(&str, &[[f64; 2]], f64); 7] = [
-        (
-            "a point more",
-            &[[-30.0, 0.0], [-15.0, 9.0], [0.0, 14.0], [30.0, 0.0]],
-            14.0,
-        ),
-        (
-            "a point more, all moved up 20",
-            &[[-30.0, 20.0], [-15.0, 29.0], [0.0, 34.0], [30.0, 20.0]],
-            34.0,
-        ),
+        ("a point more", &[[-30.0, 0.0], [-15.0, 9.0], [0.0, 14.0], [30.0, 0.0]], 14.0),
+        ("a point more, all moved up 20", &[[-30.0, 20.0], [-15.0, 29.0], [0.0, 34.0], [30.0, 20.0]], 34.0),
         // Far from its old place in the link's box, which matching by place gives up on.
-        (
-            "a point more, one end moved",
-            &[[-30.0, 0.0], [-15.0, 9.0], [0.0, 14.0], [80.0, 30.0]],
-            14.0,
-        ),
+        ("a point more, one end moved", &[[-30.0, 0.0], [-15.0, 9.0], [0.0, 14.0], [80.0, 30.0]], 14.0),
         // Half a turn puts the start where the end was, but for 20 mm: it is still the start.
-        (
-            "a point more, turned half round",
-            &[[30.0, 20.0], [15.0, 11.0], [0.0, 6.0], [-30.0, 20.0]],
-            6.0,
-        ),
+        ("a point more, turned half round", &[[30.0, 20.0], [15.0, 11.0], [0.0, 6.0], [-30.0, 20.0]], 6.0),
         // Without the 20 mm each end is exactly where the other was, as if it had been reversed.
-        (
-            "a point more, turned half round in place",
-            &[[30.0, 0.0], [15.0, -9.0], [0.0, -14.0], [-30.0, 0.0]],
-            -14.0,
-        ),
-        (
-            "two points more",
-            &[
-                [-30.0, 0.0],
-                [-20.0, 7.0],
-                [-10.0, 12.0],
-                [0.0, 14.0],
-                [30.0, 0.0],
-            ],
-            14.0,
-        ),
+        ("a point more, turned half round in place", &[[30.0, 0.0], [15.0, -9.0], [0.0, -14.0], [-30.0, 0.0]], -14.0),
+        ("two points more", &[[-30.0, 0.0], [-20.0, 7.0], [-10.0, 12.0], [0.0, 14.0], [30.0, 0.0]], 14.0),
         ("a point less", &[[-30.0, 0.0], [30.0, 0.0]], 0.0),
     ];
     for (what, fresh, at_rail) in cases {
@@ -5376,34 +3043,17 @@ fn a_projected_spline_keeps_its_curve_and_constraints_when_its_source_gains_or_l
         let constraints: Vec<String> = sk.constraints.iter().map(|k| k.id.clone()).collect();
         let update = sk.update_link_detail(&link, &[fit(fresh)]).unwrap();
         assert_eq!(update.dropped, Vec::<String>::new(), "{what}");
-        assert_eq!(
-            sk.constraints
-                .iter()
-                .map(|k| k.id.clone())
-                .collect::<Vec<_>>(),
-            constraints,
-            "{what}"
-        );
+        assert_eq!(sk.constraints.iter().map(|k| k.id.clone()).collect::<Vec<_>>(), constraints, "{what}");
         assert_eq!(sk.link_curves(&link).len(), 1, "{what}");
         let (first, last) = (fresh[0], fresh[fresh.len() - 1]);
         let (start, end) = (Vec2::new(first[0], first[1]), Vec2::new(last[0], last[1]));
         assert_eq!(ends_of(&sk, &spline), [start, end], "{what}");
-        assert_eq!(
-            ends_of(&sk, &line),
-            [end, start],
-            "{what}: the line still joins the ends"
-        );
+        assert_eq!(ends_of(&sk, &line), [end, start], "{what}: the line still joins the ends");
         assert!(solve(&mut sk).ok(), "{what}");
         let held = sk.points[sk.point_index(&held).unwrap()].pos;
-        assert!(
-            held.dist(Vec2::new(0.0, at_rail)) < 1e-6,
-            "{what}: {held:?}"
-        );
+        assert!(held.dist(Vec2::new(0.0, at_rail)) < 1e-6, "{what}: {held:?}");
         // The same reading again changes nothing.
-        assert!(
-            !sk.update_link_detail(&link, &[fit(fresh)]).unwrap().rebuilt,
-            "{what}"
-        );
+        assert!(!sk.update_link_detail(&link, &[fit(fresh)]).unwrap().rebuilt, "{what}");
     }
 }
 
@@ -5412,24 +3062,11 @@ fn a_projected_spline_keeps_its_curve_and_constraints_when_its_source_gains_or_l
 #[test]
 fn a_projected_spline_reversed_and_refined_keeps_what_joins_its_ends_in_place() {
     let (mut sk, link, spline, line, _) = projected_arch();
-    let update = sk
-        .update_link_detail(
-            &link,
-            &[fit(&[[30.0, 0.0], [0.0, 14.0], [-15.0, 9.0], [-30.0, 0.0]])],
-        )
-        .unwrap();
+    let update = sk.update_link_detail(&link, &[fit(&[[30.0, 0.0], [0.0, 14.0], [-15.0, 9.0], [-30.0, 0.0]])]).unwrap();
     assert!(update.rebuilt && update.dropped.is_empty(), "{update:?}");
     let (left, right) = (Vec2::new(-30.0, 0.0), Vec2::new(30.0, 0.0));
-    assert_eq!(
-        ends_of(&sk, &spline),
-        [right, left],
-        "the spline runs the other way"
-    );
-    assert_eq!(
-        ends_of(&sk, &line),
-        [right, left],
-        "the line runs as it did"
-    );
+    assert_eq!(ends_of(&sk, &spline), [right, left], "the spline runs the other way");
+    assert_eq!(ends_of(&sk, &line), [right, left], "the line runs as it did");
 }
 
 /// An offset of a projected spline follows it through a refinement: its ends are the distance
@@ -5440,18 +3077,14 @@ fn an_offset_of_a_projected_spline_follows_a_refined_source() {
     let (mut sk, link, spline, ..) = projected_arch();
     let source = sk.curve_index(&spline).unwrap();
     let made = sk.offset_freeform_chain(&[(source, true)], 2.0).unwrap();
-    sk.record_freeform_chain_offset(&[(source, true)], &made, 2.0)
-        .unwrap();
+    sk.record_freeform_chain_offset(&[(source, true)], &made, 2.0).unwrap();
     let outputs = sk.freeform_chain_offsets[0].outputs.clone();
     let fresh = [[-30.0, 20.0], [-15.0, 29.0], [0.0, 34.0], [30.0, 20.0]];
     sk.update_link_detail(&link, &[fit(&fresh)]).unwrap();
     sk.refresh_offsets().unwrap();
     assert_eq!(sk.freeform_chain_offsets[0].outputs, outputs);
     let [start, end] = ends_of(&sk, &outputs[0]);
-    for (end, of) in [
-        (start, Vec2::new(-30.0, 20.0)),
-        (end, Vec2::new(30.0, 20.0)),
-    ] {
+    for (end, of) in [(start, Vec2::new(-30.0, 20.0)), (end, Vec2::new(30.0, 20.0))] {
         assert!((end.dist(of) - 2.0).abs() < 0.0021, "{end:?} from {of:?}");
     }
 }
@@ -5463,29 +3096,13 @@ fn an_offset_of_a_projected_spline_follows_a_refined_source() {
 fn a_projected_spline_repaired_to_another_spline_keeps_its_curve() {
     let (mut sk, link, spline, line, held) = projected_arch();
     sk.links[0].source = sketch_curve("s2");
-    let update = sk
-        .relink(
-            &link,
-            &[fit(&[
-                [30.0, 40.0],
-                [0.0, 54.0],
-                [-15.0, 49.0],
-                [-30.0, 40.0],
-            ])],
-            &[],
-        )
-        .unwrap();
+    let update = sk.relink(&link, &[fit(&[[30.0, 40.0], [0.0, 54.0], [-15.0, 49.0], [-30.0, 40.0]])], &[]).unwrap();
     assert!(update.rebuilt && update.dropped.is_empty(), "{update:?}");
     let (left, right) = (Vec2::new(-30.0, 40.0), Vec2::new(30.0, 40.0));
     assert_eq!(ends_of(&sk, &spline), [right, left]);
     assert_eq!(ends_of(&sk, &line), [right, left], "each end by its place");
     assert!(solve(&mut sk).ok());
-    assert!(
-        sk.points[sk.point_index(&held).unwrap()]
-            .pos
-            .dist(Vec2::new(0.0, 54.0))
-            < 1e-6
-    );
+    assert!(sk.points[sk.point_index(&held).unwrap()].pos.dist(Vec2::new(0.0, 54.0)) < 1e-6);
 }
 
 /// Only a link to one curve of another sketch says by itself which curve it is. A projected
@@ -5494,21 +3111,9 @@ fn a_projected_spline_repaired_to_another_spline_keeps_its_curve() {
 #[test]
 fn a_refined_spline_of_an_unnamed_model_edge_is_still_a_new_curve() {
     let (mut sk, link, spline, ..) = projected_arch();
-    sk.links[0].source = LinkSource::Edge {
-        body: "Body1".into(),
-        at: Vec3::ZERO,
-    };
-    let update = sk
-        .update_link_detail(
-            &link,
-            &[fit(&[[-30.0, 0.0], [-15.0, 9.0], [0.0, 14.0], [30.0, 0.0]])],
-        )
-        .unwrap();
-    assert_eq!(
-        update.dropped.len(),
-        2,
-        "the two points held on the spline: {update:?}"
-    );
+    sk.links[0].source = LinkSource::Edge { body: "Body1".into(), at: Vec3::ZERO };
+    let update = sk.update_link_detail(&link, &[fit(&[[-30.0, 0.0], [-15.0, 9.0], [0.0, 14.0], [30.0, 0.0]])]).unwrap();
+    assert_eq!(update.dropped.len(), 2, "the two points held on the spline: {update:?}");
     assert!(sk.curve_index(&spline).is_none());
 }
 
@@ -5516,41 +3121,19 @@ fn a_refined_spline_of_an_unnamed_model_edge_is_still_a_new_curve() {
 /// the same curve and holds what was on it.
 #[test]
 fn a_closed_projected_spline_keeps_its_curve_when_refined_or_opened() {
-    let ring = [
-        [20.0, 0.0],
-        [0.0, 10.0],
-        [-20.0, 0.0],
-        [0.0, -10.0],
-        [20.0, 0.0],
-    ];
-    let refined = [
-        [20.0, 0.0],
-        [0.0, 10.0],
-        [-20.0, 0.0],
-        [-14.0, -7.0],
-        [0.0, -10.0],
-        [20.0, 0.0],
-    ];
+    let ring = [[20.0, 0.0], [0.0, 10.0], [-20.0, 0.0], [0.0, -10.0], [20.0, 0.0]];
+    let refined = [[20.0, 0.0], [0.0, 10.0], [-20.0, 0.0], [-14.0, -7.0], [0.0, -10.0], [20.0, 0.0]];
     let opened = [[20.0, 0.0], [0.0, 10.0], [-20.0, 0.0], [0.0, -10.0]];
-    for (what, fresh) in [
-        ("refined", refined.as_slice()),
-        ("opened", opened.as_slice()),
-    ] {
+    for (what, fresh) in [("refined", refined.as_slice()), ("opened", opened.as_slice())] {
         let mut sk = Sketch::new();
-        let link = sk
-            .add_link(LinkKind::Project, sketch_curve("s1"), &[fit(&ring)])
-            .unwrap();
+        let link = sk.add_link(LinkKind::Project, sketch_curve("s1"), &[fit(&ring)]).unwrap();
         let spline = sk.link_curves(&link)[0];
         let id = sk.curves[spline].id.clone();
         let held = sk.add_point(Vec2::new(0.0, 10.0), None).unwrap();
-        sk.add_constraint(ConstraintKind::PointOnCurve { p: held, c: spline }, None)
-            .unwrap();
+        sk.add_constraint(ConstraintKind::PointOnCurve { p: held, c: spline }, None).unwrap();
         let update = sk.update_link_detail(&link, &[fit(fresh)]).unwrap();
         assert!(update.dropped.is_empty(), "{what}: {update:?}");
-        assert!(
-            matches!(sk.constraints[0].kind, ConstraintKind::PointOnCurve { c, .. } if sk.curves[c].id == id),
-            "{what}"
-        );
+        assert!(matches!(sk.constraints[0].kind, ConstraintKind::PointOnCurve { c, .. } if sk.curves[c].id == id), "{what}");
         assert_eq!(ends_of(&sk, &id)[0], Vec2::new(20.0, 0.0), "{what}");
         assert!(solve(&mut sk).ok(), "{what}");
     }
@@ -5562,47 +3145,20 @@ fn a_closed_projected_spline_keeps_its_curve_when_refined_or_opened() {
 /// the point at a quarter has the mirrored place of the one at three quarters.
 #[test]
 fn a_share_of_a_projected_spline_stays_in_place_when_its_source_is_reversed_and_refined() {
-    let even = [
-        [-30.0, 0.0],
-        [-15.0, 9.0],
-        [0.0, 14.0],
-        [15.0, 9.0],
-        [30.0, 0.0],
-    ];
+    let even = [[-30.0, 0.0], [-15.0, 9.0], [0.0, 14.0], [15.0, 9.0], [30.0, 0.0]];
     let back: Vec<[f64; 2]> = even.iter().rev().copied().collect();
     for picked in [false, true] {
         let mut sk = Sketch::new();
-        let link = sk
-            .add_link(LinkKind::Project, sketch_curve("s1"), &[fit(&ARCH)])
-            .unwrap();
+        let link = sk.add_link(LinkKind::Project, sketch_curve("s1"), &[fit(&ARCH)]).unwrap();
         let spline = sk.link_curves(&link)[0];
         let p = sk.add_point(Vec2::new(-15.0, 9.0), None).unwrap();
-        sk.add_constraint(
-            ConstraintKind::PointAlong {
-                p,
-                c: spline,
-                at: 0.25,
-            },
-            None,
-        )
-        .unwrap();
+        sk.add_constraint(ConstraintKind::PointAlong { p, c: spline, at: 0.25 }, None).unwrap();
         assert!(solve(&mut sk).ok());
         let id = sk.points[p].id.clone();
         assert!(sk.points[p].pos.x < -10.0);
-        let update = if picked {
-            sk.relink(&link, &[fit(&back)], &[])
-        } else {
-            sk.update_link_detail(&link, &[fit(&back)])
-        }
-        .unwrap();
-        assert!(
-            update.rebuilt && update.dropped.is_empty(),
-            "{picked}: {update:?}"
-        );
-        assert!(
-            matches!(sk.constraints[0].kind, ConstraintKind::PointAlong { at, .. } if at == 0.75),
-            "{picked}"
-        );
+        let update = if picked { sk.relink(&link, &[fit(&back)], &[]) } else { sk.update_link_detail(&link, &[fit(&back)]) }.unwrap();
+        assert!(update.rebuilt && update.dropped.is_empty(), "{picked}: {update:?}");
+        assert!(matches!(sk.constraints[0].kind, ConstraintKind::PointAlong { at, .. } if at == 0.75), "{picked}");
         assert!(solve(&mut sk).ok(), "{picked}");
         let at = sk.points[sk.point_index(&id).unwrap()].pos;
         assert!(at.x < -10.0, "{picked}: {at:?}");
@@ -5623,13 +3179,7 @@ fn a_share_of_a_projected_spline_stays_in_place_when_its_source_is_reversed_and_
 fn a_source_turned_half_round_and_refined_is_not_taken_for_a_reversed_one() {
     // Steep on the left, so that a quarter of the length is far from three quarters.
     let hill = [[-30.0, 0.0], [-20.0, 16.0], [30.0, 0.0]];
-    let wave = [
-        [-30.0, 0.0],
-        [-15.0, 10.0],
-        [0.0, 0.0],
-        [15.0, -10.0],
-        [30.0, 0.0],
-    ];
+    let wave = [[-30.0, 0.0], [-15.0, 10.0], [0.0, 0.0], [15.0, -10.0], [30.0, 0.0]];
     let spline = |degree: u8, points: &[[f64; 2]], inner: &[f64]| {
         let ends = usize::from(degree) + 1;
         LinkGeom::Spline {
@@ -5637,23 +3187,13 @@ fn a_source_turned_half_round_and_refined_is_not_taken_for_a_reversed_one() {
             control: true,
             degree,
             periodic: false,
-            nurbs: Some(crate::Nurbs {
-                knots: [&vec![0.0; ends][..], inner, &vec![1.0; ends][..]].concat(),
-                weights: Vec::new(),
-            }),
+            nurbs: Some(crate::Nurbs { knots: [&vec![0.0; ends][..], inner, &vec![1.0; ends][..]].concat(), weights: Vec::new() }),
         }
     };
     let control = |points: &[[f64; 2]], inner: &[f64]| spline(3, points, inner);
     // Teeth with their tips at `tip`, from `from` on, and a point at (35, `more`) after the first.
     let teeth = |from: f64, tip: f64, more: Option<f64>| {
-        let mut points: Vec<[f64; 2]> = (0..=8)
-            .map(|i| {
-                [
-                    from - from.signum() * 10.0 * f64::from(i),
-                    if i % 2 == 0 { 0.0 } else { tip },
-                ]
-            })
-            .collect();
+        let mut points: Vec<[f64; 2]> = (0..=8).map(|i| [from - from.signum() * 10.0 * f64::from(i), if i % 2 == 0 { 0.0 } else { tip }]).collect();
         let mut inner: Vec<f64> = (1..8).map(|i| f64::from(i) / 8.0).collect();
         if let Some(y) = more {
             points.insert(1, [35.0, y]);
@@ -5661,130 +3201,52 @@ fn a_source_turned_half_round_and_refined_is_not_taken_for_a_reversed_one() {
         }
         spline(1, &points, &inner)
     };
-    let ess = control(
-        &[[-30.0, 0.0], [-10.0, 20.0], [10.0, -20.0], [30.0, 0.0]],
-        &[],
-    );
+    let ess = control(&[[-30.0, 0.0], [-10.0, 20.0], [10.0, -20.0], [30.0, 0.0]], &[]);
     let cases = [
-        (
-            "turned",
-            fit(&hill),
-            fit(&[[30.0, 0.0], [20.0, -16.0], [0.0, -10.6], [-30.0, 0.0]]),
-            0.25,
-            0.25,
-        ),
-        (
-            "reversed",
-            fit(&hill),
-            fit(&[[30.0, 0.0], [0.0, 10.6], [-20.0, 16.0], [-30.0, 0.0]]),
-            0.25,
-            0.75,
-        ),
-        (
-            "reversed, a fit point moved",
-            fit(&hill),
-            fit(&[[30.0, 0.0], [0.0, 13.0], [-20.0, 16.0], [-30.0, 0.0]]),
-            0.25,
-            0.75,
-        ),
+        ("turned", fit(&hill), fit(&[[30.0, 0.0], [20.0, -16.0], [0.0, -10.6], [-30.0, 0.0]]), 0.25, 0.25),
+        ("reversed", fit(&hill), fit(&[[30.0, 0.0], [0.0, 10.6], [-20.0, 16.0], [-30.0, 0.0]]), 0.25, 0.75),
+        ("reversed, a fit point moved", fit(&hill), fit(&[[30.0, 0.0], [0.0, 13.0], [-20.0, 16.0], [-30.0, 0.0]]), 0.25, 0.75),
         (
             "the same after half a turn",
             fit(&wave),
-            fit(&[
-                [30.0, 0.0],
-                [15.0, -10.0],
-                [7.0, -5.5],
-                [0.0, 0.0],
-                [-15.0, 10.0],
-                [-30.0, 0.0],
-            ]),
+            fit(&[[30.0, 0.0], [15.0, -10.0], [7.0, -5.5], [0.0, 0.0], [-15.0, 10.0], [-30.0, 0.0]]),
             0.25,
             0.75,
         ),
         (
             "the same after half a turn, a knot more at 1/2",
             ess.clone(),
-            control(
-                &[
-                    [30.0, 0.0],
-                    [20.0, -10.0],
-                    [0.0, 0.0],
-                    [-20.0, 10.0],
-                    [-30.0, 0.0],
-                ],
-                &[0.5],
-            ),
+            control(&[[30.0, 0.0], [20.0, -10.0], [0.0, 0.0], [-20.0, 10.0], [-30.0, 0.0]], &[0.5]),
             0.25,
             0.75,
         ),
         (
             "the same after half a turn, a knot more at 1/4",
             ess,
-            control(
-                &[
-                    [30.0, 0.0],
-                    [15.0, -15.0],
-                    [-5.0, 10.0],
-                    [-25.0, 5.0],
-                    [-30.0, 0.0],
-                ],
-                &[0.75],
-            ),
+            control(&[[30.0, 0.0], [15.0, -15.0], [-5.0, 10.0], [-25.0, 5.0], [-30.0, 0.0]], &[0.75]),
             0.25,
             0.75,
         ),
-        (
-            "teeth turned",
-            teeth(-40.0, 7.5, None),
-            teeth(40.0, -7.5, Some(-3.75)),
-            0.125,
-            0.125,
-        ),
-        (
-            "teeth reversed",
-            teeth(-40.0, 7.5, None),
-            teeth(40.0, 7.5, Some(3.75)),
-            0.125,
-            0.875,
-        ),
+        ("teeth turned", teeth(-40.0, 7.5, None), teeth(40.0, -7.5, Some(-3.75)), 0.125, 0.125),
+        ("teeth reversed", teeth(-40.0, 7.5, None), teeth(40.0, 7.5, Some(3.75)), 0.125, 0.875),
     ];
     for (what, source, fresh, start, share) in cases {
         let mut sk = Sketch::new();
-        let link = sk
-            .add_link(LinkKind::Project, sketch_curve("s1"), &[source])
-            .unwrap();
+        let link = sk.add_link(LinkKind::Project, sketch_curve("s1"), &[source]).unwrap();
         let spline = sk.link_curves(&link)[0];
         let was = crate::solver::point_along(&sk, spline, start).unwrap();
         let p = sk.add_point(was, None).unwrap();
-        sk.add_constraint(
-            ConstraintKind::PointAlong {
-                p,
-                c: spline,
-                at: start,
-            },
-            None,
-        )
-        .unwrap();
+        sk.add_constraint(ConstraintKind::PointAlong { p, c: spline, at: start }, None).unwrap();
         assert!(solve(&mut sk).ok(), "{what}");
         let id = sk.points[p].id.clone();
         let update = sk.update_link_detail(&link, &[fresh]).unwrap();
-        assert!(
-            update.rebuilt && update.dropped.is_empty(),
-            "{what}: {update:?}"
-        );
-        assert!(
-            matches!(sk.constraints[0].kind, ConstraintKind::PointAlong { at, .. } if at == share),
-            "{what}: {:?}",
-            sk.constraints[0]
-        );
+        assert!(update.rebuilt && update.dropped.is_empty(), "{what}: {update:?}");
+        assert!(matches!(sk.constraints[0].kind, ConstraintKind::PointAlong { at, .. } if at == share), "{what}: {:?}", sk.constraints[0]);
         assert!(solve(&mut sk).ok(), "{what}");
         let now = sk.points[sk.point_index(&id).unwrap()].pos;
         let expected = if share == start { was * -1.0 } else { was };
         // The point more changes the shape and the length a little.
-        assert!(
-            now.dist(expected) < 3.0,
-            "{what}: {now:?}, not near {expected:?}"
-        );
+        assert!(now.dist(expected) < 3.0, "{what}: {now:?}, not near {expected:?}");
     }
 }
 
@@ -5795,48 +3257,23 @@ fn a_source_turned_half_round_and_refined_is_not_taken_for_a_reversed_one() {
 fn a_projected_line_that_becomes_a_spline_or_back_is_a_new_curve() {
     let line = LinkGeom::Line(Vec2::new(0.0, -30.0), Vec2::new(0.0, 30.0));
     let bow = fit(&[[0.0, -30.0], [14.0, 0.0], [0.0, 30.0]]);
-    for (what, first, then, picked) in [
-        ("line to spline", &line, &bow, false),
-        ("spline to line", &bow, &line, false),
-        ("repaired from line to spline", &line, &bow, true),
-    ] {
+    for (what, first, then, picked) in
+        [("line to spline", &line, &bow, false), ("spline to line", &bow, &line, false), ("repaired from line to spline", &line, &bow, true)]
+    {
         let mut sk = Sketch::new();
-        let link = sk
-            .add_link(
-                LinkKind::Project,
-                sketch_curve("s1"),
-                std::slice::from_ref(first),
-            )
-            .unwrap();
+        let link = sk.add_link(LinkKind::Project, sketch_curve("s1"), std::slice::from_ref(first)).unwrap();
         let held = sk.link_curves(&link)[0];
         let id = sk.curves[held].id.clone();
-        let own = sk
-            .add_line(
-                Vec2::new(40.0, -20.0),
-                Vec2::new(40.0, 20.0),
-                None,
-                None,
-                None,
-            )
-            .unwrap();
+        let own = sk.add_line(Vec2::new(40.0, -20.0), Vec2::new(40.0, 20.0), None, None, None).unwrap();
         let constraint = if matches!(first, LinkGeom::Line(..)) {
             ConstraintKind::Parallel { a: held, b: own }
         } else {
             let p = sk.add_point(Vec2::new(14.0, 0.0), None).unwrap();
-            ConstraintKind::PointAlong {
-                p,
-                c: held,
-                at: 0.5,
-            }
+            ConstraintKind::PointAlong { p, c: held, at: 0.5 }
         };
         let name = sk.add_constraint(constraint, None).unwrap();
         let fresh = std::slice::from_ref(then);
-        let update = if picked {
-            sk.relink(&link, fresh, &[])
-        } else {
-            sk.update_link_detail(&link, fresh)
-        }
-        .unwrap();
+        let update = if picked { sk.relink(&link, fresh, &[]) } else { sk.update_link_detail(&link, fresh) }.unwrap();
         assert_eq!(update.dropped, [name], "{what}");
         assert!(sk.curve_index(&id).is_none(), "{what}: a new curve");
         assert!(solve(&mut sk).ok(), "{what}");
@@ -5856,17 +3293,7 @@ fn a_projected_control_point_spline_keeps_its_curve_when_its_source_loses_a_poin
     };
     let mut sk = Sketch::new();
     let link = sk
-        .add_link(
-            LinkKind::Project,
-            sketch_curve("s1"),
-            &[control(&[
-                [-30.0, 0.0],
-                [-10.0, 20.0],
-                [0.0, 25.0],
-                [10.0, 20.0],
-                [30.0, 0.0],
-            ])],
-        )
+        .add_link(LinkKind::Project, sketch_curve("s1"), &[control(&[[-30.0, 0.0], [-10.0, 20.0], [0.0, 25.0], [10.0, 20.0], [30.0, 0.0]])])
         .unwrap();
     let spline = sk.link_curves(&link)[0];
     let id = sk.curves[spline].id.clone();
@@ -5875,28 +3302,11 @@ fn a_projected_control_point_spline_keeps_its_curve_when_its_source_loses_a_poin
     let line = sk.add_line_pts(end, far, None).unwrap();
     let line = sk.curves[line].id.clone();
     let p = sk.add_point(Vec2::new(-30.0, 0.0), None).unwrap();
-    sk.add_constraint(ConstraintKind::PointOnCurve { p, c: spline }, None)
-        .unwrap();
-    let update = sk
-        .update_link_detail(
-            &link,
-            &[control(&[
-                [-30.0, 0.0],
-                [-10.0, 20.0],
-                [10.0, 20.0],
-                [30.0, 5.0],
-            ])],
-        )
-        .unwrap();
+    sk.add_constraint(ConstraintKind::PointOnCurve { p, c: spline }, None).unwrap();
+    let update = sk.update_link_detail(&link, &[control(&[[-30.0, 0.0], [-10.0, 20.0], [10.0, 20.0], [30.0, 5.0]])]).unwrap();
     assert!(update.rebuilt && update.dropped.is_empty(), "{update:?}");
-    assert_eq!(
-        ends_of(&sk, &id),
-        [Vec2::new(-30.0, 0.0), Vec2::new(30.0, 5.0)]
-    );
-    assert_eq!(
-        ends_of(&sk, &line),
-        [Vec2::new(30.0, 5.0), Vec2::new(50.0, 0.0)]
-    );
+    assert_eq!(ends_of(&sk, &id), [Vec2::new(-30.0, 0.0), Vec2::new(30.0, 5.0)]);
+    assert_eq!(ends_of(&sk, &line), [Vec2::new(30.0, 5.0), Vec2::new(50.0, 0.0)]);
 }
 
 /// Builds up to 0.73.0 gave a refined projection a new id each time the design was evaluated. A
@@ -5906,13 +3316,7 @@ fn a_projected_control_point_spline_keeps_its_curve_when_its_source_loses_a_poin
 #[test]
 fn a_projection_whose_new_id_the_design_names_is_made_anew_as_before() {
     let fresh = [[-30.0, 0.0], [-15.0, 9.0], [0.0, 14.0], [30.0, 0.0]];
-    let more = [
-        [-30.0, 0.0],
-        [-20.0, 7.0],
-        [-10.0, 12.0],
-        [0.0, 14.0],
-        [30.0, 0.0],
-    ];
+    let more = [[-30.0, 0.0], [-20.0, 7.0], [-10.0, 12.0], [0.0, 14.0], [30.0, 0.0]];
     let (saved, link, spline, ..) = projected_arch();
     let new = "s2";
     assert_eq!(spline, "s1");
@@ -5930,21 +3334,14 @@ fn a_projection_whose_new_id_the_design_names_is_made_anew_as_before() {
         let (mut kept, next) = (sk.clone(), [[-30.0, 0.0], [0.0, 14.0], [30.0, 0.0]]);
         let c = kept.curve_index(new).unwrap();
         let p = kept.add_point(Vec2::new(-30.0, 0.0), None).unwrap();
-        kept.add_constraint(ConstraintKind::PointOnCurve { p, c }, None)
-            .unwrap();
+        kept.add_constraint(ConstraintKind::PointOnCurve { p, c }, None).unwrap();
         let update = kept.update_link_detail(&link, &[fit(&next)]).unwrap();
         assert!(update.rebuilt && update.dropped.is_empty(), "{update:?}");
         assert!(kept.curve_index(new).is_some());
     }
     for other in ["s1", "s7", "l1"] {
         let mut sk = named(other);
-        assert!(
-            sk.update_link_detail(&link, &[fit(&fresh)])
-                .unwrap()
-                .dropped
-                .is_empty(),
-            "{other}"
-        );
+        assert!(sk.update_link_detail(&link, &[fit(&fresh)]).unwrap().dropped.is_empty(), "{other}");
         assert!(sk.curve_index(&spline).is_some(), "{other}");
     }
 }
@@ -5956,47 +3353,22 @@ fn a_projection_whose_new_fit_point_the_design_names_keeps_its_curve() {
     let fresh = [fit(&[[-30.0, 0.0], [-15.0, 9.0], [0.0, 14.0], [30.0, 0.0]])];
     let (saved, link, spline, ..) = projected_arch();
     let mut kept = saved.clone();
-    assert!(
-        kept.update_link_detail(&link, &fresh)
-            .unwrap()
-            .dropped
-            .is_empty()
-    );
-    let new = kept
-        .points
-        .iter()
-        .find(|p| p.pos == Vec2::new(-15.0, 9.0))
-        .unwrap()
-        .id
-        .clone();
+    assert!(kept.update_link_detail(&link, &fresh).unwrap().dropped.is_empty());
+    let new = kept.points.iter().find(|p| p.pos == Vec2::new(-15.0, 9.0)).unwrap().id.clone();
     assert!(saved.point_index(&new).is_none(), "{new} is new");
     let mut named = saved.clone();
     named.named_outside.0.insert(new);
-    assert!(
-        named
-            .update_link_detail(&link, &fresh)
-            .unwrap()
-            .dropped
-            .is_empty()
-    );
+    assert!(named.update_link_detail(&link, &fresh).unwrap().dropped.is_empty());
     assert!(named.curve_index(&spline).is_some());
     assert_eq!(named, kept);
-    assert!(
-        named.named_outside.0.is_empty(),
-        "the ids are for one update"
-    );
+    assert!(named.named_outside.0.is_empty(), "the ids are for one update");
 }
 
 /// The same for the new point that 0.72.0 gave a projection whose end moved far: a construction
 /// point on it names that point. All of the link is made as before, not only the point.
 #[test]
 fn a_projection_whose_new_end_the_design_names_is_made_anew_as_before() {
-    let fresh = [fit(&[
-        [-30.0, 0.0],
-        [-15.0, 9.0],
-        [0.0, 14.0],
-        [80.0, 30.0],
-    ])];
+    let fresh = [fit(&[[-30.0, 0.0], [-15.0, 9.0], [0.0, 14.0], [80.0, 30.0]])];
     let (saved, link, ..) = projected_arch();
     let made = |name: &str| {
         let mut sk = saved.clone();
@@ -6005,10 +3377,7 @@ fn a_projection_whose_new_end_the_design_names_is_made_anew_as_before() {
         sk
     };
     let as_before = made("s2");
-    let (_, end) = as_before.curves[as_before.curve_index("s2").unwrap()]
-        .kind
-        .ends()
-        .unwrap();
+    let (_, end) = as_before.curves[as_before.curve_index("s2").unwrap()].kind.ends().unwrap();
     let end = as_before.points[end].id.clone();
     assert!(saved.point_index(&end).is_none(), "{end} is new");
     assert_eq!(made(&end), as_before);
@@ -6020,10 +3389,7 @@ fn a_projection_whose_new_end_the_design_names_is_made_anew_as_before() {
 /// the mean product of three of them over 900. So it is the same curve whatever the knots are,
 /// and a control point or a knot that is wrong shows as a miss of the equation.
 fn s_curve(degree: usize, inner: &[f64], place: impl Fn(Vec2) -> Vec2) -> LinkGeom {
-    let at: Vec<f64> = std::iter::repeat_n(-30.0, degree + 1)
-        .chain(inner.iter().copied())
-        .chain(std::iter::repeat_n(30.0, degree + 1))
-        .collect();
+    let at: Vec<f64> = std::iter::repeat_n(-30.0, degree + 1).chain(inner.iter().copied()).chain(std::iter::repeat_n(30.0, degree + 1)).collect();
     let pts = (0..=degree + inner.len())
         .map(|i| {
             let t = &at[i + 1..=i + degree];
@@ -6040,17 +3406,8 @@ fn s_curve(degree: usize, inner: &[f64], place: impl Fn(Vec2) -> Vec2) -> LinkGe
             place(Vec2::new(mean, mean - triples / count / 900.0))
         })
         .collect();
-    let nurbs = crate::Nurbs {
-        knots: at.iter().map(|x| (x + 30.0) / 60.0).collect(),
-        weights: Vec::new(),
-    };
-    LinkGeom::Spline {
-        pts,
-        control: true,
-        degree: degree as u8,
-        periodic: false,
-        nurbs: Some(nurbs),
-    }
+    let nurbs = crate::Nurbs { knots: at.iter().map(|x| (x + 30.0) / 60.0).collect(), weights: Vec::new() };
+    LinkGeom::Spline { pts, control: true, degree: degree as u8, periodic: false, nurbs: Some(nurbs) }
 }
 
 /// The point of the S curve at `x`.
@@ -6061,9 +3418,7 @@ fn on_s(x: f64) -> Vec2 {
 /// `geom` in a sketch, as the projection of another sketch's curve. Returns the link and its curve.
 fn projected(geom: LinkGeom) -> (Sketch, String, usize) {
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Project, sketch_curve("s1"), &[geom])
-        .unwrap();
+    let link = sk.add_link(LinkKind::Project, sketch_curve("s1"), &[geom]).unwrap();
     let source = sk.link_curves(&link)[0];
     (sk, link, source)
 }
@@ -6079,19 +3434,9 @@ fn cut(sk: &mut Sketch, source: usize, from: (Vec2, f64), to: (Vec2, f64)) -> St
 
 /// Seventeen points of the spline curve `id`, evenly spaced in its own parameter.
 fn along(sk: &Sketch, id: &str) -> Vec<Vec2> {
-    let CurveKind::Spline {
-        pts,
-        degree,
-        nurbs: Some(nurbs),
-        ..
-    } = &sk.curves[sk.curve_index(id).unwrap()].kind
-    else {
-        panic!("{id}")
-    };
+    let CurveKind::Spline { pts, degree, nurbs: Some(nurbs), .. } = &sk.curves[sk.curve_index(id).unwrap()].kind else { panic!("{id}") };
     let at: Vec<Vec2> = pts.iter().map(|p| sk.points[*p].pos).collect();
-    (0..=16)
-        .map(|i| nurbs.point(&at, *degree, f64::from(i) / 16.0).unwrap())
-        .collect()
+    (0..=16).map(|i| nurbs.point(&at, *degree, f64::from(i) / 16.0).unwrap()).collect()
 }
 
 fn assert_refreshed(sk: &Sketch, what: &str) {
@@ -6110,73 +3455,29 @@ fn assert_refreshed(sk: &Sketch, what: &str) {
 #[test]
 fn a_piece_of_a_projected_spline_or_conic_is_that_curve_between_its_ends() {
     let same = |p: Vec2| p;
-    for (degree, inner) in [
-        (3, vec![]),
-        (3, vec![-10.0, 5.0]),
-        (3, vec![-25.0]),
-        (5, vec![0.0]),
-    ] {
+    for (degree, inner) in [(3, vec![]), (3, vec![-10.0, 5.0]), (3, vec![-25.0]), (5, vec![0.0])] {
         let what = format!("degree {degree}, knots at {inner:?}");
         let (mut sk, _, source) = projected(s_curve(degree, &inner, same));
-        let pieces = [
-            cut(&mut sk, source, (on_s(-20.0), 0.2), (on_s(12.0), 0.7)),
-            cut(&mut sk, source, (on_s(30.0), 1.0), (on_s(12.0), 0.7)),
-        ];
+        let pieces = [cut(&mut sk, source, (on_s(-20.0), 0.2), (on_s(12.0), 0.7)), cut(&mut sk, source, (on_s(30.0), 1.0), (on_s(12.0), 0.7))];
         for (id, [from, to]) in pieces.iter().zip([[-20.0, 12.0], [30.0, 12.0]]) {
             let at = along(&sk, id);
-            assert!(
-                at[0].dist(on_s(from)) < 1e-9 && at[16].dist(on_s(to)) < 1e-9,
-                "{what}: {at:?}"
-            );
-            assert!(
-                at.iter().all(|p| p.dist(on_s(p.x)) < 1e-9),
-                "{what}: {at:?}"
-            );
-            assert!(
-                at.windows(2).all(|w| (w[1].x - w[0].x) * (to - from) > 0.0),
-                "{what}: one way along the curve: {at:?}"
-            );
-            assert_eq!(
-                sk.curves[sk.curve_index(id).unwrap()]
-                    .kind
-                    .point_ids()
-                    .len(),
-                degree + 1 + inner.len(),
-                "{what}"
-            );
+            assert!(at[0].dist(on_s(from)) < 1e-9 && at[16].dist(on_s(to)) < 1e-9, "{what}: {at:?}");
+            assert!(at.iter().all(|p| p.dist(on_s(p.x)) < 1e-9), "{what}: {at:?}");
+            assert!(at.windows(2).all(|w| (w[1].x - w[0].x) * (to - from) > 0.0), "{what}: one way along the curve: {at:?}");
+            assert_eq!(sk.curves[sk.curve_index(id).unwrap()].kind.point_ids().len(), degree + 1 + inner.len(), "{what}");
         }
         assert_refreshed(&sk, &what);
     }
-    let (a, apex, b, rho) = (
-        Vec2::new(-30.0, 0.0),
-        Vec2::new(0.0, 28.0),
-        Vec2::new(30.0, 0.0),
-        0.4,
-    );
+    let (a, apex, b, rho) = (Vec2::new(-30.0, 0.0), Vec2::new(0.0, 28.0), Vec2::new(30.0, 0.0), 0.4);
     let w: f64 = rho / (1.0 - rho);
-    let nurbs = crate::Nurbs {
-        knots: vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
-        weights: vec![1.0, w, 1.0],
-    };
-    let weighted = LinkGeom::Spline {
-        pts: vec![a, apex, b],
-        control: true,
-        degree: 2,
-        periodic: false,
-        nurbs: Some(nurbs),
-    };
-    for (what, geom) in [
-        ("conic", LinkGeom::Conic { a, apex, b, rho }),
-        ("weighted spline", weighted),
-    ] {
+    let nurbs = crate::Nurbs { knots: vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0], weights: vec![1.0, w, 1.0] };
+    let weighted = LinkGeom::Spline { pts: vec![a, apex, b], control: true, degree: 2, periodic: false, nurbs: Some(nurbs) };
+    for (what, geom) in [("conic", LinkGeom::Conic { a, apex, b, rho }), ("weighted spline", weighted)] {
         let (mut sk, _, source) = projected(geom);
         let crown = Vec2::new(0.0, 28.0 * rho);
         let id = cut(&mut sk, source, (a, 0.0), (crown, 0.5));
         let at = along(&sk, &id);
-        assert!(
-            at[0].dist(a) < 1e-9 && at[16].dist(crown) < 1e-9,
-            "{what}: {at:?}"
-        );
+        assert!(at[0].dist(a) < 1e-9 && at[16].dist(crown) < 1e-9, "{what}: {at:?}");
         for p in &at {
             let b = p.y / 28.0;
             let miss = b * b - w * w * ((1.0 - b) * (1.0 - b) - (p.x / 30.0) * (p.x / 30.0));
@@ -6195,11 +3496,7 @@ fn a_piece_of_a_projected_spline_or_conic_is_that_curve_between_its_ends() {
 /// 1.5e-6 mm off along the curve: within 1e-5.
 #[test]
 fn the_pieces_of_a_projected_ellipse_run_over_its_start_and_follow_it() {
-    let ellipse = |c: Vec2, k: f64| LinkGeom::Ellipse {
-        c,
-        major: c + Vec2::new(20.0 * k, 0.0),
-        minor: 10.0 * k,
-    };
+    let ellipse = |c: Vec2, k: f64| LinkGeom::Ellipse { c, major: c + Vec2::new(20.0 * k, 0.0), minor: 10.0 * k };
     let (mut sk, link, source) = projected(ellipse(Vec2::ZERO, 1.0));
     let (low, high) = (Vec2::new(0.0, -10.0), Vec2::new(0.0, 10.0));
     let right = cut(&mut sk, source, (low, 0.75), (high, 1.25));
@@ -6207,33 +3504,20 @@ fn the_pieces_of_a_projected_ellipse_run_over_its_start_and_follow_it() {
     let check = |sk: &Sketch, c: Vec2, k: f64, near: f64| {
         for (id, side, from) in [(&right, 1.0, low), (&left, -1.0, high)] {
             let at = along(sk, id);
-            assert!(
-                at[0].dist(c + from * k) < near && at[16].dist(c - from * k) < near,
-                "{id}: {at:?}"
-            );
+            assert!(at[0].dist(c + from * k) < near && at[16].dist(c - from * k) < near, "{id}: {at:?}");
             for p in &at {
                 let q = (*p - c) * (1.0 / k);
                 let miss = (q.x / 20.0) * (q.x / 20.0) + (q.y / 10.0) * (q.y / 10.0) - 1.0;
                 assert!(miss.abs() < 1e-9 && q.x * side > -near, "{id}: {p:?}");
             }
         }
-        let count = |id: &str| {
-            sk.curves[sk.curve_index(id).unwrap()]
-                .kind
-                .point_ids()
-                .len()
-        };
+        let count = |id: &str| sk.curves[sk.curve_index(id).unwrap()].kind.point_ids().len();
         assert_eq!(count(&right), count(&left));
         assert_refreshed(sk, "ellipse");
     };
     check(&sk, Vec2::ZERO, 1.0, 1e-6);
-    let update = sk
-        .update_link_detail(&link, &[ellipse(Vec2::new(50.0, 0.0), 2.0)])
-        .unwrap();
-    assert!(
-        update.released.is_empty() && update.dropped.is_empty(),
-        "{update:?}"
-    );
+    let update = sk.update_link_detail(&link, &[ellipse(Vec2::new(50.0, 0.0), 2.0)]).unwrap();
+    assert!(update.released.is_empty() && update.dropped.is_empty(), "{update:?}");
     check(&sk, Vec2::new(50.0, 0.0), 2.0, 1e-5);
     assert!(solve(&mut sk).ok());
 }
@@ -6244,50 +3528,21 @@ fn the_pieces_of_a_projected_ellipse_run_over_its_start_and_follow_it() {
 /// its start.
 #[test]
 fn a_piece_of_a_closed_projected_spline_runs_over_its_start() {
-    let ring = [
-        [20.0, 0.0],
-        [14.0, 9.0],
-        [-3.0, 12.0],
-        [-20.0, 0.0],
-        [-14.0, -9.0],
-        [3.0, -12.0],
-    ];
+    let ring = [[20.0, 0.0], [14.0, 9.0], [-3.0, 12.0], [-20.0, 0.0], [-14.0, -9.0], [3.0, -12.0]];
     // A closed spline names its first fit point again as its last.
-    let pts: Vec<Vec2> = ring
-        .iter()
-        .chain(&ring[..1])
-        .map(|p| Vec2::new(p[0], p[1]))
-        .collect();
-    let (mut sk, _, source) = projected(LinkGeom::Spline {
-        pts,
-        control: false,
-        degree: 3,
-        periodic: true,
-        nurbs: None,
-    });
+    let pts: Vec<Vec2> = ring.iter().chain(&ring[..1]).map(|p| Vec2::new(p[0], p[1])).collect();
+    let (mut sk, _, source) = projected(LinkGeom::Spline { pts, control: false, degree: 3, periodic: true, nurbs: None });
     let segs = sk.exact_segs(source).unwrap();
     assert_eq!(segs.len(), 6);
     let (start, half) = (segs[0].point_at(0.0), segs[3].point_at(0.0));
-    assert!(
-        start.dist(half * -1.0) < 1e-9,
-        "the same after half a turn: {start:?} {half:?}"
-    );
+    assert!(start.dist(half * -1.0) < 1e-9, "the same after half a turn: {start:?} {half:?}");
     let (quarter, three) = (segs[1].point_at(0.5), segs[4].point_at(0.5));
     let id = cut(&mut sk, source, (three, 0.75), (quarter, 1.25));
     let at = along(&sk, &id);
-    assert!(
-        at[0].dist(three) < 1e-9 && at[16].dist(quarter) < 1e-9,
-        "{at:?}"
-    );
-    assert!(
-        at.iter().any(|p| p.dist(start) < 3.0) && at.iter().all(|p| p.dist(half) > 3.0),
-        "over the start: {at:?}"
-    );
+    assert!(at[0].dist(three) < 1e-9 && at[16].dist(quarter) < 1e-9, "{at:?}");
+    assert!(at.iter().any(|p| p.dist(start) < 3.0) && at.iter().all(|p| p.dist(half) > 3.0), "over the start: {at:?}");
     for p in &at {
-        let miss = segs
-            .iter()
-            .map(|s| p.dist(s.point_at(s.closest_param(*p))))
-            .fold(f64::MAX, f64::min);
+        let miss = segs.iter().map(|s| p.dist(s.point_at(s.closest_param(*p)))).fold(f64::MAX, f64::min);
         assert!(miss < 1e-8, "{p:?}: {miss}");
     }
     assert_refreshed(&sk, "closed");
@@ -6303,64 +3558,29 @@ fn the_free_ends_of_a_piece_stay_at_their_share_of_a_changed_projected_spline() 
     let moved = |p: Vec2| p + Vec2::new(5.0, 20.0);
     let doubled = |p: Vec2| p * 2.0;
     let turned = |geom: LinkGeom| {
-        let LinkGeom::Spline {
-            mut pts,
-            control,
-            degree,
-            periodic,
-            nurbs,
-        } = geom
-        else {
-            panic!()
-        };
+        let LinkGeom::Spline { mut pts, control, degree, periodic, nurbs } = geom else { panic!() };
         pts.reverse();
-        LinkGeom::Spline {
-            pts,
-            control,
-            degree,
-            periodic,
-            nurbs: nurbs.map(|n| n.reversed()),
-        }
+        LinkGeom::Spline { pts, control, degree, periodic, nurbs: nurbs.map(|n| n.reversed()) }
     };
     type Place = fn(Vec2) -> Vec2;
     let cases: [(&str, LinkGeom, Place); 5] = [
-        (
-            "more knots",
-            s_curve(3, &[-15.0, -10.0, 5.0, 20.0], same),
-            same,
-        ),
+        ("more knots", s_curve(3, &[-15.0, -10.0, 5.0, 20.0], same), same),
         ("fewer knots, moved", s_curve(3, &[], moved), moved),
         ("moved", s_curve(3, &[-10.0, 5.0], moved), moved),
         ("doubled", s_curve(3, &[-10.0, 5.0], doubled), doubled),
-        (
-            "the other way round, with a knot more",
-            turned(s_curve(3, &[-10.0, 0.0, 5.0], same)),
-            same,
-        ),
+        ("the other way round, with a knot more", turned(s_curve(3, &[-10.0, 0.0, 5.0], same)), same),
     ];
     for (what, fresh, place) in cases {
         let (mut sk, link, source) = projected(s_curve(3, &[-10.0, 5.0], same));
         let first = cut(&mut sk, source, (on_s(-30.0), 0.0), (on_s(-20.0), 0.2));
         let last = cut(&mut sk, source, (on_s(12.0), 0.7), (on_s(30.0), 1.0));
         // A line of the sketch's own from a fixed point to the second piece's cut end.
-        let line = sk
-            .add_line(Vec2::new(0.0, -40.0), on_s(12.0), None, None, None)
-            .unwrap();
+        let line = sk.add_line(Vec2::new(0.0, -40.0), on_s(12.0), None, None, None).unwrap();
         let line_id = sk.curves[line].id.clone();
         let (fixed, joined) = sk.curves[line].kind.ends().unwrap();
         sk.points[fixed].fixed = true;
-        let (cut_end, _) = sk.curves[sk.curve_index(&last).unwrap()]
-            .kind
-            .ends()
-            .unwrap();
-        sk.add_constraint(
-            ConstraintKind::Coincident {
-                p: joined,
-                q: cut_end,
-            },
-            None,
-        )
-        .unwrap();
+        let (cut_end, _) = sk.curves[sk.curve_index(&last).unwrap()].kind.ends().unwrap();
+        sk.add_constraint(ConstraintKind::Coincident { p: joined, q: cut_end }, None).unwrap();
         assert!(solve(&mut sk).ok());
         let held: Vec<String> = sk.constraints.iter().map(|k| k.id.clone()).collect();
         let named = |sk: &Sketch, id: &str| {
@@ -6370,44 +3590,25 @@ fn the_free_ends_of_a_piece_stay_at_their_share_of_a_changed_projected_spline() 
         let ends = [named(&sk, &first), named(&sk, &last)];
 
         let update = sk.update_link_detail(&link, &[fresh]).unwrap();
-        assert!(
-            update.dropped.is_empty() && update.released.is_empty(),
-            "{what}: {update:?}"
-        );
+        assert!(update.dropped.is_empty() && update.released.is_empty(), "{what}: {update:?}");
         assert!(sk.solve_holding_cut_ends(None), "{what}");
         assert!(solve(&mut sk).ok(), "{what}");
         sk.refresh_cut_pieces();
         assert_eq!([named(&sk, &first), named(&sk, &last)], ends, "{what}");
-        assert_eq!(
-            sk.constraints
-                .iter()
-                .map(|k| k.id.clone())
-                .collect::<Vec<_>>(),
-            held,
-            "{what}"
-        );
+        assert_eq!(sk.constraints.iter().map(|k| k.id.clone()).collect::<Vec<_>>(), held, "{what}");
         for (id, [from, to]) in [(&first, [-30.0, -20.0]), (&last, [12.0, 30.0])] {
             let at = along(&sk, id);
-            assert!(
-                at[0].dist(place(on_s(from))) < 1e-5 && at[16].dist(place(on_s(to))) < 1e-5,
-                "{what}, {id}: {at:?}"
-            );
+            assert!(at[0].dist(place(on_s(from))) < 1e-5 && at[16].dist(place(on_s(to))) < 1e-5, "{what}, {id}: {at:?}");
             // Undone, `place` leaves a point of the S curve.
             let origin = place(Vec2::ZERO);
             let size = place(Vec2::new(1.0, 0.0)).dist(origin);
             for p in &at {
                 let q = (*p - origin) * (1.0 / size);
-                assert!(
-                    q.dist(on_s(q.x)) < 1e-8 && q.x > from - 1e-5 && q.x < to + 1e-5,
-                    "{what}, {id}: {p:?}"
-                );
+                assert!(q.dist(on_s(q.x)) < 1e-8 && q.x > from - 1e-5 && q.x < to + 1e-5, "{what}, {id}: {p:?}");
             }
         }
         let [_, joined] = ends_of(&sk, &line_id);
-        assert!(
-            joined.dist(place(on_s(12.0))) < 1e-5,
-            "{what}: the line follows the end: {joined:?}"
-        );
+        assert!(joined.dist(place(on_s(12.0))) < 1e-5, "{what}: the line follows the end: {joined:?}");
         assert_refreshed(&sk, what);
     }
 }
@@ -6423,17 +3624,11 @@ fn a_piece_goes_round_with_a_source_turned_half_round_and_stays_on_a_reversed_on
         let inner = std::iter::repeat_n(0.5, points.len() - 3);
         let knots = [0.0; 3].into_iter().chain(inner).chain([1.0; 3]).collect();
         LinkGeom::Spline {
-            pts: points
-                .iter()
-                .map(|p| Vec2::new(p[0], p[1]) * side)
-                .collect(),
+            pts: points.iter().map(|p| Vec2::new(p[0], p[1]) * side).collect(),
             control: true,
             degree: 2,
             periodic: false,
-            nurbs: Some(crate::Nurbs {
-                knots,
-                weights: Vec::new(),
-            }),
+            nurbs: Some(crate::Nurbs { knots, weights: Vec::new() }),
         }
     };
     // Each is the same from both sides, so half a turn of it is it upside down, from right to left.
@@ -6449,28 +3644,14 @@ fn a_piece_goes_round_with_a_source_turned_half_round_and_stays_on_a_reversed_on
     for (what, fresh, side) in cases {
         let (mut sk, link, source) = projected(arch(&few, 1.0));
         let cut_at = Vec2::new(-10.0, 14.0 - 14.0 / 9.0);
-        let piece = cut(
-            &mut sk,
-            source,
-            (Vec2::new(-30.0, 0.0), 0.0),
-            (cut_at, 0.35),
-        );
+        let piece = cut(&mut sk, source, (Vec2::new(-30.0, 0.0), 0.0), (cut_at, 0.35));
         assert!(solve(&mut sk).ok(), "{what}");
         let update = sk.update_link_detail(&link, &[fresh]).unwrap();
-        assert!(
-            update.dropped.is_empty() && update.released.is_empty(),
-            "{what}: {update:?}"
-        );
-        assert!(
-            sk.solve_holding_cut_ends(None) && solve(&mut sk).ok(),
-            "{what}"
-        );
+        assert!(update.dropped.is_empty() && update.released.is_empty(), "{what}: {update:?}");
+        assert!(sk.solve_holding_cut_ends(None) && solve(&mut sk).ok(), "{what}");
         sk.refresh_cut_pieces();
         let at = along(&sk, &piece);
-        assert!(
-            at[0].dist(Vec2::new(-30.0, 0.0) * side) < 1e-5 && at[16].dist(cut_at * side) < 1e-5,
-            "{what}: {at:?}"
-        );
+        assert!(at[0].dist(Vec2::new(-30.0, 0.0) * side) < 1e-5 && at[16].dist(cut_at * side) < 1e-5, "{what}: {at:?}");
         for p in at.iter().map(|p| *p * side) {
             let u = p.x / 30.0;
             assert!((p.y - 14.0 + 14.0 * u * u).abs() < 1e-8, "{what}: {p:?}");
@@ -6491,34 +3672,16 @@ fn the_ends_of_a_piece_have_one_freedom_each_and_stay_on_what_cut_them() {
     let (start, end) = sk.curves[sk.curve_index(&id).unwrap()].kind.ends().unwrap();
     let far = sk.add_point(on_s(30.0), None).unwrap();
     sk.add_cut_piece(source, [end, far], [0.7, 1.0]).unwrap();
-    assert_eq!(
-        solve(&mut sk).dof,
-        3,
-        "a break leaves one point for two pieces"
-    );
+    assert_eq!(solve(&mut sk).dof, 3, "a break leaves one point for two pieces");
     let mut rails = Vec::new();
     for (p, x) in [(start, -10.0), (end, 12.0)] {
-        let rail = sk
-            .add_line(Vec2::new(x, -90.0), Vec2::new(x, 90.0), None, None, None)
-            .unwrap();
+        let rail = sk.add_line(Vec2::new(x, -90.0), Vec2::new(x, 90.0), None, None, None).unwrap();
         let (a, b) = sk.curves[rail].kind.ends().unwrap();
         (sk.points[a].fixed, sk.points[b].fixed) = (true, true);
-        rails.push(
-            sk.add_constraint(ConstraintKind::PointOnCurve { p, c: rail }, None)
-                .unwrap(),
-        );
+        rails.push(sk.add_constraint(ConstraintKind::PointOnCurve { p, c: rail }, None).unwrap());
     }
-    assert_eq!(
-        solve(&mut sk).dof,
-        1,
-        "only the end that was never cut is free"
-    );
-    let update = sk
-        .update_link_detail(
-            &link,
-            &[s_curve(3, &[-10.0, 5.0], |p| p + Vec2::new(0.0, 20.0))],
-        )
-        .unwrap();
+    assert_eq!(solve(&mut sk).dof, 1, "only the end that was never cut is free");
+    let update = sk.update_link_detail(&link, &[s_curve(3, &[-10.0, 5.0], |p| p + Vec2::new(0.0, 20.0))]).unwrap();
     assert!(update.released.is_empty(), "{update:?}");
     assert!(solve(&mut sk).ok());
     sk.refresh_cut_pieces();
@@ -6545,13 +3708,7 @@ fn a_piece_whose_end_is_let_off_its_projected_curve_is_released_in_place() {
     let other = sk.curves[other].id.clone();
     assert_eq!(sk.settle_cut_pieces(), Vec::<String>::new());
     let before = along(&sk, &id);
-    sk.constraints.retain(|k| {
-        k.kind
-            != ConstraintKind::PointOnCurve {
-                p: start,
-                c: source,
-            }
-    });
+    sk.constraints.retain(|k| k.kind != ConstraintKind::PointOnCurve { p: start, c: source });
     assert_eq!(sk.settle_cut_pieces(), vec![id.clone()]);
     assert_eq!(along(&sk, &id), before);
     let curve = &sk.curves[sk.curve_index(&id).unwrap()];
@@ -6574,65 +3731,35 @@ fn a_piece_edited_by_a_release_that_does_not_know_it_is_put_right() {
     assert_eq!(sk, sound, "nothing to put right");
     let inner = sk.curves[sk.curve_index(&id).unwrap()].kind.point_ids()[1];
     let at = sk.points[inner].pos;
-    let polygon = sk
-        .add_spline_control_polygon(sk.curve_index(&id).unwrap())
-        .unwrap();
+    let polygon = sk.add_spline_control_polygon(sk.curve_index(&id).unwrap()).unwrap();
     let polygon: Vec<String> = polygon.iter().map(|c| sk.curves[*c].id.clone()).collect();
     let free = sk.add_point(at, None).unwrap();
-    let joined = sk
-        .add_constraint(ConstraintKind::Coincident { p: free, q: inner }, None)
-        .unwrap();
+    let joined = sk.add_constraint(ConstraintKind::Coincident { p: free, q: inner }, None).unwrap();
     let away = sk.add_point(Vec2::new(0.0, 60.0), None).unwrap();
     let line = sk.add_line_pts(inner, away, None).unwrap();
     let line = sk.curves[line].id.clone();
     sk.points[inner].fixed = false;
     sk.points[inner].pos = Vec2::new(1.0, 2.0);
     let repair = sk.repair_cut_splines();
-    let want = crate::CutRepair {
-        released: vec![],
-        dropped: vec![joined],
-        guides: polygon,
-        parted: vec![line.clone()],
-        restored: vec![id.clone()],
-    };
+    let want = crate::CutRepair { released: vec![], dropped: vec![joined], guides: polygon, parted: vec![line.clone()], restored: vec![id.clone()] };
     assert_eq!(repair, want);
     assert!(along(&sk, &id).iter().all(|p| p.dist(on_s(p.x)) < 1e-9));
     let inner = sk.curves[sk.curve_index(&id).unwrap()].kind.point_ids()[1];
-    let (from, _) = sk.curves[sk.curve_index(&line).unwrap()]
-        .kind
-        .ends()
-        .unwrap();
+    let (from, _) = sk.curves[sk.curve_index(&line).unwrap()].kind.ends().unwrap();
     assert!(sk.points[inner].fixed && from != inner && !sk.points[from].fixed);
     assert_eq!(sk.points[from].pos, Vec2::new(1.0, 2.0));
     assert_refreshed(&sk, "repaired");
     // One of these alone is told too, and an end that was moved along the curve: the rest follows.
-    let (points, first) = (
-        sound.curves[sound.curve_index(&id).unwrap()]
-            .kind
-            .point_ids(),
-        on_s(-15.0),
-    );
+    let (points, first) = (sound.curves[sound.curve_index(&id).unwrap()].kind.point_ids(), on_s(-15.0));
     let edits: [(&str, usize, Vec2, bool); 3] = [
-        (
-            "an inner point freed",
-            points[1],
-            sound.points[points[1]].pos,
-            false,
-        ),
+        ("an inner point freed", points[1], sound.points[points[1]].pos, false),
         ("an inner point moved", points[1], Vec2::new(1.0, 2.0), true),
         ("an end moved", points[0], first, false),
     ];
     for (what, p, to, fixed) in edits {
         let mut sk = sound.clone();
         (sk.points[p].pos, sk.points[p].fixed) = (to, fixed);
-        assert_eq!(
-            sk.repair_cut_splines(),
-            crate::CutRepair {
-                restored: vec![id.clone()],
-                ..Default::default()
-            },
-            "{what}"
-        );
+        assert_eq!(sk.repair_cut_splines(), crate::CutRepair { restored: vec![id.clone()], ..Default::default() }, "{what}");
         assert_refreshed(&sk, what);
     }
 }
@@ -6652,21 +3779,11 @@ fn a_projected_spline_with_a_piece_keeps_its_curve_whatever_the_design_names() {
             sk.named_outside.0.insert(name);
         }
     }
-    let update = sk
-        .update_link_detail(&link, &[s_curve(3, &[-10.0, 0.0, 5.0], |p| p)])
-        .unwrap();
-    assert!(
-        update.dropped.is_empty() && update.released.is_empty(),
-        "{update:?}"
-    );
+    let update = sk.update_link_detail(&link, &[s_curve(3, &[-10.0, 0.0, 5.0], |p| p)]).unwrap();
+    assert!(update.dropped.is_empty() && update.released.is_empty(), "{update:?}");
     let source = sk.curve_index(&id).expect("the same curve");
     assert!(sk.cut_source_of(source));
-    assert_eq!(
-        sk.curves[sk.curve_index(&piece).unwrap()]
-            .cut_from
-            .as_deref(),
-        Some(id.as_str())
-    );
+    assert_eq!(sk.curves[sk.curve_index(&piece).unwrap()].cut_from.as_deref(), Some(id.as_str()));
     assert!(along(&sk, &piece).iter().all(|p| p.dist(on_s(p.x)) < 1e-9));
     assert_refreshed(&sk, "refined");
 }
@@ -6681,11 +3798,7 @@ fn a_piece_of_a_projected_spline_is_read_as_it_was_saved() {
     assert_eq!(text.matches("cut_span").count(), 1, "{text}");
     let read: Sketch = serde_json::from_str(&text).unwrap();
     assert_eq!(read, sk);
-    assert!(
-        read.curves[read.curve_index(&piece).unwrap()]
-            .cut_span
-            .is_some()
-    );
+    assert!(read.curves[read.curve_index(&piece).unwrap()].cut_span.is_some());
     assert_refreshed(&read, "read again");
 }
 
@@ -6701,16 +3814,10 @@ fn a_piece_shorter_than_the_solver_tells_apart_has_no_length() {
     let mut met = sk.clone();
     met.points[start].pos = on_s(12.0 - 4e-7);
     assert!(met.cut_pieces_met(&before, &[]));
-    assert!(
-        !met.cut_pieces_met(&before, std::slice::from_ref(&id)),
-        "a drag goes on where they had met before it"
-    );
+    assert!(!met.cut_pieces_met(&before, std::slice::from_ref(&id)), "a drag goes on where they had met before it");
     let inner = |sk: &Sketch| {
         let points = sk.curves[sk.curve_index(&id).unwrap()].kind.point_ids();
-        points[1..points.len() - 1]
-            .iter()
-            .map(|p| sk.points[*p].pos)
-            .collect::<Vec<_>>()
+        points[1..points.len() - 1].iter().map(|p| sk.points[*p].pos).collect::<Vec<_>>()
     };
     assert_eq!(met.refresh_cut_pieces(), vec![id.clone()]);
     assert_eq!(inner(&met), inner(&sk), "it keeps its shape");
@@ -6718,11 +3825,7 @@ fn a_piece_shorter_than_the_solver_tells_apart_has_no_length() {
     assert!(!sk.cut_pieces_met(&before, &[]));
     assert_eq!(sk.refresh_cut_pieces(), Vec::<String>::new());
     let at = along(&sk, &id);
-    assert!(
-        at.iter()
-            .all(|p| p.dist(on_s(p.x)) < 1e-9 && p.x > 12.0 - 1e-3 - 1e-9 && p.x < 12.0 + 1e-9),
-        "{at:?}"
-    );
+    assert!(at.iter().all(|p| p.dist(on_s(p.x)) < 1e-9 && p.x > 12.0 - 1e-3 - 1e-9 && p.x < 12.0 + 1e-9), "{at:?}");
 }
 
 /// The source of a piece moves by 50 and gains or loses two knots, and with them the piece two
@@ -6731,49 +3834,23 @@ fn a_piece_shorter_than_the_solver_tells_apart_has_no_length() {
 #[test]
 fn a_piece_is_put_back_whole_when_its_source_has_another_number_of_points() {
     let up = |p: Vec2| p + Vec2::new(0.0, 50.0);
-    for (what, had, has) in [
-        ("two more", vec![], vec![-10.0, 5.0]),
-        ("two fewer", vec![-10.0, 5.0], vec![]),
-    ] {
+    for (what, had, has) in [("two more", vec![], vec![-10.0, 5.0]), ("two fewer", vec![-10.0, 5.0], vec![])] {
         let (mut sk, link, source) = projected(s_curve(3, &had, |p| p));
         let id = cut(&mut sk, source, (on_s(-20.0), 0.2), (on_s(12.0), 0.7));
         let piece = |sk: &Sketch| {
             let curve = sk.curves[sk.curve_index(&id).unwrap()].clone();
-            let CurveKind::Spline {
-                pts, degree, nurbs, ..
-            } = curve.kind
-            else {
-                panic!()
-            };
-            let points: Vec<_> = pts
-                .iter()
-                .map(|p| &sk.points[*p])
-                .map(|p| (p.id.clone(), p.pos, p.fixed))
-                .collect();
+            let CurveKind::Spline { pts, degree, nurbs, .. } = curve.kind else { panic!() };
+            let points: Vec<_> = pts.iter().map(|p| &sk.points[*p]).map(|p| (p.id.clone(), p.pos, p.fixed)).collect();
             (points, degree, nurbs, curve.cut_span)
         };
-        let own = |sk: &Sketch| {
-            sk.points
-                .iter()
-                .filter(|p| p.link.is_none())
-                .map(|p| p.id.clone())
-                .collect::<std::collections::BTreeSet<_>>()
-        };
+        let own = |sk: &Sketch| sk.points.iter().filter(|p| p.link.is_none()).map(|p| p.id.clone()).collect::<std::collections::BTreeSet<_>>();
         let solved = sk.clone();
-        sk.update_link_detail(&link, &[s_curve(3, &has, up)])
-            .unwrap();
-        assert_eq!(
-            piece(&sk).0.len(),
-            4 + has.len(),
-            "{what}: the piece follows"
-        );
+        sk.update_link_detail(&link, &[s_curve(3, &has, up)]).unwrap();
+        assert_eq!(piece(&sk).0.len(), 4 + has.len(), "{what}: the piece follows");
         assert!(sk.restore_cut_pieces(&solved), "{what}");
         assert_eq!(piece(&sk), piece(&solved), "{what}");
         assert_eq!(own(&sk), own(&solved), "{what}");
-        assert!(
-            along(&sk, &id).iter().all(|p| p.dist(on_s(p.x)) < 1e-9),
-            "{what}"
-        );
+        assert!(along(&sk, &id).iter().all(|p| p.dist(on_s(p.x)) < 1e-9), "{what}");
     }
 }
 
@@ -6784,24 +3861,15 @@ fn a_piece_is_put_back_whole_when_its_source_has_another_number_of_points() {
 #[test]
 fn a_piece_whose_ends_met_goes_back_with_what_is_joined_to_it() {
     let (mut sk, _, source) = projected(s_curve(3, &[-10.0, 9.0], |p| p));
-    let [a, b, c, d, e] =
-        [-20.0, 5.0, 12.0, 15.0, 25.0].map(|x| sk.add_point(on_s(x), None).unwrap());
-    let ids = [
-        ([a, b], [0.2, 0.5]),
-        ([b, c], [0.5, 0.7]),
-        ([d, e], [0.75, 0.9]),
-    ]
-    .map(|(ends, span)| {
+    let [a, b, c, d, e] = [-20.0, 5.0, 12.0, 15.0, 25.0].map(|x| sk.add_point(on_s(x), None).unwrap());
+    let ids = [([a, b], [0.2, 0.5]), ([b, c], [0.5, 0.7]), ([d, e], [0.75, 0.9])].map(|(ends, span)| {
         let ci = sk.add_cut_piece(source, ends, span).unwrap();
         sk.curves[ci].id.clone()
     });
-    let line = sk
-        .add_line(Vec2::new(0.0, -40.0), on_s(5.0), None, None, None)
-        .unwrap();
+    let line = sk.add_line(Vec2::new(0.0, -40.0), on_s(5.0), None, None, None).unwrap();
     let line_id = sk.curves[line].id.clone();
     let (_, joined) = sk.curves[line].kind.ends().unwrap();
-    sk.add_constraint(ConstraintKind::Coincident { p: joined, q: b }, None)
-        .unwrap();
+    sk.add_constraint(ConstraintKind::Coincident { p: joined, q: b }, None).unwrap();
     let solved = sk.clone();
     for (p, x) in [(a, 6.0), (b, 6.0), (joined, 6.0), (d, 18.0)] {
         sk.points[p].pos = on_s(x);
@@ -6811,10 +3879,7 @@ fn a_piece_whose_ends_met_goes_back_with_what_is_joined_to_it() {
     assert!(sk.restore_met_pieces(&solved, &met));
     for (id, [from, to]) in ids.iter().zip([[-20.0, 5.0], [5.0, 12.0], [18.0, 25.0]]) {
         let at = along(&sk, id);
-        assert!(
-            at[0].dist(on_s(from)) < 1e-9 && at[16].dist(on_s(to)) < 1e-9,
-            "{id}: {at:?}"
-        );
+        assert!(at[0].dist(on_s(from)) < 1e-9 && at[16].dist(on_s(to)) < 1e-9, "{id}: {at:?}");
         assert!(at.iter().all(|p| p.dist(on_s(p.x)) < 1e-9), "{id}: {at:?}");
     }
     assert_eq!(ends_of(&sk, &line_id)[1], on_s(5.0));
@@ -6827,33 +3892,22 @@ fn a_piece_whose_ends_met_goes_back_with_what_is_joined_to_it() {
 /// Without the line at x = 12 that end is free, and the piece grows until the point is on it.
 #[test]
 fn a_point_on_a_piece_stays_between_its_ends() {
-    for (held_at, end_held, want) in [
-        (None, true, Some(12.0)),
-        (Some(0.0), true, Some(0.0)),
-        (Some(25.0), true, None),
-        (Some(25.0), false, Some(25.0)),
-    ] {
+    for (held_at, end_held, want) in
+        [(None, true, Some(12.0)), (Some(0.0), true, Some(0.0)), (Some(25.0), true, None), (Some(25.0), false, Some(25.0))]
+    {
         let what = format!("held at {held_at:?}, end held: {end_held}");
         let (mut sk, _, source) = projected(s_curve(3, &[-10.0, 5.0], |p| p));
         let id = cut(&mut sk, source, (on_s(-20.0), 0.2), (on_s(12.0), 0.7));
         let piece = sk.curve_index(&id).unwrap();
         let (start, end) = sk.curves[piece].kind.ends().unwrap();
         let q = sk.add_point(on_s(25.0), None).unwrap();
-        sk.add_constraint(ConstraintKind::PointOnCurve { p: q, c: piece }, None)
-            .unwrap();
-        for (p, x) in [
-            (start, Some(-20.0)),
-            (end, end_held.then_some(12.0)),
-            (q, held_at),
-        ] {
+        sk.add_constraint(ConstraintKind::PointOnCurve { p: q, c: piece }, None).unwrap();
+        for (p, x) in [(start, Some(-20.0)), (end, end_held.then_some(12.0)), (q, held_at)] {
             let Some(x) = x else { continue };
-            let rail = sk
-                .add_line(Vec2::new(x, -90.0), Vec2::new(x, 90.0), None, None, None)
-                .unwrap();
+            let rail = sk.add_line(Vec2::new(x, -90.0), Vec2::new(x, 90.0), None, None, None).unwrap();
             let (a, b) = sk.curves[rail].kind.ends().unwrap();
             (sk.points[a].fixed, sk.points[b].fixed) = (true, true);
-            sk.add_constraint(ConstraintKind::PointOnCurve { p, c: rail }, None)
-                .unwrap();
+            sk.add_constraint(ConstraintKind::PointOnCurve { p, c: rail }, None).unwrap();
         }
         let ok = solve(&mut sk).ok();
         assert_eq!(ok, want.is_some(), "{what}");
@@ -6863,14 +3917,7 @@ fn a_point_on_a_piece_stays_between_its_ends() {
             assert_eq!(sk.refresh_cut_pieces(), Vec::<String>::new(), "{what}");
             let to = ends_of(&sk, &id)[1];
             assert!(to.dist(on_s(to.x)) < 1e-5, "{what}: {to:?}");
-            assert!(
-                if end_held {
-                    (to.x - 12.0).abs() < 1e-5
-                } else {
-                    to.x > x - 1e-5
-                },
-                "{what}: {to:?}"
-            );
+            assert!(if end_held { (to.x - 12.0).abs() < 1e-5 } else { to.x > x - 1e-5 }, "{what}: {to:?}");
         }
     }
 }
@@ -6884,26 +3931,13 @@ fn a_line_touches_a_piece_and_not_the_hidden_rest_of_its_curve() {
     let (mut sk, _, source) = projected(s_curve(3, &[-10.0, 5.0], |p| p));
     let id = cut(&mut sk, source, (on_s(-20.0), 0.2), (on_s(12.0), 0.7));
     let piece = sk.curve_index(&id).unwrap();
-    for p in [
-        sk.curves[piece].kind.ends().unwrap().0,
-        sk.curves[piece].kind.ends().unwrap().1,
-    ] {
+    for p in [sk.curves[piece].kind.ends().unwrap().0, sk.curves[piece].kind.ends().unwrap().1] {
         sk.points[p].fixed = true;
     }
-    let line = sk
-        .add_line(
-            Vec2::new(-40.0, 11.0),
-            Vec2::new(40.0, 11.0),
-            None,
-            None,
-            None,
-        )
-        .unwrap();
+    let line = sk.add_line(Vec2::new(-40.0, 11.0), Vec2::new(40.0, 11.0), None, None, None).unwrap();
     let line_id = sk.curves[line].id.clone();
-    sk.add_constraint(ConstraintKind::Horizontal { l: line }, None)
-        .unwrap();
-    sk.add_constraint(ConstraintKind::Tangent { a: line, b: piece }, None)
-        .unwrap();
+    sk.add_constraint(ConstraintKind::Horizontal { l: line }, None).unwrap();
+    sk.add_constraint(ConstraintKind::Tangent { a: line, b: piece }, None).unwrap();
     let mut released = sk.clone();
     released.release_cut_piece(piece);
     for p in released.curves[piece].kind.point_ids() {
@@ -6912,10 +3946,7 @@ fn a_line_touches_a_piece_and_not_the_hidden_rest_of_its_curve() {
     for (what, sk) in [("piece", &mut sk), ("released", &mut released)] {
         assert!(solve(sk).ok(), "{what}");
         let [a, b] = ends_of(sk, &line_id);
-        assert!(
-            (a.y - 10.08).abs() < 1e-6 && (b.y - 10.08).abs() < 1e-6,
-            "{what}: {a:?} {b:?}"
-        );
+        assert!((a.y - 10.08).abs() < 1e-6 && (b.y - 10.08).abs() < 1e-6, "{what}: {a:?} {b:?}");
     }
 }
 
@@ -6925,52 +3956,24 @@ fn a_line_touches_a_piece_and_not_the_hidden_rest_of_its_curve() {
 #[test]
 fn a_tangent_at_the_end_of_a_piece_reads_its_own_pass_of_a_curve_that_crosses_itself() {
     let third = 10.0 / 3.0;
-    let ctrl = [
-        [30.0, -30.0],
-        [30.0 - 16.0 * third, 13.0 * third],
-        [30.0 - 16.0 * third, -13.0 * third],
-        [30.0, 30.0],
-    ];
+    let ctrl = [[30.0, -30.0], [30.0 - 16.0 * third, 13.0 * third], [30.0 - 16.0 * third, -13.0 * third], [30.0, 30.0]];
     for (what, start, share, along) in [
-        (
-            "first pass",
-            Vec2::new(30.0, -30.0),
-            [0.0, 0.3],
-            Vec2::new(-2.0, 1.0),
-        ),
-        (
-            "second pass",
-            Vec2::new(30.0, 30.0),
-            [1.0, 0.7],
-            Vec2::new(2.0, 1.0),
-        ),
+        ("first pass", Vec2::new(30.0, -30.0), [0.0, 0.3], Vec2::new(-2.0, 1.0)),
+        ("second pass", Vec2::new(30.0, 30.0), [1.0, 0.7], Vec2::new(2.0, 1.0)),
     ] {
-        let nurbs = crate::Nurbs {
-            knots: [0.0; 4].into_iter().chain([1.0; 4]).collect(),
-            weights: Vec::new(),
-        };
+        let nurbs = crate::Nurbs { knots: [0.0; 4].into_iter().chain([1.0; 4]).collect(), weights: Vec::new() };
         let pts = ctrl.iter().map(|p| Vec2::new(p[0], p[1])).collect();
-        let (mut sk, _, source) = projected(LinkGeom::Spline {
-            pts,
-            control: true,
-            degree: 3,
-            periodic: false,
-            nurbs: Some(nurbs),
-        });
+        let (mut sk, _, source) = projected(LinkGeom::Spline { pts, control: true, degree: 3, periodic: false, nurbs: Some(nurbs) });
         let id = cut(&mut sk, source, (start, share[0]), (Vec2::ZERO, share[1]));
         let piece = sk.curve_index(&id).unwrap();
         let (_, end) = sk.curves[piece].kind.ends().unwrap();
         sk.points[end].fixed = true;
         let far = sk.add_point(Vec2::new(-10.0, 1.0), None).unwrap();
         let line = sk.add_line_pts(end, far, None).unwrap();
-        sk.add_constraint(ConstraintKind::Tangent { a: line, b: piece }, None)
-            .unwrap();
+        sk.add_constraint(ConstraintKind::Tangent { a: line, b: piece }, None).unwrap();
         assert!(solve(&mut sk).ok(), "{what}");
         let to = sk.points[far].pos;
-        assert!(
-            to.len() > 1.0 && (to.cross(along) / to.len()).abs() < 1e-6,
-            "{what}: {to:?}"
-        );
+        assert!(to.len() > 1.0 && (to.cross(along) / to.len()).abs() < 1e-6, "{what}: {to:?}");
     }
 }
 
@@ -6981,24 +3984,14 @@ fn a_tangent_at_the_end_of_a_piece_reads_its_own_pass_of_a_curve_that_crosses_it
 #[test]
 fn dragging_one_end_of_ten_pieces_of_a_long_spline_measures_two_of_them() {
     use crate::cut_piece::measured;
-    let inner: Vec<f64> = (1..197)
-        .map(|i| f64::from(i) * 60.0 / 197.0 - 30.0)
-        .collect();
+    let inner: Vec<f64> = (1..197).map(|i| f64::from(i) * 60.0 / 197.0 - 30.0).collect();
     let geom = s_curve(3, &inner, |p| p);
     let (mut sk, link, source) = projected(geom.clone());
     assert_eq!(sk.curves[source].kind.point_ids().len(), 200);
     let xs: Vec<f64> = (0..=10).map(|k| f64::from(k) * 6.0 - 30.0).collect();
-    let ends: Vec<usize> = xs
-        .iter()
-        .map(|x| sk.add_point(on_s(*x), None).unwrap())
-        .collect();
+    let ends: Vec<usize> = xs.iter().map(|x| sk.add_point(on_s(*x), None).unwrap()).collect();
     for (k, pair) in ends.windows(2).enumerate() {
-        sk.add_cut_piece(
-            source,
-            [pair[0], pair[1]],
-            [k as f64 / 10.0, (k + 1) as f64 / 10.0],
-        )
-        .unwrap();
+        sk.add_cut_piece(source, [pair[0], pair[1]], [k as f64 / 10.0, (k + 1) as f64 / 10.0]).unwrap();
     }
     assert_refreshed(&sk, "cut");
     measured::taken();
@@ -7021,52 +4014,25 @@ fn dragging_one_end_of_ten_pieces_of_a_long_spline_measures_two_of_them() {
     assert!(ms < 20_000, "{ms} ms");
     for (k, (ci, _)) in sk.cut_splines().into_iter().enumerate() {
         let piece = sk.curves[ci].id.clone();
-        let (from, to) = (
-            if k == 5 { 5.0 } else { xs[k] },
-            if k == 4 { 5.0 } else { xs[k + 1] },
-        );
+        let (from, to) = (if k == 5 { 5.0 } else { xs[k] }, if k == 4 { 5.0 } else { xs[k + 1] });
         let at = along(&sk, &piece);
-        assert!(
-            at[0].dist(on_s(from)) < 1e-9 && at[16].dist(on_s(to)) < 1e-9,
-            "{piece}: {at:?}"
-        );
-        assert!(
-            at.iter().all(|p| p.dist(on_s(p.x)) < 1e-9),
-            "{piece}: {at:?}"
-        );
+        assert!(at[0].dist(on_s(from)) < 1e-9 && at[16].dist(on_s(to)) < 1e-9, "{piece}: {at:?}");
+        assert!(at.iter().all(|p| p.dist(on_s(p.x)) < 1e-9), "{piece}: {at:?}");
     }
 }
 
 /// A control point spline as a projection of another sketch's spline reads it.
 fn control_spline(points: &[[f64; 2]], periodic: bool) -> LinkGeom {
-    LinkGeom::Spline {
-        pts: points.iter().map(|p| Vec2::new(p[0], p[1])).collect(),
-        control: true,
-        degree: 3,
-        periodic,
-        nurbs: None,
-    }
+    LinkGeom::Spline { pts: points.iter().map(|p| Vec2::new(p[0], p[1])).collect(), control: true, degree: 3, periodic, nurbs: None }
 }
 
 /// `geom` as it reads once its source is reversed: the curves in the other order, each from its other
 /// end.
 fn read_reversed(geom: &[LinkGeom]) -> Vec<LinkGeom> {
     let turned = |g: &LinkGeom| match g.clone() {
-        LinkGeom::Spline {
-            mut pts,
-            control,
-            degree,
-            periodic,
-            nurbs,
-        } => {
+        LinkGeom::Spline { mut pts, control, degree, periodic, nurbs } => {
             pts.reverse();
-            LinkGeom::Spline {
-                pts,
-                control,
-                degree,
-                periodic,
-                nurbs: nurbs.map(|n| n.reversed()),
-            }
+            LinkGeom::Spline { pts, control, degree, periodic, nurbs: nurbs.map(|n| n.reversed()) }
         }
         other => panic!("{other:?}"),
     };
@@ -7075,19 +4041,9 @@ fn read_reversed(geom: &[LinkGeom]) -> Vec<LinkGeom> {
 
 fn shifted(geom: &[LinkGeom], by: Vec2) -> Vec<LinkGeom> {
     let shift = |g: &LinkGeom| match g.clone() {
-        LinkGeom::Spline {
-            pts,
-            control,
-            degree,
-            periodic,
-            nurbs,
-        } => LinkGeom::Spline {
-            pts: pts.iter().map(|p| *p + by).collect(),
-            control,
-            degree,
-            periodic,
-            nurbs,
-        },
+        LinkGeom::Spline { pts, control, degree, periodic, nurbs } => {
+            LinkGeom::Spline { pts: pts.iter().map(|p| *p + by).collect(), control, degree, periodic, nurbs }
+        }
         other => panic!("{other:?}"),
     };
     geom.iter().map(shift).collect()
@@ -7102,27 +4058,15 @@ fn places(sk: &Sketch) -> std::collections::BTreeMap<String, Vec2> {
 /// down to y = -50 and a point held at a quarter of its length. Returns the sketch and the link.
 fn held_on(geom: &[LinkGeom]) -> (Sketch, String) {
     let mut sk = Sketch::new();
-    let link = sk
-        .add_link(LinkKind::Project, sketch_curve("s1"), geom)
-        .unwrap();
+    let link = sk.add_link(LinkKind::Project, sketch_curve("s1"), geom).unwrap();
     let first = sk.link_curves(&link)[0];
     let start = sk.curves[first].kind.point_ids()[0];
-    let low = sk
-        .add_point(Vec2::new(sk.points[start].pos.x, -50.0), None)
-        .unwrap();
+    let low = sk.add_point(Vec2::new(sk.points[start].pos.x, -50.0), None).unwrap();
     sk.points[low].fixed = true;
     sk.add_line_pts(start, low, None).unwrap();
     let at = crate::solver::point_along(&sk, first, 0.25).unwrap();
     let p = sk.add_point(at, None).unwrap();
-    sk.add_constraint(
-        ConstraintKind::PointAlong {
-            p,
-            c: first,
-            at: 0.25,
-        },
-        None,
-    )
-    .unwrap();
+    sk.add_constraint(ConstraintKind::PointAlong { p, c: first, at: 0.25 }, None).unwrap();
     assert!(solve(&mut sk).ok());
     (sk, link)
 }
@@ -7133,52 +4077,13 @@ fn held_on(geom: &[LinkGeom]) -> (Sketch, String) {
 fn projected_kinds() -> Vec<(&'static str, Vec<LinkGeom>)> {
     let cubic = |p: [[f64; 2]; 4]| control_spline(&p, false);
     vec![
-        (
-            "open",
-            vec![fit(&[[-30.0, 0.0], [-20.0, 16.0], [30.0, 0.0]])],
-        ),
-        (
-            "closed",
-            vec![fit(&[
-                [20.0, 0.0],
-                [5.0, 12.0],
-                [-20.0, 0.0],
-                [0.0, -10.0],
-                [20.0, 0.0],
-            ])],
-        ),
-        (
-            "open, control points",
-            vec![control_spline(
-                &[
-                    [-30.0, 0.0],
-                    [-25.0, 20.0],
-                    [0.0, 12.0],
-                    [10.0, 20.0],
-                    [30.0, 0.0],
-                ],
-                false,
-            )],
-        ),
-        (
-            "closed, control points",
-            vec![control_spline(
-                &[
-                    [20.0, 0.0],
-                    [12.0, 18.0],
-                    [-10.0, 9.0],
-                    [-20.0, -4.0],
-                    [3.0, -12.0],
-                ],
-                true,
-            )],
-        ),
+        ("open", vec![fit(&[[-30.0, 0.0], [-20.0, 16.0], [30.0, 0.0]])]),
+        ("closed", vec![fit(&[[20.0, 0.0], [5.0, 12.0], [-20.0, 0.0], [0.0, -10.0], [20.0, 0.0]])]),
+        ("open, control points", vec![control_spline(&[[-30.0, 0.0], [-25.0, 20.0], [0.0, 12.0], [10.0, 20.0], [30.0, 0.0]], false)]),
+        ("closed, control points", vec![control_spline(&[[20.0, 0.0], [12.0, 18.0], [-10.0, 9.0], [-20.0, -4.0], [3.0, -12.0]], true)]),
         (
             "open chain",
-            vec![
-                cubic([[-30.0, 0.0], [-28.0, 8.0], [-25.0, 14.0], [-20.0, 16.0]]),
-                cubic([[-20.0, 16.0], [-10.0, 20.0], [20.0, 9.0], [30.0, 0.0]]),
-            ],
+            vec![cubic([[-30.0, 0.0], [-28.0, 8.0], [-25.0, 14.0], [-20.0, 16.0]]), cubic([[-20.0, 16.0], [-10.0, 20.0], [20.0, 9.0], [30.0, 0.0]])],
         ),
         (
             "closed chain",
@@ -7198,12 +4103,7 @@ fn projected_kinds() -> Vec<(&'static str, Vec<LinkGeom>)> {
 fn a_turned_copy_stays_in_place_and_is_what_a_reversed_source_reads() {
     for (what, geom) in projected_kinds() {
         let (saved, link) = held_on(&geom);
-        let read = |sk: &Sketch| -> Vec<LinkGeom> {
-            sk.link_curves(&link)
-                .iter()
-                .map(|c| sk.curve_link_geom(*c).unwrap())
-                .collect()
-        };
+        let read = |sk: &Sketch| -> Vec<LinkGeom> { sk.link_curves(&link).iter().map(|c| sk.curve_link_geom(*c).unwrap()).collect() };
         let share = |sk: &Sketch| match sk.constraints[0].kind {
             ConstraintKind::PointAlong { at, .. } => at,
             ref other => panic!("{other:?}"),
@@ -7215,43 +4115,23 @@ fn a_turned_copy_stays_in_place_and_is_what_a_reversed_source_reads() {
         let reversed = read_reversed(&geom);
         assert_eq!(read(&sk), reversed, "{what}");
         assert!(sk.turn_link_curves(&link), "{what}");
-        assert!(
-            (share(&sk) - share(&saved)).abs() < 1e-9
-                && read(&sk) == geom
-                && places(&sk) == places(&saved),
-            "{what}: turned twice"
-        );
+        assert!((share(&sk) - share(&saved)).abs() < 1e-9 && read(&sk) == geom && places(&sk) == places(&saved), "{what}: turned twice");
 
         let mut sk = turned.clone();
         assert!(solve(&mut sk).ok(), "{what}");
         for (id, at) in places(&saved) {
             let now = places(&sk)[&id];
-            assert!(
-                now.dist(at) < 1e-6,
-                "{what}: {id} solved from {at:?} to {now:?}"
-            );
+            assert!(now.dist(at) < 1e-6, "{what}: {id} solved from {at:?} to {now:?}");
         }
         let mut sk = turned.clone();
         let update = sk.update_link_detail(&link, &reversed).unwrap();
-        assert!(
-            !update.rebuilt && update.dropped.is_empty(),
-            "{what}: {update:?}"
-        );
+        assert!(!update.rebuilt && update.dropped.is_empty(), "{what}: {update:?}");
         assert_eq!(sk, turned, "{what}: the same reading");
         let by = Vec2::new(1.0, 2.0);
-        assert!(
-            !sk.update_link_detail(&link, &shifted(&reversed, by))
-                .unwrap()
-                .rebuilt,
-            "{what}"
-        );
+        assert!(!sk.update_link_detail(&link, &shifted(&reversed, by)).unwrap().rebuilt, "{what}");
         for p in sk.link_points(&link) {
             let p = &sk.points[p];
-            assert!(
-                p.pos.dist(places(&saved)[&p.id] + by) < 1e-12,
-                "{what}: {}",
-                p.id
-            );
+            assert!(p.pos.dist(places(&saved)[&p.id] + by) < 1e-12, "{what}: {}", p.id);
         }
     }
 }
@@ -7263,8 +4143,7 @@ fn an_offset_of_a_turned_copy_stays_on_its_side() {
     let (mut sk, link, spline, ..) = projected_arch();
     let source = sk.curve_index(&spline).unwrap();
     let made = sk.offset_freeform_chain(&[(source, true)], 2.0).unwrap();
-    sk.record_freeform_chain_offset(&[(source, true)], &made, 2.0)
-        .unwrap();
+    sk.record_freeform_chain_offset(&[(source, true)], &made, 2.0).unwrap();
     sk.refresh_offsets().unwrap();
     let output = sk.freeform_chain_offsets[0].outputs[0].clone();
     let before = ends_of(&sk, &output);
@@ -7274,10 +4153,7 @@ fn an_offset_of_a_turned_copy_stays_on_its_side() {
     sk.refresh_offsets().unwrap();
     let after = ends_of(&sk, &output);
     for (was, now) in before.iter().zip(after) {
-        assert!(
-            now.dist(*was + Vec2::new(0.0, 20.0)) < 1e-6,
-            "{was:?} to {now:?}"
-        );
+        assert!(now.dist(*was + Vec2::new(0.0, 20.0)) < 1e-6, "{was:?} to {now:?}");
     }
 }
 
@@ -7288,83 +4164,27 @@ fn an_offset_of_a_turned_copy_stays_on_its_side() {
 fn a_reading_runs_the_other_way_where_its_ends_or_its_turn_say_so() {
     use super::direction::{ReadFrom, turned};
     let hill = fit(&[[-30.0, 0.0], [-20.0, 16.0], [30.0, 0.0]]);
-    let ring = [
-        [20.0, 0.0],
-        [5.0, 12.0],
-        [-20.0, 0.0],
-        [0.0, -10.0],
-        [20.0, 0.0],
-    ];
+    let ring = [[20.0, 0.0], [5.0, 12.0], [-20.0, 0.0], [0.0, -10.0], [20.0, 0.0]];
     let ring_back: Vec<[f64; 2]> = ring.iter().rev().map(|p| [p[0] + 50.0, p[1]]).collect();
-    let round = [
-        [20.0, 0.0],
-        [12.0, 18.0],
-        [-10.0, 9.0],
-        [-20.0, -4.0],
-        [3.0, -12.0],
-    ];
+    let round = [[20.0, 0.0], [12.0, 18.0], [-10.0, 9.0], [-20.0, -4.0], [3.0, -12.0]];
     let round_back: Vec<[f64; 2]> = round.iter().rev().copied().collect();
     // Two loops, one each way, of the same size: neither way round.
-    let eight = [
-        [0.0, 0.0],
-        [10.0, 10.0],
-        [20.0, 0.0],
-        [10.0, -10.0],
-        [0.0, 0.0],
-        [-10.0, 10.0],
-        [-20.0, 0.0],
-        [-10.0, -10.0],
-        [0.0, 0.0],
-    ];
-    let conic = |a: [f64; 2], b: [f64; 2]| LinkGeom::Conic {
-        a: Vec2::new(a[0], a[1]),
-        apex: Vec2::new(-10.0, 20.0),
-        b: Vec2::new(b[0], b[1]),
-        rho: 0.4,
-    };
+    let eight = [[0.0, 0.0], [10.0, 10.0], [20.0, 0.0], [10.0, -10.0], [0.0, 0.0], [-10.0, 10.0], [-20.0, 0.0], [-10.0, -10.0], [0.0, 0.0]];
+    let conic =
+        |a: [f64; 2], b: [f64; 2]| LinkGeom::Conic { a: Vec2::new(a[0], a[1]), apex: Vec2::new(-10.0, 20.0), b: Vec2::new(b[0], b[1]), rho: 0.4 };
     let cases = [
-        (
-            "moved",
-            hill.clone(),
-            fit(&[[-29.0, 0.0], [-19.0, 16.0], [31.0, 0.0]]),
-            Some(false),
-            Some(false),
-        ),
-        (
-            "reversed",
-            hill.clone(),
-            fit(&[[30.0, 0.0], [-20.0, 16.0], [-30.0, 0.0]]),
-            Some(true),
-            Some(true),
-        ),
+        ("moved", hill.clone(), fit(&[[-29.0, 0.0], [-19.0, 16.0], [31.0, 0.0]]), Some(false), Some(false)),
+        ("reversed", hill.clone(), fit(&[[30.0, 0.0], [-20.0, 16.0], [-30.0, 0.0]]), Some(true), Some(true)),
         (
             "reversed, refined and moved by 1",
             hill.clone(),
-            fit(&[
-                [31.0, 0.0],
-                [12.0, 7.0],
-                [1.0, 11.0],
-                [-19.0, 16.0],
-                [-29.0, 0.0],
-            ]),
+            fit(&[[31.0, 0.0], [12.0, 7.0], [1.0, 11.0], [-19.0, 16.0], [-29.0, 0.0]]),
             Some(true),
             Some(true),
         ),
         // As a curve in its place this one starts where the old one ended.
-        (
-            "half a turn and a move by 1",
-            hill.clone(),
-            fit(&[[31.0, 0.0], [21.0, -16.0], [-29.0, 0.0]]),
-            Some(false),
-            None,
-        ),
-        (
-            "moved by its own length and refined",
-            hill.clone(),
-            fit(&[[30.0, 0.0], [40.0, 16.0], [60.0, 11.0], [90.0, 0.0]]),
-            Some(false),
-            Some(false),
-        ),
+        ("half a turn and a move by 1", hill.clone(), fit(&[[31.0, 0.0], [21.0, -16.0], [-29.0, 0.0]]), Some(false), None),
+        ("moved by its own length and refined", hill.clone(), fit(&[[30.0, 0.0], [40.0, 16.0], [60.0, 11.0], [90.0, 0.0]]), Some(false), Some(false)),
         // The ends are in each other's places but for the 1, and the curve in between is not.
         (
             "half a turn of a curve with its ends half way up, and a move by 1",
@@ -7374,70 +4194,18 @@ fn a_reading_runs_the_other_way_where_its_ends_or_its_turn_say_so() {
             Some(true),
         ),
         // Its end is at the left bottom of the box, where the start was; its start is nowhere near.
-        (
-            "turned by less",
-            hill.clone(),
-            fit(&[[5.0, 30.0], [20.0, 20.0], [0.0, 0.0]]),
-            Some(false),
-            Some(true),
-        ),
-        (
-            "closed, the same way",
-            fit(&ring),
-            fit(&ring),
-            Some(false),
-            Some(false),
-        ),
-        (
-            "closed, the other way and moved",
-            fit(&ring),
-            fit(&ring_back),
-            Some(true),
-            Some(true),
-        ),
-        (
-            "closed control points",
-            control_spline(&round, true),
-            control_spline(&round_back, true),
-            Some(true),
-            Some(true),
-        ),
-        (
-            "a figure of eight",
-            fit(&eight),
-            fit(&eight),
-            Some(false),
-            None,
-        ),
-        (
-            "closed, then open",
-            fit(&ring),
-            hill.clone(),
-            Some(false),
-            None,
-        ),
-        (
-            "conic",
-            conic([-30.0, 0.0], [30.0, 0.0]),
-            conic([30.0, 0.0], [-30.0, 0.0]),
-            Some(true),
-            Some(true),
-        ),
-        (
-            "a line",
-            LinkGeom::Line(Vec2::ZERO, Vec2::new(1.0, 0.0)),
-            hill,
-            None,
-            None,
-        ),
+        ("turned by less", hill.clone(), fit(&[[5.0, 30.0], [20.0, 20.0], [0.0, 0.0]]), Some(false), Some(true)),
+        ("closed, the same way", fit(&ring), fit(&ring), Some(false), Some(false)),
+        ("closed, the other way and moved", fit(&ring), fit(&ring_back), Some(true), Some(true)),
+        ("closed control points", control_spline(&round, true), control_spline(&round_back, true), Some(true), Some(true)),
+        ("a figure of eight", fit(&eight), fit(&eight), Some(false), None),
+        ("closed, then open", fit(&ring), hill.clone(), Some(false), None),
+        ("conic", conic([-30.0, 0.0], [30.0, 0.0]), conic([30.0, 0.0], [-30.0, 0.0]), Some(true), Some(true)),
+        ("a line", LinkGeom::Line(Vec2::ZERO, Vec2::new(1.0, 0.0)), hill, None, None),
     ];
     for (what, old, new, same, picked) in cases {
         assert_eq!(turned(&old, &new, ReadFrom::SameCurve), same, "{what}");
-        assert_eq!(
-            turned(&old, &new, ReadFrom::PickedCurve),
-            picked,
-            "{what}, picked"
-        );
+        assert_eq!(turned(&old, &new, ReadFrom::PickedCurve), picked, "{what}, picked");
     }
 }
 
@@ -7449,36 +4217,24 @@ fn a_projected_spline_repaired_to_one_drawn_the_other_way_keeps_what_joins_its_e
     let up = [[-30.0, 40.0], [0.0, 54.0], [30.0, 40.0]];
     let back: Vec<[f64; 2]> = up.iter().rev().copied().collect();
     let (left, right) = (Vec2::new(-30.0, 40.0), Vec2::new(30.0, 40.0));
-    for (what, fresh, runs, share) in [
-        ("same way", up.as_slice(), [left, right], 0.25),
-        ("other way", back.as_slice(), [right, left], 0.75),
-    ] {
+    for (what, fresh, runs, share) in [("same way", up.as_slice(), [left, right], 0.25), ("other way", back.as_slice(), [right, left], 0.75)] {
         let (mut sk, link, spline, line, held) = projected_arch();
         let c = sk.curve_index(&spline).unwrap();
         let quarter = sk.add_point(Vec2::new(-15.0, 9.0), None).unwrap();
         let quarter = sk.points[quarter].id.clone();
         let p = sk.point_index(&quarter).unwrap();
-        let along = sk
-            .add_constraint(ConstraintKind::PointAlong { p, c, at: 0.25 }, None)
-            .unwrap();
+        let along = sk.add_constraint(ConstraintKind::PointAlong { p, c, at: 0.25 }, None).unwrap();
         sk.links[0].source = sketch_curve("s2");
         let update = sk.relink(&link, &[fit(fresh)], &[]).unwrap();
         assert!(update.dropped.is_empty(), "{what}: {update:?}");
         assert_eq!(ends_of(&sk, &spline), runs, "{what}");
         assert_eq!(ends_of(&sk, &line), [right, left], "{what}");
         let k = sk.constraints.iter().find(|k| k.id == along).unwrap();
-        assert!(
-            matches!(k.kind, ConstraintKind::PointAlong { at, .. } if at == share),
-            "{what}: {k:?}"
-        );
+        assert!(matches!(k.kind, ConstraintKind::PointAlong { at, .. } if at == share), "{what}: {k:?}");
         assert!(solve(&mut sk).ok(), "{what}");
         let at = |id: &str| sk.points[sk.point_index(id).unwrap()].pos;
         assert!(at(&quarter).x < -10.0, "{what}: {:?}", at(&quarter));
-        assert!(
-            at(&held).dist(Vec2::new(0.0, 54.0)) < 1e-6,
-            "{what}: {:?}",
-            at(&held)
-        );
+        assert!(at(&held).dist(Vec2::new(0.0, 54.0)) < 1e-6, "{what}: {:?}", at(&held));
     }
 }
 
@@ -7490,13 +4246,7 @@ fn a_projected_spline_repaired_to_one_drawn_the_other_way_keeps_what_joins_its_e
 fn a_copy_left_unturned_keeps_what_joins_its_ends_where_the_ends_are() {
     let (saved, link, spline, line, _) = projected_arch();
     let mut sk = saved.clone();
-    let fresh = [
-        [31.0, 0.0],
-        [16.0, 9.0],
-        [1.0, 14.0],
-        [-14.0, 9.0],
-        [-29.0, 0.0],
-    ];
+    let fresh = [[31.0, 0.0], [16.0, 9.0], [1.0, 14.0], [-14.0, 9.0], [-29.0, 0.0]];
     let update = sk.update_link_detail(&link, &[fit(&fresh)]).unwrap();
     assert!(update.rebuilt && update.dropped.is_empty(), "{update:?}");
     let (left, right) = (Vec2::new(-29.0, 0.0), Vec2::new(31.0, 0.0));
@@ -7504,14 +4254,88 @@ fn a_copy_left_unturned_keeps_what_joins_its_ends_where_the_ends_are() {
     assert_eq!(ends_of(&sk, &line), [right, left]);
 
     let mut sk = saved;
-    let update = sk
-        .update_link_detail(&link, &[fit(&[[31.0, 0.0], [1.0, 14.0], [-29.0, 0.0]])])
-        .unwrap();
+    let update = sk.update_link_detail(&link, &[fit(&[[31.0, 0.0], [1.0, 14.0], [-29.0, 0.0]])]).unwrap();
     assert!(!update.rebuilt, "{update:?}");
     assert_eq!(ends_of(&sk, &spline), [right, left]);
-    assert_eq!(
-        ends_of(&sk, &line),
-        [left, right],
-        "from the end to the start"
-    );
+    assert_eq!(ends_of(&sk, &line), [left, right], "from the end to the start");
+}
+
+/// A piece cut from a projected spline is the same stretch of it when the source is reversed, also
+/// where it runs over the start of a closed one, and it goes along when the source is then moved by
+/// (1, 2). `turned`: the reversal turned the stored copy. Where it did not, a reading that is
+/// reversed and moved at once says the same, of any projection that is one curve. The shares are
+/// measured to about 1e-8 of a length of 60 to 100 mm for each of a few spans, so within 1e-5.
+#[test]
+fn a_piece_is_the_same_stretch_of_a_source_that_is_reversed_and_moved() {
+    for (what, geom) in projected_kinds() {
+        let (mut sk, link) = held_on(&geom);
+        let source = sk.link_curves(&link)[0];
+        let place = |sk: &Sketch, share: f64| (crate::solver::point_along(sk, source, share.rem_euclid(1.0)).unwrap(), share);
+        let mut spans = vec![[0.2, 0.6], [0.9, 0.5]];
+        if what == "closed" || what == "closed, control points" {
+            spans.push([0.8, 1.3]);
+        }
+        let pieces: Vec<String> = spans
+            .iter()
+            .map(|[a, b]| {
+                let (from, to) = (place(&sk, *a), place(&sk, *b));
+                cut(&mut sk, source, from, to)
+            })
+            .collect();
+        assert_refreshed(&sk, what);
+        let before: Vec<Vec<Vec2>> = pieces.iter().map(|id| along(&sk, id)).collect();
+        let is_at = |sk: &Sketch, by: Vec2, step: &str| {
+            for (id, before) in pieces.iter().zip(&before) {
+                assert!(sk.curves[sk.curve_index(id).unwrap()].cut_from.is_some(), "{what}, {step}: {id} is live");
+                let miss = along(sk, id).iter().zip(before).map(|(p, q)| p.dist(*q + by)).fold(0.0, f64::max);
+                assert!(miss < 1e-5, "{what}, {step}: {id} is {miss} off");
+            }
+            assert_refreshed(sk, what);
+        };
+        let (reversed, by) = (read_reversed(&geom), Vec2::new(1.0, 2.0));
+        let mut turned = sk.clone();
+        assert!(turned.turn_link_curves(&link), "{what}");
+        is_at(&turned, Vec2::ZERO, "turned");
+        turned.update_link_detail(&link, &reversed).unwrap();
+        is_at(&turned, Vec2::ZERO, "turned, then read");
+        turned.update_link_detail(&link, &shifted(&reversed, by)).unwrap();
+        is_at(&turned, by, "turned, then moved");
+        if geom.len() == 1 {
+            sk.update_link_detail(&link, &shifted(&reversed, by)).unwrap();
+            is_at(&sk, by, "reversed and moved in one reading");
+        }
+    }
+}
+
+/// Repair Link to the same spline 40 higher, drawn the same way or the other way, with as many
+/// points or a knot more: the piece is the same stretch of it, 40 higher. The S curve is the same
+/// after half a turn, so only its ends tell which way it is drawn.
+#[test]
+fn a_piece_stays_on_its_part_when_its_link_is_repaired_to_a_spline_drawn_the_other_way() {
+    let same = |p: Vec2| p;
+    let hill = || fit(&[[-30.0, 0.0], [-20.0, 16.0], [30.0, 0.0]]);
+    let ring = || fit(&[[20.0, 0.0], [5.0, 12.0], [-20.0, 0.0], [0.0, -10.0], [20.0, 0.0]]);
+    let cases = [
+        ("S curve", s_curve(3, &[], same), s_curve(3, &[], same)),
+        ("S curve, a knot more", s_curve(3, &[], same), s_curve(3, &[5.0], same)),
+        ("hill", hill(), hill()),
+        ("ring", ring(), ring()),
+    ];
+    let up = Vec2::new(0.0, 40.0);
+    for (what, source, fresh) in cases {
+        let one_way = shifted(&[fresh], up);
+        for (way, fresh) in [("the same way", one_way.clone()), ("the other way", read_reversed(&one_way))] {
+            let (mut sk, link, curve) = projected(source.clone());
+            let place = |share: f64| (crate::solver::point_along(&sk, curve, share).unwrap(), share);
+            let (from, to) = (place(0.1), place(0.4));
+            let piece = cut(&mut sk, curve, from, to);
+            let before = along(&sk, &piece);
+            sk.links[0].source = sketch_curve("s2");
+            let update = sk.relink(&link, &fresh, &[]).unwrap();
+            assert!(update.dropped.is_empty() && update.released.is_empty(), "{what}, {way}: {update:?}");
+            let miss = along(&sk, &piece).iter().zip(&before).map(|(p, q)| p.dist(*q + up)).fold(0.0, f64::max);
+            assert!(miss < 1e-5, "{what}, {way}: {miss} off");
+            assert_refreshed(&sk, what);
+        }
+    }
 }
