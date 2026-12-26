@@ -1,0 +1,2770 @@
+{
+ "cases": [
+  {
+   "name": "past both ends",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       -10,
+       28,
+       4
+      ],
+      "length": 110,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 10480,
+    "bodies": 1,
+    "how": "90*90 + 110*20 + 90*2"
+   }
+  },
+  {
+   "name": "past one end",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       -10,
+       28,
+       4
+      ],
+      "length": 100,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 10280,
+    "bodies": 1,
+    "how": "90*90 + 100*20 + 90*2"
+   }
+  },
+  {
+   "name": "starts partway, past one end",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       -10,
+       28,
+       4
+      ],
+      "length": 60,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 9400,
+    "bodies": 1,
+    "how": "90*90 + 60*20 + 50*2"
+   }
+  },
+  {
+   "name": "past, crossing another that runs past",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       -10,
+       28,
+       4
+      ],
+      "length": 110,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       28,
+       -10,
+       4
+      ],
+      "length": 4,
+      "width": 110,
+      "height": 20,
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A",
+       "B"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 12860,
+    "bodies": 1,
+    "how": "90*90 + 2*(110*20 + 90*2)"
+   }
+  },
+  {
+   "name": "over a slot",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       40,
+       20,
+       -1
+      ],
+      "length": 10,
+      "width": 20,
+      "height": 6,
+      "operation": "cut",
+      "targets": [
+       "Part"
+      ]
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       28,
+       4
+      ],
+      "length": 90,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 9860,
+    "bodies": 1,
+    "how": "90*90 - 10*20 + 90*20 + 80*2"
+   }
+  },
+  {
+   "name": "plates offset",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       50,
+       -1,
+       -1
+      ],
+      "length": 50,
+      "width": 31,
+      "height": 6,
+      "operation": "cut",
+      "targets": [
+       "Part"
+      ]
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       -1,
+       30,
+       -1
+      ],
+      "length": 41,
+      "width": 70,
+      "height": 6,
+      "operation": "cut",
+      "targets": [
+       "Part"
+      ]
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       28,
+       4
+      ],
+      "length": 90,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 6480,
+    "bodies": 1,
+    "how": "50*30 + 50*60 + 90*20 + 90*2, plates to y = 30"
+   }
+  },
+  {
+   "name": "plate under half the wall, past",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 30,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       -10,
+       28,
+       4
+      ],
+      "length": 110,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 5080,
+    "bodies": 1,
+    "how": "90*30 + 110*20 + 90*2"
+   }
+  },
+  {
+   "name": "taller on lower",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       28,
+       0
+      ],
+      "length": 90,
+      "width": 4,
+      "height": 14,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       28,
+       0,
+       0
+      ],
+      "length": 4,
+      "width": 28,
+      "height": 24,
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A",
+       "B"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm",
+      "min_aspect": 3
+     }
+    }
+   ],
+   "want": {
+    "area": 9820,
+    "bodies": 1,
+    "how": "90*90 + 90*12 + 30*12 (up to z = 14, to y = 30) + 28*10 (above it)"
+   }
+  },
+  {
+   "name": "much taller on lower",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       28,
+       0
+      ],
+      "length": 90,
+      "width": 4,
+      "height": 14,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       28,
+       0,
+       0
+      ],
+      "length": 4,
+      "width": 28,
+      "height": 44,
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A",
+       "B"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm",
+      "min_aspect": 3
+     }
+    }
+   ],
+   "want": {
+    "area": 10380,
+    "bodies": 1,
+    "how": "90*90 + 90*12 + 30*12 + 28*30"
+   }
+  },
+  {
+   "name": "plate's end slanted",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SPart",
+      "plane": "XY"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        90,
+        0
+       ],
+       [
+        90,
+        90
+       ],
+       [
+        45,
+        90
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SPart",
+      "distance": 4,
+      "operation": "new",
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       28,
+       4
+      ],
+      "length": 90,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 8025,
+    "bodies": 1,
+    "how": "(90+45)/2*90 + 90*20 + 75*2 (the end meets y = 30 at x = 15)"
+   }
+  },
+  {
+   "name": "leaning, past both ends",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SA",
+      "plane": {
+       "origin": [
+        0,
+        100,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        42.9294476392,
+        4
+       ],
+       [
+        47.0705523608,
+        4
+       ],
+       [
+        52.4295362094,
+        24
+       ],
+       [
+        48.2884314878,
+        24
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SA",
+      "distance": 110,
+      "operation": "new",
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 10563.957309375997,
+    "bodies": 1,
+    "how": "90*90 + (110*20 + 90*2)/cos 15"
+   }
+  },
+  {
+   "name": "wall down the plate's end, the other past it",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       -20
+      ],
+      "length": 4,
+      "width": 90,
+      "height": 24,
+      "body_name": "D"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       -10,
+       28,
+       4
+      ],
+      "length": 100,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "D",
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 12076,
+    "bodies": 1,
+    "how": "plate 88*90 + end wall 90*22 + 100*20 + 88*2"
+   }
+  },
+  {
+   "name": "bevelled end, past",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SPart",
+      "plane": {
+       "origin": [
+        0,
+        90,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        90,
+        0
+       ],
+       [
+        90,
+        4
+       ],
+       [
+        4,
+        4
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SPart",
+      "distance": 90,
+      "operation": "new",
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       -10,
+       28,
+       4
+      ],
+      "length": 100,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 10094,
+    "bodies": 1,
+    "how": "plate 88*90 (its sheet from x = 2) + 100*20 + (86 + 88)/2*2"
+   }
+  },
+  {
+   "name": "ends partway past a crossing",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       28,
+       0
+      ],
+      "length": 90,
+      "width": 4,
+      "height": 24,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       28,
+       0,
+       0
+      ],
+      "length": 4,
+      "width": 60,
+      "height": 24,
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A",
+       "B"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 11400,
+    "bodies": 1,
+    "how": "90*90 + 90*22 + 60*22"
+   }
+  },
+  {
+   "name": "lower wall through a taller",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       28,
+       0
+      ],
+      "length": 90,
+      "width": 4,
+      "height": 24,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       28,
+       0,
+       0
+      ],
+      "length": 4,
+      "width": 90,
+      "height": 14,
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A",
+       "B"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm",
+      "min_aspect": 3
+     }
+    }
+   ],
+   "want": {
+    "area": 11160,
+    "bodies": 1,
+    "how": "90*90 + 90*22 + 90*12"
+   }
+  },
+  {
+   "name": "within the plate",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       15,
+       28,
+       4
+      ],
+      "length": 60,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 9420,
+    "bodies": 1,
+    "how": "90*90 + 60*22"
+   }
+  },
+  {
+   "name": "edge to edge",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       28,
+       4
+      ],
+      "length": 90,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 10080,
+    "bodies": 1,
+    "how": "90*90 + 90*22"
+   }
+  },
+  {
+   "name": "ends on one as high",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       28,
+       4
+      ],
+      "length": 90,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       28,
+       0,
+       4
+      ],
+      "length": 4,
+      "width": 28,
+      "height": 20,
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A",
+       "B"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 10740,
+    "bodies": 1,
+    "how": "90*90 + 90*22 + 30*22"
+   }
+  },
+  {
+   "name": "crossing, as high",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       28,
+       4
+      ],
+      "length": 90,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       28,
+       0,
+       4
+      ],
+      "length": 4,
+      "width": 90,
+      "height": 20,
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A",
+       "B"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 12060,
+    "bodies": 1,
+    "how": "90*90 + 2*90*22"
+   }
+  },
+  {
+   "name": "past, its underside level with the plate's",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       -10,
+       28,
+       0
+      ],
+      "length": 110,
+      "width": 4,
+      "height": 24,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "bodies": 1,
+    "how": "must stay as it is (10520; the parts past the plate should reach z = 0, 10560: issue-overhang-level-underneath.md)"
+   }
+  },
+  {
+   "name": "plate under half the wall",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 30,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       28,
+       4
+      ],
+      "length": 90,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 4680,
+    "bodies": 1,
+    "how": "90*30 + 90*22"
+   }
+  },
+  {
+   "name": "bent down 10 degrees at the contact's end",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SPart",
+      "plane": {
+       "origin": [
+        0,
+        90,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        90,
+        4
+       ],
+       [
+        0,
+        4
+       ],
+       [
+        -59.0884651807,
+        -6.41889066
+       ],
+       [
+        -58.3938724701,
+        -10.3581216721
+       ],
+       [
+        0.3499546541,
+        0
+       ],
+       [
+        90,
+        0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SPart",
+      "distance": 90,
+      "operation": "new",
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       -10,
+       28,
+       4
+      ],
+      "length": 100,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "bodies": 1,
+    "area": 15648.154126476564,
+    "how": "90(90-m) + 90(60-m) + 100*20 + 2(90-m), m = 2 tan(b/2)"
+   }
+  },
+  {
+   "name": "bent down 5 degrees at the contact's end",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SPart",
+      "plane": {
+       "origin": [
+        0,
+        90,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        90,
+        4
+       ],
+       [
+        0,
+        4
+       ],
+       [
+        -59.7716818855,
+        -1.2293445649
+       ],
+       [
+        -59.4230589145,
+        -5.2141233572
+       ],
+       [
+        0.1746437716,
+        0
+       ],
+       [
+        90,
+        0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SPart",
+      "distance": 90,
+      "operation": "new",
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       -10,
+       28,
+       4
+      ],
+      "length": 100,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "bodies": 1,
+    "area": 15664.107416781302,
+    "how": "90(90-m) + 90(60-m) + 100*20 + 2(90-m), m = 2 tan(b/2)"
+   }
+  },
+  {
+   "name": "bent down 1 degrees at the contact's end",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SPart",
+      "plane": {
+       "origin": [
+        0,
+        90,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        90,
+        4
+       ],
+       [
+        0,
+        4
+       ],
+       [
+        -59.9908617094,
+        2.9528556138
+       ],
+       [
+        -59.9210520836,
+        -1.0465351669
+       ],
+       [
+        0.0349074712,
+        0
+       ],
+       [
+        90,
+        0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SPart",
+      "distance": 90,
+      "operation": "new",
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       -10,
+       28,
+       4
+      ],
+      "length": 100,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "bodies": 1,
+    "area": 15676.823420124165,
+    "how": "90(90-m) + 90(60-m) + 100*20 + 2(90-m), m = 2 tan(b/2)"
+   }
+  },
+  {
+   "name": "bent down 0.3 degrees: left whole",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SPart",
+      "plane": {
+       "origin": [
+        0,
+        90,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        90,
+        4
+       ],
+       [
+        0,
+        4
+       ],
+       [
+        -59.9991775348,
+        3.6858421701
+       ],
+       [
+        -59.9782336795,
+        -0.3141029989
+       ],
+       [
+        0.0104719994,
+        0
+       ],
+       [
+        90,
+        0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SPart",
+      "distance": 90,
+      "operation": "new",
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       -10,
+       28,
+       4
+      ],
+      "length": 100,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "bodies": 1,
+    "area": 15498.115040101406,
+    "how": "the plate's sheets as their faces share, the wall 100*20; as 0.72.0"
+   }
+  },
+  {
+   "name": "wall on a skin's block, past it",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 30,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       10,
+       10,
+       -1
+      ],
+      "length": 40,
+      "width": 70,
+      "height": 27,
+      "operation": "cut",
+      "targets": [
+       "Part"
+      ]
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       60,
+       40,
+       30
+      ],
+      "length": 50,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "bodies": 1,
+    "area": 3800,
+    "how": "40*70 + 50*20, as 0.72.0"
+   }
+  },
+  {
+   "name": "wall on a block beside the plate",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 60,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       60,
+       0,
+       -26
+      ],
+      "length": 60,
+      "width": 90,
+      "height": 30,
+      "body_name": "Bl"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       70,
+       28,
+       4
+      ],
+      "length": 70,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "Bl",
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "bodies": 1,
+    "area": 6800,
+    "how": "60*90 + 70*20, as 0.72.0"
+   }
+  },
+  {
+   "name": "plate with two rounded corners",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.fillet",
+     "params": {
+      "edges": [
+       [
+        90,
+        90,
+        2
+       ],
+       [
+        90,
+        0,
+        2
+       ]
+      ],
+      "radius": 10,
+      "body": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       -10,
+       28,
+       4
+      ],
+      "length": 100,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "bodies": 1,
+    "area": 9697.07963267949,
+    "how": "as 0.72.0"
+   }
+  },
+  {
+   "name": "wall narrower than the plate's end",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       90,
+       20,
+       0
+      ],
+      "length": 4,
+      "width": 40,
+      "height": 24,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "bodies": 1,
+    "area": 9060,
+    "how": "90*90 + 40*2 + 40*22"
+   }
+  },
+  {
+   "name": "cap shorter than its web",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       28,
+       0
+      ],
+      "length": 90,
+      "width": 4,
+      "height": 24,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       10,
+       20,
+       24
+      ],
+      "length": 70,
+      "width": 20,
+      "height": 4,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "bodies": 1,
+    "area": 3700,
+    "how": "90*24 + 70*2 + 70*20"
+   }
+  },
+  {
+   "name": "two end walls of different thickness",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       0
+      ],
+      "length": 90,
+      "width": 90,
+      "height": 4,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       60,
+       -20
+      ],
+      "length": 4,
+      "width": 30,
+      "height": 20,
+      "body_name": "D"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       -20
+      ],
+      "length": 3,
+      "width": 20,
+      "height": 20,
+      "body_name": "E"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       -10,
+       28,
+       4
+      ],
+      "length": 110,
+      "width": 4,
+      "height": 20,
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "D",
+       "E",
+       "A"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "5 mm"
+     }
+    }
+   ],
+   "want": {
+    "bodies": 1,
+    "how": "11490 - 42e: 11406 for e = 2 or 11427 for e = 1.5"
+   }
+  },
+  {
+   "name": "wall of two thicknesses, floor as long",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       -20
+      ],
+      "length": 90,
+      "width": 4,
+      "height": 44,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       45,
+       4,
+       -20
+      ],
+      "length": 45,
+      "width": 1,
+      "height": 44,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       -40,
+       0
+      ],
+      "length": 90,
+      "width": 40,
+      "height": 4,
+      "body_name": "F1"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       4,
+       0
+      ],
+      "length": 45,
+      "width": 40,
+      "height": 4,
+      "body_name": "F2"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       45,
+       5,
+       0
+      ],
+      "length": 45,
+      "width": 39,
+      "height": 4,
+      "body_name": "F3"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "T",
+       "F1",
+       "F2",
+       "F3"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "6 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 11520.0,
+    "bodies": 1,
+    "how": "front floor 40 deep + 45*2 + 45*2.5; back 45*42 + 45*41.5; walls 90*44"
+   }
+  },
+  {
+   "name": "wall of two thicknesses, floor past both ends",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       -20
+      ],
+      "length": 90,
+      "width": 4,
+      "height": 44,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       45,
+       4,
+       -20
+      ],
+      "length": 45,
+      "width": 1,
+      "height": 44,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       -10,
+       -40,
+       0
+      ],
+      "length": 110,
+      "width": 40,
+      "height": 4,
+      "body_name": "F1"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       4,
+       0
+      ],
+      "length": 45,
+      "width": 40,
+      "height": 4,
+      "body_name": "F2"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       45,
+       5,
+       0
+      ],
+      "length": 45,
+      "width": 39,
+      "height": 4,
+      "body_name": "F3"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "T",
+       "F1",
+       "F2",
+       "F3"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "6 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 12320.0,
+    "bodies": 1,
+    "how": "front floor 40 deep + 45*2 + 45*2.5; back 45*42 + 45*41.5; walls 90*44"
+   }
+  },
+  {
+   "name": "wall of two thicknesses, floor past the thin end",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       -20
+      ],
+      "length": 90,
+      "width": 4,
+      "height": 44,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       45,
+       4,
+       -20
+      ],
+      "length": 45,
+      "width": 1,
+      "height": 44,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       -10,
+       -40,
+       0
+      ],
+      "length": 100,
+      "width": 40,
+      "height": 4,
+      "body_name": "F1"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       4,
+       0
+      ],
+      "length": 45,
+      "width": 40,
+      "height": 4,
+      "body_name": "F2"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       45,
+       5,
+       0
+      ],
+      "length": 45,
+      "width": 39,
+      "height": 4,
+      "body_name": "F3"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "T",
+       "F1",
+       "F2",
+       "F3"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "6 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 11920.0,
+    "bodies": 1,
+    "how": "front floor 40 deep + 45*2 + 45*2.5; back 45*42 + 45*41.5; walls 90*44"
+   }
+  },
+  {
+   "name": "wall of two thicknesses, floor past the thick end",
+   "commands": [
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       0,
+       -20
+      ],
+      "length": 90,
+      "width": 4,
+      "height": 44,
+      "body_name": "Part"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       45,
+       4,
+       -20
+      ],
+      "length": 45,
+      "width": 1,
+      "height": 44,
+      "body_name": "T"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       -40,
+       0
+      ],
+      "length": 100,
+      "width": 40,
+      "height": 4,
+      "body_name": "F1"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       0,
+       4,
+       0
+      ],
+      "length": 45,
+      "width": 40,
+      "height": 4,
+      "body_name": "F2"
+     }
+    },
+    {
+     "command": "solid.box",
+     "params": {
+      "corner": [
+       45,
+       5,
+       0
+      ],
+      "length": 45,
+      "width": 39,
+      "height": 4,
+      "body_name": "F3"
+     }
+    },
+    {
+     "command": "solid.combine",
+     "params": {
+      "target": "Part",
+      "tools": [
+       "T",
+       "F1",
+       "F2",
+       "F3"
+      ],
+      "operation": "join"
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "Part",
+      "keep_original": false,
+      "body_name": "Mid",
+      "max_thickness": "6 mm"
+     }
+    }
+   ],
+   "want": {
+    "area": 11920.0,
+    "bodies": 1,
+    "how": "front floor 40 deep + 45*2 + 45*2.5; back 45*42 + 45*41.5; walls 90*44"
+   }
+  }
+ ]
+}

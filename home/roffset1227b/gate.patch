@@ -1,0 +1,13 @@
+diff --git a/solidcore/crates/solidcore-offset/src/offset/construction/mitres.rs b/solidcore/crates/solidcore-offset/src/offset/construction/mitres.rs
+index 6964a72d754..5373892a3e4 100644
+--- a/solidcore/crates/solidcore-offset/src/offset/construction/mitres.rs
++++ b/solidcore/crates/solidcore-offset/src/offset/construction/mitres.rs
+@@ -2599,7 +2599,7 @@ pub(crate) fn assemble_along_front(
+ 
+     // Where edges have closed, a plane may have to reach corners its face's neighbours alone do
+     // not put on it (#32961). Before any has, the sheets are those S1 made, as without a front.
+-    if front.is_some_and(Front::any_closed) {
++    if front.is_some() {
+         for ts in &mut out_sheets {
+             k.check_cancelled(OP)?;
+             let corners: Vec<Point3> = ts
