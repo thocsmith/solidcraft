@@ -218,6 +218,23 @@ fn a_side_cut_back_from_both_ends_is_still_the_one_picked() {
     assert_eq!((out.face_count(), out.edge_count()), (1, 7));
 }
 
+/// The L a hundred times as large with the wall beside its step only 2e-4 high. The step moved up that
+/// much takes it away, and picked next it is gone. Every point of it is as near to the top it ended on
+/// as two edges have to be to be one, 1e-7 of the sheet's size; the top is not what was picked.
+#[test]
+fn a_short_side_that_is_gone_is_not_the_side_it_ended_on() {
+    let half = (20.0_f64 / 42.5).det_asin();
+    let arc = Seg2::Arc { center: Vec2::new(2000.0, 3750.0), radius: 4250.0, start: -FRAC_PI_2 - half, sweep: 2.0 * half };
+    let (step, top) = (1000.0, 1000.0002);
+    let at = [[4000.0, 0.0], [4000.0, step], [2000.0, step], [2000.0, top], [0.0, top], [0.0, 0.0]];
+    let s = sheet(std::iter::once(arc).chain(at.windows(2).map(|w| line(w[0], w[1]))).collect());
+    let picks = [Vec3::new(3000.0, step, 0.0), Vec3::new(2000.0, step + 1e-4, 0.0)];
+    let one = extended(&s, &picks[..1], ExtendLimit::Distance(top - step)).unwrap();
+    assert!(one.edge_count() < s.edge_count());
+    let gone = extended(&s, &picks, ExtendLimit::Distance(top - step)).unwrap_err().to_string();
+    assert!(gone.contains("is gone"), "{gone}");
+}
+
 /// Two L's apart in one body, the step of one moved up 15 to the top of the wall beside it, which
 /// is then gone: 300 mm² more, with one edge fewer in the extended face and the other as it was.
 #[test]
@@ -472,5 +489,26 @@ fn a_pick_at_a_corner_takes_the_same_side_alone_and_after_another() {
                 assert!((both - alone - first).abs() < 1e-6, "corner {i}: {both}, not {alone} and {first}");
             }
         }
+    }
+}
+
+/// The L of [`straight_ell`] picked 1e-8 inside the foot's upper side and 3e-8 inside the side at x = 40,
+/// at the corner they share, its outline begun at each of its corners: both are as near as can be told
+/// (a billionth of the sheet's size), and the extension takes the nearer, whichever the sheet lists
+/// first. Up to a target it is that side which has to reach it: the slanted line it cannot fully
+/// reach is refused, and one it does gives 831, as with the side picked in the middle.
+#[test]
+fn up_to_a_target_the_side_the_extension_moved_is_followed_from_a_pick_at_a_corner() {
+    let mut at = [[0.0, 0.0], [40.0, 0.0], [40.0, 10.0], [20.0, 10.0], [20.0, 25.0], [0.0, 25.0]];
+    let corner = [Vec3::new(40.0 - 3e-8, 10.0 - 1e-8, 0.0)];
+    let (short, reached) = (falling(30.0, 0.5), falling(22.0, 0.5));
+    let wall = upright(&[[20.0, 30.0], [50.0, 15.0]]);
+    for _ in 0..at.len() {
+        let s = outline(&at);
+        for limit in [ExtendLimit::UpTo(&short), ExtendLimit::UpToBody(&wall)] {
+            assert_refused(extended(&s, &corner, limit));
+        }
+        assert_flat_area(&extended(&s, &corner, ExtendLimit::UpTo(&reached)).unwrap(), 831.0);
+        at.rotate_left(1);
     }
 }
