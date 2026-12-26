@@ -194,18 +194,24 @@ fn slanted(at: f64, slope: f64) -> SplitTool<'static> {
     SplitTool::Plane(Plane::from_normal(Vec3::new(0.0, 0.0, at), Vec3::new(-slope, 0.0, 1.0)).unwrap())
 }
 
-/// The step's side, moved down, ends on the wall over x = 0, which runs from z = 16 down to 10. Up to the
-/// plane z = 8 + 0.6 x no length short of the wall's lower end brings that end onto it: refused, though
-/// it cuts the side off right of there. The plane z = 12 + 0.2 x is reached all along: it adds
-/// ∫ (4 − 0.2 x) ds over x 0…10 and, running on through the sheet, takes off its corner under it,
-/// ∫ (2 + 0.2 x) ds over x −10…0. With s = 20 asin(x / 20) the two parts in 0.2 x are the same, and the
-/// rest is (4 − 2) · 20 asin(1 / 2).
+/// The step turned over, its side at z = 24 over x 0…10 beside a wall over x = 0 up to 30. Moved up, the
+/// side ends on that wall. Up to the plane z = 32 − 0.6 x no length short of the wall's upper end brings
+/// that end onto it: refused, though it cuts the side off right of there. The plane z = 28 − 0.2 x is
+/// reached all along: it adds ∫ (4 − 0.2 x) ds over x 0…10 and, running on through the sheet, takes off
+/// its corner over it, ∫ (2 + 0.2 x) ds over x −10…0. With s = 20 asin(x / 20) the two parts in 0.2 x are
+/// the same, and the rest is (4 − 2) · 20 asin(1 / 2).
 #[test]
 fn a_side_that_ends_on_its_neighbour_on_a_cylinder_is_cut_all_along_or_refused() {
-    let sheet = cylinder(stepped());
-    let pick = on_cylinder(5.0, 16.0);
-    assert_refused(&sheet, pick, ExtendLimit::UpTo(&slanted(8.0, 0.6)));
-    let out = extended(&sheet, &[pick], ExtendMode::Natural, ExtendLimit::UpTo(&slanted(12.0, 0.2)));
+    let turned = stepped().into_iter().map(|side| match side {
+        Seg2::Line { a, b } => line([b.x, 40.0 - b.y], [a.x, 40.0 - a.y]),
+        other => other,
+    });
+    let mut outline: Vec<Seg2> = turned.collect();
+    outline.reverse();
+    let sheet = cylinder(outline);
+    let pick = on_cylinder(5.0, 24.0);
+    assert_refused(&sheet, pick, ExtendLimit::UpTo(&slanted(32.0, -0.6)));
+    let out = extended(&sheet, &[pick], ExtendMode::Natural, ExtendLimit::UpTo(&slanted(28.0, -0.2)));
     assert_gained(&out, &sheet, 40.0 * 0.5_f64.det_asin());
 }
 
