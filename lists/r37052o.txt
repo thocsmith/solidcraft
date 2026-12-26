@@ -1,0 +1,2 @@
+cli|root|cargo build -p solidcraft-cli
+slant|root|JOBS=4 python3 ~/x/read.py target/debug/solidcraft-cli ~/x/slant.json slant.out > slant.txt; cat slant.txt; echo RESULT; python3 -c "import json,zlib,base64;print(base64.b64encode(zlib.compress(open('slant.out','rb').read(),9)).decode())"
