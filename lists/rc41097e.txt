@@ -1,8 +1,6 @@
-gate-chk|root|cargo check -p solidcraft-sketch -p solidcraft-doc --tests
-sketch|root|cargo test -p solidcraft-sketch --lib -- --skip turned_copies_of_a_letter
-doc-ids|root|cargo test -p solidcraft-doc --lib -- projected_ids named_projection old_cap_names format:: model_cache project feature_walk loft fingerprint digest
-clip|root|cargo clippy -p solidcraft-sketch -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
-fmt-sc|sc|cargo fmt --all --check
+gate-eng|root|cargo check -p solidcraft-engine --tests
+eng-new|root|cargo test -p solidcraft-engine --lib -- features_on_a_refined_projection a_loft_on_a_projected_spline a_post_on_a_refined_projected a_projection_named renaming_a_body_keeps_the_ids a_label_or_a_new_fit_point
+eng-proj|root|cargo test -p solidcraft-engine --lib -- cmd::sketch_project:: cmd::sketch_links:: cmd::clipboard:: open_saved_model timeline_edit
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
