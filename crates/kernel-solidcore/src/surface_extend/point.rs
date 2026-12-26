@@ -385,18 +385,20 @@ mod tests {
         }
     }
 
-    /// Whether the point is reached is asked at the bodies' tolerance, however tall the strip is:
-    /// 100 000 high, its edge at 90° up to a point at 180.25° stops at 179.75°, 2 · 10 sin 0.25° =
-    /// 0.087 short (less than a millionth of the height), and is refused as the short strip is.
-    /// The plane through the point cuts 10 (1 − cos 0.25°) = 9.5e-5 deep, past the 2e-5 the body is
-    /// known to: nearer 180° it only grazes the cylinder, and the strip runs on across it.
+    /// Whether the point is reached is asked at the bodies' tolerance, however tall the strip is.
+    /// 100 000 high, its edge at 90° is to go to a point at 180.25°, and the strip that stops where
+    /// it first meets the plane there, at 179.75°, is 2 · 10 sin 0.25° = 0.087 short of it: less than
+    /// a millionth of the height, and refused as on a short strip.
     #[test]
     fn a_tall_strip_that_stops_just_short_of_the_point_is_refused() {
-        let arc = vec![Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 10.0, start: 0.0, sweep: FRAC_PI_2 }];
-        let tall = crate::extrude_sheet(&Plane::XY, &[arc], 0.0, 100_000.0).unwrap();
-        let turn = 180.25f64.to_radians();
+        let strip = |degrees: f64| {
+            let arc = vec![Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 10.0, start: 0.0, sweep: degrees.to_radians() }];
+            crate::extrude_sheet(&Plane::XY, &[arc], 0.0, 100_000.0).unwrap()
+        };
+        let (quarter, turn) = (strip(90.0), 180.25f64.to_radians());
         let p = Vec3::new(10.0 * turn.det_cos(), 10.0 * turn.det_sin(), 10.0);
-        let e = up_to(&tall, &[Vec3::new(0.0, 10.0, 10.0)], p, ExtendMode::Natural, 0.0).unwrap_err().to_string();
+        let (_, nearest) = up_to_point_plane(&quarter, &[Vec3::new(0.0, 10.0, 10.0)], p, ExtendMode::Natural, 0.0).unwrap();
+        let e = passes_point_by(&quarter, &strip(179.75), &nearest, p).unwrap_err().to_string();
         assert!(e.contains("stop short of the point"), "{e}");
     }
 
