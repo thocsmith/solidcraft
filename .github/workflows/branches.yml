@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"fix35277","sha":"af647b215e0093ebf4c65e9a2d4bd6e5f8c11629","rows":["gate-chk-sc","geom","kern","prism","ops","clippy-sc","fmt-sc","red1-co","red-geom-MUST-FAIL","red-area-MUST-FAIL","red-step-MUST-FAIL","red-ops-MUST-FAIL","red-back","chk","sketch","ksc","flat","doc","eng","eng-int","clippy","stub","panic","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]}]
+        include: [{"run":"fix35277","sha":"3d7f4a58f432f127118e2597357125ee45d52774","rows":["gate-chk-sc","geom","kern","prism","ops","clippy-sc","fmt-sc","red1-co","red-geom-MUST-FAIL","red-area-MUST-FAIL","red-step-MUST-FAIL","red-ops-MUST-FAIL","red-back","chk","sketch","ksc","flat","doc","eng","eng-int","clippy","stub","panic","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
