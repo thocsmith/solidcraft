@@ -552,7 +552,7 @@ fn the_free_arc_of_an_ellipse_goes_along() {
         [0.0, -b, 0.0, 1.0],
     ];
     for (quarters, last) in [(1_u8, [0.0, b, 0.0]), (3, [0.0, -b, 0.0])] {
-        let points = round[..2 * usize::from(quarters) + 1].to_vec();
+        let points = round[..=2 * usize::from(quarters)].to_vec();
         let inside = (1..quarters).flat_map(|q| [f64::from(q); 2]);
         let mut knots = vec![0.0; 3];
         knots.extend(inside);
