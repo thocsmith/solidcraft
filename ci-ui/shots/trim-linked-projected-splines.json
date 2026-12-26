@@ -1,0 +1,368 @@
+{
+ "models": {
+  "cutters": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Curve"
+    }
+   },
+   {
+    "command": "sketch.spline.fit_point",
+    "params": {
+     "points": [
+      [
+       -30,
+       0
+      ],
+      [
+       -18,
+       9
+      ],
+      [
+       0,
+       14
+      ],
+      [
+       18,
+       2
+      ],
+      [
+       30,
+       8
+      ]
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "browser.visibility",
+    "params": {
+     "items": [
+      "Curve"
+     ],
+     "visible": false
+    }
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Pieces"
+    }
+   },
+   {
+    "command": "sketch.project",
+    "params": {
+     "refs": [
+      {
+       "sketch": "Curve",
+       "curve": "s1"
+      }
+     ]
+    }
+   },
+   {
+    "command": "sketch.line",
+    "params": {
+     "points": [
+      [
+       -12,
+       -6
+      ],
+      [
+       -12,
+       24
+      ]
+     ],
+     "connect": false
+    }
+   },
+   {
+    "command": "sketch.line",
+    "params": {
+     "points": [
+      [
+       9,
+       -6
+      ],
+      [
+       9,
+       24
+      ]
+     ],
+     "connect": false
+    }
+   }
+  ],
+  "plain": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Curve"
+    }
+   },
+   {
+    "command": "sketch.spline.fit_point",
+    "params": {
+     "points": [
+      [
+       -30,
+       0
+      ],
+      [
+       -18,
+       9
+      ],
+      [
+       0,
+       14
+      ],
+      [
+       18,
+       2
+      ],
+      [
+       30,
+       8
+      ]
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "browser.visibility",
+    "params": {
+     "items": [
+      "Curve"
+     ],
+     "visible": false
+    }
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Pieces"
+    }
+   },
+   {
+    "command": "sketch.project",
+    "params": {
+     "refs": [
+      {
+       "sketch": "Curve",
+       "curve": "s1"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "flows": [
+  {
+   "name": "trim",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "cutters",
+   "view": "top",
+   "steps": [
+    {
+     "call": "ui.camera",
+     "params": {
+      "target": [
+       0,
+       6,
+       0
+      ],
+      "distance": 110
+     }
+    },
+    {
+     "shot": "linked-trim-1-projected"
+    },
+    {
+     "click": {
+      "world": [
+       0,
+       14,
+       0
+      ]
+     },
+     "button": "right"
+    },
+    {
+     "shot": "linked-trim-2-menu"
+    },
+    {
+     "key": "Escape"
+    },
+    {
+     "key": "Escape"
+    },
+    {
+     "click": {
+      "handle": "panel:SKETCH:MODIFY"
+     }
+    },
+    {
+     "shot": "linked-trim-3-modify"
+    },
+    {
+     "key": "Escape"
+    },
+    {
+     "start": "sketch.trim"
+    },
+    {
+     "move": {
+      "world": [
+       0,
+       14,
+       0
+      ]
+     }
+    },
+    {
+     "shot": "linked-trim-4-pointer"
+    },
+    {
+     "click": {
+      "world": [
+       0,
+       14,
+       0
+      ]
+     }
+    },
+    {
+     "shot": "linked-trim-5-result"
+    },
+    {
+     "key": "Escape",
+     "when": "after"
+    },
+    {
+     "click": {
+      "world": [
+       18,
+       2,
+       0
+      ]
+     },
+     "button": "right",
+     "when": "after"
+    },
+    {
+     "shot": "linked-trim-6-piece-menu",
+     "when": "after"
+    },
+    {
+     "key": "Escape",
+     "when": "after"
+    },
+    {
+     "key": "Escape",
+     "when": "after"
+    }
+   ]
+  },
+  {
+   "name": "break",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "plain",
+   "view": "top",
+   "steps": [
+    {
+     "call": "ui.camera",
+     "params": {
+      "target": [
+       0,
+       6,
+       0
+      ],
+      "distance": 110
+     }
+    },
+    {
+     "start": "sketch.break"
+    },
+    {
+     "click": {
+      "world": [
+       0,
+       14,
+       0
+      ]
+     }
+    },
+    {
+     "shot": "linked-break-1-result"
+    },
+    {
+     "key": "Escape",
+     "when": "after"
+    },
+    {
+     "key": "Escape",
+     "when": "after"
+    },
+    {
+     "drag": [
+      {
+       "world": [
+        0,
+        14,
+        0
+       ]
+      },
+      {
+       "world": [
+        8,
+        10,
+        0
+       ]
+      },
+      {
+       "world": [
+        18,
+        2,
+        0
+       ]
+      }
+     ],
+     "when": "after"
+    },
+    {
+     "shot": "linked-break-2-dragged",
+     "when": "after"
+    }
+   ]
+  }
+ ]
+}

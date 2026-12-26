@@ -1,2 +1,2 @@
 # What to run: `all`, or any of: check lint repo ui-tests engine-tests pictures
-check
+pictures
