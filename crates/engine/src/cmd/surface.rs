@@ -15237,4 +15237,73 @@ mod tests {
         let made = run(&mut s, "surface.unstitch", json!({"body": "A", "faces": [[5, 5, 0]]}))["feature"].clone();
         run(&mut s, "timeline.redefine", json!({"feature": made, "command": "surface.unstitch", "params": {"body": "A", "faces": [[0, 5, 5]]}}));
     }
+
+    /// Which bodies a rigid motion numbers afresh.
+    #[test]
+    fn untrim_probe_of_moves_that_renumber() {
+        let mut said = String::new();
+        let cut = json!({"command": "solid.box", "params": {"length": 60, "width": 60, "height": 60, "corner": [3, -30, -30], "operation": "cut"}});
+        let groove = |cut: Option<&Value>| {
+            let mut v = vec![
+                json!({"command": "sketch.create", "params": {"plane": "XZ", "name": "G"}}),
+                json!({"command": "sketch.rectangle.two_point", "params": {"p0": [18, 1], "p1": [21, 3]}}),
+                json!({"command": "sketch.finish", "params": {}}),
+                json!({"command": "solid.coil", "params": {"sketch": "G", "revolutions": 2, "pitch": 8}}),
+            ];
+            v.extend(cut.cloned());
+            v
+        };
+        let round = |cut: Option<&Value>| {
+            let mut v = vec![
+                json!({"command": "solid.cylinder", "params": {"radius": 10, "height": 20, "base": [0, 0, 0]}}),
+                json!({"command": "solid.cylinder", "params": {"radius": 5, "height": 30, "base": [0, 0, 10], "axis": [1, 0, 0], "operation": "join"}}),
+                json!({"command": "solid.fillet", "params": {"edges": [[8.660254, 5, 10]], "radius": 1}}),
+            ];
+            v.extend(cut.cloned());
+            v
+        };
+        let spring = vec![json!({"command": "solid.coil", "params": {"diameter": 40, "revolutions": 2, "pitch": 8, "section_size": 4}}), cut.clone()];
+        let wall = vec![
+            json!({"command": "solid.box", "params": {"length": 30, "width": 20, "height": 10}}),
+            json!({"command": "solid.fillet", "params": {"edges": [[15, 0, 10]], "radius": 2, "end_radius": 4}}),
+            cut.clone(),
+        ];
+        for (name, steps) in [
+            ("coil", groove(None)),
+            ("coil cut", groove(Some(&cut))),
+            ("round", round(None)),
+            ("round cut", round(Some(&cut))),
+            ("spring cut", spring),
+            ("wall", wall),
+        ] {
+            let mut s = Session::default();
+            let mut failed = None;
+            for step in &steps {
+                if let Err(e) = s.execute(step["command"].as_str().unwrap(), &step["params"]) {
+                    failed = Some(format!("{step}: {e}"));
+                    break;
+                }
+            }
+            if let Some(e) = failed {
+                said += &format!("\n{name}: {e}");
+                continue;
+            }
+            let st = s.model.state();
+            for b in &st.bodies {
+                let turn = [[0.0, 1.0, 0.0, 0.0], [-1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [100.0, 0.0, 0.0, 1.0]];
+                let slide = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [100.0, 0.0, 0.0, 1.0]];
+                for (way, m) in [("turned", turn), ("moved", slide)] {
+                    let to: Vec<String> = match solidcraft_kernel::transform_matrix(&b.body, m) {
+                        Ok(moved) => match moved.history() {
+                            Some(h) => h.faces.iter().map(|f| format!("{:?}", f.origins)).collect(),
+                            None => vec!["no history".into()],
+                        },
+                        Err(e) => vec![e.to_string()],
+                    };
+                    said += &format!("\n{name} {} {way} ({} faces): {}", b.name, b.body.face_count(), to.join(" "));
+                }
+            }
+        }
+        panic!("{said}");
+    }
 }
