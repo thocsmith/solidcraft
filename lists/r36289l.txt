@@ -1,0 +1,2 @@
+cli|root|bash ~/keep.sh cli-new
+limits|root|python3 -I ~/verify.py run ~/cli-new ~/limits.json --all --timeout 120
