@@ -26,8 +26,14 @@ struct Named {
     /// Sketch -> ids of splines and points of it.
     in_sketches: BTreeMap<u64, BTreeSet<String>>,
     /// Feature -> ids of splines and points of one of the sketches it is made from: those in the
-    /// names of its faces, and those it names with no sketch beside them.
+    /// names of its faces that don't say of which, and those it names with no sketch beside them.
     in_features: BTreeMap<u64, BTreeSet<String>>,
+    /// Feature -> the curves in the names of its side faces, each with the place in the feature's
+    /// list of profiles ([`Named::profiles`]) of the one it is of.
+    in_sides: BTreeMap<u64, BTreeSet<(usize, String)>>,
+    /// Feature -> the sketch of each profile it is made from, in the feature's order: a loft's
+    /// sections, or the one sketch of another feature. `None` for a section from a body's edges.
+    profiles: BTreeMap<u64, Vec<Option<u64>>>,
     /// Feature -> the sketches it is made from.
     takes: BTreeMap<u64, BTreeSet<u64>>,
 }
@@ -132,6 +138,7 @@ impl Named {
     fn feature(&mut self, mut f: Feature) {
         // A connector's point names a curve of the section at its place in the list.
         if let Some((connectors, sections)) = crate::eval::loft_shape::connector_sections(&f.kind) {
+            self.profiles.insert(f.id, sections.clone());
             for (point, sketch) in connectors.iter().flat_map(|c| c.points.iter().zip(&sections)) {
                 if let Some(sketch) = sketch {
                     self.in_sketches.entry(*sketch).or_default().extend(ids(&point.curve));
@@ -144,6 +151,9 @@ impl Named {
         // A parameter can be called `p2`.
         crate::walk::Walk::walk_exprs_mut(&mut f.kind, &mut |(_, e, ..)| *e = Expr::default());
         if let Ok(v) = serde_json::to_value(&f) {
+            if let Some(sketch) = v.get("sketch").and_then(Value::as_u64) {
+                self.profiles.entry(f.id).or_insert_with(|| vec![Some(sketch)]);
+            }
             self.find(&v, "", Of::Feature(f.id), Some(f.id));
         }
     }
@@ -155,10 +165,26 @@ impl Named {
         missing.retain(|id| !has(sketch, id));
         // An id that is only known to be of one of a feature's sketches is another's where that
         // one has it.
-        for (feature, ids) in &self.in_features {
-            if let Some(sketches) = self.takes.get(feature).filter(|sketches| sketches.contains(&sketch)) {
-                missing.extend(ids.iter().filter(|id| !sketches.iter().any(|sketch| has(*sketch, id))).cloned());
+        let mut of_any = |feature: &u64, id: &String| {
+            if let Some(sketches) = self.takes.get(feature)
+                && sketches.contains(&sketch)
+                && !sketches.iter().any(|sketch| has(*sketch, id))
+            {
+                missing.insert(id.clone());
             }
+        };
+        for (feature, ids) in &self.in_features {
+            ids.iter().for_each(|id| of_any(feature, id));
+        }
+        for (feature, sides) in self.in_sides.iter().filter(|(feature, _)| !self.profiles.contains_key(feature)) {
+            sides.iter().for_each(|(_, id)| of_any(feature, id));
+        }
+        // The side of a loft over the curve `s2` of its first section is that curve's, also where
+        // another section has an `s2` of its own.
+        for (feature, profiles) in &self.profiles {
+            let sides = self.in_sides.get(feature).into_iter().flatten();
+            let of_this = sides.filter(|(place, id)| profiles.get(*place) == Some(&Some(sketch)) && !has(sketch, id));
+            missing.extend(of_this.map(|(_, id)| id.clone()));
         }
         missing
     }
@@ -199,18 +225,23 @@ impl Named {
     }
 
     /// Add the ids in `text` where it is the name of a face or an edge (`F3:side:s2|F3:top`): each
-    /// is of the feature named last before it. `false` when `text` is no such name.
+    /// is of the feature named last before it. A side is named by a curve of the feature's first
+    /// profile (`side:s2`), or of profile `k` (`side:s<k>.s2`). `false` when `text` is no such name.
     fn in_name(&mut self, text: &str) -> bool {
         let mut feature = None;
+        let mut role = "";
         for part in text.split([':', '|', ',', '(', ')', '[', ']', '#', '@', '~']) {
-            match part.strip_prefix('F').and_then(|n| n.parse::<u64>().ok()) {
-                Some(id) => feature = Some(id),
-                None => {
-                    if let Some(feature) = feature {
-                        self.in_features.entry(feature).or_default().extend(ids(part));
-                    }
+            match (part.strip_prefix('F').and_then(|n| n.parse::<u64>().ok()), feature) {
+                (Some(id), _) => feature = Some(id),
+                (None, Some(feature)) if role == "side" => {
+                    let place = part.split_once('.').and_then(|(k, curve)| Some((k.strip_prefix('s')?.parse().ok()?, curve)));
+                    let (place, curve) = place.unwrap_or((0, part));
+                    self.in_sides.entry(feature).or_default().extend(ids(curve).map(|id| (place, id)));
                 }
+                (None, Some(feature)) => self.in_features.entry(feature).or_default().extend(ids(part)),
+                (None, None) => {}
             }
+            role = part;
         }
         feature.is_some()
     }
@@ -273,12 +304,62 @@ mod tests {
     #[test]
     fn ids_in_a_faces_name_are_of_the_feature_that_made_it() {
         let named = found(&json!({"sketch": 9, "name": "F2:side:s1", "kept": {"F8:side:s7": 1},
-            "edge_names": ["F3:side:s2|F3:top", "F5:blend(F4:side:s0.s3|F6:side:l2)#[F7:side:s8]"]}));
+            "edge_names": ["F3:side:s2|F3:top", "F5:blend(F4:side:s1.s3|F6:side:l2)#[F7:side:s8~2]"], "tip": "F9:wall:s4:left"}));
         assert!(named.in_sketches.is_empty(), "a name is not of the sketch beside it");
-        for (feature, ids) in [(2, set(&["s1"])), (3, set(&["s2"])), (4, set(&["s0", "s3"])), (7, set(&["s8"])), (8, set(&["s7"]))] {
-            assert_eq!(named.in_features[&feature], ids, "{feature}");
+        // Each with the profile it is of: `s1.s3` is the curve `s3` of the profile after the first.
+        for (feature, place, id) in [(2, 0, "s1"), (3, 0, "s2"), (4, 1, "s3"), (7, 0, "s8"), (8, 0, "s7")] {
+            assert_eq!(named.in_sides[&feature], BTreeSet::from([(place, id.to_string())]), "{feature}");
         }
-        assert!(!named.in_features.get(&6).is_some_and(|ids| !ids.is_empty()));
+        assert!(!named.in_sides.get(&6).is_some_and(|ids| !ids.is_empty()));
+        assert_eq!(named.in_features[&9], set(&["s4"]));
+    }
+
+    /// A loft's side is named by the curve of one section, so only that section's sketch is asked
+    /// for it, whatever the others have. Sketch 2 is a projection stored as `s1`, which releases up
+    /// to 0.73.0 made anew as `s2`; sketch 4 has a spline `s2` of its own. The side `F5:side:s2` is
+    /// of the loft's first section and `F5:side:s1.s2` of its second.
+    #[test]
+    fn a_lofts_side_is_of_the_section_that_names_it() {
+        let own = |doc: &mut Document| {
+            let mut sketch = doc.sketch(1).unwrap().clone();
+            sketch.curves[0].id = "s2".into();
+            doc.add_feature(FeatureKind::Sketch { plane: crate::PlaneRef::Origin { name: "XY".into() }, sketch }, None).unwrap()
+        };
+        let cases = [
+            ([2, 4], "F5:side:s2", set(&["s2"])),
+            ([2, 4], "F5:side:s1.s2", set(&[])),
+            ([4, 2], "F5:side:s1.s2", set(&["s2"])),
+            ([4, 2], "F5:side:s2", set(&[])),
+        ];
+        for kind in ["loft", "surface_loft"] {
+            for (sections, name, expected) in &cases {
+                let mut doc = projected(1);
+                assert_eq!(own(&mut doc), 4);
+                let sections: Vec<Value> = sections.iter().map(|id| json!({"sketch": id, "profiles": {"type": "all"}})).collect();
+                let loft = json!({"type": kind, "sections": sections});
+                assert_eq!(doc.add_feature(serde_json::from_value(loft).unwrap(), None).unwrap(), 5);
+                assert_eq!(doc.named_outside(2).0, BTreeSet::new(), "{kind}");
+                let look = json!({"body": "Body2", "point": [20, 0, 1], "look": {"name": "Red", "color": [255, 0, 0]}, "name": name});
+                doc.appearances.faces.push(serde_json::from_value(look).unwrap());
+                assert_eq!(&doc.named_outside(2).0, expected, "{kind} {sections:?} {name}");
+            }
+        }
+    }
+
+    /// The same for a sweep's side, which is of its profile, not of the path.
+    #[test]
+    fn a_sweeps_side_is_of_its_profile() {
+        let mut named = Named::default();
+        let doc = projected(1);
+        for (feature, sketch, path_sketch) in [(8, 2, 1), (9, 1, 2)] {
+            let sweep = json!({"id": feature, "name": "Sweep", "type": "sweep", "sketch": sketch, "profiles": {"type": "all"},
+                "path_sketch": path_sketch, "path": ["s1"]});
+            named.feature(serde_json::from_value(sweep).unwrap());
+        }
+        named.in_name("F9:side:s2");
+        assert_eq!(named.missing(&doc, 2), BTreeSet::new(), "of sketch 1");
+        named.in_name("F8:side:s2");
+        assert_eq!(named.missing(&doc, 2), set(&["s2"]));
     }
 
     #[test]

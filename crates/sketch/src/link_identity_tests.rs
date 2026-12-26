@@ -3025,13 +3025,15 @@ fn ends_of(sk: &Sketch, id: &str) -> [Vec2; 2] {
 /// fresh start, and the point held on the spline and on x = 0 goes to the fit point there.
 #[test]
 fn a_projected_spline_keeps_its_curve_and_constraints_when_its_source_gains_or_loses_a_point() {
-    let cases: [(&str, &[[f64; 2]], f64); 6] = [
+    let cases: [(&str, &[[f64; 2]], f64); 7] = [
         ("a point more", &[[-30.0, 0.0], [-15.0, 9.0], [0.0, 14.0], [30.0, 0.0]], 14.0),
         ("a point more, all moved up 20", &[[-30.0, 20.0], [-15.0, 29.0], [0.0, 34.0], [30.0, 20.0]], 34.0),
         // Far from its old place in the link's box, which matching by place gives up on.
         ("a point more, one end moved", &[[-30.0, 0.0], [-15.0, 9.0], [0.0, 14.0], [80.0, 30.0]], 14.0),
         // Half a turn puts the start where the end was, but for 20 mm: it is still the start.
         ("a point more, turned half round", &[[30.0, 20.0], [15.0, 11.0], [0.0, 6.0], [-30.0, 20.0]], 6.0),
+        // Without the 20 mm each end is exactly where the other was, as if it had been reversed.
+        ("a point more, turned half round in place", &[[30.0, 0.0], [15.0, -9.0], [0.0, -14.0], [-30.0, 0.0]], -14.0),
         ("two points more", &[[-30.0, 0.0], [-20.0, 7.0], [-10.0, 12.0], [0.0, 14.0], [30.0, 0.0]], 14.0),
         ("a point less", &[[-30.0, 0.0], [30.0, 0.0]], 0.0),
     ];
@@ -3159,6 +3161,42 @@ fn a_share_of_a_projected_spline_stays_in_place_when_its_source_is_reversed_and_
         assert!(solve(&mut sk).ok(), "{picked}");
         let at = sk.points[sk.point_index(&id).unwrap()].pos;
         assert!(at.x < -10.0, "{picked}: {at:?}");
+    }
+}
+
+/// Half a turn about the middle between a spline's ends puts each end where the other was, as
+/// reversing it does. What tells them apart is the curve in between: a turned source runs as it
+/// did, so the point at a quarter stays at a quarter and goes round with it, by (x, y) -> (-x, -y).
+/// A reversed one is still where it was, also when a fit point of it was moved a little, and so is
+/// a curve that half a turn takes onto itself: the point stays in place, at three quarters now.
+#[test]
+fn a_source_turned_half_round_and_refined_is_not_taken_for_a_reversed_one() {
+    // Steep on the left, so that a quarter of the length is far from three quarters.
+    let hill = [[-30.0, 0.0], [-20.0, 16.0], [30.0, 0.0]];
+    let wave = [[-30.0, 0.0], [-15.0, 10.0], [0.0, 0.0], [15.0, -10.0], [30.0, 0.0]];
+    let cases: [(&str, &[[f64; 2]], &[[f64; 2]], f64); 4] = [
+        ("turned", &hill, &[[30.0, 0.0], [20.0, -16.0], [0.0, -10.6], [-30.0, 0.0]], 0.25),
+        ("reversed", &hill, &[[30.0, 0.0], [0.0, 10.6], [-20.0, 16.0], [-30.0, 0.0]], 0.75),
+        ("reversed, a fit point moved", &hill, &[[30.0, 0.0], [0.0, 13.0], [-20.0, 16.0], [-30.0, 0.0]], 0.75),
+        ("the same after half a turn", &wave, &[[30.0, 0.0], [15.0, -10.0], [7.0, -5.5], [0.0, 0.0], [-15.0, 10.0], [-30.0, 0.0]], 0.75),
+    ];
+    for (what, source, fresh, share) in cases {
+        let mut sk = Sketch::new();
+        let link = sk.add_link(LinkKind::Project, sketch_curve("s1"), &[fit(source)]).unwrap();
+        let spline = sk.link_curves(&link)[0];
+        let was = crate::solver::point_along(&sk, spline, 0.25).unwrap();
+        let p = sk.add_point(was, None).unwrap();
+        sk.add_constraint(ConstraintKind::PointAlong { p, c: spline, at: 0.25 }, None).unwrap();
+        assert!(solve(&mut sk).ok(), "{what}");
+        let id = sk.points[p].id.clone();
+        let update = sk.update_link_detail(&link, &[fit(fresh)]).unwrap();
+        assert!(update.rebuilt && update.dropped.is_empty(), "{what}: {update:?}");
+        assert!(matches!(sk.constraints[0].kind, ConstraintKind::PointAlong { at, .. } if at == share), "{what}: {:?}", sk.constraints[0]);
+        assert!(solve(&mut sk).ok(), "{what}");
+        let now = sk.points[sk.point_index(&id).unwrap()].pos;
+        let expected = if share == 0.25 { was * -1.0 } else { was };
+        // The point more changes the shape and the length a little.
+        assert!(now.dist(expected) < 3.0, "{what}: {now:?}, not near {expected:?}");
     }
 }
 
