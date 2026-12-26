@@ -1218,7 +1218,10 @@ fn heal_ring_of_rounds(body: &Body, faces: &[usize]) -> Result<Option<Body>> {
     if !runs_into_both(&|_, e| !creased(e)) {
         return Ok(None);
     }
+    eprintln!("DIAG ring of {} faces, {} edges round it", del.len(), around.len());
+    let t = std::time::Instant::now();
     let healed = match guard("delete face", || heal_extending(body, &rec, &del, Closing::Ring)) {
+        _ if { eprintln!("DIAG ring heal {:.2} s", t.elapsed().as_secs_f64()); false } => unreachable!(),
         Ok(None) => return Ok(None),
         Err(e) if stopped() => return Err(e),
         healed => healed,
@@ -1231,6 +1234,12 @@ fn heal_ring_of_rounds(body: &Body, faces: &[usize]) -> Result<Option<Body>> {
         {
             stop.stop();
         }
+    }
+    eprintln!("DIAG ring closed: {:?}", healed.as_ref().map(|h| h.is_some()));
+    for &e in &around {
+        let t = std::time::Instant::now();
+        let r = crate::blend::edges_within(body, &[e], std::f64::consts::PI / 360.0);
+        eprintln!("DIAG edge {e} of faces {:?}: {r:?} {:.2} s", rec.edges.get(e).map(faces_of), t.elapsed().as_secs_f64());
     }
     let smooth = crate::blend::smooth_joins(body, &around)?;
     if !runs_into_both(&|i, _| smooth.get(i) == Some(&true)) {
