@@ -12,12 +12,15 @@
 //!   the offset's side, across smooth edges where the caller's shot goes on), the first point
 //!   whose chord from `P` is `d`. A geodesic's chord `c(s)` after length `s` grows at most as fast
 //!   as `s` (`c(s) <= s`, `c'(s) <= 1`), so from `s = d` the step `s + (d - c(s))` never passes the
-//!   first length whose chord is `d`; a secant step is tried first and that step taken instead
-//!   where the secant's shot runs off the faces or its chord falls. Once a length past it is
-//!   found, the two are closed in on by false position and halving in turn. Where the chord stops
-//!   growing before it reaches `d` (the face turns back nearer the curve than `d`) the station is
-//!   refused, not cut as a geodesic leaving the face is. A wavy face whose chord dips and then
-//!   grows past `d` farther on has a point there that is not looked for: refused too.
+//!   first length whose chord is `d`; a secant step (to twice the length at most) is tried first
+//!   and that step taken instead where the secant's shot runs off the faces or its chord falls. Once
+//!   a length past it is found, the two are closed in on by false position and halving in turn,
+//!   until a chord is within the settling of `d` or the two lengths within it of each other: the
+//!   chord changes no more than the length, and a shot's end is known to the settling only, so
+//!   nearer there is nothing to read. The polish starts from there. Where the chord stops growing
+//!   before it reaches `d` (the face turns back nearer the curve than `d`) the station is refused,
+//!   not cut as a geodesic leaving the face is. A wavy face whose chord dips and then grows past
+//!   `d` farther on has a point there that is not looked for: refused too.
 //! - Where the geodesic runs off the faces before that, the faces are carried on past the side it
 //!   crosses by their tangent planes there, on which it goes on straight; the guess is the point of
 //!   that line whose chord is `d`. The geodesic is only the way to a guess, and where the surface
@@ -95,12 +98,13 @@ fn leaves() -> GeodesicError {
     GeodesicError::Overrun(Overrun::Leaves)
 }
 
-/// The search or the polish not settled in `steps`.
-fn unsettled(steps: usize) -> GeodesicError {
-    GeodesicError::Kernel(SolidError::NotConverged {
-        operation: OP,
-        iterations: u32::try_from(steps).unwrap_or(u32::MAX),
-    })
+/// The refusal of a station whose search or polish ends without a point, as where the face has none
+/// that far away, or only one well off the straightest path: Newton's rule then jumps about. What
+/// was done, not that there is none.
+fn not_found() -> GeodesicError {
+    invalid(
+        "the offset finds no point that far in a straight line: the search from the straightest path on the face leaving the curve does not settle, as where the face does not reach that far",
+    )
 }
 
 /// A surface's point and derivatives at one `(u, v)`.
@@ -352,9 +356,8 @@ impl Faces<'_> {
 ///
 /// # Errors
 /// [`Overrun::Leaves`] for a point off the faces; `InvalidInput` for a curve with no tangent at
-/// `t` or no point the distance away (the chord stops growing, the tube grazes the face);
-/// `NotConverged` when the search or the polish does not settle; those of `shoot`, the evaluations
-/// and the drops.
+/// `t` or no point the distance away (the chord stops growing, the tube grazes the face), or none
+/// that the search or the polish settles on; those of `shoot`, the evaluations and the drops.
 pub(crate) fn straight_end(
     faces: &Faces<'_>,
     curve: &Curve,
@@ -383,8 +386,8 @@ pub(crate) fn straight_end(
 }
 
 /// Along `shoot`'s geodesic, the shot of the first length whose chord from `p` is `distance`
-/// within `settle` (module notes) and how far past its end that is: zero, or, where the
-/// geodesic runs off the faces short of it, straight on from there.
+/// within `settle`, or whose length is within it of that one's (module notes), and how far past its
+/// end that is: zero, or, where the geodesic runs off the faces short of it, straight on from there.
 fn chord_root(
     p: Point3,
     distance: f64,
@@ -422,7 +425,8 @@ fn chord_root(
             None => match before {
                 Some((sb, cb)) if lo.1 > cb && lo.0 > sb => {
                     let slope = (lo.1 - cb) / (lo.0 - sb);
-                    (lo.0 + (d - lo.1) / slope).max(safe)
+                    // where the chord has all but stopped growing the secant's length has no bound
+                    (lo.0 + (d - lo.1) / slope).min(2.0 * lo.0).max(safe)
                 }
                 _ => safe,
             },
@@ -460,8 +464,13 @@ fn chord_root(
             // the chord stopped growing short of the distance
             return Err(no_reach());
         }
+        // the lengths as near each other as a shot's end is known: the chord is the distance as
+        // nearly as one can be read
+        if hi.is_some_and(|(sh, _)| sh - lo.0 <= settle) {
+            return Ok((at, Vec3::ZERO));
+        }
     }
-    Err(unsettled(MAX_SEARCH))
+    Err(not_found())
 }
 
 /// Newton's rule from `past` the end of `shot` for the point of `faces` at `distance` from `p` in
@@ -557,7 +566,7 @@ fn polish(
     Err(if at.past(settle) {
         leaves()
     } else {
-        unsettled(MAX_POLISH)
+        not_found()
     })
 }
 

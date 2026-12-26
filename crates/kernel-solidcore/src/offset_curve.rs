@@ -436,7 +436,7 @@ impl<'a> Region<'a> {
             // source's face alone, where its geodesic would only leave the face or hide the failure
             Err(e) if self.straight() => Err(e),
             Err(e) => {
-                stayed.get_or_insert_with(|| e.to_string());
+                stayed.get_or_insert_with(|| said(&e));
                 self.alone(s, range, distance, tolerance)
             }
         }
@@ -757,7 +757,7 @@ fn offset(
                 Ok(joined) => Some(joined),
                 Err(e) if crate::body::ops_stopped(&e) => return Err(KernelError::Stopped(format!("offset curve: {e}"))),
                 Err(e) => {
-                    warnings.push(not_joined(&e.to_string()));
+                    warnings.push(not_joined(&said(&e)));
                     None
                 }
             }
@@ -1229,12 +1229,24 @@ pub(crate) fn probe([a, b]: [f64; 2], k: usize) -> f64 {
     if k >= PROBES { b } else { a + (b - a) * k as f64 / PROBES as f64 }
 }
 
-fn refused(e: solidcore_ops::Error) -> KernelError {
+/// The kernel's refusal in words: its own reason, or, where it passes on a bare status, what that
+/// says and what may help.
+fn said(e: &solidcore_ops::Error) -> String {
+    if e.is_not_converged() {
+        "the kernel's search along the face does not settle within the tolerance; try a larger tolerance or another distance".into()
+    } else if e.is_generic_kernel_failure() {
+        format!("the kernel could not make it on this face and gives no reason ({e})")
+    } else {
+        e.to_string()
+    }
+}
+
+pub(crate) fn refused(e: solidcore_ops::Error) -> KernelError {
     match e {
         solidcore_ops::Error::Argument => KernelError::Invalid("offset curve: the kernel does not take this curve or distance".into()),
         // Stopped work is no refusal of the curve: passed on as a stop.
         e if crate::body::ops_stopped(&e) => crate::body::ops_failure("offset curve", e),
-        other => KernelError::Invalid(format!("offset curve: {other}")),
+        other => KernelError::Invalid(format!("offset curve: {}", said(&other))),
     }
 }
 

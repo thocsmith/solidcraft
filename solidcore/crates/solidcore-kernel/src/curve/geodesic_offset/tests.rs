@@ -8,7 +8,7 @@ use super::*;
 use crate::math::det;
 use crate::math::Vec3;
 use crate::nurbs::b_spline_curve::BSplineCurve;
-use crate::primitive::api_primitives::{create_cylinder, create_plane, create_sphere};
+use crate::primitive::api_primitives::{create_cone, create_cylinder, create_plane, create_sphere};
 use crate::topology::Brep;
 
 /// The surface and parameter box of `b`'s face whose surface `on` accepts a point of.
@@ -775,6 +775,57 @@ fn a_geodesic_along_a_side_of_the_box_runs_its_length() {
         let p = g.curve.evaluate_point(&k, at).unwrap();
         let want = Vec3::new(5.0 * det::cos(at / 5.0), 5.0 * det::sin(at / 5.0), 0.0);
         assert!(p.distance(want) <= 1e-6, "{at}: {p:?} vs {want:?}");
+    }
+}
+
+/// Geodesics that start round a cone, square to its generator, a little above the base: unrolled each
+/// is a straight line square to the ray from the tip, `sqrt(rho^2 + x^2)` from the tip after a length
+/// x, so it runs out over the base after `sqrt(base^2 - rho^2)`. From the base itself that is at once,
+/// as it touches the base there. It is stopped where it is out by more than the settling allows for
+/// the length left, `(x / base) (length - x)`, so at most `2 settle base / length` on. The length it
+/// stops at settles whatever the start: it is found within a step, not where a step ends.
+#[test]
+fn a_geodesic_that_touches_the_side_stops_where_it_curves_out_over_it() {
+    let mut k = Kernel::default();
+    // radius 31.221 at the base and half of it at the top, 48.188 high
+    let (r, h) = (31.221_f64, 48.188_f64);
+    let b = create_cone(&mut k, Point3::ZERO, r, 0.5 * r, h).unwrap();
+    let cone = face_of(&b, |s, dom| {
+        s.drop_point::<NoObject>(
+            &k,
+            Vec3::new(-0.75 * r, 0.0, 0.5 * h),
+            dom,
+            &DropPointOptions::default(),
+        )
+        .is_ok_and(|f| f.success && f.gap <= 1e-9)
+    });
+    let slant = det::hypot(0.5 * r, h);
+    let base = 2.0 * slant;
+    let (length, tol) = (10.0, 1e-3);
+    let more = 2.0 * 0.1 * tol * base / length;
+    for above in [0.0, 1e-14, 1e-12, 1e-9, 1e-6, 1e-3, 0.1] {
+        let at = |up: f64| {
+            let z = h * up / slant;
+            let r = r - 0.5 * r * z / h;
+            Vec3::new(r * det::cos(1.0), r * det::sin(1.0), z)
+        };
+        let curve = through(4, |t| at(above + (0.9 * slant - above) * t));
+        let ivl = curve.natural_interval();
+        for side in [Side::Left, Side::Right] {
+            let (s, dom) = &cone;
+            let shot = geodesic_shot(&k, s, dom, &curve, ivl.min(), length, side, tol)
+                .unwrap_or_else(|e| panic!("{above} {side:?}: {e}"));
+            assert!(shot.off.is_some(), "{above} {side:?}: {shot:?}");
+            let ran = shot.end.distance(at(above));
+            let out = (above * (2.0 * base - above)).sqrt();
+            // a chord of the cone, shorter than the way along it by x^3 / (24 r^2) at most
+            let bend = out * out * out / (24.0 * r * r) + 1e-4;
+            assert!(
+                ran >= out - bend && ran <= out + more + 1e-4,
+                "{above} {side:?}: {ran}, not {out}"
+            );
+            assert!(shot.end.z.abs() <= 1e-4, "{above} {side:?}: {shot:?}");
+        }
     }
 }
 

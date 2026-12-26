@@ -22,6 +22,10 @@
 //!   [`MAX_STEPS`]). A geodesic crosses a periodic surface's seam; one leaving the surface's
 //!   parameter box elsewhere is refused, and so is one whose steps run more than 2^20 times
 //!   round a periodic surface (past that a knot line's copy is not resolved).
+//!   Where a geodesic stops at the box instead ([`geodesic_from`], the shots of the straight
+//!   measure and of the way across faces), the length it stops at settles like its end: the
+//!   place it crosses a side at, or curves out over one it touched, is found within the step, not
+//!   read at a step's end.
 //! - Where neighbouring ends run back against the curve's direction carried along the
 //!   geodesics to them (the offset's own direction there), the offset folds over itself and is
 //!   refused.
@@ -69,6 +73,10 @@ const FIRST_STEPS: usize = 16;
 const MAX_CUTS: usize = 8;
 /// The Newton corrections of a step's length to land on a knot line.
 const NEWTON_CUTS: usize = 3;
+/// The most corrections of a step's length to land on a side of the box a geodesic stops at: its
+/// bracket halves where Newton's rule leaves it, and 128 halvings are past any two lengths a float
+/// tells apart.
+const SIDE_CUTS: usize = 128;
 /// A knot line this small a fraction of a step from either end is not cut at.
 const CUT_MARGIN: f64 = 1e-9;
 
@@ -972,6 +980,16 @@ struct Shoot<'a> {
     settle: f64,
 }
 
+/// State `s` with the parameters `hold` names put back where they are held ([`Shoot::held`]).
+fn pinned(mut s: [f64; 4], hold: [Option<f64>; 2]) -> [f64; 4] {
+    for (x, at) in s.iter_mut().zip(hold) {
+        if let Some(at) = at {
+            *x = at;
+        }
+    }
+    s
+}
+
 /// The surface's derivatives to second order at a point.
 struct Derivs {
     p: Point3,
@@ -1282,45 +1300,6 @@ impl Shoot<'_> {
     ) -> Result<(Point2, (f64, f64), Option<f64>)> {
         #[allow(clippy::cast_precision_loss)] // at most MAX_STEPS
         let h = distance / steps as f64;
-        let add = |s: [f64; 4], r: [f64; 4], f: f64| {
-            let mut out = s;
-            for (x, r) in out.iter_mut().zip(r) {
-                *x += r * f;
-            }
-            out
-        };
-        // the state with the parameters `hold` names put back where they are held
-        let pin = |mut s: [f64; 4], hold: [Option<f64>; 2]| {
-            for (x, at) in s.iter_mut().zip(hold) {
-                if let Some(at) = at {
-                    *x = at;
-                }
-            }
-            s
-        };
-        // one step, its stages and end holding the parameters [`Shoot::held`] names; `None`
-        // where a stage lies outside the box
-        let step = |s: [f64; 4], h: f64| -> Result<Option<[f64; 4]>> {
-            let hold = self.held(s);
-            let Some(k1) = self.rate(s, s)? else {
-                return Ok(None);
-            };
-            let Some(k2) = self.rate(pin(add(s, k1, 0.5 * h), hold), s)? else {
-                return Ok(None);
-            };
-            let Some(k3) = self.rate(pin(add(s, k2, 0.5 * h), hold), s)? else {
-                return Ok(None);
-            };
-            let Some(k4) = self.rate(pin(add(s, k3, h), hold), s)? else {
-                return Ok(None);
-            };
-            let mut next = s;
-            for (((x, a), (b, c)), d) in next.iter_mut().zip(k1).zip(k2.into_iter().zip(k3)).zip(k4)
-            {
-                *x += h / 6.0 * (a + 2.0 * b + 2.0 * c + d);
-            }
-            Ok(Some(pin(next, hold)))
-        };
         // A step across a knot line (where the surface's second derivatives jump, as at a
         // rational circle's quarters and a periodic surface's seam) is cut there and the state
         // put on the line itself, so every step reads the derivatives of one span only: the
@@ -1346,12 +1325,12 @@ impl Shoot<'_> {
             // a step one of whose stages runs out of the box: the geodesic of an offset along the
             // surface leaves it (refused); one that stops there is cut where the state's own
             // direction meets the box's side (a knot line), or a knot before it
-            let (next, out) = match step(s, hh)? {
+            let (next, out) = match self.step(s, hh)? {
                 Some(next) => (next, false),
                 None if !self.stops_at_sides() => return Err(leaves()),
                 None => {
                     let [u, v, a, b] = s;
-                    (pin([u + hh * a, v + hh * b, a, b], self.held(s)), true)
+                    (pinned([u + hh * a, v + hh * b, a, b], self.held(s)), true)
                 }
             };
             let mut knot = self.first_knot(s, next, (left / hh).min(1.5))?;
@@ -1365,46 +1344,63 @@ impl Shoot<'_> {
                     }
                 }
             }
-            if let Some((f, axis, at)) = knot {
-                // where the step meets the knot: Newton's rule on the parameter along the
-                // geodesic, its rate the state's own (du/ds, dv/ds)
-                let mut cut = (f * hh).min(left);
-                let Some(mut part) = step(s, cut)? else {
-                    return self.ran_out(s, ran);
-                };
-                for _ in 0..NEWTON_CUTS {
-                    let (Some(x), Some(rate)) = (part.get(axis), part.get(axis + 2)) else {
-                        break;
-                    };
-                    let fix = (at - x) / rate;
-                    if !fix.is_finite() || fix == 0.0 {
-                        break;
-                    }
-                    cut = (cut + fix).max(0.0).min(left);
-                    let Some(next) = step(s, cut)? else {
+            // the side of the box the step is cut at, if it is one the geodesic stops at
+            let mut side = None;
+            let (next, ran_on) = if let Some((f, axis, at)) = knot {
+                side = self.is_side(axis, at).then_some(axis);
+                let (cut, mut part) = if side.is_some() && f <= 1.0 {
+                    self.meet_side(s, hh, f, (axis, at))?
+                } else {
+                    // where the step meets the knot: Newton's rule on the parameter along the
+                    // geodesic, its rate the state's own (du/ds, dv/ds)
+                    let mut cut = (f * hh).min(left);
+                    let Some(mut part) = self.step(s, cut)? else {
                         return self.ran_out(s, ran);
                     };
-                    part = next;
-                }
-                s = part;
-                if let Some(x) = s.get_mut(axis) {
+                    for _ in 0..NEWTON_CUTS {
+                        let (Some(x), Some(rate)) = (part.get(axis), part.get(axis + 2)) else {
+                            break;
+                        };
+                        let fix = (at - x) / rate;
+                        if !fix.is_finite() || fix == 0.0 {
+                            break;
+                        }
+                        cut = (cut + fix).max(0.0).min(left);
+                        let Some(next) = self.step(s, cut)? else {
+                            return self.ran_out(s, ran);
+                        };
+                        part = next;
+                    }
+                    (cut, part)
+                };
+                if let Some(x) = part.get_mut(axis) {
                     *x = at;
                 }
-                left -= cut;
-                ran += cut;
-            } else if out {
+                (part, cut)
+            } else if out && self.curve.is_none() {
                 return self.ran_out(s, ran);
             } else {
-                s = next;
-                left -= hh;
-                ran += hh;
+                (next, hh)
+            };
+            // a geodesic that stops at the box and goes out over a side within this step, not at the
+            // side it was cut at (there the loop's own reading stops it): it touched the side, or
+            // started on it, and curves away over it
+            if self.stops_at_sides()
+                && ((out && knot.is_none())
+                    || (self.goes_out(next, side) && self.leaving(next, left - ran_on)?))
+            {
+                let (on, end) = self.last_on(s, ran_on, left, CUT_MARGIN * h)?;
+                return self.stopped(end, ran + on);
             }
+            s = next;
+            left -= ran_on;
+            ran += ran_on;
         }
         if left > CUT_MARGIN * h {
             if self.stops_at_sides() && self.leaving(s, left)? {
                 return self.stopped(s, ran);
             }
-            let Some(next) = step(s, left)? else {
+            let Some(next) = self.step(s, left)? else {
                 return self.ran_out(s, ran);
             };
             s = next;
@@ -1415,6 +1411,126 @@ impl Shoot<'_> {
             (a, b),
             None,
         ))
+    }
+
+    /// One step of length `h` of the Runge-Kutta rule from state `s`, its stages and end holding the
+    /// parameters [`Shoot::held`] names; `None` where a stage lies outside the box.
+    fn step(&self, s: [f64; 4], h: f64) -> Result<Option<[f64; 4]>> {
+        let add = |s: [f64; 4], r: [f64; 4], f: f64| {
+            let mut out = s;
+            for (x, r) in out.iter_mut().zip(r) {
+                *x += r * f;
+            }
+            out
+        };
+        let hold = self.held(s);
+        let Some(k1) = self.rate(s, s)? else {
+            return Ok(None);
+        };
+        let Some(k2) = self.rate(pinned(add(s, k1, 0.5 * h), hold), s)? else {
+            return Ok(None);
+        };
+        let Some(k3) = self.rate(pinned(add(s, k2, 0.5 * h), hold), s)? else {
+            return Ok(None);
+        };
+        let Some(k4) = self.rate(pinned(add(s, k3, h), hold), s)? else {
+            return Ok(None);
+        };
+        let mut next = s;
+        for (((x, a), (b, c)), d) in next.iter_mut().zip(k1).zip(k2.into_iter().zip(k3)).zip(k4) {
+            *x += h / 6.0 * (a + 2.0 * b + 2.0 * c + d);
+        }
+        Ok(Some(pinned(next, hold)))
+    }
+
+    /// Whether the geodesics stop at the line `at` of the parameter `axis` (0: u, 1: v) as a side of
+    /// the box ([`Shoot::stops_at_sides`]).
+    fn is_side(&self, axis: usize, at: f64) -> bool {
+        let (side, period) = if axis == 0 {
+            (self.domain.u_interval(), self.periods.0)
+        } else {
+            (self.domain.v_interval(), self.periods.1)
+        };
+        self.stops_at_sides() && period == 0.0 && (at == side.min() || at == side.max())
+    }
+
+    /// Whether state `s` lies on (or past) a side of the box, moving out across it, but for the
+    /// sides of the parameter `but`.
+    fn goes_out(&self, s: [f64; 4], but: Option<usize>) -> bool {
+        self.sides_out(s)
+            .iter()
+            .enumerate()
+            .any(|(axis, rate)| rate.is_some() && Some(axis) != but)
+    }
+
+    /// The length, at most `h`, of the step from state `s` that ends on the side `at` of the parameter
+    /// `axis`, which the whole step ends past, and the state there: Newton's rule from the fraction
+    /// `f` of the step, as at a knot, but kept between a length short of the side and one past it
+    /// (halved where it would leave them) until its next correction is a tenth of the settling at
+    /// most. Where the geodesic crosses the side at an angle that is after the corrections a knot
+    /// gets. Where it just touches it and curves out (from a corner of the box, a rounding inside it),
+    /// the parameter is nearly a parabola with its top at the start, and Newton's rule from there
+    /// first jumps past the step and then comes back by halves.
+    fn meet_side(
+        &self,
+        s: [f64; 4],
+        h: f64,
+        f: f64,
+        (axis, at): (usize, f64),
+    ) -> Result<(f64, [f64; 4])> {
+        let high = if axis == 0 {
+            at == self.domain.max.x
+        } else {
+            at == self.domain.max.y
+        };
+        let (mut short, mut past) = ((0.0, s), h);
+        let mut cut = f * h;
+        for i in 0..SIDE_CUTS {
+            let mut to = f64::NAN;
+            match self.step(s, cut)? {
+                None => past = cut,
+                Some(part) => {
+                    let (Some(x), Some(rate)) = (part.get(axis), part.get(axis + 2)) else {
+                        break;
+                    };
+                    let off = at - x;
+                    if (high && off < 0.0) || (!high && off > 0.0) {
+                        past = cut;
+                    } else {
+                        short = (cut, part);
+                    }
+                    let fix = off / rate;
+                    if fix == 0.0 || (i >= NEWTON_CUTS && fix.abs() <= 0.1 * self.settle) {
+                        return Ok((cut, part));
+                    }
+                    to = cut + fix;
+                }
+            }
+            cut = if to > short.0 && to < past {
+                to
+            } else {
+                0.5 * (short.0 + past)
+            };
+        }
+        Ok(short)
+    }
+
+    /// The last length of the step from state `s`, to `margin`, at which the geodesic has not left
+    /// the box ([`Shoot::leaving`], or a stage of the step outside it), and its state there: the step
+    /// of length `h`, with `left` still to run at `s`, ends where it has. The place it leaves at is a
+    /// point of the geodesic, not the end of whichever step came first past it: without this a
+    /// geodesic that starts along a side and curves out over it stops one step on, however short the
+    /// steps, and the lengths it stops at never settle.
+    fn last_on(&self, s: [f64; 4], h: f64, left: f64, margin: f64) -> Result<(f64, [f64; 4])> {
+        let (mut on, mut gone) = ((0.0, s), h);
+        while gone - on.0 > margin {
+            let mid = 0.5 * (on.0 + gone);
+            match self.step(s, mid)? {
+                Some(at) if !self.leaving(at, left - mid)? => on = (mid, at),
+                _ => gone = mid,
+            }
+        }
+        Ok(on)
     }
 
     /// [`Shoot::integrate_over`]'s result for a geodesic stopped at state `s` on a side of the

@@ -3,8 +3,10 @@
 //! `2 asin(d / 2R)` from it), a line on a plane (the parallel line, as along the plane); a
 //! generator of a cone, whose geodesics leave the plane square to it, against the two equations
 //! the polish solves; a distance past what the face reaches, refused; the chord search on a
-//! made-up geodesic, and on one that runs off; a spline face curved both ways, against the two
-//! equations again; a point on the face though the geodesic it is searched along leaves it.
+//! made-up geodesic, on one that runs off and on one whose ends jump past the distance; a spline face
+//! curved both ways, against the two equations again; a point on the face though the geodesic it is
+//! searched along leaves it; the ends of a cone's generators, where the geodesic starts along the
+//! base and curves out over it.
 
 use super::*;
 use crate::curve::geodesic_across::geodesic_offset_across;
@@ -207,6 +209,184 @@ fn a_generator_of_a_cone_offsets_onto_the_plane_square_to_it() {
     }
 }
 
+/// A cone of base radius `r`, top radius `top` and height `h`, its base at z = 0.
+struct Cone {
+    r: f64,
+    top: f64,
+    h: f64,
+    face: (Surface, Extent2d),
+}
+
+impl Cone {
+    fn new(k: &mut Kernel, r: f64, top: f64, h: f64) -> Self {
+        let b = create_cone(k, Point3::ZERO, r, top, h).unwrap();
+        let at = Vec3::new(-0.5 * (r + top), 0.0, 0.5 * h);
+        let face = face_at(k, &b, at);
+        Cone { r, top, h, face }
+    }
+
+    /// The slant length from the base to the top.
+    fn slant(&self) -> f64 {
+        det::hypot(self.r - self.top, self.h)
+    }
+
+    /// The sine of the half angle.
+    fn sine(&self) -> f64 {
+        (self.r - self.top) / self.slant()
+    }
+
+    /// The point of the generator at angle 1 rad at the height `z`.
+    fn at(&self, z: f64) -> Vec3 {
+        let r = self.r - (self.r - self.top) * z / self.h;
+        Vec3::new(r * det::cos(1.0), r * det::sin(1.0), z)
+    }
+
+    /// The generator's part from the height `z` to the top.
+    fn generator(&self, z: f64) -> Curve {
+        through(4, |t| self.at(z + (self.h - z) * t))
+    }
+
+    /// The distance from the tip of the generator's point at the height `z`.
+    fn from_tip(&self, z: f64) -> f64 {
+        self.r / self.sine() - self.slant() * z / self.h
+    }
+
+    /// Asserts `q` lies on the cone, `d` from the generator's point at the height `z` and square to
+    /// the generator there, each within `tol`.
+    fn assert_offset(&self, q: Point3, z: f64, d: f64, tol: f64) {
+        let p = self.at(z);
+        let dir = (self.at(self.h) - self.at(0.0)).unitize().unwrap();
+        let r = self.r - (self.r - self.top) * q.z / self.h;
+        let said = || {
+            format!(
+                "r {} top {} h {} z {z} d {d}: {q:?}",
+                self.r, self.top, self.h
+            )
+        };
+        assert!((det::hypot(q.x, q.y) - r).abs() <= tol, "{}", said());
+        assert!((q.distance(p) - d).abs() <= tol, "{}", said());
+        assert!((q - p).dot(dir).abs() <= tol, "{}", said());
+    }
+}
+
+/// The stations of a cone's generator at every size, distance and tolerance, its ends included. The
+/// geodesic from the base's end starts along the base and curves out over it: it leaves the cone
+/// where it starts, or, from a rounding above the base, a rounding on. (The length it had run where
+/// it was found out was a step of the integration's, which halved with the steps and never settled:
+/// "did not converge", not "leaves".)
+/// With P at `rho` from the tip and Q square to the generator there and `d` away, Q is `sqrt(rho^2 + d^2)`
+/// from the tip: past the base where that is more than the base's own distance. A cone of half angle
+/// `a` < 45 degrees reaches `rho tan 2a` square to a generator, on its far side: every station with
+/// room is made, on the cone, `d` away and square.
+#[test]
+fn every_station_of_a_cones_generator_is_made_or_leaves_over_the_base() {
+    let mut k = Kernel::default();
+    let (mut made, mut left) = (0, 0);
+    for r in [5.0, 31.221, 176.634, 400.0] {
+        for (top, h) in [(0.5, 1.543_45), (0.5, 2.487_99), (0.2, 1.1), (0.8, 0.7)] {
+            let cone = Cone::new(&mut k, r, top * r, h * r);
+            // at the base, a rounding above it and well above it
+            for low in [0.0, 1e-15, 1e-12, 1e-9, 0.3] {
+                let curve = cone.generator(low * cone.h);
+                let ivl = curve.natural_interval();
+                for (d, tol) in [
+                    (0.05, 5e-4),
+                    (0.1, 1e-3),
+                    (0.2, 2e-3),
+                    (0.35, 5e-3),
+                    (0.4, 1e-2),
+                ] {
+                    let d = d * r;
+                    for (t, z) in [(ivl.min(), low * cone.h), (ivl.max(), cone.h)] {
+                        let rho = cone.from_tip(z);
+                        let double = 2.0 * det::asin(cone.sine());
+                        let room = rho * det::sin(double) / det::cos(double);
+                        if det::cos(double) > 0.0 && d > 0.95 * room {
+                            continue;
+                        }
+                        // how far past the base, up its slant
+                        let past = det::hypot(rho, d) - cone.from_tip(0.0);
+                        for side in [Side::Left, Side::Right] {
+                            let (s, dom) = &cone.face;
+                            let q = geodesic_end_measured(
+                                &k,
+                                s,
+                                dom,
+                                &curve,
+                                t,
+                                d,
+                                side,
+                                tol,
+                                Measure::Straight,
+                            );
+                            match q {
+                                Ok((q, _)) => {
+                                    assert!(past <= tol, "{past}: {q:?}");
+                                    cone.assert_offset(q, z, d, tol);
+                                    made += 1;
+                                }
+                                Err(e) => {
+                                    assert!(
+                                        e.is_leaving() && past > 0.0,
+                                        "r {r} {top} {h} z {z} d {d} tol {tol}: {e}"
+                                    );
+                                    left += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // 16 cones, 5 distances, 2 sides: every top and the base well up are made, the other 4 leave
+    assert_eq!((made, left), (960, 640));
+}
+
+/// A straight distance a cone has no room for is refused as such, in words: the cone of radius 176.634
+/// at the base and 88.317 at the top, 439.463 high, reaches `rho tan 2a` square to a generator, `a`
+/// its half angle, 11.363 degrees: 187.7 at the top and 281.6 half way up. 150 is made at the top and
+/// 200 half way up; at the top 200 is not, though the straightest path from there gets that far away
+/// (off the plane square to the generator), nor is 400.
+#[test]
+fn a_straight_distance_a_cone_has_no_room_for_is_refused_in_words() {
+    let mut k = Kernel::default();
+    let cone = Cone::new(&mut k, 176.634, 88.317, 439.463);
+    let double = 2.0 * det::asin(cone.sine());
+    let reach = cone.from_tip(cone.h) * det::sin(double) / det::cos(double);
+    assert!((reach - 187.748).abs() < 1e-3, "{reach}");
+    let curve = cone.generator(0.0);
+    let ivl = curve.natural_interval();
+    let at = |t: f64, d: f64| {
+        let (s, dom) = &cone.face;
+        geodesic_end_measured(
+            &k,
+            s,
+            dom,
+            &curve,
+            ivl.evaluate(t),
+            d,
+            Side::Left,
+            1e-2,
+            Measure::Straight,
+        )
+    };
+    cone.assert_offset(at(1.0, 150.0).unwrap().0, cone.h, 150.0, 1e-2);
+    cone.assert_offset(at(0.5, 200.0).unwrap().0, 0.5 * cone.h, 200.0, 1e-2);
+    for d in [200.0, 400.0] {
+        let e = at(1.0, d).unwrap_err();
+        assert!(
+            e.to_string()
+                .contains("no point that far in a straight line"),
+            "{d}: {e}"
+        );
+        assert!(
+            matches!(e, GeodesicError::Kernel(SolidError::InvalidInput { .. })),
+            "{d}: {e:?}"
+        );
+    }
+}
+
 /// A spline face curved both ways, with no closed form: the bicubic of 4 x 4 control points 10
 /// apart in x and y, their heights below, so x = 30 u, y = 30 v and z = `height(u, v)`, the sum of the
 /// Bernstein products. Its curvature changes sign along the offset: `z_uu z_vv - z_uv^2` goes from
@@ -350,6 +530,31 @@ fn the_chord_search_finds_the_first_length_and_refuses_past_the_reach() {
         .unwrap_err()
         .to_string()
         .contains("turns back"));
+}
+
+/// A made-up geodesic whose ends are read to a settling only: straight on, its chord 0.9 of its length,
+/// 1.5e-3 short of that up to the length 100 / 9 and 1.5e-3 long past it, so none is within the
+/// settling 1e-3 of the distance 10. The search ends where its two lengths are that near each other,
+/// at 100 / 9, the chord then 1.5e-3 off and no more than the settling's worth of the length.
+#[test]
+fn the_chord_search_ends_where_its_lengths_meet_though_the_chord_jumps() {
+    let settle = 1e-3;
+    let root = 100.0 / 9.0;
+    let mut shots = 0;
+    let mut shoot = |s: f64| -> Result<Shot> {
+        shots += 1;
+        let off = if s < root { -1.5e-3 } else { 1.5e-3 };
+        Ok(Shot {
+            end: Vec3::new(0.9 * s + off, 0.0, 0.0),
+            carried: Vec3::new(0.0, 0.0, 1.0),
+            face: 0,
+            off: None,
+        })
+    };
+    let (q, past) = chord_root(Vec3::ZERO, 10.0, settle, &mut shoot).unwrap();
+    assert!(q.off.is_none() && past == Vec3::ZERO, "{q:?} {past:?}");
+    assert!((q.end.x - 10.0).abs() <= 1.5e-3 + 0.9 * settle, "{q:?}");
+    assert!(shots <= 40, "{shots}");
 }
 
 /// The same made-up geodesic on faces that end after a length `most`: every longer shot stops there,

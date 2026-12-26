@@ -837,6 +837,16 @@ impl Error {
         )
     }
 
+    /// True where the error stands for status 1022 (`SM_ERR_NOT_CONVERGING`): a search or an
+    /// integration of the kernel's that does not settle (its `NotConverged`; [`status`] passes it on
+    /// as that status). A caller that says so in its own words asks this rather than matching the
+    /// number, so it stays correct when the status leaves the error (RFC 0024 §7.2, §7.4).
+    #[must_use]
+    #[allow(deprecated)] // the status variant this predicate stands in for
+    pub const fn is_not_converged(&self) -> bool {
+        matches!(self, Error::Status(solidcore::error::SM_ERR_NOT_CONVERGING))
+    }
+
     /// True where the error stands for status 1007 (`SM_ERR_INVALID_INPUT`) and says no more: an
     /// input the kernel, or one of ops' own checks (a measure or a box that is not finite),
     /// rejected without a reason. [`Error::Refused`] is the same answer with its reason. A
@@ -3698,6 +3708,27 @@ mod no_answer_tests {
         ];
         for e in others {
             assert!(!e.is_axis_inside_face(), "{e:?}");
+        }
+    }
+
+    /// [`Error::is_not_converged`] is true for the kernel's `NotConverged` as [`status`] passes it
+    /// on, and for no other refusal.
+    #[test]
+    fn a_search_that_does_not_settle_is_told_from_other_refusals() {
+        let e = status(SolidError::NotConverged {
+            operation: OP,
+            iterations: 7,
+        });
+        assert!(
+            e.is_not_converged() && e.is_generic_kernel_failure(),
+            "{e:?}"
+        );
+        for e in [
+            status(SolidError::invalid_input(OP, "x")),
+            status(SolidError::sm_err(OP)),
+            Error::Argument,
+        ] {
+            assert!(!e.is_not_converged(), "{e:?}");
         }
     }
 

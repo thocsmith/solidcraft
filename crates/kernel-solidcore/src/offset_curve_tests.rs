@@ -1411,6 +1411,75 @@ fn a_chained_piece_out_of_straight_reach_refuses_the_offset() {
     assert!(!crate::offset_curve::leaves_out(false, false, &trims));
 }
 
+/// The cone of the side line from (`r`, 0) to (`r` / 2, `h`), its tip at (0, 2 `h`), turned about y,
+/// with the middle of that line and the middle of the sheet.
+fn cone_sheet(r: f64, h: f64, turn: f64) -> (Body, Vec3, Vec3) {
+    let line = Seg2::Line { a: Vec2::new(r, 0.0), b: Vec2::new(r / 2.0, h) };
+    let body = revolve_sheet(&Plane::XY, &[vec![line]], Vec2::ZERO, Vec2::Y, 0.0, turn).unwrap();
+    // which way round it is turned is the sheet's own
+    let trims = crate::iso::FaceTrims::new(&body, 0).unwrap();
+    let round = |a: f64| Vec3::new(0.75 * r * a.det_cos(), h / 2.0, 0.75 * r * a.det_sin());
+    let toward = [round(turn / 2.0), round(-turn / 2.0)].into_iter().find(|p| trims.uv_of(*p, 1e-6).is_some()).unwrap();
+    (body, round(0.0), toward)
+}
+
+/// A cone's side line offset round it by both measures. The offset's point Q for the source point at
+/// `rho` from the tip is square to the line there and `d` away: in space, or unrolled, where the angle
+/// between them at the tip is atan(d / rho). Either way Q is sqrt(rho² + d²) from the tip, so the offset
+/// runs from sqrt(top² + d²) to the base, which it leaves short of the line's own end: by d² / (2 base),
+/// 0.05 mm on the first cone. From that end the straightest path starts along the base and curves out
+/// over it, and the offset was refused there: "did not converge", as a bare status.
+#[test]
+fn a_cones_side_line_is_offset_up_to_the_base() {
+    for (r, h, turn, d, tol) in [(31.221, 48.188, 2.8, 3.1221, 1e-3), (176.634, 439.463, 4.4, 69.7172, 1e-2)] {
+        let (body, side, toward) = cone_sheet(r, h, turn);
+        let tip = Vec3::new(0.0, 2.0 * h, 0.0);
+        let base = r.det_hypot(2.0 * h);
+        let sine = r / base;
+        let line = Vec3::new(r, -2.0 * h, 0.0) * (1.0 / base);
+        for measure in MEASURES {
+            let o = offset_on_face_measured(&body, 0, OffsetFrom::Edge(side), d, toward, tol, false, measure, true).unwrap();
+            assert!(o.curves.len() == 1 && o.clipped && o.warnings.is_empty() && o.deviation <= tol, "{measure:?}: {o:?}");
+            let (mut near, mut far) = (f64::INFINITY, 0.0_f64);
+            for q in points(&o.curves[0], 200) {
+                let rho = q.dist(tip);
+                (near, far) = (near.min(rho), far.max(rho));
+                assert!((q.x.det_hypot(q.z) - r * (1.0 - q.y / (2.0 * h))).abs() < 2.0 * tol, "{measure:?}: {q:?} is off the cone");
+                let source = (rho * rho - d * d).sqrt();
+                let off = match measure {
+                    OffsetMeasure::Straight => {
+                        let along = (q - tip).dot(line);
+                        (rho * rho - along * along).max(0.0).sqrt() - d
+                    }
+                    OffsetMeasure::Surface => {
+                        let round = q.z.abs().det_atan2(q.x);
+                        (round * sine - (d / source).det_atan()) * rho
+                    }
+                };
+                assert!(off.abs() < 2.0 * tol, "{measure:?}: {q:?} is {off} off");
+            }
+            assert!((near - (base / 2.0).det_hypot(d)).abs() < 5.0 * tol, "{measure:?}: {near}");
+            assert!((far - base).abs() < 5.0 * tol, "{measure:?}: {far}, not {base}");
+        }
+    }
+}
+
+/// A straight distance a cone has no room for is refused in words: at the top of the second cone above
+/// no point square to the side line is farther than 448.25 tan(2 x 11.363°) = 187.7 from it. Refusals
+/// the kernel gives no reason for are put into words too, never the bare status.
+#[test]
+#[allow(deprecated)] // the bare status is what the words stand in for
+fn a_straight_distance_without_room_is_refused_in_words() {
+    let (body, side, toward) = cone_sheet(176.634, 439.463, 4.4);
+    let by = |d: f64| offset_on_face_measured(&body, 0, OffsetFrom::Edge(side), d, toward, 1e-2, false, OffsetMeasure::Straight, true);
+    assert!(by(150.0).is_ok());
+    let e = by(200.0).unwrap_err().to_string();
+    assert!(e.contains("no point that far in a straight line") && !e.contains("status"), "{e}");
+    let bare = solidcore_ops::Error::Status(1022);
+    let e = crate::offset_curve::refused(bare).to_string();
+    assert!(e.contains("does not settle within the tolerance") && !e.contains("status"), "{e}");
+}
+
 /// Measured straight across a smooth edge, each point is found on the face it lies on: 15 from its
 /// source point and square to the source there. The sheet is the plane y = 0 up to x = 20 and the
 /// quarter cylinder R10 about (20, 10) from there, 60 high. The line from (5, 0, 12) to (14, 0, 24),
