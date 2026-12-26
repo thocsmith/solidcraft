@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"rc35663","sha":"54ad6a43c309f3b2de204ab50ca8b96d0a3e233c","rows":["x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","chk-sc","chk","loop","ksc","eng"]},{"run":"rc36296","sha":"1a78a791af8438420cee32b5c1842b51e1440845","rows":["x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","chk-sc","chk","loop","ksc","eng"]},{"run":"rc36273","sha":"491b6f3042330d351b13b2f4ffee96bd3087ad0c","rows":["x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","chk-sc","chk","loop","ksc","eng"]},{"run":"rc36282","sha":"6f282b49defb1b9a7bcbc89634c71d4771e0a5a3","rows":["x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","chk-sc","chk","loop","ksc","eng"]},{"run":"rc35979","sha":"cb63e77a4964b7024fd2aa722791c71c2b864951","rows":["x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","chk-sc","chk","loop","ksc","eng"]}]
+        include: [{"run":"rc40630","sha":"c89afe1b4700e2f2a9e3180fa4fb55eccb4995f2","rows":["x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","chk-ui","t-ui","clip"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -141,14 +141,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[22] }}
         working-directory: src
         run: $ROW 22
-      - name: ${{ matrix.rows[23] }}
-        if: ${{ !cancelled() && matrix.rows[23] }}
-        working-directory: src
-        run: $ROW 23
-      - name: ${{ matrix.rows[24] }}
-        if: ${{ !cancelled() && matrix.rows[24] }}
-        working-directory: src
-        run: $ROW 24
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
