@@ -1,1 +1,0 @@
-red|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend_ends_tests
