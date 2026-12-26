@@ -14,11 +14,12 @@ use common::*;
 
 use std::f64::consts::PI;
 
-use solidcore_ops::boolean::union_all;
+use solidcore_ops::boolean::{boolean, union_all, BooleanOp};
 use solidcore_ops::offset::offset_faces_with;
 use solidcore_ops::stitch::sew;
 use solidcore_ops::sweep::{extrude, planar_faces, Curve, DraftCorner};
-use solidcore_ops::{blend, Blend, Body, CheckLevel, Contract, Corners, Error, Order};
+use solidcore_ops::trim::remove_faces;
+use solidcore_ops::{blend, make_box, Blend, Body, CheckLevel, Contract, Corners, Error, Order};
 
 /// How far the strips run along Y.
 const RUN: f64 = 50.0;
@@ -386,4 +387,223 @@ fn three_faces_at_an_edge_are_refused() {
     assert_eq!(b.counts().unwrap(), [3, 10, 8]);
     let e = refused(&b, [0.0, 25.0, 15.0], [2.0, 0.0, 0.0]);
     assert!(e.to_string().contains("split the body there"), "{e}");
+}
+
+/// The arc about the vertical through `center`, `radius` from it, counter-clockwise from the angle
+/// `from` over `turn`; clockwise where `turn` is negative.
+fn arc(center: [f64; 2], radius: f64, from: f64, turn: f64) -> Curve {
+    Curve::Arc {
+        center: [center[0], center[1], 0.0],
+        axis: [0.0, 0.0, turn.signum()],
+        reference: [from.cos(), from.sin(), 0.0],
+        radius,
+        start: 0.0,
+        end: turn.abs(),
+    }
+}
+
+/// The solid `outline` (in the plane z = 0) makes run up to `height`.
+fn slab(outline: &[Curve], height: f64) -> Body {
+    let up = [0.0, 0.0, 1.0];
+    extrude(outline, up, height, 0.0, DraftCorner::default(), true).unwrap()
+}
+
+/// `b` without its faces at `at`: an open sheet.
+fn without(b: &Body, at: &[[f64; 3]]) -> Body {
+    let order = order(b);
+    let faces: Vec<usize> = at.iter().map(|&p| face_at(b, &order, p)).collect();
+    remove_faces(b, &order, &faces).unwrap()
+}
+
+/// The point `radius` from the Z axis at the angle `angle` and the height `z`.
+fn at_angle(radius: f64, angle: f64, z: f64) -> [f64; 3] {
+    [radius * angle.cos(), radius * angle.sin(), z]
+}
+
+/// `b` moved its face at `at` up by `by`: it has as many faces, edges and vertices as before and
+/// `area` mm².
+fn goes_up(b: &Body, at: [f64; 3], by: f64, area: f64, what: &str) {
+    let counts = b.counts().unwrap();
+    moved(b, at, [0.0, 0.0, by]).unwrap_or_else(|e| panic!("{what}: {e}"));
+    assert!(b.check(CheckLevel::All).unwrap().is_valid(), "{what}");
+    assert_eq!(b.counts().unwrap(), counts, "{what}");
+    let got = b.area(1e-9).unwrap();
+    assert!(rel(got, area) < 1e-8, "{what}: area {got}, not {area}");
+}
+
+/// A box with its upright edge at the origin rounded and the round deleted: the top's free edge is a
+/// quarter circle, and goes along as that quarter, not as the other three quarters of its circle. The
+/// top and the bottom are each L W - (1 - pi/4) r², and the four walls, 2 (L + W) - 2 r long together,
+/// are as high as the box after the move.
+///
+/// - 400 x 300 x 150, r = 116.6789, the top moved by -11.8342: 2 x 117078.4230 + 138.1658 x 1166.6422
+///   = 395346.89 mm² (with the rest of the circle it was 352577.35, pi r² less).
+/// - 40 x 30 x 15, r = 0.6356, moved by 2.3124: 2 x 1199.9133 + 17.3124 x 138.7288 = 4801.555 mm².
+///
+/// Each at 0.1 and at 10 times the size too.
+#[test]
+fn the_free_arc_of_a_rounded_corner_goes_along() {
+    all_fixes();
+    let boxes = [
+        (400.0, 300.0, 150.0, 116.6789, -11.8342, 395_346.89, 0.01),
+        (40.0, 30.0, 15.0, 0.6356, 2.3124, 4_801.555, 0.001),
+    ];
+    for (l, w, h, r, by, by_hand, digits) in boxes {
+        let area = 2.0 * (l * w - (1.0 - PI / 4.0) * r * r) + (h + by) * (2.0 * (l + w) - 2.0 * r);
+        assert!((area - by_hand).abs() < digits, "{area}, not {by_hand}");
+        for scale in [1.0, 0.1, 10.0] {
+            let [l, w, h, r, by] = [l, w, h, r, by].map(|x| x * scale);
+            let b = make_box([0.0; 3], [l, w, h]).unwrap();
+            let corner = edge_at(&b, [0.0, 0.0, h / 2.0]);
+            blend(&b, Blend::Round, &[corner], &[r], &[], Corners::Filled).unwrap();
+            let on = r * (1.0 - 0.5_f64.sqrt());
+            let b = without(&b, &[[on, on, h / 2.0]]);
+            let top = [0.7 * l, 0.7 * w, h];
+            goes_up(&b, top, by, area * scale * scale, &format!("x{scale}"));
+        }
+    }
+}
+
+/// A part of a ring between the radii 10 and 25, 8 high, over `turn` radians from the angle `from`, all
+/// times `scale`.
+fn ring(from: f64, turn: f64, scale: f64) -> Body {
+    let (inner, outer) = (10.0 * scale, 25.0 * scale);
+    let to = from + turn;
+    let on = |radius, angle| at_angle(radius, angle, 0.0);
+    let (start, end) = (on(inner, from), on(outer, from));
+    let outline = [
+        Curve::Line { start, end },
+        arc([0.0; 2], outer, from, turn),
+        Curve::Line {
+            start: on(outer, to),
+            end: on(inner, to),
+        },
+        arc([0.0; 2], inner, to, -turn),
+    ];
+    slab(&outline, 8.0 * scale)
+}
+
+/// Part-turn rings of radii 10 and 25, 8 high, over 30 to 330 degrees, without their inner wall, their
+/// outer one, or both (two free arcs on one face), the top moved out by 3 or in by 3. The walls stand
+/// upright, so each free arc goes up as it is, over as many degrees t (in radians) as before, under half a
+/// turn or over it. The top and the bottom are each t (25² - 10²) / 2 = 262.5 t, the two ends 15 wide each and
+/// the walls left 10 t or 25 t long, all as high as the ring is after the move:
+/// 525 t + (30 + 10 t + 25 t) (8 + by), less the walls deleted. At 0.1 and 10 times the size too.
+#[test]
+fn the_free_arcs_of_a_part_turn_ring_go_along() {
+    all_fixes();
+    let sizes = [1.0, 0.1, 10.0];
+    for step in 1..=11_u8 {
+        let turn = PI / 6.0 * f64::from(step);
+        let from = 0.7 * f64::from(step);
+        let middle = from + turn / 2.0;
+        for (kept, by) in [
+            ([false, true], 3.0),
+            ([false, true], -3.0),
+            ([true, false], 3.0),
+            ([true, false], -3.0),
+            ([false, false], 3.0),
+            ([false, false], -3.0),
+        ] {
+            let scale = sizes[usize::from(step) % 3];
+            let gone: Vec<[f64; 3]> = [10.0, 25.0]
+                .into_iter()
+                .zip(kept)
+                .filter(|&(_, kept)| !kept)
+                .map(|(r, _)| at_angle(r * scale, middle, 4.0 * scale))
+                .collect();
+            let b = without(&ring(from, turn, scale), &gone);
+            let walls = [10.0 * turn, 25.0 * turn]
+                .into_iter()
+                .zip(kept)
+                .filter(|&(_, kept)| kept)
+                .map(|(long, _)| long)
+                .sum::<f64>();
+            let area = (525.0 * turn + (30.0 + walls) * (8.0 + by)) * scale * scale;
+            let top = at_angle(17.5 * scale, middle, 8.0 * scale);
+            let what = format!("{} degrees x{scale}, walls {kept:?}, {by}", 30 * step);
+            goes_up(&b, top, by * scale, area, &what);
+        }
+    }
+}
+
+/// A sector of the ellipse x²/30² + y²/20² = 1, a quarter or three quarters of it round from (30, 0), 10
+/// high, without its elliptic wall. Its top is q pi 30 x 20 / 4 for q quarters, and its two flat walls are
+/// 30 and 20 wide: 2 q 150 pi + 50 (10 + by). For by = 3, one quarter: 942.4778 + 650 = 1592.4778 mm².
+#[test]
+fn the_free_arc_of_an_ellipse_goes_along() {
+    all_fixes();
+    let (a, b) = (30.0, 20.0);
+    let half = 0.5_f64.sqrt();
+    let round = [
+        [a, 0.0, 0.0, 1.0],
+        [a, b, 0.0, half],
+        [0.0, b, 0.0, 1.0],
+        [-a, b, 0.0, half],
+        [-a, 0.0, 0.0, 1.0],
+        [-a, -b, 0.0, half],
+        [0.0, -b, 0.0, 1.0],
+    ];
+    for (quarters, last) in [(1_u8, [0.0, b, 0.0]), (3, [0.0, -b, 0.0])] {
+        let points = round[..2 * usize::from(quarters) + 1].to_vec();
+        let inside = (1..quarters).flat_map(|q| [f64::from(q); 2]);
+        let mut knots = vec![0.0; 3];
+        knots.extend(inside);
+        knots.extend([f64::from(quarters); 3]);
+        let outline = [
+            Curve::Nurbs {
+                degree: 2,
+                points,
+                knots,
+            },
+            Curve::Line {
+                start: last,
+                end: [0.0; 3],
+            },
+            Curve::Line {
+                start: [0.0; 3],
+                end: [a, 0.0, 0.0],
+            },
+        ];
+        for by in [3.0, -3.0] {
+            let sheet = without(&slab(&outline, 10.0), &[[a * half, b * half, 5.0]]);
+            let area = f64::from(quarters) * 300.0 * PI + 50.0 * (10.0 + by);
+            let what = format!("{quarters} quarters, {by}");
+            goes_up(&sheet, [5.0, 5.0, 10.0], by, area, &what);
+        }
+    }
+}
+
+/// A cylinder of radius 10 about the Z axis from z = 0 to 10, cut off by the plane x = z - 5, without its
+/// round wall: a bottom, a top and the slanted wall between their chords. The free arc of the top truly gets longer
+/// or shorter: moved up by d its chord is at x = 5 + d, and it runs over 2 (pi - acos((5 + d) / 10)). From
+/// 240 degrees that is 269 for d = 2, and 157, under half a turn, for d = -7.
+///
+/// The disc's part up to x has the area A(x) = 100 (pi - acos(x / 10)) + x sqrt(100 - x²), and the wall, at 45
+/// degrees, sqrt(2) times the part it stands over: A(5 + d) + A(-5) + sqrt(2) (A(5 + d) - A(-5)).
+#[test]
+fn a_free_arc_that_gets_longer_or_shorter_keeps_its_side() {
+    all_fixes();
+    let part = |x: f64| 100.0 * (PI - (x / 10.0).acos()) + x * (100.0 - x * x).sqrt();
+    for by in [2.0, -2.0, -7.0] {
+        let whole = slab(&[arc([0.0; 2], 10.0, 0.0, 2.0 * PI)], 10.0);
+        let corners = [[-6.0, -1.0], [30.0, -1.0], [30.0, 11.0], [6.0, 11.0]];
+        let sides: Vec<Curve> = (0..4)
+            .map(|i| {
+                let [from, to] = [corners[i], corners[(i + 1) % 4]];
+                Curve::Line {
+                    start: [from[0], -20.0, from[1]],
+                    end: [to[0], -20.0, to[1]],
+                }
+            })
+            .collect();
+        let along = [0.0, 1.0, 0.0];
+        let tool = extrude(&sides, along, 40.0, 0.0, DraftCorner::default(), true).unwrap();
+        let cut = boolean(whole, tool, BooleanOp::Subtract).unwrap().unwrap();
+        let b = without(&cut, &[[-10.0, 0.0, 5.0]]);
+        assert_eq!(b.counts().unwrap(), [3, 6, 4]);
+        let (top, bottom) = (part(5.0 + by), part(-5.0));
+        let area = top + bottom + 2.0_f64.sqrt() * (top - bottom);
+        goes_up(&b, [-7.0, 0.0, 10.0], by, area, &format!("{by}"));
+    }
 }
