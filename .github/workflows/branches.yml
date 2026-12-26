@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"r32886a","sha":"45be9e1bc6aa2c83a501c4a576be76d9ec14c57f","rows":["gate-geo","gate-doc","gate-eng","eng-new","cli","hand","default","eng-saved","eng-mid","doc-mid","ui-mid","units","red","chk","sc-chk","clip","clip-geo","kstub","stub","fmt-sc","panic","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]}]
+        include: [{"run":"r32886a","sha":"079c140a26fb00e18fdc1ebe2c63f4c106100bd8","rows":["gate-geo","gate-doc","gate-eng","eng-new","cli","hand","default","eng-saved","eng-mid","doc-mid","ui-mid","units","red","chk","sc-chk","clip","clip-geo","kstub","stub","fmt-sc","panic","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
