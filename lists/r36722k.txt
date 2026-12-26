@@ -1,0 +1,43 @@
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+core-new|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- eval::own_surface eval::pcurve curve::from_parameters
+core-ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- face_cvs::
+core-ops-lib|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- surface_cvs trim
+cli|root|cargo build -p solidcraft-cli
+default|root|python3 -I ~/verify.py compare ~/default-073.json target/debug/solidcraft-cli ~/default.json --vary order,small,large,turn,far,undo --timeout 300 --jobs 3
+saved|root|python3 -I ~/verify.py run target/debug/solidcraft-cli ~/saved.json --timeout 300 --jobs 3
+option|root|python3 -I ~/verify.py run target/debug/solidcraft-cli ~/option.json --all --only shrunk --vary order,small,large,turn,far,undo,saved --timeout 300 --jobs 3
+kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- nets splitface surface_trim surface_extend
+rv|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions nets
+smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast -- every_entry_point_answers split
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- own_surface split_at_knot net_edit edit_face format:: feature_walk split_face name_lookup placement_reuse
+eng-new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::edit_face control_net net_edits surface_match untrim schemas_and_the_key_check_agree frames redefine kernel_cases length_fields
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema unit::split_face surface_trim surface_extend
+exch|root|cargo test -p solidcraft-exchange --no-fail-fast
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- trim split_face extend timeline
+clip|root|cargo clippy -p solidcraft-smlib -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-kernel-api -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+nodef|root|cargo check -p solidcraft-kernel --no-default-features
+kstub|root|cargo xtask kernel-stub
+fmt-sc|sc|cargo fmt --all --check
+panic|sc|bash ~/drafts-panic-sites.sh
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
