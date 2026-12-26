@@ -364,7 +364,7 @@ mod tests {
     /// error bound of its coefficients is past all of its bend: not proved to stay off a radius of 1.
     #[test]
     fn a_bend_lost_in_the_rounding_is_not_proved_absent() {
-        let f = 2.0_f64.powi(51);
+        let f = 2_251_799_813_685_248.0;
         let far = bezier(&[
             ([f, 0.0], 1.0),
             ([f + 0.5, 0.0], 1.0),
