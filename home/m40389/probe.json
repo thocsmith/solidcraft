@@ -1,0 +1,494 @@
+{
+ "cases": [
+  {
+   "name": "three circles, first ring kept",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 10
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 15
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "C"
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 30
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A"
+       },
+       {
+        "sketch": "B"
+       },
+       {
+        "sketch": "C"
+       }
+      ],
+      "keep_between": [
+       0,
+       1
+      ]
+     }
+    }
+   ],
+   "want": {
+    "area": 392.6990816987241,
+    "how": "pi*(225-100)"
+   }
+  },
+  {
+   "name": "three circles, second ring kept",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 10
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 15
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "C"
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 30
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A"
+       },
+       {
+        "sketch": "B"
+       },
+       {
+        "sketch": "C"
+       }
+      ],
+      "keep_between": [
+       1,
+       2
+      ]
+     }
+    }
+   ],
+   "want": {
+    "area": 2120.5750411731105,
+    "how": "pi*(900-225)"
+   }
+  },
+  {
+   "name": "off centre circles, second ring kept",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 10
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       2,
+       0
+      ],
+      "radius": 15
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "C"
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       3,
+       0
+      ],
+      "radius": 30
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A"
+       },
+       {
+        "sketch": "B"
+       },
+       {
+        "sketch": "C"
+       }
+      ],
+      "keep_between": [
+       1,
+       2
+      ]
+     }
+    }
+   ],
+   "want": {
+    "area": 2120.5750411731105,
+    "how": "pi*(900-225)"
+   }
+  },
+  {
+   "name": "square, circle, square, first ring kept",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -10,
+       -10
+      ],
+      "p1": [
+       10,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 20
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "C"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -30,
+       -30
+      ],
+      "p1": [
+       30,
+       30
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A"
+       },
+       {
+        "sketch": "B"
+       },
+       {
+        "sketch": "C"
+       }
+      ],
+      "keep_between": [
+       0,
+       1
+      ]
+     }
+    }
+   ],
+   "want": {
+    "area": 856.6370614359173,
+    "how": "400*pi-400"
+   }
+  },
+  {
+   "name": "three squares, second ring kept",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -10,
+       -10
+      ],
+      "p1": [
+       10,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -15,
+       -15
+      ],
+      "p1": [
+       15,
+       15
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "C"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -30,
+       -30
+      ],
+      "p1": [
+       30,
+       30
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A"
+       },
+       {
+        "sketch": "B"
+       },
+       {
+        "sketch": "C"
+       }
+      ],
+      "keep_between": [
+       1,
+       2
+      ]
+     }
+    }
+   ],
+   "want": {
+    "area": 2700,
+    "how": "3600-900"
+   }
+  }
+ ]
+}

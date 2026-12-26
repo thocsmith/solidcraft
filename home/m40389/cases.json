@@ -1,0 +1,1723 @@
+{
+ "cases": [
+  {
+   "name": "squares in one plane",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -10,
+       -10
+      ],
+      "p1": [
+       10,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -20,
+       -20
+      ],
+      "p1": [
+       20,
+       20
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A"
+       },
+       {
+        "sketch": "B"
+       }
+      ]
+     }
+    }
+   ],
+   "want": {
+    "area": 1200,
+    "how": "1600-400"
+   }
+  },
+  {
+   "name": "larger square first",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -20,
+       -20
+      ],
+      "p1": [
+       20,
+       20
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -10,
+       -10
+      ],
+      "p1": [
+       10,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A"
+       },
+       {
+        "sketch": "B"
+       }
+      ]
+     }
+    }
+   ],
+   "want": {
+    "area": 1200,
+    "how": "1600-400"
+   }
+  },
+  {
+   "name": "three squares in one plane",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -10,
+       -10
+      ],
+      "p1": [
+       10,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -20,
+       -20
+      ],
+      "p1": [
+       20,
+       20
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "C"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -30,
+       -30
+      ],
+      "p1": [
+       30,
+       30
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A"
+       },
+       {
+        "sketch": "B"
+       },
+       {
+        "sketch": "C"
+       }
+      ]
+     }
+    }
+   ],
+   "want": {
+    "area": 3200,
+    "how": "3600-400"
+   }
+  },
+  {
+   "name": "circles in one plane",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 10
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 20
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A"
+       },
+       {
+        "sketch": "B"
+       }
+      ]
+     }
+    }
+   ],
+   "want": {
+    "area": 942.4777960769379,
+    "how": "pi*(400-100)"
+   }
+  },
+  {
+   "name": "square in a circle",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -10,
+       -10
+      ],
+      "p1": [
+       10,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 20
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A"
+       },
+       {
+        "sketch": "B"
+       }
+      ]
+     }
+    }
+   ],
+   "want": {
+    "area": 856.6370614359173,
+    "how": "400*pi-400"
+   }
+  },
+  {
+   "name": "flat 3D loops in one plane",
+   "commands": [
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        -10,
+        -10,
+        0
+       ],
+       [
+        10,
+        -10,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        10,
+        -10,
+        0
+       ],
+       [
+        10,
+        10,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        10,
+        10,
+        0
+       ],
+       [
+        -10,
+        10,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        -10,
+        10,
+        0
+       ],
+       [
+        -10,
+        -10,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        -20,
+        -20,
+        0
+       ],
+       [
+        20,
+        -20,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        20,
+        -20,
+        0
+       ],
+       [
+        20,
+        20,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        20,
+        20,
+        0
+       ],
+       [
+        -20,
+        20,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        -20,
+        20,
+        0
+       ],
+       [
+        -20,
+        -20,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A",
+        "curves": [
+         "w1",
+         "w2",
+         "w3",
+         "w4"
+        ]
+       },
+       {
+        "sketch": "B",
+        "curves": [
+         "w1",
+         "w2",
+         "w3",
+         "w4"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "want": {
+    "area": 1200,
+    "how": "1600-400"
+   }
+  },
+  {
+   "name": "the outer 3D loop drawn the other way",
+   "commands": [
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        -10,
+        -10,
+        0
+       ],
+       [
+        10,
+        -10,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        10,
+        -10,
+        0
+       ],
+       [
+        10,
+        10,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        10,
+        10,
+        0
+       ],
+       [
+        -10,
+        10,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        -10,
+        10,
+        0
+       ],
+       [
+        -10,
+        -10,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        -20,
+        20,
+        0
+       ],
+       [
+        20,
+        20,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        20,
+        20,
+        0
+       ],
+       [
+        20,
+        -20,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        20,
+        -20,
+        0
+       ],
+       [
+        -20,
+        -20,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        -20,
+        -20,
+        0
+       ],
+       [
+        -20,
+        20,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A",
+        "curves": [
+         "w1",
+         "w2",
+         "w3",
+         "w4"
+        ]
+       },
+       {
+        "sketch": "B",
+        "curves": [
+         "w1",
+         "w2",
+         "w3",
+         "w4"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "want": {
+    "area": 1200,
+    "how": "1600-400"
+   }
+  },
+  {
+   "name": "bent loops about one plane",
+   "commands": [
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        -10,
+        -10,
+        0
+       ],
+       [
+        10,
+        -10,
+        4
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        10,
+        -10,
+        4
+       ],
+       [
+        10,
+        10,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        10,
+        10,
+        0
+       ],
+       [
+        -10,
+        10,
+        4
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        -10,
+        10,
+        4
+       ],
+       [
+        -10,
+        -10,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create3d",
+     "params": {
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        -20,
+        -20,
+        0
+       ],
+       [
+        20,
+        -20,
+        4
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        20,
+        -20,
+        4
+       ],
+       [
+        20,
+        20,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        20,
+        20,
+        0
+       ],
+       [
+        -20,
+        20,
+        4
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line3d",
+     "params": {
+      "points": [
+       [
+        -20,
+        20,
+        4
+       ],
+       [
+        -20,
+        -20,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A",
+        "curves": [
+         "w1",
+         "w2",
+         "w3",
+         "w4"
+        ]
+       },
+       {
+        "sketch": "B",
+        "curves": [
+         "w1",
+         "w2",
+         "w3",
+         "w4"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "want": {
+    "area": 1214.67714,
+    "faces": 4,
+    "how": "4 * integral of sqrt(16+16(2u-1)^2+4w^2), w 10..20 (numeric)"
+   }
+  },
+  {
+   "name": "equal squares side by side",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -10,
+       -10
+      ],
+      "p1": [
+       10,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       5,
+       -10
+      ],
+      "p1": [
+       25,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A"
+       },
+       {
+        "sketch": "B"
+       }
+      ]
+     }
+    }
+   ],
+   "want": {
+    "refused": "sections 1 and 2 cross, touch or lie beside each other",
+    "how": "not one inside the other"
+   }
+  },
+  {
+   "name": "squares that cross",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -10,
+       -10
+      ],
+      "p1": [
+       10,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       3,
+       -12
+      ],
+      "p1": [
+       27,
+       12
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A"
+       },
+       {
+        "sketch": "B"
+       }
+      ]
+     }
+    }
+   ],
+   "want": {
+    "refused": "sections 1 and 2 cross, touch or lie beside each other",
+    "how": "not one inside the other"
+   }
+  },
+  {
+   "name": "squares that touch along a side",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -10,
+       -10
+      ],
+      "p1": [
+       10,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -10,
+       -20
+      ],
+      "p1": [
+       30,
+       20
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A"
+       },
+       {
+        "sketch": "B"
+       }
+      ]
+     }
+    }
+   ],
+   "want": {
+    "refused": "sections 1 and 2 cross, touch or lie beside each other",
+    "how": "both have a side at x = -10"
+   }
+  },
+  {
+   "name": "equal squares",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -10,
+       -10
+      ],
+      "p1": [
+       10,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -10,
+       -10
+      ],
+      "p1": [
+       10,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A"
+       },
+       {
+        "sketch": "B"
+       }
+      ]
+     }
+    }
+   ],
+   "want": {
+    "refused": "sections 1 and 2 cross, touch or lie beside each other",
+    "how": "one outline"
+   }
+  },
+  {
+   "name": "circles off centre",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       0
+      ],
+      "radius": 20
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A"
+       },
+       {
+        "sketch": "B"
+       }
+      ]
+     }
+    }
+   ],
+   "want": {
+    "area": 1178.0972450961724,
+    "how": "pi*(400-25)"
+   }
+  },
+  {
+   "name": "20, 40, 30 wide",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -10,
+       -10
+      ],
+      "p1": [
+       10,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -20,
+       -20
+      ],
+      "p1": [
+       20,
+       20
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "C"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -15,
+       -15
+      ],
+      "p1": [
+       15,
+       15
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A"
+       },
+       {
+        "sketch": "B"
+       },
+       {
+        "sketch": "C"
+       }
+      ]
+     }
+    }
+   ],
+   "want": {
+    "refused": "sections 1 and 3 both lie inside section 2",
+    "how": "grows, then shrinks"
+   }
+  },
+  {
+   "name": "40, 20, 30 wide",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -20,
+       -20
+      ],
+      "p1": [
+       20,
+       20
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -10,
+       -10
+      ],
+      "p1": [
+       10,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "C"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -15,
+       -15
+      ],
+      "p1": [
+       15,
+       15
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A"
+       },
+       {
+        "sketch": "B"
+       },
+       {
+        "sketch": "C"
+       }
+      ]
+     }
+    }
+   ],
+   "want": {
+    "refused": "section 2 lies inside both section 1 and section 3",
+    "how": "shrinks, then grows"
+   }
+  },
+  {
+   "name": "one end square to the plane",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -10,
+       -10
+      ],
+      "p1": [
+       10,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -20,
+       -20
+      ],
+      "p1": [
+       20,
+       20
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A"
+       },
+       {
+        "sketch": "B"
+       }
+      ],
+      "continuity": [
+       "g1",
+       "g0"
+      ]
+     }
+    }
+   ],
+   "want": {
+    "refused": true,
+    "how": "not supported yet"
+   }
+  },
+  {
+   "name": "solid loft in one plane",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -10,
+       -10
+      ],
+      "p1": [
+       10,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -20,
+       -20
+      ],
+      "p1": [
+       20,
+       20
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A"
+       },
+       {
+        "sketch": "B"
+       }
+      ]
+     }
+    }
+   ],
+   "want": {
+    "refused": "no volume between them",
+    "how": "stays refused"
+   }
+  },
+  {
+   "name": "squares 30 apart, as before",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 0,
+      "name": "A"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -10,
+       -10
+      ],
+      "p1": [
+       10,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "offset": 30,
+      "name": "B"
+     }
+    },
+    {
+     "command": "sketch.rectangle.two_point",
+     "params": {
+      "p0": [
+       -20,
+       -20
+      ],
+      "p1": [
+       20,
+       20
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "A"
+       },
+       {
+        "sketch": "B"
+       }
+      ]
+     }
+    }
+   ],
+   "want": {
+    "area": 3794.7331922020553,
+    "how": "4*(20+40)/2*sqrt(900+100)"
+   }
+  }
+ ]
+}
