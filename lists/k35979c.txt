@@ -1,0 +1,32 @@
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+ops|sc|cargo test -p solidcore-ops --no-fail-fast --lib -- untrim
+sc-top|sc|cargo test -p solidcore --no-fail-fast --test topology -- delete_inner_loop
+kern|root|cargo test -p solidcraft-kernel-solidcore -p solidcraft-smlib --no-fail-fast --lib -- untrim trim_tests every_entry_point
+doc|root|cargo test -p solidcraft-doc --no-fail-fast --lib -- untrim
+eng|root|cargo test -p solidcraft-engine --no-fail-fast --lib --test integration -- untrim unit::schema
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+sc-clip|sc|cargo clippy -p solidcore-ops --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+old-all-8-fail|root|bash -c 'perl -pi -e "s/removed = merge_sewn_holes\(/if solidcore::topology::brep::p1::regions(&w, None)?.len() > 1 { return Ok(Err(Error::Unsupported(SOLID_IN_PLACE))); } removed = merge_sewn_holes(/" solidcore/crates/solidcore-ops/src/untrim.rs; perl -pi -e "s/loops\.len\(\) < 2\)/loops.is_empty())/" crates/doc/src/eval_surface.rs; git diff --stat; test $(git diff --name-only | wc -l) = 2 || exit 9; (cd solidcore && cargo test -p solidcore-ops --no-fail-fast --lib -- a_hole_the_bore_is_sewn_into a_solids_and_a_closed_sheets_outer) >o.log 2>&1; cargo test -p solidcraft-kernel-solidcore --no-fail-fast --lib -- a_disc_sewn_into_the_hole_of_a_closed_surface a_blind_hole_in_a_closed_surface >>o.log 2>&1; cargo test -p solidcraft-engine --no-fail-fast --lib -- untrim_in_place_merges_a_disc_in_a_closed untrim_in_place_of_a_closed_surface_saved_by_0_73_0 untrim_in_place_of_a_sheet_beside_a_solid the_disc_merged_into_it_untrims_once >>o.log 2>&1; grep -E "^test |panicked|^error" -A2 o.log; n=$(grep -cE "^test .* FAILED" o.log); rm o.log; git checkout -q HEAD -- solidcore/crates/solidcore-ops/src/untrim.rs crates/doc/src/eval_surface.rs; echo "failed without the fix: $n of 8"; test $n = 8'
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
