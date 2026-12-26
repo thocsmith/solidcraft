@@ -35,7 +35,7 @@ use crate::surface::extend::ExtendRefusal;
 
 use super::{
     crossings, is_straight, meet, meet_past, never, passes_through, segment, too_far, unsupported,
-    Meeting, Moved, NewCurve, Outline, Use, OP, REACH,
+    Meeting, Moved, NewCurve, Outline, Use, REACH,
 };
 
 /// Points an edge is tested at for being an arc ([`Curve::is_arc`]).
@@ -166,7 +166,6 @@ fn folds(picked: &Use, normal: Vec3, distance: f64, tol: f64) -> Result<bool> {
 /// distance too long where the offset folds ([`folds`]), else `e`. A stop or a port defect is
 /// passed on.
 pub(super) fn not_offset(
-    k: &Kernel,
     picked: &Use,
     normal: Vec3,
     distance: f64,

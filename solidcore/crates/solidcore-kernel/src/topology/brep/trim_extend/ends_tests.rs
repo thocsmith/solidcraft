@@ -526,8 +526,8 @@ fn a_neighbour_that_rises_between_two_steps_rises() {
         [0.0, 0.0],
         [-3.0 * sin - 3.0, -3.0 * cos],
     );
-    let used = |curve: Curve, at: usize| Use {
-        edge: EdgeId::from_index(at),
+    let used = |curve: Curve, index: u32| Use {
+        edge: EdgeId::from_index(index),
         interval: curve.natural_interval(),
         curve,
         same: true,
