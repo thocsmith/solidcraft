@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"r37157n","sha":"31506afb90bc008ffb2ec19094a86af6eedaca74","rows":["chk","kern","sketch","integ","eng","doc","ui","weld","clip","nodef","red-regain","red-frozen","red-corner","red-inside","stub","cli","cli-old","compare","cmp-one","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]}]
+        include: [{"run":"r35450n","sha":"dfd355231bbbba61e983e1ae637323175b1b3621","rows":["chk-sc","sc-kern","sc-ops","sc-ops2","red-kern","clip-sc","fmt-sc","panic","chk","ksc","clip","cli","cones-straight","cones-surface","integ","red-ksc","cli-old","cones-old","compare","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
