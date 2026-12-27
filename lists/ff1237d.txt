@@ -1,0 +1,39 @@
+gate-chk|root|cargo check -p solidcraft-sketch -p solidcraft-kernel -p solidcraft-doc --tests
+nurbs|sc|cargo test -p solidcore-nurbs --lib -- spline
+sketch|root|cargo test -p solidcraft-sketch --lib -- --skip turned_copies_of_a_letter
+nofix-back|root|grep -qF 'Some(OwnStart(start)) => bspline::carried_from_start(was, now, self.closed, start),' crates/sketch/src/cut_piece.rs && sed -i 's/Some(OwnStart(start)) => bspline::carried_from_start(was, now, self\.closed, start),/Some(OwnStart(start)) => start.or(Some(0.0)).map(|_| bspline::Carried::default()),/' crates/sketch/src/cut_piece.rs && git diff --stat && cargo test -p solidcraft-sketch --lib -- a_piece_is_the_same_stretch_of_a_source a_piece_goes_round_with_a_source a_piece_stays_on_its_part_when_its_link > /tmp/nofix-back.txt 2>&1; sed 's/^test result/the result/' /tmp/nofix-back.txt; git checkout -q crates solidcore; grep -q '0 passed; 3 failed' /tmp/nofix-back.txt
+nofix-ids|root|grep -qF 'zip(order.as_ref());' crates/sketch/src/cut_piece.rs && sed -i 's/zip(order\.as_ref());/zip(order.as_ref()).filter(|_| source > 1_000_000);/' crates/sketch/src/cut_piece.rs && git diff --stat && cargo test -p solidcraft-sketch --lib -- a_piece_goes_with_a_source_that_is_mirrored a_piece_goes_with_a_flipped_source_that a_piece_of_a_closed_source_stays > /tmp/nofix-ids.txt 2>&1; sed 's/^test result/the result/' /tmp/nofix-ids.txt; git checkout -q crates solidcore; grep -q '0 passed; 3 failed' /tmp/nofix-ids.txt
+nofix-sameids|root|grep -qF 'if self.replaced != now.replaced {' crates/sketch/src/source_order.rs && sed -i 's/if self\.replaced != now\.replaced {/if self.replaced.len() > 99 {/' crates/sketch/src/source_order.rs && git diff --stat && cargo test -p solidcraft-sketch --lib -- the_points_of_a_source_say a_piece_goes_with_a_flipped_source_that > /tmp/nofix-sameids.txt 2>&1; sed 's/^test result/the result/' /tmp/nofix-sameids.txt; git checkout -q crates solidcore; grep -q '0 passed; 2 failed' /tmp/nofix-sameids.txt
+nofix-stale|root|grep -qF '(near_point(a, c) && near_point(b, d)).then_some' crates/sketch/src/source_order.rs && sed -i 's/(near_point(a, c) && near_point(b, d))\.then_some/(near_point(a, a) || near_point(b, c) || near_point(b, d)).then_some/' crates/sketch/src/source_order.rs && git diff --stat && cargo test -p solidcraft-sketch --lib -- what_a_piece_keeps_of_its_source > /tmp/nofix-stale.txt 2>&1; sed 's/^test result/the result/' /tmp/nofix-stale.txt; git checkout -q crates solidcore; grep -q '0 passed; 1 failed' /tmp/nofix-stale.txt
+nofix-past|root|grep -qF 'if !closed && (is(a, c) || is(b, d)) {' solidcore/crates/solidcore-nurbs/src/spline/part.rs && sed -i 's/if !closed && (is(a, c) || is(b, d)) {/if !closed \&\& near < 0.0 \&\& (is(a, c) || is(b, d)) {/' solidcore/crates/solidcore-nurbs/src/spline/part.rs && git diff --stat && cargo test -p solidcraft-sketch --lib -- a_piece_keeps_its_end_of_a_source > /tmp/nofix-past.txt 2>&1; sed 's/^test result/the result/' /tmp/nofix-past.txt; git checkout -q crates solidcore; grep -q '0 passed; 1 failed' /tmp/nofix-past.txt
+nofix-eight|root|grep -qF 'if ways.is_none() && nearer_as_before {' solidcore/crates/solidcore-nurbs/src/spline/part.rs && sed -i 's/if ways\.is_none() && nearer_as_before {/if ways.is_none() {/' solidcore/crates/solidcore-nurbs/src/spline/part.rs && git diff --stat && cargo test -p solidcraft-sketch --lib -- a_piece_stays_on_its_loop_of > /tmp/nofix-eight.txt 2>&1; sed 's/^test result/the result/' /tmp/nofix-eight.txt; git checkout -q crates solidcore; grep -q '0 passed; 1 failed' /tmp/nofix-eight.txt
+nofix-chord|root|grep -qF 'Some(if clearly { back } else { onward })' solidcore/crates/solidcore-nurbs/src/spline/part.rs && sed -i 's/Some(if clearly { back } else { onward })/Some(if clearly \&\& near < 0.0 { back } else { onward })/' solidcore/crates/solidcore-nurbs/src/spline/part.rs && git diff --stat && cargo test -p solidcraft-sketch --lib -- a_piece_stays_on_its_loop_of > /tmp/nofix-chord.txt 2>&1; sed 's/^test result/the result/' /tmp/nofix-chord.txt; git checkout -q crates solidcore; grep -q '0 passed; 1 failed' /tmp/nofix-chord.txt
+nofix-put|root|grep -qF 'placed.unwrap_or(piece)' crates/sketch/src/cut_piece.rs && sed -i 's/placed\.unwrap_or(piece)/placed.filter(|_| ci > 1_000_000).unwrap_or(piece)/' crates/sketch/src/cut_piece.rs && git diff --stat && cargo test -p solidcraft-sketch --lib -- a_piece_is_the_same_stretch_of_a_source > /tmp/nofix-put.txt 2>&1; sed 's/^test result/the result/' /tmp/nofix-put.txt; git checkout -q crates solidcore; grep -q '0 passed; 1 failed' /tmp/nofix-put.txt
+nofix-sure|root|grep -qF '(clearly && !(alike && differ(reversed))).then_some(back)' solidcore/crates/solidcore-nurbs/src/spline/part.rs && sed -i 's/(clearly && !(alike && differ(reversed)))\.then_some(back)/(clearly || alike || back.reversed).then_some(back)/' solidcore/crates/solidcore-nurbs/src/spline/part.rs && git diff --stat && cargo test -p solidcraft-sketch --lib -- a_piece_keeps_its_end_of_a_source a_piece_goes_with_a_flipped_source_that > /tmp/nofix-sure.txt 2>&1; sed 's/^test result/the result/' /tmp/nofix-sure.txt; git checkout -q crates solidcore; grep -q '0 passed; 2 failed' /tmp/nofix-sure.txt
+sketch-time|root|cargo test -p solidcraft-sketch --lib -- --nocapture dragging_one_end_of_ten_pieces_of_a_long_spline_measures_two_of_them
+doc-link|root|cargo test -p solidcraft-doc --lib -- project adopt named_projection delete model_cache projected_ids format:: newer_file old_cap_names
+time|root|cargo test -p solidcraft-doc --lib -- --nocapture a_design_with_hundreds_of_refined_projections
+rv|root|cargo test -p solidcraft-kernel --lib -- result_versions
+clip-nurbs|sc|cargo clippy -p solidcore-nurbs --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
