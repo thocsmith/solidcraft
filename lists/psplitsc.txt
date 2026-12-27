@@ -1,0 +1,36 @@
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast -- split ssi every_entry_point
+kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- splitface:: surface_trim:: surface_extend:: surface_split surfaces:: seam_ends split extend trim
+eng-new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- scaled_flat_tool_saved
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- trim split extend extrude_to up_to mutual scale open_saved_model _saved:: --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- split trim extend scale
+marks|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- split extend trim model_cache format::
+rel|root|bash ~/release.sh
+cli|root|cargo build -p solidcraft-cli --locked
+cases|root|python3 ~/as_release.py ~/bins/rel target/debug/solidcraft-cli ~/cases.json --vary all --timeout 300 --jobs 3
+bite|root|bash ~/bites.sh
+clip|root|cargo clippy --workspace --all-targets -- -D warnings
+kstub|root|cargo xtask kernel-stub
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh

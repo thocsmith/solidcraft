@@ -1,7 +1,0 @@
-clip|root|cargo clippy --workspace --all-targets -- -D warnings
-fmt|root|cargo fmt --all --check
-engine|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::cmd::sketch_rebuild
-englib|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::sketch_store
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- sketch_point_users
-sketch|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- spline_rebuild wire_solve
-red-engine-MUST-FAIL|root|trap 'git checkout -q HEAD -- .' EXIT; L=$(mktemp); { git show 770d76412b1922bc6a635e3d67f76cc910d98e31:crates/engine/src/cmd/sketch_rebuild.rs > crates/engine/src/cmd/sketch_rebuild.rs && git show 770d76412b1922bc6a635e3d67f76cc910d98e31:crates/sketch/src/spline_rebuild.rs > crates/sketch/src/spline_rebuild.rs; } || { echo SETUP FAILED; exit 0; }; git --no-pager diff --stat; git diff --quiet && { echo NOTHING CHANGED; exit 0; }; cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::cmd::sketch_rebuild 2>&1 | tee $L; for t in a_spline_point_used_outside_the_sketch_stops_the_rebuild_unless_it_stays a_measurement_the_rebuild_takes_away_stops_it_while_it_is_used a_measurement_nothing_left_uses_does_not_stop_the_rebuild a_3d_constraint_on_a_removed_point_goes_with_it; do grep -qE "^test .*$t \.\.\. FAILED" $L || { echo "WRONG REASON: $t did not fail"; exit 0; }; done; echo RED IN THE NAMED TESTS; exit 1

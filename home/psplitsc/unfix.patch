@@ -1,0 +1,13 @@
+diff --git a/crates/smlib/src/core/split.rs b/crates/smlib/src/core/split.rs
+index 5e35e2a4501..c075ba0e0f2 100644
+--- a/crates/smlib/src/core/split.rs
++++ b/crates/smlib/src/core/split.rs
+@@ -19,7 +19,7 @@ pub(crate) const MAX_TOOLS: usize = 4096;
+ /// `range`, lengths along `axis` made unit, in the parameters of a record plane with that axis.
+ fn in_axis_lengths(range: [f64; 2], [x, y, z]: [f64; 3]) -> [f64; 2] {
+     let scale = axis_scale(solidcore::Vec3::new(x, y, z));
+-    range.map(|r| r / scale)
++    range.map(|r| r * (scale / scale))
+ }
+ 
+ /// `spec` as solidcore-ops' split tool: the record surface its numbers describe and the box of
