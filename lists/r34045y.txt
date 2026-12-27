@@ -1,16 +1,17 @@
 gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
 chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-kern-new|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- points_on_one_edge extend_each
-kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surfaces:: vertex_chamfer thick taper
-sml|root|cargo test -p solidcraft-smlib --lib --no-fail-fast -- tests::every_entry_point
-marks|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions
-geom|sc|cargo test -p cad-geom --lib --no-fail-fast -- outline_move thickness_ramp simple_region
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- pick_distances size_places feature_walk format eval_surface model_cache assembly an_extension newer_file
+eng-new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- a_varying_offset_distance an_offset_edit_without_a_body a_varying_thickness the_places_of_a_varying_thickness
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- pick_distances size_places feature_walk format eval_surface model_cache assembly
+kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surfaces:: surface_offset:: thick taper a_wall_mitred offset_backend offset_faces
 io|root|cargo test -p solidcraft-io --lib --no-fail-fast -- design
-eng-new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend_takes_two_points extend_distances_stay surface_extend extend_a_trimmed_edge
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend thick varying varies sizes schema:: length_fields script cmd::edit:: open_saved_model frames clipboard component_move component_clone surfaces_made picks --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
-ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- edit_surface_change_made_from_the_root thicken extend
-integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- extend thicken unit::schema
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- offset_surface varying varies an_offset offset_edit offset_redefine offset_distances a_saved_model_says_that open_saved_model cmd::surface::tests::offset cmd::surface::tests::a_surface_offset thick sizes schema:: length_fields script cmd::edit:: frames clipboard component_move component_clone surfaces_made surfaces_saved_with_their_picks picks --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- surface_offset surface_extend_editor edit_surface_change_made_from_the_root thicken
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- offset thicken unit::schema
+marks|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions
+geom|sc|cargo test -p cad-geom --lib --no-fail-fast -- thickness_ramp sheet_walls
+rel|root|bash ~/release.sh
+cli|root|cargo build -p solidcraft-cli --locked
+cases|root|python3 ~/as_release.py ~/bins/rel target/debug/solidcraft-cli ~/cases.json --vary all --timeout 300 --jobs 3
 bite|root|bash ~/bites.sh
 clip|root|cargo clippy --workspace --all-targets -- -D warnings
 clip-sc|sc|cargo clippy -p cad-geom --all-targets -- -D warnings

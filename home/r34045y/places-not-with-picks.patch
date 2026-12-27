@@ -1,0 +1,13 @@
+diff --git a/crates/doc/src/assembly.rs b/crates/doc/src/assembly.rs
+index 6eed663fc14..3f1ac3b1439 100644
+--- a/crates/doc/src/assembly.rs
++++ b/crates/doc/src/assembly.rs
+@@ -880,7 +880,7 @@ impl FeatureKind {
+                 // the places a distance varies between (#34045) go with the picks it is set on
+                 let places =
+                     varying.iter_mut().flat_map(|v| std::iter::once(&mut v.places.at).chain(v.places.then.iter_mut().map(|next| &mut next.at)));
+-                faces.iter_mut().map(|p| &mut p.0).chain(places.map(|at| &mut at.0)).collect()
++                faces.iter_mut().map(|p| &mut p.0).chain(places.take(0).map(|at| &mut at.0)).collect()
+             }
+             FeatureKind::SurfaceRuled { edges, face, far, .. } => {
+                 let handles = far.iter_mut().flatten().flatten();
