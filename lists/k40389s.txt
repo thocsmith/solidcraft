@@ -1,0 +1,27 @@
+old-co|root|true && git checkout -q --detach 675bb7255233fdaeef5394f187937736755ae3fa && git log -1 --oneline
+slit-old|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- --nocapture leaves_out_a_strip a_surface_loft_leaves_out
+new-co|root|true && git checkout -q --detach a6606fd07b2569aca80e4cd414d41e1042dc1c6f && git status --short
+slit-new|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- leaves_out_a_strip a_surface_loft_leaves_out
+kern-loft|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- loft build validity
+clip-k|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings
+eng-loft|root|cargo test -p solidcraft-engine --lib --test integration --no-fail-fast -- loft
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
