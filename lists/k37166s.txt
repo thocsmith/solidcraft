@@ -1,0 +1,32 @@
+chk66-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+chk66|root|cargo check --workspace --all-targets --keep-going --message-format short
+kern66|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- geodesic_offset trim_extend surface::extend
+ops66|sc|cargo test -p solidcore-ops --no-fail-fast --test ops -- extend curve_closest_point::
+opsc66|sc|cargo test -p solidcore-ops --no-fail-fast --test ops -- offset_on_surface curve_offset
+opsl66|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- stop:: ruled_strip:: extend:: curve::
+ksc66|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_trim midsurface offset_curve inset
+eng66|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend extension loft_s_ sides_of_a_loft cone_s_edge a_side_met_at_its_middle two_sides_that_both knot_line offset_curve inset sketch_project
+doc66|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- saved_rules project eval_cost format
+api66|root|cargo test -p solidcraft-kernel-api --lib --no-fail-fast -- result_rules
+weld66|root|cargo test -p solidcraft-feature-weld --lib --no-fail-fast -- spot
+engt66|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- surface_extend extend_
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
