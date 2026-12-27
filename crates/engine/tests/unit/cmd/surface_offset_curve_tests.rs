@@ -1175,6 +1175,39 @@ fn offset_curve_distance_follows_a_parameter() {
     assert!(sk.text_exprs().iter().any(|(_, e)| e.contains("width")), "{:?}", sk.text_exprs());
 }
 
+/// The dimension of a grouped 40 × 20 rectangle is held: a change to its parameter alone is refused
+/// as doing nothing. An offset curve in another sketch whose distance is an eighth of that parameter
+/// follows it, so the change is made: the 20 × 20 sheet's edge y = 0 offset by 40 / 8 is the line
+/// y = 5, and after 64 mm the line y = 8.
+#[test]
+fn a_held_dimensions_parameter_changes_where_an_offset_curve_reads_it() {
+    let mut s = crate::session();
+    let held = run(&mut s, "sketch.create", json!({"plane": "XY", "name": "G"}))["sketch"].as_u64().unwrap();
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [110, 5], "p1": [150, 25]}));
+    run(&mut s, "sketch.dimension", json!({"entities": ["l1"], "value": 40}));
+    run(&mut s, "sketch.group.make", json!({"curves": ["l1", "l2", "l3", "l4"], "scale": "fixed", "name": "Plate"}));
+    run(&mut s, "sketch.finish", json!({}));
+    let width = s.doc.sketch(held).unwrap().constraints.iter().find_map(|c| c.param.clone()).unwrap();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [20, 20]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.patch", json!({"sketch": "S", "body_name": "Sheet"}));
+    let wider = json!({"name": width, "expression": "64 mm"});
+    let why = s.execute("parameters.change", &wider).unwrap_err().to_string();
+    assert!(why.contains("Edit Group Contents"), "{why}");
+    let id = run(&mut s, "sketch.create3d", json!({"name": "C"}))["sketch"].as_u64().unwrap();
+    let distance = format!("{width} / 8");
+    run(&mut s, "surface.offset_curve", json!({"face": [10, 10, 0], "body": "Sheet", "from": {"edge": [10, 0, 0]}, "distance": distance}));
+    run(&mut s, "sketch.finish", json!({}));
+    let on_y = |s: &Session, y: f64| {
+        let pieces = sketch_wire_points(s, id, 8);
+        assert!(pieces.len() == 1 && pieces[0].iter().all(|p| (p.y - y).abs() < 1e-6), "{y}: {pieces:?}");
+    };
+    on_y(&s, 5.0);
+    run(&mut s, "parameters.change", wider);
+    on_y(&s, 8.0);
+}
+
 /// Editing a number into an expression that comes to the same distance keeps the expression,
 /// and back again drops it: the geometry is the same, the link's distance is not.
 #[test]

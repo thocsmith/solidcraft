@@ -533,9 +533,9 @@ pub(crate) fn refuse_held_parameters(doc: &solidcraft_doc::Document, names: &[&s
                     }
                 }
             }
-            // Active, unheld sketch point expressions, live text expressions, equation curves,
-            // and 3D wire dimensions/coordinates also read parameters directly (outside
-            // `doc.all_param_exprs()`).
+            // Active, unheld sketch point expressions, live text expressions, offset curves'
+            // distances, equation curves, and 3D wire dimensions/coordinates also read parameters
+            // directly (outside `doc.all_param_exprs()`).
             if !free {
                 let held_pts: std::collections::HashSet<&str> =
                     sk.groups.iter().filter(|b| !b.is_open()).flat_map(|b| b.points.iter().map(|(pid, _)| pid.as_str())).collect();
@@ -554,10 +554,14 @@ pub(crate) fn refuse_held_parameters(doc: &solidcraft_doc::Document, names: &[&s
                         && [&exprs.x, &exprs.y, &exprs.height, &exprs.angle, &exprs.letter_spacing].into_iter().flatten().any(|e| names_param(e));
                     live_words || live_pose
                 });
+                let free_offset = sk
+                    .links
+                    .iter()
+                    .any(|l| matches!(&l.source, solidcraft_sketch::LinkSource::FaceOffset { distance_expr: Some(e), .. } if names_param(e)));
                 let free_eq = sk.equations.iter().any(|eq| eq.list().into_iter().any(|(_, e)| names_param(e)));
                 let free_wire = sk.wire_constraints.iter().any(|c| c.param.as_deref() == Some(*name))
                     || sk.wire_point_exprs().into_iter().any(|(_, e)| names_param(e));
-                if free_point || free_text || free_eq || free_wire {
+                if free_point || free_text || free_offset || free_eq || free_wire {
                     free = true;
                 }
             }
