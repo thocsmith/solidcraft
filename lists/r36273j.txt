@@ -1,0 +1,1 @@
+rednew|root|python3 -I ~/red.py new
