@@ -4189,6 +4189,7 @@ fn flat_ring(sheet: Body, matched: &[crate::loft_rails::Section], faced: bool) -
     if !((covered - (first - last).abs()).abs() <= RING_AREA * first.max(last)) || sheet.crossed_face_loops()? > 0 {
         return Err(folded_ring());
     }
+    let sheet = ring_joined(sheet)?;
     let Some((plane, segs)) = matched.first().and_then(|s| Some((s.plane?, &s.segs))).filter(|_| faced) else {
         return Ok(sheet);
     };
@@ -4202,6 +4203,54 @@ fn flat_ring(sheet: Body, matched: &[crate::loft_rails::Section], faced: bool) -
     // One skin faces one way: all of it is turned.
     let all: Vec<(usize, bool)> = (0..r.faces.len()).map(|f| (f, true)).collect();
     taken(&sheet, r, &all).map(|t| record::after(t, &sheet, &[]))
+}
+
+/// A sheet between nested closed sections about one plane, its walls joined all round. The skin
+/// leaves out the strip between two sides on one straight line (#32998); the walls beside it then
+/// lie along each other between those sides, each with its own edge there, longer than the stretch
+/// they share. That is a slit, and the sheet has one rim, not two. Sewn wall to wall, those
+/// edges are split at each other's corners and joined. The sheet is refused if that leaves
+/// anything but its two rims.
+fn ring_joined(sheet: Body) -> Result<Body> {
+    let r = sheet.record();
+    if rim_count(r) == 2 {
+        return Ok(sheet);
+    }
+    let walls: Vec<Body> =
+        (0..r.faces.len()).map(|f| taken(&sheet, r, &[(f, false)]).map(|w| record::after(w, &sheet, &[]))).collect::<Result<_>>()?;
+    let rank: Vec<usize> = (0..walls.len()).collect();
+    let joined = stitch_ranked(&walls.iter().collect::<Vec<_>>(), 0.0, &rank)?;
+    if rim_count(joined.record()) != 2 {
+        return Err(invalid(
+            "the closed loft sections lie about one plane and the sheet between them is open along a line: a side of one section is on one straight line with the side of the next it is joined to; move one of them off that line, or choose other pairs with connectors",
+        ));
+    }
+    // (each wall's own history in its place: the section curves it is skinned from)
+    let named = joined.history().cloned().and_then(|mut h| {
+        let own: Option<Vec<&History>> = walls.iter().map(Body::history).collect();
+        crate::boolean_record::composed(h.substitute_all(&own?).map(|()| h))
+    });
+    Ok(joined.with_checked_history(named, &[]))
+}
+
+/// How many loops the open edges of `r` make, those that share a vertex being of one loop.
+fn rim_count(r: &Brep) -> usize {
+    // Each vertex's way to the one that stands for its loop.
+    let mut to: Vec<usize> = (0..r.vertices.len()).collect();
+    let root = |to: &[usize], mut v: usize| {
+        while let Some(&up) = to.get(v).filter(|up| **up != v) {
+            v = up;
+        }
+        v
+    };
+    let open: Vec<[usize; 2]> = r.edges.iter().filter(|e| e.uses.len() == 1).map(|e| e.vertices.map(|v| v as usize)).collect();
+    for [a, z] in &open {
+        let (a, z) = (root(&to, *a), root(&to, *z));
+        if let Some(slot) = to.get_mut(a.max(z)) {
+            *slot = a.min(z);
+        }
+    }
+    open.iter().map(|[a, _]| root(&to, *a)).collect::<BTreeSet<_>>().len()
 }
 
 /// The refusal of a sheet between nested sections in one plane whose pairing folds it.
@@ -4325,7 +4374,11 @@ fn lofted_sheet_space(
         // band that may run up and down, through itself only where its pairing folds. What is looked
         // for is an edge of one face through another; faces that cross clear of every edge, or a
         // face through itself, are not found.
-        let band = named_sheet(r, sources, &matched, all_closed, faced)?;
+        let band = ring_joined(named_sheet(r, sources, &matched, all_closed, false)?)?;
+        let band = match matched.first() {
+            Some(first) if faced => faced_at_section(band, first, all_closed)?,
+            _ => band,
+        };
         let crossed = crate::watch::under_stop(|| crate::validity::sheet_crossing(&band));
         // (a stop comes back as the check's own error, in words)
         if crossed.is_err() && crate::watch::stopped() {
