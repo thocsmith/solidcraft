@@ -13728,14 +13728,16 @@ mod tests {
             };
             let at = [("Floor", [30.0, 10.0, 0.0]), ("b", [10.0, 15.0, -5.0]), ("a", [30.0, 30.0, 10.0])];
             cuts_in_every_order(&format!("b to {to}, a from {low}"), draw, &at, &[900.0, below, above], true, |_| 1e-6);
-            if low > 0.0 {
+            // `b`'s upper part would come to `a` all along z 2…20: the warning names the middle of that.
+            for order in [[0, 1, 2], [0, 2, 1]].into_iter().filter(|_| low > 0.0) {
                 let mut s = Session::default();
                 draw(&mut s);
-                let mut trim = list_trim(&at, true);
+                let mut trim = list_trim(&order.map(|k| at[k]), true);
                 trim["stitch"] = json!(false);
                 let made = run(&mut s, "surface.trim", trim);
                 let said = made["warning"].as_str().unwrap_or_default();
-                assert!(said.contains("`a` and `b` would meet at") || said.contains("`b` and `a` would meet at"), "{made}");
+                let named = ["`a` and `b`", "`b` and `a`"].map(|two| format!("{two} would meet at (10.000, 30.000, 11.000)"));
+                assert!(named.iter().any(|n| said.contains(n)), "{order:?}: {made}");
             }
         }
     }
@@ -13749,6 +13751,8 @@ mod tests {
     ///   With two faces it was refused: each end was given room as if it had the quarter to itself.
     /// - On y = -8 from x = 2 one end would have 53° to go, over its half: it stays, and the arc ends
     ///   where the sheet's surface cuts it on its other side, at 180° + asin 0.8, by 8, as in 0.75.0.
+    ///   The level sheet's edge is open from y = -8 up to 0°, and the warning names a place in that part.
+    ///   At the chord nothing is open: the flat sheet runs within 0.006 of the circle there.
     #[cfg(feature = "solidcore")]
     #[test]
     fn list_trim_shares_a_turn_between_the_ends_of_an_arc_of_one_face_or_two() {
@@ -13779,6 +13783,21 @@ mod tests {
                 let at = [("Arc", [x, y, 6.0]), ("Level", [0.0, 0.0, 2.0]), ("Flat", keep)];
                 let areas: Vec<f64> = [80.0 * turned].into_iter().chain(others.into_iter().flatten()).collect();
                 cuts_in_every_order(&format!("{} faces, {turned}", faces.len()), draw, &at, &areas, true, |_| 1e-3);
+                for order in [[0, 1, 2], [1, 0, 2], [2, 1, 0]] {
+                    let mut s = Session::default();
+                    draw(&mut s);
+                    let mut trim = list_trim(&order.map(|k| at[k]), true);
+                    trim["stitch"] = json!(false);
+                    let made = run(&mut s, "surface.trim", trim);
+                    let said = made["warning"].as_str().unwrap_or_default();
+                    if others.is_some() {
+                        assert!(!said.contains("does not reach it"), "{order:?}: {made}");
+                        continue;
+                    }
+                    let open = said.split("`Level` is trimmed at (").nth(1).and_then(|r| r.split(") where `Arc`").next());
+                    let open: Vec<f64> = open.unwrap_or_default().split(", ").filter_map(|x| x.parse().ok()).collect();
+                    assert!(open.len() == 3 && open[0] > 6.0 && open[1] < 0.0 && open[1] > -8.0, "{order:?}: {made}");
+                }
             }
         }
     }

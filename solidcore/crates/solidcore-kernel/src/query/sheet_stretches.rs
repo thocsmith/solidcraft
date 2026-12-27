@@ -125,6 +125,15 @@ struct Measured {
     past: [Past; 2],
     /// What is at its two ends.
     ends: [End; 2],
+    /// Where it runs in the chart of each of the two sheets.
+    lines: [Run; 2],
+}
+
+/// A stretch in a chart of a sheet: the chart, and the corners of its polyline there.
+#[derive(Debug, Clone, Default)]
+struct Run {
+    chart: usize,
+    on: Vec<Place>,
 }
 
 /// What is at an end of a stretch.
@@ -142,6 +151,19 @@ impl Measured {
     /// Half way along it.
     fn middle(&self) -> OnCurve {
         (self.shared, 0.5 * (self.span[0] + self.span[1]))
+    }
+
+    /// Its place nearest to the two sheets; half way along it where all of it is as near, so that it
+    /// does not depend on which way the curve runs.
+    fn near_place(&self) -> OnCurve {
+        let (at, by) = self.nearest;
+        let past = self.past.iter().flat_map(BTreeMap::values);
+        let farthest = past.fold(0.0_f64, |most, by| most.max(*by));
+        if farthest <= by + 1e-9 * (1.0 + by) {
+            self.middle()
+        } else {
+            (self.shared, at)
+        }
     }
 }
 
@@ -577,6 +599,20 @@ impl Shared {
         self.line.iter().filter_map(of).collect()
     }
 
+    /// The part between `span`, in the chart of the first or the second (`which`) of its sheets.
+    fn run(&self, which: usize, [from, to]: [f64; 2]) -> Run {
+        let line = self.on(which);
+        let inside = line.iter().enumerate().map(|(i, p)| (i as f64, *p));
+        let inside = inside.filter(|(t, _)| *t > from && *t < to);
+        let mut on = vec![at(&line, from)];
+        on.extend(inside.map(|(_, p)| p));
+        on.push(at(&line, to));
+        Run {
+            chart: self.charts.get(which).copied().unwrap_or(0),
+            on,
+        }
+    }
+
     /// Which of its sheets `sheet` is.
     pub(super) fn which(&self, sheet: usize) -> Option<usize> {
         self.sheets.iter().position(|s| *s == sheet)
@@ -958,6 +994,7 @@ pub fn stretches(
                 nearest,
                 past: [a.past, b.past],
                 ends: span.map(|t| end_at(laid, shared, &lines, of, t)),
+                lines: [0, 1].map(|which| s.run(which, span)),
             });
         }
         on_curve.push([from, taken.stretches.len()]);
@@ -1306,9 +1343,39 @@ impl Taken {
         far
     }
 
-    /// Whether the sheet `cut.0`, cut by `cut.1` along the stretch `i`, has it there; `None` where it
-    /// is not cut along that.
+    /// Whether the sheet `cut.0`, cut by `cut.1` along the stretch `i`, has that or another that cuts
+    /// it in the same line there; `None` where it is not cut along that.
     fn closed(&self, kept: &Kept, far: &Far, cut: (usize, usize), i: usize) -> Option<bool> {
+        let closed = self.closed_by(kept, far, cut, i)?;
+        Some(closed || self.closed_beside(kept, far, cut, i))
+    }
+
+    /// Whether a third sheet that cuts `cut.0` runs along the stretch `i` and is there. Lines nearer
+    /// to each other than they are known are one ([`super::sheet_cells`]): a flat sheet across the last
+    /// few degrees of a round one closes them, though the round one ends short of them.
+    fn closed_beside(&self, kept: &Kept, far: &Far, cut: (usize, usize), i: usize) -> bool {
+        let of = |i: usize| {
+            let (s, m) = (self.stretches.get(i)?, self.measured.get(i)?);
+            let which = s.on.iter().position(|x| x.sheet == cut.0)?;
+            let other = s.on.get(1 - which)?.sheet;
+            Some((other, m.lines.get(which)?))
+        };
+        let Some((_, line)) = of(i) else {
+            return false;
+        };
+        let near = 2.0 * self.near.get(cut.0).copied().unwrap_or(0.0);
+        (0..self.stretches.len()).any(|j| {
+            of(j).is_some_and(|(z, theirs)| {
+                z != cut.1
+                    && line.chart == theirs.chart
+                    && line.on.iter().all(|p| off(&theirs.on, *p) <= near)
+                    && self.closed_by(kept, far, (cut.0, z), j) == Some(true)
+            })
+        })
+    }
+
+    /// [`Taken::closed`] by the sheet `cut.1` alone.
+    fn closed_by(&self, kept: &Kept, far: &Far, cut: (usize, usize), i: usize) -> Option<bool> {
         let (s, m) = (self.stretches.get(i)?, self.measured.get(i)?);
         let which = s.on.iter().position(|x| x.sheet == cut.0)?;
         let (x, y) = (s.on.get(which)?, s.on.get(1 - which)?);
@@ -1368,18 +1435,24 @@ impl Taken {
         (run, closed)
     }
 
-    /// The middle of the longest part of these stretches that is on one curve.
+    /// The middle of the longest part of these stretches that is on one curve, in one piece: of a
+    /// closed curve they may be its start and its end, with all between them left out.
     fn middle(&self, run: &BTreeSet<usize>, shared: &[Shared]) -> Option<OnCurve> {
-        let mut spans: BTreeMap<usize, [f64; 2]> = BTreeMap::new();
-        for m in run.iter().filter_map(|i| self.measured.get(*i)) {
-            let [a, b] = spans.entry(m.shared).or_insert(m.span);
-            (*a, *b) = (a.min(m.span[0]), b.max(m.span[1]));
+        let of = run.iter().filter_map(|i| self.measured.get(*i));
+        let mut spans: Vec<(usize, [f64; 2])> = of.map(|m| (m.shared, m.span)).collect();
+        spans.sort_by(|(i, [a, _]), (j, [b, _])| i.cmp(j).then(a.total_cmp(b)));
+        let mut pieces: Vec<(usize, [f64; 2])> = Vec::new();
+        for (of, [a, b]) in spans {
+            match pieces.last_mut() {
+                Some((last, [_, end])) if *last == of && a <= *end => *end = end.max(b),
+                _ => pieces.push((of, [a, b])),
+            }
         }
-        let long = |(of, [a, b]): &(&usize, &[f64; 2])| {
-            let ends = shared.get(**of).map(|s| (s.place(0, *a), s.place(0, *b)));
-            ends.map_or(0.0, |(p, q)| dist(p, q))
+        let long = |(of, span): &(usize, [f64; 2])| {
+            let on = shared.get(*of).map(|s| s.run(0, *span).on);
+            on.map_or(0.0, |on| length(&on))
         };
-        let longest = spans.iter().max_by(|a, b| long(a).total_cmp(&long(b)));
+        let longest = pieces.iter().max_by(|a, b| long(a).total_cmp(&long(b)));
         longest.map(|(of, [a, b])| (*of, 0.5 * (a + b)))
     }
 
@@ -1440,7 +1513,8 @@ impl Taken {
             .enumerate()
             .map(|(i, c)| c.staying(|_| true, |z| met.cuts.contains(&(i, z))))
             .collect();
-        let mut apart: BTreeMap<[usize; 2], (f64, OnCurve)> = BTreeMap::new();
+        // By the two sheets, the smallest gap between them, how long the stretch is, and its place.
+        let mut apart: BTreeMap<[usize; 2], (f64, f64, OnCurve)> = BTreeMap::new();
         for (s, m) in self.stretches.iter().zip(&self.measured) {
             let [a, b] = &s.on;
             let met_already =
@@ -1457,13 +1531,16 @@ impl Taken {
             if !s.near || !(both || passed(a, b) || passed(b, a)) {
                 continue;
             }
-            let here = (s.gap, (m.shared, m.nearest.0));
+            let long = m.lines.first().map_or(0.0, |l| length(&l.on));
+            let here = (s.gap, long, m.near_place());
             let first = apart.entry([a.sheet, b.sheet]).or_insert(here);
-            if here.0 < first.0 {
+            // Of several as near, the longest, whichever way the curve runs.
+            let as_near = (here.0 - first.0).abs() <= 1e-9 * (1.0 + first.0);
+            if as_near && here.1 > first.1 || !as_near && here.0 < first.0 {
                 *first = here;
             }
         }
-        left.extend(apart.into_iter().map(|(of, (_, p))| Left::Apart(of, p)));
+        left.extend(apart.into_iter().map(|(of, (.., p))| Left::Apart(of, p)));
         left
     }
 }
