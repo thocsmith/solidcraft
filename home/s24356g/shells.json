@@ -1,0 +1,2860 @@
+{
+ "cases": [
+  {
+   "name": "wall ends inside",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SFloor",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        60
+       ],
+       [
+        0,
+        60
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SFloor",
+      "body_name": "Floor"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SWall",
+      "plane": {
+       "origin": [
+        20,
+        30,
+        0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        -0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        60.0,
+        0
+       ],
+       [
+        60.0,
+        30
+       ],
+       [
+        0,
+        30
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SWall",
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "Floor",
+       "Wall"
+      ],
+      "divide_faces": true
+     }
+    }
+   ],
+   "want": {
+    "shells": 1
+   },
+   "today": null
+  },
+  {
+   "name": "walls stitched to the floor's side first",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SFloor",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        60
+       ],
+       [
+        0,
+        60
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SFloor",
+      "body_name": "Floor"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SBack",
+      "plane": {
+       "origin": [
+        20,
+        0,
+        0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        -0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        60.0,
+        0
+       ],
+       [
+        60.0,
+        30
+       ],
+       [
+        0,
+        30
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SBack",
+      "body_name": "Back"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSide",
+      "plane": {
+       "origin": [
+        80,
+        0,
+        0
+       ],
+       "x_dir": [
+        0.0,
+        1.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        30.0,
+        0
+       ],
+       [
+        30.0,
+        30
+       ],
+       [
+        0,
+        30
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SSide",
+      "body_name": "Side"
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "Floor",
+       "Back",
+       "Side"
+      ]
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "Floor"
+      ],
+      "divide_faces": true
+     }
+    }
+   ],
+   "want": {
+    "shells": 1
+   },
+   "today": null
+  },
+  {
+   "name": "walls stitched to each other first",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SFloor",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        60
+       ],
+       [
+        0,
+        60
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SFloor",
+      "body_name": "Floor"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SBack",
+      "plane": {
+       "origin": [
+        20,
+        0,
+        0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        -0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        60.0,
+        0
+       ],
+       [
+        60.0,
+        30
+       ],
+       [
+        0,
+        30
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SBack",
+      "body_name": "Back"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SSide",
+      "plane": {
+       "origin": [
+        80,
+        0,
+        0
+       ],
+       "x_dir": [
+        0.0,
+        1.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        30.0,
+        0
+       ],
+       [
+        30.0,
+        30
+       ],
+       [
+        0,
+        30
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SSide",
+      "body_name": "Side"
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "Back",
+       "Side"
+      ]
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "Floor",
+       "Back"
+      ],
+      "divide_faces": true
+     }
+    }
+   ],
+   "want": {
+    "shells": 1
+   },
+   "today": null
+  },
+  {
+   "name": "fin on a tube's seam",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "STube",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 10
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "STube",
+      "distance": 100,
+      "body_name": "Tube"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SFin",
+      "plane": {
+       "origin": [
+        10,
+        0,
+        20
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        60
+       ],
+       [
+        0,
+        60
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SFin",
+      "body_name": "Fin"
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "Tube",
+       "Fin"
+      ],
+      "divide_faces": true
+     }
+    }
+   ],
+   "want": {
+    "shells": 1
+   },
+   "today": null
+  },
+  {
+   "name": "star, then Extend",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SA",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        -0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40.0,
+        0
+       ],
+       [
+        40.0,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SA",
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        0.0,
+        1.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40.0,
+        0
+       ],
+       [
+        40.0,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SC",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        -0.6,
+        -0.8,
+        0
+       ],
+       "y_dir": [
+        -0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40.0,
+        0
+       ],
+       [
+        40.0,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SC",
+      "body_name": "C"
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "A",
+       "B",
+       "C"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "A",
+      "edges": [
+       [
+        40,
+        0,
+        10
+       ]
+      ],
+      "distance": 5
+     }
+    }
+   ],
+   "want": {
+    "shells": 2
+   },
+   "today": 2
+  },
+  {
+   "name": "star, then Reverse Normal",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SA",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        -0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40.0,
+        0
+       ],
+       [
+        40.0,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SA",
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        0.0,
+        1.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40.0,
+        0
+       ],
+       [
+        40.0,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SC",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        -0.6,
+        -0.8,
+        0
+       ],
+       "y_dir": [
+        -0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40.0,
+        0
+       ],
+       [
+        40.0,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SC",
+      "body_name": "C"
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "A",
+       "B",
+       "C"
+      ]
+     }
+    },
+    {
+     "command": "surface.reverse_normal",
+     "params": {
+      "body": "A"
+     }
+    }
+   ],
+   "want": {
+    "shells": 2
+   },
+   "today": 2
+  },
+  {
+   "name": "star, then a plain Stitch of it alone",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SA",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        -0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40.0,
+        0
+       ],
+       [
+        40.0,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SA",
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        0.0,
+        1.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40.0,
+        0
+       ],
+       [
+        40.0,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SC",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        -0.6,
+        -0.8,
+        0
+       ],
+       "y_dir": [
+        -0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40.0,
+        0
+       ],
+       [
+        40.0,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SC",
+      "body_name": "C"
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "A",
+       "B",
+       "C"
+      ]
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "A"
+      ]
+     }
+    }
+   ],
+   "want": {
+    "shells": 2
+   },
+   "today": 2
+  },
+  {
+   "name": "star of four, one Stitch at a time",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SA",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        -0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40.0,
+        0
+       ],
+       [
+        40.0,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SA",
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        0.0,
+        1.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40.0,
+        0
+       ],
+       [
+        40.0,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SC",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        -0.6,
+        -0.8,
+        0
+       ],
+       "y_dir": [
+        -0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40.0,
+        0
+       ],
+       [
+        40.0,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SC",
+      "body_name": "C"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SD",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        0.6,
+        -0.8,
+        0
+       ],
+       "y_dir": [
+        -0.0,
+        -0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40.0,
+        0
+       ],
+       [
+        40.0,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SD",
+      "body_name": "D"
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "A",
+       "B"
+      ]
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "A",
+       "C"
+      ]
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "A",
+       "D"
+      ]
+     }
+    }
+   ],
+   "want": {
+    "shells": 2
+   },
+   "today": 2
+  },
+  {
+   "name": "star, then Offset of all three",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SA",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        -0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40.0,
+        0
+       ],
+       [
+        40.0,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SA",
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        0.0,
+        1.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40.0,
+        0
+       ],
+       [
+        40.0,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SC",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        -0.6,
+        -0.8,
+        0
+       ],
+       "y_dir": [
+        -0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40.0,
+        0
+       ],
+       [
+        40.0,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SC",
+      "body_name": "C"
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "A",
+       "B",
+       "C"
+      ]
+     }
+    },
+    {
+     "command": "surface.offset",
+     "params": {
+      "body": "A",
+      "faces": [
+       [
+        20,
+        0,
+        10
+       ],
+       [
+        0,
+        20,
+        10
+       ],
+       [
+        -12,
+        -16,
+        10
+       ]
+      ],
+      "distance": 0,
+      "body_name": "Off"
+     }
+    }
+   ],
+   "want": {
+    "shells": 2
+   },
+   "today": 2
+  },
+  {
+   "name": "star, then Move",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SA",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        -0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40.0,
+        0
+       ],
+       [
+        40.0,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SA",
+      "body_name": "A"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        0.0,
+        1.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40.0,
+        0
+       ],
+       [
+        40.0,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SC",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        -0.6,
+        -0.8,
+        0
+       ],
+       "y_dir": [
+        -0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40.0,
+        0
+       ],
+       [
+        40.0,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SC",
+      "body_name": "C"
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "A",
+       "B",
+       "C"
+      ]
+     }
+    },
+    {
+     "command": "solid.move",
+     "params": {
+      "bodies": [
+       "A"
+      ],
+      "translate": [
+       5,
+       0,
+       0
+      ]
+     }
+    }
+   ],
+   "want": {
+    "shells": 1
+   },
+   "today": 1
+  },
+  {
+   "name": "wall inside a floor, then a plain Stitch of it alone",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SFloor",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        60
+       ],
+       [
+        0,
+        60
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SFloor",
+      "body_name": "Floor"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SWall",
+      "plane": {
+       "origin": [
+        20,
+        30,
+        0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        -0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        60.0,
+        0
+       ],
+       [
+        60.0,
+        30
+       ],
+       [
+        0,
+        30
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SWall",
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "Floor",
+       "Wall"
+      ],
+      "divide_faces": true
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "Floor"
+      ]
+     }
+    }
+   ],
+   "want": {
+    "shells": 2
+   },
+   "today": null
+  },
+  {
+   "name": "wall inside a floor, then Extend",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SFloor",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        60
+       ],
+       [
+        0,
+        60
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SFloor",
+      "body_name": "Floor"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SWall",
+      "plane": {
+       "origin": [
+        20,
+        30,
+        0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        -0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        60.0,
+        0
+       ],
+       [
+        60.0,
+        30
+       ],
+       [
+        0,
+        30
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SWall",
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "Floor",
+       "Wall"
+      ],
+      "divide_faces": true
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Floor",
+      "edges": [
+       [
+        50,
+        0,
+        0
+       ]
+      ],
+      "distance": 5
+     }
+    }
+   ],
+   "want": {
+    "shells": 2
+   },
+   "today": null
+  },
+  {
+   "name": "U floor, on one leg",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SFloor",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        60
+       ],
+       [
+        60,
+        60
+       ],
+       [
+        60,
+        20
+       ],
+       [
+        40,
+        20
+       ],
+       [
+        40,
+        60
+       ],
+       [
+        0,
+        60
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SFloor",
+      "body_name": "Floor"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SWall",
+      "plane": {
+       "origin": [
+        0,
+        40,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        10,
+        0
+       ],
+       [
+        30,
+        0
+       ],
+       [
+        30,
+        30
+       ],
+       [
+        10,
+        30
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SWall",
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "Floor",
+       "Wall"
+      ],
+      "divide_faces": true
+     }
+    }
+   ],
+   "want": {
+    "shells": 1
+   },
+   "today": "2 (without the option)"
+  },
+  {
+   "name": "U floor, over the gap",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SFloor",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        60
+       ],
+       [
+        60,
+        60
+       ],
+       [
+        60,
+        20
+       ],
+       [
+        40,
+        20
+       ],
+       [
+        40,
+        60
+       ],
+       [
+        0,
+        60
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SFloor",
+      "body_name": "Floor"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SWall",
+      "plane": {
+       "origin": [
+        0,
+        40,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        10,
+        0
+       ],
+       [
+        50,
+        0
+       ],
+       [
+        50,
+        30
+       ],
+       [
+        10,
+        30
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SWall",
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "Floor",
+       "Wall"
+      ],
+      "divide_faces": true
+     }
+    }
+   ],
+   "want": {
+    "shells": 1
+   },
+   "today": "2 (without the option)"
+  },
+  {
+   "name": "U floor, past both sides",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SFloor",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        60
+       ],
+       [
+        60,
+        60
+       ],
+       [
+        60,
+        20
+       ],
+       [
+        40,
+        20
+       ],
+       [
+        40,
+        60
+       ],
+       [
+        0,
+        60
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SFloor",
+      "body_name": "Floor"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SWall",
+      "plane": {
+       "origin": [
+        0,
+        40,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -10,
+        0
+       ],
+       [
+        50,
+        0
+       ],
+       [
+        50,
+        30
+       ],
+       [
+        -10,
+        30
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SWall",
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "Floor",
+       "Wall"
+      ],
+      "divide_faces": true
+     }
+    }
+   ],
+   "want": {
+    "shells": 1
+   },
+   "today": "2 (without the option)"
+  },
+  {
+   "name": "U floor, on both legs",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SFloor",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        60
+       ],
+       [
+        60,
+        60
+       ],
+       [
+        60,
+        20
+       ],
+       [
+        40,
+        20
+       ],
+       [
+        40,
+        60
+       ],
+       [
+        0,
+        60
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SFloor",
+      "body_name": "Floor"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SWall",
+      "plane": {
+       "origin": [
+        0,
+        40,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        10,
+        0
+       ],
+       [
+        90,
+        0
+       ],
+       [
+        90,
+        30
+       ],
+       [
+        10,
+        30
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SWall",
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "Floor",
+       "Wall"
+      ],
+      "divide_faces": true
+     }
+    }
+   ],
+   "want": {
+    "shells": 1
+   },
+   "today": "2 (without the option)"
+  }
+ ]
+}
