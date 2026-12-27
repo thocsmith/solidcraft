@@ -587,8 +587,8 @@ fn a_saved_loft_keeps_its_net_until_its_sections_change() {
 /// A loft an older release adds to a design that this one has saved keeps the union it was made on
 /// (`CodeRabbit` on #35144). That release keeps the design's `format_pending` and writes the loft
 /// without `union_knots`, with an Edit Face that moves its lower side on the 2 x 9 union. Opened
-/// here again both build on that net; with the field false, the loft has its 2 x 6 points and the
-/// Edit Face is refused.
+/// here again both build and the loft has that net. With the field false it has its 2 x 6 points;
+/// the edit, whose side no other face shares, then follows onto that net.
 #[test]
 fn a_loft_an_older_release_adds_to_a_design_saved_here_keeps_its_union() {
     fn loft(design: &mut Value) -> &mut Value {
@@ -609,11 +609,20 @@ fn a_loft_an_older_release_adds_to_a_design_saved_here_keeps_its_union() {
     assert!(sections_and_union(&again).1);
     assert_eq!(errors(&again), Vec::<String>::new());
     assert!((area(&again, "Wall") - dented).abs() <= 1e-9 * dented, "{} vs {dented}", area(&again, "Wall"));
+    // The loft's own net, without the edit on it.
+    let along = |mut s: Session| {
+        run(&mut s, "timeline.delete", json!({"features": ["Dent"]}));
+        let net = run(&mut s, "model.control_net", json!({"body": "Wall", "face": {"index": 0}}));
+        let (u, v) = (net["count"]["u"].as_u64().unwrap(), net["count"]["v"].as_u64().unwrap());
+        [u.min(v), u.max(v)]
+    };
+    assert_eq!(along(again), [2, 9], "the union");
 
     loft(&mut design)["union_knots"] = json!(false);
     let off = open(&design);
     assert!(!sections_and_union(&off).1);
-    assert_eq!(errors(&off).len(), 1, "{:?}", errors(&off));
+    assert_eq!(errors(&off), Vec::<String>::new());
+    assert_eq!(along(off), [2, 6], "the knots its sections need");
 }
 
 /// The mark goes by what a section picks, not by how the pick is written. Closed splines given as
