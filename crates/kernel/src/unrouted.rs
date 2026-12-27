@@ -260,6 +260,11 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
     solidcraft_kernel_solidcore::sheets_meeting(listed, extend)
 }
 
+/// [`solidcraft_kernel_solidcore::sheet_runs_off`]. It changes no result, so it marks no family.
+pub fn sheet_runs_off(own: &Body, drawn: &Body, others: &[&Body], by: &[usize], told: &[Vec3]) -> Result<Vec<crate::RunsOff>> {
+    solidcraft_kernel_solidcore::sheet_runs_off(own, drawn, others, by, told)
+}
+
 /// [`solidcraft_kernel_solidcore::trim_by_met_sheet`], marking the Split operation's family used.
 pub fn trim_by_met_sheet(x: &Body, whole: &Body, other: &Body, keep: TrimKeep) -> Result<MetCut> {
     let _ = which(OpKind::Split);

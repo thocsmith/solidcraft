@@ -9,7 +9,7 @@
 //! were continued ([`met_as_grown`]): the ones that are cut, and that cut.
 
 use solidcore_record::Vec3;
-use solidcraft_kernel_api::op_values::EndShort;
+use solidcraft_kernel_api::op_values::{EndShort, RunsOff};
 use solidcraft_smlib::trim::{Kind, Listed, Meeting, Meets, Note};
 
 use crate::body::Body;
@@ -92,6 +92,24 @@ fn told<T: Default>(asked: Result<T>) -> Result<T> {
         Err(e) if !work_stopped(&e) => Ok(T::default()),
         asked => asked,
     }
+}
+
+/// Where `own`, what a trim left of `drawn` after it was extended, runs off those of `others` it was trimmed
+/// by (`by`, by their places, the first to name first): the parts of its free edges that the extension
+/// brought to one of them and that lie on none of the others, but for those with a place of `told` on
+/// them. Asked only to tell the user.
+///
+/// # Errors
+/// A sheet that is a mesh or has no faces, a point the kernel can't measure; a stop.
+pub fn sheet_runs_off(own: &Body, drawn: &Body, others: &[&Body], by: &[usize], told: &[Vec3]) -> Result<Vec<RunsOff>> {
+    let near = others.iter().copied().chain([own, drawn]).map(|b| b.tolerance().max(4e-6 * b.size())).fold(1e-9, f64::max);
+    let sheets = others.iter().map(|b| crate::native::smlib_body(b)).collect::<Result<Vec<_>>>()?;
+    let told: Vec<[f64; 3]> = told.iter().map(|p| [p.x, p.y, p.z]).collect();
+    let (own, drawn) = (crate::native::smlib_body(own)?, crate::native::smlib_body(drawn)?);
+    let sheets: Vec<&solidcraft_smlib::Brep> = sheets.iter().collect();
+    let found = solidcraft_smlib::trim::sheet_overhangs(&own, &drawn, &sheets, by, &told, near);
+    let found = found.map_err(|e| crate::smlib_error("trim: where a surface runs off the others", e))?;
+    Ok(found.into_iter().map(|o| RunsOff { on: o.on, at: o.at.map(Vec3::from), long: o.long }).collect())
 }
 
 /// Without Extend, refuses two of `listed` that stop short of each other where `met` leaves them apart
@@ -294,6 +312,31 @@ mod tests {
         let e = told::<Vec<usize>>(Err(KernelError::Stopped("cancelled".into()))).unwrap_err();
         assert!(matches!(e, KernelError::Stopped(_)), "{e}");
         assert_eq!(told(Ok(vec![3])).unwrap(), [3]);
+    }
+
+    /// A wall 40 wide brought down 3 to a base 25 wide runs 15 past it. Stopped at its first check for a stop,
+    /// half way and at its last, the question ends as a stop.
+    #[test]
+    fn a_wall_past_the_side_of_a_base_is_found_and_a_stop_is_one() {
+        let upright = Plane::new(Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 1.0)).unwrap();
+        let base = rect(&Plane::XY, [0.0, -5.0], [25.0, 5.0]);
+        let (own, drawn) = (rect(&upright, [0.0, 0.0], [40.0, 20.0]), rect(&upright, [0.0, 3.0], [40.0, 20.0]));
+        let asked = |limit: u64| {
+            let counted = || (sheet_runs_off(&own, &drawn, &[&base], &[0], &[]), solidcraft_smlib::stop::token().and_then(|t| t.polls()).unwrap());
+            solidcraft_smlib::stop::within_polls(limit, counted).0
+        };
+        let (before, _) = asked(u64::MAX);
+        let (whole, checks) = asked(u64::MAX);
+        for got in [before, whole] {
+            let got = got.unwrap();
+            let [RunsOff { on: 0, at: Some(at), long }] = got.as_slice() else { panic!("{got:?}") };
+            assert!((*at - Vec3::new(25.0, 0.0, 0.0)).len() < 1e-6 && (long - 15.0).abs() < 1e-6, "{got:?}");
+        }
+        assert!(checks > 2, "{checks}");
+        for limit in [1, checks / 2, checks] {
+            let e = asked(limit).0.err().unwrap_or_else(|| panic!("{limit} of {checks}: an answer"));
+            assert!(matches!(e, KernelError::Stopped(_)), "{limit} of {checks}: {e}");
+        }
     }
 
     /// Two walls 3 over a base: stopped at its first check for a stop, half way and at its last, the

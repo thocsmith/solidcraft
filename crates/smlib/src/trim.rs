@@ -300,7 +300,15 @@ pub struct Listed<'a> {
     pub straight: bool,
 }
 
+pub use solidcore_ops::sheet_overhang::SheetOverhang;
 pub use solidcore_ops::sheets_meeting::{Kind, Meeting, Meets, Note};
+
+/// Where `own`, what a trim left of the sheet `drawn` it extended first, runs off those of `others` it was
+/// trimmed by (`by`, by their places), over none of the others within `tol`, but for parts with a
+/// place of `told` on them: solidcore's `sheet_overhangs`.
+pub fn sheet_overhangs(own: &Brep, drawn: &Brep, others: &[&Brep], by: &[usize], told: &[[f64; 3]], tol: f64) -> Result<Vec<SheetOverhang>> {
+    core::trim::sheet_overhangs([own, drawn], others, by, told, tol)
+}
 
 /// How the sheets of a list trimmed by one another meet, and how far each is continued first
 /// (`extend`), with only the cuts `among` where it is given: solidcore's `sheets_meeting`.

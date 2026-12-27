@@ -339,3 +339,19 @@ pub(crate) fn sheets_meeting(
     let inputs: Vec<(&'static str, &Body)> = given.iter().map(|s| ("sheet", s.body)).collect();
     ops_as("sheets_meeting", &inputs, refused, || solidcore_ops::sheets_meeting::sheets_meeting(&given, extend, among))
 }
+
+/// Where an extended sheet, `own` after the trim and `drawn` before it, runs off the others: solidcore-ops'
+/// [`solidcore_ops::sheet_overhang::sheet_overhangs`].
+pub(crate) fn sheet_overhangs(
+    [own, drawn]: [&crate::Brep; 2],
+    others: &[&crate::Brep],
+    by: &[usize],
+    told: &[[f64; 3]],
+    tol: f64,
+) -> Result<Vec<solidcore_ops::sheet_overhang::SheetOverhang>> {
+    let others: Vec<&Body> = others.iter().map(|b| b.core()).collect();
+    let trimmed = solidcore_ops::sheet_overhang::Trimmed { own: own.core(), drawn: drawn.core(), others: &others, by };
+    let mut inputs: Vec<(&'static str, &Body)> = vec![("sheet", trimmed.own), ("drawn", trimmed.drawn)];
+    inputs.extend(others.iter().map(|b| ("other", *b)));
+    ops_as("sheet_overhangs", &inputs, refused, || solidcore_ops::sheet_overhang::sheet_overhangs(&trimmed, told, tol))
+}

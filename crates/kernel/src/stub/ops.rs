@@ -1622,6 +1622,14 @@ pub fn sheets_meeting(_listed: &[ListedSheet<'_>], _extend: bool) -> Result<Shee
     refused("mutual trim")
 }
 
+/// Where a sheet extended for a trim runs off those it was trimmed with.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn sheet_runs_off(_own: &Body, _drawn: &Body, _others: &[&Body], _by: &[usize], _told: &[Vec3]) -> Result<Vec<crate::RunsOff>> {
+    refused("mutual trim")
+}
+
 /// What a cut of one of a list of sheets comes to ([`trim_by_met_sheet`]), over the stub body.
 pub type MetCut = solidcraft_kernel_api::op_values::MetCut<Body>;
 

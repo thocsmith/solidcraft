@@ -505,7 +505,7 @@ pub(super) fn eval(
                         .collect();
                     return several_trim(doc, st, i, &picks, &others, *stitch, *extend, sides);
                 }
-                return mutual_trim(doc, st, i, other, keeps, &crate::plain(keep_with), *stitch, *extend, sides);
+                return mutual_trim(doc, st, i, other, keeps, &crate::plain(keep_with), *stitch, *extend, true, sides);
             }
             // A tool face, a cutting sheet and curves are read where they are shown from this
             // feature's component, so the sheet is cut there too (with its points to keep), and
@@ -2475,6 +2475,8 @@ pub(super) struct SeamSides {
     let_go: std::cell::Cell<bool>,
     /// The gap measured beside a side the last trim extended ([`extension_gap`]).
     gap: std::cell::RefCell<Option<ExtensionGap>>,
+    /// Where a surface the last trim extended runs off the other ([`past_notes`]), in their words.
+    past: std::cell::RefCell<Vec<String>>,
 }
 
 /// An extended side of a surface that ends on nothing of the other ([`extension_gap`]).
@@ -2509,6 +2511,7 @@ impl SeamSides {
             free: std::cell::RefCell::default(),
             let_go: std::cell::Cell::default(),
             gap: std::cell::RefCell::default(),
+            past: std::cell::RefCell::default(),
         }
     }
 
@@ -2518,11 +2521,17 @@ impl SeamSides {
         *self.further.borrow_mut() = further;
         *self.free.borrow_mut() = free;
         *self.gap.borrow_mut() = None;
+        self.past.borrow_mut().clear();
     }
 
     /// Keeps the gap measured beside a side that the trim last [`told`](Self::told) extended.
     fn measured(&self, gap: Option<ExtensionGap>) {
         *self.gap.borrow_mut() = gap;
+    }
+
+    /// Keeps where the surfaces the trim last [`told`](Self::told) of run off each other.
+    fn ran_past(&self, notes: Vec<String>) {
+        *self.past.borrow_mut() = notes;
     }
 
     /// Whether a trim extended a surface at a side besides the nearest.
@@ -2543,7 +2552,9 @@ impl SeamSides {
             None => side.note(),
         };
         let measured = gap.iter().flat_map(|gap| gap.notes.iter().cloned());
-        measured.chain(self.further.borrow().iter().filter_map(short)).chain(self.free.borrow().iter().cloned()).collect()
+        let past = self.past.borrow();
+        let short = self.further.borrow().iter().filter_map(short).collect::<Vec<_>>();
+        measured.chain(past.iter().cloned()).chain(short).chain(self.free.borrow().iter().cloned()).collect()
     }
 
     /// What the feature says where it is built with the nearest side alone because `refused`
@@ -2647,7 +2658,7 @@ fn round_seam(
     }
     let i = st.bodies.iter().position(|x| x.name == a.body.0).ok_or_else(|| DocError::Unknown(format!("body `{}`", a.body)))?;
     let before = (trim != FilletTrim::Both).then(|| st.clone());
-    mutual_trim(doc, st, i, &b.body.0, kernel::TrimKeep::Side(a.point.0), &[b.point.0], true, extend, sides)?;
+    mutual_trim(doc, st, i, &b.body.0, kernel::TrimKeep::Side(a.point.0), &[b.point.0], true, extend, false, sides)?;
     // The second body is gone now, so the sewn one may have moved down: find it again by its name.
     let sewn_at = st.bodies.iter().position(|x| x.name == a.body.0).ok_or_else(|| DocError::Invalid("the sewn body is missing".into()))?;
     let Some(sewn) = st.bodies.get(sewn_at).cloned() else { return Err(DocError::Invalid("body".into())) };
@@ -3216,7 +3227,7 @@ fn on_its_cuts(whole: &Body, kept: &Body, places: &[Vec3], tol: f64) -> kernel::
 /// Mutual Trim: the body at `i` and `other` trimmed by each other (each keeping its picks), the
 /// kept pieces sewn into the first when `stitch`; their faces named after the faces they are
 /// pieces of. One that stops short is extended (`extend`) at `sides`, which is told what came of
-/// those besides the nearest.
+/// those besides the nearest, and with `names_past` of where one extended runs off the other.
 fn mutual_trim(
     doc: &Document,
     st: &mut ModelState,
@@ -3226,6 +3237,7 @@ fn mutual_trim(
     keep_with: &[Vec3],
     stitch: bool,
     extend: bool,
+    names_past: bool,
     sides: &SeamSides,
 ) -> Result<()> {
     let j = st.bodies.iter().position(|b| b.name == other).ok_or_else(|| DocError::Unknown(format!("body `{other}`")))?;
@@ -3249,6 +3261,21 @@ fn mutual_trim(
     let (ta, tb, further, free) = kernel::mutual_trim_noted(&first.body, &shown.body, keeps, keeps_with, extend, sides.take, false)?;
     sides.told(further, free);
     let (ta, tb) = (filled_where_still_closed(&a, Traced::step(ta, &[&first]))?, filled_where_still_closed(&b, Traced::step(tb, &[&shown]))?);
+    if extend {
+        // Each is asked of the other. Both answer only where both are flat and each was extended
+        // to the other's plane: the two sides then lie on the one line the planes share, and the
+        // gap between them is one, told of the first. Two sewn along an edge have no such gap.
+        let (of_a, of_b) = ([&first.body, &ta.body], [&shown.body, &tb.body]);
+        let gap = || extension_gap("first", of_a, of_b, &a.name, &b.name).or_else(|| extension_gap("second", of_b, of_a, &b.name, &a.name));
+        let gap = if stitch { None } else { gap() };
+        // That one is all there is to say of a side on nothing of the other.
+        if names_past && gap.is_none() {
+            let of_a = CutSheet { name: &a.name, drawn: &first.body, own: &ta.body, extended: true, by: vec![1] };
+            let of_b = CutSheet { name: &b.name, drawn: &shown.body, own: &tb.body, extended: true, by: vec![0] };
+            sides.ran_past(past_notes(&[of_a, of_b], &[])?);
+        }
+        sides.measured(gap);
+    }
     if stitch {
         let sewn = kernel::stitch(&[&ta.body, &tb.body], 0.0)?;
         // Sewn is an edge between a face of one and a face of the other. Counting edges misses
@@ -3268,14 +3295,6 @@ fn mutual_trim(
         }
         st.bodies.retain(|x| x.name != other);
     } else {
-        if extend {
-            // Each is asked of the other. Both answer only where both are flat and each was extended
-            // to the other's plane: the two sides then lie on the one line the planes share, and the
-            // gap between them is one, told of the first.
-            let (of_a, of_b) = ([&first.body, &ta.body], [&shown.body, &tb.body]);
-            let gap = extension_gap("first", of_a, of_b, &a.name, &b.name);
-            sides.measured(gap.or_else(|| extension_gap("second", of_b, of_a, &b.name, &a.name)));
-        }
         let tb = match placed {
             Some(m) => {
                 let back = crate::mat_inverse(&m).ok_or_else(|| DocError::Invalid(format!("body `{other}`'s placement cannot be inverted")))?;
@@ -3400,7 +3419,14 @@ fn several_trim(
             notes.extend(side.note_between(&format!("`{}`", own.name), &format!("`{}`", other.name)));
         }
     }
-    notes.extend(hanging_notes(&members, &trimmed, &grown, &cut_by, &open)?);
+    let cut: Vec<CutSheet> = members
+        .iter()
+        .zip(&trimmed)
+        .zip(grown.iter().zip(cut_by))
+        .map(|(((_, b, _, shown, _), own), (extended, by))| CutSheet { name: &b.name, drawn: &shown.body, own: &own.body, extended: *extended, by })
+        .collect();
+    notes.extend(past_notes(&cut, &open)?);
+    drop(cut);
     sides.told(Vec::new(), notes);
     if stitch {
         // One that meets none of the others stays a body of its own.
@@ -3438,173 +3464,85 @@ fn several_trim(
     Ok(())
 }
 
-/// Whether every face of `body` lies on one plane: then that plane.
-fn one_plane(body: &Body) -> Option<Plane> {
-    let plane = body.planar_face(0)?;
-    let others: Vec<usize> = (1..body.face_count()).collect();
-    (others.is_empty() || body.faces_flush_with(0, &others).ok()?.len() == others.len()).then_some(plane)
+/// One of the surfaces of a mutual trim, as [`past_notes`] asks of it.
+struct CutSheet<'a> {
+    /// The name of its body.
+    name: &'a str,
+    /// It as shown, before it was extended.
+    drawn: &'a Body,
+    /// What is left of it.
+    own: &'a Body,
+    /// Whether it may have been extended.
+    extended: bool,
+    /// The places of those that cut it.
+    by: Vec<usize>,
 }
 
-/// Where a surface of a list was extended to the plane of another that it is trimmed by, and an edge
-/// it has there now runs on past that one, over none of the others: a note for each such part. The
-/// trim is as asked; the edge is open there, and may have been meant to close.
-///
-/// `grown` says which of `members` were extended, `cut_by` which cut each, and `trimmed` is what is
-/// left of them. Asked only of straight edges on a flat surface, as a trim of two measures its gap
-/// ([`extension_warnings`]); of what was there as drawn nothing is said. A part with one of the places
-/// `open` on it, each with the surface it is of, is told already. The surfaces are taken by name, so
-/// that the order of the list changes nothing.
+/// Where a surface of a mutual trim, of two or of a list, was extended to another that it is trimmed by,
+/// and an edge it has there now runs on past that one, over none of the others
+/// ([`kernel::sheet_runs_off`]): one note for each two, with every such place. The trim is as asked; the
+/// edge is open there, and may have been meant to close. Of what was there as drawn nothing is said, nor
+/// of a part with one of the places `open` on it, each with the surface it is of, which is told
+/// already. The surfaces are taken by name, so that the order of the picks changes nothing.
 ///
 /// # Errors
 /// A stop. A question that fails says nothing.
-fn hanging_notes(members: &[Member<'_>], trimmed: &[Traced], grown: &[bool], cut_by: &[Vec<usize>], open: &[(usize, Vec3)]) -> Result<Vec<String>> {
-    let name = |k: usize| members.get(k).map_or("", |m| m.1.name.as_str());
-    let mut order: Vec<usize> = (0..members.len()).collect();
-    order.sort_by_key(|k| name(*k));
+fn past_notes(sheets: &[CutSheet<'_>], open: &[(usize, Vec3)]) -> Result<Vec<String>> {
+    let mut order: Vec<usize> = (0..sheets.len()).collect();
+    order.sort_by_key(|k| sheets.get(*k).map(|s| s.name));
     let (mut notes, mut gaps) = (Vec::new(), std::collections::BTreeSet::new());
-    for &k in order.iter().filter(|k| grown.get(**k) == Some(&true)) {
-        let (Some((_, _, _, shown, _)), Some(own)) = (members.get(k), trimmed.get(k)) else { continue };
-        let by: Vec<usize> = order.iter().copied().filter(|l| cut_by.get(k).is_some_and(|by| by.contains(l))).collect();
-        let places: Vec<Vec3> = open.iter().filter(|(of, _)| *of == k).map(|(_, at)| *at).collect();
-        let others: Vec<(usize, &Body)> = order.iter().filter(|l| **l != k).filter_map(|l| Some((*l, &trimmed.get(*l)?.body))).collect();
-        let found = match hanging(&shown.body, &own.body, &others, &by, &places) {
+    for &k in &order {
+        let Some(sheet) = sheets.get(k).filter(|s| s.extended) else { continue };
+        let told: Vec<Vec3> = open.iter().filter(|(of, _)| *of == k).map(|(_, at)| *at).collect();
+        let others: Vec<(usize, &CutSheet)> = order.iter().filter(|l| **l != k).filter_map(|l| Some((*l, sheets.get(*l)?))).collect();
+        let bodies: Vec<&Body> = others.iter().map(|(_, other)| other.own).collect();
+        let by: Vec<usize> = others.iter().enumerate().filter(|(_, (l, _))| sheet.by.contains(l)).map(|(place, _)| place).collect();
+        let found = match kernel::sheet_runs_off(sheet.own, sheet.drawn, &bodies, &by, &told).map_err(DocError::from) {
             Err(e) if !stopped(&e) => continue,
             found => found?,
         };
-        for Hanging { on, at, long } in found {
-            let (this, that) = (name(k), name(on));
-            if let Some(at) = at {
-                notes.push(format!(
-                    "extended `{this}` runs {} mm past the side of `{that}` at {}: its edge there is left open",
-                    show_mm(long),
-                    seam_point(at)
-                ));
-                continue;
-            }
+        for (place, (l, other)) in others.iter().enumerate() {
+            let here = || found.iter().filter(|part| part.on == place);
+            let places: Vec<(Vec3, f64)> = here().filter_map(|part| Some((part.at?, part.long))).collect();
+            notes.extend(runs_past(sheet.name, other.name, places));
             // Two that were both extended and miss each other leave one gap.
-            if gaps.insert([k.min(on), k.max(on)]) {
-                let other = trimmed.get(on).map(|t| &t.body);
-                let told = other.and_then(|other| extension_warnings(&shown.body, &own.body, other, this, that));
-                notes.extend(told.map_or_else(|| vec![format!("there is an open gap between extended `{this}` and `{that}`")], |(notes, _)| notes));
+            if here().any(|part| part.at.is_none()) && gaps.insert([k.min(*l), k.max(*l)]) {
+                let told = extension_warnings(sheet.drawn, sheet.own, other.own, sheet.name, other.name);
+                let open = || vec![format!("there is an open gap between extended `{}` and `{}`", sheet.name, other.name)];
+                notes.extend(told.map_or_else(open, |(notes, _)| notes));
             }
         }
     }
     Ok(notes)
 }
 
-/// A part of an edge of an extended surface that lies on nothing ([`hanging`]).
-struct Hanging {
-    /// The surface on whose plane it is, by its place in the list.
-    on: usize,
-    /// Where it leaves that surface; none where it is on it nowhere.
-    at: Option<Vec3>,
-    /// How long it is.
-    long: f64,
-}
+/// How many places [`runs_past`] names.
+const PLACES_NAMED: usize = 3;
 
-/// The parts of the straight free edges of `own`, what is left of `shown` as it was extended, that lie on the
-/// plane of one of `by` and on none of `others`, by their places in the list, nor on `shown`. None that
-/// one of `told` is on.
-fn hanging(shown: &Body, own: &Body, others: &[(usize, &Body)], by: &[usize], told: &[Vec3]) -> Result<Vec<Hanging>> {
-    use cad_geom::plane_geom;
-
-    let tol = others.iter().map(|(_, b)| *b).chain([own]).map(|b| b.tolerance().max(4e-6 * b.size())).fold(1e-9, f64::max);
-    let on = |body: &Body, p: Vec3| -> Result<bool> {
-        let faces: Vec<usize> = (0..body.face_count()).collect();
-        let near = kernel::point_closest(p, body, kernel::Members::Faces(&faces))?;
-        Ok(near.is_some_and(|near| near.distance <= tol))
+/// That extended `name` runs past `other` at `places`, each where it leaves that and for how long: the
+/// longest first. `None` where there are none.
+fn runs_past(name: &str, other: &str, mut places: Vec<(Vec3, f64)>) -> Option<String> {
+    // To a thousandth, as the places are, but never to nothing.
+    let mm = |long: f64| {
+        let near = (long * 1000.0).round() / 1000.0;
+        show_mm(if near > 0.0 { near } else { long })
     };
-    let on_any = |p: Vec3| -> Result<bool> {
-        for (_, other) in others {
-            if on(other, p)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    };
-    let planes: Vec<(usize, &Body, Plane)> =
-        others.iter().filter(|(l, _)| by.contains(l)).filter_map(|(l, b)| Some((*l, *b, one_plane(b)?))).collect();
-    let mut found = Vec::new();
-    for edge in own.rim_edges(&(0..own.face_count()).collect::<Vec<_>>())? {
-        let Some(line) = own.edge_line(edge) else { continue };
-        let (start, end) = (line.start, line.end);
-        let long = start.dist(end);
-        let flat: Vec<_> = planes.iter().filter(|(.., plane)| plane_geom::segment_on_plane(plane, [start, end], tol)).collect();
-        // Shorter than this is one place.
-        let least = 20.0 * tol;
-        if flat.is_empty() || long <= least {
-            continue;
-        }
-        let at = |t: f64| start.lerp(end, t);
-        // Where the others' edges end or cross it, and evenly between.
-        let mut known = vec![0.0, 1.0];
-        for (_, other) in others {
-            for line in (0..other.edge_count()).filter_map(|e| other.edge_line(e)) {
-                known.extend(plane_geom::segment_places([start, end], [line.start, line.end], tol));
-            }
-        }
-        let mut stops = known.clone();
-        stops.extend((1..EDGE_STEPS).map(|i| f64::from(i) / f64::from(EDGE_STEPS)));
-        stops.sort_by(f64::total_cmp);
-        stops.dedup_by(|a, b| (*a - *b) * long <= tol);
-        let mut runs: Vec<[f64; 2]> = Vec::new();
-        let hangs = |t: f64| -> Result<bool> { Ok(!on_any(at(t))? && !on(shown, at(t))?) };
-        for (a, b) in stops.iter().zip(stops.iter().skip(1)) {
-            if (b - a) * long <= 4.0 * tol || !hangs(a.midpoint(*b))? {
-                continue;
-            }
-            match runs.last_mut().filter(|run| (a - run[1]) * long <= 4.0 * tol) {
-                Some(run) => run[1] = *b,
-                None => runs.push([*a, *b]),
-            }
-        }
-        for [mut a, mut b] in runs {
-            // An end that no straight edge gives is somewhere within the step beside it.
-            let step = 1.0 / f64::from(EDGE_STEPS);
-            let given = |t: f64| known.iter().any(|k| (k - t).abs() * long <= 4.0 * tol);
-            let inside = a.midpoint(b);
-            for (end, out) in [(&mut a, -step), (&mut b, step)] {
-                if !given(*end) {
-                    let (mut off, mut on) = ((*end + out).clamp(0.0, 1.0), inside);
-                    for _ in 0..40 {
-                        let half = off.midpoint(on);
-                        if hangs(half)? { on = half } else { off = half }
-                    }
-                    *end = on;
-                }
-            }
-            if (b - a) * long <= least {
-                continue;
-            }
-            let named = |p: &Vec3| plane_geom::place_on_segment([start, end], *p, 4.0 * tol).is_some_and(|t| t >= a && t <= b);
-            if told.iter().any(named) {
-                continue;
-            }
-            // The one it runs past, at the end where it leaves that; of several the first.
-            let mut ends = [at(a), at(b)];
-            ends.sort_by(|p, q| p.x.total_cmp(&q.x).then(p.y.total_cmp(&q.y)).then(p.z.total_cmp(&q.z)));
-            let mut leaves = None;
-            for (l, other, _) in &flat {
-                for p in ends {
-                    if leaves.is_none() && on(other, p)? {
-                        leaves = Some((*l, p));
-                    }
-                }
-            }
-            let part = (b - a) * long;
-            match (leaves, flat.first()) {
-                (Some((l, p)), _) => found.push(Hanging { on: l, at: Some(p), long: part }),
-                (None, Some((l, ..))) => found.push(Hanging { on: *l, at: None, long: part }),
-                (None, None) => {}
-            }
-        }
+    let thousandths = |long: f64| (long * 1000.0).round();
+    places.sort_by(|(_, a), (_, b)| thousandths(*b).total_cmp(&thousandths(*a)));
+    if let [(at, long)] = places.as_slice() {
+        return Some(format!(
+            "extended `{name}` runs {} mm past the side of `{other}` at {}: its edge there is left open",
+            mm(*long),
+            seam_point(*at)
+        ));
     }
-    Ok(found)
+    let named: Vec<String> = places.iter().take(PLACES_NAMED).map(|(at, long)| format!("{} mm at {}", mm(*long), seam_point(*at))).collect();
+    let more = if places.len() > PLACES_NAMED { ", ..." } else { "" };
+    let places = places.len();
+    (places > 0).then(|| {
+        format!("extended `{name}` runs past the side of `{other}` at {places} places ({}{more}): its edges there are left open", named.join(", "))
+    })
 }
-
-/// In how many parts an edge is looked at besides where straight edges of the others end or cross it: a
-/// curved one leaves it anywhere.
-const EDGE_STEPS: u32 = 16;
 
 /// Whether the point `at` of a side of the `k`-th of the surfaces `trimmed` by each other is on a
 /// free edge of it still, and on none of the others.
@@ -4743,6 +4681,24 @@ fn say_distance_notes(notes: &[kernel::ExtendNote], d: f64, feature: &str, warni
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One place is told with its length, several in one sentence, the longest first and of more than three
+    /// the first three; a length under a thousandth is told as it is.
+    #[test]
+    fn the_places_where_a_surface_runs_past_another_are_one_sentence() {
+        let at = |y: f64, long: f64| (Vec3::new(0.0, y, 0.0), long);
+        assert_eq!(runs_past("A", "B", Vec::new()), None);
+        let one = |long: f64| runs_past("A", "B", vec![at(5.0, long)]).unwrap();
+        assert_eq!(one(7.000_04), "extended `A` runs 7 mm past the side of `B` at [0, 5, 0]: its edge there is left open");
+        assert!(one(0.000_25).starts_with("extended `A` runs 0.00025 mm past"), "{}", one(0.000_25));
+        let three = runs_past("A", "B", vec![at(1.0, 2.0), at(2.0, 3.0), at(3.0, 2.000_01)]).unwrap();
+        assert_eq!(
+            three,
+            "extended `A` runs past the side of `B` at 3 places (3 mm at [0, 2, 0], 2 mm at [0, 1, 0], 2 mm at [0, 3, 0]): its edges there are left open"
+        );
+        let four = runs_past("A", "B", vec![at(1.0, 1.0), at(2.0, 2.0), at(3.0, 3.0), at(4.0, 4.0)]).unwrap();
+        assert!(four.contains("at 4 places (4 mm at [0, 4, 0], 3 mm at [0, 3, 0], 2 mm at [0, 2, 0], ...): "), "{four}");
+    }
 
     /// A Surface Fillet, extended, of a shelf z = −1 from x = −1 to 8, picked at x = 4, in a V
     /// (−3, 3), (0, −5), (20, 3) short of it at both ends (x, z along y = 2…8), by radius `r`, each

@@ -311,7 +311,7 @@ fn side_meets(
 }
 
 /// How many uses of edge `e` of `b` are on faces of `faces`.
-fn listed_uses(b: &Brep, e: EdgeId, faces: &[FaceId]) -> Result<usize> {
+pub(super) fn listed_uses(b: &Brep, e: EdgeId, faces: &[FaceId]) -> Result<usize> {
     let mut uses = 0usize;
     for eu in crate::topology::edge::edgeuses(b, e, None, None)? {
         if !crate::topology::edgeuse::p1::is_loop_edgeuse(b, eu)? {

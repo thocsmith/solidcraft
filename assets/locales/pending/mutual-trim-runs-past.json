@@ -1,0 +1,37 @@
+{
+  "en": {
+    "diagnostic.mutual_trim_place": "{length} mm at {point}",
+    "diagnostic.mutual_trim_runs_past": "extended `{name}` runs {length} mm past the side of `{other}` at {point}: its edge there is left open",
+    "diagnostic.mutual_trim_runs_past_places": "extended `{name}` runs past the side of `{other}` at {count} places ({places}): its edges there are left open"
+  },
+  "ar": {
+    "diagnostic.mutual_trim_place": "{length} مم عند {point}",
+    "diagnostic.mutual_trim_runs_past": "يتجاوز `{name}` الممتد جانب `{other}` بمقدار {length} مم عند {point}: تبقى حافته مفتوحة هناك",
+    "diagnostic.mutual_trim_runs_past_places": "يتجاوز `{name}` الممتد جانب `{other}` في {count} من المواضع ({places}): تبقى حوافه مفتوحة هناك"
+  },
+  "de": {
+    "diagnostic.mutual_trim_place": "{length} mm bei {point}",
+    "diagnostic.mutual_trim_runs_past": "Das verlängerte `{name}` ragt bei {point} {length} mm über die Seite von `{other}` hinaus: Seine Kante bleibt dort offen",
+    "diagnostic.mutual_trim_runs_past_places": "Das verlängerte `{name}` ragt an {count} Stellen über die Seite von `{other}` hinaus ({places}): Seine Kanten bleiben dort offen"
+  },
+  "he": {
+    "diagnostic.mutual_trim_place": "{length} מ\"מ בנקודה {point}",
+    "diagnostic.mutual_trim_runs_past": "`{name}` המוארך חורג {length} מ\"מ מעבר לדופן של `{other}` בנקודה {point}: השפה שלו נשארת שם פתוחה",
+    "diagnostic.mutual_trim_runs_past_places": "`{name}` המוארך חורג מעבר לדופן של `{other}` ב-{count} מקומות ({places}): השפות שלו נשארות שם פתוחות"
+  },
+  "ja": {
+    "diagnostic.mutual_trim_place": "{point} で {length} mm",
+    "diagnostic.mutual_trim_runs_past": "延長した `{name}` は {point} で `{other}` の側面を {length} mm 越えています。その部分のエッジは開いたままです",
+    "diagnostic.mutual_trim_runs_past_places": "延長した `{name}` は {count} か所で `{other}` の側面を越えています ({places})。それらの部分のエッジは開いたままです"
+  },
+  "vi": {
+    "diagnostic.mutual_trim_place": "{length} mm tại {point}",
+    "diagnostic.mutual_trim_runs_past": "`{name}` đã kéo dài vượt quá cạnh của `{other}` {length} mm tại {point}: cạnh của nó ở đó vẫn hở",
+    "diagnostic.mutual_trim_runs_past_places": "`{name}` đã kéo dài vượt quá cạnh của `{other}` tại {count} vị trí ({places}): các cạnh của nó ở đó vẫn hở"
+  },
+  "zh": {
+    "diagnostic.mutual_trim_place": "{point} 处 {length} mm",
+    "diagnostic.mutual_trim_runs_past": "延伸后的 `{name}` 在 {point} 处超出 `{other}` 的侧边 {length} mm：该处的边保持开口",
+    "diagnostic.mutual_trim_runs_past_places": "延伸后的 `{name}` 在 {count} 处超出 `{other}` 的侧边（{places}）：这些位置的边保持开口"
+  }
+}

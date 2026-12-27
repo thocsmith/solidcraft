@@ -429,7 +429,32 @@ fn mutual_trim_extension_gap_clause(locale: Locale, clause: &str) -> Option<Stri
         let (name, other) = (locale.given_name(name), locale.given_name(other));
         return Some(tr!(locale, "diagnostic.mutual_trim_open_gap", name = &name, other = &other));
     }
-    None
+    mutual_trim_runs_past_clause(locale, clause)
+}
+
+/// [`mutual_trim_extension_gap_clause`] for an extended surface that runs past the side of another, at one
+/// place or at several.
+fn mutual_trim_runs_past_clause(locale: Locale, clause: &str) -> Option<String> {
+    let rest = clause.strip_prefix("extended `")?;
+    if let Some((bodies, point)) = rest.strip_suffix(": its edge there is left open").and_then(|s| s.rsplit_once("` at "))
+        && let Some((run, other)) = bodies.rsplit_once(" mm past the side of `")
+        && let Some((name, length)) = run.rsplit_once("` runs ")
+        && point.starts_with('[')
+        && point.ends_with(']')
+    {
+        let (name, other) = (locale.given_name(name), locale.given_name(other));
+        return Some(tr!(locale, "diagnostic.mutual_trim_runs_past", name = &name, length = length, other = &other, point = point));
+    }
+    let (bodies, places) = rest.strip_suffix("): its edges there are left open")?.rsplit_once("` at ")?;
+    let (name, other) = bodies.split_once("` runs past the side of `")?;
+    let (count, places) = places.split_once(" places (")?;
+    let place = |text: &str| {
+        let Some((length, point)) = text.split_once(" mm at ") else { return text.to_string() };
+        tr!(locale, "diagnostic.mutual_trim_place", length = length, point = &format!("{}]", point.trim_end_matches(']')))
+    };
+    let places = places.split("], ").map(place).collect::<Vec<_>>().join(", ");
+    let (name, other) = (locale.given_name(name), locale.given_name(other));
+    Some(tr!(locale, "diagnostic.mutual_trim_runs_past_places", name = &name, other = &other, count = count, places = &places))
 }
 
 /// Translate Mutual Trim extension-gap warnings joined by `; `, keeping any other clauses intact.
@@ -1368,6 +1393,31 @@ mod tests {
         let fallback = "there is an open gap between extended `Wall` and `Plate`";
         assert_eq!(en.diagnostic(fallback), fallback);
         assert_eq!(de.diagnostic(fallback), "Zwischen dem verlängerten `Wall` und `Plate` bleibt eine offene Lücke");
+    }
+
+    #[test]
+    fn mutual_trim_notes_of_a_surface_past_the_side_of_another_are_translated() {
+        install();
+        let (de, en) = (Locale::for_language("de"), Locale::for_language("en"));
+        let one = "extended `Wall` runs 7 mm past the side of `Plate` at [30, 30, 14]: its edge there is left open";
+        let two =
+            "extended `Wall` runs past the side of `Plate` at 2 places (5 mm at [0, 5, 0], 4.5 mm at [0, 85, 0]): its edges there are left open";
+        let four = "extended `Wall` runs past the side of `Plate` at 4 places (9 mm at [0, 5, 0], 8 mm at [0, 25, 0], 7 mm at [0, 45, 0], ...): its edges there are left open";
+        for text in [one, two, four] {
+            assert_eq!(en.diagnostic(text), text);
+        }
+        assert_eq!(
+            de.diagnostic(one),
+            "Das verlängerte `Wall` ragt bei [30, 30, 14] 7 mm über die Seite von `Plate` hinaus: Seine Kante bleibt dort offen"
+        );
+        assert_eq!(
+            de.diagnostic(two),
+            "Das verlängerte `Wall` ragt an 2 Stellen über die Seite von `Plate` hinaus (5 mm bei [0, 5, 0], 4.5 mm bei [0, 85, 0]): Seine Kanten bleiben dort offen"
+        );
+        assert_eq!(
+            de.diagnostic(four),
+            "Das verlängerte `Wall` ragt an 4 Stellen über die Seite von `Plate` hinaus (9 mm bei [0, 5, 0], 8 mm bei [0, 25, 0], 7 mm bei [0, 45, 0], ...): Seine Kanten bleiben dort offen"
+        );
     }
 
     /// #16164: the refusal to move a point the sketch holds fixed, or projects from a body, says

@@ -236,6 +236,18 @@ pub struct EndShort {
     pub side: crate::FurtherSide,
 }
 
+/// A part of the free edges of a sheet extended for a trim that lies on none of the sheets it was trimmed
+/// with (`sheet_runs_off`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RunsOff {
+    /// The place of the sheet it was brought to among the others.
+    pub on: usize,
+    /// Where it leaves that sheet; `None` where it is on it nowhere.
+    pub at: Option<Vec3>,
+    /// How long it is.
+    pub long: f64,
+}
+
 /// How the sheets of a list trimmed by one another meet (`sheets_meeting`), over a build's body
 /// `B`.
 #[derive(Debug)]

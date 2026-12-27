@@ -721,7 +721,7 @@ pub use extend_crossing::extension_crossings;
 pub use kernel_case::traced_case;
 pub use rigor::with_rigor;
 pub use seam_ends::{SeamEndsSetApart, seam_ends_rejoined, seam_ends_set_apart};
-pub use sheet_list::{ListedSheet, SheetsMeeting, sheets_meeting};
+pub use sheet_list::{ListedSheet, SheetsMeeting, sheet_runs_off, sheets_meeting};
 pub use solidcraft_kernel_api::OffsetCorners;
 pub use solidcraft_kernel_api::OffsetKeptApart;
 pub use solidcraft_kernel_api::op_values::ClosedLoftSection;

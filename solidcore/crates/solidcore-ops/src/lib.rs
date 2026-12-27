@@ -152,6 +152,7 @@ pub mod seam_ends;
 pub mod section_corners;
 pub mod section_nearest;
 pub mod session;
+pub mod sheet_overhang;
 pub mod sheets_meeting;
 pub mod sketch_arc;
 pub mod spline;

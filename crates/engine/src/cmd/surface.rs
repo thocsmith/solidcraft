@@ -15471,7 +15471,7 @@ mod tests {
     }
 
     /// At z = 18 only a point of the extended wall meets the plate (#40143).
-    /// At z = 14 the wall meets the plate along the top 4 mm of its end.
+    /// At z = 14 the wall meets the plate along the top 4 mm of its end, and runs past it for the 7 below.
     #[test]
     fn mutual_trim_warns_when_an_extension_ends_in_a_notch() {
         for (top, y, reverse) in [(18, 30, false), (18, 28, true), (14, 30, false)] {
@@ -15504,7 +15504,7 @@ mod tests {
                 }
                 assert_eq!(warning.matches("stops").count(), 2, "{warning}");
             } else {
-                assert!(reply["warning"].is_null(), "{reply}");
+                assert_eq!(reply["warning"], "extended `Wall` runs 7 mm past the side of `Plate` at [30, 30, 14]: its edge there is left open");
             }
         }
     }
@@ -15589,7 +15589,8 @@ mod tests {
     }
 
     /// The extended wall meets the floor along its edge, except when the wall starts
-    /// beyond y = 10. Then the gap is along the edge, not the 3 mm the wall grew.
+    /// beyond y = 10. Then the gap is along the edge, not the 3 mm the wall grew. From y = 9 it meets
+    /// the floor for 1 and runs past its side for 9.
     #[test]
     fn mutual_trim_checks_the_extent_of_the_kept_floor() {
         for y in [0, 9, 10, 12] {
@@ -15602,6 +15603,8 @@ mod tests {
                 assert_eq!(reply["warning"], "extended `Wall` touches `Floor` only at [0, 10, 0], leaving an open gap");
             } else if y == 12 {
                 assert_eq!(reply["warning"], "the side of `Floor` at [0, 10, 0] stops 2 mm short of extended `Wall`");
+            } else if y == 9 {
+                assert_eq!(reply["warning"], "extended `Wall` runs 9 mm past the side of `Floor` at [0, 10, 0]: its edge there is left open");
             } else {
                 assert!(reply["warning"].is_null(), "{reply}");
             }
@@ -15700,16 +15703,18 @@ mod tests {
     /// along it leave one gap, named once whichever is first (#40143). The floor (x 2…10, y 0…10)
     /// grows to x = 0 and the wall (x = 0, y from `y` to 22, z 3…10) down to z = 0: 100 and
     /// 10 (22 − y). From y = 12 they are 2 apart, from y = 10 they share a corner, and from y = 8
-    /// they meet along 2.
+    /// they meet along 2, and each runs past the other's side: the floor for 8, the wall for 12.
     #[test]
     fn mutual_trim_names_the_gap_between_two_extended_sheets_once() {
+        let past = "extended `Floor` runs 8 mm past the side of `Wall` at [0, 8, 0]: its edge there is left open; \
+                    extended `Wall` runs 12 mm past the side of `Floor` at [0, 10, 0]: its edge there is left open";
         for (y, floor_first, warning) in [
             (12, true, "the side of `Wall` at [0, 12, 0] stops 2 mm short of extended `Floor`"),
             (12, false, "the side of `Floor` at [0, 10, 0] stops 2 mm short of extended `Wall`"),
             (10, true, "extended `Floor` touches `Wall` only at [0, 10, 0], leaving an open gap"),
             (10, false, "extended `Wall` touches `Floor` only at [0, 10, 0], leaving an open gap"),
-            (8, true, ""),
-            (8, false, ""),
+            (8, true, past),
+            (8, false, past),
         ] {
             let mut s = Session::default();
             sheet(&mut s, "XY", "Floor", [2.0, 0.0], [10.0, 10.0]);
@@ -15723,6 +15728,171 @@ mod tests {
             assert!((area(&s, "Floor") - 100.0).abs() < 1e-6, "{y}: {}", area(&s, "Floor"));
             assert!((area(&s, "Wall") - f64::from(10 * (22 - y))).abs() < 1e-6, "{y}: {}", area(&s, "Wall"));
             assert_eq!(reply["warning"].as_str().unwrap_or_default(), warning, "{y}, floor first {floor_first}");
+        }
+    }
+
+    /// `Floor` and `Wall` as `draw` makes them, trimmed by each other with Extend, keeping the points `at`,
+    /// whichever is picked first, stitched or not: the areas `areas`, near to a millionth, and the warning.
+    #[cfg(feature = "solidcore")]
+    fn two_say(what: &str, draw: impl Fn(&mut Session), at: [[f64; 3]; 2], areas: [f64; 2], said: &str) {
+        let names = ["Floor", "Wall"];
+        for (first, second, stitch) in [(0, 1, false), (1, 0, false), (0, 1, true), (1, 0, true)] {
+            let mut s = Session::default();
+            draw(&mut s);
+            let trim =
+                json!({"body": names[first], "with": names[second], "keep": at[first], "keep_with": at[second], "extend": true, "stitch": stitch});
+            let made = s.execute("surface.trim", &trim).unwrap_or_else(|e| panic!("{what}, {first} first, stitch {stitch}: {e}"));
+            assert_eq!(made["warning"].as_str().unwrap_or_default(), said, "{what}, {first} first, stitch {stitch}");
+            let near = |name: &str, want: f64| {
+                let got = area(&s, name);
+                assert!((got - want).abs() < 1e-6 * want, "{what}, {first} first, stitch {stitch}: {name} {got} against {want}");
+            };
+            if stitch {
+                near(names[first], areas[0] + areas[1]);
+            } else {
+                names.iter().zip(areas).for_each(|(name, want)| near(name, want));
+            }
+        }
+    }
+
+    /// `v` as a warning says it, to a thousandth.
+    #[cfg(feature = "solidcore")]
+    fn told_mm(v: f64) -> f64 {
+        (v * 1000.0).round() / 1000.0
+    }
+
+    /// A wall on x = 0, 100 wide, drawn from 3 above a floor, 27 high, comes down to it whatever part of it the
+    /// floor is under, 100 × 30, and the floor, x -20…20, keeps one side. Where the floor ends at y = 70, at
+    /// y = 10 and 80, or has a hole 10 × 20 under the wall, one warning says where the wall runs on and how
+    /// far; where it is as wide as the wall or wider, none. The same at a hundredth and a hundred times
+    /// the size.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn mutual_trim_of_two_names_where_the_extended_one_runs_past_the_other() {
+        for k in [1.0, 0.01, 100.0] {
+            let at = |y: f64| format!("[0, {}, 0]", told_mm(y * k));
+            let one = |long: f64, y: f64| {
+                format!("extended `Wall` runs {} mm past the side of `Floor` at {}: its edge there is left open", told_mm(long * k), at(y))
+            };
+            let both = format!(
+                "extended `Wall` runs past the side of `Floor` at 2 places ({} mm at {}, {} mm at {}): its edges there are left open",
+                told_mm(20.0 * k),
+                at(80.0),
+                told_mm(10.0 * k),
+                at(10.0)
+            );
+            for (from, to, hole, said) in [
+                (0.0, 70.0, false, one(30.0, 70.0)),
+                (10.0, 80.0, false, both),
+                (0.0, 100.0, true, one(20.0, 40.0)),
+                (0.0, 100.0, false, String::new()),
+                (-10.0, 120.0, false, String::new()),
+            ] {
+                let draw = |s: &mut Session| {
+                    let scaled = |p: [f64; 2]| p.map(|x| x * k);
+                    run(s, "sketch.create", json!({"plane": "XY", "name": "Floor sketch"}));
+                    run(s, "sketch.rectangle.two_point", json!({"p0": scaled([-20.0, from]), "p1": scaled([20.0, to])}));
+                    if hole {
+                        run(s, "sketch.rectangle.two_point", json!({"p0": scaled([-5.0, 40.0]), "p1": scaled([5.0, 60.0])}));
+                    }
+                    run(s, "sketch.finish", json!({}));
+                    run(s, "surface.patch", json!({"sketch": "Floor sketch", "body_name": "Floor", "profiles": [0]}));
+                    upright_sheet(s, "Wall", [0.0, 0.0], scaled([0.0, 100.0]), scaled([3.0, 30.0]));
+                };
+                let points = [[15.0, 50.0, 0.0], [0.0, 50.0, 15.0]].map(|p| p.map(|x| x * k));
+                let floor = 20.0 * (to - from) - if hole { 100.0 } else { 0.0 };
+                two_say(&format!("{from} to {to}, hole {hole}, times {k}"), draw, points, [floor * k * k, 3000.0 * k * k], &said);
+            }
+        }
+    }
+
+    /// Curved edges and curved sheets are named as straight ones are:
+    ///
+    /// - Half a pipe of radius 10, y over 0, brought down 3 to a floor y 0…5: its foot is off the floor from 30 to
+    ///   150 degrees, 20 π / 3 along the arc from (-√75, 5). The floor keeps what is within it,
+    ///   5 √75 + 100 asin(1/2).
+    /// - The base of [`curved_base`] on an arc (R = 80.125 about x = 15, z = -76.125) and on a spline, y -10…40:
+    ///   a wall on x = 15, y -10…60, comes down to z = 4 and 1 and runs 20 past the base's end.
+    /// - A wall on y = 10, x 0…60, over the arc: its foot follows the circle on past x = 40, for
+    ///   R (asin(45/R) - asin(25/R)).
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn mutual_trim_of_two_names_a_curved_run_past_the_other() {
+        const R: f64 = 80.125;
+        let pi = std::f64::consts::PI;
+        let past = |long: f64, [x, y, z]: [f64; 3]| {
+            format!("extended `Wall` runs {} mm past the side of `Floor` at [{x}, {y}, {z}]: its edge there is left open", told_mm(long))
+        };
+        let half_pipe = |s: &mut Session| {
+            sheet(s, "XY", "Floor", [-20.0, 0.0], [20.0, 5.0]);
+            run(s, "sketch.create", json!({"plane": {"origin": [0, 0, 3], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Wall sketch"}));
+            run(s, "sketch.arc.center_point", json!({"center": [0, 0], "start": [10, 0], "sweep": 180, "id": "w1"}));
+            run(s, "sketch.finish", json!({}));
+            run(s, "surface.extrude", json!({"sketch": "Wall sketch", "curves": ["w1"], "distance": 10, "body_name": "Wall"}));
+        };
+        let inside = 5.0 * 75.0_f64.sqrt() + 100.0 * 0.5_f64.det_asin();
+        let said = past(20.0 * pi / 3.0, [told_mm(-75.0_f64.sqrt()), 5.0, 0.0]);
+        two_say("half a pipe", half_pipe, [[0.0, 2.0, 0.0], [0.0, 10.0, 8.0]], [inside, 130.0 * pi], &said);
+
+        let floor = |s: &mut Session, curve: &str, params: Value| {
+            curved_base(s, curve, params);
+            run(s, "body.rename", json!({"body": "Base", "name": "Floor"}));
+        };
+        let arc = || json!({"start": [0, 0], "end": [50, 0], "through": [25, 4]});
+        let ends = |s: &mut Session| {
+            floor(s, "sketch.arc.three_point", arc());
+            upright_sheet(s, "Wall", [15.0, -10.0], [15.0, 60.0], [8.0, 20.0]);
+        };
+        let half = 50.0 * R * (25.0 / R).det_asin();
+        two_say("a wall along a pipe", ends, [[30.0, 0.0, 2.6], [15.0, 0.0, 15.0]], [half, 1120.0], &past(20.0, [15.0, 40.0, 4.0]));
+
+        let across = |s: &mut Session| {
+            floor(s, "sketch.arc.three_point", arc());
+            upright_sheet(s, "Wall", [0.0, 10.0], [60.0, 10.0], [8.0, 20.0]);
+        };
+        let under = |u: f64| 0.5 * (u * (R * R - u * u).sqrt() + R * R * (u / R).det_asin());
+        let wall = 60.0 * 96.125 - under(45.0) - under(15.0);
+        let off = R * ((45.0 / R).det_asin() - (25.0 / R).det_asin());
+        two_say("a wall across a pipe", across, [[15.0, 30.0, 4.0], [10.0, 10.0, 15.0]], [1.2 * half, wall], &past(off, [40.0, 10.0, 0.0]));
+
+        // The spline base has no such area, but the wall has.
+        for first in ["Floor", "Wall"] {
+            let mut s = Session::default();
+            floor(&mut s, "sketch.spline.fit_point", json!({"points": [[0, 0], [12, 3], [25, 1], [38, 4], [50, 2]]}));
+            upright_sheet(&mut s, "Wall", [15.0, -10.0], [15.0, 60.0], [8.0, 20.0]);
+            let (on_floor, on_wall) = (json!([28, 0, 4]), json!([15, 0, 15]));
+            let trim = if first == "Floor" {
+                json!({"body": "Floor", "with": "Wall", "keep": on_floor, "keep_with": on_wall, "extend": true})
+            } else {
+                json!({"body": "Wall", "with": "Floor", "keep": on_wall, "keep_with": on_floor, "extend": true})
+            };
+            let made = run(&mut s, "surface.trim", trim);
+            assert_eq!(made["warning"], past(20.0, [15.0, 40.0, 1.0]), "{first} first: {made}");
+            assert!((area(&s, "Wall") - 1330.0).abs() < 1e-3, "{first} first: {}", area(&s, "Wall"));
+        }
+    }
+
+    /// Only what the trim's Extend adds is named. A wall that crosses a narrower floor as drawn is cut past
+    /// the floor's side as the floor is past a narrower wall's, and nothing is said, with Extend on or
+    /// off; the same where the wall was made longer by Surface Extend first, in each of its ways.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn mutual_trim_of_two_says_nothing_of_a_wall_that_crosses_as_drawn() {
+        for made_longer in [None, Some("natural"), Some("tangent"), Some("curvature")] {
+            for extend in [false, true] {
+                let mut s = Session::default();
+                sheet(&mut s, "XY", "Floor", [-20.0, 0.0], [20.0, 70.0]);
+                let low = if made_longer.is_some() { 3.0 } else { -5.0 };
+                upright_sheet(&mut s, "Wall", [0.0, 0.0], [0.0, 100.0], [low, 30.0]);
+                if let Some(mode) = made_longer {
+                    run(&mut s, "surface.extend", json!({"body": "Wall", "edges": [[0, 50, 3]], "distance": 8, "mode": mode}));
+                }
+                let trim = json!({"body": "Floor", "with": "Wall", "keep": [15, 50, 0], "keep_with": [0, 50, 15], "extend": extend});
+                let made = run(&mut s, "surface.trim", trim);
+                assert!(made["warning"].is_null(), "{made_longer:?}, extend {extend}: {made}");
+                assert!((area(&s, "Wall") - 3000.0).abs() < 1e-6, "{made_longer:?}, extend {extend}: {}", area(&s, "Wall"));
+                assert!((area(&s, "Floor") - 1400.0).abs() < 1e-6, "{made_longer:?}, extend {extend}: {}", area(&s, "Floor"));
+            }
         }
     }
 

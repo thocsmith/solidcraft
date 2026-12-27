@@ -811,9 +811,9 @@ pub struct SurfaceTrimParams {
     /// other as it is, both are continued until they meet. Without it, a surface short of the
     /// other is refused. With a list in `with`, each surface is continued once, at every side that
     /// heads for another of them, and all are then cut; two whose surfaces are less than 45° apart
-    /// and would meet only farther off than they are long are left alone. A warning says where an
-    /// extended one runs past the side of another. Without `extend`, two that would meet are refused
-    /// where one stops short of the other.
+    /// and would meet only farther off than they are long are left alone, and without `extend`, two
+    /// that would meet are refused where one stops short of the other. With one surface in `with` or
+    /// a list, a warning says where an extended one runs past the side of another.
     #[serde(default)]
     pub extend: Option<bool>,
     /// Mutual trim only (with `with`), default false: the kept pieces are sewn into `body`, and
