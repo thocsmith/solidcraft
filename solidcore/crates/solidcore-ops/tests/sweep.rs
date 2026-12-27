@@ -3486,17 +3486,24 @@ fn a_loft_sheet_between_sections_cut_apart_is_skinned_on_the_knots_they_need() {
 
 /// A strip on a line is left out (tangency-labs/solidcraft#32998) beside one skinned on the knots
 /// its sections need (tangency-labs/solidcraft#34057). A line of 10 along x with a cubic on its end
-/// slides by 10 along that line: the line's strip has no area, and the cubic's is swept 10
-/// sideways while it climbs 6, so its area is 60. The cubic is cut at 0.25, 0.5 and 0.75 in one
-/// section and at 0.3 and 0.6 in the other: 6 points along it, and 9 on the exact union.
+/// slides by 10 along that line: the line's strip has no area. Seen along x the cubic is
+/// (3 t², 3 t − t³), 4 long, and its strip is swept 10 along x, so its area is 40. (It is curved:
+/// a flat wall is made a plane, whose net is not the skin's.) The cubic is cut at 0.25, 0.5 and
+/// 0.75 in one section and at 0.3 and 0.6 in the other: 6 points along it, 9 on the exact union.
 #[test]
 fn a_strip_on_a_line_is_left_out_beside_one_on_fewer_knots() {
     use solidcore_ops::sweep::loft_sheet_leaving;
     let section = |d: f64, cuts: &[f64]| {
-        let (x, up) = (d + 10.0, [[0.0, 0.0], [0.0, 2.0], [1.0, 4.0], [3.0, 6.0]]);
+        let x = d + 10.0;
+        let up = [
+            [0.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [1.0, 1.0, 2.0],
+            [3.0, 3.0, 2.0],
+        ];
         vec![
             line([d, 0.0, 0.0], [x, 0.0, 0.0]),
-            cut_cubic(up.map(|[a, y]| [x + a, y, 0.0]), cuts),
+            cut_cubic(up.map(|[a, y, z]| [x + a, y, z]), cuts),
         ]
     };
     let sections = [section(0.0, &[0.25, 0.5, 0.75]), section(10.0, &[0.3, 0.6])];
@@ -3505,7 +3512,7 @@ fn a_strip_on_a_line_is_left_out_beside_one_on_fewer_knots() {
         let (b, sources) = loft_sheet_leaving(&sections, 1, leaves, false, united).unwrap();
         assert!(b.check(CheckLevel::All).unwrap().is_valid());
         assert_eq!(sources, Some(vec![vec![1, 3]]), "united: {united}");
-        assert!(rel(b.area(1e-9).unwrap(), 60.0) < 1e-9, "united: {united}");
+        assert!(rel(b.area(1e-9).unwrap(), 40.0) < 1e-9, "united: {united}");
         let (record, _) = b.to_record().unwrap();
         let net = solidcore_ops::surface_cvs::face_net(&record, 0).unwrap();
         assert_eq!([net.rows, net.cols], [2, along], "united: {united}");
