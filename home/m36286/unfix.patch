@@ -1,0 +1,13 @@
+diff --git a/crates/kernel-solidcore/src/surface_extend.rs b/crates/kernel-solidcore/src/surface_extend.rs
+index b6eac24c00d..2e7f5055f38 100644
+--- a/crates/kernel-solidcore/src/surface_extend.rs
++++ b/crates/kernel-solidcore/src/surface_extend.rs
+@@ -950,7 +950,7 @@ fn keeps_corner(r: &brep::Brep, at: u32, longer: &Body, alone: &Body) -> Result<
+ /// asked of the picker [`one_face`] goes by, on the sheet as it is.
+ fn one_pick_per_edge(body: &Body, at: &[Vec3]) -> Result<(Vec<Vec3>, Vec<Vec3>)> {
+     let moved = past_seams(body, at)?;
+-    if at.len() < 2 {
++    if at.len() < 1000 {
+         return Ok((at.to_vec(), moved));
+     }
+     let points: Vec<[f64; 3]> = moved.iter().map(|p| [p.x, p.y, p.z]).collect();
