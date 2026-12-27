@@ -518,7 +518,7 @@ fn carried_on(edges: &mut [Looked], near: f64) {
             })
         })
     };
-    // Every two are compared once.
+    // The ends are compared once, not again in each round.
     let beside: Vec<Vec<usize>> = edges
         .iter()
         .enumerate()
@@ -654,11 +654,9 @@ pub fn overhangs(
     if points.is_empty() {
         return Ok(Vec::new());
     }
-    let mut on_drawn = near(k, drawn, &points, tol)?.into_iter();
-    own.retain(|_| {
-        let its = on_drawn.by_ref().take(STEPS as usize);
-        its.fold(false, |new, on| new || !on)
-    });
+    let on_drawn = near(k, drawn, &points, tol)?;
+    let mut each = on_drawn.chunks(STEPS as usize);
+    own.retain(|_| each.next().is_some_and(|its| its.contains(&false)));
     if own.is_empty() {
         return Ok(Vec::new());
     }
