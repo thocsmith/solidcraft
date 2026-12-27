@@ -1,0 +1,40 @@
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+nurbs|sc|cargo test -p solidcore-nurbs --lib --no-fail-fast -- loop_bulge fill loop_dome
+geom|root|cargo test -p solidcraft-geom --lib --no-fail-fast -- fill
+kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- fill patch surface_offset surface_ruled repair modify_history
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- patch
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- patch
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- patch form
+clip|root|cargo clippy -p solidcraft-geom -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+clip-sc|sc|cargo clippy -p solidcore-nurbs --all-targets -- -D warnings
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+cli|root|cargo build -p solidcraft-cli
+own|root|python3 ~/ver/verify.py run target/debug/solidcraft-cli ~/ver/cases.json --vary all --timeout 300 --jobs 3
+cmp|root|python3 ~/ver/verify.py compare ~/ver/rel.json target/debug/solidcraft-cli ~/ver/cases.json --vary all --timeout 300 --jobs 3
+red-choice|root|sed -i 's/if report.past.is_some() \&\& crown == 0.0/if false \&\& crown == 0.0/' crates/kernel-solidcore/src/fill.rs && ! git diff --quiet && { cargo test -p solidcraft-engine --lib --no-fail-fast -- patch_round_holes > ~/red.out 2>&1; tail -20 ~/red.out; git checkout -q -- crates solidcore; grep -q '^test .*a_patch_over_a_corner_nearly_straight_from_above_stays_in_its_loops_heights .*FAILED' ~/red.out && grep -q '^test .*a_patch_over_several_leaning_corners_stays_in_its_loops_heights .*FAILED' ~/red.out && grep -q '^test .*a_steep_patch_saved_by_0_75_0_opens_as_saved_and_says_it_came_out_differently .*FAILED' ~/red.out; }
+red-length|root|sed -i 's/r \* angle.det_tan()/0.0 * r * angle/' solidcore/crates/solidcore-nurbs/src/loop_bulge.rs && ! git diff --quiet && { cargo test -p solidcraft-engine --lib --no-fail-fast -- patch_round_holes > ~/red.out 2>&1; tail -20 ~/red.out; git checkout -q -- crates solidcore; grep -q '^test .*a_patch_that_stays_by_its_loop_keeps_its_one_face .*FAILED' ~/red.out; }
+red-refused|root|sed -i 's/Err(KernelError::Invalid(_)) => {}/Err(KernelError::Internal(_)) => {}/' crates/kernel-solidcore/src/fill.rs && ! git diff --quiet && { cargo test -p solidcraft-engine --lib --no-fail-fast -- patch_round_holes > ~/red.out 2>&1; tail -20 ~/red.out; git checkout -q -- crates solidcore; grep -q '^test .*a_patch_whose_loop_the_general_fill_refuses_keeps_its_one_face_and_says_so .*FAILED' ~/red.out; }
+red-raise|root|sed -i 's/if bilinear \&\& cornered/if false \&\& bilinear \&\& cornered/' crates/geom/src/fill_iso.rs && ! git diff --quiet && { cargo test -p solidcraft-geom --lib --no-fail-fast -- fill_iso > ~/red.out 2>&1; tail -20 ~/red.out; git checkout -q -- crates solidcore; grep -q '^test .*a_loop_of_five_lines_is_filled_about_a_centre .*FAILED' ~/red.out; }
+red-start|root|sed -i 's/if spec.points.is_empty() { 1 } else { 2 }/2/' crates/geom/src/fill_iso.rs && ! git diff --quiet && { cargo test -p solidcraft-geom --lib --no-fail-fast -- fill_iso > ~/red.out 2>&1; tail -20 ~/red.out; git checkout -q -- crates solidcore; grep -q '^test .*bilinear_patches_that_join_stay_bilinear .*FAILED' ~/red.out; }
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+x-sclayers|sc|cargo xtask layers
