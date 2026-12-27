@@ -1,18 +1,21 @@
 chk|root|cargo check --workspace --all-targets --keep-going --message-format short
 sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
 st|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- stitch
-k|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- shared_edge open_slots overhangs face_surface proximity crv_deviation api_queries
+k|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- shared_edge open_slots overhangs dividing_cut face_surface proximity crv_deviation api_queries foot_lines shared_edges heal::stitch validation
+sc-geom|sc|cargo test -p cad-geom --lib -- path::
 cli|root|cargo build -p solidcraft-cli
 cmp|root|python3 ~/verify.py compare ~/release-073.json target/debug/solidcraft-cli ~/cases.json --timeout 300 --jobs 3
-time|root|python3 ~/time.py target/debug/solidcraft-cli
-cost|root|python3 ~/cost.py target/debug/solidcraft-cli
-ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- stitch shared_edge slot surface_trim
+cost|root|python3 ~/cost.py target/debug/solidcraft-cli divide
+shells|root|python3 ~/shells.py target/debug/solidcraft-cli ~/shells.json
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- stitch shared_edge slot surface_trim surfaces:: splitface::
 doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- stitch slot format::
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- stitch cmd::surface::
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- stitch cmd::surface:: a_wall_already_joined_to_the_floor a_fin_on_a_tubes_seam four_sheets_on_one_line a_floor_divided_under_a_wall
+eng-schema|root|cargo test -p solidcraft-engine --no-fail-fast -- schema
+smlib|root|cargo test -p solidcraft-smlib --lib -- every_entry_point
 ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- i18n text_ids stitch
 red|root|python3 ~/red.py
-clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
-sc-clip|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets --keep-going -- -D warnings
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui -p solidcraft-smlib -p solidcraft-kernel --all-targets -- -D warnings
+sc-clip|sc|cargo clippy -p cad-geom -p solidcore-kernel -p solidcore-ops --all-targets --keep-going -- -D warnings
 kstub|root|cargo xtask kernel-stub
 stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
 fmt-sc|sc|cargo fmt --all --check
