@@ -1685,7 +1685,6 @@ fn a_ring_that_leaves_out_a_strip_on_one_line_has_two_rims() {
                 let thick = thicken(&ring, 2.0, false).map(|b| (b.face_count(), rims(&b), b.validity().is_empty(), volume(&b)));
                 let sides = outer.len();
                 let got = format!("{what}: {} faces, rims {:?}, with a wall {with_wall:?}, 2 thick {thick:?}", ring.face_count(), rims(&ring));
-                eprintln!("PROBE {got}");
                 let sound = ring.face_count() == sides - 1
                     && rims(&ring) == [2 * sides, 2]
                     && matches!(with_wall, Ok([_, 2]))
