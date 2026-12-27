@@ -1,6 +1,6 @@
 gate-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets --keep-going --message-format short
-kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend splitface surface_trim extend_crossing
-leaving|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- eval::leaving
+kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend splitface surface_trim extend_crossing surface_ruled
+strip|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- surface::ruled_strip
 eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend
 eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- extend measure_surface
 doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend extension
