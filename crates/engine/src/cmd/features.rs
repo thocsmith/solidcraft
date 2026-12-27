@@ -1671,13 +1671,17 @@ pub(super) fn add_feature_in(s: &mut Session, p: &Value, kind: FeatureKind, worl
         // A patch on edges, a boundary surface through edges and an extension find them again by
         // name when a change before them moves them (#33103, #37145).
         FeatureKind::Patch { .. } | FeatureKind::SurfaceNetwork { .. } | FeatureKind::SurfaceExtend { .. } => {
-            (Vec::new(), solidcraft_doc::surface_edge_names(&s.doc, &s.model.state(), s.active_component, &kind))
+            (Vec::new(), solidcraft_doc::surface_edge_names(&s.doc, &s.model.state(), s.active_component, &kind, false))
         }
         _ => (Vec::new(), Vec::new()),
     };
     // A hem or path flange redefined keeps the names of the picks it leaves where they were, so
     // the edit window never moves it by sending its saved points back (#31498).
     let names = match s.redefining.and_then(|id| s.doc.feature(id)) {
+        // A patch whose loop is sent as it was saved keeps that loop (#41739).
+        Some(old) if matches!(kind, FeatureKind::Patch { .. }) => {
+            solidcraft_doc::patch_names_kept(&s.doc, &s.model.state(), s.active_component, old, &kind, names)
+        }
         Some(old) => super::edit::sheet_pick_names(old, &kind, names),
         None => names,
     };
@@ -1803,6 +1807,7 @@ pub(super) fn add_feature_in(s: &mut Session, p: &Value, kind: FeatureKind, worl
         f.face_names = face_names;
         f.plain_face_names = false;
         f.piece_face_names = one_piece;
+        f.exact_box_pick = false;
         f.profile_frame = profile_frame;
     }
     s.doc_mut().name_feature_inputs(id);
@@ -5875,11 +5880,8 @@ pub(super) fn copy_keeps_appearance_for(
         // A new copy, or one whose source changed, takes the source's edge lines, triangle edges
         // and whether it adds mass; a copy rebuilt from the same body keeps what was set on it.
         if !same_source {
-            if s.doc.adds_mass(&source) {
-                s.doc_mut().massless_bodies.remove(&copy);
-            } else {
-                s.doc_mut().massless_bodies.insert(copy.clone());
-            }
+            let mass = s.doc.mass_choice(&source);
+            s.doc_mut().set_mass_choice(&copy, mass);
             if s.doc.edgeless_bodies.contains(&source) {
                 s.doc_mut().edgeless_bodies.insert(copy.clone());
             } else {
@@ -7373,7 +7375,8 @@ fn mirror(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 /// Copies are made of what the bodies they were made from are: each takes its source's body and
-/// face appearances, unless it has its own (kept under its name from before). Physical material is
+/// face appearances, unless it has its own (kept under its name from before), and what `body.mass`
+/// says of its source, as a pattern's copies do. Physical material is
 /// inherited dynamically via [`solidcraft_doc::Document::resolved_body_material`]. The copies are
 /// the bodies feature `reply` made, in the order of `sources`, as
 /// [`super::print_face::copies_keep_print_faces`] takes them.
@@ -7428,6 +7431,12 @@ pub(super) fn copies_keep_looks(s: &mut Session, reply: &Value, sources: &[Strin
                 strict_name: false,
                 certificate: None,
             });
+        }
+    }
+    for (copy, from) in &pairs {
+        let mass = s.doc.mass_choice(from);
+        if s.doc.mass_choice(copy) != mass {
+            s.doc_mut().set_mass_choice(copy, mass);
         }
     }
     let needs = |copy: &str, from: &str| {
