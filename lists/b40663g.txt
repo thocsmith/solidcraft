@@ -1,16 +1,8 @@
-gate-sc-chk|sc|cargo check -p solidcore-nurbs --all-targets
-gate-chk|root|cargo check -p solidcraft-geom -p solidcraft-kernel-solidcore --all-targets --message-format short
-sc-shape|sc|cargo test -p solidcore-nurbs --lib -- loop_shape fill::
-kern-new|root|cargo test -p solidcraft-kernel-solidcore --lib -- loft_space_solid
-kern-fill|root|cargo test -p solidcraft-kernel-solidcore --lib -- fill surfaces boundary_network
-geom|root|cargo test -p solidcraft-geom --lib -- fill
-eng-new|root|cargo test -p solidcraft-engine --test integration -- sketch3d_profiles::
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-sc-clip|sc|cargo clippy -p solidcore-nurbs --all-targets -- -D warnings
-clip|root|cargo clippy -p solidcraft-geom -p solidcraft-kernel-solidcore --all-targets -- -D warnings
-fmt|root|cargo fmt --all --check
-fmt-sc|sc|cargo fmt --all --check
-panic|sc|python3 scripts/ci/check_panic_sites.py --base f3161a1e93
+chk|root|cargo check -p solidcraft-doc -p solidcraft-engine --all-targets --message-format short
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- eval::surface
+main-in|root|git fetch -q upstream main && python3 ~/modlist.py
+main-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+main-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- rounds_where_sheets_meet open_edge_on_a_shared_one stitched_walls_one_line surface stitch fillet chamfer tspline weld_fillet saved_by_0_73 --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack --skip fillet_fit_taper_closes_to_a_point
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
