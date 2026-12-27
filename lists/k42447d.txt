@@ -1,10 +1,8 @@
 chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend
-opsl|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- extend::
-rules|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- saved_rules
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend
-ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_trim
+new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- net_edits edit_face component_transfer clipboard moving_an_extension
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- net_edit knot format:: feature_walk
+clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
