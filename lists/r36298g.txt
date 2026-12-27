@@ -1,0 +1,1 @@
+red-long|root|bash ~/bite.sh ~/unfix2.patch "a_face_left_along_a_long_curved_edge_is_said an_edge_on_a_long_arc_is_told_from_one_off_it" test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- long_curved_edge long_arc
