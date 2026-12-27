@@ -1,0 +1,22 @@
+nofix-used|root|grep -qF 'if slot.is_none() && found.is_some() {' crates/sketch/src/link_rebuild.rs && sed -i 's/if slot\.is_none() && found\.is_some() {/if slot.is_none() \&\& found.is_some_and(|i| i > 1_000_000) {/' crates/sketch/src/link_rebuild.rs && git diff --stat && cargo test -p solidcraft-sketch --lib -- a_projection_after_one_that_keeps_its_end a_free_point_after_a_kept_end > /tmp/nofix-used.txt 2>&1; sed 's/^test result/the result/' /tmp/nofix-used.txt; git checkout -q crates solidcore; grep -q '0 passed; 2 failed' /tmp/nofix-used.txt
+nofix-used-eng|root|grep -qF 'if slot.is_none() && found.is_some() {' crates/sketch/src/link_rebuild.rs && sed -i 's/if slot\.is_none() && found\.is_some() {/if slot.is_none() \&\& found.is_some_and(|i| i > 1_000_000) {/' crates/sketch/src/link_rebuild.rs && git diff --stat && cargo test -p solidcraft-engine --lib -- a_post_on_the_second_of_two_refined > /tmp/nofix-used-eng.txt 2>&1; sed 's/^test result/the result/' /tmp/nofix-used-eng.txt; git checkout -q crates solidcore; grep -q '0 passed; 1 failed' /tmp/nofix-used-eng.txt
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
