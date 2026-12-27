@@ -247,7 +247,7 @@ fn words<'a>(note: &Note, name: impl Fn(usize) -> &'a str, extend: bool) -> Stri
 #[cfg(test)]
 mod tests {
     use solidcore_record::{Loop2, Plane, Region2, Seg2, Vec2};
-    use solidcraft_geom::PlaneGeom;
+    use solidcraft_geom::{PlaneGeom, Vec3Geom};
 
     use super::*;
 
