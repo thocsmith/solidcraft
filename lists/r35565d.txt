@@ -1,18 +1,19 @@
 chk|root|cargo check --workspace --all-targets --keep-going --message-format short
 sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend extend_crossing splitface surface_trim surfaces::
-kern-sc|sc|cargo test -p solidcore-kernel -p solidcore-ops --lib --no-fail-fast -- ruled_strip leaving eval_surface
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend clipboard assembly feature_walk format name_lookup eval_surface
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::surface:: extend cmd::clipboard:: frames
-integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- extend unit::schema
-ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- extend dialogs_surface
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- offset surfaces:: thicken
+kern-sc|sc|cargo test -p solidcore-kernel -p solidcore-ops -p solidcore-offset --lib --no-fail-fast -- offset
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- offset clipboard assembly feature_walk format name_lookup eval_surface newer_file pick_distances params
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::surface:: offset cmd::edit:: cmd::clipboard:: frames varying_size --skip fits_a_window_threads_stack
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- offset unit::schema
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- offset dialogs_surface surface_extend_editor status
 rv|root|cargo test -p solidcraft-kernel --lib -- result_versions
 clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui -p solidcraft-kernel --all-targets -- -D warnings
-clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops -p solidcore-offset --all-targets -- -D warnings
 fmt-sc|sc|cargo fmt --all --check
 panic|sc|bash ~/drafts-panic-sites.sh
 kstub|root|cargo xtask kernel-stub
 stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+io|root|cargo test -p solidcraft-smlib -p solidcraft-io --lib --no-fail-fast -- offset native_cache
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
