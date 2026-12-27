@@ -6,7 +6,7 @@ import copy, math, re
 
 KINDS = ("order", "small", "large", "turn", "far", "undo", "saved")
 SMALL, LARGE, TURN, FAR = 0.01, 100.0, (37.0, (1.0, 2.0, 3.0)), (10000.0, -7000.0, 3000.0)
-LENGTH = set("""distance distance2 radius radius2 diameter length width height depth offset tolerance tolerance_mm thickness thickness2
+LENGTH = set("""rounds_up_to distance distance2 radius radius2 diameter length width height depth offset tolerance tolerance_mm thickness thickness2
  spacing gap start_offset max_thickness major minor size start end chord to_offset""".split())
 PLAIN = set("""angle angle2 sweep taper degree count index profiles crown weights knots samples spans rows columns u v feature
  profile faces edges face edge order points_per_edge sketch""".split())
@@ -21,7 +21,7 @@ AXES = {"X": [1, 0, 0], "Y": [0, 1, 0], "Z": [0, 0, 1]}
 LOOK = ("view.", "appearance.", "camera.", "inspect.", "model.")
 # commands whose result hangs on the world's axes in a way only a rewrite could turn
 AXIS_BOUND = {"solid.box", "solid.cone", "solid.torus", "solid.sphere", "solid.mirror"}
-TURNABLE = ("sketch.", "surface.", "inspect.", "model.", "edit.", "parameters.", "solid.extrude", "solid.revolve", "solid.fillet",
+TURNABLE = ("face.", "sketch.", "surface.", "inspect.", "model.", "edit.", "parameters.", "solid.extrude", "solid.revolve", "solid.fillet",
             "solid.chamfer", "solid.combine", "solid.remove", "solid.move", "solid.draft", "solid.split_face", "solid.loft", "solid.shell",
             "solid.offset_face", "solid.cylinder", "solid.hole")
 SHIFTABLE = TURNABLE + ("solid.box", "solid.cone", "solid.torus", "solid.sphere")

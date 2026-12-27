@@ -1,0 +1,5 @@
+cli|root|cargo build -p solidcraft-cli
+release|root|bash ~/release.sh
+parts|root|python3 ~/verify.py run ~/bins/new ~/parts.json --vary small,large,turn,far,undo --timeout 300 --jobs 3
+listed|root|python3 ~/verify.py compare ~/listed-073.json ~/bins/new ~/listed.json --vary small,large,turn,far --timeout 300 --jobs 3
+rings|root|python3 ~/verify.py compare ~/bins/rel ~/bins/new ~/rings.json --vary small,turn --timeout 300 --jobs 3
