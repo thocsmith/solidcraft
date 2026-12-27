@@ -1,9 +1,13 @@
 gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+chk-sc|sc|cargo check -p solidcore-kernel -p solidcore-ops --all-targets --keep-going --message-format short
+layers|root|cargo xtask layers
+sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- surface::from_parameters
+sc-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- split
 smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast -- split ssi every_entry_point
 kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- splitface:: surface_trim:: surface_extend:: surface_split surfaces:: seam_ends split extend trim
 eng-new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- scaled_flat_tool_saved
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- trim split extend extrude_to up_to mutual scale open_saved_model _saved:: --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
-integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- split trim extend scale
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- trim split extend extrude_to up_to mutual scale surface_fillet surface_chamfer frame_tests open_saved_model _saved:: --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- split trim extend scale surface_fillet surface_chamfer frame_trim
 marks|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions
 doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- split extend trim model_cache format::
 rel|root|bash ~/release.sh
@@ -11,6 +15,8 @@ cli|root|cargo build -p solidcraft-cli --locked
 cases|root|python3 ~/as_release.py ~/bins/rel target/debug/solidcraft-cli ~/cases.json --vary all --timeout 300 --jobs 3
 bite|root|bash ~/bites.sh
 clip|root|cargo clippy --workspace --all-targets -- -D warnings
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
 kstub|root|cargo xtask kernel-stub
 stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
 panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main

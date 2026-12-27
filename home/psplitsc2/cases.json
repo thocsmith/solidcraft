@@ -24995,7 +24995,7 @@
    }
   },
   {
-   "name": "cut through itself, scaled",
+   "name": "wall runs back through the square, scaled",
    "commands": [
     {
      "command": "sketch.create",
@@ -25147,7 +25147,7 @@
    }
   },
   {
-   "name": "cut through itself, drawn",
+   "name": "wall runs back through the square, drawn",
    "commands": [
     {
      "command": "sketch.create",
@@ -25282,6 +25282,6660 @@
    "want": {
     "refused": true,
     "how": "the wall's plane, y = 0.5 - (x-3)/4, runs through the square: there is no right sheet"
+   }
+  },
+  {
+   "name": "fillet on a solid's face 1",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        100
+       ],
+       [
+        0,
+        100
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -20.0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        50.0,
+        -10.0
+       ],
+       [
+        60.0,
+        -10.0
+       ],
+       [
+        60.0,
+        110.0
+       ],
+       [
+        50.0,
+        110.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 40.0,
+      "operation": "new",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "surface.fillet",
+     "params": {
+      "a": {
+       "body": "P",
+       "point": [
+        10,
+        50,
+        0
+       ]
+      },
+      "b": {
+       "body": "B",
+       "point": [
+        50,
+        50,
+        15
+       ]
+      },
+      "radius": 5
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5285.398163397448
+    },
+    "how": "45*100 and the round's or bevel's width times 100"
+   }
+  },
+  {
+   "name": "chamfer on a solid's face 1",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        100
+       ],
+       [
+        0,
+        100
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -20.0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        50.0,
+        -10.0
+       ],
+       [
+        60.0,
+        -10.0
+       ],
+       [
+        60.0,
+        110.0
+       ],
+       [
+        50.0,
+        110.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 40.0,
+      "operation": "new",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "surface.chamfer",
+     "params": {
+      "a": {
+       "body": "P",
+       "point": [
+        10,
+        50,
+        0
+       ]
+      },
+      "b": {
+       "body": "B",
+       "point": [
+        50,
+        50,
+        15
+       ]
+      },
+      "distance": 5
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5207.106781186548
+    },
+    "how": "45*100 and the round's or bevel's width times 100"
+   }
+  },
+  {
+   "name": "extrude to, 10 short 1",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        3.0,
+        3.0,
+        60.0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0.0
+       ],
+       "y_dir": [
+        0.0,
+        1.0,
+        0.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        4.0,
+        0.0
+       ],
+       [
+        4.0,
+        4.0
+       ],
+       [
+        0.0,
+        4.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SE",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        0,
+        10
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SE",
+      "to": [
+       5,
+       5,
+       60
+      ],
+      "to_offset": -10,
+      "extend_to_face": true,
+      "operation": "new",
+      "body_name": "E"
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "E": 5000
+    },
+    "how": "10*10*50"
+   }
+  },
+  {
+   "name": "frame trim 1",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "F",
+      "plane": "XY"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "frame.member",
+     "params": {
+      "sketch": "F",
+      "profile": {
+       "kind": "bar",
+       "width": 40,
+       "height": 10
+      },
+      "body_name": "M"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        150.0,
+        -2.0,
+        -2.0
+       ],
+       "x_dir": [
+        0.0,
+        1.0,
+        0.0
+       ],
+       "y_dir": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        4.0,
+        0.0
+       ],
+       [
+        4.0,
+        4.0
+       ],
+       [
+        0.0,
+        4.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "frame.trim",
+     "params": {
+      "members": [
+       "M"
+      ],
+      "to": {
+       "surface": {
+        "face": [
+         150,
+         0,
+         0
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "M": 60000
+    },
+    "how": "the section 40*10 times 150"
+   }
+  },
+  {
+   "name": "fillet on a solid's face 0.1",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        100
+       ],
+       [
+        0,
+        100
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -200.0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        500.0,
+        -100.0
+       ],
+       [
+        600.0,
+        -100.0
+       ],
+       [
+        600.0,
+        1100.0
+       ],
+       [
+        500.0,
+        1100.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 400.0,
+      "operation": "new",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 0.1,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.fillet",
+     "params": {
+      "a": {
+       "body": "P",
+       "point": [
+        10,
+        50,
+        0
+       ]
+      },
+      "b": {
+       "body": "B",
+       "point": [
+        50,
+        50,
+        15
+       ]
+      },
+      "radius": 5
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5285.398163397448
+    },
+    "how": "45*100 and the round's or bevel's width times 100"
+   }
+  },
+  {
+   "name": "chamfer on a solid's face 0.1",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        100
+       ],
+       [
+        0,
+        100
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -200.0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        500.0,
+        -100.0
+       ],
+       [
+        600.0,
+        -100.0
+       ],
+       [
+        600.0,
+        1100.0
+       ],
+       [
+        500.0,
+        1100.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 400.0,
+      "operation": "new",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 0.1,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.chamfer",
+     "params": {
+      "a": {
+       "body": "P",
+       "point": [
+        10,
+        50,
+        0
+       ]
+      },
+      "b": {
+       "body": "B",
+       "point": [
+        50,
+        50,
+        15
+       ]
+      },
+      "distance": 5
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5207.106781186548
+    },
+    "how": "45*100 and the round's or bevel's width times 100"
+   }
+  },
+  {
+   "name": "extrude to, 10 short 0.1",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        30.0,
+        30.0,
+        600.0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0.0
+       ],
+       "y_dir": [
+        0.0,
+        1.0,
+        0.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        40.0,
+        0.0
+       ],
+       [
+        40.0,
+        40.0
+       ],
+       [
+        0.0,
+        40.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 0.1,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SE",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        0,
+        10
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SE",
+      "to": [
+       5,
+       5,
+       60
+      ],
+      "to_offset": -10,
+      "extend_to_face": true,
+      "operation": "new",
+      "body_name": "E"
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "E": 5000
+    },
+    "how": "10*10*50"
+   }
+  },
+  {
+   "name": "frame trim 0.1",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "F",
+      "plane": "XY"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "frame.member",
+     "params": {
+      "sketch": "F",
+      "profile": {
+       "kind": "bar",
+       "width": 40,
+       "height": 10
+      },
+      "body_name": "M"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        1500.0,
+        -20.0,
+        -20.0
+       ],
+       "x_dir": [
+        0.0,
+        1.0,
+        0.0
+       ],
+       "y_dir": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        40.0,
+        0.0
+       ],
+       [
+        40.0,
+        40.0
+       ],
+       [
+        0.0,
+        40.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 0.1,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "frame.trim",
+     "params": {
+      "members": [
+       "M"
+      ],
+      "to": {
+       "surface": {
+        "face": [
+         150,
+         0,
+         0
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "M": 60000
+    },
+    "how": "the section 40*10 times 150"
+   }
+  },
+  {
+   "name": "fillet on a solid's face 0.01",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        100
+       ],
+       [
+        0,
+        100
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -2000.0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        5000.0,
+        -1000.0
+       ],
+       [
+        6000.0,
+        -1000.0
+       ],
+       [
+        6000.0,
+        11000.0
+       ],
+       [
+        5000.0,
+        11000.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 4000.0,
+      "operation": "new",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 0.01,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.fillet",
+     "params": {
+      "a": {
+       "body": "P",
+       "point": [
+        10,
+        50,
+        0
+       ]
+      },
+      "b": {
+       "body": "B",
+       "point": [
+        50,
+        50,
+        15
+       ]
+      },
+      "radius": 5
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5285.398163397448
+    },
+    "how": "45*100 and the round's or bevel's width times 100"
+   }
+  },
+  {
+   "name": "chamfer on a solid's face 0.01",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        100
+       ],
+       [
+        0,
+        100
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -2000.0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        5000.0,
+        -1000.0
+       ],
+       [
+        6000.0,
+        -1000.0
+       ],
+       [
+        6000.0,
+        11000.0
+       ],
+       [
+        5000.0,
+        11000.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 4000.0,
+      "operation": "new",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 0.01,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.chamfer",
+     "params": {
+      "a": {
+       "body": "P",
+       "point": [
+        10,
+        50,
+        0
+       ]
+      },
+      "b": {
+       "body": "B",
+       "point": [
+        50,
+        50,
+        15
+       ]
+      },
+      "distance": 5
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5207.106781186548
+    },
+    "how": "45*100 and the round's or bevel's width times 100"
+   }
+  },
+  {
+   "name": "extrude to, 10 short 0.01",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        300.0,
+        300.0,
+        6000.0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0.0
+       ],
+       "y_dir": [
+        0.0,
+        1.0,
+        0.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        400.0,
+        0.0
+       ],
+       [
+        400.0,
+        400.0
+       ],
+       [
+        0.0,
+        400.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 0.01,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SE",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        0,
+        10
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SE",
+      "to": [
+       5,
+       5,
+       60
+      ],
+      "to_offset": -10,
+      "extend_to_face": true,
+      "operation": "new",
+      "body_name": "E"
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "E": 5000
+    },
+    "how": "10*10*50"
+   }
+  },
+  {
+   "name": "frame trim 0.01",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "F",
+      "plane": "XY"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "frame.member",
+     "params": {
+      "sketch": "F",
+      "profile": {
+       "kind": "bar",
+       "width": 40,
+       "height": 10
+      },
+      "body_name": "M"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        15000.0,
+        -200.0,
+        -200.0
+       ],
+       "x_dir": [
+        0.0,
+        1.0,
+        0.0
+       ],
+       "y_dir": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        400.0,
+        0.0
+       ],
+       [
+        400.0,
+        400.0
+       ],
+       [
+        0.0,
+        400.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 0.01,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "frame.trim",
+     "params": {
+      "members": [
+       "M"
+      ],
+      "to": {
+       "surface": {
+        "face": [
+         150,
+         0,
+         0
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "M": 60000
+    },
+    "how": "the section 40*10 times 150"
+   }
+  },
+  {
+   "name": "fillet on a solid's face 0.003",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        100
+       ],
+       [
+        0,
+        100
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -6666.666666666667
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        16666.666666666668,
+        -3333.3333333333335
+       ],
+       [
+        20000.0,
+        -3333.3333333333335
+       ],
+       [
+        20000.0,
+        36666.666666666664
+       ],
+       [
+        16666.666666666668,
+        36666.666666666664
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 13333.333333333334,
+      "operation": "new",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 0.003,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.fillet",
+     "params": {
+      "a": {
+       "body": "P",
+       "point": [
+        10,
+        50,
+        0
+       ]
+      },
+      "b": {
+       "body": "B",
+       "point": [
+        50,
+        50,
+        15
+       ]
+      },
+      "radius": 5
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5285.398163397448
+    },
+    "how": "45*100 and the round's or bevel's width times 100"
+   }
+  },
+  {
+   "name": "chamfer on a solid's face 0.003",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        100
+       ],
+       [
+        0,
+        100
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -6666.666666666667
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        16666.666666666668,
+        -3333.3333333333335
+       ],
+       [
+        20000.0,
+        -3333.3333333333335
+       ],
+       [
+        20000.0,
+        36666.666666666664
+       ],
+       [
+        16666.666666666668,
+        36666.666666666664
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 13333.333333333334,
+      "operation": "new",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 0.003,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.chamfer",
+     "params": {
+      "a": {
+       "body": "P",
+       "point": [
+        10,
+        50,
+        0
+       ]
+      },
+      "b": {
+       "body": "B",
+       "point": [
+        50,
+        50,
+        15
+       ]
+      },
+      "distance": 5
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5207.106781186548
+    },
+    "how": "45*100 and the round's or bevel's width times 100"
+   }
+  },
+  {
+   "name": "extrude to, 10 short 0.003",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        1000.0,
+        1000.0,
+        20000.0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0.0
+       ],
+       "y_dir": [
+        0.0,
+        1.0,
+        0.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        1333.3333333333335,
+        0.0
+       ],
+       [
+        1333.3333333333335,
+        1333.3333333333335
+       ],
+       [
+        0.0,
+        1333.3333333333335
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 0.003,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SE",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        0,
+        10
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SE",
+      "to": [
+       5,
+       5,
+       60
+      ],
+      "to_offset": -10,
+      "extend_to_face": true,
+      "operation": "new",
+      "body_name": "E"
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "E": 5000
+    },
+    "how": "10*10*50"
+   }
+  },
+  {
+   "name": "frame trim 0.003",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "F",
+      "plane": "XY"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "frame.member",
+     "params": {
+      "sketch": "F",
+      "profile": {
+       "kind": "bar",
+       "width": 40,
+       "height": 10
+      },
+      "body_name": "M"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        50000.0,
+        -666.6666666666666,
+        -666.6666666666666
+       ],
+       "x_dir": [
+        0.0,
+        1.0,
+        0.0
+       ],
+       "y_dir": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        1333.3333333333333,
+        0.0
+       ],
+       [
+        1333.3333333333333,
+        1333.3333333333333
+       ],
+       [
+        0.0,
+        1333.3333333333333
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 0.003,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "frame.trim",
+     "params": {
+      "members": [
+       "M"
+      ],
+      "to": {
+       "surface": {
+        "face": [
+         150,
+         0,
+         0
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "M": 60000
+    },
+    "how": "the section 40*10 times 150"
+   }
+  },
+  {
+   "name": "fillet on a solid's face 10",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        100
+       ],
+       [
+        0,
+        100
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -2.0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        5.0,
+        -1.0
+       ],
+       [
+        6.0,
+        -1.0
+       ],
+       [
+        6.0,
+        11.0
+       ],
+       [
+        5.0,
+        11.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 4.0,
+      "operation": "new",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 10,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.fillet",
+     "params": {
+      "a": {
+       "body": "P",
+       "point": [
+        10,
+        50,
+        0
+       ]
+      },
+      "b": {
+       "body": "B",
+       "point": [
+        50,
+        50,
+        15
+       ]
+      },
+      "radius": 5
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5285.398163397448
+    },
+    "how": "45*100 and the round's or bevel's width times 100"
+   }
+  },
+  {
+   "name": "chamfer on a solid's face 10",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        100
+       ],
+       [
+        0,
+        100
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -2.0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        5.0,
+        -1.0
+       ],
+       [
+        6.0,
+        -1.0
+       ],
+       [
+        6.0,
+        11.0
+       ],
+       [
+        5.0,
+        11.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 4.0,
+      "operation": "new",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 10,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.chamfer",
+     "params": {
+      "a": {
+       "body": "P",
+       "point": [
+        10,
+        50,
+        0
+       ]
+      },
+      "b": {
+       "body": "B",
+       "point": [
+        50,
+        50,
+        15
+       ]
+      },
+      "distance": 5
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5207.106781186548
+    },
+    "how": "45*100 and the round's or bevel's width times 100"
+   }
+  },
+  {
+   "name": "extrude to, 10 short 10",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0.3,
+        0.3,
+        6.0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0.0
+       ],
+       "y_dir": [
+        0.0,
+        1.0,
+        0.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        0.39999999999999997,
+        0.0
+       ],
+       [
+        0.39999999999999997,
+        0.39999999999999997
+       ],
+       [
+        0.0,
+        0.39999999999999997
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 10,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SE",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        0,
+        10
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SE",
+      "to": [
+       5,
+       5,
+       60
+      ],
+      "to_offset": -10,
+      "extend_to_face": true,
+      "operation": "new",
+      "body_name": "E"
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "E": 5000
+    },
+    "how": "10*10*50"
+   }
+  },
+  {
+   "name": "frame trim 10",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "F",
+      "plane": "XY"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "frame.member",
+     "params": {
+      "sketch": "F",
+      "profile": {
+       "kind": "bar",
+       "width": 40,
+       "height": 10
+      },
+      "body_name": "M"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        15.0,
+        -0.2,
+        -0.2
+       ],
+       "x_dir": [
+        0.0,
+        1.0,
+        0.0
+       ],
+       "y_dir": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        0.4,
+        0.0
+       ],
+       [
+        0.4,
+        0.4
+       ],
+       [
+        0.0,
+        0.4
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 10,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "frame.trim",
+     "params": {
+      "members": [
+       "M"
+      ],
+      "to": {
+       "surface": {
+        "face": [
+         150,
+         0,
+         0
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "M": 60000
+    },
+    "how": "the section 40*10 times 150"
+   }
+  },
+  {
+   "name": "fillet on a solid's face 100",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        100
+       ],
+       [
+        0,
+        100
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -0.2
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.5,
+        -0.1
+       ],
+       [
+        0.6,
+        -0.1
+       ],
+       [
+        0.6,
+        1.1
+       ],
+       [
+        0.5,
+        1.1
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 0.4,
+      "operation": "new",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 100,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.fillet",
+     "params": {
+      "a": {
+       "body": "P",
+       "point": [
+        10,
+        50,
+        0
+       ]
+      },
+      "b": {
+       "body": "B",
+       "point": [
+        50,
+        50,
+        15
+       ]
+      },
+      "radius": 5
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5285.398163397448
+    },
+    "how": "45*100 and the round's or bevel's width times 100"
+   }
+  },
+  {
+   "name": "chamfer on a solid's face 100",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        100
+       ],
+       [
+        0,
+        100
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -0.2
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.5,
+        -0.1
+       ],
+       [
+        0.6,
+        -0.1
+       ],
+       [
+        0.6,
+        1.1
+       ],
+       [
+        0.5,
+        1.1
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 0.4,
+      "operation": "new",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 100,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.chamfer",
+     "params": {
+      "a": {
+       "body": "P",
+       "point": [
+        10,
+        50,
+        0
+       ]
+      },
+      "b": {
+       "body": "B",
+       "point": [
+        50,
+        50,
+        15
+       ]
+      },
+      "distance": 5
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5207.106781186548
+    },
+    "how": "45*100 and the round's or bevel's width times 100"
+   }
+  },
+  {
+   "name": "extrude to, 10 short 100",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0.03,
+        0.03,
+        0.6
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0.0
+       ],
+       "y_dir": [
+        0.0,
+        1.0,
+        0.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        0.04000000000000001,
+        0.0
+       ],
+       [
+        0.04000000000000001,
+        0.04000000000000001
+       ],
+       [
+        0.0,
+        0.04000000000000001
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 100,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SE",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        0,
+        10
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SE",
+      "to": [
+       5,
+       5,
+       60
+      ],
+      "to_offset": -10,
+      "extend_to_face": true,
+      "operation": "new",
+      "body_name": "E"
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "E": 5000
+    },
+    "how": "10*10*50"
+   }
+  },
+  {
+   "name": "frame trim 100",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "F",
+      "plane": "XY"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "frame.member",
+     "params": {
+      "sketch": "F",
+      "profile": {
+       "kind": "bar",
+       "width": 40,
+       "height": 10
+      },
+      "body_name": "M"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        1.5,
+        -0.02,
+        -0.02
+       ],
+       "x_dir": [
+        0.0,
+        1.0,
+        0.0
+       ],
+       "y_dir": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        0.04,
+        0.0
+       ],
+       [
+        0.04,
+        0.04
+       ],
+       [
+        0.0,
+        0.04
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 100,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "frame.trim",
+     "params": {
+      "members": [
+       "M"
+      ],
+      "to": {
+       "surface": {
+        "face": [
+         150,
+         0,
+         0
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "M": 60000
+    },
+    "how": "the section 40*10 times 150"
+   }
+  },
+  {
+   "name": "fillet on a solid's face 0.1,1,1",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        100
+       ],
+       [
+        0,
+        100
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -20.0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        500.0,
+        -10.0
+       ],
+       [
+        600.0,
+        -10.0
+       ],
+       [
+        600.0,
+        110.0
+       ],
+       [
+        500.0,
+        110.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 40.0,
+      "operation": "new",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factors": [
+       0.1,
+       1,
+       1
+      ],
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.fillet",
+     "params": {
+      "a": {
+       "body": "P",
+       "point": [
+        10,
+        50,
+        0
+       ]
+      },
+      "b": {
+       "body": "B",
+       "point": [
+        50,
+        50,
+        15
+       ]
+      },
+      "radius": 5
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5285.398163397448
+    },
+    "how": "45*100 and the round's or bevel's width times 100"
+   }
+  },
+  {
+   "name": "chamfer on a solid's face 0.1,1,1",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        100
+       ],
+       [
+        0,
+        100
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -20.0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        500.0,
+        -10.0
+       ],
+       [
+        600.0,
+        -10.0
+       ],
+       [
+        600.0,
+        110.0
+       ],
+       [
+        500.0,
+        110.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 40.0,
+      "operation": "new",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factors": [
+       0.1,
+       1,
+       1
+      ],
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.chamfer",
+     "params": {
+      "a": {
+       "body": "P",
+       "point": [
+        10,
+        50,
+        0
+       ]
+      },
+      "b": {
+       "body": "B",
+       "point": [
+        50,
+        50,
+        15
+       ]
+      },
+      "distance": 5
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5207.106781186548
+    },
+    "how": "45*100 and the round's or bevel's width times 100"
+   }
+  },
+  {
+   "name": "extrude to, 10 short 0.1,1,1",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        30.0,
+        3.0,
+        60.0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0.0
+       ],
+       "y_dir": [
+        0.0,
+        1.0,
+        0.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        40.0,
+        0.0
+       ],
+       [
+        40.0,
+        4.0
+       ],
+       [
+        0.0,
+        4.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factors": [
+       0.1,
+       1,
+       1
+      ],
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SE",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        0,
+        10
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SE",
+      "to": [
+       5,
+       5,
+       60
+      ],
+      "to_offset": -10,
+      "extend_to_face": true,
+      "operation": "new",
+      "body_name": "E"
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "E": 5000
+    },
+    "how": "10*10*50"
+   }
+  },
+  {
+   "name": "frame trim 0.1,1,1",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "F",
+      "plane": "XY"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "frame.member",
+     "params": {
+      "sketch": "F",
+      "profile": {
+       "kind": "bar",
+       "width": 40,
+       "height": 10
+      },
+      "body_name": "M"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        1500.0,
+        -2.0,
+        -2.0
+       ],
+       "x_dir": [
+        0.0,
+        1.0,
+        0.0
+       ],
+       "y_dir": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        4.0,
+        0.0
+       ],
+       [
+        4.0,
+        4.0
+       ],
+       [
+        0.0,
+        4.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factors": [
+       0.1,
+       1,
+       1
+      ],
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "frame.trim",
+     "params": {
+      "members": [
+       "M"
+      ],
+      "to": {
+       "surface": {
+        "face": [
+         150,
+         0,
+         0
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "M": 60000
+    },
+    "how": "the section 40*10 times 150"
+   }
+  },
+  {
+   "name": "fillet on a solid's face 1,0.05,1",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        100
+       ],
+       [
+        0,
+        100
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -20.0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        50.0,
+        -200.0
+       ],
+       [
+        60.0,
+        -200.0
+       ],
+       [
+        60.0,
+        2200.0
+       ],
+       [
+        50.0,
+        2200.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 40.0,
+      "operation": "new",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factors": [
+       1,
+       0.05,
+       1
+      ],
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.fillet",
+     "params": {
+      "a": {
+       "body": "P",
+       "point": [
+        10,
+        50,
+        0
+       ]
+      },
+      "b": {
+       "body": "B",
+       "point": [
+        50,
+        50,
+        15
+       ]
+      },
+      "radius": 5
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5285.398163397448
+    },
+    "how": "45*100 and the round's or bevel's width times 100"
+   }
+  },
+  {
+   "name": "chamfer on a solid's face 1,0.05,1",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        100
+       ],
+       [
+        0,
+        100
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -20.0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        50.0,
+        -200.0
+       ],
+       [
+        60.0,
+        -200.0
+       ],
+       [
+        60.0,
+        2200.0
+       ],
+       [
+        50.0,
+        2200.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 40.0,
+      "operation": "new",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factors": [
+       1,
+       0.05,
+       1
+      ],
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.chamfer",
+     "params": {
+      "a": {
+       "body": "P",
+       "point": [
+        10,
+        50,
+        0
+       ]
+      },
+      "b": {
+       "body": "B",
+       "point": [
+        50,
+        50,
+        15
+       ]
+      },
+      "distance": 5
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5207.106781186548
+    },
+    "how": "45*100 and the round's or bevel's width times 100"
+   }
+  },
+  {
+   "name": "extrude to, 10 short 1,0.05,1",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        3.0,
+        60.0,
+        60.0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0.0
+       ],
+       "y_dir": [
+        0.0,
+        1.0,
+        0.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        4.0,
+        0.0
+       ],
+       [
+        4.0,
+        80.0
+       ],
+       [
+        0.0,
+        80.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factors": [
+       1,
+       0.05,
+       1
+      ],
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SE",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        0,
+        10
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SE",
+      "to": [
+       5,
+       5,
+       60
+      ],
+      "to_offset": -10,
+      "extend_to_face": true,
+      "operation": "new",
+      "body_name": "E"
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "E": 5000
+    },
+    "how": "10*10*50"
+   }
+  },
+  {
+   "name": "frame trim 1,0.05,1",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "F",
+      "plane": "XY"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "frame.member",
+     "params": {
+      "sketch": "F",
+      "profile": {
+       "kind": "bar",
+       "width": 40,
+       "height": 10
+      },
+      "body_name": "M"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        150.0,
+        -40.0,
+        -2.0
+       ],
+       "x_dir": [
+        0.0,
+        1.0,
+        0.0
+       ],
+       "y_dir": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        80.0,
+        0.0
+       ],
+       [
+        80.0,
+        4.0
+       ],
+       [
+        0.0,
+        4.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factors": [
+       1,
+       0.05,
+       1
+      ],
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "frame.trim",
+     "params": {
+      "members": [
+       "M"
+      ],
+      "to": {
+       "surface": {
+        "face": [
+         150,
+         0,
+         0
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "M": 60000
+    },
+    "how": "the section 40*10 times 150"
+   }
+  },
+  {
+   "name": "fillet on a solid's face 1,1,0.05",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        100
+       ],
+       [
+        0,
+        100
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -400.0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        50.0,
+        -10.0
+       ],
+       [
+        60.0,
+        -10.0
+       ],
+       [
+        60.0,
+        110.0
+       ],
+       [
+        50.0,
+        110.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 800.0,
+      "operation": "new",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factors": [
+       1,
+       1,
+       0.05
+      ],
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.fillet",
+     "params": {
+      "a": {
+       "body": "P",
+       "point": [
+        10,
+        50,
+        0
+       ]
+      },
+      "b": {
+       "body": "B",
+       "point": [
+        50,
+        50,
+        15
+       ]
+      },
+      "radius": 5
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5285.398163397448
+    },
+    "how": "45*100 and the round's or bevel's width times 100"
+   }
+  },
+  {
+   "name": "chamfer on a solid's face 1,1,0.05",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        100
+       ],
+       [
+        0,
+        100
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -400.0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        50.0,
+        -10.0
+       ],
+       [
+        60.0,
+        -10.0
+       ],
+       [
+        60.0,
+        110.0
+       ],
+       [
+        50.0,
+        110.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 800.0,
+      "operation": "new",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factors": [
+       1,
+       1,
+       0.05
+      ],
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.chamfer",
+     "params": {
+      "a": {
+       "body": "P",
+       "point": [
+        10,
+        50,
+        0
+       ]
+      },
+      "b": {
+       "body": "B",
+       "point": [
+        50,
+        50,
+        15
+       ]
+      },
+      "distance": 5
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5207.106781186548
+    },
+    "how": "45*100 and the round's or bevel's width times 100"
+   }
+  },
+  {
+   "name": "extrude to, 10 short 1,1,0.05",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        3.0,
+        3.0,
+        1200.0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0.0
+       ],
+       "y_dir": [
+        0.0,
+        1.0,
+        0.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        4.0,
+        0.0
+       ],
+       [
+        4.0,
+        4.0
+       ],
+       [
+        0.0,
+        4.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factors": [
+       1,
+       1,
+       0.05
+      ],
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SE",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        0,
+        10
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SE",
+      "to": [
+       5,
+       5,
+       60
+      ],
+      "to_offset": -10,
+      "extend_to_face": true,
+      "operation": "new",
+      "body_name": "E"
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "E": 5000
+    },
+    "how": "10*10*50"
+   }
+  },
+  {
+   "name": "frame trim 1,1,0.05",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "F",
+      "plane": "XY"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "frame.member",
+     "params": {
+      "sketch": "F",
+      "profile": {
+       "kind": "bar",
+       "width": 40,
+       "height": 10
+      },
+      "body_name": "M"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        150.0,
+        -2.0,
+        -40.0
+       ],
+       "x_dir": [
+        0.0,
+        1.0,
+        0.0
+       ],
+       "y_dir": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        4.0,
+        0.0
+       ],
+       [
+        4.0,
+        80.0
+       ],
+       [
+        0.0,
+        80.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factors": [
+       1,
+       1,
+       0.05
+      ],
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "frame.trim",
+     "params": {
+      "members": [
+       "M"
+      ],
+      "to": {
+       "surface": {
+        "face": [
+         150,
+         0,
+         0
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "M": 60000
+    },
+    "how": "the section 40*10 times 150"
+   }
+  },
+  {
+   "name": "fillet on a solid's face 0.1,3,0.02",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        100
+       ],
+       [
+        0,
+        100
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1000.0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        500.0,
+        -3.3333333333333335
+       ],
+       [
+        600.0,
+        -3.3333333333333335
+       ],
+       [
+        600.0,
+        36.666666666666664
+       ],
+       [
+        500.0,
+        36.666666666666664
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2000.0,
+      "operation": "new",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factors": [
+       0.1,
+       3,
+       0.02
+      ],
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.fillet",
+     "params": {
+      "a": {
+       "body": "P",
+       "point": [
+        10,
+        50,
+        0
+       ]
+      },
+      "b": {
+       "body": "B",
+       "point": [
+        50,
+        50,
+        15
+       ]
+      },
+      "radius": 5
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5285.398163397448
+    },
+    "how": "45*100 and the round's or bevel's width times 100"
+   }
+  },
+  {
+   "name": "chamfer on a solid's face 0.1,3,0.02",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        100
+       ],
+       [
+        0,
+        100
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1000.0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        500.0,
+        -3.3333333333333335
+       ],
+       [
+        600.0,
+        -3.3333333333333335
+       ],
+       [
+        600.0,
+        36.666666666666664
+       ],
+       [
+        500.0,
+        36.666666666666664
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2000.0,
+      "operation": "new",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factors": [
+       0.1,
+       3,
+       0.02
+      ],
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.chamfer",
+     "params": {
+      "a": {
+       "body": "P",
+       "point": [
+        10,
+        50,
+        0
+       ]
+      },
+      "b": {
+       "body": "B",
+       "point": [
+        50,
+        50,
+        15
+       ]
+      },
+      "distance": 5
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5207.106781186548
+    },
+    "how": "45*100 and the round's or bevel's width times 100"
+   }
+  },
+  {
+   "name": "extrude to, 10 short 0.1,3,0.02",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        30.0,
+        1.0,
+        3000.0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0.0
+       ],
+       "y_dir": [
+        0.0,
+        1.0,
+        0.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        40.0,
+        0.0
+       ],
+       [
+        40.0,
+        1.3333333333333335
+       ],
+       [
+        0.0,
+        1.3333333333333335
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factors": [
+       0.1,
+       3,
+       0.02
+      ],
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SE",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        0,
+        10
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SE",
+      "to": [
+       5,
+       5,
+       60
+      ],
+      "to_offset": -10,
+      "extend_to_face": true,
+      "operation": "new",
+      "body_name": "E"
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "E": 5000
+    },
+    "how": "10*10*50"
+   }
+  },
+  {
+   "name": "frame trim 0.1,3,0.02",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "F",
+      "plane": "XY"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        100,
+        0
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "frame.member",
+     "params": {
+      "sketch": "F",
+      "profile": {
+       "kind": "bar",
+       "width": 40,
+       "height": 10
+      },
+      "body_name": "M"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        1500.0,
+        -0.6666666666666666,
+        -100.0
+       ],
+       "x_dir": [
+        0.0,
+        1.0,
+        0.0
+       ],
+       "y_dir": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.0,
+        0.0
+       ],
+       [
+        1.3333333333333333,
+        0.0
+       ],
+       [
+        1.3333333333333333,
+        200.0
+       ],
+       [
+        0.0,
+        200.0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SB",
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factors": [
+       0.1,
+       3,
+       0.02
+      ],
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "frame.trim",
+     "params": {
+      "members": [
+       "M"
+      ],
+      "to": {
+       "surface": {
+        "face": [
+         150,
+         0,
+         0
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "want": {
+    "volumes": {
+     "M": 60000
+    },
+    "how": "the section 40*10 times 150"
+   }
+  },
+  {
+   "name": "wall runs back through a far leg 1",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -0.2
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.15,
+        1.3
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 0.4,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "refused": true,
+    "how": "as the wall drawn there: its plane cuts the sheet's leg far from the edge. The release builds 94 at 0.01 and 0.002, as its tool stops before the leg"
+   }
+  },
+  {
+   "name": "wall runs back through a far leg 0.01",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -20.0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        285.0,
+        70.0
+       ],
+       [
+        315.0,
+        130.0
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 40.0,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 0.01,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "refused": true,
+    "how": "as the wall drawn there: its plane cuts the sheet's leg far from the edge. The release builds 94 at 0.01 and 0.002, as its tool stops before the leg"
+   }
+  },
+  {
+   "name": "wall runs back through a far leg 0.002",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -100.0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        1425.0,
+        349.99999999999994
+       ],
+       [
+        1575.0,
+        650.0
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 200.0,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 0.002,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "refused": true,
+    "how": "as the wall drawn there: its plane cuts the sheet's leg far from the edge. The release builds 94 at 0.01 and 0.002, as its tool stops before the leg"
    }
   }
  ]
