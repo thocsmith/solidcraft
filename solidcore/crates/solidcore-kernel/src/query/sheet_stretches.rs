@@ -172,7 +172,8 @@ pub enum Left {
     /// The first sheet is cut along the second's surface here, and the second does not come to it:
     /// between places where the border is closed, or nowhere along it.
     Open([usize; 2], OnCurve),
-    /// The two would meet here, within the length of both, and are left as they are.
+    /// The two would meet here, within the length of both, and are left as they are: also where only
+    /// a part of one that is trimmed away would come to the other ([`Contacts::passed`]).
     Apart([usize; 2], OnCurve),
     /// The sheet ends here past its side (the edge), whose surface runs on no farther, short of the
     /// end of what it meets.
@@ -1448,7 +1449,12 @@ impl Taken {
                 let cells = anywhere.get(x.sheet);
                 !x.beyond.contains(&NEVER) && cells.is_some_and(|c| !c.is_disjoint(&x.cells))
             };
-            if met_already || !s.near || !reached(a) || !reached(b) {
+            // One sheet would cut the other here with a part that goes, and can't be brought there.
+            let passed = |x: &Standing, y: &Standing| {
+                met.passed.contains(&(x.sheet, y.sheet)) && kept.stays(x) && !kept.comes(y)
+            };
+            let both = !met_already && reached(a) && reached(b);
+            if !s.near || !(both || passed(a, b) || passed(b, a)) {
                 continue;
             }
             let here = (s.gap, (m.shared, m.nearest.0));

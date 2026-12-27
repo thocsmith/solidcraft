@@ -290,6 +290,69 @@ fn a_part_that_goes_still_cuts_what_it_runs_toward() {
     }
 }
 
+/// The three of [`a_part_that_goes_still_cuts_what_it_runs_toward`] with B 2 short of C, of A and of both:
+/// every sheet is cut by the same ones as with B through both. And two upright sheets on opposite sides
+/// of a floor z = 0, b on x = 10 from y = 2 to 27, kept below, and a on y = 30, kept above. Where a goes
+/// through the floor, b ends at it below, and its upper part still cuts a. Where a stands on the floor, b
+/// would go on past its side with nothing to end at: a is left whole, and the two are told of.
+#[test]
+fn a_gap_elsewhere_changes_no_cut_by_a_part_that_goes() {
+    let upright = |[a, b]: [f64; 2], [c, d]: [f64; 2], [low, high]: [f64; 2]| {
+        flat(&[[a, b, low], [c, d, low], [c, d, high], [a, b, high]])
+    };
+    let orders = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    let cuts = |sheets: &[(&Body, [f64; 3]); 3], wanted: [&[usize]; 3], apart: bool| {
+        for order in orders {
+            let met = meeting(&order.map(|i| sheets[i]), true);
+            for (i, sheet) in order.into_iter().zip(&met.sheets) {
+                let mut cut_by: Vec<usize> = sheet.cut_by.iter().map(|z| order[*z]).collect();
+                cut_by.sort_unstable();
+                assert_eq!(cut_by, wanted[i], "{order:?}: sheet {i}");
+            }
+            let told = met.notes.iter().any(|n| n.kind == Kind::Apart);
+            assert_eq!(told, apart, "{order:?}: {:?}", met.notes);
+        }
+    };
+    let a = upright([-10.0, 0.0], [30.0, 0.0], [0.0, 10.0]);
+    let c = upright([-8.0, 48.0], [48.0, -8.0], [0.0, 10.0]);
+    for [from, to] in [[-10.0, 38.0], [2.0, 50.0], [2.0, 38.0]] {
+        let b = upright([0.0, from], [0.0, to], [0.0, 10.0]);
+        for (keep, cuts_a) in [(-5.0, &[1][..]), (20.0, &[1, 2][..])] {
+            let sheets = [
+                (&a, [keep, 0.0, 4.0]),
+                (&b, [0.0, 20.0, 4.0]),
+                (&c, [20.0, 20.0, 4.0]),
+            ];
+            cuts(&sheets, [cuts_a, &[0, 2], &[0, 1]], false);
+        }
+    }
+    let floor = flat(&[
+        [0.0, 0.0, 0.0],
+        [40.0, 0.0, 0.0],
+        [40.0, 40.0, 0.0],
+        [0.0, 40.0, 0.0],
+    ]);
+    let b = upright([10.0, 2.0], [10.0, 27.0], [-10.0, 20.0]);
+    let through = upright([0.0, 30.0], [40.0, 30.0], [-10.0, 20.0]);
+    let above = upright([0.0, 30.0], [40.0, 30.0], [2.0, 20.0]);
+    let of = |a| {
+        [
+            (&floor, [30.0, 10.0, 0.0]),
+            (&b, [10.0, 15.0, -5.0]),
+            (a, [30.0, 30.0, 10.0]),
+        ]
+    };
+    cuts(&of(&through), [&[1, 2], &[0, 2], &[0, 1]], false);
+    cuts(&of(&above), [&[1, 2], &[0], &[0]], true);
+}
+
 /// Two walls through a floor, at x = 10 and x = 30, of which the part at x < 10 is kept: the first cuts
 /// it, and what stays of it ends there; the second doesn't come to that, and is only cut by the floor
 /// itself. All touch as drawn but the walls. Where only the floor and the second may cut each other, the

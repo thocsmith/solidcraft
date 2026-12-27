@@ -13593,31 +13593,105 @@ mod tests {
     /// Three upright sheets 10 high round the triangle (0, 0), (40, 0), (0, 40): A on y = 0 from x = -10, 10
     /// short of C, B on x = 0 and C on x + y = 40, which cross. With Extend A goes to C and cuts it, also
     /// where the part of A kept is the one before B: C keeps 40 √2 as with the other part kept, B 40, and A 10
-    /// or 40, each by 10. C's edge at A is then open, which is said. Without Extend A is refused as short of C
-    /// either way, in every order.
+    /// or 40, each by 10. C's edge at A is then open, which is said. Without Extend the list is refused
+    /// either way, in every order. The same with B drawn 2 short of C, of A, or of both.
     #[cfg(feature = "solidcore")]
     #[test]
     fn list_trim_cuts_by_a_short_sheet_of_which_another_part_is_kept() {
-        let draw = |s: &mut Session| {
-            upright_sheet(s, "A", [-10.0, 0.0], [30.0, 0.0], [0.0, 10.0]);
-            upright_sheet(s, "B", [0.0, -10.0], [0.0, 50.0], [0.0, 10.0]);
-            upright_sheet(s, "C", [-8.0, 48.0], [48.0, -8.0], [0.0, 10.0]);
-        };
-        for (keep, kept) in [(-5.0, 100.0), (20.0, 400.0)] {
+        let all = [[-10.0, 50.0], [-10.0, 38.0], [2.0, 50.0], [2.0, 38.0]];
+        let kept = [(-5.0, 100.0), (20.0, 400.0)];
+        for ([from, to], (keep, kept)) in all.into_iter().flat_map(|b| kept.map(|k| (b, k))) {
+            let draw = |s: &mut Session| {
+                upright_sheet(s, "A", [-10.0, 0.0], [30.0, 0.0], [0.0, 10.0]);
+                upright_sheet(s, "B", [0.0, from], [0.0, to], [0.0, 10.0]);
+                upright_sheet(s, "C", [-8.0, 48.0], [48.0, -8.0], [0.0, 10.0]);
+            };
             let at = [("A", [keep, 0.0, 4.0]), ("B", [0.0, 20.0, 4.0]), ("C", [20.0, 20.0, 4.0])];
-            cuts_in_every_order(&format!("A kept at {keep}"), draw, &at, &[kept, 400.0, 400.0 * 2f64.sqrt()], true, |_| 1e-6);
+            cuts_in_every_order(&format!("A kept at {keep}, B {from}..{to}"), draw, &at, &[kept, 400.0, 400.0 * 2f64.sqrt()], true, |_| 1e-6);
             for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
                 let mut s = Session::default();
                 draw(&mut s);
                 let mut trim = list_trim(&order.map(|k| at[k]), false);
                 trim["stitch"] = json!(false);
                 let e = s.execute("surface.trim", &trim).unwrap_err().to_string();
-                assert!(e.contains("`A` and `C`: the first surface does not reach the other one: extend it to meet"), "{keep}, {order:?}: {e}");
+                let short = "surface does not reach the other one: extend it to meet";
+                assert!(e.contains(short) && (from > 0.0 || e.contains("`A` and `C`: the first")), "{keep}, B {from}..{to}, {order:?}: {e}");
                 trim["extend"] = json!(true);
                 let made = run(&mut s, "surface.trim", trim);
                 let said = made["warning"].as_str().unwrap_or_default();
                 let open = said.contains("`C` is trimmed at (40.000, ") && said.contains("where `A` does not reach it");
-                assert_eq!(open, keep < 0.0, "{keep}, {order:?}: {made}");
+                assert_eq!(open, keep < 0.0, "{keep}, B {from}..{to}, {order:?}: {made}");
+            }
+        }
+    }
+
+    /// Two upright sheets, z -10…20, on opposite sides of a floor 40 × 40: `b` on x = 10 from y = 2, kept below
+    /// it, and `a` on y = 30, kept above. The floor keeps 30 × 30. `b`, 3 short of `a`, ends at it, 28 × 10, and
+    /// its upper part, which the floor takes away, still cuts `a`: 30 × 20, as with `b` drawn to y = 32.
+    /// With `a` drawn only from z = 2 there is nothing below the floor for `b` to end at: `b` stays as
+    /// drawn, 25 × 10, `a` whole, 40 × 20, and a warning names the two.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_cuts_by_a_short_sheet_kept_on_the_other_side_of_a_floor() {
+        for (to, low, [below, above]) in [(27.0, -10.0, [280.0, 600.0]), (32.0, -10.0, [280.0, 600.0]), (27.0, 2.0, [250.0, 800.0])] {
+            let draw = |s: &mut Session| {
+                sheet(s, "XY", "Floor", [0.0, 0.0], [40.0, 40.0]);
+                upright_sheet(s, "b", [10.0, 2.0], [10.0, to], [-10.0, 20.0]);
+                upright_sheet(s, "a", [0.0, 30.0], [40.0, 30.0], [low, 20.0]);
+            };
+            let at = [("Floor", [30.0, 10.0, 0.0]), ("b", [10.0, 15.0, -5.0]), ("a", [30.0, 30.0, 10.0])];
+            cuts_in_every_order(&format!("b to {to}, a from {low}"), draw, &at, &[900.0, below, above], true, |_| 1e-6);
+            if low > 0.0 {
+                let mut s = Session::default();
+                draw(&mut s);
+                let mut trim = list_trim(&at, true);
+                trim["stitch"] = json!(false);
+                let made = run(&mut s, "surface.trim", trim);
+                let said = made["warning"].as_str().unwrap_or_default();
+                assert!(said.contains("`a` and `b` would meet at") || said.contains("`b` and `a` would meet at"), "{made}");
+            }
+        }
+    }
+
+    /// An upright arc of radius 10 over 270°, z 0…10, drawn as one face and as two, a level sheet on z = 2
+    /// and a flat one square to the 315° direction, in the quarter left open: its two ends share that
+    /// quarter, however many faces there are.
+    ///
+    /// - At 10 cos 2° from the axis both ends go 43° to it: the arc keeps 356° by 8, the sheet the chord
+    ///   20 sin 2° by 8, and the level one the circle less what the chord cuts off, 50 (4° - sin 4°).
+    ///   With two faces it was refused: each end was given room as if it had the quarter to itself.
+    /// - On y = -8 from x = 2 one end would have 53° to go, over its half: it stays, and the arc ends
+    ///   where the sheet's surface cuts it on its other side, at 180° + asin 0.8, by 8, as in 0.75.0.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_shares_a_turn_between_the_ends_of_an_arc_of_one_face_or_two() {
+        let place = |turn: f64| [10.0 * turn.to_radians().cos(), 10.0 * turn.to_radians().sin()];
+        let four = 4f64.to_radians();
+        let (cos, sin) = (2f64.to_radians().cos() * 50f64.sqrt(), 2f64.to_radians().sin());
+        let half = 8.0 * 0.5f64.sqrt();
+        let chord = ([cos - half, -cos - half], [cos + half, -cos + half], [cos, -cos, 6.0]);
+        let across = ([2.0, -8.0], [20.0, -8.0], [4.0, -8.0, 6.0]);
+        let level = 100.0 * std::f64::consts::PI - 50.0 * (four - four.sin());
+        for faces in [vec![[0.0, 270.0]], vec![[0.0, 135.0], [135.0, 270.0]]] {
+            for ((p, q, keep), turned, others) in
+                [(chord, 356f64.to_radians(), Some([level, 160.0 * sin])), (across, std::f64::consts::PI + 0.8f64.asin(), None)]
+            {
+                let draw = |s: &mut Session| {
+                    run(s, "sketch.create", json!({"plane": "XY", "name": "Arc sketch"}));
+                    let mut ids = Vec::new();
+                    for [a, b] in &faces {
+                        let ends = json!({"start": place(*a), "end": place(*b), "through": place(0.5 * (a + b))});
+                        ids.push(run(s, "sketch.arc.three_point", ends)["created"]["curves"][0].clone());
+                    }
+                    run(s, "sketch.finish", json!({}));
+                    run(s, "surface.extrude", json!({"sketch": "Arc sketch", "distance": 10, "body_name": "Arc", "curves": ids}));
+                    sheet_on(s, "Level", [-15.0, -15.0, 2.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [30.0, 30.0]);
+                    upright_sheet(s, "Flat", p, q, [0.0, 10.0]);
+                };
+                let [x, y] = place(45.0);
+                let at = [("Arc", [x, y, 6.0]), ("Level", [0.0, 0.0, 2.0]), ("Flat", keep)];
+                let areas: Vec<f64> = [80.0 * turned].into_iter().chain(others.into_iter().flatten()).collect();
+                cuts_in_every_order(&format!("{} faces, {turned}", faces.len()), draw, &at, &areas, true, |_| 1e-3);
             }
         }
     }
