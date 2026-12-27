@@ -951,6 +951,108 @@ fn whole_turns_of_a_coil_that_touches_a_rod_from_inside_are_cut_out_of_it() {
     }
 }
 
+/// `body` as its record gives it back.
+fn kept(body: &Body) -> Body {
+    Body::from_record(&body.to_record().unwrap().0, true)
+        .unwrap()
+        .0
+}
+
+/// What an operation as the application runs it is told of each answer it asks about, in order,
+/// and what it settles on: the record's faces and edges, the volume and the check. The check is of
+/// the body its record gives back (as an application keeps a body), or says why there is none.
+fn decisions(a: &Body, b: &Body, op: solidcore_ops::boolean::BooleanOp) -> Vec<String> {
+    let said = std::cell::RefCell::new(Vec::new());
+    let made = solidcore_ops::session::settling_contacts(
+        || solidcore_ops::boolean::boolean(a.copy()?, b.copy()?, op),
+        |made| {
+            let (stands, words) = match made {
+                Ok(Some(body)) => {
+                    let report = kept(body).check(CheckLevel::All).unwrap();
+                    (report.is_valid(), format!("checked: {}", report.text))
+                }
+                Ok(None) => (true, "nothing left".to_owned()),
+                Err(e) => (false, format!("refused: {e}")),
+            };
+            said.borrow_mut().push(words);
+            stands
+        },
+    );
+    let mut said = said.into_inner();
+    said.push(match made {
+        Ok(Some(body)) => {
+            let record = body.to_record().unwrap().0;
+            let check = kept(&body).check(CheckLevel::All).unwrap().text;
+            let (faces, edges) = (record.faces.len(), record.edges.len());
+            let volume = body.volume(1e-9).unwrap();
+            format!("made: {faces} faces, {edges} edges, volume {volume:?}, check {check:?}")
+        }
+        Ok(None) => "made: nothing".to_owned(),
+        Err(e) => format!("made: refused, {e}"),
+    });
+    said
+}
+
+/// Coils and triangular threads that touch a rod, miss it by a hair or bite into it by one, from
+/// inside and outside: every answer on the way (what the check says of it, or why it is refused)
+/// and the body settled on are the same on one thread (a token that counts its polls keeps all
+/// work on the calling one) as with the checks and the boolean's preparation shared out.
+#[test]
+fn a_coil_or_thread_that_nearly_touches_a_rod_is_decided_alike_on_one_thread_and_many() {
+    use solidcore_ops::boolean::BooleanOp;
+    use solidcore_ops::cancel::{within, CancelToken};
+    let options = ScrewSweepOptions {
+        law: None,
+        tolerance: 1e-5,
+        walls: ScrewWalls::Joined,
+    };
+    let mut cases = 0;
+    for (i, &(radius, pitch, turns)) in [(7.0, 3.0, 1.0), (11.0, 4.0, 0.3), (9.5, 2.5, 1.6)]
+        .iter()
+        .enumerate()
+    {
+        let rod =
+            solidcore_ops::make_cylinder([0.0, 0.0, -1.5], radius, pitch * turns + 3.0).unwrap();
+        for (j, gap) in [0.0, 1e-6, -1e-4].into_iter().enumerate() {
+            // (inside and outside in turns, so that each gap and each rod has both)
+            let inside = (i + j) % 2 == 0;
+            let side = if inside { -1.0 } else { 1.0 };
+            // (the point the tool reaches nearest to the rod's wall, `gap` short of it)
+            let reach = radius + side * gap;
+            let tool = if i % 2 == 0 {
+                vec![circle(
+                    [0.0, reach + side * 0.8, 0.0],
+                    Z,
+                    [1.0, 0.0, 0.0],
+                    0.8,
+                )]
+            } else {
+                polygon(&[
+                    [0.0, reach, 0.0],
+                    [0.0, reach + side * 0.9, 0.7],
+                    [0.0, reach + side * 0.9, -0.7],
+                ])
+            };
+            let coil = screw_sweep_with(&tool, [0.0; 3], Z, pitch, turns, &options).unwrap();
+            let op = if inside {
+                BooleanOp::Subtract
+            } else {
+                BooleanOp::Union
+            };
+            let many = decisions(&rod, &coil, op);
+            let one = within(&CancelToken::after_polls(u64::MAX), || {
+                decisions(&rod, &coil, op)
+            });
+            assert_eq!(
+                many, one,
+                "radius {radius}, pitch {pitch}, {turns} turns, gap {gap:e}, inside {inside}"
+            );
+            cases += 1;
+        }
+    }
+    assert_eq!(cases, 9);
+}
+
 /// #36481: a coil whose section is a closed spline with a straight side of length 1 lying along
 /// the rod's wall. The two share a strip, not a line, so the exact helix of a touching contact is
 /// not for them: the answer, a refusal included, is the one the general intersection gives, which
@@ -3493,6 +3595,52 @@ fn a_strip_on_a_line_is_left_out_beside_one_on_fewer_knots() {
         let (record, _) = b.to_record().unwrap();
         let net = solidcore_ops::surface_cvs::face_net(&record, 0).unwrap();
         assert_eq!([net.rows, net.cols], [2, along], "{united:?}");
+    }
+}
+
+/// A strip between curves almost on one line (tangency-labs/solidcraft#32998) beside a square one:
+/// fewer knots (tangency-labs/solidcraft#34057) may move a curve by half the zone tolerance, 1e-5,
+/// that a strip on a line is told by. As in the test above, but the piece that slides by 10 along
+/// itself is a cubic with knots of its own whose middle is off the line by `bow` (its two middle
+/// control points by 4/3 of that). Well inside the tolerance its strip is left out on either
+/// knots; about the tolerance either may keep it, thin as it is. What is built, and passes the
+/// check, on the exact union is so on fewer knots too, the area 60 within what such a strip adds.
+#[test]
+fn a_strip_on_a_line_or_almost_is_no_harder_on_fewer_knots() {
+    use solidcore_ops::sweep::{loft_sheet_leaving, UnitedKnots};
+    let section = |d: f64, bow: f64, cuts: [&[f64]; 2]| {
+        let (x, up) = (d + 10.0, [[0.0, 0.0], [0.0, 2.0], [1.0, 4.0], [3.0, 6.0]]);
+        let off = 4.0 / 3.0 * bow;
+        let along = [[0.0, 0.0], [3.0, off], [7.0, off], [10.0, 0.0]];
+        vec![
+            cut_cubic(along.map(|[a, z]| [d + a, 0.0, z]), cuts[0]),
+            cut_cubic(up.map(|[a, y]| [x + a, y, 0.0]), cuts[1]),
+        ]
+    };
+    for bow in [
+        1e-7, 1e-6, 2e-6, 4e-6, 7e-6, 9e-6, 1.1e-5, 1.5e-5, 2e-5, 4e-5,
+    ] {
+        let sections = [
+            section(0.0, bow, [&[0.2, 0.45, 0.7], &[0.25, 0.5, 0.75]]),
+            section(10.0, bow, [&[0.35, 0.6], &[0.3, 0.6]]),
+        ];
+        let made = [UnitedKnots::No, UnitedKnots::Every].map(|united| {
+            let leaves = [LoftLeave::default(); 2];
+            let (b, sources) = loft_sheet_leaving(&sections, 1, leaves, false, united).ok()?;
+            let sound = b.check(CheckLevel::All).unwrap().is_valid();
+            sound.then(|| (b.area(1e-9).unwrap(), sources))
+        });
+        let [fewer, given] = &made;
+        assert!(fewer.is_some() || given.is_none(), "{bow:e}: {made:?}");
+        for (area, sources) in made.iter().flatten() {
+            assert!((area - 60.0).abs() < 100.0 * bow + 1e-7, "{bow:e}: {area}");
+            if bow <= 4e-6 {
+                assert_eq!(sources, &Some(vec![vec![1, 3]]), "{bow:e}");
+            }
+        }
+        if bow <= 4e-6 {
+            assert!(fewer.is_some() && given.is_some(), "{bow:e}: {made:?}");
+        }
     }
 }
 
