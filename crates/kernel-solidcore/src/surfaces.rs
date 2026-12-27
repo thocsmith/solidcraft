@@ -6446,7 +6446,7 @@ mod imp {
                     loft_shape::united_ops(united_knots),
                 )
             })
-            .map_err(|e| failed(format!("surface loft end frames: {e}")))
+            .map_err(|e| crate::body::ops_failure("surface loft end frames", e))
         };
         let frames = unless_refused(united_knots, make, |(frames, sheet)| {
             if let Some(sheet) = sheet {
@@ -6525,7 +6525,7 @@ mod imp {
             })
             .map_err(|e| match e {
                 solidcore_ops::Error::Argument => invalid("surface loft: a section or an end refused"),
-                e => failed(format!("surface loft: {e}")),
+                e => skin_failure(e),
             })
         };
         unless_refused(united_knots, make, checked_sheet)
@@ -6547,9 +6547,15 @@ mod imp {
         }
     }
 
+    /// solidcore's error at a lofted sheet as the application's: stopped work stays a stop, so
+    /// neither the other spacing nor the rows as given are tried after it; the rest a failure.
+    fn skin_failure(e: solidcore_ops::Error) -> KernelError {
+        if crate::body::ops_stopped(&e) { crate::body::ops_failure("surface loft", e) } else { failed(format!("surface loft: {e}")) }
+    }
+
     /// The record of a lofted sheet the kernel's check passes, with its sources.
     fn checked_sheet((body, sources): (solidcore_ops::Body, Option<Vec<Vec<usize>>>)) -> Result<(Brep, Option<Vec<Vec<usize>>>)> {
-        let (r, _) = body.to_record().map_err(|e| failed(format!("surface loft: {e}")))?;
+        let (r, _) = body.to_record().map_err(skin_failure)?;
         let check = SmBrep::from_record(&r, true).and_then(|b| b.check(CheckLevel::All)).map_err(sm("surface loft"))?;
         if !check.is_valid() {
             return Err(failed(format!("SMLib surface loft: SMLib's check refuses the result: {check}")));
@@ -6580,12 +6586,11 @@ mod imp {
         united_knots: UnitedKnots,
     ) -> Result<(Brep, Option<Vec<Vec<usize>>>)> {
         let (curves, degree) = sheet_skin(sections);
-        let ops = |e: solidcore_ops::Error| failed(format!("surface loft: {e}"));
         let make = |united_knots| {
             crate::watch::under_stop(|| {
                 solidcore_ops::sweep::loft_sheet_leaving(&curves, degree, leaves, homogeneous_spacing, loft_shape::united_ops(united_knots))
             })
-            .map_err(|e| crate::loft_shape::leave_refused(&e, reversed).unwrap_or_else(|| ops(e)))
+            .map_err(|e| crate::loft_shape::leave_refused(&e, reversed).unwrap_or_else(|| skin_failure(e)))
         };
         unless_refused(united_knots, make, checked_sheet)
     }
@@ -8037,6 +8042,56 @@ mod tests {
         let mut turned = plain;
         turned.leave[0].angle = 0.2;
         assert!(shaped(&turned).is_err());
+    }
+
+    /// A stop while a loft's sheet or its end frames are made is passed on as stopped work, not as
+    /// a failure (`CodeRabbit` on #42233), wherever it falls: before the kernel starts and at the
+    /// kernel's checks up to the one the answer is made within. Two parabolas 10 apart, each a
+    /// cubic with a knot of its own that it doesn't need, so the sheet's rows are put on fewer
+    /// knots; by each of the three calls: the frames, the sheet, and the sheet with a square end.
+    #[test]
+    fn a_stopped_loft_and_its_end_frames_are_passed_on_as_stopped() {
+        use solidcore_ops::sweep::LoftEnd;
+        use solidcraft_smlib::stop;
+        let row = |knot: f64, z: f64| {
+            let knots = vec![0.0, 0.0, 0.0, 0.0, knot, 1.0, 1.0, 1.0, 1.0];
+            // (the parabola (10 t, 6 t^2) by its blossom at each three knots in a row)
+            let ctrl = knots[1..8].windows(3).map(|k| {
+                let [a, b, c] = [k[0], k[1], k[2]];
+                [10.0 * (a + b + c) / 3.0, 2.0 * (a * b + b * c + c * a), z, 1.0]
+            });
+            vec![solidcraft_geom::bspline::CurveN { degree: 3, ctrl: ctrl.collect(), knots: knots.clone() }]
+        };
+        let rows = [row(0.5, 0.0), row(0.3, 10.0)];
+        let square = LoftEnd::Square { weight: 1.0, order: 1, by_control_points: false };
+        type Call<'a> = (&'a str, Box<dyn Fn() -> Result<()> + 'a>);
+        let calls: [Call<'_>; 3] = [
+            ("frames", Box::new(|| imp::lofted_end_frames(&rows, Default::default(), false, UnitedKnots::No).map(|_| ()))),
+            ("sheet", Box::new(|| imp::lofted(&rows, Default::default(), false, false, UnitedKnots::No).map(|_| ()))),
+            ("square end", Box::new(|| imp::lofted_with_ends(&rows, [square, LoftEnd::Free], false, UnitedKnots::No).map(|_| ()))),
+        ];
+        for (what, call) in &calls {
+            let stopped = stop::Stop::new();
+            stopped.stop();
+            let r = stopped.within(call);
+            assert!(matches!(r, Err(KernelError::Stopped(_))), "{what}: {r:?}");
+            // Every check at first, then every 33rd part further on.
+            let mut polls = 1_u64;
+            loop {
+                let (made, spent) = stop::within_polls(polls, call);
+                match made {
+                    Ok(()) => {
+                        assert!(!spent, "{what}: made, yet stopped at check {polls}");
+                        assert!(polls > 2, "{what}: stopped only before it started");
+                        break;
+                    }
+                    Err(KernelError::Stopped(_)) => assert!(spent, "{what}: check {polls}"),
+                    Err(other) => panic!("{what}: stopped at check {polls}: {other:?}"),
+                }
+                polls += 1 + polls / 32;
+                assert!(polls < 10_000_000, "{what}: not made");
+            }
+        }
     }
 
     #[test]
