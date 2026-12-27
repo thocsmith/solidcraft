@@ -1,0 +1,8376 @@
+{
+ "cases": [
+  {
+   "name": "issue: a leg behind",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.15,
+        1.3
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 94
+    },
+    "how": "4*22+2*2, and 2*1 between the edge and the wall's line"
+   }
+  },
+  {
+   "name": "angle 0",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.15,
+        1.3
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "law",
+      "up_to": {
+       "body": "B"
+      },
+      "angle": 0
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 94
+    },
+    "how": "4*22+2*2, and 2*1 between the edge and the wall's line"
+   }
+  },
+  {
+   "name": "angle 30",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.15,
+        1.3
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "law",
+      "up_to": {
+       "body": "B"
+      },
+      "angle": 30
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 94.3094010767585
+    },
+    "how": "92+2/cos 30"
+   }
+  },
+  {
+   "name": "neighbours off",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.15,
+        1.3
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      },
+      "neighbours": false
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 94
+    },
+    "how": "4*22+2*2, and 2*1 between the edge and the wall's line"
+   }
+  },
+  {
+   "name": "a turned block",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.15,
+        1.3
+       ],
+       [
+        4.044427191,
+        0.852786405
+       ],
+       [
+        3.744427191,
+        0.25278640499999994
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "operation": "new"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "volumes": null,
+    "areas": {
+     "P": 94
+    },
+    "how": "4*22+2*2, and 2*1 between the edge and the wall's line"
+   }
+  },
+  {
+   "name": "a turned block, angle 0",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.15,
+        1.3
+       ],
+       [
+        4.044427191,
+        0.852786405
+       ],
+       [
+        3.744427191,
+        0.25278640499999994
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "operation": "new"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "law",
+      "up_to": {
+       "body": "B"
+      },
+      "angle": 0
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 94
+    },
+    "how": "4*22+2*2, and 2*1 between the edge and the wall's line"
+   }
+  },
+  {
+   "name": "the wall's line crosses the edge",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.4,
+        1
+       ],
+       [
+        2.9,
+        1.9
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "refused": true,
+    "how": "x=2 at y=0.28"
+   }
+  },
+  {
+   "name": "no leg: the wall's line crosses the edge",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        0,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.4,
+        1
+       ],
+       [
+        2.9,
+        1.9
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "refused": "cuts the surface itself",
+    "how": "x=2 at y=0.28"
+   }
+  },
+  {
+   "name": "no leg",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        0,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.15,
+        1.3
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 6
+    },
+    "how": "4+2"
+   }
+  },
+  {
+   "name": "through the edge's end",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.35,
+        0.7
+       ],
+       [
+        2.65,
+        1.3
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 93
+    },
+    "how": "92 + 2*1/2: x = 2 + y/2"
+   }
+  },
+  {
+   "name": "no leg, through the edge's end",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        0,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.35,
+        0.7
+       ],
+       [
+        2.65,
+        1.3
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5
+    },
+    "how": "4+1"
+   }
+  },
+  {
+   "name": "the wall itself runs through the leg",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        3.5,
+        2
+       ],
+       [
+        -2,
+        -9
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "refused": "already meets"
+   }
+  },
+  {
+   "name": "the wall itself is wide enough and stops short of the leg",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        3.75,
+        2.5
+       ],
+       [
+        1.5,
+        -2
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 94
+    },
+    "how": "4*22+2*2, and 2*1 between the edge and the wall's line"
+   }
+  },
+  {
+   "name": "a second part of the target beside the leg",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.15,
+        1.3
+       ],
+       [
+        5,
+        1.3
+       ],
+       [
+        5,
+        -15
+       ],
+       [
+        1,
+        -15
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1",
+       "l2",
+       "l3",
+       "l4"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 94
+    },
+    "how": "94 by hand; the release runs through the slanted wall (the class of #41766): 98, left as it is"
+   },
+   "allow": {
+    "by hand": "#41766's class, not this change's"
+   }
+  },
+  {
+   "name": "a second part of the target through the leg",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.15,
+        1.3
+       ],
+       [
+        5,
+        1.3
+       ],
+       [
+        5,
+        -15
+       ],
+       [
+        -2,
+        -15
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1",
+       "l2",
+       "l3",
+       "l4"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "refused": true
+   }
+  },
+  {
+   "name": "two edges, one corner",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        4,
+        3
+       ],
+       [
+        -1,
+        3
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1",
+       "l2"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ],
+       [
+        -1,
+        2,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 101.75
+    },
+    "how": "80 + int_0^3 (6.5+y/2) dy"
+   }
+  },
+  {
+   "name": "two edges, one corner, angle 0",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        4,
+        3
+       ],
+       [
+        -1,
+        3
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1",
+       "l2"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ],
+       [
+        -1,
+        2,
+        0
+       ]
+      ],
+      "mode": "law",
+      "up_to": {
+       "body": "B"
+      },
+      "angle": 0
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 101.75
+    },
+    "how": "80 + int_0^3 (6.5+y/2) dy"
+   }
+  },
+  {
+   "name": "no leg: two edges",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        0,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        4,
+        3
+       ],
+       [
+        0.5,
+        3
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1",
+       "l2"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ],
+       [
+        1,
+        2,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 9.75
+    },
+    "how": "int_0^3 (2.5+y/2) dy"
+   }
+  },
+  {
+   "name": "a side behind the front",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        3,
+        0.5
+       ],
+       [
+        3,
+        1
+       ],
+       [
+        3.3,
+        1.6
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1",
+       "l2"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 94
+    },
+    "how": "92+2: x = 3"
+   }
+  },
+  {
+   "name": "a side in front of the front",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        3,
+        0.5
+       ],
+       [
+        3,
+        1
+       ],
+       [
+        2.8,
+        1.5
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1",
+       "l2"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "how": "runs through or refused"
+   }
+  },
+  {
+   "name": "between two roundings",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2,
+        0.5
+       ],
+       [
+        2,
+        1.5
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.arc.three_point",
+     "params": {
+      "start": [
+       2,
+       1.5
+      ],
+      "end": [
+       1.5,
+       2
+      ],
+      "through": [
+       1.8535533905932737,
+       1.8535533905932737
+      ],
+      "id": "s1"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        1.5,
+        2
+       ],
+       [
+        -4,
+        2
+       ],
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        1.5,
+        0
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.arc.three_point",
+     "params": {
+      "start": [
+       1.5,
+       0
+      ],
+      "end": [
+       2,
+       0.5
+      ],
+      "through": [
+       1.8535533905932737,
+       0.1464466094067262
+      ],
+      "id": "s2"
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.15,
+        1.3
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "how": "what the release does without the leg"
+   }
+  },
+  {
+   "name": "no leg, between two roundings",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2,
+        0.5
+       ],
+       [
+        2,
+        1.5
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.arc.three_point",
+     "params": {
+      "start": [
+       2,
+       1.5
+      ],
+      "end": [
+       1.5,
+       2
+      ],
+      "through": [
+       1.8535533905932737,
+       1.8535533905932737
+      ],
+      "id": "s1"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        1.5,
+        2
+       ],
+       [
+        0,
+        2
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        1.5,
+        0
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.arc.three_point",
+     "params": {
+      "start": [
+       1.5,
+       0
+      ],
+      "end": [
+       2,
+       0.5
+      ],
+      "through": [
+       1.8535533905932737,
+       0.1464466094067262
+      ],
+      "id": "s2"
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.15,
+        1.3
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "how": "what the release does"
+   }
+  },
+  {
+   "name": "a face hanging down from the edge beside",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        0,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SQ",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1.0,
+        0.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        -0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        -20
+       ],
+       [
+        2.0,
+        -20
+       ],
+       [
+        2.0,
+        0
+       ],
+       [
+        0,
+        0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SQ",
+      "body_name": "Q"
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "P",
+       "Q"
+      ],
+      "tolerance": 0.001
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0.7,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.75,
+        -1
+       ],
+       [
+        3.25,
+        1
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": -0.6,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "how": "40+6 or refused: the hanging face shares the lengthened side"
+   }
+  },
+  {
+   "name": "a face of its own behind",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        0,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SQ",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        0.0,
+        1.0,
+        0
+       ],
+       "y_dir": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        -20
+       ],
+       [
+        2.0,
+        -20
+       ],
+       [
+        2.0,
+        0
+       ],
+       [
+        0,
+        0
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SQ",
+      "body_name": "Q"
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "P",
+       "Q"
+      ],
+      "tolerance": 0.001
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0.7,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.75,
+        -1
+       ],
+       [
+        3.25,
+        1
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": -0.6,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 46
+    },
+    "how": "4 + 40 + 2: the strip 2 x 1 to x=3"
+   }
+  },
+  {
+   "name": "half cylinder, wall y=-9",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "start": [
+       6.123233995736766e-16,
+       -10.0
+      ],
+      "sweep": 180,
+      "id": "s1"
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 20,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -5.5,
+        -9
+       ],
+       [
+        -3.5,
+        -9
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 10,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        0,
+        -10,
+        10
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 718.5238930772111
+    },
+    "how": "200*(pi+pi/2-asin .9)"
+   }
+  },
+  {
+   "name": "half cylinder, wall x=-5 (passes it by)",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "start": [
+       6.123233995736766e-16,
+       -10.0
+      ],
+      "sweep": 180,
+      "id": "s1"
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 20,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -5,
+        -9.5
+       ],
+       [
+        -5,
+        -7.5
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 10,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        0,
+        -10,
+        10
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 733.0382858376183
+    },
+    "how": "200*(pi+pi/6)"
+   },
+   "allow": {
+    "by hand": "#41934"
+   }
+  },
+  {
+   "name": "half cylinder, wall y=-9, angle 0",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "start": [
+       6.123233995736766e-16,
+       -10.0
+      ],
+      "sweep": 180,
+      "id": "s1"
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 20,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -5,
+        -11
+       ],
+       [
+        -5,
+        -9
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 10,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        0,
+        -10,
+        10
+       ]
+      ],
+      "mode": "law",
+      "up_to": {
+       "body": "B"
+      },
+      "angle": 0
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 728.3185307179587
+    },
+    "how": "200 pi + 5*20"
+   }
+  },
+  {
+   "name": "a curved wall whose cylinder crosses the leg",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       -8,
+       1
+      ],
+      "start": [
+       2.995908329919816,
+       0.7
+      ],
+      "sweep": 3.1256118913144,
+      "id": "s1"
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 93.96965929263055
+    },
+    "how": "92 + circle segment"
+   }
+  },
+  {
+   "name": "no leg, a curved wall",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        0,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       -8,
+       1
+      ],
+      "start": [
+       2.995908329919816,
+       0.7
+      ],
+      "sweep": 3.1256118913144,
+      "id": "s1"
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 5.969659292630546
+    },
+    "how": "4 + circle segment"
+   }
+  },
+  {
+   "name": "U: up to a wall past the other arm",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        8,
+        10
+       ],
+       [
+        8,
+        2
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        2,
+        10
+       ],
+       [
+        0,
+        10
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        12,
+        4
+       ],
+       [
+        12,
+        8
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        6,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "how": "what the release does: runs over the other arm"
+   }
+  },
+  {
+   "name": "U: a wall between the arms, square",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        8,
+        10
+       ],
+       [
+        8,
+        2
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        2,
+        10
+       ],
+       [
+        0,
+        10
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        5,
+        4
+       ],
+       [
+        5,
+        8
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        6,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "refused": true
+   }
+  },
+  {
+   "name": "U: a slanted wall between the arms",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        8,
+        10
+       ],
+       [
+        8,
+        2
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        2,
+        10
+       ],
+       [
+        0,
+        10
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        4.5,
+        5
+       ],
+       [
+        5.5,
+        7
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        6,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "how": "x = 2+y/2: through the bottom at y=2..0; (10-2) * mean"
+   }
+  },
+  {
+   "name": "tab: a slanted wall between",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        8,
+        10
+       ],
+       [
+        8,
+        2
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        4,
+        6
+       ],
+       [
+        4,
+        8
+       ],
+       [
+        0,
+        8
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        5.8,
+        6.6
+       ],
+       [
+        6.2,
+        7.4
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        4,
+        7,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 56
+    },
+    "how": "line x=6+(y-7)/2; bottom at y<2 x<3.5: crosses the bottom only"
+   }
+  },
+  {
+   "name": "tab: a slanted wall past the other arm",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        8,
+        10
+       ],
+       [
+        8,
+        2
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        4,
+        6
+       ],
+       [
+        4,
+        8
+       ],
+       [
+        0,
+        8
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        11.8,
+        6.6
+       ],
+       [
+        12.2,
+        7.4
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        4,
+        7,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "how": "runs over the other arm; line x=12+(y-7)/2 passes 8.5 at y=0: crosses the bottom",
+    "refused": true
+   }
+  },
+  {
+   "name": "a hole where the wall's line runs",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       -2,
+       -8
+      ],
+      "radius": 1
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P",
+      "profiles": [
+       0
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.15,
+        1.3
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 90.8584073464102
+    },
+    "how": "94 - pi"
+   }
+  },
+  {
+   "name": "a hole where the wall's line runs, angle 0",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       -2,
+       -8
+      ],
+      "radius": 1
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P",
+      "profiles": [
+       0
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.15,
+        1.3
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "law",
+      "up_to": {
+       "body": "B"
+      },
+      "angle": 0
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 90.8584073464102
+    },
+    "how": "94 - pi"
+   }
+  },
+  {
+   "name": "a notched plate behind",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        -16
+       ],
+       [
+        -1,
+        -16
+       ],
+       [
+        -1,
+        -12
+       ],
+       [
+        0,
+        -12
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.15,
+        1.3
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 90
+    },
+    "how": "94 - 4"
+   }
+  },
+  {
+   "name": "inside corner, angle 0",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0.5,
+        -12
+       ],
+       [
+        0.7,
+        -8
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        0,
+        -10,
+        0
+       ]
+      ],
+      "mode": "law",
+      "up_to": {
+       "body": "B"
+      },
+      "angle": 0
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 104
+    },
+    "how": "92 + 12"
+   }
+  },
+  {
+   "name": "half cylinder, wall y=+9, most of the way round",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "start": [
+       6.123233995736766e-16,
+       -10.0
+      ],
+      "sweep": 180,
+      "id": "s1"
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 20,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -5.5,
+        9
+       ],
+       [
+        -3.5,
+        9
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 10,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        0,
+        -10,
+        10
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 1166.4316990766647
+    },
+    "how": "200*(pi+pi/2+asin .9)"
+   }
+  },
+  {
+   "name": "a rounded channel, its other side crossed",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       20,
+       5
+      ],
+      "start": [
+       20,
+       0
+      ],
+      "sweep": 180,
+      "id": "s1"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        20,
+        10
+       ],
+       [
+        0,
+        10
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 10,
+      "body_name": "P",
+      "curves": [
+       "l1",
+       "s1",
+       "l2"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        3
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -3.4,
+        -0.5
+       ],
+       [
+        -2.6,
+        0.5
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 4,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        0,
+        0,
+        5
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 587.0796326794897
+    },
+    "how": "400 + 50 pi + 30"
+   }
+  },
+  {
+   "name": "a rounded channel, angle 0",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       20,
+       5
+      ],
+      "start": [
+       20,
+       0
+      ],
+      "sweep": 180,
+      "id": "s1"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        20,
+        10
+       ],
+       [
+        0,
+        10
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 10,
+      "body_name": "P",
+      "curves": [
+       "l1",
+       "s1",
+       "l2"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        3
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -3.4,
+        -0.5
+       ],
+       [
+        -2.6,
+        0.5
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 4,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        0,
+        0,
+        5
+       ]
+      ],
+      "mode": "law",
+      "up_to": {
+       "body": "B"
+      },
+      "angle": 0
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 587.0796326794897
+    },
+    "how": "400 + 50 pi + 30"
+   }
+  },
+  {
+   "name": "a spline sheet, its other side crossed",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.fit_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        -0.5
+       ],
+       [
+        18,
+        4
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        2,
+        9
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 10,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        3
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -1.6,
+        -0.5
+       ],
+       [
+        -0.8,
+        0.5
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 4,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        0,
+        0,
+        5
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "how": "ends on the wall's plane"
+   }
+  },
+  {
+   "name": "a spline sheet, angle 0",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.fit_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        -0.5
+       ],
+       [
+        18,
+        4
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        2,
+        9
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SP",
+      "distance": 10,
+      "body_name": "P",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        3
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -1.6,
+        -0.5
+       ],
+       [
+        -0.8,
+        0.5
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 4,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        0,
+        0,
+        5
+       ]
+      ],
+      "mode": "law",
+      "up_to": {
+       "body": "B"
+      },
+      "angle": 0
+     }
+    }
+   ],
+   "want": {
+    "how": "ends on the wall's plane"
+   }
+  },
+  {
+   "name": "the wall's line through the edge at y=.75",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        0,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.2,
+        1.25
+       ],
+       [
+        2.6,
+        2.25
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "refused": "cuts the surface itself",
+    "how": "x=2 at y=.75"
+   }
+  },
+  {
+   "name": "tangent",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.15,
+        1.3
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "tangent",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "refused": "only a natural or law"
+   }
+  },
+  {
+   "name": "curvature",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.15,
+        1.3
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "curvature",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "refused": "only a natural or law"
+   }
+  },
+  {
+   "name": "tab: slanted wall between, angle 0",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        8,
+        10
+       ],
+       [
+        8,
+        2
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        4,
+        6
+       ],
+       [
+        4,
+        8
+       ],
+       [
+        0,
+        8
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        5.8,
+        6.6
+       ],
+       [
+        6.2,
+        7.4
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        4,
+        7,
+        0
+       ]
+      ],
+      "mode": "law",
+      "up_to": {
+       "body": "B"
+      },
+      "angle": 0
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 56
+    },
+    "how": "52+4"
+   }
+  },
+  {
+   "name": "tab: slanted wall past the other arm, angle 0",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        8,
+        10
+       ],
+       [
+        8,
+        2
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        4,
+        6
+       ],
+       [
+        4,
+        8
+       ],
+       [
+        0,
+        8
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        11.8,
+        6.6
+       ],
+       [
+        12.2,
+        7.4
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        4,
+        7,
+        0
+       ]
+      ],
+      "mode": "law",
+      "up_to": {
+       "body": "B"
+      },
+      "angle": 0
+     }
+    }
+   ],
+   "want": {
+    "refused": true
+   }
+  },
+  {
+   "name": "tab: slanted wall past the other arm, angle 45",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        8,
+        10
+       ],
+       [
+        8,
+        2
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        4,
+        6
+       ],
+       [
+        4,
+        8
+       ],
+       [
+        0,
+        8
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        11.8,
+        6.6
+       ],
+       [
+        12.2,
+        7.4
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 21,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        4,
+        7,
+        0
+       ]
+      ],
+      "mode": "law",
+      "up_to": {
+       "body": "B"
+      },
+      "angle": 45
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 74.62741699796952
+    },
+    "how": "rises over the arm: 52 + 2*8*sqrt 2"
+   }
+  },
+  {
+   "name": "two flat faces",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        6
+       ],
+       [
+        4,
+        6
+       ],
+       [
+        4,
+        8
+       ],
+       [
+        0,
+        8
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SQ",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        10,
+        6
+       ],
+       [
+        0,
+        6
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SQ",
+      "body_name": "Q"
+     }
+    },
+    {
+     "command": "surface.stitch",
+     "params": {
+      "bodies": [
+       "P",
+       "Q"
+      ],
+      "tolerance": 0.001
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        5.8,
+        6.6
+       ],
+       [
+        6.2,
+        7.4
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        4,
+        7,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "refused": "never meets the moved edge",
+    "how": "72, once a side that runs on past the join is carried (as without the wall)"
+   }
+  },
+  {
+   "name": "then thicken",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.15,
+        1.3
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "body": "P",
+      "thickness": 0.5
+     }
+    }
+   ],
+   "want": {
+    "how": "94/2"
+   }
+  },
+  {
+   "name": "a plane still cuts the sheet",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "origin": [
+        2.5,
+        0,
+        0
+       ],
+       "normal": [
+        1,
+        -0.5,
+        0
+       ]
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 44
+    },
+    "how": "release: 44, #38413"
+   }
+  },
+  {
+   "name": "a nearer face crosses the leg, a farther one passes",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.3,
+        1.6
+       ],
+       [
+        3.3,
+        1.8
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1",
+       "l2"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 93.96
+    },
+    "how": "92, and between the edge and the nearer of the two planes: 0.5*1.6+1.6^2/4 + 0.4*1.3 = 1.96"
+   }
+  },
+  {
+   "name": "a nearer face crosses the leg, a farther one passes, angle 0",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -1
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.3,
+        1.6
+       ],
+       [
+        3.3,
+        1.8
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 2,
+      "body_name": "B",
+      "curves": [
+       "l1",
+       "l2"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "law",
+      "up_to": {
+       "body": "B"
+      },
+      "angle": 0
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 93.96
+    },
+    "how": "92, and between the edge and the nearer of the two planes: 0.5*1.6+1.6^2/4 + 0.4*1.3 = 1.96"
+   }
+  }
+ ]
+}

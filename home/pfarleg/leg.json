@@ -1,0 +1,476 @@
+{
+ "cases": [
+  {
+   "name": "wall runs back through a far leg 1",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -0.2
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        2.85,
+        0.7
+       ],
+       [
+        3.15,
+        1.3
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 0.4,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 94
+    },
+    "how": "4*22 + 2*2, and 2 between the edge and the wall's line"
+   }
+  },
+  {
+   "name": "wall runs back through a far leg 0.01",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -20.0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        285.0,
+        70.0
+       ],
+       [
+        315.0,
+        130.0
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 40.0,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 0.01,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 94
+    },
+    "how": "4*22 + 2*2, and 2 between the edge and the wall's line"
+   }
+  },
+  {
+   "name": "wall runs back through a far leg 0.002",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SP",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        -20
+       ],
+       [
+        0,
+        -20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        2,
+        0
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        -4,
+        2
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SP",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SB",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -100.0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        1425.0,
+        349.99999999999994
+       ],
+       [
+        1575.0,
+        650.0
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SB",
+      "distance": 200.0,
+      "body_name": "B",
+      "curves": [
+       "l1"
+      ]
+     }
+    },
+    {
+     "command": "solid.scale",
+     "params": {
+      "bodies": [
+       "B"
+      ],
+      "factor": 0.002,
+      "origin": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "P",
+      "edges": [
+       [
+        2,
+        1,
+        0
+       ]
+      ],
+      "mode": "natural",
+      "up_to": {
+       "body": "B"
+      }
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "P": 94
+    },
+    "how": "4*22 + 2*2, and 2 between the edge and the wall's line"
+   }
+  }
+ ]
+}

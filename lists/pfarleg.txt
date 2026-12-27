@@ -1,0 +1,4 @@
+rel|root|bash ~/release.sh
+cli|root|cargo build -p solidcraft-cli --locked
+leg|root|python3 ~/as_release.py ~/bins/rel target/debug/solidcraft-cli ~/leg.json --vary undo,saved --all --timeout 300 --jobs 3
+c41921|root|python3 ~/as_release.py ~/bins/rel target/debug/solidcraft-cli ~/c41921.json --all --timeout 300 --jobs 3
