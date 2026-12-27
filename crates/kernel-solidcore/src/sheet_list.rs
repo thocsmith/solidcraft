@@ -74,8 +74,8 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
     let folded = |of: usize| extend && one_surface.get(of) == Some(&false) && alone.get(of) == Some(&false);
     for (of, sheet) in listed.iter().enumerate().filter(|(of, _)| folded(*of)) {
         for (toward, other) in listed.iter().enumerate() {
-            let told = apart.contains(&[of, toward]) || apart.contains(&[toward, of]);
-            if toward == of || told || alone.get(toward) != Some(&false) {
+            let noted = apart.contains(&[of, toward]) || apart.contains(&[toward, of]);
+            if toward == of || noted || alone.get(toward) != Some(&false) {
                 continue;
             }
             let ends = told(ends_turned_away(sheet.body, other.body, one_surface.get(toward) == Some(&true)))?;
