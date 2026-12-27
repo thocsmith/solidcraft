@@ -340,6 +340,102 @@ fn an_edge_on_the_cylinder_past_a_pipes_end_is_named() {
     }
 }
 
+/// A plate on z = 5, x ±`half`, drawn from y = 40 to 15 and brought to a pipe about z of radius 10, open
+/// toward -y: it ends on the pipe all along, in an arc. Its sides are 15 or √75 less of y longer and close
+/// nothing, also where they are tangent to the arc, at `half` = 10; in one edge each, and in two of which
+/// one is the side as drawn. Where the pipe is lower than the plate, the arc is all that is named.
+#[test]
+fn the_sides_of_a_plate_as_wide_as_the_pipe_it_is_brought_to_are_not_named() {
+    let k = Kernel::default();
+    let pipe = |high: f64| {
+        let (z, x) = (Vec3::new(0.0, 0.0, 1.0), Vec3::new(1.0, 0.0, 0.0));
+        let at = Axis2Placement::new(Point3::new(0.0, 0.0, 0.0), z, x);
+        let round = Cone::create_canonical_bounded_cylinder(&k, &at, 10.0, 0.0, 180.0, high);
+        sheet_on(&mut Kernel::default(), Surface::from(round.unwrap()), 1e-6)
+            .unwrap()
+            .0
+    };
+    let turn = std::f64::consts::PI;
+    for (half, from, low) in [(10.0, 0.0, 0.0), (5.0, 60.0, 75.0_f64.sqrt())] {
+        let at = |x: f64, y: f64| [x, y, 5.0];
+        let drawn = || {
+            flat(&[
+                at(-half, 15.0),
+                at(half, 15.0),
+                at(half, 40.0),
+                at(-half, 40.0),
+            ])
+        };
+        for parts in [1, 2] {
+            let arc = create_arc(Point3::new(0.0, 0.0, 5.0), 10.0, from, 180.0 - from).unwrap();
+            let mut sides = vec![arc.into()];
+            let mut round = vec![at(-half, low)];
+            if parts == 2 {
+                round.push(at(-half, 15.0));
+            }
+            round.extend([at(-half, 40.0), at(half, 40.0)]);
+            if parts == 2 {
+                round.push(at(half, 15.0));
+            }
+            round.push(at(half, low));
+            sides.extend(round.windows(2).map(|w| line(w[0], w[1])));
+            let own = planar(&sides);
+            check(&own, drawn(), vec![pipe(20.0)], &[0], &[], &[]);
+            let arc = 10.0 * turn * (180.0 - 2.0 * from) / 180.0;
+            check(&own, drawn(), vec![pipe(3.0)], &[0], &[], &[(0, None, arc)]);
+        }
+    }
+}
+
+/// Where the edge leaves the other sheet at a small angle, past the end of what is on it by many times
+/// the tolerance it is still near: 11.3 degrees at a floor's slanted side, on either half of the floor,
+/// and 11.5 at the rim of a disc of radius 50 cut 49 from its middle. It leaves where the two cross.
+#[test]
+fn an_edge_that_leaves_at_a_small_angle_leaves_where_they_cross() {
+    let l = |p: [f64; 2]| [p[0], p[1], 0.0];
+    let left = [
+        [-20.0, 0.0],
+        [0.0, 0.0],
+        [0.0, 70.0],
+        [-10.0, 120.0],
+        [-20.0, 120.0],
+    ];
+    let right = [[0.0, 0.0], [10.0, 0.0], [10.0, 20.0], [0.0, 70.0]];
+    for half in [flat(&left.map(l)), flat(&right.map(l))] {
+        let want = [(0, Some([0.0, 70.0, 0.0]), 30.0)];
+        check(&wall(0.0), wall(3.0), vec![half], &[0], &[], &want);
+    }
+    let end = 99.0_f64.sqrt();
+    let from = 0.98_f64.det_acos().to_degrees();
+    let arc = create_arc(Point3::new(0.0, 0.0, 0.0), 50.0, from, 360.0 - from).unwrap();
+    let disc = planar(&[arc.into(), line([49.0, -end, 0.0], [49.0, end, 0.0])]);
+    let upright = |low: f64| {
+        flat(&[
+            [49.0, -30.0, low],
+            [49.0, 30.0, low],
+            [49.0, 30.0, 30.0],
+            [49.0, -30.0, 30.0],
+        ])
+    };
+    let want = [-end, end].map(|y| (0, Some([49.0, y, 0.0]), 30.0 - end));
+    check(&upright(0.0), upright(3.0), vec![disc], &[0], &[], &want);
+}
+
+/// A wall over a floor with 50 notches, 1 wide and 1 apart: a sheet of some 200 edges. Each notch is
+/// named.
+#[test]
+fn every_notch_of_a_long_row_is_named() {
+    let mut row = vec![[40.0, 100.0, 0.0], [40.0, 0.0, 0.0], [0.0, 0.0, 0.0]];
+    let mut want = Vec::new();
+    for i in 0..50 {
+        let y = 2.0 * f64::from(i) + 0.5;
+        row.extend([[0.0, y], [9.0, y], [9.0, y + 1.0], [0.0, y + 1.0]].map(|[x, y]| [x, y, 0.0]));
+        want.push((0, Some([0.0, y, 0.0]), 1.0));
+    }
+    row.push([0.0, 100.0, 0.0]);
+    check(&wall(0.0), wall(5.0), vec![flat(&row)], &[0], &[], &want);
+}
+
 /// A length that is no tolerance is refused.
 #[test]
 fn a_bad_tolerance_is_refused() {

@@ -16,6 +16,8 @@ use crate::{FurtherSide, KernelError, OtherThere, Result, ShortSides};
 const MAX_PICKS: usize = 10_000;
 
 pub use solidcraft_kernel_api::TrimKeep;
+/// Two surfaces trimmed by each other ([`mutual_trim_told`]), over solidcore's body.
+pub type MutualTrim = solidcraft_kernel_api::op_values::MutualTrim<Body>;
 /// What a cut of one of a list of sheets comes to ([`trim_by_met_sheet`]), over solidcore's body.
 pub type MetCut = solidcraft_kernel_api::op_values::MetCut<Body>;
 
@@ -760,24 +762,54 @@ pub fn mutual_trim_noted(
     sides: ShortSides,
     onto_solid: bool,
 ) -> Result<(Body, Body, Vec<FurtherSide>, Vec<String>)> {
+    mutual_trim_told(a, b, keep_a, keep_b, extend, sides, onto_solid).map(MutualTrim::noted)
+}
+
+/// [`mutual_trim_noted`], with which of the two was extended, and what it says of one that runs on past
+/// the end of the other ([`past_the_seam`]) apart from the rest: [`crate::sheet_runs_off`] tells that with
+/// its length.
+pub fn mutual_trim_told(
+    a: &Body,
+    b: &Body,
+    keep_a: TrimKeep,
+    keep_b: TrimKeep,
+    extend: bool,
+    sides: ShortSides,
+    onto_solid: bool,
+) -> Result<MutualTrim> {
     let mut further = Vec::new();
     let refused = match trimmed(a, b, keep_a, keep_b, extend, sides, onto_solid, &mut further) {
-        Ok((ta, tb, free)) => return Ok((ta, tb, further, free)),
+        Ok(made) => return Ok(made.with(further)),
         Err(e) => e,
     };
     if work_stopped(&refused) || further.iter().all(|side| side.left_short.is_some()) {
         return Err(refused);
     }
     match trimmed(a, b, keep_a, keep_b, extend, ShortSides::Nearest, onto_solid, &mut Vec::new()) {
-        Ok((ta, tb, free)) => {
+        Ok(made) => {
             let why = format!("extended there too, the two can't be trimmed by each other: {}", said(&refused));
             for side in further.iter_mut().filter(|side| side.left_short.is_none()) {
                 side.left_short = Some(why.clone());
             }
-            Ok((ta, tb, further, free))
+            Ok(made.with(further))
         }
         Err(e) if work_stopped(&e) => Err(e),
         Err(_) => Err(refused),
+    }
+}
+
+/// Two trimmed by each other, without what came of the further sides.
+struct Made {
+    trimmed: [Body; 2],
+    extended: [bool; 2],
+    past: Vec<(usize, String)>,
+    free: Vec<String>,
+}
+
+impl Made {
+    fn with(self, further: Vec<FurtherSide>) -> MutualTrim {
+        let Made { trimmed, extended, past, free } = self;
+        MutualTrim { trimmed, extended, further, past, free }
     }
 }
 
@@ -792,7 +824,7 @@ fn trimmed(
     sides: ShortSides,
     onto_solid: bool,
     told: &mut Vec<FurtherSide>,
-) -> Result<(Body, Body, Vec<String>)> {
+) -> Result<Made> {
     for (x, name) in [(a, "first"), (b, "second")] {
         x.require_brep("trim")?;
         if !x.is_surface() {
@@ -805,9 +837,9 @@ fn trimmed(
         return Err(KernelError::Invalid("a surface cannot trim itself".into()));
     }
     if a.face_count() == 1 && b.face_count() == 1 {
-        let (ta, tb, further, free) = mutual_trim_faces(a, b, keep_a, keep_b, extend, sides, onto_solid)?;
+        let (made, further) = mutual_trim_faces(a, b, keep_a, keep_b, extend, sides, onto_solid)?;
         told.extend(further);
-        return Ok((ta, tb, free));
+        return Ok(made);
     }
     let one = [on_one_surface(a), on_one_surface(b)];
     let [one_a, one_b] = one;
@@ -845,9 +877,9 @@ fn trimmed(
             Ok(First::A(grown)) => (true, further_ends(a, grown, b, one_b, sides, "first", told)?),
             Ok(First::B(grown)) => (false, further_ends(b, grown, a, one_a, sides, "second", told)?),
             Ok(First::Both(at, met)) => {
-                let (ga, gb, further, free) = both_grown([a, b], one, at, *met, sides)?;
+                let (made, further) = both_grown([a, b], one, at, *met, sides)?;
                 told.extend(further);
-                return Ok((ga, gb, free));
+                return Ok(made);
             }
             // Asked at their nearest sides, neither can be extended to the other, nor both until
             // they meet. One whose faces lie on several surfaces may still be at another end.
@@ -928,14 +960,14 @@ fn trimmed(
         _ => (tb, ta, None),
     };
     told.extend(further_a.into_iter().chain(further_b));
-    let extended = ea.is_some() || eb.is_some();
-    let free = if extended && !onto_solid && asks_left_short(runs, both, told, sides) {
+    let extended = [ea.is_some(), eb.is_some()];
+    let free = if extended.contains(&true) && !onto_solid && asks_left_short(runs, both, told, sides) {
         let at = told_at(told);
         left_short([a, b], one, [&ta, &tb], &at, told)?
     } else {
         Vec::new()
     };
-    Ok((ta, tb, free))
+    Ok(Made { trimmed: [ta, tb], extended, past: Vec::new(), free })
 }
 
 /// `x`, one of a list of sheets trimmed by one another, cut by one of those it meets
@@ -1170,7 +1202,7 @@ fn mutual_trim_faces(
     extend: bool,
     sides: ShortSides,
     onto_solid: bool,
-) -> Result<(Body, Body, Vec<FurtherSide>, Vec<String>)> {
+) -> Result<(Made, Vec<FurtherSide>)> {
     let on_a = SplitTool::Face { body: b, face: 0 };
     let on_b = SplitTool::Face { body: a, face: 0 };
     let ra = relation(a, &on_a)?;
@@ -1203,19 +1235,21 @@ fn mutual_trim_faces(
     } else {
         let rb = relation(b, &on_b)?;
         if !matches!(rb, Relation::Short) {
-            return Ok((acted(a, &on_a, ra, keep_a, extend, "first")?, acted(b, &on_b, rb, keep_b, extend, "second")?, Vec::new(), Vec::new()));
+            let trimmed = [acted(a, &on_a, ra, keep_a, extend, "first")?, acted(b, &on_b, rb, keep_b, extend, "second")?];
+            return Ok((Made { trimmed, extended: [false; 2], past: Vec::new(), free: Vec::new() }, Vec::new()));
         }
         First::B(None)
     };
-    let (ta, tb, further) = match first {
+    let (ta, tb, further, extended) = match first {
         First::A(alone) => {
             let ga = alone.map_or_else(|| grown(a, &on_a, extend, "first"), Ok)?;
-            other_cut_by(a, &ga, b, keep_b, extend, sides, ["first", "second"])?
+            let (ta, tb, further, also) = other_cut_by(a, &ga, b, keep_b, extend, sides, ["first", "second"])?;
+            (ta, tb, further, [true, also])
         }
         First::B(alone) => {
             let gb = alone.map_or_else(|| grown(b, &on_b, extend, "second"), Ok)?;
-            let (gb, ta, further) = other_cut_by(b, &gb, a, keep_a, extend, sides, ["second", "first"])?;
-            (ta, gb, further)
+            let (gb, ta, further, also) = other_cut_by(b, &gb, a, keep_a, extend, sides, ["second", "first"])?;
+            (ta, gb, further, [also, true])
         }
         First::Both(at, met) => return both_grown([a, b], [true, true], at, *met, sides),
     };
@@ -1226,12 +1260,13 @@ fn mutual_trim_faces(
     } else {
         Vec::new()
     };
-    Ok((ta, tb, further, free))
+    Ok((Made { trimmed: [ta, tb], extended, past: Vec::new(), free }, further))
 }
 
 /// `x` as `grown` up to `other` (its one face), and `other`, of one face too, cut by it as grown,
 /// or grown up to it in turn; with every other side of `x` that `other` is cut along grown too
-/// ([`every_short_side`]). `names`: what `x` and `other` are called.
+/// ([`every_short_side`]). `names`: what `x` and `other` are called. Last, whether `other` may have been
+/// grown.
 fn other_cut_by(
     x: &Body,
     grown: &Grown,
@@ -1240,11 +1275,18 @@ fn other_cut_by(
     extend: bool,
     sides: ShortSides,
     [name, other_name]: [&'static str; 2],
-) -> Result<(Body, Body, Option<FurtherSide>)> {
+) -> Result<(Body, Body, Option<FurtherSide>, bool)> {
     let to_other = SplitTool::Face { body: other, face: 0 };
-    let recut = |g: &Body| cut_by(other, &SplitTool::Face { body: g, face: 0 }, keep, extend, other_name);
+    let also = std::cell::Cell::new(false);
+    let recut = |g: &Body| {
+        let tool = SplitTool::Face { body: g, face: 0 };
+        let r = relation(other, &tool)?;
+        also.set(also.get() || matches!(r, Relation::Short));
+        acted(other, &tool, r, keep, extend, other_name)
+    };
     let cut = recut(&grown.body)?;
-    every_short_side(x, grown, &Target { one: true, tool: &to_other, sheet: other }, other, cut, Some(&recut), sides, name)
+    let (tx, cut, further) = every_short_side(x, grown, &Target { one: true, tool: &to_other, sheet: other }, other, cut, Some(&recut), sides, name)?;
+    Ok((tx, cut, further, also.get()))
 }
 
 /// Whether a trim that extended a surface at `sides` is asked what other side it left short
@@ -1295,16 +1337,10 @@ fn if_answered<T>(got: Result<Option<T>>) -> Result<Option<T>> {
 /// [`FurtherSide`] of the first, or as one left short where the four can't be grown together; with
 /// [`ShortSides::Nearest`] none is looked for. Nothing of either is cut away, so the points to
 /// keep choose nothing, and the answer is the same whichever is first. `one`: whether each lies on
-/// one surface. Last, in words, where one runs on past the end of the other, so that they meet
-/// along part of the side only and the rest is left free ([`past_the_seam`]), and what other side
-/// is left short ([`left_short`]).
-fn both_grown(
-    bodies: [&Body; 2],
-    one: [bool; 2],
-    at: [Vec<Vec3>; 2],
-    met: (Body, Body),
-    sides: ShortSides,
-) -> Result<(Body, Body, Vec<FurtherSide>, Vec<String>)> {
+/// one surface. In words, where one runs on past the end of the other, so that they meet
+/// along part of the side only and the rest is left free ([`past_the_seam`]), and apart from that what
+/// other side is left short ([`left_short`]).
+fn both_grown(bodies: [&Body; 2], one: [bool; 2], at: [Vec<Vec3>; 2], met: (Body, Body), sides: ShortSides) -> Result<(Made, Vec<FurtherSide>)> {
     let [a, b] = bodies;
     let meeting = |[at_a, at_b]: &[Vec<Vec3>; 2], within: f64| {
         crate::surface_extend::extend_to_meet(&Facing { body: a, at: at_a }, &Facing { body: b, at: at_b }, within)
@@ -1333,22 +1369,27 @@ fn both_grown(
         further.push(FurtherSide { surface: "first", at: first, left_short, nearest_let_go: false, there: OtherThere::Short });
     }
     let (ga, gb) = met;
-    let mut free = Vec::new();
-    for (x, grown, other, [name, other_name]) in [(a, &ga, &gb, ["first", "second"]), (b, &gb, &ga, ["second", "first"])] {
+    let (mut past, mut free) = (Vec::new(), Vec::new());
+    for (which, x, grown, other, [name, other_name]) in [(0, a, &ga, &gb, ["first", "second"]), (1, b, &gb, &ga, ["second", "first"])] {
         match past_the_seam(x, grown, other) {
             Ok(None) => {}
-            Ok(Some(p)) => free.push(format!(
-                "the surfaces meet along part of their sides only: the {name} one runs on past the end of the {other_name} one, and is left free there, to {}",
-                point_words(p)
+            Ok(Some(p)) => past.push((
+                which,
+                format!(
+                    "the surfaces meet along part of their sides only: the {name} one runs on past the end of the {other_name} one, and is left free there, to {}",
+                    point_words(p)
+                ),
             )),
             Err(e) if halted(&e) => return Err(e),
-            Err(e) => free.push(format!("whether the {name} surface runs on past the end of the {other_name} one can't be measured: {}", said(&e))),
+            Err(e) => {
+                past.push((which, format!("whether the {name} surface runs on past the end of the {other_name} one can't be measured: {}", said(&e))));
+            }
         }
     }
     if sides == ShortSides::Every {
         free.extend(left_short(bodies, one, [&ga, &gb], &told, &mut further)?);
     }
-    Ok((ga, gb, further, free))
+    Ok((Made { trimmed: [ga, gb], extended: [true; 2], past, free }, further))
 }
 
 /// The sides of `x` that head toward the surface of `y` ([`heads_toward`]; of any of its faces,
@@ -2476,13 +2517,8 @@ enum Relation {
     Short,
 }
 
-/// `x` trimmed by `tool` where the tool crosses it; whole where it ends on the tool; extended to
-/// the tool first (when `extend`) where it stops short of it.
-fn cut_by(x: &Body, tool: &SplitTool, keep: TrimKeep, extend: bool, name: &str) -> Result<Body> {
-    acted(x, tool, relation(x, tool)?, keep, extend, name)
-}
-
-/// What [`cut_by`] does once `x` meets `tool` as `r` says ([`relation`]).
+/// `x`, which meets `tool` as `r` says ([`relation`]), trimmed by it where it crosses `x`; whole where
+/// `x` ends on it; extended to it first (when `extend`) where `x` stops short of it.
 fn acted(x: &Body, tool: &SplitTool, r: Relation, keep: TrimKeep, extend: bool, name: &str) -> Result<Body> {
     match r {
         Relation::Crosses(split) => keep_pieces(x, &split, tool, keep, nearest_faces),
@@ -2707,6 +2743,11 @@ mod tests {
     use cad_geom::det::DetMath;
     use solidcore_record::{Loop2, Plane, Region2, Seg2, Vec2};
     use std::f64::consts::PI;
+
+    /// `x` trimmed by `tool` as it meets it ([`acted`]).
+    fn cut_by(x: &Body, tool: &SplitTool, keep: TrimKeep, extend: bool, name: &str) -> Result<Body> {
+        acted(x, tool, relation(x, tool)?, keep, extend, name)
+    }
 
     fn rel(a: f64, b: f64) -> f64 {
         (a - b).abs() / b.abs().max(1e-12)

@@ -1608,6 +1608,26 @@ pub fn mutual_trim_noted(
     refused("mutual trim")
 }
 
+/// Two surfaces trimmed by each other ([`mutual_trim_told`]), over the stub body.
+pub type MutualTrim = solidcraft_kernel_api::op_values::MutualTrim<Body>;
+
+/// [`mutual_trim_noted`], with which of the two was extended, and what it says of one that runs on past
+/// the end of the other apart from the rest.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn mutual_trim_told(
+    _a: &Body,
+    _b: &Body,
+    _keep_a: TrimKeep,
+    _keep_b: TrimKeep,
+    _extend: bool,
+    _sides: ShortSides,
+    _onto_solid: bool,
+) -> Result<MutualTrim> {
+    refused("mutual trim")
+}
+
 /// One sheet of a list trimmed by one another, over the stub body.
 pub type ListedSheet<'a> = solidcraft_kernel_api::op_values::ListedSheet<'a, Body>;
 /// How the sheets of a list meet ([`sheets_meeting`]), over the stub body.

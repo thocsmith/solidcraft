@@ -99,10 +99,13 @@ fn told<T: Default>(asked: Result<T>) -> Result<T> {
 /// brought to one of them and that lie on none of the others, but for those with a place of `told` on
 /// them. Asked only to tell the user.
 ///
+/// Two things are taken for one within the bodies' own tolerance and 4e-6 of the size of `own`, not of the
+/// others: a small sheet on a large one is asked as closely as on a small one.
+///
 /// # Errors
 /// A sheet that is a mesh or has no faces, a point the kernel can't measure; a stop.
 pub fn sheet_runs_off(own: &Body, drawn: &Body, others: &[&Body], by: &[usize], told: &[Vec3]) -> Result<Vec<RunsOff>> {
-    let near = others.iter().copied().chain([own, drawn]).map(|b| b.tolerance().max(4e-6 * b.size())).fold(1e-9, f64::max);
+    let near = others.iter().copied().chain([own, drawn]).map(Body::tolerance).fold(1e-9_f64.max(4e-6 * own.size()), f64::max);
     let sheets = others.iter().map(|b| crate::native::smlib_body(b)).collect::<Result<Vec<_>>>()?;
     let told: Vec<[f64; 3]> = told.iter().map(|p| [p.x, p.y, p.z]).collect();
     let (own, drawn) = (crate::native::smlib_body(own)?, crate::native::smlib_body(drawn)?);
@@ -332,6 +335,11 @@ mod tests {
             let [RunsOff { on: 0, at: Some(at), long }] = got.as_slice() else { panic!("{got:?}") };
             assert!((*at - Vec3::new(25.0, 0.0, 0.0)).len() < 1e-6 && (long - 15.0).abs() < 1e-6, "{got:?}");
         }
+        // Over a base ten metres long, of which the wall is 0.05 past the side.
+        let large = rect(&Plane::XY, [-10_000.0, -5000.0], [39.95, 5000.0]);
+        let got = sheet_runs_off(&own, &drawn, &[&large], &[0], &[]).unwrap();
+        let [RunsOff { on: 0, at: Some(at), long }] = got.as_slice() else { panic!("{got:?}") };
+        assert!((*at - Vec3::new(39.95, 0.0, 0.0)).len() < 1e-6 && (long - 0.05).abs() < 1e-6, "{got:?}");
         assert!(checks > 2, "{checks}");
         for limit in [1, checks / 2, checks] {
             let e = asked(limit).0.err().unwrap_or_else(|| panic!("{limit} of {checks}: an answer"));

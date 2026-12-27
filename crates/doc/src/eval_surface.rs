@@ -2529,9 +2529,11 @@ impl SeamSides {
         *self.gap.borrow_mut() = gap;
     }
 
-    /// Keeps where the surfaces the trim last [`told`](Self::told) of run off each other.
-    fn ran_past(&self, notes: Vec<String>) {
-        *self.past.borrow_mut() = notes;
+    /// Keeps where the surfaces the trim last [`told`](Self::told) of run off each other
+    /// ([`past_notes`]), in place of what it said of the same places, `twice`.
+    fn ran_past(&self, notes: &[(usize, String)], twice: &[&str]) {
+        *self.past.borrow_mut() = notes.iter().map(|(_, note)| note.clone()).collect();
+        self.free.borrow_mut().retain(|words| !twice.contains(&words.as_str()));
     }
 
     /// Whether a trim extended a surface at a side besides the nearest.
@@ -3258,8 +3260,9 @@ fn mutual_trim(
         None => b.traced(),
     };
     let (first, shown) = (trimmed_as_a_surface(&a, a.traced())?, trimmed_as_a_surface(&b, shown)?);
-    let (ta, tb, further, free) = kernel::mutual_trim_noted(&first.body, &shown.body, keeps, keeps_with, extend, sides.take, false)?;
-    sides.told(further, free);
+    let made = kernel::mutual_trim_told(&first.body, &shown.body, keeps, keeps_with, extend, sides.take, false)?;
+    let kernel::MutualTrim { trimmed: [ta, tb], extended: [a_grown, b_grown], further, past, free } = made;
+    sides.told(further, past.iter().map(|(_, words)| words.clone()).chain(free).collect());
     let (ta, tb) = (filled_where_still_closed(&a, Traced::step(ta, &[&first]))?, filled_where_still_closed(&b, Traced::step(tb, &[&shown]))?);
     if extend {
         // Each is asked of the other. Both answer only where both are flat and each was extended
@@ -3270,9 +3273,13 @@ fn mutual_trim(
         let gap = if stitch { None } else { gap() };
         // That one is all there is to say of a side on nothing of the other.
         if names_past && gap.is_none() {
-            let of_a = CutSheet { name: &a.name, drawn: &first.body, own: &ta.body, extended: true, by: vec![1] };
-            let of_b = CutSheet { name: &b.name, drawn: &shown.body, own: &tb.body, extended: true, by: vec![0] };
-            sides.ran_past(past_notes(&[of_a, of_b], &[])?);
+            let of_a = CutSheet { name: &a.name, drawn: &first.body, own: &ta.body, extended: a_grown, by: vec![1] };
+            let of_b = CutSheet { name: &b.name, drawn: &shown.body, own: &tb.body, extended: b_grown, by: vec![0] };
+            let notes = past_notes(&[of_a, of_b], &[])?;
+            // The trim's own words for the same place have neither its length nor the bodies' names.
+            let twice = past.iter().filter(|(which, _)| notes.iter().any(|(of, _)| of == which));
+            let twice: Vec<&str> = twice.map(|(_, words)| words.as_str()).collect();
+            sides.ran_past(&notes, &twice);
         }
         sides.measured(gap);
     }
@@ -3425,7 +3432,7 @@ fn several_trim(
         .zip(grown.iter().zip(cut_by))
         .map(|(((_, b, _, shown, _), own), (extended, by))| CutSheet { name: &b.name, drawn: &shown.body, own: &own.body, extended: *extended, by })
         .collect();
-    notes.extend(past_notes(&cut, &open)?);
+    notes.extend(past_notes(&cut, &open)?.into_iter().map(|(_, note)| note));
     drop(cut);
     sides.told(Vec::new(), notes);
     if stitch {
@@ -3472,7 +3479,7 @@ struct CutSheet<'a> {
     drawn: &'a Body,
     /// What is left of it.
     own: &'a Body,
-    /// Whether it may have been extended.
+    /// Whether it was extended.
     extended: bool,
     /// The places of those that cut it.
     by: Vec<usize>,
@@ -3483,11 +3490,12 @@ struct CutSheet<'a> {
 /// ([`kernel::sheet_runs_off`]): one note for each two, with every such place. The trim is as asked; the
 /// edge is open there, and may have been meant to close. Of what was there as drawn nothing is said, nor
 /// of a part with one of the places `open` on it, each with the surface it is of, which is told
-/// already. The surfaces are taken by name, so that the order of the picks changes nothing.
+/// already. The surfaces are taken by name, so that the order of the picks changes nothing. Each note comes
+/// with the place in `sheets` of the one that runs on. One that wasn't extended is not asked of.
 ///
 /// # Errors
 /// A stop. A question that fails says nothing.
-fn past_notes(sheets: &[CutSheet<'_>], open: &[(usize, Vec3)]) -> Result<Vec<String>> {
+fn past_notes(sheets: &[CutSheet<'_>], open: &[(usize, Vec3)]) -> Result<Vec<(usize, String)>> {
     let mut order: Vec<usize> = (0..sheets.len()).collect();
     order.sort_by_key(|k| sheets.get(*k).map(|s| s.name));
     let (mut notes, mut gaps) = (Vec::new(), std::collections::BTreeSet::new());
@@ -3504,12 +3512,12 @@ fn past_notes(sheets: &[CutSheet<'_>], open: &[(usize, Vec3)]) -> Result<Vec<Str
         for (place, (l, other)) in others.iter().enumerate() {
             let here = || found.iter().filter(|part| part.on == place);
             let places: Vec<(Vec3, f64)> = here().filter_map(|part| Some((part.at?, part.long))).collect();
-            notes.extend(runs_past(sheet.name, other.name, places));
+            notes.extend(runs_past(sheet.name, other.name, places).map(|note| (k, note)));
             // Two that were both extended and miss each other leave one gap.
             if here().any(|part| part.at.is_none()) && gaps.insert([k.min(*l), k.max(*l)]) {
                 let told = extension_warnings(sheet.drawn, sheet.own, other.own, sheet.name, other.name);
                 let open = || vec![format!("there is an open gap between extended `{}` and `{}`", sheet.name, other.name)];
-                notes.extend(told.map_or_else(open, |(notes, _)| notes));
+                notes.extend(told.map_or_else(open, |(notes, _)| notes).into_iter().map(|note| (k, note)));
             }
         }
     }

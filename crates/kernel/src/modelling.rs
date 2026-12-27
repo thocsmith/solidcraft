@@ -23,7 +23,7 @@ use solidcraft_kernel_api::{
     OpKind, Primitive, RailFit, RevolveSides, ShortSides, Taper, ThickWall, TrimKeep,
 };
 
-use crate::{Body, FaceSetRefusal, FaceSetTool, PathSeg, PointPath, Result, SplitTool, SweepOptions, Which, which};
+use crate::{Body, FaceSetRefusal, FaceSetTool, MutualTrim, PathSeg, PointPath, Result, SplitTool, SweepOptions, Which, which};
 use solidcraft_kernel_solidcore::adopt;
 use solidcraft_kernel_solidcore::backend::Solidcore;
 
@@ -942,12 +942,32 @@ pub fn mutual_trim_noted(
     sides: ShortSides,
     onto_solid: bool,
 ) -> Result<(Body, Body, Vec<FurtherSide>, Vec<String>)> {
+    mutual_trim_told(a, b, keep_a, keep_b, extend, sides, onto_solid).map(MutualTrim::noted)
+}
+
+/// [`mutual_trim_noted`], with which of the two was extended, and what it says of one that runs on past
+/// the end of the other apart from the rest (`solidcraft_kernel_solidcore::mutual_trim_told`):
+/// [`crate::sheet_runs_off`] tells that with its length.
+///
+/// # Errors
+/// As [`mutual_trim`].
+pub fn mutual_trim_told(
+    a: &Body,
+    b: &Body,
+    keep_a: TrimKeep,
+    keep_b: TrimKeep,
+    extend: bool,
+    sides: ShortSides,
+    onto_solid: bool,
+) -> Result<MutualTrim> {
     if let Some(made) = held_mutual_trim(a, b, keep_a, keep_b, extend) {
-        return made.map(|(ta, tb)| (ta, tb, Vec::new(), Vec::new()));
+        // One that may extend is never a held kernel's.
+        let told = |(ta, tb)| MutualTrim { trimmed: [ta, tb], extended: [false; 2], further: Vec::new(), past: Vec::new(), free: Vec::new() };
+        return made.map(told);
     }
     match which(OpKind::Split) {
         Which::Solidcore => crate::held_kernel::reran(OpKind::Split.name(), || {
-            solidcraft_kernel_solidcore::mutual_trim_noted(a, b, keep_a, keep_b, extend, sides, onto_solid)
+            solidcraft_kernel_solidcore::mutual_trim_told(a, b, keep_a, keep_b, extend, sides, onto_solid)
         }),
     }
 }

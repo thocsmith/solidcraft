@@ -15896,6 +15896,125 @@ mod tests {
         }
     }
 
+    /// A plate on z = 5, x 15…40, brought to a pipe of radius 10 about z, 20 high, comes to it along an arc and
+    /// leaves nothing open: no warning, also where the plate is as wide as the pipe and its sides are tangent to
+    /// the arc. The plate is then 40 × 20 - 50 π; 10 wide, 40 × 10 less the disc's part x over 0 and y within 5.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn mutual_trim_of_two_says_nothing_of_a_plate_as_wide_as_the_pipe_it_meets() {
+        let pi = std::f64::consts::PI;
+        let pipe = 400.0 * pi;
+        for half in [10.0, 5.0] {
+            let draw = |s: &mut Session| {
+                run(s, "sketch.create", json!({"plane": "XY", "name": "Wall sketch"}));
+                run(s, "sketch.circle.center", json!({"center": [0, 0], "radius": 10}));
+                run(s, "sketch.finish", json!({}));
+                run(s, "surface.extrude", json!({"sketch": "Wall sketch", "distance": 20, "body_name": "Wall"}));
+                run(s, "sketch.create", json!({"plane": {"origin": [0, 0, 5], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}, "name": "Floor sketch"}));
+                run(s, "sketch.rectangle.two_point", json!({"p0": [15, -half], "p1": [40, half]}));
+                run(s, "sketch.finish", json!({}));
+                run(s, "surface.patch", json!({"sketch": "Floor sketch", "profiles": [0], "body_name": "Floor"}));
+            };
+            let within = half * (100.0 - half * half).sqrt() + 100.0 * (half / 10.0).det_asin();
+            let plate = 80.0 * half - within;
+            for (first, second) in [("Floor", "Wall"), ("Wall", "Floor")] {
+                let mut s = Session::default();
+                draw(&mut s);
+                let at = |name: &str| if name == "Floor" { json!([30, 0, 5]) } else { json!([-10, 0, 15]) };
+                let trim = json!({"body": first, "with": second, "keep": at(first), "keep_with": at(second), "extend": true});
+                let made = run(&mut s, "surface.trim", trim);
+                assert!(made["warning"].is_null(), "half {half}, {first} first: {made}");
+                assert!((area(&s, "Floor") - plate).abs() < 1e-3, "half {half}, {first} first: {} against {plate}", area(&s, "Floor"));
+                assert!(area(&s, "Wall") <= pipe + 1e-6, "half {half}, {first} first: {}", area(&s, "Wall"));
+            }
+        }
+    }
+
+    /// Where the wall leaves the floor at a small angle the warning still says where and how far, and not that
+    /// there is a gap: a floor with a side from (10, 20) to (-10, 120), 11.3 degrees off the wall, which crosses
+    /// it at y = 70, of the wall's 100; and a disc of radius 50 under a wall on x = 49, y -30…30, whose foot is on it
+    /// between y = ±√99.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn mutual_trim_of_two_says_where_the_wall_leaves_the_floor_at_a_small_angle() {
+        let wedge = |s: &mut Session| {
+            run(s, "sketch.create", json!({"plane": "XY", "name": "Floor sketch"}));
+            run(s, "sketch.line", json!({"points": [[-20, 0], [10, 0], [10, 20], [-10, 120], [-20, 120]], "closed": true}));
+            run(s, "sketch.finish", json!({}));
+            run(s, "surface.patch", json!({"sketch": "Floor sketch", "body_name": "Floor", "profiles": [0]}));
+            upright_sheet(s, "Wall", [0.0, 0.0], [0.0, 100.0], [3.0, 30.0]);
+        };
+        // Left of the wall 20 x 120 less the triangle past y = 70, 50 x 10 / 2.
+        let said = "extended `Wall` runs 30 mm past the side of `Floor` at [0, 70, 0]: its edge there is left open";
+        two_say("a wedge", wedge, [[-15.0, 50.0, 0.0], [0.0, 50.0, 15.0]], [2150.0, 3000.0], said);
+
+        let disc = |s: &mut Session| {
+            run(s, "sketch.create", json!({"plane": "XY", "name": "Floor sketch"}));
+            run(s, "sketch.circle.center", json!({"center": [0, 0], "radius": 50}));
+            run(s, "sketch.finish", json!({}));
+            run(s, "surface.patch", json!({"sketch": "Floor sketch", "body_name": "Floor", "profiles": [0]}));
+            upright_sheet(s, "Wall", [49.0, -30.0], [49.0, 30.0], [3.0, 30.0]);
+        };
+        let end = 99.0_f64.sqrt();
+        let (long, y) = (told_mm(30.0 - end), told_mm(end));
+        let said = format!(
+            "extended `Wall` runs past the side of `Floor` at 2 places ({long} mm at [49, {}, 0], {long} mm at [49, {y}, 0]): its edges there are left open",
+            -y
+        );
+        let cut_off = 2500.0 * 0.98_f64.det_acos() - 49.0 * end;
+        let floor = 2500.0 * std::f64::consts::PI - cut_off;
+        two_say("a disc", disc, [[0.0, 0.0, 0.0], [49.0, 0.0, 15.0]], [floor, 1800.0], &said);
+    }
+
+    /// Two bowed sheets short of the corner where both would meet, z 0…10 and 5…15, are extended until they do,
+    /// over z 5…10. Each runs 5 past the other, and each is told once, by its name and with its length.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn mutual_trim_of_two_extended_until_they_meet_tells_each_end_once() {
+        for (first, second) in [("A", "B"), ("B", "A")] {
+            let mut s = Session::default();
+            let (third, on) = (10.0 / 3.0, 0.375);
+            let (bow, up) = (on + 1.0 / 6.0, |z: f64| json!({"origin": [0, 0, z], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}));
+            let along = [[5.0, on], [5.0 + third, bow], [15.0 - third, bow], [15.0, on]];
+            let across = along.map(|[x, y]| [y, x]);
+            for (name, points, z) in [("A", along, 0.0), ("B", across, 5.0)] {
+                let sketch = format!("{name} sketch");
+                run(&mut s, "sketch.create", json!({"plane": up(z), "name": sketch}));
+                let id = run(&mut s, "sketch.spline.control_point", json!({"points": points}))["created"]["curves"][0].clone();
+                run(&mut s, "sketch.finish", json!({}));
+                run(&mut s, "surface.extrude", json!({"sketch": sketch, "curves": [id], "distance": 10, "body_name": name}));
+            }
+            let at = |name: &str| if name == "A" { json!([10, 0.5, 5]) } else { json!([0.5, 10, 9]) };
+            let trim = json!({"body": first, "with": second, "keep": at(first), "keep_with": at(second), "extend": true});
+            let made = run(&mut s, "surface.trim", trim);
+            let said = made["warning"].as_str().unwrap_or_default();
+            for (name, other) in [("A", "B"), ("B", "A")] {
+                let one = format!("extended `{name}` runs 5 mm past the side of `{other}` at [");
+                assert_eq!(said.matches(&one).count(), 1, "{first} first: {said}");
+            }
+            assert_eq!(said.matches("left open").count(), 2, "{first} first: {said}");
+            assert!(!said.contains("left free") && !said.contains("gap"), "{first} first: {said}");
+        }
+    }
+
+    /// `mutual-trim-runs-off-0.75.0.sc`: a wall 100 wide brought down 3 to a floor 70 wide by SolidCraft 0.75.0,
+    /// which said nothing. It opens with the same two sheets, 40 × 70 / 2 and 100 × 30, and once it is
+    /// rebuilt says where the wall runs on.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn a_trim_saved_by_0_75_says_where_the_wall_runs_on_once_rebuilt() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/mutual-trim-runs-off-0.75.0.sc");
+        let mut s = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
+        run(&mut s, "doc.open", json!({"path": path.to_string_lossy()}));
+        let said = s.settle_recheck(true).join(" ");
+        assert!(!said.contains("came out differently"), "{said}");
+        for (name, want) in [("Floor", 1400.0), ("Wall", 3000.0)] {
+            assert!((area(&s, name) - want).abs() < 1e-6, "{name}: {}", area(&s, name));
+        }
+        let warned: Vec<&str> = s.model.results.iter().filter_map(|r| r.warning.as_deref()).collect();
+        assert_eq!(warned, ["extended `Wall` runs 30 mm past the side of `Floor` at [0, 70, 0]: its edge there is left open"]);
+    }
+
     /// The half tube of [`half_tube`] never comes to the flat sheet on y = -20 however far round
     /// it goes: with `extend` the trim is refused for that, naming the 10 π = 31.416 that fits
     /// before the tube meets itself (#38414).

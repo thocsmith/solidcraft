@@ -248,6 +248,32 @@ pub struct RunsOff {
     pub long: f64,
 }
 
+/// Two surfaces trimmed by each other (`mutual_trim_told`), over a build's body `B`, and what there is to
+/// tell of them.
+#[derive(Debug)]
+pub struct MutualTrim<B> {
+    /// The two, in the order they were given.
+    pub trimmed: [B; 2],
+    /// Whether each was extended.
+    pub extended: [bool; 2],
+    /// What came of the sides besides the nearest.
+    pub further: Vec<crate::FurtherSide>,
+    /// Of two extended until they meet, in words, which of them (0 or 1) runs on past the end of the
+    /// other: less than `sheet_runs_off` tells of the same places.
+    pub past: Vec<(usize, String)>,
+    /// What else is left free beside the other, in words.
+    pub free: Vec<String>,
+}
+
+impl<B> MutualTrim<B> {
+    /// The two, the further sides, and all that is left free in words.
+    pub fn noted(self) -> (B, B, Vec<crate::FurtherSide>, Vec<String>) {
+        let [a, b] = self.trimmed;
+        let free = self.past.into_iter().map(|(_, words)| words).chain(self.free).collect();
+        (a, b, self.further, free)
+    }
+}
+
 /// How the sheets of a list trimmed by one another meet (`sheets_meeting`), over a build's body
 /// `B`.
 #[derive(Debug)]
