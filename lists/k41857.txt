@@ -1,6 +1,9 @@
-gate-chk|root|cargo check -p solidcraft-engine --tests --message-format short
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::net_edits:: cmd::edit_face:: cmd::control_net:: form frames:: old_body_picks
-clip|root|cargo clippy -p solidcraft-engine --all-targets -- -D warnings
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+eng-int|root|cargo test -p solidcraft-engine --no-fail-fast --test integration -- midsurface
+sc-clip|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+fmt|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
+clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
