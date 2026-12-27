@@ -5328,8 +5328,10 @@ mod tests {
     #[test]
     fn a_side_that_goes_far_is_no_limit_of_a_round_one_elsewhere() {
         let arc = |start: f64, sweep: f64| Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 10.0, start, sweep };
-        let chain = vec![Seg2::Line { a: Vec2::new(10.0, -60.0), b: Vec2::new(10.0, 0.0) }, arc(0.0, PI), arc(PI, 0.5 * PI)];
-        let s = crate::extrude_sheet(&Plane::XY, &[chain], 0.0, 20.0).unwrap();
+        // One extrusion makes one face of arcs round one axis: the second is sewn on.
+        let chain = vec![Seg2::Line { a: Vec2::new(10.0, -60.0), b: Vec2::new(10.0, 0.0) }, arc(0.0, PI)];
+        let [most, rest] = [chain, vec![arc(PI, 0.5 * PI)]].map(|c| crate::extrude_sheet(&Plane::XY, &[c], 0.0, 20.0).unwrap());
+        let s = crate::stitch(&[&most, &rest], 0.0).unwrap();
         assert_eq!(s.face_count(), 3);
         let (wall, round) = (Vec3::new(10.0, -60.0, 10.0), Vec3::new(0.0, -10.0, 10.0));
         for sides in [[(wall, 30.0), (round, 5.0)], [(round, 5.0), (wall, 30.0)]] {
@@ -5381,9 +5383,11 @@ mod tests {
         let arc = |start: f64, sweep: f64| Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 10.0, start, sweep };
         let by = |degrees: f64| 10.0 * degrees.to_radians();
         let (one, other) = (Vec3::new(10.0, 0.0, 5.0), Vec3::new(0.0, -10.0, 5.0));
-        for chain in [vec![arc(0.0, 1.5 * PI)], vec![arc(0.0, 0.75 * PI), arc(0.75 * PI, 0.75 * PI)]] {
-            let faces = chain.len();
-            let s = crate::extrude_sheet(&Plane::XY, &[chain], 0.0, 10.0).unwrap();
+        // Two arcs in one extrusion are one face: they are extruded each and sewn.
+        for arcs in [vec![arc(0.0, 1.5 * PI)], vec![arc(0.0, 0.75 * PI), arc(0.75 * PI, 0.75 * PI)]] {
+            let faces = arcs.len();
+            let sheets: Vec<Body> = arcs.into_iter().map(|a| crate::extrude_sheet(&Plane::XY, &[vec![a]], 0.0, 10.0).unwrap()).collect();
+            let s = crate::stitch(&sheets.iter().collect::<Vec<_>>(), 0.0).unwrap();
             assert_eq!(s.face_count(), faces);
             for sides in [[(one, by(50.0)), (other, by(35.0))], [(other, by(35.0)), (one, by(50.0))]] {
                 let long = extend_each(&s, &sides).unwrap();

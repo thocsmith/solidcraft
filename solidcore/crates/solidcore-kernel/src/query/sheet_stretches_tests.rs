@@ -795,3 +795,48 @@ fn a_piece_ends_where_the_next_one_leaves() {
     assert_eq!(found([40.0, 60.0]), [(true, true); 2]);
     assert_eq!(found([0.0, -20.0]), [(true, false); 2]);
 }
+
+/// An opening that runs over the start of a closed curve is named in the middle of its longer piece, not
+/// of all the curve: a circle of 360 parts, open on 300..360 and 0..20, and closed between.
+#[test]
+fn the_middle_of_an_opening_over_the_start_of_a_circle() {
+    let round = |i: i32| {
+        let a = f64::from(i % 360).to_radians();
+        [10.0 * a.det_cos(), 10.0 * a.det_sin()]
+    };
+    let circle = Shared {
+        line: (0..=360).map(|i| [round(i); 2]).collect(),
+        ..ruling([0, 1], 0, 0.0, |y| [0.0, y])
+    };
+    let spans = [[0.0, 20.0], [20.0, 300.0], [300.0, 330.0], [330.0, 360.0]];
+    let measured = spans.map(|span| Measured {
+        shared: 0,
+        span,
+        nearest: (span[0], 0.0),
+        past: Default::default(),
+        ends: Default::default(),
+        lines: Default::default(),
+    });
+    let taken = Taken {
+        measured: measured.to_vec(),
+        ..Taken::default()
+    };
+    let open = BTreeSet::from([0, 2, 3]);
+    assert_eq!(taken.middle(&open, &[circle]), Some((0, 330.0)));
+}
+
+/// Where a stretch is as near all along, its place is half way, whichever way its curve runs; else it
+/// is the nearest end.
+#[test]
+fn a_place_as_near_all_along_is_the_middle() {
+    let of = |by: f64, far: f64| Measured {
+        shared: 3,
+        span: [2.0, 6.0],
+        nearest: (2.0, by),
+        past: [Past::from([(0, far)]), Past::new()],
+        ends: Default::default(),
+        lines: Default::default(),
+    };
+    assert_eq!(of(3.0, 3.0).near_place(), (3, 4.0));
+    assert_eq!(of(3.0, 5.0).near_place(), (3, 2.0));
+}
