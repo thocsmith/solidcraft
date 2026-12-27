@@ -1,0 +1,31 @@
+diff --git a/crates/kernel-solidcore/src/matchsurf.rs b/crates/kernel-solidcore/src/matchsurf.rs
+index 4905ad424e4..a352084a881 100644
+--- a/crates/kernel-solidcore/src/matchsurf.rs
++++ b/crates/kernel-solidcore/src/matchsurf.rs
+@@ -368,7 +368,7 @@ impl Seam<'_> {
+         let (far_body, far_face, far_edges) = far;
+         match bridge::far_gap(&made, far_body, far_edges, STATIONS) {
+             Ok(gap) if gap > hold => {}
+-            Err(e) if crate::match_sheet::ends(&e) => return Err(e),
++            Err(e) if stops(&e) => return Err(e),
+             _ => return Ok(made),
+         }
+         let mut stations = STATIONS;
+@@ -383,7 +383,7 @@ impl Seam<'_> {
+             match finer {
+                 Ok((finer, gap)) if gap <= hold => return Ok(finer),
+                 Ok(_) => {}
+-                Err(e) if crate::match_sheet::ends(&e) => return Err(e),
++                Err(e) if stops(&e) => return Err(e),
+                 Err(_) => return Ok(made),
+             }
+         }
+@@ -1023,7 +1023,7 @@ fn face_near(body: &Body, picks: &[Vec3], reach: f64, trimmed: Option<Trimmed<'_
+             Some(Ok(distances)) => trimmed_nearer(&distances, hit, body.tolerance()),
+             Some(Err(e)) if crate::match_sheet::ends(&e) => return Err(e),
+             Some(Err(e)) => {
+-                if near.iter().any(|(other, f)| *f != hit && *other <= d + body.tolerance()) {
++                if false && near.iter().any(|(other, f)| *f != hit && *other <= d + body.tolerance()) {
+                     unsure = Some(format!(
+                         "which of the body's faces on one surface was picked could not be told ({}): the one rebuilt may be another",
+                         reason(&e)

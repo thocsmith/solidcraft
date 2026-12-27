@@ -1,0 +1,13 @@
+diff --git a/crates/kernel-solidcore/src/matchsurf.rs b/crates/kernel-solidcore/src/matchsurf.rs
+index 10678fb3248..50b377f8070 100644
+--- a/crates/kernel-solidcore/src/matchsurf.rs
++++ b/crates/kernel-solidcore/src/matchsurf.rs
+@@ -208,7 +208,7 @@ pub fn match_surface_with_warning(
+                 Some(against(sense(o, g, at)?, Some(sense(record, *origins.get(g)?, at)?)))
+             })
+         });
+-        if turned == Some(true) {
++        if false && turned == Some(true) {
+             notes.push(crate::match_sheet::TURNED.into());
+         }
+         let said: Vec<String> = unsure.into_iter().chain(warning).chain(notes).collect();
