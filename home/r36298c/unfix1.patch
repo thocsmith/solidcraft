@@ -1,0 +1,13 @@
+diff --git a/crates/kernel-solidcore/src/match_sheet.rs b/crates/kernel-solidcore/src/match_sheet.rs
+index 1c276869023..9d63cba967c 100644
+--- a/crates/kernel-solidcore/src/match_sheet.rs
++++ b/crates/kernel-solidcore/src/match_sheet.rs
+@@ -88,7 +88,7 @@ pub(crate) fn put_back(body: &Body, target: &Body, face: usize, sheet: &Body, tu
+             }
+         },
+     };
+-    let out = match as_made(&out, face, sheet, &operands) {
++    let out = match as_made(&out, face, sheet, &operands).map(|_| None::<Body>) {
+         Ok(None) => out,
+         Ok(Some(out)) => out,
+         Err(e) if ends(&e) => return Err(e),
