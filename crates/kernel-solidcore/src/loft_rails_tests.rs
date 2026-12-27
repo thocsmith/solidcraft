@@ -1637,6 +1637,75 @@ fn a_ring_between_sections_in_one_plane_leaves_out_a_strip_on_one_line() {
     }
 }
 
+/// The open edges of a body, and the loops they make.
+fn rims(b: &crate::Body) -> [usize; 2] {
+    let r = b.record();
+    let open: Vec<[u32; 2]> = r.edges.iter().filter(|e| e.uses.len() == 1).map(|e| e.vertices).collect();
+    let mut left = open.clone();
+    let mut loops = 0;
+    while let Some(edge) = left.pop() {
+        loops += 1;
+        let mut reached = edge.to_vec();
+        while let Some(k) = left.iter().position(|e| e.iter().any(|v| reached.contains(v))) {
+            reached.extend(left.swap_remove(k));
+        }
+    }
+    [open.len(), loops]
+}
+
+/// A ring that leaves out a strip on one line is a ring still. Two L's, one inside the other
+/// (3400 and 650 enclosed), have the step of both on y = 10, the outer's from x = 30 to 20 and the
+/// inner's from 15 to 5; those two sides are paired, and the strip between them has no area. The
+/// walls beside it meet from x = 15 to 20 and are one there. So only the two outlines are open, a
+/// wall drawn up from the outer one leaves two rims, and 2 thick it is one solid of the ring's
+/// volume. Drawn in planar sketches and in 3D sketches, in both orders.
+#[test]
+fn a_ring_that_leaves_out_a_strip_on_one_line_has_two_rims() {
+    use crate::{PointPath, PointPiece, SpaceLoftSection, loft_sheet_space_with_rails, stitch, thicken};
+    type Corners<'a> = &'a [(f64, f64)];
+    let ell = |[left, low, right, step, notch, top]: [f64; 6]| [(left, low), (right, low), (right, step), (notch, step), (notch, top), (left, top)];
+    let ells = [ell([-10.0, -10.0, 15.0, 10.0, 5.0, 20.0]), ell([-30.0, -30.0, 30.0, 10.0, 20.0, 30.0])];
+    let planar = |c: Corners, z: f64| (at(z), Loop2::polygon(&c.iter().map(|&(x, y)| Vec2::new(x, y)).collect::<Vec<_>>()).segs);
+    let drawn = |c: Corners| {
+        let c: Vec<Vec3> = c.iter().map(|&(x, y)| Vec3::new(x, y, 5.0)).collect();
+        SpaceLoftSection::Space(PointPath { pieces: (0..c.len()).map(|k| PointPiece::Polyline(vec![c[k], c[(k + 1) % c.len()]])).collect() })
+    };
+    let mut wrong = Vec::new();
+    let (inner, outer, area) = (&ells[0][..], &ells[1][..], 2750.0);
+    for (order, a, b) in [("outwards", inner, outer), ("inwards", outer, inner)] {
+        for (how, made) in [
+            ("planar", loft_sheet_with_rails(&[planar(a, 5.0), planar(b, 5.0)], &[], RailFit::Scale)),
+            ("in 3D", loft_sheet_space_with_rails(&[drawn(a), drawn(b)], &[], RailFit::Scale)),
+        ] {
+            let what = format!("{order} {how}");
+            let ring = match made {
+                Ok(ring) => ring,
+                Err(e) => {
+                    eprintln!("PROBE {what}: {e}");
+                    wrong.push(format!("{what}: {e}"));
+                    continue;
+                }
+            };
+            let covered = measure(&ring).unwrap().area;
+            let up = loft_sheet_with_rails(&[planar(outer, 5.0), planar(outer, 15.0)], &[], RailFit::Scale).unwrap();
+            let with_wall = stitch(&[&ring, &up], 0.0).map(|b| rims(&b));
+            let thick = thicken(&ring, 2.0, false).map(|b| (b.face_count(), rims(&b), b.validity().is_empty(), volume(&b)));
+            let got =
+                format!("{what}: {} faces, area {covered}, rims {:?}, with a wall {with_wall:?}, 2 thick {thick:?}", ring.face_count(), rims(&ring));
+            eprintln!("PROBE {got}");
+            let sound = ring.face_count() == 5
+                && close(covered, area, 1e-6)
+                && rims(&ring) == [12, 2]
+                && matches!(with_wall, Ok([_, 2]))
+                && matches!(thick, Ok((_, [0, 0], true, v)) if close(v, 2.0 * area, 1e-6));
+            if !sound {
+                wrong.push(got);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// Closed sections in one plane that are not one inside the next are refused before anything is
 /// built, in words that name them (#33031): squares side by side, apart, crossing, and touching
 /// along a side; one 20, 40 and then 30 wide, and one 40, 20 and then 30 wide. The two quads whose
