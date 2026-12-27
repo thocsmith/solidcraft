@@ -1,0 +1,30 @@
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- match_sheet matchsurf surface_extend bridge surfaces::
+engine|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::surface_match match_surface edit_face schemas_and_the_key_check_agree
+eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- surface_tests unit::schema
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- naming history_names eval_surface edit_face format:: surface_match
+versions|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions
+clippy|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+red-pair|root|bash ~/bite.sh ~/unfix8.patch "a_closed_wall_built_closer_to_its_floor_is_straight_and_still_sewn" test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- matchsurf
+cli|root|cargo build -p solidcraft-cli --locked
+saved-tube|root|python3 ~/tube_saved.py target/debug/solidcraft-cli
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
