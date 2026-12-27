@@ -1,0 +1,24 @@
+diff --git a/crates/doc/src/document.rs b/crates/doc/src/document.rs
+index 22864ca961b..e706278bfb7 100644
+--- a/crates/doc/src/document.rs
++++ b/crates/doc/src/document.rs
+@@ -4567,9 +4567,6 @@ pub enum FeatureKind {
+         varying_saved_with: Option<crate::VaryingSavedWith>,
+         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+         chain: bool,
+-        #[serde(default, skip_serializing_if = "Option::is_none")]
+-        #[walk(length = "Tolerance")]
+-        tolerance: Option<Expr>,
+         /// Each pick's own distance (#34044), one per point of `faces` in its order (with
+         /// `chain`, for the pick's whole chain); `distance` is then the first. Empty, every face
+         /// moves by `distance`, as features saved before it do
+@@ -4584,6 +4581,9 @@ pub enum FeatureKind {
+         /// (`format/pending/surface-offset-varying.rs`). After those, for a build that reads them alone.
+         #[serde(default, skip_serializing_if = "Vec::is_empty")]
+         varying: Vec<VaryingFaceDistance>,
++        #[serde(default, skip_serializing_if = "Option::is_none")]
++        #[walk(length = "Tolerance")]
++        tolerance: Option<Expr>,
+         /// A result whose shells close stays a surface body (#21969). New features save it;
+         /// designs saved before it make a solid of a result that closes, as they always did.
+         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
