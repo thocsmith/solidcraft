@@ -1,0 +1,45 @@
+diff --git a/crates/doc/src/eval_surface.rs b/crates/doc/src/eval_surface.rs
+index 63f041d6a0f..1f90389f799 100644
+--- a/crates/doc/src/eval_surface.rs
++++ b/crates/doc/src/eval_surface.rs
+@@ -306,7 +306,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature,
+                 })?),
+                 None => None,
+             };
+-            let varying = varying.map(|(from, to, next)| (where_shown(placed.as_ref(), from), where_shown(placed.as_ref(), to), next));
++            let varying = varying.filter(|_| placed.is_none() || f.id > 0);
+             let resolved_targets = if *operation == Operation::NewBody {
+                 crate::plain(targets)
+             } else {
+diff --git a/crates/doc/src/pick_distances.rs b/crates/doc/src/pick_distances.rs
+index 2696be08cfe..b309e469c60 100644
+--- a/crates/doc/src/pick_distances.rs
++++ b/crates/doc/src/pick_distances.rs
+@@ -117,11 +117,7 @@ pub fn sheet_of_places(kind: &FeatureKind) -> Option<&BodyName> {
+ /// stay where it doesn't move. `false`, and nothing moved, for a feature that keeps none so.
+ pub(crate) fn move_places(kind: &mut FeatureKind, moved: &dyn Fn(&str) -> Option<Mat>) -> bool {
+     let by = sheet_of_places(kind).and_then(|sheet| moved(sheet));
+-    let FeatureKind::Thicken { varying: Some(places), .. } = kind else { return false };
+-    if let Some(by) = by {
+-        places.move_by(&by);
+-    }
+-    true
++    by.is_some_and(|_| false)
+ }
+ 
+ /// The kinds of `features` that have distances an older build keeps but doesn't read, each once: a
+diff --git a/crates/engine/src/cmd/surface.rs b/crates/engine/src/cmd/surface.rs
+index eab99147abd..c51ef71096b 100644
+--- a/crates/engine/src/cmd/surface.rs
++++ b/crates/engine/src/cmd/surface.rs
+@@ -1809,6 +1809,10 @@ fn keep_places_on_first_sheet(
+     bodies: &[String],
+     body_features: &[solidcraft_doc::FeatureId],
+ ) -> (solidcraft_doc::SizePlaces, Option<BodyName>) {
++    if places.then.len() < 100 {
++        places.move_by(&solidcraft_doc::mat_inverse(&s.active_component_frame()).unwrap_or(solidcraft_doc::IDENTITY));
++        return (places, None);
++    }
+     let state = s.model.state();
+     let shown = s.placed_document().body_frames_with_source(&state);
+     // Where a sheet is shown: the first in the placement it is named in, else in the active one if it
