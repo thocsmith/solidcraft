@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"shrk63f","sha":"45207452af70935e016a70a2bff5f0d75017a277","rows":["chk","sc-chk","kern","ops","replay","smlib","adapter","eng","doc","versions","sc-clip","clip","panic","fmt-sc","fmt","without-the-checks-MUST-FAIL","pieces-unchecked-MUST-FAIL","old-kernel-MUST-FAIL","old-trace-MUST-FAIL","old-search-MUST-FAIL","old-step-MUST-FAIL","seam-uncut-MUST-FAIL","seam-end-MUST-FAIL","asked-length-MUST-FAIL","offset-whole-MUST-FAIL","outline-long-MUST-FAIL","seam-end-off-MUST-FAIL","seam-wide-MUST-FAIL","seam-cases","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]},{"run":"shrk96f","sha":"bd659e8fe4b837a4006789d4ddf818b05418ce75","rows":["chk","sc-chk","kern","ops","replay","smlib","adapter","eng","doc","versions","sc-clip","clip","panic","fmt-sc","fmt","without-the-checks-MUST-FAIL","pieces-unchecked-MUST-FAIL","old-kernel-MUST-FAIL","old-trace-MUST-FAIL","old-search-MUST-FAIL","old-step-MUST-FAIL","seam-uncut-MUST-FAIL","seam-end-MUST-FAIL","asked-length-MUST-FAIL","offset-whole-MUST-FAIL","outline-long-MUST-FAIL","seam-end-off-MUST-FAIL","seam-wide-MUST-FAIL","seam-cases","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]}]
+        include: [{"run":"shrk63g","sha":"f576d8a89684b918af4efd7aeb3e202cae531985","rows":["chk","sc-chk","kern","ops","replay","smlib","adapter","eng","doc","versions","sc-clip","clip","panic","fmt-sc","fmt","without-the-checks-MUST-FAIL","pieces-unchecked-MUST-FAIL","old-kernel-MUST-FAIL","old-trace-MUST-FAIL","old-search-MUST-FAIL","old-step-MUST-FAIL","seam-uncut-MUST-FAIL","seam-end-MUST-FAIL","asked-length-MUST-FAIL","offset-whole-MUST-FAIL","outline-long-MUST-FAIL","seam-end-off-MUST-FAIL","seam-wide-MUST-FAIL","seam-old-corner-MUST-FAIL","seam-cases","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]},{"run":"shrk96g","sha":"3d4044bd973f803368e2d6ac8fb14d282014c2f8","rows":["chk","sc-chk","kern","ops","replay","smlib","adapter","eng","doc","versions","sc-clip","clip","panic","fmt-sc","fmt","without-the-checks-MUST-FAIL","pieces-unchecked-MUST-FAIL","old-kernel-MUST-FAIL","old-trace-MUST-FAIL","old-search-MUST-FAIL","old-step-MUST-FAIL","seam-uncut-MUST-FAIL","seam-end-MUST-FAIL","asked-length-MUST-FAIL","offset-whole-MUST-FAIL","outline-long-MUST-FAIL","seam-end-off-MUST-FAIL","seam-wide-MUST-FAIL","seam-old-corner-MUST-FAIL","seam-cases","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -245,6 +245,10 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[48] }}
         working-directory: src
         run: $ROW 48
+      - name: ${{ matrix.rows[49] }}
+        if: ${{ !cancelled() && matrix.rows[49] }}
+        working-directory: src
+        run: $ROW 49
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
