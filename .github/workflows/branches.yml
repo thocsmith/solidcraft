@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"k35144b","sha":"fb3a8fbcf0a76cf34d18981e4127f2ff7aaadee0","rows":["sc-chk","chk","kern","ops-lib","ops-loft","doc","doc-format","ksc","engine","engine-int","clip","sc-clip","fmt-sc","panic","stub","low-co","low-sc-chk","low-chk","low-end","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
+        include: [{"run":"k40391n","sha":"e7b409f9fc7f5eaf082b99844719699423bd7c60","rows":["chk","sc-chk","sc-geom","sc-kern","sc-clip","kern-new","kern-loft","eng-new","eng-loft","doc","clip","fmt-sc","panic","stub","rv","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -193,22 +193,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[35] }}
         working-directory: src
         run: $ROW 35
-      - name: ${{ matrix.rows[36] }}
-        if: ${{ !cancelled() && matrix.rows[36] }}
-        working-directory: src
-        run: $ROW 36
-      - name: ${{ matrix.rows[37] }}
-        if: ${{ !cancelled() && matrix.rows[37] }}
-        working-directory: src
-        run: $ROW 37
-      - name: ${{ matrix.rows[38] }}
-        if: ${{ !cancelled() && matrix.rows[38] }}
-        working-directory: src
-        run: $ROW 38
-      - name: ${{ matrix.rows[39] }}
-        if: ${{ !cancelled() && matrix.rows[39] }}
-        working-directory: src
-        run: $ROW 39
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
