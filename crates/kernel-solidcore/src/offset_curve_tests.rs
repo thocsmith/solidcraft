@@ -1485,7 +1485,7 @@ fn a_cones_side_line_is_offset_up_to_the_base() {
 fn a_straight_offset_at_a_large_tolerance_is_not_cut_where_its_fit_strays() {
     let arch = |k: usize| {
         let x = 10.0 * k as f64;
-        let y = if k % 2 == 0 { 8.0 / 3.0 } else { -8.0 / 3.0 };
+        let y = if k.is_multiple_of(2) { 8.0 / 3.0 } else { -8.0 / 3.0 };
         let at = |dx: f64, y: f64| Vec2::new(x + dx, y);
         Seg2::Cubic { p0: at(0.0, 0.0), p1: at(10.0 / 3.0, y), p2: at(20.0 / 3.0, y), p3: at(10.0, 0.0) }
     };
