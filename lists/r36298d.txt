@@ -14,7 +14,9 @@ saved-old|root|SOLIDCRAFT_VERIFY=$HOME python3 ~/match_sweep.py open ~/saved-074
 red-side-k|root|bash ~/bite.sh ~/unfix1.patch "a_rebuilt_face_is_as_the_match_alone_makes_it" test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- a_rebuilt_face_is_as
 red-side-e|root|bash ~/bite.sh ~/unfix1.patch "features_on_a_matched_face_saved_by_0_74_0_stay_on_it" test -p solidcraft-engine --lib --no-fail-fast -- features_on_a_matched_face
 red-long|root|bash ~/bite.sh ~/unfix2.patch "a_face_left_along_a_long_curved_edge_is_said an_edge_on_a_long_arc_is_told_from_one_off_it" test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- long_curved_edge long_arc
-red-keep|root|bash ~/bite.sh ~/unfix3.patch "a_match_on_two_faces_saved_by_0_69_0_keeps_its_one_face_until_edited what_was_made_on_a_match_saved_by_0_74_0_stays_as_it_was" test -p solidcraft-engine --lib --no-fail-fast -- cmd::surface_match
+red-keep|root|bash ~/bite.sh ~/unfix3.patch "a_match_on_two_faces_saved_by_0_69_0_keeps_its_one_face_until_asked what_was_made_on_a_match_saved_by_0_74_0_stays_as_it_was" test -p solidcraft-engine --lib --no-fail-fast -- cmd::surface_match
+red-edit|root|bash ~/bite.sh ~/unfix4.patch "a_match_on_two_faces_saved_by_0_69_0_keeps_its_one_face_until_asked what_was_made_on_a_match_saved_by_0_74_0_stays_as_it_was" test -p solidcraft-engine --lib --no-fail-fast -- cmd::surface_match
+red-fail|root|bash ~/bite.sh ~/unfix5.patch "a_kernel_failure_in_a_closer_build_leaves_the_face_as_built a_pick_that_cannot_be_told_from_another_face_is_said a_point_on_an_edge_of_many_spans_is_found_there" test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- match_sheet matchsurf
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
