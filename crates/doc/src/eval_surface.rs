@@ -3504,7 +3504,7 @@ struct Hanging {
 
 /// The parts of the straight free edges of `own`, what is left of `shown` as it was extended, that lie on the
 /// plane of one of `by` and on none of `others`, by their places in the list, nor on `shown`. None that
-/// one of `told` is on.
+/// one of `told` is on, nor one that only lengthens a part of `shown` that lies on none of them either.
 fn hanging(shown: &Body, own: &Body, others: &[(usize, &Body)], by: &[usize], told: &[Vec3]) -> Result<Vec<Hanging>> {
     use cad_geom::plane_geom;
 
@@ -3574,6 +3574,16 @@ fn hanging(shown: &Body, own: &Body, others: &[(usize, &Body)], by: &[usize], to
                 }
             }
             if (b - a) * long <= least {
+                continue;
+            }
+            // Beside a part that was drawn and lies on nothing either, the edge was open already, and only
+            // goes on as it was: the sheet was not extended to that plane.
+            let mut open_as_drawn = false;
+            for beside in [a - 8.0 * tol / long, b + 8.0 * tol / long] {
+                let p = at(beside);
+                open_as_drawn |= (0.0..=1.0).contains(&beside) && on(shown, p)? && !on_any(p)?;
+            }
+            if open_as_drawn {
                 continue;
             }
             let named = |p: &Vec3| plane_geom::place_on_segment([start, end], *p, 4.0 * tol).is_some_and(|t| t >= a && t <= b);

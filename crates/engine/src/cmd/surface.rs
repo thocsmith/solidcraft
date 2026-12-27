@@ -13641,7 +13641,7 @@ mod tests {
     /// it leaves the base and how far it goes on: the base 40 × 30, A on x = 5, and B on y = 15 from x = 8 to
     /// 60, both 3 above it. The base keeps 35 × 15, A 15 × 20 and B 55 × 20, 1925 in one, stitched or not
     /// and in every order. Where another base, x 40…60, goes on beside the first, B's edge ends on both and
-    /// nothing is said.
+    /// nothing is said. That base goes to A as well, in the plane of the first, 55 × 15, as in 0.75.0.
     #[cfg(feature = "solidcore")]
     #[test]
     fn list_trim_names_where_a_sheet_runs_off_a_base() {
@@ -13651,7 +13651,7 @@ mod tests {
             upright_sheet(s, "B", [8.0, 15.0], [60.0, 15.0], [3.0, 20.0]);
         };
         let at = [("Base", [20.0, 22.0, 0.0]), ("A", [5.0, 22.0, 10.0]), ("B", [20.0, 15.0, 10.0]), ("More", [50.0, 22.0, 0.0])];
-        let areas = [("Base", 525.0), ("A", 300.0), ("B", 1100.0), ("More", 300.0)];
+        let areas = [("Base", 525.0), ("A", 300.0), ("B", 1100.0), ("More", 825.0)];
         let past = "extended `B` runs 20 mm past the side of `Base` at [40, 15, 0]: its edge there is left open";
         for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
             for stitch in [false, true] {
@@ -13756,16 +13756,16 @@ mod tests {
     #[cfg(feature = "solidcore")]
     #[test]
     fn list_trim_shares_a_turn_between_the_ends_of_an_arc_of_one_face_or_two() {
-        let place = |turn: f64| [10.0 * turn.to_radians().cos(), 10.0 * turn.to_radians().sin()];
+        let place = |turn: f64| [10.0 * turn.to_radians().det_cos(), 10.0 * turn.to_radians().det_sin()];
         let four = 4f64.to_radians();
-        let (cos, sin) = (2f64.to_radians().cos() * 50f64.sqrt(), 2f64.to_radians().sin());
+        let (cos, sin) = (2f64.to_radians().det_cos() * 50f64.sqrt(), 2f64.to_radians().det_sin());
         let half = 8.0 * 0.5f64.sqrt();
         let chord = ([cos - half, -cos - half], [cos + half, -cos + half], [cos, -cos, 6.0]);
         let across = ([2.0, -8.0], [20.0, -8.0], [4.0, -8.0, 6.0]);
-        let level = 100.0 * std::f64::consts::PI - 50.0 * (four - four.sin());
+        let level = 100.0 * std::f64::consts::PI - 50.0 * (four - four.det_sin());
         for faces in [vec![[0.0, 270.0]], vec![[0.0, 135.0], [135.0, 270.0]]] {
             for ((p, q, keep), turned, others) in
-                [(chord, 356f64.to_radians(), Some([level, 160.0 * sin])), (across, std::f64::consts::PI + 0.8f64.asin(), None)]
+                [(chord, 356f64.to_radians(), Some([level, 160.0 * sin])), (across, std::f64::consts::PI + 0.8f64.det_asin(), None)]
             {
                 let draw = |s: &mut Session| {
                     run(s, "sketch.create", json!({"plane": "XY", "name": "Arc sketch"}));
@@ -14059,14 +14059,15 @@ mod tests {
         }
     }
 
-    /// Sheets that end within what another of the list takes away, trimmed as they are drawn. Each cuts as
-    /// it would cut the whole base, so the first to cut takes nothing of the next one's way:
+    /// Sheets that end within what another of the list takes away. Each cuts as it would cut the whole
+    /// base, so the first to cut takes nothing of the next one's way:
     ///
     /// - One over y = 3/2 t (1 - t), x = 15 + 45 t, and one over x = 10 + 3/2 t (1 - t), y = 5 + 55 t,
-    ///   and the base keeps its corner at (-40, -40). Straight on from their ends the two run along
-    ///   y = (x - 15) / 30 and x = 10 + 3 (y - 5) / 110, which cross at (9.858963, -0.171368): the base
-    ///   keeps the four-sided piece to there, 1922.750710, and each sheet all of its upper half. It was
-    ///   3156.142 or 3982.004 by the order of the list.
+    ///   and the base keeps its corner at (-40, -40). The two stop short of each other, so without Extend
+    ///   the list is refused in every order, as in 0.75.0, now by name. With Extend each goes on along
+    ///   its own curve to where they cross, (9.845049, -0.191516), and keeps its length from there by 10:
+    ///   501.668521 and 602.006509. Straight on from that place they leave the base 1907.670590;
+    ///   each was continued a little past it first, along its curve, which takes 2.0088 of that (measured).
     /// - One that comes in along y = -10, turns and ends at (10, 20) on its way back, and one on x = 0,
     ///   which takes that end away. Straight on, the first closes what the base keeps at y = 20 too:
     ///   800 less the integral of the spline over -40…0, 1193.970043, and the first its length up to x = 0,
@@ -14089,8 +14090,17 @@ mod tests {
             };
             let of = |at: [(&'static str, [f64; 3]); 3]| at.map(|(n, p)| (n, p.map(|x| k * x)));
             let at = of([("Base", [-20.0, -20.0, 0.0]), ("A", [51.0, 0.24, 5.0]), ("B", [10.24, 49.0, 5.0])]);
-            let areas = [1_922.750_710, 450.083_319, 550.068_174].map(|a| k * k * a);
-            cuts_in_every_order(&format!("a corner left out, times {k}"), apart, &at, &areas, false, near);
+            for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+                let mut s = Session::default();
+                apart(&mut s);
+                let mut trim = list_trim(&order.map(|i| at[i]), false);
+                trim["stitch"] = json!(false);
+                let e = s.execute("surface.trim", &trim).unwrap_err().to_string();
+                assert!(e.contains("`A` and `B`: the first surface does not reach the other one"), "times {k}, {order:?}: {e}");
+            }
+            let areas = [1_907.670_590 - 2.008_8, 501.668_521, 602.006_509].map(|a| k * k * a);
+            let base_or_sheet = |a: f64| if a > 1_000.0 * k * k { 1e-3 * k * k } else { near(a) };
+            cuts_in_every_order(&format!("a corner left out, times {k}"), apart, &at, &areas, true, base_or_sheet);
             let hooked = |s: &mut Session| {
                 base(s);
                 over(s, "Hook", &[[-60.0, -10.0], [0.0, -10.0], [35.0, -10.0], [35.0, 20.0], [20.0, 20.0], [10.0, 20.0]]);
