@@ -1,0 +1,47 @@
+gate-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- curve::straight_offset curve::geodesic trim_extend query::face query::brep query::api_queries eval::face_part normals_agree
+sc-blend|sc|cargo test -p solidcore-blend --lib --no-fail-fast -- contact_crossings
+sc-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- tangent curve error measure::
+sc-ops2|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- curve_offset_on_surface::
+sc-geom|sc|cargo test -p cad-geom --lib --no-fail-fast -- vec_geom
+clip-sc|sc|cargo clippy -p cad-geom -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
+panic|sc|bash ~/drafts-panic-sites.sh
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- offset_curve inset several_faces iso surface_extend surface_trim surface_kind
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- project:: clipboard format:: model_cache pinned_sketch
+sketch|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- link wire group
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- offset_curve inset sketch3d schema
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- offset_curve component_clone sketch_links sketch_project held gears schemas_and_the_key_check_agree
+red-group|root|git show 3aebc70c5e0:crates/engine/src/cmd/sketch_group.rs > crates/engine/src/cmd/sketch_group.rs; cargo test -p solidcraft-engine --test integration -- a_held_dimensions_parameter > target/red.txt 2>&1; git restore crates/engine/src/cmd/sketch_group.rs; grep -E '^error|panicked|Edit Group Contents|FAILED' target/red.txt | grep -v 'test result'; grep -q 'test result: FAILED. 0 passed; 1 failed' target/red.txt
+weld|root|cargo test -p solidcraft-feature-weld --lib --no-fail-fast -- spot
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- offset_curve
+clip|root|cargo clippy -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-sketch -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+kstub|root|cargo xtask kernel-stub
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+co320|root|git restore . && git switch -q --detach 9086a7b76064b3269d80b309be53d11f3ec38645
+chk-sc320|sc|cargo check --workspace --all-targets --keep-going --message-format short
+chk320|root|cargo check --workspace --all-targets --keep-going --message-format short
+ksc320|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- offset_curve
+back|root|git restore . && git switch -q --detach bf0d5c8e534829e493a83417030598c83d7b0127
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+x-sclayers|sc|cargo xtask layers
