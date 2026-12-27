@@ -1,0 +1,13 @@
+diff --git a/crates/doc/src/pick_distances.rs b/crates/doc/src/pick_distances.rs
+index f74e02f22af..d52f08352ae 100644
+--- a/crates/doc/src/pick_distances.rs
++++ b/crates/doc/src/pick_distances.rs
+@@ -149,7 +149,7 @@ pub(crate) fn move_places(kind: &mut FeatureKind, moved: &dyn Fn(&str) -> Option
+     let Some((places, sheets)) = kept_places(kind) else { return false };
+     move_each_place(places, |place, at| {
+         let by = sheets.get(place).and_then(Option::as_ref).and_then(|sheet| moved(sheet));
+-        by.map_or(at, |by| apply_point(&by, at))
++        by.map_or(at, |by| if place < 100 { at } else { apply_point(&by, at) })
+     });
+     true
+ }

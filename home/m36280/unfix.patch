@@ -1,0 +1,22 @@
+diff --git a/crates/kernel-solidcore/src/surfaces.rs b/crates/kernel-solidcore/src/surfaces.rs
+index 45ca71807ab..578ab8f8f6b 100644
+--- a/crates/kernel-solidcore/src/surfaces.rs
++++ b/crates/kernel-solidcore/src/surfaces.rs
+@@ -2454,7 +2454,7 @@ fn refused_where_sheets_meet(at: Vec3, why: &str) -> KernelError {
+ /// require both skins of every face, even when the total volume looks right. `every_wall` as
+ /// [`thicken_walls`] has it.
+ fn mitred_walls(body: &Body, thickness: f64, walls: &Body, every_wall: bool) -> Result<Option<Body>> {
+-    let whole = imp::thicken(body, thickness, true, every_wall)?;
++    let whole = imp::thicken(body, thickness, true, false)?;
+     if whole.is_surface() || whole.material_region_count() != walls.material_region_count() || whole.shell_count() != walls.shell_count() {
+         return Ok(None);
+     }
+@@ -2487,7 +2487,7 @@ fn thicken_sheet_by_sheet(body: &Body, sheets: &Pieces, thickness: f64, symmetri
+     let mut made: Option<Body> = None;
+     for picked in &groups {
+         let part = taken(body, r, picked)?;
+-        let wall = thicken_walls(&part, thickness, symmetric, every_wall)?;
++        let wall = thicken_walls(&part, thickness, symmetric, false)?;
+         // The wall's history over `body`, through the sheet taken from it.
+         let history = wall.history().cloned().zip(part.history()).and_then(|(mut h, inner)| h.substitute(0, inner).ok().map(|()| h));
+         let wall = wall.with_checked_history(history, &record::counts(&[body]));
