@@ -1,0 +1,1 @@
+red|root|bash ~/red.sh
