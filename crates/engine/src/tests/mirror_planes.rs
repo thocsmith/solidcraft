@@ -1278,6 +1278,25 @@ fn a_fillet_on_a_mirrored_piece_rounds_the_body_it_merged_into() {
     assert_one_block(&s, 72.0 - 3.0 * (1.0 - std::f64::consts::FRAC_PI_4));
 }
 
+/// An Untrim of the outer wall of the piece and the one of its source (#34052) names one body twice
+/// once the two merge. Each wall is still copied out: 4 x 3 = 12 mm², at x = -3 and x = 3.
+#[test]
+fn an_untrim_of_faces_on_a_mirrored_piece_and_its_source_builds_once_they_merge() {
+    let mut s = Session::default();
+    two_piece_mirror(&mut s);
+    let faces = json!([{"body": "Block (2)", "point": [-4, 2, 1]}, {"body": "Block", "point": [4, 2, 1]}]);
+    run(&mut s, "surface.untrim", json!({"faces": faces, "outer": true}));
+    merge_the_pieces(&mut s);
+    assert_builds(&s, "Block", 72.0);
+    let state = s.model.state();
+    let walls: Vec<_> = state.bodies.iter().filter(|b| b.body.is_surface()).map(|b| solidcraft_kernel::measure(&b.body).unwrap()).collect();
+    assert_eq!((state.bodies.len(), walls.len()), (3, 2));
+    for (wall, x) in walls.iter().zip([-3.0, 3.0]) {
+        assert!((wall.area - 12.0).abs() < 1e-6, "{}", wall.area);
+        assert!((wall.bbox.min.x - x).abs() < 1e-6 && (wall.bbox.max.x - x).abs() < 1e-6, "{:?}", wall.bbox);
+    }
+}
+
 #[test]
 fn a_body_listed_beside_its_merged_piece_is_scaled_and_moved_once() {
     let mut s = Session::default();

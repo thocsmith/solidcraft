@@ -39681,8 +39681,8 @@ fn merged_pieces_resolved(doc: &Document, st: &ModelState, f: &Feature) -> Optio
         let mut seen = std::collections::BTreeSet::new();
         list.retain(|name| !sources.contains(name.0.as_str()) || seen.insert(name.0.clone()));
     }
-    // Split Face names the body of each face it splits, so one body stands there many times.
-    if !matches!(g.kind, FeatureKind::SplitFace { .. }) {
+    // Split Face and Untrim name the body of each face they work on, so one body stands there many times.
+    if !matches!(g.kind, FeatureKind::SplitFace { .. } | FeatureKind::SurfaceUntrim { .. }) {
         let after = g.kind.input_bodies();
         if sources.iter().any(|source| after.iter().filter(|name| name.as_str() == *source).count() > 1) {
             return None;
