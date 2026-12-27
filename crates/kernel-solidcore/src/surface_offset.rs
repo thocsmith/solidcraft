@@ -12,6 +12,7 @@
 //! offset by it is a plane too, so that is exact as well.
 
 use cad_geom::thickness_ramp::ThicknessRamp;
+use solidcraft_geom::PlaneGeom as _;
 
 use crate::body::Body;
 use crate::surfaces::FaceMove;
@@ -128,9 +129,17 @@ fn face_move(body: &Body, face: usize, distance: &FaceDistance) -> Result<FaceMo
     };
     let ramp = ThicknessRamp::new(from, from_distance, to, to_distance)
         .ok_or_else(|| KernelError::Invalid("Offset: a distance that varies needs two different points and finite distances".into()))?;
-    let Some((along, _)) = ramp.slope() else { return Ok(FaceMove::By(from_distance)) };
+    if ramp.slope().is_none() {
+        return Ok(FaceMove::By(from_distance));
+    }
+    // On a flat face only the distance along it counts, however steep the ramp is across it.
+    let on_face = body.exact_plane(face).map_or(ramp, |plane| ramp.over_plane(plane.origin, plane.normal()));
     let alone = crate::surfaces::taken(body, body.record(), &[(face, false)])?;
-    let [low, high] = ramp.range(crate::measure::levels_along_direction(&alone, ramp.from(), along)?);
+    let reach = match on_face.slope() {
+        Some((along, _)) => crate::measure::levels_along_direction(&alone, on_face.from(), along)?,
+        None => [0.0, 0.0],
+    };
+    let [low, high] = on_face.range(reach);
     if !(fits(low) && fits(high)) {
         return Err(not_finite());
     }

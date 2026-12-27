@@ -137,6 +137,20 @@ fn a_distance_may_change_sides_across_a_face() {
     near(bb.max.y, 1.0);
 }
 
+/// 1 at the origin to 1e13 at (−1e-12, 10, 0) is 1 − x/10 on the wall y = 0, though the line between
+/// the two points all but follows its normal: over x 0…20 the wall goes from y = −1 to y = 1,
+/// 40·√(20² + 2²).
+#[test]
+fn a_distance_steep_across_a_face_is_read_along_it() {
+    let (sheet, faces) = walls(&[(0.0, 0.0), (20.0, 0.0)]);
+    let steep = FaceDistance::Varying { from: v(0.0, 0.0, 0.0), from_distance: 1.0, to: v(-1e-12, 10.0, 0.0), to_distance: 1e13 };
+    let (out, _) = offset_surface_varying(&sheet, &faces, &[steep], 0.01, OffsetCorners::Extended).unwrap();
+    near(area(&out), 40.0 * 404.0f64.sqrt());
+    let bb = measure(&out).unwrap().bbox;
+    near(bb.min.y, -1.0);
+    near(bb.max.y, 1.0);
+}
+
 /// A curved rim stays exact: a cylinder's flat end (radius 10) moved by 1 at x = −10 to 3 at
 /// x = 10 is an ellipse of half axes 10 and 10·√1.01, 100π·√1.01, from z = 21 to z = 23.
 #[test]
