@@ -840,3 +840,38 @@ fn a_place_as_near_all_along_is_the_middle() {
     assert_eq!(of(3.0, 3.0).near_place(), (3, 4.0));
     assert_eq!(of(3.0, 5.0).near_place(), (3, 2.0));
 }
+
+/// Two polylines that cross are known as well along as across only where they cross squarely: at 3 : 4
+/// it is within / 0.6, and one nearly along the other may cross it anywhere on the shorter part.
+#[test]
+fn a_flat_crossing_is_known_less_well_along_the_curve() {
+    let part = ([0.0, 0.0], [10.0, 0.0]);
+    let off = |to: Place| off_along(part, ([0.0, 0.0], to), 0.003);
+    assert_eq!(off([0.0, 2.0]), 0.003);
+    assert!((off([4.0, 3.0]) - 0.005).abs() < 1e-15);
+    assert!((off([1.0, 0.001]) - 1.0).abs() < 1e-6);
+    assert_eq!(off_along(part, ([0.0, 0.0], [1.0, 0.001]), 0.0), 0.0);
+}
+
+/// Where two crossings are one place, that is the one known best, whichever way the curve runs.
+#[test]
+fn crossings_that_are_one_place_split_a_curve_once() {
+    let long = |a: f64, b: f64| b - a;
+    let of = |splits: &[(f64, f64)]| one_each(splits.to_vec(), &long, 0.001);
+    let on = [
+        (0.0, 0.0),
+        (1.9, 0.08),
+        (2.0, 0.003),
+        (45.0, 0.0),
+        (90.0, 0.0),
+    ];
+    assert_eq!(of(&on), [0.0, 2.0, 45.0, 90.0]);
+    let back = [
+        (0.0, 0.0),
+        (45.0, 0.0),
+        (88.0, 0.003),
+        (88.1, 0.08),
+        (90.0, 0.0),
+    ];
+    assert_eq!(of(&back), [0.0, 45.0, 88.0, 90.0]);
+}

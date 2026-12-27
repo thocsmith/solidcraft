@@ -348,8 +348,8 @@ fn an_edge_on_the_cylinder_past_a_pipes_end_is_named() {
 fn the_sides_of_a_plate_as_wide_as_the_pipe_it_is_brought_to_are_not_named() {
     let k = Kernel::default();
     let pipe = |high: f64| {
-        let (z, x) = (Vec3::new(0.0, 0.0, 1.0), Vec3::new(1.0, 0.0, 0.0));
-        let at = Axis2Placement::new(Point3::new(0.0, 0.0, 0.0), z, x);
+        let (x, y) = (Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0));
+        let at = Axis2Placement::new(Point3::new(0.0, 0.0, 0.0), x, y);
         let round = Cone::create_canonical_bounded_cylinder(&k, &at, 10.0, 0.0, 180.0, high);
         sheet_on(&mut Kernel::default(), Surface::from(round.unwrap()), 1e-6)
             .unwrap()

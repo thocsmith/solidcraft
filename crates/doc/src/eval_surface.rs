@@ -2270,8 +2270,11 @@ fn names_at(bodies: &[&ModelBody], picks: &[crate::Position]) -> Vec<String> {
 /// picked for it in `st` (the model before it), so they are found again when a change before it
 /// moves them (#33103; `Feature::edge_names`). A patch: its loop's edges, then the edges with a
 /// continuity of their own. A boundary surface: the edges of its U curves, then of its V curves.
-/// `component` is the feature's. Empty for every other kind, and where no pick has a name.
-pub fn surface_edge_names(doc: &Document, st: &ModelState, component: u64, kind: &FeatureKind) -> Vec<String> {
+/// `component` and `exact_box_pick` are the feature's. Empty for every other kind, and where no pick has a name.
+pub fn surface_edge_names(doc: &Document, st: &ModelState, component: u64, kind: &FeatureKind, exact_box_pick: bool) -> Vec<String> {
+    // On the body a saved patch finds by its picks, as it is built.
+    let saved = exact_box_pick.then(|| ModelState { exact_box_pick, ..st.clone() });
+    let st = saved.as_ref().unwrap_or(st);
     let names = match kind {
         FeatureKind::Patch { body, edges, continuity, shown_pick, .. } if !edges.is_empty() => {
             // In the model the picks were made in, as the patch is built ([`from_shown`]).
@@ -2296,6 +2299,46 @@ pub fn surface_edge_names(doc: &Document, st: &ModelState, component: u64, kind:
         FeatureKind::SurfaceExtend { body, edges, picks_on_bodies: true, .. } => st.body(body).map(|b| names_at(&[b], edges)).unwrap_or_default(),
         _ => Vec::new(),
     };
+    if names.iter().all(String::is_empty) { Vec::new() } else { names }
+}
+
+/// The names a patch by edges keeps once `old` is redefined as `kind`, whose picks are named `fresh`
+/// where they lie now ([`surface_edge_names`]). A loop sent as it was saved is the loop the patch had
+/// (#41739): its points are where the edges were when they were picked, and another edge may lie there
+/// by now. It is the whole list or nothing: one saved point alone may be a new pick of another edge.
+/// Each pick of such a loop has the name it had, while an edge of `st` (the model before the feature)
+/// still answers to it. An edge with a continuity of its own has the name of the loop's pick at its
+/// point, or the one it had there. Every other pick, and every other kind, has its `fresh` name.
+pub fn patch_names_kept(doc: &Document, st: &ModelState, component: u64, old: &Feature, kind: &FeatureKind, fresh: Vec<String>) -> Vec<String> {
+    let (FeatureKind::Patch { body: was_on, edges: was, continuity: had, .. }, FeatureKind::Patch { body, edges, continuity, shown_pick, .. }) =
+        (&old.kind, kind)
+    else {
+        return fresh;
+    };
+    let same = |a: &crate::Position, b: &crate::Position| a.0.dist(b.0) < 1e-9;
+    let as_saved = !edges.is_empty() && edges.len() == was.len() && edges.iter().zip(was).all(|(a, b)| same(a, b));
+    if !as_saved || (was_on.is_some() && body.is_some() && was_on != body) {
+        return fresh;
+    }
+    let shown = if *shown_pick { crate::eval::state_in_frame(doc, st, component).ok() } else { None };
+    let st = shown.as_deref().unwrap_or(st);
+    let Ok(first) = body_at(st, body, &crate::plain(edges)) else { return fresh };
+    let on = patch_pick_bodies(st, first);
+    let found = |b: &ModelBody, name: &str, at: &crate::Position| !name.is_empty() && crate::naming::find_edge(b, name, at.0).is_ok();
+    let (loop_names, own_names) = old.edge_names.split_at(was.len().min(old.edge_names.len()));
+    // A body named only now, that none of the loop's edges are on, is a new pick.
+    let on_first = |b: &&ModelBody| loop_names.iter().zip(was).any(|(name, at)| found(b, name, at));
+    if was_on != body && !on.first().is_some_and(on_first) {
+        return fresh;
+    }
+    let kept = |name: Option<&String>, at: &crate::Position| name.filter(|n| on.iter().any(|b| found(b, n, at))).cloned();
+    let anew = |k: usize| fresh.get(k).cloned().unwrap_or_default();
+    let mut names: Vec<String> = edges.iter().enumerate().map(|(k, at)| kept(loop_names.get(k), at).unwrap_or_else(|| anew(k))).collect();
+    for (k, e) in continuity.edges.iter().enumerate() {
+        let of_loop = || edges.iter().position(|at| same(at, &e.edge)).and_then(|i| kept(loop_names.get(i), &e.edge));
+        let of_own = || had.edges.iter().position(|w| same(&w.edge, &e.edge)).and_then(|i| kept(own_names.get(i), &e.edge));
+        names.push(of_loop().or_else(of_own).unwrap_or_else(|| anew(edges.len() + k)));
+    }
     if names.iter().all(String::is_empty) { Vec::new() } else { names }
 }
 
@@ -3511,27 +3554,68 @@ fn trimmed_together(members: &[Member<'_>], extend: bool) -> Result<(Vec<Traced>
     Ok((trimmed, notes, alone))
 }
 
-/// `members` trimmed each two by each other, each pair with its own extension, as every list was up to
-/// 0.75.0 and a design saved then goes on being: each in turn by every other as that was before the
-/// feature. The same three as of [`trimmed_together`]; none counts as alone.
+/// `members` trimmed each two by each other, as every list was before it was decided together and a
+/// design saved then goes on being: each in turn by every other as that was before the feature. The same
+/// three as of [`trimmed_together`]; none counts as alone.
+///
+/// Whether a surface meets another is asked of all of it, not of the piece the cuts before left: a piece
+/// the next one passes by stays as it is (#41914). So with `extend` a surface that stops short of
+/// another, or one that stops short of it, is extended before the first cut, and the extension is cut
+/// with the rest. One that can't be extended whole is extended from the piece left, and that extension is
+/// then cut again by the ones before.
 fn trimmed_in_pairs(members: &[Member<'_>], extend: bool, take: kernel::ShortSides) -> Result<(Vec<Traced>, Vec<String>, Vec<bool>)> {
     let (mut trimmed, mut short) = (Vec::with_capacity(members.len()), Vec::new());
     for (k, (_, _, _, shown, picks)) in members.iter().enumerate() {
-        trimmed.push(kept_cells(shown, picks, |keep| {
-            let mut cut = shown.clone();
-            for (l, (_, _, _, tool, tool_picks)) in members.iter().enumerate().filter(|(l, _)| *l != k) {
-                let (kept, _, further, _) = kernel::mutual_trim_noted(&cut.body, &tool.body, keep, keep_of(tool_picks), extend, take, false)?;
-                short.extend(further.into_iter().map(|side| {
-                    let [of, toward] = if side.surface == "first" { [k, l] } else { [l, k] };
-                    kernel::EndShort { of, toward, side }
-                }));
+        let mut sheet = shown.clone();
+        let others = members.iter().enumerate().filter(|(l, _)| *l != k);
+        let mut tools: Vec<(usize, Traced, &[Vec3])> = others.map(|(l, (_, _, _, tool, tool_picks))| (l, tool.clone(), *tool_picks)).collect();
+        for (l, tool, tool_picks) in tools.iter_mut().filter(|_| extend) {
+            let ([own, other], further) = kernel::extended_to_meet(&sheet.body, &tool.body, keep_of(picks), keep_of(tool_picks), take)?;
+            keep_short(&mut short, [k, *l], further);
+            if let Some(own) = own {
+                sheet = Traced::step(own, &[&sheet]);
+            }
+            if let Some(other) = other {
+                *tool = Traced::step(other, &[&*tool]);
+            }
+        }
+        trimmed.push(kept_cells(&sheet, picks, |keep| {
+            let mut cut = sheet.clone();
+            for (made, (l, tool, tool_picks)) in tools.iter().enumerate() {
+                let (kept, extended, further) =
+                    kernel::mutual_trim_part(&cut.body, &sheet.body, &tool.body, keep, keep_of(tool_picks), extend, take)?;
+                keep_short(&mut short, [k, *l], further);
                 cut = Traced::step(kept, &[&cut]);
+                for (_, before, before_picks) in tools.iter().take(if extended && extend { made } else { 0 }) {
+                    let (kept, _, _) = kernel::mutual_trim_part(&cut.body, &sheet.body, &before.body, keep, keep_of(before_picks), false, take)?;
+                    cut = Traced::step(kept, &[&cut]);
+                }
             }
             Ok(cut)
         })?);
     }
     let notes = short_notes(members, &trimmed, &short)?;
     Ok((trimmed, notes, vec![false; members.len()]))
+}
+
+/// Adds to `short` what a trim of the `k`-th and the `l`-th of a list made of the `further` sides of
+/// each. Each two are trimmed twice, each once as the first: a side is kept once.
+fn keep_short(short: &mut Vec<kernel::EndShort>, [k, l]: [usize; 2], further: Vec<kernel::FurtherSide>) {
+    for side in further {
+        let [of, toward] = if side.surface == "first" { [k, l] } else { [l, k] };
+        let same = |told: &kernel::EndShort| {
+            // The surface may have been cut by another in between: its end is there to a rounding.
+            let there = match (told.side.at, side.at) {
+                (Some(p), Some(q)) => p.dist(q) <= 1e-9 * (1.0 + p.dist(Vec3::ZERO)),
+                (p, q) => p == q,
+            };
+            let what = |side: &kernel::FurtherSide| (side.there, side.left_short.is_some());
+            there && (told.of, told.toward) == (of, toward) && what(&told.side) == what(&side)
+        };
+        if !short.iter().any(same) {
+            short.push(kernel::EndShort { of, toward, side });
+        }
+    }
 }
 
 /// What there is to say of the sides `short` of another, once all are `trimmed`, each once. One that a

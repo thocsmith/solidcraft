@@ -662,9 +662,12 @@ pub fn overhangs(
     if points.is_empty() {
         return Ok(Vec::new());
     }
-    let on_drawn = near(k, drawn, &points, tol)?;
-    let mut each = on_drawn.chunks(STEPS as usize);
-    own.retain(|_| each.next().is_some_and(|its| its.contains(&false)));
+    let mut on_drawn = near(k, drawn, &points, tol)?.into_iter();
+    // Each edge takes all of its points, also those past the first that is off.
+    own.retain(|_| {
+        let its = on_drawn.by_ref().take(STEPS as usize);
+        its.filter(|on| !on).count() > 0
+    });
     if own.is_empty() {
         return Ok(Vec::new());
     }
