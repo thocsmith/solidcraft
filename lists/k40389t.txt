@@ -1,0 +1,5 @@
+old-co|root|true && git checkout -q --detach 6069078b335f61396c4d9d543f72e72703660cb7 && git log -1 --oneline
+slit-old|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- --nocapture a_ring_that_leaves_out_a_strip
+new-co|root|true && git checkout -q --detach 314b0f3c1c98b40cf43d1a167d16738a96b92033 && git status --short
+slit-new|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- --nocapture a_ring_that_leaves_out_a_strip a_ring_between
+kern-loft|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- loft
