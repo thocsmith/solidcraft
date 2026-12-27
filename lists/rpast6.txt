@@ -1,21 +1,19 @@
 chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend extend_crossing splitface surface_trim surfaces::
-kern-sc|sc|cargo test -p solidcore-kernel -p solidcore-ops --lib --no-fail-fast -- ruled_strip leaving eval_surface
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend clipboard assembly feature_walk format name_lookup eval_surface
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::surface:: extend cmd::clipboard:: frames
-integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- extend unit::schema
-ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- extend dialogs_surface
+sc-chk|sc|cargo check -p solidcore-kernel -p solidcore-ops --all-targets
+sc-new|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- query::curve_clear blend::blend_corner::on_face
+sc-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- curve_clear
+k-new|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- intersection surface_trim surface_extend surfaces:: surface_ruled repair
+eng-new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- intersection_curve_past_edge cmd::sketch_project:: cmd::component_clone:: cmd::surface:: mutual_trim
+eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema unit::sketch_edit_removed
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- project clipboard model_cache format:: named_projection feature_refs
+sketch|root|cargo test -p solidcraft-sketch --lib -- --skip turned_copies_of_a_letter
 rv|root|cargo test -p solidcraft-kernel --lib -- result_versions
-clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui -p solidcraft-kernel --all-targets -- -D warnings
-clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clip|root|cargo clippy -p solidcraft-sketch -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+sc-clip|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
 fmt-sc|sc|cargo fmt --all --check
 panic|sc|bash ~/drafts-panic-sites.sh
 kstub|root|cargo xtask kernel-stub
 stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
-ops-trim|sc|cargo test -p solidcore-ops --test trim --no-fail-fast
-smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast
-clip-smlib|root|cargo clippy -p solidcraft-smlib --all-targets -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
@@ -36,3 +34,4 @@ x-ui-text-ids|root|cargo xtask ui-text-ids
 x-skills|root|cargo xtask skills
 x-format-pending|root|bash scripts/test-format-pending.sh
 x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+m-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
