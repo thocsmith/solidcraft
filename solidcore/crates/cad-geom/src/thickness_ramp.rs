@@ -80,7 +80,8 @@ impl ThicknessRamp {
     }
 
     /// Whether `other` is the same thickness at every point, given at other places of one line or
-    /// the other way round: as much at one point, and the same gradient, each to rounding.
+    /// the other way round: as much at one point, and the same gradient, each to rounding. Far from
+    /// the origin that is the rounding of the places' own coordinates, and no more.
     #[must_use]
     pub fn same_as(&self, other: &ThicknessRamp) -> bool {
         /// Some thousands of roundings, of what is compared.
@@ -88,10 +89,11 @@ impl ThicknessRamp {
         let rate = |r: &ThicknessRamp| r.slope().map_or(0.0, |(_, rate)| rate);
         let rates = rate(self) + rate(other);
         let turned = self.gradient - other.gradient;
-        let reach = self.from.len() + other.from.len();
-        let size = self.from_thickness.abs() + other.from_thickness.abs() + rates * reach;
+        let apart = (other.from - self.from).len();
+        let size = self.from_thickness.abs() + other.from_thickness.abs() + rates * apart;
+        let held = 4.0 * f64::EPSILON * (self.from.len() + other.from.len());
         turned.len() <= ROUNDING * rates
-            && (self.at(other.from) - other.from_thickness).abs() <= ROUNDING * size
+            && (self.at(other.from) - other.from_thickness).abs() <= ROUNDING * size + rates * held
     }
 
     /// The thickness's least and greatest values over a set that reaches `[low, high]` along
@@ -280,6 +282,17 @@ mod tests {
         ] {
             assert!(!ramp.same_as(&other) && !other.same_as(&ramp), "{other:?}");
         }
+        // The same 1e9 along the line, where a coordinate holds 1e-7: 0.0001 more is another ramp.
+        let far = 1e9;
+        let ramp = along(far, 1.0, far + 16.0, 3.0);
+        for same in [
+            along(far + 16.0, 3.0, far, 1.0),
+            along(far + 8.0, 2.0, far + 40.0, 6.0),
+        ] {
+            assert!(ramp.same_as(&same) && same.same_as(&ramp), "{same:?}");
+        }
+        let other = along(far, 1.0001, far + 16.0, 3.0001);
+        assert!(!ramp.same_as(&other) && !other.same_as(&ramp));
     }
 
     /// The issue's ramp over the sheet on XY (normal +Z): the skin `p + t(p)·Z` is the plane

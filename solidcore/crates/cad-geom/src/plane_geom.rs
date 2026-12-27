@@ -9,21 +9,29 @@ use crate::vec_geom::{Vec2Geom, Vec3Geom};
 
 /// Whether `points` lie on one plane square to the unit direction `normal`, to the rounding of
 /// their coordinates alone. No tolerance of a model goes into it: a surface with these control
-/// points then is that plane, and not a curved one near it. No points, or one that is not finite:
-/// `false`.
+/// points then is that plane, and not a curved one near it. How far apart the points are bounds
+/// the rounding of what worked them out; how far they are from the origin adds only the last
+/// digits their coordinates hold there, so a net that isn't flat isn't flat moved away either.
+/// No points, or one that is not finite: `false`.
 #[must_use]
 pub fn on_one_plane(points: &[Vec3], normal: Vec3) -> bool {
-    /// Some thousands of roundings of the largest coordinate: 4e-11 mm at 40 mm.
+    /// Some thousands of roundings of the net's size: 4e-11 mm over 40 mm.
     const ROUNDING: f64 = 1e-12;
+    /// Some roundings of a coordinate, by the place itself: 4e-9 mm at 1 km.
+    const HELD: f64 = 16.0 * f64::EPSILON;
     let Some(first) = points.first() else {
         return false;
     };
-    let largest = points.iter().fold(0.0, |most: f64, p| {
-        most.max(p.x.abs()).max(p.y.abs()).max(p.z.abs())
-    });
+    let largest = |of: &dyn Fn(Vec3) -> Vec3| {
+        points.iter().fold(0.0, |most: f64, p| {
+            let p = of(*p);
+            most.max(p.x.abs()).max(p.y.abs()).max(p.z.abs())
+        })
+    };
+    let bound = ROUNDING * largest(&|p| p - *first) + HELD * largest(&|p| p);
     points
         .iter()
-        .all(|p| p.is_finite() && (*p - *first).dot(normal).abs() <= ROUNDING * largest)
+        .all(|p| p.is_finite() && (*p - *first).dot(normal).abs() <= bound)
 }
 
 /// The geometry of a sketch plane ([`Plane`]): made from directions, and mapping points to and
@@ -1066,14 +1074,12 @@ mod gap_to_plane_tests {
         assert!(farthest_from_plane(Vec3::ZERO, tilted, [far]).is_none());
         assert!(gap_to_plane(Vec3::ZERO, tilted, [[far, far, far]]).is_none());
         // a height past the largest double
-        assert!(
-            farthest_from_plane(
-                Vec3::new(-f64::MAX, 0.0, 0.0),
-                Vec3::X,
-                [Vec3::new(f64::MAX, 0.0, 0.0)]
-            )
-            .is_none()
-        );
+        assert!(farthest_from_plane(
+            Vec3::new(-f64::MAX, 0.0, 0.0),
+            Vec3::X,
+            [Vec3::new(f64::MAX, 0.0, 0.0)]
+        )
+        .is_none());
         // A ball of radius 5 about (0, 0, -20), and one farther off than the search's step.
         for (centre, want) in [
             (Vec3::new(0.0, 0.0, -20.0), 25.0),
@@ -1297,7 +1303,8 @@ mod tests {
     use super::*;
 
     /// A leaning net is on one plane as it was worked out, rounded; 1e-8 mm off at one point of
-    /// 40 mm it is not, and neither are no points or one that is no point.
+    /// 40 mm it is not, and neither are no points or one that is no point. A kilometre away along x
+    /// it is the same: flat to what the coordinates hold there (1e-10 mm), and not flat with the bow.
     #[test]
     fn a_net_is_on_one_plane_to_rounding_alone() {
         let normal = Vec3::new(-0.6, 0.0, 0.8);
@@ -1312,6 +1319,12 @@ mod tests {
         };
         assert!(on_one_plane(&net(0.0), normal));
         assert!(!on_one_plane(&net(1e-8), normal));
+        let away = |bow: f64| -> Vec<Vec3> {
+            let by = Vec3::new(1e6, 0.0, 0.0);
+            net(bow).into_iter().map(|p| p + by).collect()
+        };
+        assert!(on_one_plane(&away(0.0), normal));
+        assert!(!on_one_plane(&away(1e-8), normal));
         assert!(!on_one_plane(&net(f64::NAN), normal));
         assert!(!on_one_plane(&[], normal));
     }

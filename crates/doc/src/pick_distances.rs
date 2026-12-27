@@ -745,6 +745,36 @@ pub fn take_varying_note(raw: &mut Map<String, Value>) -> Result<Option<VaryingS
     Ok(said)
 }
 
+/// The sizes of the feature `id`, a step's that [`settle_recorded`] left as they are and that is in
+/// `design` now, dropped where a length of it is another one in the units of this design than in those
+/// it was saved in, as a design's own are when it opens ([`read_otherwise`]): `1/4` typed in inches is
+/// 6.35 mm there and 0.25 mm in a design in mm. `saved`: what they were read with, and what those of a
+/// Surface Offset that vary were, which go alone where only they were saved in other units. What to say
+/// of those dropped.
+pub fn settle_recorded_units(design: &mut Document, id: u64, saved: [Option<SavedInputs>; 2]) -> Option<String> {
+    let at = design.features.iter().position(|f| f.id == id)?;
+    let feature = design.features.get(at)?;
+    let has = [own(feature, &[]).is_some(), varying_sizes(&feature.kind) > 0];
+    let these = saved.into_iter().zip([false, true]).zip(has);
+    let kept: Vec<Kept> = these.filter_map(|((saved, varying), has)| Some(Kept { at, varying, saved: saved.filter(|_| has)? })).collect();
+    let otherwise = kept.iter().find(|sizes| !read_otherwise(design, &kept, sizes.varying).is_empty())?;
+    let (varying, units) = (otherwise.varying, crate::expr::length_unit_or_mm(&otherwise.saved.units).to_owned());
+    let feature = design.features.get_mut(at)?;
+    let sizes = sizes_it_had(&feature.kind);
+    take(&mut feature.kind, !varying);
+    let mut so = "one size is used for the whole feature";
+    if let FeatureKind::SurfaceOffset { face_distances, varying, .. } = &mut feature.kind {
+        varying.clear();
+        if !face_distances.is_empty() {
+            so = "each face is moved by one distance";
+        }
+    }
+    feature.param_names.truncate(feature.kind.inputs().len());
+    Some(format!(
+        "{sizes} are dropped, and {so}: they were saved with `{units}` as the design's units, and with this design's one of its lengths is another"
+    ))
+}
+
 /// Leave out of `raw`, a feature of a newer build's file, the distances [`settle`] dropped from
 /// what was read of it (`known`): they were read, so they are not kept as something this build
 /// can't read.

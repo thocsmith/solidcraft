@@ -1586,9 +1586,11 @@ impl VaryingFaceDistance {
     /// Where the two places a distance is built between go, for a message.
     pub const PLACES: &str = "between which the distance changes";
 
-    /// The one of `varying` that pick `pick` moves by, if its distance changes.
+    /// The one of `varying` that pick `pick` moves by, if its distance changes: its own, wherever it
+    /// is listed, before the one for every pick, and the last of its own (as evaluating the feature
+    /// reads them).
     pub fn of(varying: &[VaryingFaceDistance], pick: usize) -> Option<&VaryingFaceDistance> {
-        varying.iter().find(|v| v.face.is_none_or(|face| face == pick))
+        varying.iter().rfind(|v| v.face == Some(pick)).or_else(|| varying.iter().find(|v| v.face.is_none()))
     }
 }
 

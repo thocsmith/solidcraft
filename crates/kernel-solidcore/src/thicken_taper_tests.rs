@@ -254,6 +254,22 @@ fn a_taper_over_two_squares_that_touch_at_a_corner() {
         assert_eq!(walls.iter().map(Vec::len).collect::<Vec<_>>(), [1, 1, 1, 1, 1, 1, 2, 2], "{case}: {walls:?}");
         let rim: std::collections::BTreeSet<usize> = walls.concat().into_iter().collect();
         assert_eq!(rim.len(), 10, "{case}: {walls:?}");
+        // The skins, front and back, are of their own piece's faces: the two halves', or the other square.
+        let skins = |offset: bool| -> Vec<Vec<usize>> {
+            let source = |o: &FaceOrigin| match o {
+                FaceOrigin::Face { operand: 0, face } if !offset => Some(*face),
+                FaceOrigin::Offset { operand: 0, face } if offset => Some(*face),
+                _ => None,
+            };
+            let mut skins: Vec<Vec<usize>> = faces.iter().map(|f| f.origins.iter().filter_map(source).collect()).collect();
+            skins.retain(|of| !of.is_empty());
+            skins
+        };
+        for skins in [skins(true), skins(false)] {
+            assert!(skins.iter().all(|of| of == &[2] || of.iter().all(|f| *f < 2)), "{case}: {skins:?}");
+            let named: std::collections::BTreeSet<usize> = skins.concat().into_iter().collect();
+            assert_eq!(named.into_iter().collect::<Vec<_>>(), [0, 1, 2], "{case}: {skins:?}");
+        }
     }
 }
 

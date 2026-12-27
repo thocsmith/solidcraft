@@ -1726,7 +1726,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             corners,
         } => {
             let d = val(vals, distance, Kind::Length)?;
-            // each pick's own distance (#34044), one per point of `faces`, in its order
+            // each pick's own distance (#34044), one per point of `faces`, in its order, as it is given
             let own: Vec<f64> = if face_distances.is_empty() {
                 vec![d; faces.len()]
             } else if face_distances.len() != faces.len() {
@@ -1736,9 +1736,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     faces.len()
                 )));
             } else {
-                let mut each = face_distances.iter().map(|e| val(vals, e, Kind::Length)).collect::<Result<Vec<_>>>()?;
-                make_rounded_ones_equal(&mut each);
-                each
+                face_distances.iter().map(|e| val(vals, e, Kind::Length)).collect::<Result<_>>()?
             };
             // the picks, and the places a distance varies between, where the body is shown
             let placed = body.as_ref().filter(|_| *picks_on_bodies).map(|b| source_shown(doc, st, f, b)).transpose()?;
@@ -1757,7 +1755,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             }
             let every_pick = next.iter().find(|(face, ..)| face.is_none());
             let of_pick: std::collections::BTreeMap<usize, _> = next.iter().filter_map(|v| Some((v.0?, v))).collect();
-            let each: Vec<kernel::FaceDistance> = own
+            let mut each: Vec<kernel::FaceDistance> = own
                 .iter()
                 .enumerate()
                 .map(|(pick, own)| match of_pick.get(&pick).copied().or(every_pick) {
@@ -1765,6 +1763,12 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     Some((_, [from, to], next)) => kernel::FaceDistance::Varying { from: *from, from_distance: *own, to: *to, to_distance: *next },
                 })
                 .collect();
+            // Only those the same all over: one end of a distance that varies, moved by itself, is another
+            // rate, and far on along the face another distance.
+            make_rounded_ones_equal(each.iter_mut().filter_map(|distance| match distance {
+                kernel::FaceDistance::Constant(d) => Some(d),
+                kernel::FaceDistance::Varying { .. } => None,
+            }));
             // one for every face, unless some pick has its own
             let every = if face_distances.is_empty() && of_pick.is_empty() { each.first().copied() } else { None };
             let tol = match tolerance {
@@ -4169,10 +4173,10 @@ fn space_connector_points(
 
 /// Make those of `distances` equal that differ by the rounding of an expression alone (`3.3` and
 /// `1.1*3`, 4e-16 mm apart): two faces that meet smoothly, and two picks on one face, take one distance.
-fn make_rounded_ones_equal(distances: &mut [f64]) {
+fn make_rounded_ones_equal<'a>(distances: impl Iterator<Item = &'a mut f64>) {
     // far below any length a design is made to, far above the rounding of the longest
     const ROUNDING: f64 = 1e-9;
-    let mut in_order: Vec<&mut f64> = distances.iter_mut().collect();
+    let mut in_order: Vec<&mut f64> = distances.collect();
     in_order.sort_by(|a, b| a.total_cmp(b));
     let mut last = f64::NEG_INFINITY;
     for distance in in_order {

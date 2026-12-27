@@ -497,6 +497,48 @@ fn distances_that_vary_are_dropped_after_an_edit_that_did_not_know_them() {
     }
 }
 
+/// A pick moves by its own distance that varies wherever that is listed, and by the one for every
+/// pick only without one, as the feature is built.
+#[test]
+fn a_picks_own_varying_distance_goes_before_the_one_for_every_pick() {
+    let one = |face: Option<usize>, size: &str| {
+        let at = |x: f64| crate::Position(cad_values::Vec3::new(x, 0.0, 0.0));
+        let places = crate::SizePlaces { at: at(0.0), then: vec![crate::SizePlace { at: at(40.0), size: size.into() }] };
+        crate::VaryingFaceDistance { face, places }
+    };
+    let (every, own) = (one(None, "2"), one(Some(0), "3"));
+    for varying in [[every.clone(), own.clone()], [own.clone(), every.clone()]] {
+        assert_eq!([0, 1].map(|pick| crate::VaryingFaceDistance::of(&varying, pick)), [Some(&own), Some(&every)]);
+    }
+    assert_eq!(crate::VaryingFaceDistance::of(std::slice::from_ref(&own), 1), None);
+}
+
+/// The distances of a step's feature that were saved in inches, one of them `1/4`, stay in a design
+/// in inches and are dropped in one in mm. Where a build that doesn't read those that vary changed the
+/// units, only the note beside those still says inches: they go alone, and the ones per face stay.
+#[test]
+fn a_steps_distances_that_read_otherwise_in_the_designs_units_are_dropped() {
+    let note = |units: &str| Some(crate::SavedInputs { units: units.into(), names: vec![String::new()] });
+    for (units, saved, left) in [
+        ("in", [note("in"), note("in")], [2, 1]),
+        ("mm", [note("in"), note("in")], [0, 0]),
+        ("mm", [note("mm"), note("in")], [2, 0]),
+        ("mm", [None, None], [2, 1]),
+    ] {
+        let mut d = varying(true);
+        d.units = units.into();
+        if let FeatureKind::SurfaceOffset { varying, .. } = &mut d.features[0].kind {
+            varying[0].places.then[0].size = "1/4".into();
+        }
+        let id = d.features[0].id;
+        let said = crate::settle_recorded_units(&mut d, id, saved);
+        let FeatureKind::SurfaceOffset { face_distances, varying, .. } = &d.features[0].kind else { panic!("an offset") };
+        assert_eq!([face_distances.len(), varying.len()], left, "{units}: {said:?}");
+        assert_eq!(said.is_none(), left == [2, 1], "{units}: {said:?}");
+        assert!(said.is_none_or(|said| said.contains("are dropped") && said.contains("saved with `in`")), "{units}");
+    }
+}
+
 /// A step's feature (`timeline.add`) with neither note is not from a file and keeps its distances
 /// that vary; one that says what they went with keeps them only where that is what it has.
 #[test]

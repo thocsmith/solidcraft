@@ -107,7 +107,8 @@ fn flat_sheet_plane(body: &Body) -> Result<Plane> {
 
 /// What a skin face of the sheet's `faces` faces came from: each one's offset for the skin in
 /// front (`front`), or the face itself, moved, for the one behind a symmetric slab (as a
-/// constant symmetric Thicken records it, `behind_keeps_source`).
+/// constant symmetric Thicken records it, `behind_keeps_source`). Over a sheet in several pieces
+/// each piece's skin keeps those of its own ([`of_their_own_pieces`]).
 fn skin_origins(faces: usize, front: bool) -> FaceProv {
     let origins: Vec<FaceOrigin> =
         (0..faces).map(|face| if front { FaceOrigin::Offset { operand: 0, face } } else { FaceOrigin::Face { operand: 0, face } }).collect();
@@ -124,7 +125,7 @@ fn skin_origins(faces: usize, front: bool) -> FaceProv {
 
 /// `made` (a slab of `sheet`, its history over the sheet) cut back to the side of `skin` it keeps
 /// (`keep_positive`: the side the plane's normal points to), its cut face recorded as `skin`
-/// (`origins`, over the sheet), the rest as `made`'s. Where `made` has no history (the constant
+/// (`origins`, over the sheet, those of its own piece), the rest as `made`'s. Where `made` has no history (the constant
 /// slab's is left out where its faces can't be measured), or the two can't be composed, neither
 /// has the part.
 fn cut_back(sheet: &Body, made: &Body, skin: &Plane, keep_positive: bool, origins: &FaceProv) -> Result<Body> {
@@ -150,9 +151,51 @@ fn cut_back(sheet: &Body, made: &Body, skin: &Plane, keep_positive: bool, origin
         // earlier keeps its place; then both over the one sheet.
         let over_sheet =
             cut.clone().substituted(1, &tool_history).and_then(|h| h.substituted(0, made_history)).and_then(|h| h.renumbered(&[Some(0), Some(0)], 1));
-        crate::boolean_record::composed(over_sheet)
+        crate::boolean_record::composed(over_sheet).map(|history| of_their_own_pieces(&part, history, origins))
     });
     Ok(part.with_checked_history(history, &crate::record::counts(&[sheet])))
+}
+
+/// `history` of the wall `part` with every face recorded as the whole `skin` left only the sheet's
+/// faces that its own piece of the wall is made of, which the piece's other skin tells: one plane cuts
+/// the skins of every piece, though each lies over its own. Pieces that only touch along an edge are
+/// two. A piece whose other faces name none keeps them all.
+fn of_their_own_pieces(part: &Body, mut history: History, skin: &FaceProv) -> History {
+    if skin.origins.len() < 2 {
+        return history;
+    }
+    // the faces in pieces, each called by its first face
+    let mut piece: Vec<usize> = (0..history.faces.len()).collect();
+    let first_of = |piece: &[usize], mut face: usize| {
+        while let Some(&before) = piece.get(face).filter(|before| **before != face) {
+            face = before;
+        }
+        face
+    };
+    for edge in &part.record().edges {
+        let [one, other] = edge.uses.as_slice() else { continue };
+        let (a, b) = (first_of(&piece, one.face as usize), first_of(&piece, other.face as usize));
+        if let Some(later) = piece.get_mut(a.max(b)) {
+            *later = a.min(b);
+        }
+    }
+    let source = |origin: &FaceOrigin| match origin {
+        FaceOrigin::Face { operand: 0, face } | FaceOrigin::Offset { operand: 0, face } => Some(*face),
+        _ => None,
+    };
+    let is_skin = |face: &FaceProv| face.origins == skin.origins;
+    let mut made_of: std::collections::BTreeMap<usize, std::collections::BTreeSet<usize>> = std::collections::BTreeMap::new();
+    for (i, face) in history.faces.iter().enumerate().filter(|(_, face)| !is_skin(face)) {
+        made_of.entry(first_of(&piece, i)).or_default().extend(face.origins.iter().filter_map(source));
+    }
+    for (i, face) in history.faces.iter_mut().enumerate().filter(|(_, face)| is_skin(face)) {
+        let Some(own) = made_of.get(&first_of(&piece, i)).filter(|own| !own.is_empty()) else { continue };
+        face.origins.retain(|origin| source(origin).is_some_and(|face| own.contains(&face)));
+        if face.change == Change::Merged && face.origins.len() == 1 {
+            face.change = Change::Modified;
+        }
+    }
+    history
 }
 
 #[cfg(test)]
