@@ -1,0 +1,31 @@
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+ops|sc|cargo test -p solidcore-ops --no-fail-fast --lib -- untrim
+kern|root|cargo test -p solidcraft-kernel-solidcore -p solidcraft-smlib --no-fail-fast --lib -- untrim trim_tests every_entry_point
+doc|root|cargo test -p solidcraft-doc --no-fail-fast --lib -- untrim format newer_file each_face_of
+eng|root|cargo test -p solidcraft-engine --no-fail-fast --lib --test integration -- untrim surfaces_made_from surfaces_saved_with unit::schema a_design_that_takes_the_free_disc a_saved_pick_comes_back
+ui|root|cargo test -p solidcraft-ui-egui --no-fail-fast --lib -- untrim
+clip|root|cargo clippy -p solidcraft-smlib -p solidcraft-kernel -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
+sc-clip|sc|cargo clippy -p solidcore-ops --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
