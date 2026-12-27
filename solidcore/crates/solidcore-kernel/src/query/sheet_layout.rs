@@ -22,8 +22,13 @@
 //! continued is not known here, so what the sheets do once they are is asked again of the continued ones
 //! as they are drawn. A surface that can't be carried on keeps its drawn outline: its sheet is cut, and
 //! not continued.
+//!
+//! What a cylinder or cone leaves of a turn is shared by the two ends of the sheet on it, in however
+//! many faces that is drawn, and no end is given more than the extension itself allows, which is asked
+//! the same question (`trim_extend::turn`).
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use super::planar_disjoint::cross2;
@@ -46,7 +51,9 @@ use crate::surface::surface::p5::DropPointOptions;
 use crate::surface::surface::{Surface, SurfaceKind};
 use crate::surface::torus::{Torus, TorusOptions};
 use crate::topology::brep::p1::faces;
+use crate::topology::brep::side_extend::faces_of;
 use crate::topology::brep::trim_extend::loops_of;
+use crate::topology::brep::trim_extend::turn::room_beside;
 use crate::topology::face::p2::{surface as face_surface, uv_domain};
 use crate::topology::{Brep, EdgeId, FaceId};
 
@@ -621,11 +628,20 @@ impl Drawn {
 
     /// Lays the sheet out, its surfaces carried on by up to `reach`, `far` for a B-spline one.
     fn lay_out(&mut self, k: &Kernel, reach: f64, far: f64) -> Result<()> {
-        for own in &mut self.owns {
+        let rooms = self.rooms(k)?;
+        // Each as it was read: one that is carried on lies on another surface.
+        let is_round = |o: &Own| matches!(o.surface.kind(), SurfaceKind::Cone(_));
+        let several = self.owns.iter().filter(|o| is_round(o)).count() > 1;
+        let all = if several {
+            self.owns.clone()
+        } else {
+            Vec::new()
+        };
+        for (i, own) in self.owns.iter_mut().enumerate() {
             if self.laid.one {
                 own.whole_box(k, self.straight)?;
             }
-            own.carry(k, reach, far)?;
+            own.carry(k, (reach, far), (i, &all), self.laid.near)?;
             if self.laid.one {
                 own.all_round(k)?;
             }
@@ -639,6 +655,11 @@ impl Drawn {
             .iter()
             .map(|o| o.chart(&uses, self.laid.near))
             .collect();
+        for side in self.laid.charts.iter_mut().flat_map(|c| &mut c.outline) {
+            if let Some(room) = rooms.get(&side.edge) {
+                side.limit = side.limit.min((1.0 - APART) * room);
+            }
+        }
         self.laid.keep.clear();
         for p in &self.keep {
             let mut nearest: Option<(f64, usize, Point2)> = None;
@@ -657,6 +678,35 @@ impl Drawn {
             self.laid.keep.push((i, own.place(own.nearest_copy(uv))));
         }
         Ok(())
+    }
+
+    /// By edge, how far its extension lets each free side of a cylinder go before it comes round to
+    /// the sheet, or to another side that comes to meet it; none of an edge it can't tell that of.
+    fn rooms(&self, k: &Kernel) -> Result<BTreeMap<usize, f64>> {
+        let round = |o: &&Own| matches!(o.surface.kind(), SurfaceKind::Cone(_));
+        let runs = self.owns.iter().filter(round);
+        let runs = runs.flat_map(|o| o.loops.iter().flatten());
+        let mut uses: BTreeMap<usize, usize> = BTreeMap::new();
+        for r in runs.filter(|r| !r.is_point()) {
+            *uses.entry(r.edge).or_default() += 1;
+        }
+        let mut sides = Vec::new();
+        for edge in uses.iter().filter(|(_, n)| **n == 1).map(|(e, _)| *e) {
+            let Some((id, _)) = self.edges.get(edge) else {
+                continue;
+            };
+            if let [f] = faces_of(&self.brep, *id)?.as_slice() {
+                sides.push((edge, (*f, *id)));
+            }
+        }
+        let picked: Vec<_> = sides.iter().map(|(_, of)| *of).collect();
+        let mut found = BTreeMap::new();
+        for (edge, of) in sides {
+            if let Some((room, _)) = room_beside(k, &self.brep, of, &picked)? {
+                found.insert(edge, room);
+            }
+        }
+        Ok(found)
     }
 }
 
@@ -956,9 +1006,73 @@ impl Own {
         (on, there)
     }
 
+    /// How much of a turn, in its parameter round, the sheet covers with the faces on this cylinder or
+    /// cone: with those of `all` joined to the `me`th, which this is, by edges they share. The surface
+    /// is taken all round already.
+    fn round_with(&self, k: &Kernel, (me, all): (usize, &[Own]), near: f64) -> Result<f64> {
+        let (low, high, turn) = (self.drawn.min().x, self.drawn.max().x, self.period[0]);
+        if turn <= 0.0 {
+            return Ok(high - low);
+        }
+        let (mut joined, mut parts) = (vec![me], vec![[0.0, (high - low).min(turn)]]);
+        let mut next = 0;
+        while let Some(from) = joined.get(next).and_then(|i| all.get(*i)) {
+            next += 1;
+            for (i, o) in all.iter().enumerate() {
+                if joined.contains(&i) || !from.shares_an_edge(o) {
+                    continue;
+                }
+                let Some([a, b]) = self.turned_over(k, o, near)? else {
+                    continue;
+                };
+                joined.push(i);
+                let start = (a - low).rem_euclid(turn);
+                let end = start + (b - a).min(turn);
+                // What goes on past the turn is at its start.
+                parts.push([start, end.min(turn)]);
+                parts.push([0.0, end - turn]);
+            }
+        }
+        parts.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let (mut covered, mut to) = (0.0, 0.0_f64);
+        for [a, b] in parts {
+            covered += (b - a.max(to)).max(0.0);
+            to = to.max(b);
+        }
+        Ok(covered)
+    }
+
+    /// From where to where round this whole cylinder or cone the faces of `other` go; `None` where
+    /// they don't lie on it.
+    fn turned_over(&self, k: &Kernel, other: &Own, near: f64) -> Result<Option<[f64; 2]>> {
+        if !matches!(other.surface.kind(), SurfaceKind::Cone(_)) {
+            return Ok(None);
+        }
+        for p in other.loops.iter().flatten().flat_map(|r| &r.line) {
+            let on = foot(k, &self.surface, &self.over, *p)?;
+            if on.is_none_or(|(_, gap)| gap > near) {
+                return Ok(None);
+            }
+        }
+        let mut loops = other.loops.clone();
+        self.feet(k, &self.over, &mut loops)?;
+        let on = loops.iter().flatten().flat_map(|r| &r.on).map(|uv| uv.x);
+        let (a, b) = on.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| {
+            (a.min(x), b.max(x))
+        });
+        Ok((a <= b).then_some([a, b]))
+    }
+
     /// Carries the surface on: an analytic one by `reach`, a B-spline one by `far` and only as far
-    /// as it runs on.
-    fn carry(&mut self, k: &Kernel, reach: f64, far: f64) -> Result<()> {
+    /// as it runs on. It is the one at the place `of.0` of `of.1`, all of the sheet's as they were
+    /// read, where several are round; `near` is the length under which two places are one.
+    fn carry(
+        &mut self,
+        k: &Kernel,
+        (reach, far): (f64, f64),
+        of: (usize, &[Own]),
+        near: f64,
+    ) -> Result<()> {
         if is_plain(&self.surface) {
             self.over = self.wider(reach);
             self.surface = widened(&self.surface, &self.over);
@@ -967,11 +1081,13 @@ impl Own {
             let c = c.clone();
             let [low, high] = self.turn(k, &c, reach)?;
             self.measure(k)?;
-            // A side goes round at most to opposite the middle of the sheet, where it would come
-            // to the other one.
+            // A side goes round at most half of what the sheet leaves of the turn, however many faces
+            // it is drawn in: there it would come to the other side.
+            let covered = self.round_with(k, of, near)?;
             let [u, _] = &self.scale;
-            let [whole, own] =
-                [&self.over, &self.drawn].map(|on| u.length(on.max().x) - u.length(on.min().x));
+            let whole = u.length(self.over.max().x) - u.length(self.over.min().x);
+            let from = self.drawn.min().x;
+            let own = u.length(from + covered) - u.length(from);
             let left = 0.5 * (1.0 - APART) * (whole - own).max(0.0);
             self.far = [left, left, low, high];
             return Ok(());

@@ -100,12 +100,7 @@ pub fn room_to_a_turn(
     // the distance every edge so far builds at; none once one has none to name
     let mut all_build = Some(f64::INFINITY);
     for (pick, &(f, e)) in picked.iter().enumerate() {
-        let room = match room_of(k, b, f, e, picked) {
-            Ok(room) => room,
-            Err(e) if e.is_unported() || e.is_cancelled() => return Err(e),
-            Err(_) => None,
-        };
-        let Some((limit, builds)) = room else {
+        let Some((limit, builds)) = room_beside(k, b, (f, e), picked)? else {
             // nothing says how far this one goes: another's distance is not named for it
             all_build = None;
             continue;
@@ -123,6 +118,26 @@ pub fn room_to_a_turn(
         builds: all_build,
         ..l
     }))
+}
+
+/// The room of the one edge `of` among `picked` ([`room_to_a_turn`]), and the distance to name as
+/// building for it; `None` where its room is not certain. A trim of a list that decides how far each
+/// side goes asks this of every free edge, all of them picked, so that it never asks for more than
+/// the extension allows.
+///
+/// # Errors
+///
+/// As [`room_to_a_turn`].
+pub(crate) fn room_beside(
+    k: &Kernel,
+    b: &Brep,
+    of: (FaceId, EdgeId),
+    picked: &[(FaceId, EdgeId)],
+) -> Result<Option<(f64, Option<f64>)>> {
+    match room_of(k, b, of.0, of.1, picked) {
+        Err(e) if !e.is_unported() && !e.is_cancelled() => Ok(None),
+        room => room,
+    }
 }
 
 /// The cylinder face `f` lies on exactly, if it does.
