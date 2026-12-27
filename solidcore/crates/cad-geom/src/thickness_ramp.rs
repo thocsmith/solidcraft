@@ -23,7 +23,8 @@ pub struct ThicknessRamp {
 
 impl ThicknessRamp {
     /// The ramp from `from_thickness` at `from` to `to_thickness` at `to`; `None` when a point or
-    /// a thickness is not finite, or the two points are one (no line to change along).
+    /// a thickness is not finite, the two points are one (no line to change along), or the rate is
+    /// past the largest number.
     #[must_use]
     pub fn new(
         from: Vec3,
@@ -41,11 +42,14 @@ impl ThicknessRamp {
             return None;
         }
         let gradient = along * ((to_thickness - from_thickness) / len2);
-        finite(gradient).then_some(ThicknessRamp {
+        let ramp = ThicknessRamp {
             from,
             from_thickness,
             gradient,
-        })
+        };
+        // (the length of a gradient of finite parts can still be past the largest number)
+        let rate = ramp.slope().map_or(0.0, |(_, rate)| rate);
+        (finite(gradient) && rate.is_finite()).then_some(ramp)
     }
 
     /// The point the thickness is given at first.
@@ -235,6 +239,23 @@ mod tests {
                 "{last}: {dir} {rate}"
             );
         }
+    }
+
+    /// A rate past the largest number is no ramp, even where every part of its gradient is one: 0
+    /// to the largest over a line a hair (1.1e-4) off +X, whose length squared rounds to 1, has
+    /// parts under the largest and a length that rounds past it. Over 2 mm along +X the rate is
+    /// half the largest, and the range over no reach at all is the first thickness.
+    #[test]
+    fn a_rate_past_the_largest_number_is_no_ramp() {
+        let o = v(0.0, 0.0, 0.0);
+        let to = v(0.99999999395, 0.00010999999977816667, 0.0);
+        let g = to * (f64::MAX / to.dot(to));
+        assert!(g.x.is_finite() && g.y.is_finite());
+        assert_eq!(ThicknessRamp::new(o, 0.0, to, f64::MAX), None);
+        let r = ThicknessRamp::new(o, 0.0, v(2.0, 0.0, 0.0), f64::MAX).unwrap();
+        let (dir, rate) = r.slope().unwrap();
+        assert_eq!((dir, rate), (v(1.0, 0.0, 0.0), f64::MAX / 2.0));
+        assert_eq!(r.range([0.0, 0.0]), [0.0, 0.0]);
     }
 
     /// 1 at x = 0 to 3 at x = 16 is 1 + x/8, as is 3 at x = 16 to 1 at x = 0, or 2 at x = 8 to 6 at

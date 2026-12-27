@@ -975,19 +975,25 @@ fn joins_number(new: &str, old: &str, rest: &str) -> bool {
 pub fn is_literal(s: &str) -> bool {
     #[cfg(test)]
     crate::eval::cost_tests::count_literal_read();
+    literal_unit(s).is_some()
+}
+
+/// The size of the unit a plain number `s` ([`is_literal`]) is written in, in mm for a length: 25.4
+/// for `2 in` and `2 inch`, 1 for `20 mm` and for a number without a unit. `None` for anything else.
+pub fn literal_unit(s: &str) -> Option<f64> {
     // A definition names its value: it is not just a number, whatever it defines (#4071).
     if definition(s).is_some() {
-        return false;
+        return None;
     }
-    let Ok(toks) = lex(s) else { return false };
+    let toks = lex(s).ok()?;
     let toks: &[Tok] = match toks.first() {
         Some(Tok::Op('-' | '+')) => toks.get(1..).unwrap_or_default(),
         _ => &toks,
     };
     match toks {
-        [Tok::Num(_)] => true,
-        [Tok::Num(_), Tok::Id(u)] => unit(u).is_some(),
-        _ => false,
+        [Tok::Num(_)] => Some(1.0),
+        [Tok::Num(_), Tok::Id(u)] => unit(u).map(|u| u.v),
+        _ => None,
     }
 }
 
@@ -2951,6 +2957,9 @@ mod tests {
         assert_eq!(rename_word("1 $ mm", "mm", "x"), "1 $ mm", "text that doesn't lex is kept");
         assert!(is_literal("20") && is_literal("-1.5 in") && is_literal("3 deg"));
         assert!(!is_literal("d1") && !is_literal("2 * 3") && !is_literal("2 width"));
+        for (s, mm) in [("20", Some(1.0)), ("-3 mm", Some(1.0)), ("1.5 in", Some(25.4)), ("2 inch", Some(25.4)), ("2 * 3 mm", None), ("d1", None)] {
+            assert_eq!(literal_unit(s), mm, "{s}");
+        }
         assert!(is_bare_number(" -1.5 ") && is_bare_number("+2") && !is_bare_number("20 mm") && !is_bare_number("(2)"));
         // A leading `=` only marks a formula (#4681): `=5` is the bare number `5`, not `==5`.
         assert!(is_bare_number("=5") && is_bare_number(" = -1.5") && !is_bare_number("=5 mm") && !is_bare_number("==5") && !is_bare_number("=d3"));

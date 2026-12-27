@@ -11685,7 +11685,7 @@ mod tests {
     #[test]
     fn two_sizes_that_differ_a_little_are_not_one() {
         let s = Session::default();
-        for (next, varies) in [(json!(1.0000000005), true), (json!("0.1 cm"), false)] {
+        for (next, varies) in [(json!(1.0000000005), true), (json!(1.0000000000000002), true), (json!("0.1 cm"), false), (json!("1 mm"), false)] {
             let given = json!({"sizes": [{"at": [0, 0, 0], "size": 1}, {"at": [0.000002, 0, 0], "size": next}]});
             let (own, places) = one_or_varying(&s, &given, "distance", VaryingFaceDistance::PLACES, "surface.offset").unwrap();
             assert_eq!((own.as_str(), places.is_some()), ("1", varies), "{given}");
