@@ -37,3 +37,23 @@ fn an_extension_up_to_a_plane_saved_by_0_70_0_takes_the_longer_length_when_rebui
     let held = |(p, tp): &(cad_values::Vec3, f64)| now.iter().any(|(q, tq)| apart(p, q) <= tp.max(*tq) + 1e-6);
     assert!(old.len() == now.len() && old.iter().all(held), "each corner is within its tolerance: {old:?} {now:?}");
 }
+
+/// Scratch: what the rebuild makes of the flat U sheet 0.75.0 trimmed without its second wall.
+#[test]
+fn scratch_extend_flat_further_side() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/flat-further-side-0.75.0.sc");
+    let mut s = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
+    run(&mut s, "doc.open", json!({"path": path}));
+    let shown = |s: &mut Session| {
+        let m = run(s, "inspect.measure", json!({}));
+        m["bodies"].as_array().unwrap().iter().map(|b| format!("{} {} {}", b["name"], b["area_mm2"], b["kernel"]["edges"])).collect::<Vec<_>>().join("; ")
+    };
+    let saved = shown(&mut s);
+    let said = s.settle_recheck(true).join(" ");
+    let kept = shown(&mut s);
+    if !said.is_empty() {
+        run(&mut s, "edit.undo", json!({}));
+    }
+    let undone = shown(&mut s);
+    assert!(said.is_empty() && saved == undone, "SCRATCH saved {saved} | said {said} | kept {kept} | rebuilt {undone}");
+}
