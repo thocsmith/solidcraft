@@ -1,0 +1,2038 @@
+{
+ "cases": [
+  {
+   "name": "0.69.0 wall trimmed level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.0-wall-trimmed-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 491.2205939147822
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.69.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.0 wall trimmed slanted",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.0-wall-trimmed-slanted.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 229.23627716023168
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.69.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.0 wall split level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.0-wall-split-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 654.9607918863763
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.69.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.0 wall split slanted",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.0-wall-split-slanted.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 654.9607918863765
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.69.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.0 wall extended",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.0-wall-extended.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 818.7009898579703
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.69.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.0 loft trimmed level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.0-loft-trimmed-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 525.0812701816521
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.69.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.0 loft trimmed across",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.0-loft-trimmed-across.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 519.0205623070016
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.69.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.0 loft split across",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.0-loft-split-across.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 1075.6062906547577
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.69.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.0 loft trimmed slanted",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.0-loft-trimmed-slanted.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 270.84697918322763
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.69.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.0 lens split level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.0-lens-split-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Lens": 1537.8170337604504
+    },
+    "warning": false,
+    "volumes": {
+     "Lens": 4502.857142857144
+    },
+    "faces": 4,
+    "how": "as 0.69.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.0 half turn trimmed",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.0-half-turn-trimmed.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Turn": 642.4308844995023
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.69.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.0 turned over then split",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.0-turned-over-then-split.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 442.09853451461197
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.69.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.0 trimmed then extended",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.0-trimmed-then-extended.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 654.9607918863762
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.69.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.0 split then trimmed",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.0-split-then-trimmed.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 491.22059391478217
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.69.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.2 wall trimmed level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.2-wall-trimmed-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 491.2205939147822
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.69.2 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.2 wall trimmed slanted",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.2-wall-trimmed-slanted.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 229.23627716023168
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.69.2 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.2 wall split level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.2-wall-split-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 654.9607918863763
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.69.2 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.2 wall split slanted",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.2-wall-split-slanted.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 654.9607918863765
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.69.2 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.2 wall extended",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.2-wall-extended.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 818.7009898579703
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.69.2 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.2 loft trimmed level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.2-loft-trimmed-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 525.0812701816521
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.69.2 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.2 loft trimmed across",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.2-loft-trimmed-across.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 519.0205623070016
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.69.2 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.2 loft split across",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.2-loft-split-across.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 1075.6062906547577
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.69.2 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.2 loft trimmed slanted",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.2-loft-trimmed-slanted.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 270.84697918322763
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.69.2 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.2 lens split level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.2-lens-split-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Lens": 1537.8170337604504
+    },
+    "warning": false,
+    "volumes": {
+     "Lens": 4502.857142857144
+    },
+    "faces": 4,
+    "how": "as 0.69.2 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.2 half turn trimmed",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.2-half-turn-trimmed.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Turn": 642.4308844995023
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.69.2 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.2 turned over then split",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.2-turned-over-then-split.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 442.09853451461197
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.69.2 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.2 trimmed then extended",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.2-trimmed-then-extended.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 654.9607918863762
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.69.2 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.69.2 split then trimmed",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.69.2-split-then-trimmed.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 491.22059391478217
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.69.2 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.70.0 wall trimmed level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.70.0-wall-trimmed-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 491.2205939147822
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.70.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.70.0 wall trimmed slanted",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.70.0-wall-trimmed-slanted.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 229.23627716023168
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.70.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.70.0 wall split level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.70.0-wall-split-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 654.9607918863763
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.70.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.70.0 wall split slanted",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.70.0-wall-split-slanted.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 654.9607918863765
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.70.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.70.0 wall extended",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.70.0-wall-extended.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 818.7009898579703
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.70.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.70.0 loft trimmed level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.70.0-loft-trimmed-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 525.0812701816521
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.70.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.70.0 loft trimmed across",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.70.0-loft-trimmed-across.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 519.0205623070016
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.70.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.70.0 loft split across",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.70.0-loft-split-across.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 1075.6062906547577
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.70.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.70.0 loft trimmed slanted",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.70.0-loft-trimmed-slanted.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 270.84697918322763
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.70.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.70.0 lens split level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.70.0-lens-split-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Lens": 1537.8170337604504
+    },
+    "warning": false,
+    "volumes": {
+     "Lens": 4502.857142857144
+    },
+    "faces": 4,
+    "how": "as 0.70.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.70.0 half turn trimmed",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.70.0-half-turn-trimmed.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Turn": 642.4308844995023
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.70.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.70.0 turned over then split",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.70.0-turned-over-then-split.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 442.09853451461197
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.70.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.70.0 trimmed then extended",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.70.0-trimmed-then-extended.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 654.9607918863762
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.70.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.70.0 split then trimmed",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.70.0-split-then-trimmed.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 491.22059391478217
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.70.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.71.0 wall trimmed level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.71.0-wall-trimmed-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 491.2205939147822
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.71.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.71.0 wall trimmed slanted",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.71.0-wall-trimmed-slanted.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 229.23627716023168
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.71.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.71.0 wall split level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.71.0-wall-split-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 654.9607918863763
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.71.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.71.0 wall split slanted",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.71.0-wall-split-slanted.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 654.9607918863762
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.71.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.71.0 wall extended",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.71.0-wall-extended.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 818.7009898579703
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.71.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.71.0 loft trimmed level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.71.0-loft-trimmed-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 525.0812701816521
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.71.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.71.0 loft trimmed across",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.71.0-loft-trimmed-across.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 519.0205623070016
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.71.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.71.0 loft split across",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.71.0-loft-split-across.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 1075.6062906547577
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.71.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.71.0 loft trimmed slanted",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.71.0-loft-trimmed-slanted.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 270.84697918322763
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.71.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.71.0 lens split level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.71.0-lens-split-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Lens": 1537.8170337604504
+    },
+    "warning": false,
+    "volumes": {
+     "Lens": 4502.857142857144
+    },
+    "faces": 4,
+    "how": "as 0.71.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.71.0 half turn trimmed",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.71.0-half-turn-trimmed.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Turn": 642.4308844995023
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.71.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.71.0 turned over then split",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.71.0-turned-over-then-split.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 442.09853451461197
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.71.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.71.0 trimmed then extended",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.71.0-trimmed-then-extended.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 654.9607918863762
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.71.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.71.0 split then trimmed",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.71.0-split-then-trimmed.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 491.22059391478217
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.71.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.72.0 wall trimmed level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.72.0-wall-trimmed-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 491.2205939147822
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.72.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.72.0 wall trimmed slanted",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.72.0-wall-trimmed-slanted.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 229.23627716023168
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.72.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.72.0 wall split level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.72.0-wall-split-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 654.9607918863763
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.72.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.72.0 wall split slanted",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.72.0-wall-split-slanted.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 654.9607918863762
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.72.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.72.0 wall extended",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.72.0-wall-extended.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 818.7009898579703
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.72.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.72.0 loft trimmed level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.72.0-loft-trimmed-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 525.0812701816521
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.72.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.72.0 loft trimmed across",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.72.0-loft-trimmed-across.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 519.0205623070016
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.72.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.72.0 loft split across",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.72.0-loft-split-across.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 1075.6062906547577
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.72.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.72.0 loft trimmed slanted",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.72.0-loft-trimmed-slanted.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 270.84697918322763
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.72.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.72.0 lens split level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.72.0-lens-split-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Lens": 1537.8170337604504
+    },
+    "warning": false,
+    "volumes": {
+     "Lens": 4502.857142857144
+    },
+    "faces": 4,
+    "how": "as 0.72.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.72.0 half turn trimmed",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.72.0-half-turn-trimmed.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Turn": 642.4308844995023
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.72.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.72.0 turned over then split",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.72.0-turned-over-then-split.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 442.09853451461197
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.72.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.72.0 trimmed then extended",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.72.0-trimmed-then-extended.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 654.9607918863762
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.72.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.72.0 split then trimmed",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.72.0-split-then-trimmed.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 491.22059391478217
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.72.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.73.0 wall trimmed level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.73.0-wall-trimmed-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 491.2205939147822
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.73.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.73.0 wall trimmed slanted",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.73.0-wall-trimmed-slanted.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 229.23627716023168
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.73.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.73.0 wall split level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.73.0-wall-split-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 654.9607918863763
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.73.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.73.0 wall split slanted",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.73.0-wall-split-slanted.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 654.9607918863762
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.73.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.73.0 wall extended",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.73.0-wall-extended.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 818.7009898579703
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.73.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.73.0 loft trimmed level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.73.0-loft-trimmed-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 525.0812701816521
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.73.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.73.0 loft trimmed across",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.73.0-loft-trimmed-across.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 519.0205623070016
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.73.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.73.0 loft split across",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.73.0-loft-split-across.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 1075.6062906547577
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.73.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.73.0 loft trimmed slanted",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.73.0-loft-trimmed-slanted.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Skin": 270.84697918322763
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.73.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.73.0 lens split level",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.73.0-lens-split-level.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Lens": 1537.8170337604504
+    },
+    "warning": false,
+    "volumes": {
+     "Lens": 4502.857142857144
+    },
+    "faces": 4,
+    "how": "as 0.73.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.73.0 half turn trimmed",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.73.0-half-turn-trimmed.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Turn": 642.4308844995023
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.73.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.73.0 turned over then split",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.73.0-turned-over-then-split.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 442.09853451461197
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.73.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.73.0 trimmed then extended",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.73.0-trimmed-then-extended.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 654.9607918863762
+    },
+    "warning": false,
+    "faces": 1,
+    "how": "as 0.73.0 measured it"
+   },
+   "vary": []
+  },
+  {
+   "name": "0.73.0 split then trimmed",
+   "commands": [
+    {
+     "command": "doc.open",
+     "params": {
+      "path": "/home/runner/saved/0.73.0-split-then-trimmed.sc"
+     }
+    },
+    {
+     "command": "timeline.compute_all",
+     "params": {}
+    }
+   ],
+   "want": {
+    "areas": {
+     "Wall": 491.22059391478217
+    },
+    "warning": false,
+    "faces": 2,
+    "how": "as 0.73.0 measured it"
+   },
+   "vary": []
+  }
+ ]
+}
