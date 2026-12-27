@@ -1411,14 +1411,15 @@ fn a_chained_piece_out_of_straight_reach_refuses_the_offset() {
     assert!(!crate::offset_curve::leaves_out(false, false, &trims));
 }
 
-/// The cone of the side line from (`r`, 0) to (`r` / 2, `h`), its tip at (0, 2 `h`), turned about y,
-/// with the middle of that line and the middle of the sheet.
-fn cone_sheet(r: f64, h: f64, turn: f64) -> (Body, Vec3, Vec3) {
-    let line = Seg2::Line { a: Vec2::new(r, 0.0), b: Vec2::new(r / 2.0, h) };
+/// The cone of the side line from (`r`, 0) to (`top`, `h`) turned about y, with the middle of that
+/// line and the middle of the sheet.
+fn cone_sheet(r: f64, top: f64, h: f64, turn: f64) -> (Body, Vec3, Vec3) {
+    let line = Seg2::Line { a: Vec2::new(r, 0.0), b: Vec2::new(top, h) };
     let body = revolve_sheet(&Plane::XY, &[vec![line]], Vec2::ZERO, Vec2::Y, 0.0, turn).unwrap();
     // which way round it is turned is the sheet's own
     let trims = crate::iso::FaceTrims::new(&body, 0).unwrap();
-    let round = |a: f64| Vec3::new(0.75 * r * a.det_cos(), h / 2.0, 0.75 * r * a.det_sin());
+    let mid = 0.5 * (r + top);
+    let round = |a: f64| Vec3::new(mid * a.det_cos(), h / 2.0, mid * a.det_sin());
     let toward = [round(turn / 2.0), round(-turn / 2.0)].into_iter().find(|p| trims.uv_of(*p, 1e-6).is_some()).unwrap();
     (body, round(0.0), toward)
 }
@@ -1428,23 +1429,34 @@ fn cone_sheet(r: f64, h: f64, turn: f64) -> (Body, Vec3, Vec3) {
 /// between them at the tip is atan(d / rho). Either way Q is sqrt(rho² + d²) from the tip, so the offset
 /// runs from sqrt(top² + d²) to the base, which it leaves short of the line's own end: by d² / (2 base),
 /// 0.05 mm on the first cone. From that end the straightest path starts along the base and curves out
-/// over it, and the offset was refused there: "did not converge", as a bare status.
+/// over it, and the offset was refused there: "did not converge", as a bare status. The third cone, in
+/// a straight line: its offset came in two pieces with 5.9 mm missing between them, where the fit lay
+/// 0.0105 off the cone at the tolerance 0.01 and was cut as if it had left the face. (Along the face a
+/// lone face's offset can still come in pieces so: #37082.)
 #[test]
 fn a_cones_side_line_is_offset_up_to_the_base() {
-    for (r, h, turn, d, tol) in [(31.221, 48.188, 2.8, 3.1221, 1e-3), (176.634, 439.463, 4.4, 69.7172, 1e-2)] {
-        let (body, side, toward) = cone_sheet(r, h, turn);
-        let tip = Vec3::new(0.0, 2.0 * h, 0.0);
-        let base = r.det_hypot(2.0 * h);
+    let straight = &MEASURES[1..];
+    for (r, top, h, turn, d, tol, measures) in [
+        (31.221, 15.6105, 48.188, 2.8, 3.1221, 1e-3, &MEASURES[..]),
+        (176.634, 88.317, 439.463, 4.4, 69.7172, 1e-2, &MEASURES[..]),
+        (321.22475895749363, 96.36742768724808, 432.5588280837632, 3.7693644312466175, 128.61834706640153, 1e-2, straight),
+    ] {
+        let (body, side, toward) = cone_sheet(r, top, h, turn);
+        // the tip's height, and the lengths of the side line from it to the base and to the top
+        let up = h * r / (r - top);
+        let tip = Vec3::new(0.0, up, 0.0);
+        let base = r.det_hypot(up);
+        let short = base * top / r;
         let sine = r / base;
-        let line = Vec3::new(r, -2.0 * h, 0.0) * (1.0 / base);
-        for measure in MEASURES {
+        let line = Vec3::new(r, -up, 0.0) * (1.0 / base);
+        for &measure in measures {
             let o = offset_on_face_measured(&body, 0, OffsetFrom::Edge(side), d, toward, tol, false, measure, true).unwrap();
             assert!(o.curves.len() == 1 && o.clipped && o.warnings.is_empty() && o.deviation <= tol, "{measure:?}: {o:?}");
             let (mut near, mut far) = (f64::INFINITY, 0.0_f64);
             for q in points(&o.curves[0], 200) {
                 let rho = q.dist(tip);
                 (near, far) = (near.min(rho), far.max(rho));
-                assert!((q.x.det_hypot(q.z) - r * (1.0 - q.y / (2.0 * h))).abs() < 2.0 * tol, "{measure:?}: {q:?} is off the cone");
+                assert!((q.x.det_hypot(q.z) - r * (1.0 - q.y / up)).abs() < 2.0 * tol, "{measure:?}: {q:?} is off the cone");
                 let source = (rho * rho - d * d).sqrt();
                 let off = match measure {
                     OffsetMeasure::Straight => {
@@ -1458,10 +1470,40 @@ fn a_cones_side_line_is_offset_up_to_the_base() {
                 };
                 assert!(off.abs() < 2.0 * tol, "{measure:?}: {q:?} is {off} off");
             }
-            assert!((near - (base / 2.0).det_hypot(d)).abs() < 5.0 * tol, "{measure:?}: {near}");
+            assert!((near - short.det_hypot(d)).abs() < 5.0 * tol, "{measure:?}: {near}");
             assert!((far - base).abs() < 5.0 * tol, "{measure:?}: {far}, not {base}");
         }
     }
+}
+
+/// A straight offset at a large tolerance is still one curve: the wave of ten cubic arches 10 long and
+/// 2 high, up and down in turn, extruded 30 as one face. Straight up from the bottom edge the points
+/// 10 away and square to it are the wave at z = 10. Through 17 stations the fit is up to 0.59 off that
+/// at the middles, within the tolerance 1 but past what the cut reads as on the face, a thousandth of
+/// the body's size (0.105): it was cut into pieces wherever it strayed that far. It is made within that.
+#[test]
+fn a_straight_offset_at_a_large_tolerance_is_not_cut_where_its_fit_strays() {
+    let arch = |k: usize| {
+        let x = 10.0 * k as f64;
+        let y = if k % 2 == 0 { 8.0 / 3.0 } else { -8.0 / 3.0 };
+        let at = |dx: f64, y: f64| Vec2::new(x + dx, y);
+        Seg2::Cubic { p0: at(0.0, 0.0), p1: at(10.0 / 3.0, y), p2: at(20.0 / 3.0, y), p3: at(10.0, 0.0) }
+    };
+    let wave: Vec<Seg2> = (0..10).map(arch).collect();
+    let body = extrude_sheet_whole_curves(&Plane::XY, &[wave], 0.0, 30.0, &|_, _| true).unwrap();
+    assert_eq!(body.record().faces.len(), 1);
+    // the top of the first arch: 3/4 of its control points' height
+    let from = OffsetFrom::Edge(Vec3::new(5.0, 2.0, 0.0));
+    let toward = Vec3::new(5.0, 2.0, 15.0);
+    let o = offset_on_face_measured(&body, 0, from, 10.0, toward, 1.0, false, OffsetMeasure::Straight, true).unwrap();
+    let reading = body.size() * 1e-3;
+    assert!(o.curves.len() == 1 && !o.clipped && o.deviation <= reading, "{o:?}");
+    let trims = crate::iso::FaceTrims::new(&body, 0).unwrap();
+    for q in points(&o.curves[0], 400) {
+        assert!((q.z - 10.0).abs() <= reading && trims.uv_of(q, reading).is_some(), "{q:?}");
+    }
+    let (a, b) = ends(&o.curves[0]);
+    assert!(same_ends((a, b), Vec3::new(0.0, 0.0, 10.0), Vec3::new(100.0, 0.0, 10.0), 1e-6), "{a:?} {b:?}");
 }
 
 /// A straight distance a cone has no room for is refused in words: at the top of the second cone above
@@ -1470,7 +1512,7 @@ fn a_cones_side_line_is_offset_up_to_the_base() {
 #[test]
 #[allow(deprecated)] // the bare status is what the words stand in for
 fn a_straight_distance_without_room_is_refused_in_words() {
-    let (body, side, toward) = cone_sheet(176.634, 439.463, 4.4);
+    let (body, side, toward) = cone_sheet(176.634, 88.317, 439.463, 4.4);
     let by = |d: f64| offset_on_face_measured(&body, 0, OffsetFrom::Edge(side), d, toward, 1e-2, false, OffsetMeasure::Straight, true);
     assert!(by(150.0).is_ok());
     let e = by(200.0).unwrap_err().to_string();

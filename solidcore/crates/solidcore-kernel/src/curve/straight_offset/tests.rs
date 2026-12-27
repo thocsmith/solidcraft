@@ -6,7 +6,7 @@
 //! made-up geodesic, on one that runs off and on one whose ends jump past the distance; a spline face
 //! curved both ways, against the two equations again; a point on the face though the geodesic it is
 //! searched along leaves it; the ends of a cone's generators, where the geodesic starts along the
-//! base and curves out over it.
+//! base and curves out over it; the fit of an offset between the places it is read at.
 
 use super::*;
 use crate::curve::geodesic_across::geodesic_offset_across;
@@ -246,8 +246,8 @@ impl Cone {
         through(4, |t| self.at(z + (self.h - z) * t))
     }
 
-    /// The distance from the tip of the generator's point at the height `z`.
-    fn from_tip(&self, z: f64) -> f64 {
+    /// The generator's length from the tip to its point at the height `z`.
+    fn slant_at(&self, z: f64) -> f64 {
         self.r / self.sine() - self.slant() * z / self.h
     }
 
@@ -298,14 +298,14 @@ fn every_station_of_a_cones_generator_is_made_or_leaves_over_the_base() {
                 ] {
                     let d = d * r;
                     for (t, z) in [(ivl.min(), low * cone.h), (ivl.max(), cone.h)] {
-                        let rho = cone.from_tip(z);
+                        let rho = cone.slant_at(z);
                         let double = 2.0 * det::asin(cone.sine());
                         let room = rho * det::sin(double) / det::cos(double);
                         if det::cos(double) > 0.0 && d > 0.95 * room {
                             continue;
                         }
                         // how far past the base, up its slant
-                        let past = det::hypot(rho, d) - cone.from_tip(0.0);
+                        let past = det::hypot(rho, d) - cone.slant_at(0.0);
                         for side in [Side::Left, Side::Right] {
                             let (s, dom) = &cone.face;
                             let q = geodesic_end_measured(
@@ -343,6 +343,33 @@ fn every_station_of_a_cones_generator_is_made_or_leaves_over_the_base() {
     assert_eq!((made, left), (960, 640));
 }
 
+/// The fit of a straight offset lies within the tolerance of the cone all along, not only where it
+/// is read: at the tolerance 0.01 the generator of this cone from just above its base, offset
+/// 128.618, was made through 17 stations, 0.0099 off at the worst middle of a span and 0.0105 off
+/// the cone beside the middle of the last one (both by the closed form interpolated by hand:
+/// `sqrt(rho^2 + d^2)` from the tip and `d` from the generator). A caller that reads a point past
+/// the tolerance off the face as one that left it cut a hole there.
+#[test]
+fn a_straight_offsets_fit_keeps_to_the_tolerance_between_its_readings() {
+    let mut k = Kernel::default();
+    let (d, tol) = (128.618, 1e-2);
+    let cone = Cone::new(&mut k, 321.225, 96.3675, 432.559);
+    let curve = cone.generator(0.0247 * cone.h);
+    let lean = cone.h / cone.slant();
+    for side in [Side::Left, Side::Right] {
+        let o = straight(&k, &cone.face, &curve, d, side, tol).unwrap();
+        assert!(o.worst <= tol, "{o:?}");
+        let ivl = o.curve.natural_interval();
+        for i in 0..=2048 {
+            let t = f64::from(i) / 2048.0;
+            let q = o.curve.evaluate_point(&k, ivl.evaluate(t)).unwrap();
+            let r = cone.r - (cone.r - cone.top) * q.z / cone.h;
+            let off = (det::hypot(q.x, q.y) - r).abs() * lean;
+            assert!(off <= tol, "{t}: {q:?} is {off} off the cone");
+        }
+    }
+}
+
 /// A straight distance a cone has no room for is refused as such, in words: the cone of radius 176.634
 /// at the base and 88.317 at the top, 439.463 high, reaches `rho tan 2a` square to a generator, `a`
 /// its half angle, 11.363 degrees: 187.7 at the top and 281.6 half way up. 150 is made at the top and
@@ -353,7 +380,7 @@ fn a_straight_distance_a_cone_has_no_room_for_is_refused_in_words() {
     let mut k = Kernel::default();
     let cone = Cone::new(&mut k, 176.634, 88.317, 439.463);
     let double = 2.0 * det::asin(cone.sine());
-    let reach = cone.from_tip(cone.h) * det::sin(double) / det::cos(double);
+    let reach = cone.slant_at(cone.h) * det::sin(double) / det::cos(double);
     assert!((reach - 187.748).abs() < 1e-3, "{reach}");
     let curve = cone.generator(0.0);
     let ivl = curve.natural_interval();

@@ -31,7 +31,8 @@
 //!   refused.
 //! - The offset is the cubic B-spline interpolating the geodesics' end points at the stations'
 //!   own parameters. It is measured at the middle of every span: the geodesic shot from the
-//!   curve there against the spline's point there. While the worst is past the tolerance the
+//!   curve there against the spline's point there (measured in a straight line at the quarters
+//!   too, with room for what lies between). While the worst is past the tolerance the
 //!   stations double (from 17, at most [`MAX_STATIONS`]).
 //!
 //! What holds: at every station the offset passes through the end of the geodesic of length
@@ -191,8 +192,9 @@ pub enum Side {
 pub struct GeodesicOffset {
     /// The offset, a cubic B-spline on the curve's own parameters.
     pub curve: Curve,
-    /// The largest distance found, at the middle of each span, between the offset and the end
-    /// of the geodesic shot from the curve there.
+    /// The largest distance found between the offset and its own points, shot from the curve
+    /// there: along the surface at the middle of each span; in a straight line at its middle and
+    /// quarters, with a quarter as much again for what lies between them.
     pub worst: f64,
     /// The stations the offset was built through.
     pub stations: usize,
@@ -287,6 +289,7 @@ pub fn geodesic_offset_measured(
         },
         |t| Ok(end_at(t)?.0),
         tolerance,
+        FitRead::of(measure),
     )
 }
 
@@ -383,8 +386,47 @@ fn gap_at_quarters(
     Ok(worst)
 }
 
-/// The cubic B-spline through the points `stations(count)` gives at its parameters, measured at
-/// the middle of every span against `truth` there, the stations doubled from
+/// Where a fit is read against the truth in each span between its stations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FitRead {
+    /// At the middle alone, where an interpolating cubic's error is largest in most spans: the
+    /// fit can stray a little farther beside it (in the end spans, and where the truth's
+    /// curvature jumps).
+    Middles,
+    /// At the middle and the quarters, a quarter as much again allowed for what lies between
+    /// those readings ([`BETWEEN_READINGS`]): what it gives, the fit does not stray past.
+    Closely,
+}
+
+/// How much farther than at the middles and quarters of its spans an interpolating cubic is taken
+/// to stray between them. Its error in a span is the product of the distances to the stations
+/// round it to leading order: `s (1 - s) (2 - s) (3 - s)` in an end span, 1 at most and 0.9375 at
+/// the middle, and beside a jump of the truth's second derivative up to 1.23 times the largest
+/// reading (300 such curves, the jump anywhere in the span). Measured, not proved.
+const BETWEEN_READINGS: f64 = 1.25;
+
+impl FitRead {
+    /// How the offset by `measure` is fitted: along the surface as it always was, which is the
+    /// offset saved designs have; in a straight line closely, as the caller's cut reads a point
+    /// farther off the surface than the tolerance as one that has left it.
+    pub(crate) fn of(measure: Measure) -> Self {
+        match measure {
+            Measure::Surface => FitRead::Middles,
+            Measure::Straight => FitRead::Closely,
+        }
+    }
+
+    /// The places read in a span, as fractions of it, and what a reading there is taken times.
+    fn places(self) -> (&'static [f64], f64) {
+        match self {
+            FitRead::Middles => (&[0.5], 1.0),
+            FitRead::Closely => (&[0.5, 0.25, 0.75], BETWEEN_READINGS),
+        }
+    }
+}
+
+/// The cubic B-spline through the points `stations(count)` gives at its parameters, read in
+/// every span against `truth` there as `read` says, the stations doubled from
 /// [`FIRST_STATIONS`] while the worst is past `tolerance` (at most [`MAX_STATIONS`]): the one
 /// fit [`geodesic_offset`] and [`geodesic_from`] make.
 pub(crate) fn fitted(
@@ -392,7 +434,9 @@ pub(crate) fn fitted(
     mut stations: impl FnMut(usize) -> Result<(Vec<f64>, Vec<Point3>)>,
     mut truth: impl FnMut(f64) -> Result<Point3>,
     tolerance: f64,
+    read: FitRead,
 ) -> Result<GeodesicOffset> {
+    let (places, room) = read.places();
     let mut count = FIRST_STATIONS;
     loop {
         let (params, points) = stations(count)?;
@@ -410,13 +454,24 @@ pub(crate) fn fitted(
             .map_err(GeodesicError::Kernel)?,
         );
         let mut worst = 0.0_f64;
-        for (a, b) in params.iter().zip(params.iter().skip(1)) {
-            let mid = 0.5 * (a + b);
-            worst = worst.max(
-                fit.evaluate_point(k, mid)
+        for &f in places {
+            // past the tolerance at one place already: read no more of a fit that is made again
+            if worst > tolerance && count < MAX_STATIONS {
+                break;
+            }
+            for (a, b) in params.iter().zip(params.iter().skip(1)) {
+                // the middle as it always was read, to the bit
+                let at = if f == 0.5 {
+                    0.5 * (a + b)
+                } else {
+                    a + f * (b - a)
+                };
+                let off = fit
+                    .evaluate_point(k, at)
                     .map_err(GeodesicError::Kernel)?
-                    .distance(truth(mid)?),
-            );
+                    .distance(truth(at)?);
+                worst = worst.max(room * off);
+            }
         }
         if worst <= tolerance || count >= MAX_STATIONS {
             return Ok(GeodesicOffset {
@@ -571,7 +626,7 @@ pub fn geodesic_from(
     let run = shoot.reach(&start, length)?;
     // a station short of the side by no more than the settling is on the geodesic to it
     let on = |s: f64| -> Result<Point3> {
-        let at = shoot.settled(&start, s)?;
+        let at = shoot.settled(&start, s, 0.0)?;
         if at.stopped.is_some_and(|ran| s - ran > shoot.settle) {
             return Err(leaves());
         }
@@ -592,6 +647,7 @@ pub fn geodesic_from(
         },
         &on,
         tolerance,
+        FitRead::Middles,
     )
 }
 
@@ -642,7 +698,7 @@ pub(crate) fn geodesic_leg(
     )?;
     let start = shoot.launch(from, direction)?;
     let run = shoot.reach(&start, length)?;
-    let end = shoot.settled(&start, run)?;
+    let end = shoot.settled(&start, run, 0.0)?;
     let way = end
         .way
         .unitize()
@@ -659,7 +715,7 @@ pub(crate) fn geodesic_leg(
     #[allow(clippy::cast_precision_loss)] // a leg's samples are few
     let part = run / parts as f64;
     for _ in 1..samples {
-        let (at, (a, b), stopped) = shoot.integrate_over(state, steps, part)?;
+        let (at, (a, b), stopped) = shoot.integrate_over(state, steps, part, 0.0)?;
         along.push(shoot.derivs(at, (-a, -b))?.p);
         if stopped.is_some() {
             break; // at the side it ends on, a rounding early
@@ -727,8 +783,9 @@ impl Shoot<'_> {
     }
 
     /// The point the geodesic reaches `s` along, settled: the steps doubled until two successive
-    /// ends, and the lengths they stopped at, lie within the settling.
-    fn settled(&self, start: &Launch, s: f64) -> Result<Settled> {
+    /// ends, and the lengths they stopped at, lie within the settling. `beyond` as
+    /// [`Shoot::integrate_over`] has it.
+    fn settled(&self, start: &Launch, s: f64, beyond: f64) -> Result<Settled> {
         if s <= 0.0 {
             return Ok(Settled {
                 p: start.p,
@@ -739,11 +796,11 @@ impl Shoot<'_> {
             });
         }
         let mut steps = FIRST_STEPS;
-        let (end, _, stopped) = self.integrate_over(start.state, steps, s)?;
+        let (end, _, stopped) = self.integrate_over(start.state, steps, s, beyond)?;
         let mut last = (self.derivs(end, (0.0, 0.0))?.p, stopped);
         while steps < MAX_STEPS {
             steps *= 2;
-            let (end, (a, b), stopped) = self.integrate_over(start.state, steps, s)?;
+            let (end, (a, b), stopped) = self.integrate_over(start.state, steps, s, beyond)?;
             let e = self.derivs(end, (-a, -b))?;
             let next = (e.p, stopped);
             let same_stop = match (next.1, last.1) {
@@ -775,14 +832,14 @@ impl Shoot<'_> {
     /// least).
     fn reach(&self, start: &Launch, length: f64) -> Result<f64> {
         let mut ask = length;
-        let mut stopped = self.settled(start, ask)?.stopped;
+        let mut stopped = self.settled(start, ask, 0.0)?.stopped;
         let mut run = stopped.unwrap_or(ask);
         for _ in 0..EXIT_HALVINGS {
             if !(stopped.is_some() && run < 0.5 * ask) {
                 break;
             }
             ask = 2.0 * run;
-            stopped = self.settled(start, ask)?.stopped;
+            stopped = self.settled(start, ask, 0.0)?.stopped;
             run = stopped.unwrap_or(ask);
         }
         // stopped at a side within the settling of its start (a geodesic that ran all its length,
@@ -873,7 +930,7 @@ pub fn geodesic_arc(
             along: w,
             state: [uv.x, uv.y, du, dv],
         };
-        let at = shoot.settled(&start, radius)?;
+        let at = shoot.settled(&start, radius, 0.0)?;
         if at.stopped.is_some() {
             return Err(leaves());
         }
@@ -894,6 +951,7 @@ pub fn geodesic_arc(
         },
         &end,
         tolerance,
+        FitRead::Middles,
     )
 }
 
@@ -1280,7 +1338,7 @@ impl Shoot<'_> {
         steps: usize,
         length: f64,
     ) -> Result<(Point2, (f64, f64))> {
-        let (end, along, stopped) = self.integrate_over(start, steps, length)?;
+        let (end, along, stopped) = self.integrate_over(start, steps, length, 0.0)?;
         if stopped.is_some() {
             return Err(leaves());
         }
@@ -1291,12 +1349,16 @@ impl Shoot<'_> {
     /// across a side that is not a periodic seam: its end there, its direction, and the length
     /// it ran where it stopped there (`None` where it ran all of `distance`). The length run is
     /// added up step by step, not read as `distance` less what is left: a short run of a long
-    /// length would round away.
+    /// length would round away. `beyond`: how much longer the geodesic was asked for than this
+    /// run of it. Whether it leaves at a side is read over the whole of that ([`Shoot::leaving`]),
+    /// so a shorter run of the same geodesic stops where the longer one did, and does not run on
+    /// past the side because little of itself is left there.
     fn integrate_over(
         &self,
         start: [f64; 4],
         steps: usize,
         distance: f64,
+        beyond: f64,
     ) -> Result<(Point2, (f64, f64), Option<f64>)> {
         #[allow(clippy::cast_precision_loss)] // at most MAX_STEPS
         let h = distance / steps as f64;
@@ -1318,7 +1380,7 @@ impl Shoot<'_> {
             self.poll()?;
             // on a side of the box, moving out: a geodesic that stops there leaves the surface here
             // (moving out slower, its step holds it on the side: [`Shoot::held`])
-            if self.stops_at_sides() && self.leaving(s, left)? {
+            if self.stops_at_sides() && self.leaving(s, left + beyond)? {
                 return self.stopped(s, ran);
             }
             let hh = h.min(left);
@@ -1387,9 +1449,9 @@ impl Shoot<'_> {
             // started on it, and curves away over it
             if self.stops_at_sides()
                 && ((out && knot.is_none())
-                    || (self.goes_out(next, side) && self.leaving(next, left - ran_on)?))
+                    || (self.goes_out(next, side) && self.leaving(next, left - ran_on + beyond)?))
             {
-                let (on, end) = self.last_on(s, ran_on, left, CUT_MARGIN * h)?;
+                let (on, end) = self.last_on(s, ran_on, left + beyond, CUT_MARGIN * h)?;
                 return self.stopped(end, ran + on);
             }
             s = next;
@@ -1397,7 +1459,7 @@ impl Shoot<'_> {
             ran += ran_on;
         }
         if left > CUT_MARGIN * h {
-            if self.stops_at_sides() && self.leaving(s, left)? {
+            if self.stops_at_sides() && self.leaving(s, left + beyond)? {
                 return self.stopped(s, ran);
             }
             let Some(next) = self.step(s, left)? else {
@@ -1657,12 +1719,12 @@ impl Shoot<'_> {
         // one that stopped short of half the length was integrated in steps too long for the part
         // it ran: run again twice as far as it got, as [`Shoot::reach`] does
         let mut ask = length;
-        let mut end = self.settled(&start, ask)?;
+        let mut end = self.settled(&start, ask, 0.0)?;
         for _ in 0..EXIT_HALVINGS {
             match end.stopped {
                 Some(ran) if ran > self.settle && ran < 0.5 * ask => {
                     ask = 2.0 * ran;
-                    end = self.settled(&start, ask)?;
+                    end = self.settled(&start, ask, length - ask)?;
                 }
                 _ => break,
             }

@@ -799,6 +799,9 @@ fn offset(
         })
         .collect();
     let near = on_face_reading(alone, measure, tolerance, size);
+    // a straight offset is fitted as near its points as the cut reads one as on the face: past the
+    // reading's cap, a fit within a large tolerance would be cut where it strays, not where it leaves
+    let tolerance = if measure == OffsetMeasure::Straight { near } else { tolerance };
     let region = Region { body, joined: joined.as_ref().filter(|_| !alone), faces: if alone { vec![face] } else { faces }, on: &ons, near, measure };
     let reading = region.reading();
     let reach = TOUCH * reading;
@@ -1766,7 +1769,8 @@ impl<'a> OnFace<'a> {
 /// `tolerance`: the fit lies off the face by up to that between its stations, and a leg of a
 /// geodesic across the faces, or an offset curve's own wire read back as a source, is fitted within
 /// it. Capped at a thousandth of the body's `size`, the face's step for reading sides, so a large
-/// tolerance (1 mm, say) does not read a curve that misses the face by that much as on it.
+/// tolerance (1 mm, say) does not read a curve that misses the face by that much as on it; a straight
+/// offset is fitted within the same, so that what strays from the face is not what left it.
 fn on_face_reading(alone: bool, measure: OffsetMeasure, tolerance: f64, size: f64) -> f64 {
     if alone && measure == OffsetMeasure::Surface { 0.0 } else { tolerance.min(size * 1e-3) }
 }

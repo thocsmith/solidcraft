@@ -30,8 +30,8 @@
 
 use super::curve::Curve;
 use super::geodesic_offset::{
-    fitted, geodesic_end, geodesic_leg, geodesic_shot, station_params, unfolded, GeodesicError,
-    GeodesicOffset, Overrun, Result, Side,
+    fitted, geodesic_end, geodesic_leg, geodesic_shot, station_params, unfolded, FitRead,
+    GeodesicError, GeodesicOffset, Overrun, Result, Side,
 };
 use super::straight_offset::{straight_end, straight_faces, Faces, Measure, Shot};
 use crate::error::SolidError;
@@ -190,6 +190,7 @@ pub fn geodesic_offset_across(
         },
         |t| Ok(end_at(t)?.0),
         tolerance,
+        FitRead::of(measure),
     )?;
     let mut ends: Vec<StationEnd> = shot
         .borrow()
