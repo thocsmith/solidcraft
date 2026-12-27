@@ -845,6 +845,33 @@ fn nearest(reads: &[Read], s: &Shared, span: [f64; 2], beyond: &[&BTreeSet<usize
     found
 }
 
+/// How far off along the part `a` of a polyline its crossing with the part `b` of another may be, the two
+/// lying up to `within` from the curves they stand for: the flatter they cross, the farther, but no
+/// farther than the shorter of the two parts is long.
+fn off_along((a, b): (Place, Place), (c, d): (Place, Place), within: f64) -> f64 {
+    let across = cross2(unit(sub2(b, a)), unit(sub2(d, c))).abs();
+    let along = within / across.max(f64::MIN_POSITIVE);
+    along.min(dist(a, b)).min(dist(c, d)).max(within)
+}
+
+/// The places where a curve is split, in order along it, each with how far off it may be: those that
+/// may be one place, or are nearer to each other than `near`, once, where it is known best. So it is
+/// the same place whichever way the curve runs, and on each of the curves that cross there.
+fn one_each(splits: Vec<(f64, f64)>, long: &dyn Fn(f64, f64) -> f64, near: f64) -> Vec<f64> {
+    let mut found: Vec<(f64, f64)> = Vec::new();
+    for (at, off) in splits {
+        match found.last_mut() {
+            Some(last) if long(last.0, at) <= near.max(last.1 + off) => {
+                if off < last.1 {
+                    *last = (at, off);
+                }
+            }
+            _ => found.push((at, off)),
+        }
+    }
+    found.into_iter().map(|(at, _)| at).collect()
+}
+
 /// Whether a way in a chart of a sheet (the sheet, the chart, from where to where) runs straight on
 /// in space: at its end it is turned less than 45 degrees from where it started.
 pub type Straight<'a> = &'a dyn Fn(usize, usize, [Place; 2]) -> Result<bool>;
@@ -934,8 +961,11 @@ pub fn stretches(
                     continue;
                 };
                 for (i, part) in parts(&line).enumerate() {
-                    let on = parts(theirs).filter_map(|t| crossing(part, t, [false, false]));
-                    splits.extend(on.map(|t| (i as f64 + t, s.within + z.within)));
+                    let on = parts(theirs).filter_map(|t| {
+                        let at = crossing(part, t, [false, false])?;
+                        Some((i as f64 + at, off_along(part, t, s.within + z.within)))
+                    });
+                    splits.extend(on);
                 }
             }
         }
@@ -952,14 +982,9 @@ pub fn stretches(
             length(&way)
         };
         let from = taken.stretches.len();
-        let (mut start, mut off) = (0.0, 0.0);
-        for (end, by) in splits {
-            // Shorter than this is one place: the next split decides.
-            if long(start, end) <= (10.0 * near).max(off + by) {
-                continue;
-            }
-            let span = [start, end];
-            (start, off) = (end, by);
+        let splits = one_each(splits, &long, 10.0 * near);
+        for (start, end) in splits.iter().zip(splits.iter().skip(1)) {
+            let span = [*start, *end];
             let Some(gone) = away.get(of) else { continue };
             let (Some(a), Some(b)) = (
                 stands(&reads, shared, of, 0, span, gone),

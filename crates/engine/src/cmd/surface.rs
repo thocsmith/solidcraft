@@ -14089,24 +14089,34 @@ mod tests {
         }
     }
 
-    /// Four sheets of which three meet along one line and all in one corner, (-12, -12, 0), stitched in
-    /// each of the 24 orders: a base 60 × 60; `Wall` on y = -12 from x = -12 to 38, 3 to 15 high;
-    /// `Lean` from that line, x -32…18, leaning 20° to y > -12, 3 to 15 along it; `End` on x = -12, y
-    /// -12…8, z -5…7. The base keeps 42 × 42, `Wall` 50 × 15, `Lean` 30 × 15 and `End` what is past
-    /// `Lean`, 20 × 7 - 49 / 2 tan 20°. 0.75.0 sews them or fails by the order.
+    /// Four sheets of which three meet along one line and all in one corner, (-12, -12, 0), in each of the
+    /// 24 orders: a base 60 × 60; `Wall` on y = -12 from x = -12 to 38, 3 to 15 high; `Lean` from that
+    /// line, x -32 to 18 or 30, leaning 20° to y > -12, 3 to 15 along it; `End` on x = -12, y -12…8, z
+    /// -5…7. The base keeps 42 × 42, `Wall` 50 × 15, `Lean` 30 × 15 or 42 × 15 and `End` what is past
+    /// `Lean`, 20 × 7 - 49 / 2 tan 20°.
+    ///
+    /// Stitched only where `Lean` goes as far as the base does. Where it ends before, Stitch refuses the
+    /// four in some orders, the pieces drawn by hand too (#40134).
     #[cfg(feature = "solidcore")]
     #[test]
     fn list_trim_stitches_four_sheets_that_meet_in_a_corner_in_every_order() {
         let (sin, cos) = (20f64.to_radians().det_sin(), 20f64.to_radians().det_cos());
         let at =
             [("Base", [-4.0, 1.0, 0.0]), ("Wall", [9.0, -12.0, 11.0]), ("Lean", [-3.0, -12.0 + 12.0 * sin, 12.0 * cos]), ("End", [-12.0, -4.0, 3.0])];
-        let want = 1764.0 + 750.0 + 450.0 + 140.0 - 24.5 * sin / cos;
+        let draw = |s: &mut Session, long: f64| {
+            sheet(s, "XY", "Base", [-30.0, -30.0], [30.0, 30.0]);
+            upright_sheet(s, "Wall", [-12.0, -12.0], [38.0, -12.0], [3.0, 15.0]);
+            sheet_on(s, "Lean", [-32.0, -12.0 + 3.0 * sin, 3.0 * cos], [1.0, 0.0, 0.0], [0.0, sin, cos], [long, 12.0]);
+            upright_sheet(s, "End", [-12.0, -12.0], [-12.0, 8.0], [-5.0, 7.0]);
+        };
+        let end = 140.0 - 24.5 * sin / cos;
+        for (long, lean) in [(50.0, 450.0), (62.0, 630.0)] {
+            cuts_in_every_order(&format!("Lean {long}"), |s| draw(s, long), &at, &[1764.0, 750.0, lean, end], true, |_| 1e-3);
+        }
+        let want = 1764.0 + 750.0 + 630.0 + end;
         for order in every_order(4) {
             let mut s = Session::default();
-            sheet(&mut s, "XY", "Base", [-30.0, -30.0], [30.0, 30.0]);
-            upright_sheet(&mut s, "Wall", [-12.0, -12.0], [38.0, -12.0], [3.0, 15.0]);
-            sheet_on(&mut s, "Lean", [-32.0, -12.0 + 3.0 * sin, 3.0 * cos], [1.0, 0.0, 0.0], [0.0, sin, cos], [50.0, 12.0]);
-            upright_sheet(&mut s, "End", [-12.0, -12.0], [-12.0, 8.0], [-5.0, 7.0]);
+            draw(&mut s, 62.0);
             let listed: Vec<(&str, [f64; 3])> = order.iter().map(|k| at[*k]).collect();
             let made = s.execute("surface.trim", &list_trim(&listed, true)).unwrap_or_else(|e| panic!("{order:?}: {e}"));
             assert_eq!(s.world_state().unwrap().bodies.len(), 1, "{order:?}: {made}");
@@ -14596,8 +14606,9 @@ mod tests {
     /// - A sheet on x = 10 through the base, z -20…20, that keeps what is above it, and a level one
     ///   5 under its lower side: that part is cut away, so the two don't meet. 30 × 30 and 30 × 20;
     ///   the level one stays 40 × 30, with a warning.
-    /// - The same with a sheet on y = 30, z -25…20, that stands on the level one: now that one is
-    ///   met, by it alone, and both keep what they have, 40 × 30 and 30 × 20.
+    /// - The same with a sheet on y = 30, z -25…20, that stands on the level one: both are met now, and
+    ///   the areas are the same. But that sheet too keeps only what is above the base, z 0…20, so the
+    ///   level one shares no edge with what is left of any, and the warning says that.
     #[cfg(feature = "solidcore")]
     #[test]
     fn list_trim_judges_a_sheet_beside_or_under_a_base_by_what_is_kept() {
@@ -14631,7 +14642,13 @@ mod tests {
         let at = [("Base", [30.0, 15.0, 0.0]), ("Through", [10.0, 15.0, 10.0]), ("Under", [30.0, 15.0, -25.0]), ("Back", [30.0, 30.0, 10.0])];
         let areas = [("Base", 900.0), ("Through", 600.0), ("Under", 1200.0), ("Back", 600.0)];
         keeps("under", under(false), &at[..3], &areas[..3], true);
-        keeps("under, met", under(true), &at, &areas, false);
+        keeps("under, met", under(true), &at, &areas, true);
+        let mut s = Session::default();
+        under(true)(&mut s);
+        let mut trim = list_trim(&at, true);
+        trim["stitch"] = json!(false);
+        let made = run(&mut s, "surface.trim", trim);
+        assert!(made["warning"].as_str().unwrap_or_default().starts_with("`Under` shares no edge with the others"), "{made}");
     }
 
     /// A base x and y -10…40 with a hole x 15…25, y -5…5, and sheets on y = 0 and x = 0 that stand on
