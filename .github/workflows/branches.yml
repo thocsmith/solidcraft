@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"b40663c","sha":"74a449732224eacd3e816a0aad08eee11ef23859","rows":["chk","smlib","new","surf","blend","rv","eng-new","eng-surf","known-36953","ref-of-40663","doc","weld","integ","clip","panic","stub","cli","grid","probe","picks","whole","whole-fails","no-open","no-open-fails","by-points","by-points-fails","base-src","base-cli","base-probe","base-picks","undo-end","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]}]
+        include: [{"run":"shrk63e","sha":"559f77384657f74b46069837af4676bd6344ac7e","rows":["chk","sc-chk","kern","ops","replay","smlib","adapter","eng","doc","versions","sc-clip","clip","panic","fmt-sc","fmt","without-the-checks-MUST-FAIL","pieces-unchecked-MUST-FAIL","old-kernel-MUST-FAIL","old-trace-MUST-FAIL","old-search-MUST-FAIL","old-step-MUST-FAIL","seam-uncut-MUST-FAIL","seam-end-MUST-FAIL","asked-length-MUST-FAIL","offset-whole-MUST-FAIL","outline-long-MUST-FAIL","seam-end-off-MUST-FAIL","seam-cases","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]},{"run":"shrk96e","sha":"8f9cee3570d27e88e0c1608a9c9f3609fd947ded","rows":["chk","sc-chk","kern","ops","replay","smlib","adapter","eng","doc","versions","sc-clip","clip","panic","fmt-sc","fmt","without-the-checks-MUST-FAIL","pieces-unchecked-MUST-FAIL","old-kernel-MUST-FAIL","old-trace-MUST-FAIL","old-search-MUST-FAIL","old-step-MUST-FAIL","seam-uncut-MUST-FAIL","seam-end-MUST-FAIL","asked-length-MUST-FAIL","offset-whole-MUST-FAIL","outline-long-MUST-FAIL","seam-end-off-MUST-FAIL","seam-cases","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -241,18 +241,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[47] }}
         working-directory: src
         run: $ROW 47
-      - name: ${{ matrix.rows[48] }}
-        if: ${{ !cancelled() && matrix.rows[48] }}
-        working-directory: src
-        run: $ROW 48
-      - name: ${{ matrix.rows[49] }}
-        if: ${{ !cancelled() && matrix.rows[49] }}
-        working-directory: src
-        run: $ROW 49
-      - name: ${{ matrix.rows[50] }}
-        if: ${{ !cancelled() && matrix.rows[50] }}
-        working-directory: src
-        run: $ROW 50
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
