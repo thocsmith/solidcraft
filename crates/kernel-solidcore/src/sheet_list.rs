@@ -9,11 +9,12 @@
 //! were continued ([`met_as_grown`]): the ones that are cut, and that cut.
 
 use solidcore_record::Vec3;
+use solidcraft_kernel_api::op_values::EndShort;
 use solidcraft_smlib::trim::{Kind, Listed, Meeting, Meets, Note};
 
 use crate::body::Body;
 use crate::distance::Members;
-use crate::surface_trim::{check_keep, distance_to, on_one_surface, point_words, touch_of};
+use crate::surface_trim::{check_keep, distance_to, ends_turned_away, on_one_surface, point_words, touch_of};
 use crate::{KernelError, Result, TrimKeep};
 
 /// One sheet of a list trimmed by one another, over solidcore's body.
@@ -26,7 +27,9 @@ const REACHED: f64 = 2e-3;
 
 /// How the sheets of a list trimmed by one another meet, and each sheet continued, with `extend`,
 /// where it stops short of another it is to meet. The same in every order of the list. A sheet
-/// that meets none of the others is cut by none, and a note names it.
+/// that meets none of the others is cut by none, and a note names it. With `extend` it also says
+/// which ends of a sheet of several surfaces head toward another sheet but turn away before it
+/// ([`ends_turned_away`]): the decision, which goes by the lines two sheets share, knows nothing there.
 ///
 /// # Errors
 /// [`KernelError::Invalid`], naming the sheet: a solid; one that can't be continued.
@@ -42,6 +45,8 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
     let one_surface: Vec<bool> = listed.iter().map(|s| on_one_surface(s.body)).collect();
     let (met, grown) = met_as_grown(listed, &one_surface, extend)?;
     let name = |k: usize| listed.get(k).map_or("", |s| s.name);
+    // The pairs a note says stay apart already.
+    let apart: Vec<[usize; 2]> = met.notes.iter().filter(|n| n.kind != Kind::Open).map(|n| n.sheets).collect();
     let mut notes: Vec<String> = Vec::new();
     // Two sides that end at one corner say the same.
     for note in met.notes.iter().map(|n| words(n, name, extend)) {
@@ -57,7 +62,20 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
     for (k, _) in alone.iter().enumerate().filter(|(_, a)| **a) {
         notes.push(format!("`{}` meets none of the other surfaces and is left as it is", name(k)));
     }
-    Ok(SheetsMeeting { grown, cut_by, one_surface, ends_at, alone, notes })
+    let mut short = Vec::new();
+    // One on a single surface cuts with all of it, so a side of it that ends short leaves no cut out.
+    let folded = |of: usize| extend && one_surface.get(of) == Some(&false) && alone.get(of) == Some(&false);
+    for (of, sheet) in listed.iter().enumerate().filter(|(of, _)| folded(*of)) {
+        for (toward, other) in listed.iter().enumerate() {
+            let told = apart.contains(&[of, toward]) || apart.contains(&[toward, of]);
+            if toward == of || told || alone.get(toward) != Some(&false) {
+                continue;
+            }
+            let ends = ends_turned_away(sheet.body, other.body, one_surface.get(toward) == Some(&true))?;
+            short.extend(ends.into_iter().map(|side| EndShort { of, toward, side }));
+        }
+    }
+    Ok(SheetsMeeting { grown, cut_by, one_surface, ends_at, alone, notes, short })
 }
 
 /// How the sheets `bodies`, to keep the points of `listed`, meet as solidcore decides it, with only the
@@ -170,7 +188,7 @@ fn words<'a>(note: &Note, name: impl Fn(usize) -> &'a str, extend: bool) -> Stri
 
 #[cfg(test)]
 mod tests {
-    use solidcore_record::{Loop2, Plane, Region2, Vec2};
+    use solidcore_record::{Loop2, Plane, Region2, Seg2, Vec2};
     use solidcraft_geom::PlaneGeom;
 
     use super::*;
@@ -179,6 +197,32 @@ mod tests {
     fn rect(plane: &Plane, [u0, v0]: [f64; 2], [u1, v1]: [f64; 2]) -> Body {
         let outer = Loop2::polygon(&[Vec2::new(u0, v0), Vec2::new(u1, v0), Vec2::new(u1, v1), Vec2::new(u0, v1)]);
         crate::patch_region(plane, &Region2 { outer, holes: vec![] }).unwrap()
+    }
+
+    /// An end that turns away before it gets to the sheet it heads toward is told, one that gets there
+    /// isn't: in x and z, a sheet from (−7, 1) to (0, 8) and on along the arc about (3, 5) of radius
+    /// 3√2 to (6, 2). The circle's lowest place is z = 5 − 3√2 = 0.757, so over a floor at z = 0 the
+    /// arc's end is told, by its middle, and over one at z = 0.8 it isn't. The line's end reaches
+    /// both. A sheet of flat faces alone is told of nowhere.
+    #[test]
+    fn an_end_that_turns_away_before_the_sheet_it_heads_toward_is_told() {
+        let across = Plane::new(Vec3::new(0.0, 8.0, 0.0), Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 1.0)).unwrap();
+        let line = |a: [f64; 2], b: [f64; 2]| Seg2::Line { a: Vec2::new(a[0], a[1]), b: Vec2::new(b[0], b[1]) };
+        let turn = std::f64::consts::PI;
+        let arc = Seg2::Arc { center: Vec2::new(3.0, 5.0), radius: 3.0 * 2f64.sqrt(), start: 0.75 * turn, sweep: -turn };
+        let hook = crate::extrude_sheet(&across, &[vec![line([-7.0, 1.0], [0.0, 8.0]), arc]], 0.0, 6.0).unwrap();
+        let bent = crate::extrude_sheet(&across, &[vec![line([-7.0, 1.0], [0.0, 8.0]), line([0.0, 8.0], [6.0, 2.0])]], 0.0, 6.0).unwrap();
+        let floor = |z: f64| {
+            rect(&Plane::new(Vec3::new(0.0, 0.0, z), Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0)).unwrap(), [-20.0, 2.0], [20.0, 8.0])
+        };
+        let told = ends_turned_away(&hook, &floor(0.0), true).unwrap();
+        let [end] = told.as_slice() else { panic!("{told:?}") };
+        assert!(end.at.is_some_and(|p| (p - Vec3::new(6.0, 5.0, 2.0)).len() < 1e-9), "{end:?}");
+        assert!(end.left_short.as_ref().is_some_and(|why| why.starts_with("it can't be continued to the other: ")), "{end:?}");
+        for (sheet, z) in [(&hook, 0.8), (&bent, 0.0)] {
+            let told = ends_turned_away(sheet, &floor(z), true).unwrap();
+            assert!(told.is_empty(), "z = {z}: {told:?}");
+        }
     }
 
     /// Two walls 3 over a base: stopped at its first check for a stop, half way and at its last, the

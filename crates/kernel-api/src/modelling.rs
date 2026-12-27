@@ -83,15 +83,32 @@ pub enum ChamferSide {
 /// Which sides of a surface that stops short of another it is extended at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShortSides {
-    /// Every one the other is cut along.
+    /// Every one that comes to the other: along a line the other is cut on, or down on the other
+    /// itself where the surface cuts it only as far as it reaches; or up to a side of the other that
+    /// stops short too, both extended until they meet.
     Every,
     /// The one nearest the other alone.
     Nearest,
 }
 
+/// What of the other surface is at a [`FurtherSide`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OtherThere {
+    /// A line it is cut along: the surface lies on one surface, which cuts with all of itself,
+    /// extended, also where its sides stop short.
+    Cut,
+    /// The other as it was: the surface's faces lie on several surfaces, and it cuts only where it
+    /// reaches.
+    Uncut,
+    /// A side of it that stops short as well: both are extended until they meet.
+    Short,
+    /// As [`OtherThere::Uncut`], left short, but a side of the other stops short there as well, and
+    /// the two would meet, both extended. What the trim says in words of the sides left free names it.
+    Free,
+}
+
 /// A side of a surface besides the one nearest another ([`ShortSides::Nearest`]) that stops short
-/// of a line the other is cut along, or of a side of the other that stops short too: what a trim
-/// that extends every side made of it.
+/// of the other: what a trim that extends every side made of it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FurtherSide {
     /// Which of the two surfaces it is a side of, as the trim's messages name it (`first`,
@@ -102,37 +119,51 @@ pub struct FurtherSide {
     pub at: Option<Vec3>,
     /// Why the surface is not extended there; `None` where it is.
     pub left_short: Option<String>,
-    /// Whether the surface is not extended at its side nearest the other: that side would come
-    /// down beside the other and meet nothing, so extended there alone the two don't meet.
+    /// Whether the surface is not extended at its side nearest the other: that side can't be, or
+    /// would come down beside the other and meet nothing, so extended there alone the two don't
+    /// meet.
     pub nearest_let_go: bool,
-    /// Whether the other is cut along a line there; where not, the other stops short at this side
-    /// as well, and both are extended until they meet.
-    pub other_cut: bool,
+    /// What of the other is there.
+    pub there: OtherThere,
 }
 
 impl FurtherSide {
-    /// What a feature says where the surface is left short at this side: which side, why, and that
-    /// the two don't meet there. `None` where it is extended.
+    /// What a feature says where the surface is left short at this side: which side and why, and
+    /// where the other is cut there, that the two don't meet. `None` where it is extended, and
+    /// where the trim's own words say so ([`OtherThere::Free`]).
     #[must_use]
     pub fn note(&self) -> Option<String> {
+        if self.there == OtherThere::Free {
+            return None;
+        }
+        self.note_between(&format!("the {} surface", self.surface), "the other")
+    }
+
+    /// [`FurtherSide::note`] with the surface called `surface` and the other one `other`, as a
+    /// feature of more than two bodies has to name them, whose trims' own words it doesn't show:
+    /// also where those say so.
+    #[must_use]
+    pub fn note_between(&self, surface: &str, other: &str) -> Option<String> {
         let why = self.left_short.as_ref()?;
         let at = self.at.map_or_else(|| "another side".to_string(), |p| format!("its side at ({:.3}, {:.3}, {:.3})", p.x, p.y, p.z));
-        if !self.other_cut {
-            return Some(format!(
-                "the {} surface is extended at one side only: {at} stops short of the other too, as the other does there, but both are left short: {why}",
-                self.surface
-            ));
-        }
-        Some(format!(
-            "the {} surface is extended at one side only: {at} stops short of the other too, where the other is cut, but is left short: {why}; \
-             the other's cut there has no edge to meet",
-            self.surface
-        ))
+        Some(match self.there {
+            OtherThere::Cut => format!(
+                "{surface} is extended at one side only: {at} stops short of {other} too, where {other} is cut, but is left short: {why}; \
+                 {other}'s cut there has no edge to meet"
+            ),
+            OtherThere::Uncut => format!("{surface} is not extended at every side: {at} heads toward {other} too, but is left short: {why}"),
+            OtherThere::Short => format!(
+                "{surface} is extended at one side only: {at} stops short of {other} too, as {other} does there, but both are left short: {why}"
+            ),
+            OtherThere::Free => format!(
+                "{surface} is not extended at every side: {at} heads toward {other} too, as {other} does there, but both are left short: {why}"
+            ),
+        })
     }
 }
 
 /// Which of an edge's two faces an unequal chamfer's first size is along: the one whose outward
-/// normal, at the middle of the edge, leans most along a direction.
+/// normal, at the middle of the edge, leans most along a direction, or the one sewn from a surface.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FirstFace {
     /// The direction, in the body's coordinates. `None`: their +Z, and where the two faces lean
@@ -143,12 +174,15 @@ pub struct FirstFace {
     pub along: Option<Vec3>,
     /// The other face instead, also where the two lean alike.
     pub flip: bool,
+    /// On a body sewn from two surfaces, the one (the stitch's operand) whose face takes the size
+    /// at every edge between them, whichever way the faces lean: `along` is not read.
+    pub sewn_from: Option<usize>,
 }
 
 impl From<bool> for FirstFace {
     /// The face that looks most along the body's +Z, the other with `flip`.
     fn from(flip: bool) -> Self {
-        FirstFace { along: None, flip }
+        FirstFace { flip, ..Self::default() }
     }
 }
 
