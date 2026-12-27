@@ -1,0 +1,2669 @@
+{
+ "cases": [
+  {
+   "name": "36722 trim level",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "S1"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        -10
+       ],
+       [
+        30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "S1",
+      "curves": [
+       "s1"
+      ],
+      "distance": 20,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "Wall",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        15
+       ],
+       "normal": [
+        0,
+        0,
+        1
+       ]
+      },
+      "keep": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "model.control_net",
+     "params": {
+      "body": "Wall",
+      "face": {
+       "index": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "36722 trim across",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "S1"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        -10
+       ],
+       [
+        30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "S1",
+      "curves": [
+       "s1"
+      ],
+      "distance": 20,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "Wall",
+      "plane": {
+       "origin": [
+        15,
+        0,
+        0
+       ],
+       "normal": [
+        1,
+        0,
+        0
+       ]
+      },
+      "keep": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "model.control_net",
+     "params": {
+      "body": "Wall",
+      "face": {
+       "index": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "36722 trim slanted",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "S1"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        -10
+       ],
+       [
+        30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "S1",
+      "curves": [
+       "s1"
+      ],
+      "distance": 20,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "Wall",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        15
+       ],
+       "normal": [
+        0.1,
+        0,
+        1
+       ]
+      },
+      "keep": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "model.control_net",
+     "params": {
+      "body": "Wall",
+      "face": {
+       "index": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "36722 trim level then extend",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "S1"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        -10
+       ],
+       [
+        30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "S1",
+      "curves": [
+       "s1"
+      ],
+      "distance": 20,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "Wall",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        15
+       ],
+       "normal": [
+        0,
+        0,
+        1
+       ]
+      },
+      "keep": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Wall",
+      "edges": [
+       [
+        15,
+        0,
+        15
+       ]
+      ],
+      "distance": 5
+     }
+    },
+    {
+     "command": "model.control_net",
+     "params": {
+      "body": "Wall",
+      "face": {
+       "index": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "36722 trim level then untrim",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "S1"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        -10
+       ],
+       [
+        30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "S1",
+      "curves": [
+       "s1"
+      ],
+      "distance": 20,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "Wall",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        15
+       ],
+       "normal": [
+        0,
+        0,
+        1
+       ]
+      },
+      "keep": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.untrim",
+     "params": {
+      "face": {
+       "body": "Wall",
+       "point": [
+        0,
+        0,
+        0
+       ]
+      },
+      "outer": true,
+      "in_place": true
+     }
+    },
+    {
+     "command": "model.control_net",
+     "params": {
+      "body": "Wall",
+      "face": {
+       "index": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "36722 extend up to a plane",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "S1"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        -10
+       ],
+       [
+        30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "S1",
+      "curves": [
+       "s1"
+      ],
+      "distance": 20,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Wall",
+      "edges": [
+       [
+        15,
+        0,
+        20
+       ]
+      ],
+      "up_to": {
+       "origin": [
+        0,
+        0,
+        25
+       ],
+       "normal": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "model.control_net",
+     "params": {
+      "body": "Wall",
+      "face": {
+       "index": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "36722 split level",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "S1"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        -10
+       ],
+       [
+        30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "S1",
+      "curves": [
+       "s1"
+      ],
+      "distance": 20,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "solid.split_face",
+     "params": {
+      "body": "Wall",
+      "faces": [
+       [
+        0,
+        0,
+        0
+       ]
+      ],
+      "plane": {
+       "origin": [
+        0,
+        0,
+        15
+       ],
+       "normal": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "model.control_net",
+     "params": {
+      "body": "Wall",
+      "face": {
+       "index": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "36722 split slanted",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "S1"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        -10
+       ],
+       [
+        30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "S1",
+      "curves": [
+       "s1"
+      ],
+      "distance": 20,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "solid.split_face",
+     "params": {
+      "body": "Wall",
+      "faces": [
+       [
+        0,
+        0,
+        0
+       ]
+      ],
+      "plane": {
+       "origin": [
+        0,
+        0,
+        15
+       ],
+       "normal": [
+        0.1,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "model.control_net",
+     "params": {
+      "body": "Wall",
+      "face": {
+       "index": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "36722 half turn trimmed level",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XZ",
+      "name": "S1"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        10,
+        0
+       ],
+       [
+        20,
+        10
+       ],
+       [
+        5,
+        20
+       ],
+       [
+        12,
+        30
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.revolve",
+     "params": {
+      "sketch": "S1",
+      "curves": [
+       "s1"
+      ],
+      "axis": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "dir": [
+        0,
+        0,
+        1
+       ]
+      },
+      "angle": 180,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "Wall",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -15
+       ],
+       "normal": [
+        0,
+        0,
+        1
+       ]
+      },
+      "keep": [
+       13,
+       0,
+       -2
+      ]
+     }
+    },
+    {
+     "command": "model.control_net",
+     "params": {
+      "body": "Wall",
+      "face": {
+       "index": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "36722 half turn trimmed along",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XZ",
+      "name": "S1"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        10,
+        0
+       ],
+       [
+        20,
+        10
+       ],
+       [
+        5,
+        20
+       ],
+       [
+        12,
+        30
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.revolve",
+     "params": {
+      "sketch": "S1",
+      "curves": [
+       "s1"
+      ],
+      "axis": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "dir": [
+        0,
+        0,
+        1
+       ]
+      },
+      "angle": 180,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "Wall",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "normal": [
+        1,
+        0,
+        0
+       ]
+      },
+      "keep": [
+       13,
+       0,
+       2
+      ]
+     }
+    },
+    {
+     "command": "model.control_net",
+     "params": {
+      "body": "Wall",
+      "face": {
+       "index": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "36722 full turn trimmed level",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XZ",
+      "name": "S1"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        10,
+        0
+       ],
+       [
+        20,
+        10
+       ],
+       [
+        5,
+        20
+       ],
+       [
+        12,
+        30
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.revolve",
+     "params": {
+      "sketch": "S1",
+      "curves": [
+       "s1"
+      ],
+      "axis": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "dir": [
+        0,
+        0,
+        1
+       ]
+      },
+      "angle": 360,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "Wall",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -15
+       ],
+       "normal": [
+        0,
+        0,
+        1
+       ]
+      },
+      "keep": [
+       13,
+       0,
+       -2
+      ]
+     }
+    },
+    {
+     "command": "model.control_net",
+     "params": {
+      "body": "Wall",
+      "face": {
+       "index": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "wall trimmed level",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "SWall"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        -10
+       ],
+       [
+        30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SWall",
+      "curves": [
+       "s1"
+      ],
+      "distance": 20,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "Wall",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        15
+       ],
+       "normal": [
+        0,
+        0,
+        1
+       ]
+      },
+      "keep": [
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "wall trimmed slanted",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "SWall"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        -10
+       ],
+       [
+        30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SWall",
+      "curves": [
+       "s1"
+      ],
+      "distance": 20,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "Wall",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        10
+       ],
+       "normal": [
+        0.2,
+        0,
+        1
+       ]
+      },
+      "keep": [
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "wall split level",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "SWall"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        -10
+       ],
+       [
+        30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SWall",
+      "curves": [
+       "s1"
+      ],
+      "distance": 20,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "solid.split_face",
+     "params": {
+      "body": "Wall",
+      "faces": [
+       [
+        0,
+        0,
+        0
+       ]
+      ],
+      "plane": {
+       "origin": [
+        0,
+        0,
+        15
+       ],
+       "normal": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "wall split slanted",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "SWall"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        -10
+       ],
+       [
+        30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SWall",
+      "curves": [
+       "s1"
+      ],
+      "distance": 20,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "solid.split_face",
+     "params": {
+      "body": "Wall",
+      "faces": [
+       [
+        0,
+        0,
+        0
+       ]
+      ],
+      "plane": {
+       "origin": [
+        0,
+        0,
+        10
+       ],
+       "normal": [
+        0.2,
+        0,
+        1
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "wall extended",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "SWall"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        -10
+       ],
+       [
+        30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SWall",
+      "curves": [
+       "s1"
+      ],
+      "distance": 20,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Wall",
+      "edges": [
+       [
+        15,
+        0,
+        20
+       ]
+      ],
+      "distance": 5
+     }
+    }
+   ]
+  },
+  {
+   "name": "loft trimmed level",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "L0"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        -10
+       ],
+       [
+        30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "construct.plane.offset",
+     "params": {
+      "base": "XY",
+      "offset": 10,
+      "name": "P1"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "P1",
+      "name": "L1"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        6
+       ],
+       [
+        10,
+        -4
+       ],
+       [
+        20,
+        12
+       ],
+       [
+        30,
+        2
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "construct.plane.offset",
+     "params": {
+      "base": "XY",
+      "offset": 20,
+      "name": "P2"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "P2",
+      "name": "L2"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        -3
+       ],
+       [
+        10,
+        9
+       ],
+       [
+        20,
+        1
+       ],
+       [
+        30,
+        8
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "construct.plane.offset",
+     "params": {
+      "base": "XY",
+      "offset": 30,
+      "name": "P3"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "P3",
+      "name": "L3"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        4
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        20,
+        -6
+       ],
+       [
+        30,
+        -2
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "L0",
+        "curves": [
+         "s1"
+        ]
+       },
+       {
+        "sketch": "L1",
+        "curves": [
+         "s1"
+        ]
+       },
+       {
+        "sketch": "L2",
+        "curves": [
+         "s1"
+        ]
+       },
+       {
+        "sketch": "L3",
+        "curves": [
+         "s1"
+        ]
+       }
+      ],
+      "body_name": "Skin"
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "Skin",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        15
+       ],
+       "normal": [
+        0,
+        0,
+        1
+       ]
+      },
+      "keep": [
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "loft trimmed across",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "L0"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        -10
+       ],
+       [
+        30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "construct.plane.offset",
+     "params": {
+      "base": "XY",
+      "offset": 10,
+      "name": "P1"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "P1",
+      "name": "L1"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        6
+       ],
+       [
+        10,
+        -4
+       ],
+       [
+        20,
+        12
+       ],
+       [
+        30,
+        2
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "construct.plane.offset",
+     "params": {
+      "base": "XY",
+      "offset": 20,
+      "name": "P2"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "P2",
+      "name": "L2"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        -3
+       ],
+       [
+        10,
+        9
+       ],
+       [
+        20,
+        1
+       ],
+       [
+        30,
+        8
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "construct.plane.offset",
+     "params": {
+      "base": "XY",
+      "offset": 30,
+      "name": "P3"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "P3",
+      "name": "L3"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        4
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        20,
+        -6
+       ],
+       [
+        30,
+        -2
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "L0",
+        "curves": [
+         "s1"
+        ]
+       },
+       {
+        "sketch": "L1",
+        "curves": [
+         "s1"
+        ]
+       },
+       {
+        "sketch": "L2",
+        "curves": [
+         "s1"
+        ]
+       },
+       {
+        "sketch": "L3",
+        "curves": [
+         "s1"
+        ]
+       }
+      ],
+      "body_name": "Skin"
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "Skin",
+      "plane": {
+       "origin": [
+        15,
+        0,
+        0
+       ],
+       "normal": [
+        1,
+        0,
+        0
+       ]
+      },
+      "keep": [
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "loft split across",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "L0"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        -10
+       ],
+       [
+        30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "construct.plane.offset",
+     "params": {
+      "base": "XY",
+      "offset": 10,
+      "name": "P1"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "P1",
+      "name": "L1"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        6
+       ],
+       [
+        10,
+        -4
+       ],
+       [
+        20,
+        12
+       ],
+       [
+        30,
+        2
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "construct.plane.offset",
+     "params": {
+      "base": "XY",
+      "offset": 20,
+      "name": "P2"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "P2",
+      "name": "L2"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        -3
+       ],
+       [
+        10,
+        9
+       ],
+       [
+        20,
+        1
+       ],
+       [
+        30,
+        8
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "construct.plane.offset",
+     "params": {
+      "base": "XY",
+      "offset": 30,
+      "name": "P3"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "P3",
+      "name": "L3"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        4
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        20,
+        -6
+       ],
+       [
+        30,
+        -2
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "L0",
+        "curves": [
+         "s1"
+        ]
+       },
+       {
+        "sketch": "L1",
+        "curves": [
+         "s1"
+        ]
+       },
+       {
+        "sketch": "L2",
+        "curves": [
+         "s1"
+        ]
+       },
+       {
+        "sketch": "L3",
+        "curves": [
+         "s1"
+        ]
+       }
+      ],
+      "body_name": "Skin"
+     }
+    },
+    {
+     "command": "solid.split_face",
+     "params": {
+      "body": "Skin",
+      "faces": [
+       [
+        0,
+        0,
+        0
+       ]
+      ],
+      "plane": {
+       "origin": [
+        15,
+        0,
+        0
+       ],
+       "normal": [
+        1,
+        0,
+        0
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "loft trimmed slanted",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "L0"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        -10
+       ],
+       [
+        30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "construct.plane.offset",
+     "params": {
+      "base": "XY",
+      "offset": 10,
+      "name": "P1"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "P1",
+      "name": "L1"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        6
+       ],
+       [
+        10,
+        -4
+       ],
+       [
+        20,
+        12
+       ],
+       [
+        30,
+        2
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "construct.plane.offset",
+     "params": {
+      "base": "XY",
+      "offset": 20,
+      "name": "P2"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "P2",
+      "name": "L2"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        -3
+       ],
+       [
+        10,
+        9
+       ],
+       [
+        20,
+        1
+       ],
+       [
+        30,
+        8
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "construct.plane.offset",
+     "params": {
+      "base": "XY",
+      "offset": 30,
+      "name": "P3"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "P3",
+      "name": "L3"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        4
+       ],
+       [
+        10,
+        0
+       ],
+       [
+        20,
+        -6
+       ],
+       [
+        30,
+        -2
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.loft",
+     "params": {
+      "sections": [
+       {
+        "sketch": "L0",
+        "curves": [
+         "s1"
+        ]
+       },
+       {
+        "sketch": "L1",
+        "curves": [
+         "s1"
+        ]
+       },
+       {
+        "sketch": "L2",
+        "curves": [
+         "s1"
+        ]
+       },
+       {
+        "sketch": "L3",
+        "curves": [
+         "s1"
+        ]
+       }
+      ],
+      "body_name": "Skin"
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "Skin",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        12
+       ],
+       "normal": [
+        0.3,
+        0,
+        1
+       ]
+      },
+      "keep": [
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "lens split level",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "L"
+     }
+    },
+    {
+     "command": "sketch.spline.fit_point",
+     "params": {
+      "points": [
+       [
+        60,
+        0
+       ],
+       [
+        70,
+        8
+       ],
+       [
+        80,
+        0
+       ],
+       [
+        70,
+        -8
+       ],
+       [
+        60,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "L",
+      "distance": 20,
+      "body_name": "Lens"
+     }
+    },
+    {
+     "command": "solid.split_face",
+     "params": {
+      "body": "Lens",
+      "faces": [
+       [
+        60,
+        0,
+        10
+       ]
+      ],
+      "plane": {
+       "origin": [
+        0,
+        0,
+        8
+       ],
+       "normal": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "half turn trimmed",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XZ",
+      "name": "T"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        10,
+        0
+       ],
+       [
+        20,
+        10
+       ],
+       [
+        5,
+        20
+       ],
+       [
+        12,
+        30
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.revolve",
+     "params": {
+      "sketch": "T",
+      "curves": [
+       "s1"
+      ],
+      "axis": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "dir": [
+        0,
+        0,
+        1
+       ]
+      },
+      "angle": 180,
+      "body_name": "Turn"
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "Turn",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -15
+       ],
+       "normal": [
+        0,
+        0,
+        1
+       ]
+      },
+      "keep": [
+       13,
+       0,
+       -2
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "turned over then split",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "SWall"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        -10
+       ],
+       [
+        30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SWall",
+      "curves": [
+       "s1"
+      ],
+      "distance": 20,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "Wall",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        15
+       ],
+       "normal": [
+        0.1,
+        0,
+        1
+       ]
+      },
+      "keep": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.reverse_normal",
+     "params": {
+      "body": "Wall"
+     }
+    },
+    {
+     "command": "solid.split_face",
+     "params": {
+      "body": "Wall",
+      "faces": [
+       [
+        0,
+        0,
+        0
+       ]
+      ],
+      "plane": {
+       "origin": [
+        15,
+        0,
+        0
+       ],
+       "normal": [
+        1,
+        0,
+        0
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "trimmed then extended",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "SWall"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        -10
+       ],
+       [
+        30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SWall",
+      "curves": [
+       "s1"
+      ],
+      "distance": 20,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "Wall",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        15
+       ],
+       "normal": [
+        0,
+        0,
+        1
+       ]
+      },
+      "keep": [
+       0,
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "Wall",
+      "edges": [
+       [
+        15,
+        0,
+        15
+       ]
+      ],
+      "distance": 5
+     }
+    }
+   ]
+  },
+  {
+   "name": "split then trimmed",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "SWall"
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        20,
+        -10
+       ],
+       [
+        30,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SWall",
+      "curves": [
+       "s1"
+      ],
+      "distance": 20,
+      "body_name": "Wall"
+     }
+    },
+    {
+     "command": "solid.split_face",
+     "params": {
+      "body": "Wall",
+      "faces": [
+       [
+        0,
+        0,
+        0
+       ]
+      ],
+      "plane": {
+       "origin": [
+        0,
+        0,
+        8
+       ],
+       "normal": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "Wall",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        15
+       ],
+       "normal": [
+        0,
+        0,
+        1
+       ]
+      },
+      "keep": [
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}
