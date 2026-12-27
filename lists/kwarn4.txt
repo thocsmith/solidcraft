@@ -1,22 +1,23 @@
-gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-gate-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
 stub|root|cargo xtask kernel-stub
 stubchk|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
-sck|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- sheet_charts sheet_contacts sheet_stretches sheet_layout sheet_cells tool_reach planar_disjoint trim_extend surface::reach
-sco|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- sheets_meeting extend sheet_extend face_tool split::
+sck|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- sheet_charts sheet_contacts sheet_stretches sheet_layout sheet_cells sheet_overhang tool_reach planar_disjoint trim_extend surface::reach
+sco|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- sheets_meeting sheet_overhang extend face_tool split::
 ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_trim surface_extend splitface surfaces:: seam_ends sheet_list distance native
 krv|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions
 smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- eval_surface trim surface a_cut_of_a_list format newer_file clipboard
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- eval_surface trim surface a_cut_of_a_list
 eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::surface::tests:: mutual_trim list_trim_saved both_short_saved shelf_saved arch_saved
 bool|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- a_mutual_trim a_whole_surface_trims a_surface_of_open unit::schema
+ext|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- measure_surface_tests
 clippy|root|cargo clippy -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-smlib -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
 clippy-sc|sc|cargo clippy -p cad-geom -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
 fmt-app|root|cargo fmt --all --check
 fmt-sc|sc|cargo fmt --all --check
 panic|sc|bash ~/drafts-panic-sites.sh
 geom|sc|cargo test -p cad-geom --lib --no-fail-fast -- plane_geom
-turn|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend::
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- i18n
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
