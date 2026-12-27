@@ -1,7 +1,0 @@
-gate-sc-chk|sc|cargo check -p solidcore-nurbs --all-targets
-gate-chk|root|cargo check -p solidcraft-geom -p solidcraft-kernel-solidcore --all-targets --message-format short
-kern-new|root|cargo test -p solidcraft-kernel-solidcore --lib -- loft_space_solid
-kern-fill|root|cargo test -p solidcraft-kernel-solidcore --lib -- fill surfaces boundary_network
-geom|root|cargo test -p solidcraft-geom --lib -- fill
-sc-clip|sc|cargo clippy -p solidcore-nurbs --all-targets -- -D warnings
-clip|root|cargo clippy -p solidcraft-geom -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc --all-targets -- -D warnings
