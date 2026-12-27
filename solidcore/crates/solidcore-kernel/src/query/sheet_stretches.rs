@@ -1523,9 +1523,14 @@ impl Taken {
                 let cells = anywhere.get(x.sheet);
                 !x.beyond.contains(&NEVER) && cells.is_some_and(|c| !c.is_disjoint(&x.cells))
             };
-            // One sheet would cut the other here with a part that goes, and can't be brought there.
+            // One sheet would cut the other here with a part that goes, and can't be brought there. The
+            // other may stop short of this place itself, at a side that heads to the first.
+            let heads = |x: &Standing| {
+                !x.beyond.is_empty() && x.beyond.iter().all(|k| x.heads.contains_key(k))
+            };
             let passed = |x: &Standing, y: &Standing| {
-                met.passed.contains(&(x.sheet, y.sheet)) && kept.stays(x) && !kept.comes(y)
+                let there = kept.stays(x) || heads(x) && reached(x);
+                met.passed.contains(&(x.sheet, y.sheet)) && there && !kept.comes(y)
             };
             let both = !met_already && reached(a) && reached(b);
             if !s.near || !(both || passed(a, b) || passed(b, a)) {

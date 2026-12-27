@@ -35,7 +35,8 @@
 //! What stays of a sheet may lead away from another that the sheet, as drawn, runs toward and stops
 //! short of. The second is cut by the first all the same, as it would be had the first been drawn that
 //! far, where a third sheet that is joined to both takes that part of the first away
-//! ([`Contacts::lent`]): the three stand round one place. That is asked of the list as it is settled,
+//! ([`Contacts::lent`]): the three stand round one place. Where the second stops short there as well,
+//! it is continued to the first. That is asked of the list as it is settled,
 //! every sheet continued to where it ends up, and not of what touches as drawn: a gap that is closed
 //! changes nothing. All is then settled again with it. A sheet is not continued for such a cut where
 //! that would leave more of it than the cuts bound; the two are told of instead
@@ -405,7 +406,7 @@ impl<'a> List<'a> {
             });
             let lent = || self.lent.contains(&(cut, y.beyond.clone()));
             if both.is_none() && lends(x, y, s) && lent() {
-                let mine = stays.holds(x, false, |_| false);
+                let mine = stays.holds(x, false, may);
                 both = mine.map(|mine| (mine, y.beyond.iter().copied().collect()));
             }
             let Some((mine, theirs)) = both else {
@@ -570,8 +571,8 @@ impl<'a> List<'a> {
     /// The cuts by a part of a sheet that doesn't stay, which `met` leaves out or has as lent; and those
     /// that can't be made ([`Contacts::passed`]).
     ///
-    /// The part of the sheet `b` of such a cut `(a, b)` runs toward what stays of `a` and hangs together
-    /// with some of `b` as drawn, and one sheet that is joined to both parts it from all that stays of
+    /// The part of the sheet `b` of such a cut `(a, b)` runs toward what stays of `a`, or would stay of it
+    /// past its sides that head to `b`, and hangs together with some of `b` as drawn, and one sheet that is joined to both parts it from all that stays of
     /// `b`. All of this is asked of the sheets as `met` continues and cuts them.
     fn lending(&self, met: &Contacts) -> (BTreeSet<Lent>, BTreeSet<Of>) {
         let mut stays = Stays::new(self.cells, &met.continued, &met.cuts, &met.cuts);
@@ -589,7 +590,7 @@ impl<'a> List<'a> {
             let cut_by = |z: usize| met.cuts.contains(&(b, z));
             for (x, y, s) in all {
                 let there = lends(x, y, s) && stays.parts(x, b);
-                if !there || stays.holds(x, false, |_| false).is_none() {
+                if !there || stays.holds(x, false, |_| true).is_none() {
                     continue;
                 }
                 let on = |k: usize| y.beyond.contains(&k) || met.continued.contains(&(b, k));

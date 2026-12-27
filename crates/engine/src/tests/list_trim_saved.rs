@@ -153,3 +153,67 @@ fn a_stitched_list_trim_saved_by_0_75_0_still_builds() {
     run(&mut s, "timeline.redefine", json!({"feature": id, "command": "surface.trim", "params": again}));
     is(&mut s, &[("Floor", roof)], "rebuilt with other places picked");
 }
+
+/// `s` as a design saved before a list was decided for all its surfaces together: without the field.
+fn saved_before(s: &Session) -> Session {
+    fn without(v: &mut Value) {
+        match v {
+            Value::Object(of) => {
+                of.remove("decided_together");
+                of.values_mut().for_each(without);
+            }
+            Value::Array(of) => of.iter_mut().for_each(without),
+            _ => {}
+        }
+    }
+    let mut design: Value = serde_json::from_str(&s.doc.to_json()).unwrap();
+    without(&mut design);
+    Session::new(solidcraft_doc::Document::from_json(&design.to_string()).unwrap())
+}
+
+/// A list saved before is trimmed two by two as such lists are since #41914: a part that the next surface
+/// passes by is kept, and one that stops short is extended before its first cut. Three upright sheets 10
+/// high round the triangle (0, 0), (40, 0), (0, 40): `A` on y = 0, `B` on x = 0 and `C` from (-8, 48) to
+/// (48, -8). `B` keeps the 40 between the others and `C` its 40 √2; `A` keeps an outer part 10 long, in
+/// every order of the list:
+///
+/// - the one before `B`, of x -10…50, with and without Extend;
+/// - the same of x -10…30, which stops 10 short of `C`;
+/// - the one past `C`, of x 3…50, with `B` over y 3…50, both 3 short of the corner between them.
+///
+/// An edit of what to keep leaves the list saved, and trimmed, as it was.
+#[test]
+fn a_list_trim_saved_before_keeps_a_part_the_next_surface_passes_by() {
+    let slant = 400.0 * 2f64.sqrt();
+    for (a, on_a, from_b, extend) in
+        [([-10, 50], -5.0, -10, false), ([-10, 50], -5.0, -10, true), ([-10, 30], -5.0, -10, true), ([3, 50], 45.0, 3, true)]
+    {
+        for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+            let what = format!("A {a:?} kept at {on_a}, Extend {extend}, {order:?}");
+            let trim = |on_c: [f64; 3]| {
+                let at = [("A", [on_a, 0.0, 4.0]), ("B", [0.0, 20.0, 4.0]), ("C", on_c)];
+                let [(body, keep), with @ ..] = order.map(|k| at[k]);
+                json!({"body": body, "keep": keep, "with": with.map(|w| w.0), "keep_with": with.map(|w| w.1), "extend": extend, "stitch": false})
+            };
+            let mut s = Session::default();
+            for (name, p, q) in [("A", [a[0], 0], [a[1], 0]), ("B", [0, from_b], [0, 50]), ("C", [-8, 48], [48, -8])] {
+                let sketch = format!("{name} sketch");
+                run(&mut s, "sketch.create", json!({"plane": "XY", "name": sketch}));
+                run(&mut s, "sketch.line", json!({"points": [p, q], "ids": ["w1"]}));
+                run(&mut s, "sketch.finish", json!({}));
+                run(&mut s, "surface.extrude", json!({"sketch": sketch, "curves": ["w1"], "distance": 10, "body_name": name}));
+            }
+            let made = run(&mut s, "surface.trim", trim([20.0, 20.0, 4.0]));
+            let (id, name) = (made["feature"].as_u64().unwrap(), made["name"].as_str().unwrap());
+            let want = [("A", 100.0), ("B", 400.0), ("C", slant)];
+            is(&mut s, &want, &format!("{what}: a new list"));
+            assert_eq!(together(&s, name), Some(true), "{what}");
+            let mut s = saved_before(&s);
+            assert_eq!(together(&s, name), None, "{what}");
+            is(&mut s, &want, &format!("{what}: saved before"));
+            run(&mut s, "timeline.redefine", json!({"feature": id, "command": "surface.trim", "params": trim([25.0, 15.0, 4.0])}));
+            is(&mut s, &want, &format!("{what}: picked again"));
+            assert_eq!(together(&s, name), None, "{what}: saved as it was");
+        }
+    }
+}

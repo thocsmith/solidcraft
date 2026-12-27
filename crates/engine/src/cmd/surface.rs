@@ -82,7 +82,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("surface_trim")
         .contract(&SURFACE_TRIM_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params(concat!("body: surface name; plane: XY|XZ|YZ|plane name|{origin, normal} or tool: {body} (the whole bounded cutting sheet) | {body, point} (a face, its surface extended) or curves: {sketch, curves?: [curve ids] (chains of curves meeting end to end; default every curve), direction?: normal|face_normal|[x,y,z] (swept onto the surface along the sketch's normal, the default, or this direction; face_normal: projected along the surface's own normal, each point of a curve to its nearest point of the surface, and `keep` picks regions)}; keep: [x,y,z] (a point on the side to keep) or [[x,y,z], ...] (points on the regions to keep: the pieces that hang together once cut). Mutual trim: with: another surface (either or both may have several faces; leave out plane, tool and curves), or a list of surfaces [names] (every surface, `body` included, trimmed by each of the others as two are), keep_with: [x,y,z] or [[x,y,z], ...] (what to keep of it, as `keep` says of `body`; with a list in `with`, one such entry per surface, in order; where the other has faces on several surfaces, each point keeps the connected piece nearest it, and a point on the cut is refused); each is cut where the other meets it: by the other's surface (extended) when the other is one face or all its faces lie on one surface (coplanar stitched patches), else by the other's whole bounded sheet as it is, which must cut it through (a sheet that meets it only inside is refused); extend?: bool (default false; only with `with`: the side of a surface that stops short of the other, nearest the other, is continued naturally up to the other's surface, or up to its sheet as it is where its faces lie on several surfaces, which is refused where part of the extension would pass beside that sheet; where both stop short and neither reaches the other as it is, both are continued until they meet); stitch?: bool (default false; only with `with`: the kept pieces sewn into `body`, `with` then gone; refused where they share no edge, or where several surfaces don't all join into one)", feature_common_doc!())),
+        .params(concat!("body: surface name; plane: XY|XZ|YZ|plane name|{origin, normal} or tool: {body} (the whole bounded cutting sheet) | {body, point} (a face, its surface extended) or curves: {sketch, curves?: [curve ids] (chains of curves meeting end to end; default every curve), direction?: normal|face_normal|[x,y,z] (swept onto the surface along the sketch's normal, the default, or this direction; face_normal: projected along the surface's own normal, each point of a curve to its nearest point of the surface, and `keep` picks regions)}; keep: [x,y,z] (a point on the side to keep) or [[x,y,z], ...] (points on the regions to keep: the pieces that hang together once cut). Mutual trim: with: another surface (either or both may have several faces; leave out plane, tool and curves), or a list of surfaces [names] (every surface, `body` included, trimmed by each of the others it meets, as two are; two that don't meet leave each other alone), keep_with: [x,y,z] or [[x,y,z], ...] (what to keep of it, as `keep` says of `body`; with a list in `with`, one such entry per surface, in order; where the other has faces on several surfaces, each point keeps the connected piece nearest it, and a point on the cut is refused); each is cut where the other meets it: by the other's surface (extended) when the other is one face or all its faces lie on one surface (coplanar stitched patches), else by the other's whole bounded sheet as it is, which must cut it through (a sheet that meets it only inside is refused); extend?: bool (default false; only with `with`: the side of a surface that stops short of the other, nearest the other, is continued naturally up to the other's surface, or up to its sheet as it is where its faces lie on several surfaces, which is refused where part of the extension would pass beside that sheet; where both stop short and neither reaches the other as it is, both are continued until they meet); stitch?: bool (default false; only with `with`: the kept pieces sewn into `body`, `with` then gone; refused where they share no edge; with a list in `with`, one that shares no edge with the others stays a body of its own, with a warning)", feature_common_doc!())),
     CommandSpec::new("surface.extrude", "Surface Extrude", crate::checked!("surface.extrude", surface_extrude)).begins_edit()
         .at("SURFACE", "CREATE")
         .icon("surface_extrude")
@@ -840,7 +840,17 @@ pub(super) fn surface_loft_kind(s: &mut Session, p: &Value) -> Result<FeatureKin
 /// then keeps its picks on the source ([`keep_picks_on_source`]).
 fn pick_frame(s: &Session, mut kind: FeatureKind) -> FeatureKind {
     use FeatureKind::{Patch, SurfaceOffset, SurfaceRuled, SurfaceUntrim};
-    let old = s.redefining.and_then(|id| s.doc.feature(id)).map(|f| &f.kind);
+    let redefined = s.redefining.and_then(|id| s.doc.feature(id));
+    let old = redefined.map(|f| &f.kind);
+    // Whether `body` has an edge that answers to the name the redefined feature kept of one of its `picks`.
+    let has_its_edges = |body: &str, picks: &[Position]| {
+        let state = s.model.state();
+        let names = redefined.map(|f| f.edge_names.as_slice()).unwrap_or_default();
+        state.body(body).is_some_and(|b| {
+            let on = |(name, at): (&String, &Position)| !name.is_empty() && solidcraft_doc::naming::find_edge(b, name, at.0).is_ok();
+            names.iter().zip(picks).any(on)
+        })
+    };
     let kept = match (old, &kind) {
         // Its picks are kept on the source already, and stay so where that is moved back too.
         (Some(SurfaceOffset { picks_on_bodies: true, .. }), SurfaceOffset { .. })
@@ -849,7 +859,14 @@ fn pick_frame(s: &Session, mut kind: FeatureKind) -> FeatureKind {
         (Some(SurfaceOffset { body: a, faces: x, shown_pick, .. }), SurfaceOffset { body: b, faces: y, .. }) if a == b && x == y => Some(*shown_pick),
         (Some(SurfaceRuled { body: a, edges: x, shown_pick, .. }), SurfaceRuled { body: b, edges: y, .. }) if a == b && x == y => Some(*shown_pick),
         (Some(SurfaceUntrim { face: a, shown_pick, .. }), SurfaceUntrim { face: b, .. }) if a == b => Some(*shown_pick),
+        // A patch goes on following its source whatever the edit picks (#41739). The picks are given
+        // where the source is shown; where it is modelled there just now, both read the same.
+        (Some(Patch { shown_pick: true, .. }), Patch { .. }) => Some(true),
         (Some(Patch { body: a, edges: x, shown_pick, .. }), Patch { body: b, edges: y, .. }) if a == b && x == y => Some(*shown_pick),
+        // The same loop, with the body it is on named only now (the Patch window always names it).
+        (Some(Patch { body: None, edges: x, shown_pick, .. }), Patch { body: Some(b), edges: y, .. }) if x == y && has_its_edges(b, x) => {
+            Some(*shown_pick)
+        }
         _ => None,
     };
     let shown = kept.unwrap_or_else(|| {
@@ -12861,6 +12878,137 @@ mod tests {
         }
     }
 
+    /// Two faces of one sheet, 20 and `next` wide, in a part, and a patch made in the root on the
+    /// first face's edges while the part stands 20 along x (#41739).
+    fn patch_on_a_moved_part(next: f64, patch: Value) -> Session {
+        let mut s = Session::default();
+        run(&mut s, "component.create", json!({"name": "Part", "grounded": false}));
+        sheet(&mut s, "XY", "Sheet", [0.0, 0.0], [20.0, 20.0]);
+        sheet(&mut s, "XY", "Next", [20.0, 0.0], [20.0 + next, 20.0]);
+        run(&mut s, "surface.stitch", json!({"bodies": ["Sheet", "Next"], "allow_open": true}));
+        run(&mut s, "component.activate", json!({"component": "root"}));
+        slide_part(&mut s, 20.0);
+        run(&mut s, "surface.patch", patch);
+        s
+    }
+
+    fn slide_part(s: &mut Session, by: f64) {
+        let r = run(s, "occurrence.move", json!({"occurrence": "Part:1", "space": "world", "translate": [by, 0, 0]}));
+        assert!(r["errors"].as_array().is_none_or(Vec::is_empty), "{r}");
+    }
+
+    fn fill_lies_at(s: &Session, low: f64, high: f64, what: &str) {
+        let bb = bbox(s, "Fill");
+        assert!((bb.min.x - low).abs() < 1e-6 && (bb.max.x - high).abs() < 1e-6, "{what}: {} to {}, not {low} to {high}", bb.min.x, bb.max.x);
+    }
+
+    /// The edges of the 20 wide face at `x`, picked at their middles.
+    fn face_edges(x: f64) -> Value {
+        json!([[x + 10.0, 0, 0], [x + 20.0, 10, 0], [x + 10.0, 20, 0], [x, 10, 0]])
+    }
+
+    /// A patch redefined while its part is back where it was modelled, with its edges picked where
+    /// they are shown: it goes on following the part, saved and opened again too (#41739). In that
+    /// list [20, 10, 0] is the edge between the faces; saved, it was the first face's other edge.
+    #[test]
+    fn a_patch_redefined_with_its_part_moved_back_goes_on_following_it() {
+        let mut s = patch_on_a_moved_part(20.0, json!({"body": "Sheet", "edges": face_edges(20.0), "body_name": "Fill", "name": "Fill"}));
+        fill_lies_at(&s, 20.0, 40.0, "made");
+        slide_part(&mut s, -20.0);
+        fill_lies_at(&s, 0.0, 20.0, "moved back");
+        let params = json!({"body": "Sheet", "edges": face_edges(0.0), "body_name": "Fill"});
+        run(&mut s, "timeline.redefine", json!({"feature": "Fill", "command": "surface.patch", "params": params}));
+        fill_lies_at(&s, 0.0, 20.0, "redefined");
+        let mut again = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+        for s in [&mut s, &mut again] {
+            slide_part(s, 20.0);
+            fill_lies_at(s, 20.0, 40.0, "moved again");
+        }
+        // Picked on the other face, it is that face's, and follows it.
+        let params = json!({"body": "Sheet", "edges": face_edges(40.0), "body_name": "Fill"});
+        run(&mut s, "timeline.redefine", json!({"feature": "Fill", "command": "surface.patch", "params": params}));
+        fill_lies_at(&s, 40.0, 60.0, "on the other face");
+        slide_part(&mut s, -20.0);
+        fill_lies_at(&s, 20.0, 40.0, "the other face moved back");
+    }
+
+    /// A patch redefined with the points it was saved with, after its part has moved: it stays on
+    /// the edges it had. The neighbouring face lies there now, 20 wide, or 30 wide, where one of
+    /// the points is on no edge ("no edge at [40, 10, 0]"). Made with its body named or not (#41739).
+    #[test]
+    fn a_patch_redefined_with_its_saved_points_keeps_its_edges() {
+        for next in [20.0, 30.0] {
+            for named in [true, false] {
+                let what = format!("next to {next}, named {named}");
+                let mut params = json!({"edges": face_edges(20.0), "body_name": "Fill", "name": "Fill"});
+                if named {
+                    params["body"] = json!("Sheet");
+                }
+                let mut s = patch_on_a_moved_part(next, params.clone());
+                slide_part(&mut s, -20.0);
+                fill_lies_at(&s, 0.0, 20.0, &what);
+                // The Patch window names the body of the first edge in any case.
+                params["body"] = json!("Sheet");
+                run(&mut s, "timeline.redefine", json!({"feature": "Fill", "command": "surface.patch", "params": params}));
+                fill_lies_at(&s, 0.0, 20.0, &what);
+                slide_part(&mut s, 20.0);
+                fill_lies_at(&s, 20.0, 40.0, &what);
+            }
+        }
+    }
+
+    /// A patch made in the root without naming a body, before the part moved, is where the sheet is
+    /// modelled. Redefined with the same points and the body named, it stays there (#41739).
+    #[test]
+    fn a_patch_made_before_its_part_moved_stays_when_its_body_is_named() {
+        for by in [-20.0, 20.0] {
+            let mut s = Session::default();
+            run(&mut s, "component.create", json!({"name": "Part", "grounded": false}));
+            sheet(&mut s, "XY", "Sheet", [0.0, 0.0], [20.0, 20.0]);
+            run(&mut s, "component.activate", json!({"component": "root"}));
+            run(&mut s, "surface.patch", json!({"edges": face_edges(0.0), "body_name": "Fill", "name": "Fill"}));
+            slide_part(&mut s, by);
+            fill_lies_at(&s, 0.0, 20.0, "the part moved");
+            let params = json!({"body": "Sheet", "edges": face_edges(0.0), "body_name": "Fill"});
+            run(&mut s, "timeline.redefine", json!({"feature": "Fill", "command": "surface.patch", "params": params}));
+            fill_lies_at(&s, 0.0, 20.0, "redefined");
+        }
+    }
+
+    /// A redefine with the saved points after a parameter moved the patch's edges: the points are on
+    /// no edge any more. One edge is given a continuity of its own at its saved point, as the Patch
+    /// window sends it, and has that edge's name. Another loop is named anew (#41739).
+    #[test]
+    fn a_patch_redefined_after_a_parameter_change_keeps_its_edges() {
+        let mut s = Session::default();
+        run(&mut s, "parameters.add", json!({"name": "C", "expression": "3 mm"}));
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "R"}));
+        run(&mut s, "sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [10, 6]}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.extrude", json!({"sketch": "R", "distance": "C", "body_name": "Walls"}));
+        let rim = |z: f64| json!([[5, 0, z], [10, 3, z], [5, 6, z], [0, 3, z]]);
+        run(&mut s, "surface.patch", json!({"edges": rim(3.0), "body": "Walls", "body_name": "Top", "name": "Top"}));
+        let names = |s: &Session| s.doc.features.iter().find(|f| f.name == "Top").unwrap().edge_names.clone();
+        let made = names(&s);
+        run(&mut s, "parameters.change", json!({"name": "C", "expression": "20 mm"}));
+        let own = json!({"all": "g0", "edges": [{"edge": [10, 3, 3], "g": "g0"}]});
+        let redefine = |s: &mut Session, edges: Value, continuity: &Value| {
+            let params = json!({"edges": edges, "body": "Walls", "body_name": "Top", "continuity": continuity});
+            run(s, "timeline.redefine", json!({"feature": "Top", "command": "surface.patch", "params": params}));
+        };
+        redefine(&mut s, rim(3.0), &own);
+        let now = names(&s);
+        assert_eq!((now.len(), &now[..4], &now[4]), (5, &made[..], &made[1]));
+        let heights = |s: &Session| (bbox(s, "Top").min.z, bbox(s, "Top").max.z);
+        assert_eq!(heights(&s), (20.0, 20.0));
+        let r = run(&mut s, "parameters.change", json!({"name": "C", "expression": "8 mm"}));
+        assert_eq!((&r["errors"], heights(&s)), (&json!([]), (8.0, 8.0)));
+        redefine(&mut s, rim(0.0), &json!("g0"));
+        assert_eq!(names(&s).len(), 4);
+        assert!(names(&s).iter().all(|n| !made.contains(n)), "the bottom rim has its own names: {:?}", names(&s));
+        assert_eq!(heights(&s), (0.0, 0.0));
+    }
+
     /// An offset made in the root before the sheet's part was moved has its pick where the sheet
     /// is modelled. It stays there when the part moves less than the sheet's size, so that the pick
     /// lies on the shown sheet too, after a reopen and after an edit that keeps the pick.
@@ -13719,6 +13867,65 @@ mod tests {
                 let open = said.contains("`C` is trimmed at (40.000, ") && said.contains("where `A` does not reach it");
                 assert_eq!(open, keep < 0.0, "{keep}, B {from}..{to}, {order:?}: {made}");
             }
+        }
+    }
+
+    /// Three upright sheets 10 high round the triangle (0, 0), (40, 0), (0, 40): A on y = 0 and B on x = 0,
+    /// both from 3 to 50, 3 short of the corner between them, and C on x + y = 40, which both cross. With
+    /// Extend A and B go to that corner, whichever part of A is kept, before C or past it: A keeps 40 or 10,
+    /// B 40 and C 40 √2, each by 10. With the part of A past C kept, B's edge at the corner is open, which
+    /// is said. Without Extend the list is refused either way, in every order.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_brings_two_short_sheets_together_whichever_part_is_kept() {
+        let draw = |s: &mut Session| {
+            upright_sheet(s, "A", [3.0, 0.0], [50.0, 0.0], [0.0, 10.0]);
+            upright_sheet(s, "B", [0.0, 3.0], [0.0, 50.0], [0.0, 10.0]);
+            upright_sheet(s, "C", [-8.0, 48.0], [48.0, -8.0], [0.0, 10.0]);
+        };
+        for (keep, kept) in [(20.0, 400.0), (45.0, 100.0)] {
+            let at = [("A", [keep, 0.0, 4.0]), ("B", [0.0, 20.0, 4.0]), ("C", [20.0, 20.0, 4.0])];
+            cuts_in_every_order(&format!("A kept at {keep}"), draw, &at, &[kept, 400.0, 400.0 * 2f64.sqrt()], true, |_| 1e-6);
+            for order in every_order(3) {
+                let listed: Vec<(&str, [f64; 3])> = order.iter().map(|k| at[*k]).collect();
+                let mut s = Session::default();
+                draw(&mut s);
+                let mut trim = list_trim(&listed, false);
+                trim["stitch"] = json!(false);
+                let e = s.execute("surface.trim", &trim).unwrap_err().to_string();
+                assert!(e.contains("`A` and `B`: the first surface does not reach the other one: extend it to meet"), "{keep}, {order:?}: {e}");
+                trim["extend"] = json!(true);
+                let made = run(&mut s, "surface.trim", trim);
+                let said = made["warning"].as_str().unwrap_or_default();
+                let open = said.contains("`B` is trimmed at (") && said.contains("where `A` does not reach it");
+                assert_eq!(open, keep > 40.0, "{keep}, {order:?}: {made}");
+                assert_eq!(said.is_empty(), !open, "{keep}, {order:?}: {made}");
+            }
+        }
+    }
+
+    /// Four upright sheets 10 high on one line, x = y = 0, in each of the 24 orders of the list, left apart:
+    /// toward (1, 0), 40 long, (0, 1), 30, (-0.6, -0.8), 20, and (-0.8, 0.6), 25. Drawn 5 past the line
+    /// each ends at it, with and without Extend; drawn 3 short of it, all of them or the first and the
+    /// third, each goes the 3 to it.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_ends_four_sheets_at_the_line_they_share() {
+        let toward = [("A", [1.0, 0.0], 40.0), ("B", [0.0, 1.0], 30.0), ("C", [-0.6, -0.8], 20.0), ("D", [-0.8, 0.6], 25.0)];
+        let at = toward.map(|(name, [x, y], _)| (name, [10.0 * x, 10.0 * y, 5.0]));
+        let areas = toward.map(|(.., long)| 10.0 * long);
+        for (what, from, extend) in [
+            ("through the line", [-5.0; 4], false),
+            ("through the line, Extend", [-5.0; 4], true),
+            ("short of the line", [3.0; 4], true),
+            ("two short of the line", [3.0, -5.0, 3.0, -5.0], true),
+        ] {
+            let draw = |s: &mut Session| {
+                for ((name, [x, y], long), from) in toward.into_iter().zip(from) {
+                    upright_sheet(s, name, [from * x, from * y], [long * x, long * y], [0.0, 10.0]);
+                }
+            };
+            cuts_in_every_order(what, draw, &at, &areas, extend, |_| 1e-6);
         }
     }
 
@@ -14690,6 +14897,133 @@ mod tests {
         }
     }
 
+    /// An upright sheet 10 high over the line from `a` to `b`.
+    fn fence(s: &mut Session, name: &str, a: [f64; 2], b: [f64; 2]) {
+        run(s, "sketch.create", json!({"plane": "XY", "name": format!("S{name}")}));
+        run(s, "sketch.line", json!({"points": [a, b]}));
+        run(s, "sketch.finish", json!({}));
+        run(s, "surface.extrude", json!({"sketch": format!("S{name}"), "curves": ["l1"], "distance": 10, "body_name": name}));
+    }
+
+    /// #41914: three upright sheets 10 high that cross in pairs, over y = 0 (x = -10…50, crossed at
+    /// 0 and 40), x = 0 (y = -10…50, the same) and the slant from (-8, 48) to (48, -8) (crossed at
+    /// (0, 40) and (40, 0), its three parts 8√2, 40√2 and 8√2 long). Each keeps what its points
+    /// say, whichever part that is and whichever sheet cuts first: an outer part left by one cut was
+    /// refused as not reaching the next sheet. The middle parts alone built before.
+    #[test]
+    fn mutual_trim_of_three_crossing_sheets_keeps_outer_parts() {
+        let root = 2.0_f64.sqrt();
+        let (a, b, c) = ([[-5, 0, 4], [20, 0, 4], [45, 0, 4]], [[0, -5, 4], [0, 20, 4], [0, 45, 4]], [[-4, 44, 4], [20, 20, 4], [44, -4, 4]]);
+        let (straight, slant) = ([100.0, 400.0, 100.0], [80.0 * root, 400.0 * root, 80.0 * root]);
+        let every: &[usize] = &[0, 1, 2];
+        for (on_a, on_b, on_c) in [
+            (&[1][..], &[1][..], &[1][..]),
+            (every, every, every),
+            (every, &[1], &[1]),
+            (&[0, 1], &[1], &[1]),
+            (&[0], &[0], &[0]),
+            (&[2], &[2], &[2]),
+            (&[0, 2], &[1, 2], &[0]),
+        ] {
+            let points = |of: &[[i32; 3]; 3], on: &[usize]| on.iter().map(|k| of[*k]).collect::<Vec<_>>();
+            let sheets = [("A", points(&a, on_a)), ("B", points(&b, on_b)), ("C", points(&c, on_c))];
+            let sum = |of: &[f64; 3], on: &[usize]| on.iter().map(|k| of[*k]).sum::<f64>();
+            let want = [sum(&straight, on_a), sum(&straight, on_b), sum(&slant, on_c)];
+            for order in [[0, 1, 2], [0, 2, 1], [2, 1, 0]] {
+                let mut s = Session::default();
+                fence(&mut s, "A", [-10.0, 0.0], [50.0, 0.0]);
+                fence(&mut s, "B", [0.0, -10.0], [0.0, 50.0]);
+                fence(&mut s, "C", [-8.0, 48.0], [48.0, -8.0]);
+                let [first, with @ ..] = order.map(|k| &sheets[k]);
+                let names: Vec<_> = with.iter().map(|sheet| sheet.0).collect();
+                let keeps: Vec<_> = with.iter().map(|sheet| &sheet.1).collect();
+                run(&mut s, "surface.trim", json!({"body": first.0, "keep": first.1, "with": names, "keep_with": keeps}));
+                for ((name, _), want) in sheets.iter().zip(want) {
+                    assert!(
+                        (area(&s, name) - want).abs() < 1e-9 * want,
+                        "{order:?} {on_a:?} {on_b:?} {on_c:?}: {name} {}, not {want}",
+                        area(&s, name)
+                    );
+                }
+            }
+        }
+        // The middle parts and an outer one of A, sewn: 100 more than the closed triangle.
+        let mut s = Session::default();
+        fence(&mut s, "A", [-10.0, 0.0], [50.0, 0.0]);
+        fence(&mut s, "B", [0.0, -10.0], [0.0, 50.0]);
+        fence(&mut s, "C", [-8.0, 48.0], [48.0, -8.0]);
+        let sewn = json!({"body": "A", "keep": [45, 0, 4], "with": ["B", "C"], "keep_with": [b[1], c[1]], "stitch": true});
+        run(&mut s, "surface.trim", sewn);
+        assert!((area(&s, "A") - (500.0 + 400.0 * root)).abs() < 1e-9 * 1100.0, "{}", area(&s, "A"));
+    }
+
+    /// #41914: where one of the three sheets does stop short of another, the trim is refused, and
+    /// with `extend` it runs on to meet it, once, before it is cut. A over y = 0 from x = -10 to
+    /// 30 stops 10 short of the slant: its outer part at x < 0 stays 100 (it ran on through the
+    /// sheet that had just cut it, to 500), its middle part is 400.
+    #[test]
+    fn mutual_trim_of_three_extends_a_short_sheet_before_it_is_cut() {
+        let root = 2.0_f64.sqrt();
+        for (keep, want) in [(json!([-5, 0, 4]), 100.0), (json!([20, 0, 4]), 400.0), (json!([[-5, 0, 4], [20, 0, 4]]), 500.0)] {
+            for with in [["B", "C"], ["C", "B"]] {
+                let mut s = Session::default();
+                fence(&mut s, "A", [-10.0, 0.0], [30.0, 0.0]);
+                fence(&mut s, "B", [0.0, -10.0], [0.0, 50.0]);
+                fence(&mut s, "C", [-8.0, 48.0], [48.0, -8.0]);
+                let points = with.map(|name| if name == "B" { [0, 20, 4] } else { [20, 20, 4] });
+                let mut trim = json!({"body": "A", "keep": keep, "with": with, "keep_with": points});
+                let e = s.execute("surface.trim", &trim).unwrap_err().to_string();
+                assert!(e.contains("does not reach the other one: extend it to meet"), "{e}");
+                trim["extend"] = json!(true);
+                run(&mut s, "surface.trim", trim);
+                for (name, want) in [("A", want), ("B", 400.0), ("C", 400.0 * root)] {
+                    assert!((area(&s, name) - want).abs() < 1e-9 * want, "{with:?} {keep}: {name} {}, not {want}", area(&s, name));
+                }
+            }
+        }
+    }
+
+    /// #36215 with #41914: a sheet of a list that stops short at two sides is extended at both
+    /// before its first cut, so whichever part is kept reaches the others. All over y = 2…8: a half
+    /// cylinder of radius 5 about z = 1, short of the floor z = 0 at both its ends, which each run on
+    /// to it through asin(1/5) more; the floor; and the wall x = 0 through the top. Of each the part
+    /// at x > 0 is kept, or the one at x < 0: the arch 30 (π/2 + asin(1/5)), the floor from the wall
+    /// to the arch, 6 √24, and the wall between the two, 6 · 6. No side is left short, so nothing is
+    /// said.
+    #[test]
+    fn mutual_trim_of_three_extends_an_arch_at_both_ends_before_it_is_cut() {
+        let areas = [30.0 * (std::f64::consts::FRAC_PI_2 + 0.2_f64.det_asin()), 6.0 * 24.0_f64.sqrt(), 36.0];
+        let names = ["Arch", "Floor", "Wall"];
+        for side in [1.0, -1.0] {
+            let keeps = [json!([4.0 * side, 5, 4]), json!([2.0 * side, 5, 0]), json!([0, 5, 3])];
+            for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [2, 1, 0]] {
+                let mut s = Session::default();
+                let plane = json!({"origin": [0, 8, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]});
+                run(&mut s, "sketch.create", json!({"name": "SArch", "plane": plane}));
+                run(&mut s, "sketch.arc.center_point", json!({"center": [0, 1], "start": [5, 1], "sweep": 180, "id": "g1"}));
+                run(&mut s, "sketch.finish", json!({}));
+                for (name, ends) in [("Floor", [[-20, 0], [20, 0]]), ("Wall", [[0, -3], [0, 10]])] {
+                    run(&mut s, "sketch.create", json!({"name": format!("S{name}"), "plane": plane}));
+                    run(&mut s, "sketch.line", json!({"points": ends, "ids": ["g1"]}));
+                    run(&mut s, "sketch.finish", json!({}));
+                }
+                for name in names {
+                    run(&mut s, "surface.extrude", json!({"sketch": format!("S{name}"), "curves": ["g1"], "distance": 6, "body_name": name}));
+                }
+                let [body, with @ ..] = order;
+                let params = json!({
+                    "body": names[body], "keep": keeps[body], "with": with.map(|k| names[k]), "keep_with": with.map(|k| keeps[k].clone()),
+                    "extend": true,
+                });
+                let out = run(&mut s, "surface.trim", params);
+                for (name, want) in names.iter().zip(areas) {
+                    assert!((area(&s, name) - want).abs() < 1e-6 * want, "{order:?} x {side}: {name} {} against {want}", area(&s, name));
+                }
+                assert!(out["warning"].is_null(), "{order:?} x {side}: {out}");
+            }
+        }
+    }
+
     /// #32972: a wall narrower than the floor it cuts (y = 2…8 against 0…10) is sewn to it: the
     /// floor's cut runs its whole width, the wall's kept piece covers the middle 6 of it, and the
     /// stitch splits the floor's cut edge where the wall ends (4 + 2 edges on the floor, 4 on the
@@ -14986,6 +15320,44 @@ mod tests {
         assert!(out["warning"].is_null(), "{out}");
         let g = |u: f64| 0.5 * (u * (1.0 + u * u).sqrt() + u.det_asinh());
         one_surface(&s, "Arch", 5, 10.0 * (2.0 * (8.0 - y(5.0)) + 10.0 + 250.0 * (g(0.24) - g(0.2))), "three sheets");
+    }
+
+    /// Two sheets of a list that both stop short of each other are extended until they meet before
+    /// anything is cut (#36989, #41914). All 10 high: y = f(x) = x/10 − x²/200 over x = 5…15, its
+    /// mirror x = f(y), and the slant from (−2, 12.5) to (12.5, −2), which crosses them at (10, 1/2)
+    /// and (1/2, 10). The two meet at the origin, so each is 1000 G(1/10) from there to the slant and
+    /// 1000 G(1/20) past it, G(u) = (u√(1 + u²) + asinh u)/2 of the slope u, 1/10 at the origin and 0
+    /// at the slant; the slant is 95 √2 between the two. The part of one past the slant touches the
+    /// other nowhere, and stays as it is, whichever sheet is first. Where it is all that is kept of its
+    /// sheet, the other's edge at the origin is open, and the warning says so.
+    #[test]
+    fn a_trim_of_three_sheets_extends_two_that_are_both_short_before_it_cuts() {
+        let g = |u: f64| 500.0 * (u * (1.0 + u * u).sqrt() + u.det_asinh());
+        let names = ["Bow", "Mirror", "Slant"];
+        let past = json!([13, 0.455, 5]);
+        for (on_bow, bow) in [(json!([7, 0.455, 5]), g(0.1)), (past.clone(), g(0.05)), (json!([[7, 0.455, 5], past]), g(0.1) + g(0.05))] {
+            let past_alone = on_bow == past;
+            let keeps = [on_bow, json!([0.455, 7, 5]), json!([5.25, 5.25, 5])];
+            for order in [[0, 1, 2], [2, 1, 0], [1, 2, 0]] {
+                let mut s = Session::default();
+                // the ends, and where the end tangents cross, halfway between them
+                parabolic(&mut s, "Bow", [[5.0, 0.375], [10.0, 0.625], [15.0, 0.375]]);
+                parabolic(&mut s, "Mirror", [[0.375, 5.0], [0.625, 10.0], [0.375, 15.0]]);
+                fence(&mut s, "Slant", [-2.0, 12.5], [12.5, -2.0]);
+                let [body, with @ ..] = order;
+                let params = json!({
+                    "body": names[body], "keep": keeps[body], "with": with.map(|k| names[k]), "keep_with": with.map(|k| keeps[k].clone()),
+                    "extend": true,
+                });
+                let out = run(&mut s, "surface.trim", params);
+                for (name, want) in names.iter().zip([bow, g(0.1), 95.0 * 2.0_f64.sqrt()]) {
+                    assert!((area(&s, name) - want).abs() < 1e-6 * want, "{order:?}: {name} {} against {want}", area(&s, name));
+                }
+                let said = out["warning"].as_str().unwrap_or_default();
+                let open = said.contains("`Mirror` is trimmed at (") && said.contains("where `Bow` does not reach it");
+                assert_eq!((open, said.is_empty()), (past_alone, !past_alone), "{order:?}: {out}");
+            }
+        }
     }
 
     /// Three sheets trimmed by each other, y = 2…8, one of which an end is left short of another and
