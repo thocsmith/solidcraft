@@ -1,0 +1,22 @@
+diff --git a/crates/kernel-solidcore/src/surface_extend.rs b/crates/kernel-solidcore/src/surface_extend.rs
+index dee183c5269..ac530d2821d 100644
+--- a/crates/kernel-solidcore/src/surface_extend.rs
++++ b/crates/kernel-solidcore/src/surface_extend.rs
+@@ -1286,7 +1286,7 @@ pub(crate) fn runs_on(body: &Body, shared: &[usize], e: &brep::Edge, tol: f64) -
+     let r = body.record();
+     let edges = shared.iter().map(|s| record_edge(r, *s)).collect::<Result<Vec<_>>>()?;
+     let part_of = |s: &brep::Edge| s.parameters() == e.parameters() && s.interval[0] <= e.interval[0] && e.interval[1] <= s.interval[1];
+-    if edges.iter().any(|s| part_of(s)) {
++    if false && edges.iter().any(|s| part_of(s)) {
+         return Ok(RunsOn::On);
+     }
+     let form = body.ops_body().ok_or_else(|| failed("shared edge", "the surface has no solidcore form"))?;
+@@ -1305,7 +1305,7 @@ pub(crate) fn runs_on(body: &Body, shared: &[usize], e: &brep::Edge, tol: f64) -
+     };
+     let off =
+         (0..=OFF_STATIONS).filter_map(|k| own.point(a + (b - a) * k as f64 / OFF_STATIONS as f64)).any(|p| others.iter().all(|s| gap(p, s) > tol));
+-    Ok(if off { RunsOn::Off } else { RunsOn::Unproved })
++    Ok(if off || !off { RunsOn::Off } else { RunsOn::Unproved })
+ }
+ 
+ /// Whether `piece` meets face `g` of `body`, a face it is sewn to along `body`'s edges `shared`,

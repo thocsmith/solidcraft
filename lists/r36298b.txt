@@ -1,0 +1,36 @@
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- match_sheet matchsurf surface_extend bridge surfaces::
+kernel|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- eval_surface edit_face model_cache
+engine|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::surface_match surface_extend edit_face schemas_and_the_key_check_agree
+eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- surface_tests unit::schema
+clippy|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+kstub|root|cargo xtask kernel-stub
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+rel|root|bash ~/release.sh
+cli|root|cargo build -p solidcraft-cli --locked
+cases|root|python3 ~/as_release.py ~/bins/rel target/debug/solidcraft-cli ~/cases.json --vary all --timeout 300 --jobs 3
+saved-old|root|SOLIDCRAFT_VERIFY=$HOME python3 ~/match_sweep.py open ~/saved-0740 target/debug/solidcraft-cli
+red-side-k|root|bash ~/bite.sh ~/unfix1.patch "a_rebuilt_face_is_as_the_match_alone_makes_it" test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- a_rebuilt_face_is_as
+red-side-e|root|bash ~/bite.sh ~/unfix1.patch "features_on_a_matched_face_saved_by_0_74_0_stay_on_it" test -p solidcraft-engine --lib --no-fail-fast -- features_on_a_matched_face
+red-long|root|bash ~/bite.sh ~/unfix2.patch "a_face_left_along_a_long_curved_edge_is_said an_edge_on_a_long_arc_is_told_from_one_off_it" test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- long_curved_edge long_arc
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
