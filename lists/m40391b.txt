@@ -1,13 +1,13 @@
-gate-geo|sc|cargo test -p cad-geom --lib -- level_change
 gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
 sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-eng-new|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- midsurface unit::schema::surface
-eng-saved|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- midsurface frames length_fields
-doc-mid|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- midsurface format:: feature_walk
-clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
-clip-geo|sc|cargo clippy -p cad-geom --all-targets -- -D warnings
+sc-kern|sc|cargo test -p solidcore-kernel --lib -- validation::slices validation::crossing
+kern-new|root|cargo test -p solidcraft-kernel-solidcore --lib -- loft_space_solid fill:: validity
+eng-new|root|cargo test -p solidcraft-engine --test integration -- sketch3d_profiles::
+doc|root|cargo test -p solidcraft-doc --lib -- loft format::
+sc-clip|sc|cargo clippy -p cad-geom -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
 fmt-sc|sc|cargo fmt --all --check
-panic|sc|bash ~/drafts-panic-sites.sh
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
