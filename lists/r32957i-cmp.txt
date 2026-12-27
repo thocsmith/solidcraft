@@ -1,10 +1,6 @@
-old-co|root|true && git checkout -q --detach 675bb7255233fdaeef5394f187937736755ae3fa && git log -1 --oneline
-slit-old|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- --nocapture leaves_out_a_strip a_surface_loft_leaves_out
-new-co|root|true && git checkout -q --detach a6606fd07b2569aca80e4cd414d41e1042dc1c6f && git status --short
-slit-new|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- leaves_out_a_strip a_surface_loft_leaves_out
-kern-loft|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- loft build validity
-clip-k|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings
-eng-loft|root|cargo test -p solidcraft-engine --lib --test integration --no-fail-fast -- loft
+cli-old|root|bash ~/old.sh
+cli|root|bash ~/keep.sh cli-new
+compare|root|python3 -I ~/verify.py compare ~/cli-old ~/cli-new ~/cases.json --vary all --timeout 120
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
