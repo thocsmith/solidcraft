@@ -1,0 +1,8 @@
+//! A Mutual Trim (`SurfaceTrim`) of three or more surfaces saves `decided_together: true`: which of
+//! them trim each other, and how far each is extended first, is decided for all of them together
+//! (#37040). A list without it, as every older design has, goes on being trimmed two by two, each
+//! pair with its own extension, also when it is rebuilt, undone or edited, so nothing is rewritten.
+//! A trim of two never has it and saves as before. The last release opens a design that has it with
+//! a warning about the newer format, shows the surfaces as they were saved, keeps the field it cannot
+//! read, and saves it back as it was (`crates/doc/src/newer_file.rs`); where it rebuilds the
+//! trim, it trims two by two, which can give other areas or refuse the list.

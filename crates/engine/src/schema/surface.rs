@@ -817,7 +817,8 @@ pub struct SurfaceTrimParams {
     #[serde(default)]
     pub extend: Option<bool>,
     /// Mutual trim only (with `with`), default false: the kept pieces are sewn into `body`, and
-    /// `with` is then gone; refused where they share no edge.
+    /// `with` is then gone; refused where they share no edge. With a list in `with`, one that
+    /// shares no edge with the others stays a body of its own, and a warning names it.
     #[serde(default)]
     pub stitch: Option<bool>,
     #[serde(flatten, deserialize_with = "feature_common")]

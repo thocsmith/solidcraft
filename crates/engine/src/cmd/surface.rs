@@ -1970,6 +1970,7 @@ fn trim(s: &mut Session, p: &Value) -> Result<Value> {
             curves: None,
             with: Some(BodyName(with)),
             keep_with: keep_with.into_iter().map(Position).collect(),
+            decided_together: !with_more.is_empty() && !edits_a_list_trimmed_in_pairs(s),
             with_more,
             keep_with_more,
             stitch,
@@ -2047,10 +2048,19 @@ fn trim(s: &mut Session, p: &Value) -> Result<Value> {
         keep_with: Vec::new(),
         with_more: Vec::new(),
         keep_with_more: Vec::new(),
+        decided_together: false,
         stitch: false,
         extend: false,
     };
     add_feature(s, p, kind)
+}
+
+/// Whether the feature being edited is a Mutual Trim of three or more surfaces saved before such a list
+/// was decided for all of them together (#37040). It goes on trimming each two by each other through
+/// an edit, also one of its surfaces or of what to keep, so that what is built on it stays.
+fn edits_a_list_trimmed_in_pairs(s: &Session) -> bool {
+    let old = s.redefining.and_then(|id| s.doc.feature(id)).map(|f| &f.kind);
+    matches!(old, Some(FeatureKind::SurfaceTrim { with_more, decided_together: false, .. }) if !with_more.is_empty())
 }
 
 /// `surface.fair`: the B-spline faces of a body faired in place. The tolerance a caller leaves
@@ -13823,6 +13833,80 @@ mod tests {
         }
     }
 
+    /// Every order of `n` things.
+    #[cfg(feature = "solidcore")]
+    fn every_order(n: usize) -> Vec<Vec<usize>> {
+        let mut orders: Vec<Vec<usize>> = vec![Vec::new()];
+        for _ in 0..n {
+            let longer = |o: &Vec<usize>| (0..n).filter(|k| !o.contains(k)).map(|k| o.iter().copied().chain([k]).collect()).collect::<Vec<_>>();
+            orders = orders.iter().flat_map(longer).collect();
+        }
+        orders
+    }
+
+    /// A sheet that is cut and then joined to nothing is named, stitched or not, in every order: a floor
+    /// 60 × 60 on z = 0, `P` upright on x = 12, y -20…20 and 15 high, and `Q` from x = 20, as long and
+    /// as high, upright or leaning 8° toward `P`. The two would meet 8 / tan 8° = 56.9 over the floor, or
+    /// never, so they leave each other alone, and `P` cuts off the floor that `Q` stands on: it keeps
+    /// 42 × 60 = 2520, `P` 600 and `Q` 600 / cos 8°. Stitched, the floor and `P` are one body of 3120
+    /// and `Q` stays one of its own; 0.75.0 made a roof of the leaning two, and refused the upright ones.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_names_a_sheet_that_ends_up_joined_to_nothing() {
+        for lean in [0.0, 8f64.to_radians()] {
+            let (sin, cos) = (lean.det_sin(), lean.det_cos());
+            let at = [("Floor", [0.0, 0.0, 0.0]), ("P", [12.0, 0.0, 8.0]), ("Q", [20.0 - 8.0 * sin / cos, 0.0, 8.0])];
+            for (order, stitch) in every_order(3).into_iter().flat_map(|o| [(o.clone(), true), (o, false)]) {
+                let mut s = Session::default();
+                sheet(&mut s, "XY", "Floor", [-30.0, -30.0], [30.0, 30.0]);
+                upright_sheet(&mut s, "P", [12.0, -20.0], [12.0, 20.0], [0.0, 15.0]);
+                sheet_on(&mut s, "Q", [20.0, -20.0, 0.0], [0.0, 1.0, 0.0], [-sin, 0.0, cos], [40.0, 15.0 / cos]);
+                let mut trim = list_trim(&order.iter().map(|k| at[*k]).collect::<Vec<_>>(), true);
+                trim["stitch"] = json!(stitch);
+                let what = format!("lean {lean}, {order:?}, stitch {stitch}");
+                let made = s.execute("surface.trim", &trim).unwrap_or_else(|e| panic!("{what}: {e}"));
+                let said = made["warning"].as_str().unwrap_or_default();
+                assert!(said.contains("`Q` shares no edge with the others"), "{what}: {made}");
+                assert!(!said.contains("`P` shares") && !said.contains("`Floor` shares"), "{what}: {made}");
+                let near = |name: &str, want: f64| assert!((area(&s, name) - want).abs() < 1e-3, "{what}: {name} {} against {want}", area(&s, name));
+                near("Q", 600.0 / cos);
+                if stitch {
+                    assert_eq!(s.world_state().unwrap().bodies.len(), 2, "{what}");
+                    let first = order.iter().find(|k| **k != 2).map(|k| at[*k].0).unwrap();
+                    near(first, 3120.0);
+                } else {
+                    near("Floor", 2520.0);
+                    near("P", 600.0);
+                }
+            }
+        }
+    }
+
+    /// Four sheets of which three meet along one line and all in one corner, (-12, -12, 0), stitched in
+    /// each of the 24 orders: a base 60 × 60; `Wall` on y = -12 from x = -12 to 38, 3 to 15 high;
+    /// `Lean` from that line, x -32…18, leaning 20° to y > -12, 3 to 15 along it; `End` on x = -12, y
+    /// -12…8, z -5…7. The base keeps 42 × 42, `Wall` 50 × 15, `Lean` 30 × 15 and `End` what is past
+    /// `Lean`, 20 × 7 - 49 / 2 tan 20°. 0.75.0 sews them or fails by the order.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_stitches_four_sheets_that_meet_in_a_corner_in_every_order() {
+        let (sin, cos) = (20f64.to_radians().det_sin(), 20f64.to_radians().det_cos());
+        let at =
+            [("Base", [-4.0, 1.0, 0.0]), ("Wall", [9.0, -12.0, 11.0]), ("Lean", [-3.0, -12.0 + 12.0 * sin, 12.0 * cos]), ("End", [-12.0, -4.0, 3.0])];
+        let want = 1764.0 + 750.0 + 450.0 + 140.0 - 24.5 * sin / cos;
+        for order in every_order(4) {
+            let mut s = Session::default();
+            sheet(&mut s, "XY", "Base", [-30.0, -30.0], [30.0, 30.0]);
+            upright_sheet(&mut s, "Wall", [-12.0, -12.0], [38.0, -12.0], [3.0, 15.0]);
+            sheet_on(&mut s, "Lean", [-32.0, -12.0 + 3.0 * sin, 3.0 * cos], [1.0, 0.0, 0.0], [0.0, sin, cos], [50.0, 12.0]);
+            upright_sheet(&mut s, "End", [-12.0, -12.0], [-12.0, 8.0], [-5.0, 7.0]);
+            let listed: Vec<(&str, [f64; 3])> = order.iter().map(|k| at[*k]).collect();
+            let made = s.execute("surface.trim", &list_trim(&listed, true)).unwrap_or_else(|e| panic!("{order:?}: {e}"));
+            assert_eq!(s.world_state().unwrap().bodies.len(), 1, "{order:?}: {made}");
+            assert!((area(&s, listed[0].0) - want).abs() < 1e-3, "{order:?}: {} against {want}", area(&s, listed[0].0));
+        }
+    }
+
     /// The sheets `at`, drawn by `draw`, trimmed by one another with Extend and left apart: the area
     /// of each by name, and whether there is a warning; the same with the list turned round.
     #[cfg(feature = "solidcore")]
@@ -13871,13 +13955,7 @@ mod tests {
     #[cfg(feature = "solidcore")]
     fn cuts_in_every_order(what: &str, draw: impl Fn(&mut Session), at: &[(&str, [f64; 3])], areas: &[f64], extend: bool, near: impl Fn(f64) -> f64) {
         let mut warned = None;
-        let mut orders: Vec<Vec<usize>> = vec![Vec::new()];
-        for _ in at {
-            let longer =
-                |o: &Vec<usize>| (0..at.len()).filter(|k| !o.contains(k)).map(|k| o.iter().copied().chain([k]).collect()).collect::<Vec<_>>();
-            orders = orders.iter().flat_map(longer).collect();
-        }
-        for order in orders {
+        for order in every_order(at.len()) {
             let order: Vec<(&str, [f64; 3])> = order.into_iter().map(|k| at[k]).collect();
             let what = format!("{what}, {:?}", order.iter().map(|o| o.0).collect::<Vec<_>>());
             let mut s = Session::default();

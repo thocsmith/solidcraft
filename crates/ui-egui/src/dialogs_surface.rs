@@ -2877,6 +2877,7 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             keep_with,
             with_more,
             keep_with_more,
+            decided_together: _,
             stitch,
             extend,
         } => {

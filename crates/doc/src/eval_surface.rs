@@ -487,6 +487,7 @@ pub(super) fn eval(
             keep_with,
             with_more,
             keep_with_more,
+            decided_together,
             stitch,
             extend,
         } => {
@@ -503,7 +504,7 @@ pub(super) fn eval(
                         .map(|n| &**n)
                         .zip(picks_with.iter().map(Vec::as_slice).chain(std::iter::repeat(&[][..])))
                         .collect();
-                    return several_trim(doc, st, i, &picks, &others, *stitch, *extend, sides);
+                    return several_trim(doc, st, i, &picks, &others, *decided_together, *stitch, *extend, sides);
                 }
                 return mutual_trim(doc, st, i, other, keeps, &crate::plain(keep_with), *stitch, *extend, sides);
             }
@@ -3340,23 +3341,21 @@ fn cut_where_they_meet(members: &[Member<'_>], met: kernel::SheetsMeeting) -> Re
 }
 
 /// Mutual Trim of three or more surfaces (#34049): the body at `i` (keeping `keep`) and each of
-/// `others` (keeping its points) trimmed by those of the others it meets. Which meet, and how far
-/// each is continued first (with `extend`) where it stops short of another close by, is decided
-/// for all of them together, before any is cut ([`kernel::sheets_meeting`]); two that don't meet,
-/// like two walls on opposite sides of a floor, leave each other alone (#37040). Each is then cut
-/// in turn by each it meets as continued, never by one already cut, so no order between them is
-/// chosen: three sheets meeting at a corner each keep their quarter. One that meets none stays as
-/// it is, a body of its own, and a warning names it. One point keeps its side of every cut.
-/// Several keep the regions they are in after all the cuts ([`kept_cells`]), not after each one
-/// alone. With `stitch`, the kept pieces are sewn into the first, and the others are then gone;
-/// refused unless every surface joins the rest along an edge ([`all_joined`]). Each other surface
-/// is cut where it is shown from the first's body, and its kept piece goes back where it was.
+/// `others` (keeping its points) trimmed by those of the others it meets: `together`, as is decided for
+/// all of them before any is cut ([`trimmed_together`]), or, as a design saved before that was built, each
+/// two by each other ([`trimmed_in_pairs`]). This is the one place that chooses. One point keeps its side
+/// of every cut. Several keep the regions they are in after all the cuts ([`kept_cells`]), not after each
+/// one alone. With `stitch`, the kept pieces are sewn into the first, and the others are then gone.
+/// Trimmed `together`, one that shares no edge with the others stays a body of its own, stitched or not,
+/// and a warning names it ([`apart_notes`]); in pairs, `stitch` refuses it. Each other surface is cut
+/// where it is shown from the first's body, and its kept piece goes back where it was.
 fn several_trim(
     doc: &Document,
     st: &mut ModelState,
     i: usize,
     keep: &[Vec3],
     others: &[(&str, &[Vec3])],
+    together: bool,
     stitch: bool,
     extend: bool,
     sides: &SeamSides,
@@ -3382,60 +3381,168 @@ fn several_trim(
         let shown = trimmed_as_a_surface(&b, shown)?;
         members.push((j, b, placed, shown, *picks));
     }
+    let (trimmed, mut notes, alone) = if together { trimmed_together(&members, extend)? } else { trimmed_in_pairs(&members, extend, sides.take)? };
+    let mut groups: Vec<Vec<usize>> = (0..members.len()).map(|k| vec![k]).collect();
+    if stitch {
+        groups = joined_groups(&trimmed, |a, b| match share_a_seam(a, b) {
+            // Two that can't be sewn meet: the stitch of them all says so.
+            Err(e) if !halted(&e) => Ok(true),
+            shared => shared,
+        })?;
+        if groups.len() > 1 && !together {
+            return Err(DocError::Invalid("the trimmed surfaces don't all meet along edges: they can't be stitched into one".into()));
+        }
+        if groups.iter().all(|group| group.len() == 1) {
+            return Err(DocError::Invalid("no two of the trimmed surfaces meet along an edge: there is nothing to stitch".into()));
+        }
+    }
+    if together {
+        let names: Vec<&str> = members.iter().map(|m| m.1.name.as_str()).collect();
+        if stitch {
+            notes.extend(apart_notes(&names, &groups, &alone));
+        } else {
+            let touching = joined_groups(&trimmed, |a, b| match meet_along_a_line(a, b) {
+                // What can't be told is not said.
+                Err(e) if !stopped(&e) => Ok(true),
+                met => met,
+            })?;
+            notes.extend(apart_notes(&names, &touching, &alone));
+        }
+    }
+    sides.told(Vec::new(), notes);
+    let mut gone: Vec<&str> = Vec::new();
+    for group in &groups {
+        let Some((first, rest)) = group.split_first() else { continue };
+        let (Some((j, b, placed, _, _)), Some(cut)) = (members.get(*first), trimmed.get(*first)) else { continue };
+        // One that meets none of the others is as it was.
+        if stitch && alone.get(*first) == Some(&true) {
+            continue;
+        }
+        let made = if rest.is_empty() {
+            filled_where_still_closed(b, cut.clone())?
+        } else {
+            let parts: Vec<&Traced> = group.iter().filter_map(|k| trimmed.get(*k)).collect();
+            Traced::step(sewn_into_one(&parts)?, &parts)
+        };
+        let made = match placed {
+            Some(m) => {
+                let back = crate::mat_inverse(m).ok_or_else(|| DocError::Invalid(format!("body `{}`'s placement cannot be inverted", b.name)))?;
+                Traced::step(kernel::transform_matrix(&made.body, back)?, &[&made])
+            }
+            None => made,
+        };
+        if let Some(slot) = st.bodies.get_mut(*j) {
+            let body = ModelBody::traced_new(b.name.clone(), made, b.feature);
+            *slot = if rest.is_empty() { ModelBody { sheet: b.sheet, ..body } } else { body };
+        }
+        gone.extend(rest.iter().filter_map(|k| Some(members.get(*k)?.1.name.as_str())));
+    }
+    st.bodies.retain(|x| !gone.contains(&x.name.as_str()));
+    Ok(())
+}
+
+/// The trimmed surfaces `parts`, which meet along edges, sewn into one body.
+///
+/// # Errors
+/// A stop, and a failure inside the kernel, as they are; any other refusal of the stitch in plain words.
+fn sewn_into_one(parts: &[&Traced]) -> Result<Body> {
+    let bodies: Vec<&Body> = parts.iter().map(|t| &t.body).collect();
+    kernel::stitch(&bodies, 0.0).map_err(|e| {
+        let e = DocError::from(e);
+        if halted(&e) {
+            return e;
+        }
+        DocError::Invalid(
+            "the trimmed surfaces can't be sewn into one body along the lines where they meet: leave Stitch off to keep each of them".into(),
+        )
+    })
+}
+
+/// `members` trimmed as is decided for all of them together, with what there is to say of it and
+/// whether each meets none of the others. Which meet, and how far each is continued first (with
+/// `extend`) where it stops short of another close by, is decided before any is cut
+/// ([`kernel::sheets_meeting`]); two that don't meet, like two walls on opposite sides of a floor, leave
+/// each other alone (#37040). Each is then cut in turn by each it meets as continued, never by one
+/// already cut, so no order between them is chosen: three sheets meeting at a corner each keep their
+/// quarter.
+fn trimmed_together(members: &[Member<'_>], extend: bool) -> Result<(Vec<Traced>, Vec<String>, Vec<bool>)> {
     let listed: Vec<kernel::ListedSheet> =
         members.iter().map(|(_, b, _, shown, picks)| kernel::ListedSheet { name: &b.name, body: &shown.body, keep: picks }).collect();
     let mut met = kernel::sheets_meeting(&listed, extend)?;
-    let (alone, short, open) = (met.alone.clone(), std::mem::take(&mut met.short), std::mem::take(&mut met.open));
+    let (alone, mut short, open) = (met.alone.clone(), std::mem::take(&mut met.short), std::mem::take(&mut met.open));
     let (grown, cut_by): (Vec<bool>, _) = (met.grown.iter().map(Option::is_some).collect(), met.cut_by.clone());
-    let (trimmed, mut notes) = cut_where_they_meet(&members, met)?;
-    for kernel::EndShort { of, toward, side } in &short {
-        let (Some(at), Some((_, own, ..)), Some((_, other, ..))) = (side.at, members.get(*of), members.get(*toward)) else { continue };
-        // One that a third surface took away, or that is joined to it, is short of nothing. One
-        // that can't be looked for was left short, and nothing says that it was joined.
-        let still = match left_free(&trimmed, *of, at) {
-            Err(e) if !stopped(&e) => true,
-            free => free?,
-        };
-        if still {
-            notes.extend(side.note_between(&format!("`{}`", own.name), &format!("`{}`", other.name)));
-        }
-    }
-    notes.extend(hanging_notes(&members, &trimmed, &grown, &cut_by, &open)?);
-    sides.told(Vec::new(), notes);
-    if stitch {
-        // One that meets none of the others stays a body of its own.
-        let mut lone = alone.iter().copied();
-        let (own, sewn): (Vec<_>, Vec<_>) = members.into_iter().zip(trimmed).partition(|_| lone.next().unwrap_or(false));
-        let parts: Vec<Traced> = sewn.iter().map(|(_, t)| t.clone()).collect();
-        if !all_joined(&parts)? {
-            return Err(DocError::Invalid("the trimmed surfaces don't all meet along edges: they can't be stitched into one".into()));
-        }
-        let bodies: Vec<&kernel::Body> = parts.iter().map(|t| &t.body).collect();
-        let whole = Traced::step(kernel::stitch(&bodies, 0.0)?, &parts.iter().collect::<Vec<_>>());
-        let mut sewn = sewn.into_iter().map(|(m, _)| m);
-        if let Some((slot, first)) = sewn.next().and_then(|m| Some((st.bodies.get_mut(m.0)?, m.1))) {
-            *slot = ModelBody::traced_new(first.name, whole, first.feature);
-        }
-        let gone: Vec<String> = sewn.map(|m| m.1.name).collect();
-        st.bodies.retain(|x| !gone.contains(&x.name));
-        // The lone ones are as they were.
-        drop(own);
-        return Ok(());
-    }
-    for ((j, b, placed, _, _), cut) in members.into_iter().zip(trimmed) {
-        let cut = filled_where_still_closed(&b, cut)?;
-        let cut = match placed {
-            Some(m) => {
-                let back = crate::mat_inverse(&m).ok_or_else(|| DocError::Invalid(format!("body `{}`'s placement cannot be inverted", b.name)))?;
-                Traced::step(kernel::transform_matrix(&cut.body, back)?, &[&cut])
+    let (trimmed, mut notes) = cut_where_they_meet(members, met)?;
+    // (an end the kernel names no place of can't be looked for)
+    short.retain(|s| s.side.at.is_some());
+    notes.extend(short_notes(members, &trimmed, &short)?);
+    notes.extend(hanging_notes(members, &trimmed, &grown, &cut_by, &open)?);
+    Ok((trimmed, notes, alone))
+}
+
+/// `members` trimmed each two by each other, each pair with its own extension, as every list was up to
+/// 0.75.0 and a design saved then goes on being: each in turn by every other as that was before the
+/// feature. The same three as of [`trimmed_together`]; none counts as alone.
+fn trimmed_in_pairs(members: &[Member<'_>], extend: bool, take: kernel::ShortSides) -> Result<(Vec<Traced>, Vec<String>, Vec<bool>)> {
+    let (mut trimmed, mut short) = (Vec::with_capacity(members.len()), Vec::new());
+    for (k, (_, _, _, shown, picks)) in members.iter().enumerate() {
+        trimmed.push(kept_cells(shown, picks, |keep| {
+            let mut cut = shown.clone();
+            for (l, (_, _, _, tool, tool_picks)) in members.iter().enumerate().filter(|(l, _)| *l != k) {
+                let (kept, _, further, _) = kernel::mutual_trim_noted(&cut.body, &tool.body, keep, keep_of(tool_picks), extend, take, false)?;
+                short.extend(further.into_iter().map(|side| {
+                    let [of, toward] = if side.surface == "first" { [k, l] } else { [l, k] };
+                    kernel::EndShort { of, toward, side }
+                }));
+                cut = Traced::step(kept, &[&cut]);
             }
-            None => cut,
-        };
-        if let Some(slot) = st.bodies.get_mut(j) {
-            *slot = ModelBody { sheet: b.sheet, ..ModelBody::traced_new(b.name, cut, b.feature) };
-        }
+            Ok(cut)
+        })?);
     }
-    Ok(())
+    let notes = short_notes(members, &trimmed, &short)?;
+    Ok((trimmed, notes, vec![false; members.len()]))
+}
+
+/// What there is to say of the sides `short` of another, once all are `trimmed`, each once. One that a
+/// third surface took away, or that is joined to it, is short of nothing; but where the other is cut
+/// there, its cut has no edge to meet whatever became of the side.
+fn short_notes(members: &[Member<'_>], trimmed: &[Traced], short: &[kernel::EndShort]) -> Result<Vec<String>> {
+    let mut notes: Vec<String> = Vec::new();
+    for kernel::EndShort { of, toward, side } in short.iter().filter(|s| s.side.left_short.is_some()) {
+        let (Some((_, own, ..)), Some((_, other, ..))) = (members.get(*of), members.get(*toward)) else { continue };
+        let still = match side.at.filter(|_| side.there != kernel::OtherThere::Cut).map(|at| left_free(trimmed, *of, at)) {
+            // One that can't be looked for was left short, and nothing says that it was joined.
+            Some(Err(e)) if !stopped(&e) => true,
+            Some(free) => free?,
+            None => true,
+        };
+        let note = side.note_between(&format!("`{}`", own.name), &format!("`{}`", other.name));
+        notes.extend(note.filter(|note| still && !notes.contains(note)));
+    }
+    Ok(notes)
+}
+
+/// What to say where the surfaces `names`, trimmed, hang together only in `groups`, by their places: each
+/// group but the largest, of several as large the one with the first name. One `alone` is named
+/// already. The same in every order of the list.
+fn apart_notes(names: &[&str], groups: &[Vec<usize>], alone: &[bool]) -> Vec<String> {
+    let mut named: Vec<(Vec<&str>, bool)> = Vec::new();
+    for group in groups {
+        let mut of: Vec<&str> = group.iter().filter_map(|k| names.get(*k).copied()).collect();
+        of.sort_unstable();
+        named.push((of, group.iter().any(|k| alone.get(*k) == Some(&true))));
+    }
+    named.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
+    // With no two joined there is no rest to name them against.
+    let rest = usize::from(named.first().is_some_and(|(of, _)| of.len() > 1));
+    let hint = "if they should meet, extend them first with Surface Extend";
+    let said = named.into_iter().skip(rest).filter(|(_, told)| !told).map(|(of, _)| match of.as_slice() {
+        [one] => format!("`{one}` shares no edge with the others as they are trimmed and stays a body of its own: {hint}"),
+        several => {
+            let several: Vec<String> = several.iter().map(|name| format!("`{name}`")).collect();
+            format!("{} meet each other, but share no edge with the others as they are trimmed: {hint}", several.join(", "))
+        }
+    });
+    said.collect()
 }
 
 /// Whether every face of `body` lies on one plane: then that plane.
@@ -3707,39 +3814,49 @@ fn kept_cells(shown: &Traced, picks: &[Vec3], mut cut_through: impl FnMut(kernel
     }
 }
 
-/// Whether the trimmed surfaces `trimmed` all join into one by their edges: two join when the
-/// stitch of those two alone has a seam between them ([`kernel::sewn_seams`]; a drop in the edge
-/// count where its history can't say, as [`mutual_trim`] decides for two). Every surface must be
-/// reached from the first through such joins. A seam count over all of them at once can't say
-/// this: seams that meet at a corner (three sheets closing it) are one seam there, and several
-/// seams between the same two leave the rest unjoined.
-fn all_joined(trimmed: &[Traced]) -> Result<bool> {
-    let n = trimmed.len();
-    let mut reached = vec![false; n];
-    let mut queue = vec![0];
-    if let Some(r) = reached.first_mut() {
-        *r = true;
-    }
-    while let Some(k) = queue.pop() {
-        for l in 0..n {
-            if reached.get(l).copied().unwrap_or(true) {
-                continue;
+/// The trimmed surfaces `trimmed` in groups, by their places in order: two are in one where `joined` says
+/// so of them, or of each and a third. A seam count over all of them at once can't say this: seams that
+/// meet at a corner (three sheets closing it) are one seam there, and several seams between the same
+/// two leave the rest unjoined.
+fn joined_groups(trimmed: &[Traced], joined: impl Fn(&Body, &Body) -> Result<bool>) -> Result<Vec<Vec<usize>>> {
+    let mut left: Vec<usize> = (0..trimmed.len()).collect();
+    let mut groups = Vec::new();
+    while !left.is_empty() {
+        let mut group = vec![left.remove(0)];
+        let mut asked = 0;
+        while let Some(own) = group.get(asked).and_then(|k| trimmed.get(*k)) {
+            asked += 1;
+            let mut apart = Vec::with_capacity(left.len());
+            for l in left {
+                let meets = match trimmed.get(l) {
+                    Some(other) => joined(&own.body, &other.body)?,
+                    None => false,
+                };
+                if meets { group.push(l) } else { apart.push(l) }
             }
-            let (Some(a), Some(b)) = (trimmed.get(k), trimmed.get(l)) else { continue };
-            let sewn = kernel::stitch(&[&a.body, &b.body], 0.0)?;
-            let met = match kernel::sewn_seams(&sewn) {
-                Ok(seams) => !seams.is_empty(),
-                Err(_) => sewn.edge_count() < a.body.edge_count() + b.body.edge_count(),
-            };
-            if met {
-                if let Some(r) = reached.get_mut(l) {
-                    *r = true;
-                }
-                queue.push(l);
-            }
+            left = apart;
         }
+        group.sort_unstable();
+        groups.push(group);
     }
-    Ok(reached.iter().all(|r| *r))
+    Ok(groups)
+}
+
+/// Whether the stitch of `a` and `b` alone has a seam between them ([`kernel::sewn_seams`]; a drop in the
+/// edge count where its history can't say, as [`mutual_trim`] decides for two).
+fn share_a_seam(a: &Body, b: &Body) -> Result<bool> {
+    let sewn = kernel::stitch(&[a, b], 0.0)?;
+    Ok(match kernel::sewn_seams(&sewn) {
+        Ok(seams) => !seams.is_empty(),
+        Err(_) => sewn.edge_count() < a.edge_count() + b.edge_count(),
+    })
+}
+
+/// Whether `a` and `b` share an edge or run through each other, or one ends on the other's inside.
+fn meet_along_a_line(a: &Body, b: &Body) -> Result<bool> {
+    // The chord only draws the lines, which are counted here.
+    let chord = 0.01 * a.size().max(b.size());
+    Ok(share_a_seam(a, b)? || !kernel::meeting_edges(a, None, b, None, chord)?.is_empty())
 }
 
 /// Builds a new sheet from the model its picks were made in: with `shown_pick`, the bodies where
@@ -4814,6 +4931,20 @@ mod tests {
             let want = passed_on("forced by a test".into());
             assert!(matches!(&made, Err(DocError::Kernel(e)) if *e == want) && warning.is_empty() && blends == 1, "{made:?} {warning} {blends}");
         }
+    }
+
+    /// Of the groups a list falls into the largest isn't named, of as large ones the one with the first
+    /// name, whatever the order of the list; nor is one that is told already. With no two joined all are.
+    #[test]
+    fn surfaces_joined_to_nothing_are_named_once() {
+        let names = ["D", "C", "B", "A", "E"];
+        let quiet = [false; 5];
+        assert!(apart_notes(&names, &[vec![0, 1, 2, 3, 4]], &quiet).is_empty());
+        let notes = apart_notes(&names, &[vec![0, 1], vec![2, 3], vec![4]], &quiet);
+        let [pair, one] = notes.as_slice() else { panic!("{notes:?}") };
+        assert!(pair.starts_with("`C`, `D` meet each other, but share no edge") && one.starts_with("`E` shares no edge"), "{notes:?}");
+        assert!(apart_notes(&names, &[vec![0, 1, 2, 3], vec![4]], &[false, false, false, false, true]).is_empty());
+        assert_eq!(apart_notes(&["B", "A"], &[vec![0], vec![1]], &[false; 2]).len(), 2);
     }
 
     /// A sheet x 0…40, y 0…30 kept at x = 35, cut by a pipe of radius 5 along x = 20 and by a wall on
