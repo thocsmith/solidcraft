@@ -3608,23 +3608,14 @@ fn end_frames(
             ends,
             starts: matched(homogeneous_spacing),
         };
-        common_knots::with_common_knots(
+        common_knots::on_the_rows_kept(
             k,
             all,
             columns,
             united,
             homogeneous_spacing,
-            |k, rows, section_params| {
-                // on the common-knot rows only where the sheet stands on them: a sheet refused
-                // there is made on the rows as given, and so are its frames, whatever that
-                // sheet's own answer is
-                let built = if rows == all {
-                    None
-                } else {
-                    Some(parsed!(skin.on(k, rows, section_params)?).0)
-                };
-                Ok(attempt(k, rows, section_params)?.map(|frames| (frames, built)))
-            },
+            |k, rows, section_params| Ok(skin.on(k, rows, section_params)?.map(|(brep, _)| brep)),
+            attempt,
         )
     })?
     .map(|(frames, built)| (frames, built.map(Body::new)))

@@ -8523,7 +8523,7 @@ fn a_surface_thickened_past_its_bends_radius_fills_behind_the_bend() {
 /// x = 0…100, through 61 points at z = 0 and 25 at z = 20, thickens. Both splines pass through
 /// x = 100/3, a third of the way along each to 4.5e-7 of its length: near enough for the loft to
 /// give them one knot there, too far apart for its wall to stay C1 across it. On the exact union
-/// of the sections' knots, which a loft saved before #34057 keeps (`union_knots`, set on open),
+/// of the sections' knots, which a loft saved before #34057 keeps (`union_knots`),
 /// the sheet is split there, and the face before it does not hold the first section's middle. (The
 /// issue's 201 and 151 points have several such places.) A new loft is on the knots its sections
 /// need, in one face, so the mark is set here. The faces face the wave's direction crossed with
