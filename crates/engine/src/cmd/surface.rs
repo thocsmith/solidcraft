@@ -1970,6 +1970,7 @@ fn trim(s: &mut Session, p: &Value) -> Result<Value> {
             curves: None,
             with: Some(BodyName(with)),
             keep_with: keep_with.into_iter().map(Position).collect(),
+            decided_together: !with_more.is_empty() && !edits_a_list_trimmed_in_pairs(s),
             with_more,
             keep_with_more,
             stitch,
@@ -2047,10 +2048,19 @@ fn trim(s: &mut Session, p: &Value) -> Result<Value> {
         keep_with: Vec::new(),
         with_more: Vec::new(),
         keep_with_more: Vec::new(),
+        decided_together: false,
         stitch: false,
         extend: false,
     };
     add_feature(s, p, kind)
+}
+
+/// Whether the feature being edited is a Mutual Trim of three or more surfaces saved before such a list
+/// was decided for all of them together (#37040). It goes on trimming each two by each other through
+/// an edit, also one of its surfaces or of what to keep, so that what is built on it stays.
+fn edits_a_list_trimmed_in_pairs(s: &Session) -> bool {
+    let old = s.redefining.and_then(|id| s.doc.feature(id)).map(|f| &f.kind);
+    matches!(old, Some(FeatureKind::SurfaceTrim { with_more, decided_together: false, .. }) if !with_more.is_empty())
 }
 
 /// `surface.fair`: the B-spline faces of a body faired in place. The tolerance a caller leaves
@@ -13641,7 +13651,7 @@ mod tests {
     /// it leaves the base and how far it goes on: the base 40 × 30, A on x = 5, and B on y = 15 from x = 8 to
     /// 60, both 3 above it. The base keeps 35 × 15, A 15 × 20 and B 55 × 20, 1925 in one, stitched or not
     /// and in every order. Where another base, x 40…60, goes on beside the first, B's edge ends on both and
-    /// nothing is said.
+    /// nothing is said. That base goes to A as well, in the plane of the first, 55 × 15, as in 0.75.0.
     #[cfg(feature = "solidcore")]
     #[test]
     fn list_trim_names_where_a_sheet_runs_off_a_base() {
@@ -13651,7 +13661,7 @@ mod tests {
             upright_sheet(s, "B", [8.0, 15.0], [60.0, 15.0], [3.0, 20.0]);
         };
         let at = [("Base", [20.0, 22.0, 0.0]), ("A", [5.0, 22.0, 10.0]), ("B", [20.0, 15.0, 10.0]), ("More", [50.0, 22.0, 0.0])];
-        let areas = [("Base", 525.0), ("A", 300.0), ("B", 1100.0), ("More", 300.0)];
+        let areas = [("Base", 525.0), ("A", 300.0), ("B", 1100.0), ("More", 825.0)];
         let past = "extended `B` runs 20 mm past the side of `Base` at [40, 15, 0]: its edge there is left open";
         for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
             for stitch in [false, true] {
@@ -13756,16 +13766,16 @@ mod tests {
     #[cfg(feature = "solidcore")]
     #[test]
     fn list_trim_shares_a_turn_between_the_ends_of_an_arc_of_one_face_or_two() {
-        let place = |turn: f64| [10.0 * turn.to_radians().cos(), 10.0 * turn.to_radians().sin()];
+        let place = |turn: f64| [10.0 * turn.to_radians().det_cos(), 10.0 * turn.to_radians().det_sin()];
         let four = 4f64.to_radians();
-        let (cos, sin) = (2f64.to_radians().cos() * 50f64.sqrt(), 2f64.to_radians().sin());
+        let (cos, sin) = (2f64.to_radians().det_cos() * 50f64.sqrt(), 2f64.to_radians().det_sin());
         let half = 8.0 * 0.5f64.sqrt();
         let chord = ([cos - half, -cos - half], [cos + half, -cos + half], [cos, -cos, 6.0]);
         let across = ([2.0, -8.0], [20.0, -8.0], [4.0, -8.0, 6.0]);
-        let level = 100.0 * std::f64::consts::PI - 50.0 * (four - four.sin());
+        let level = 100.0 * std::f64::consts::PI - 50.0 * (four - four.det_sin());
         for faces in [vec![[0.0, 270.0]], vec![[0.0, 135.0], [135.0, 270.0]]] {
             for ((p, q, keep), turned, others) in
-                [(chord, 356f64.to_radians(), Some([level, 160.0 * sin])), (across, std::f64::consts::PI + 0.8f64.asin(), None)]
+                [(chord, 356f64.to_radians(), Some([level, 160.0 * sin])), (across, std::f64::consts::PI + 0.8f64.det_asin(), None)]
             {
                 let draw = |s: &mut Session| {
                     run(s, "sketch.create", json!({"plane": "XY", "name": "Arc sketch"}));
@@ -13823,6 +13833,80 @@ mod tests {
         }
     }
 
+    /// Every order of `n` things.
+    #[cfg(feature = "solidcore")]
+    fn every_order(n: usize) -> Vec<Vec<usize>> {
+        let mut orders: Vec<Vec<usize>> = vec![Vec::new()];
+        for _ in 0..n {
+            let longer = |o: &Vec<usize>| (0..n).filter(|k| !o.contains(k)).map(|k| o.iter().copied().chain([k]).collect()).collect::<Vec<_>>();
+            orders = orders.iter().flat_map(longer).collect();
+        }
+        orders
+    }
+
+    /// A sheet that is cut and then joined to nothing is named, stitched or not, in every order: a floor
+    /// 60 × 60 on z = 0, `P` upright on x = 12, y -20…20 and 15 high, and `Q` from x = 20, as long and
+    /// as high, upright or leaning 8° toward `P`. The two would meet 8 / tan 8° = 56.9 over the floor, or
+    /// never, so they leave each other alone, and `P` cuts off the floor that `Q` stands on: it keeps
+    /// 42 × 60 = 2520, `P` 600 and `Q` 600 / cos 8°. Stitched, the floor and `P` are one body of 3120
+    /// and `Q` stays one of its own; 0.75.0 made a roof of the leaning two, and refused the upright ones.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_names_a_sheet_that_ends_up_joined_to_nothing() {
+        for lean in [0.0, 8f64.to_radians()] {
+            let (sin, cos) = (lean.det_sin(), lean.det_cos());
+            let at = [("Floor", [0.0, 0.0, 0.0]), ("P", [12.0, 0.0, 8.0]), ("Q", [20.0 - 8.0 * sin / cos, 0.0, 8.0])];
+            for (order, stitch) in every_order(3).into_iter().flat_map(|o| [(o.clone(), true), (o, false)]) {
+                let mut s = Session::default();
+                sheet(&mut s, "XY", "Floor", [-30.0, -30.0], [30.0, 30.0]);
+                upright_sheet(&mut s, "P", [12.0, -20.0], [12.0, 20.0], [0.0, 15.0]);
+                sheet_on(&mut s, "Q", [20.0, -20.0, 0.0], [0.0, 1.0, 0.0], [-sin, 0.0, cos], [40.0, 15.0 / cos]);
+                let mut trim = list_trim(&order.iter().map(|k| at[*k]).collect::<Vec<_>>(), true);
+                trim["stitch"] = json!(stitch);
+                let what = format!("lean {lean}, {order:?}, stitch {stitch}");
+                let made = s.execute("surface.trim", &trim).unwrap_or_else(|e| panic!("{what}: {e}"));
+                let said = made["warning"].as_str().unwrap_or_default();
+                assert!(said.contains("`Q` shares no edge with the others"), "{what}: {made}");
+                assert!(!said.contains("`P` shares") && !said.contains("`Floor` shares"), "{what}: {made}");
+                let near = |name: &str, want: f64| assert!((area(&s, name) - want).abs() < 1e-3, "{what}: {name} {} against {want}", area(&s, name));
+                near("Q", 600.0 / cos);
+                if stitch {
+                    assert_eq!(s.world_state().unwrap().bodies.len(), 2, "{what}");
+                    let first = order.iter().find(|k| **k != 2).map(|k| at[*k].0).unwrap();
+                    near(first, 3120.0);
+                } else {
+                    near("Floor", 2520.0);
+                    near("P", 600.0);
+                }
+            }
+        }
+    }
+
+    /// Four sheets of which three meet along one line and all in one corner, (-12, -12, 0), stitched in
+    /// each of the 24 orders: a base 60 × 60; `Wall` on y = -12 from x = -12 to 38, 3 to 15 high;
+    /// `Lean` from that line, x -32…18, leaning 20° to y > -12, 3 to 15 along it; `End` on x = -12, y
+    /// -12…8, z -5…7. The base keeps 42 × 42, `Wall` 50 × 15, `Lean` 30 × 15 and `End` what is past
+    /// `Lean`, 20 × 7 - 49 / 2 tan 20°. 0.75.0 sews them or fails by the order.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_stitches_four_sheets_that_meet_in_a_corner_in_every_order() {
+        let (sin, cos) = (20f64.to_radians().det_sin(), 20f64.to_radians().det_cos());
+        let at =
+            [("Base", [-4.0, 1.0, 0.0]), ("Wall", [9.0, -12.0, 11.0]), ("Lean", [-3.0, -12.0 + 12.0 * sin, 12.0 * cos]), ("End", [-12.0, -4.0, 3.0])];
+        let want = 1764.0 + 750.0 + 450.0 + 140.0 - 24.5 * sin / cos;
+        for order in every_order(4) {
+            let mut s = Session::default();
+            sheet(&mut s, "XY", "Base", [-30.0, -30.0], [30.0, 30.0]);
+            upright_sheet(&mut s, "Wall", [-12.0, -12.0], [38.0, -12.0], [3.0, 15.0]);
+            sheet_on(&mut s, "Lean", [-32.0, -12.0 + 3.0 * sin, 3.0 * cos], [1.0, 0.0, 0.0], [0.0, sin, cos], [50.0, 12.0]);
+            upright_sheet(&mut s, "End", [-12.0, -12.0], [-12.0, 8.0], [-5.0, 7.0]);
+            let listed: Vec<(&str, [f64; 3])> = order.iter().map(|k| at[*k]).collect();
+            let made = s.execute("surface.trim", &list_trim(&listed, true)).unwrap_or_else(|e| panic!("{order:?}: {e}"));
+            assert_eq!(s.world_state().unwrap().bodies.len(), 1, "{order:?}: {made}");
+            assert!((area(&s, listed[0].0) - want).abs() < 1e-3, "{order:?}: {} against {want}", area(&s, listed[0].0));
+        }
+    }
+
     /// The sheets `at`, drawn by `draw`, trimmed by one another with Extend and left apart: the area
     /// of each by name, and whether there is a warning; the same with the list turned round.
     #[cfg(feature = "solidcore")]
@@ -13871,13 +13955,7 @@ mod tests {
     #[cfg(feature = "solidcore")]
     fn cuts_in_every_order(what: &str, draw: impl Fn(&mut Session), at: &[(&str, [f64; 3])], areas: &[f64], extend: bool, near: impl Fn(f64) -> f64) {
         let mut warned = None;
-        let mut orders: Vec<Vec<usize>> = vec![Vec::new()];
-        for _ in at {
-            let longer =
-                |o: &Vec<usize>| (0..at.len()).filter(|k| !o.contains(k)).map(|k| o.iter().copied().chain([k]).collect()).collect::<Vec<_>>();
-            orders = orders.iter().flat_map(longer).collect();
-        }
-        for order in orders {
+        for order in every_order(at.len()) {
             let order: Vec<(&str, [f64; 3])> = order.into_iter().map(|k| at[k]).collect();
             let what = format!("{what}, {:?}", order.iter().map(|o| o.0).collect::<Vec<_>>());
             let mut s = Session::default();
@@ -14059,14 +14137,15 @@ mod tests {
         }
     }
 
-    /// Sheets that end within what another of the list takes away, trimmed as they are drawn. Each cuts as
-    /// it would cut the whole base, so the first to cut takes nothing of the next one's way:
+    /// Sheets that end within what another of the list takes away. Each cuts as it would cut the whole
+    /// base, so the first to cut takes nothing of the next one's way:
     ///
     /// - One over y = 3/2 t (1 - t), x = 15 + 45 t, and one over x = 10 + 3/2 t (1 - t), y = 5 + 55 t,
-    ///   and the base keeps its corner at (-40, -40). Straight on from their ends the two run along
-    ///   y = (x - 15) / 30 and x = 10 + 3 (y - 5) / 110, which cross at (9.858963, -0.171368): the base
-    ///   keeps the four-sided piece to there, 1922.750710, and each sheet all of its upper half. It was
-    ///   3156.142 or 3982.004 by the order of the list.
+    ///   and the base keeps its corner at (-40, -40). The two stop short of each other, so without Extend
+    ///   the list is refused in every order, as in 0.75.0, now by name. With Extend each goes on along
+    ///   its own curve to where they cross, (9.845049, -0.191516), and keeps its length from there by 10:
+    ///   501.668521 and 602.006509. Straight on from that place they leave the base 1907.670590;
+    ///   each was continued a little past it first, along its curve, which takes 2.0088 of that (measured).
     /// - One that comes in along y = -10, turns and ends at (10, 20) on its way back, and one on x = 0,
     ///   which takes that end away. Straight on, the first closes what the base keeps at y = 20 too:
     ///   800 less the integral of the spline over -40…0, 1193.970043, and the first its length up to x = 0,
@@ -14089,8 +14168,17 @@ mod tests {
             };
             let of = |at: [(&'static str, [f64; 3]); 3]| at.map(|(n, p)| (n, p.map(|x| k * x)));
             let at = of([("Base", [-20.0, -20.0, 0.0]), ("A", [51.0, 0.24, 5.0]), ("B", [10.24, 49.0, 5.0])]);
-            let areas = [1_922.750_710, 450.083_319, 550.068_174].map(|a| k * k * a);
-            cuts_in_every_order(&format!("a corner left out, times {k}"), apart, &at, &areas, false, near);
+            for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+                let mut s = Session::default();
+                apart(&mut s);
+                let mut trim = list_trim(&order.map(|i| at[i]), false);
+                trim["stitch"] = json!(false);
+                let e = s.execute("surface.trim", &trim).unwrap_err().to_string();
+                assert!(e.contains("`A` and `B`: the first surface does not reach the other one"), "times {k}, {order:?}: {e}");
+            }
+            let areas = [1_907.670_590 - 2.008_8, 501.668_521, 602.006_509].map(|a| k * k * a);
+            let base_or_sheet = |a: f64| if a > 1_000.0 * k * k { 1e-3 * k * k } else { near(a) };
+            cuts_in_every_order(&format!("a corner left out, times {k}"), apart, &at, &areas, true, base_or_sheet);
             let hooked = |s: &mut Session| {
                 base(s);
                 over(s, "Hook", &[[-60.0, -10.0], [0.0, -10.0], [35.0, -10.0], [35.0, 20.0], [20.0, 20.0], [10.0, 20.0]]);

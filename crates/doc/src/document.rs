@@ -4917,6 +4917,11 @@ pub enum FeatureKind {
         /// What to keep of each of `with_more`, one list each, as `keep_with` says of `with`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         keep_with_more: Vec<Vec<Position>>,
+        /// Whether a trim of three or more surfaces is decided for all of them together (#37040). One
+        /// saved before that has no such field: each two of its surfaces are trimmed by each other,
+        /// as it was built, also when it is rebuilt or edited. Never set in a trim of two.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        decided_together: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         stitch: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]

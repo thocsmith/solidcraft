@@ -24,7 +24,6 @@
 use std::collections::BTreeSet;
 
 use super::api_queries::{closest_to_points, curve_closest_point, get_edges, get_faces};
-use super::tool_reach::listed_uses;
 use crate::curve::curve::Curve;
 use crate::error::{ignored, Result, SolidError};
 use crate::geom::extent1d::Extent1d;
@@ -35,6 +34,7 @@ use crate::math::{Point3, Vec3};
 use crate::nurbs::b_spline_curve::p2::BoundingBoxRequest;
 use crate::surface::implicit::{AnalyticSupport, Implicit};
 use crate::topology::edge;
+use crate::topology::edgeuse::p1::edge_is_lamina;
 use crate::topology::face::p2::surface as face_surface;
 use crate::topology::{Brep, BrepId};
 
@@ -166,16 +166,15 @@ struct Group {
     told: bool,
 }
 
-/// The free edges of `b`: those that its faces use once.
+/// The free edges of `b`: those on the boundary of one face, which uses them once from either side.
 fn rims(k: &Kernel, b: &Brep) -> Result<Vec<Rim>> {
     let asked = BoundingBoxRequest {
         normal: true,
         ..BoundingBoxRequest::default()
     };
-    let faces = get_faces(b)?;
     let mut out = Vec::new();
     for e in get_edges(b)? {
-        if listed_uses(b, e, &faces)? != 1 {
+        if !edge_is_lamina(b, e)? {
             continue;
         }
         let over = edge::interval(b, e)?;
@@ -450,7 +449,15 @@ impl Asked<'_> {
         let middle = |i: usize| spans.get(i).map(|[a, b]| a.t.midpoint(b.t));
         let (first, last) = (over.min(), over.max());
         let mut runs = Vec::new();
+        // Beside a part as drawn that lies on nothing either, the edge was open already and only goes on.
+        let open_as_drawn = |i: Option<usize>| {
+            let beside = i.and_then(|i| lies.get(i));
+            beside.is_some_and(|l| l.drawn && l.on.is_empty())
+        };
         for [i, j] in hung {
+            if open_as_drawn(i.checked_sub(1)) || open_as_drawn(Some(j + 1)) {
+                continue;
+            }
             let (Some(from), Some(till)) = (middle(i), middle(j)) else {
                 continue;
             };
@@ -618,8 +625,9 @@ fn joined(runs: Vec<Group>, near: f64, tol: f64) -> Vec<Group> {
 /// on `drawn`. `by` are the places of those it was trimmed by, in the order in which one is named where
 /// several could be. Parts that meet at a corner are one, and one with a place of `told` on it is
 /// left out, as is one that comes to the sheet as drawn along edges that only touch the other, the side
-/// of what was added. The tolerance of an edge that is larger counts, up to [`LOOSE`] times `tol`. By
-/// the sheet they are named with, in the order of `by`.
+/// of what was added, and one that only lengthens a part of its edge that was open as drawn. The
+/// tolerance of an edge that is larger counts, up to [`LOOSE`] times `tol`. By the sheet they are named
+/// with, in the order of `by`.
 ///
 /// # Errors
 /// [`crate::error::SolidError::InvalidInput`] for a `tol` that is not finite and positive; the kernel's:

@@ -139,7 +139,7 @@ fn a_wall_runs_off_one_end_both_ends_or_over_a_gap() {
 fn a_third_sheet_closes_what_is_left_and_a_told_place_is_not_told_again() {
     let (near, x) = (floor([0.0, 40.0], [0.0, 70.0]), [-20.0, 0.0]);
     let brought = |others: Vec<Brep>, by: &[usize], told: &[P3], want: &[Want]| {
-        check(&wall(0.0), wall(5.0), others, by, told, want)
+        check(&wall(0.0), wall(5.0), others, by, told, want);
     };
     brought(
         vec![
@@ -434,6 +434,29 @@ fn every_notch_of_a_long_row_is_named() {
     }
     row.push([0.0, 100.0, 0.0]);
     check(&wall(0.0), wall(5.0), vec![flat(&row)], &[0], &[], &want);
+}
+
+/// An upright sheet drawn from z = 5 to 30 and brought down to a floor. A sheet on y = 100 cuts it too, but
+/// is left only under z = 0: the side there is in its plane and was open as drawn, and is only 5
+/// longer. Left from z = 5 up, that sheet holds the side as drawn, and the 5 under it are named.
+#[test]
+fn a_side_that_was_open_as_drawn_and_only_goes_on_is_not_named() {
+    let end = |z: [f64; 2]| {
+        flat(&[
+            [-20.0, 100.0, z[0]],
+            [20.0, 100.0, z[0]],
+            [20.0, 100.0, z[1]],
+            [-20.0, 100.0, z[1]],
+        ])
+    };
+    let under = || floor([-20.0, 20.0], [0.0, 100.0]);
+    for (z, want) in [
+        ([-9.0, 0.0], vec![]),
+        ([5.0, 40.0], vec![(1, Some([0.0, 100.0, 5.0]), 5.0)]),
+    ] {
+        let others = vec![under(), end(z)];
+        check(&wall(0.0), wall(5.0), others, &[1, 0], &[], &want);
+    }
 }
 
 /// A length that is no tolerance is refused.
