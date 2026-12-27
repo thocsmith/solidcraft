@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"ff1237d","sha":"f899bda4f0561c15316d7a4c129c7233ca5dd443","rows":["gate-chk","nurbs","sketch","nofix-back","nofix-ids","nofix-sameids","nofix-stale","nofix-past","nofix-eight","nofix-chord","nofix-put","nofix-sure","sketch-time","doc-link","time","rv","clip-nurbs","fmt-sc","panic","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]},{"run":"ff1237e","sha":"f899bda4f0561c15316d7a4c129c7233ca5dd443","rows":["gate-eng","eng-proj","eng-open","eng-schema","nofix-eng","nofix-ids-eng","nofix-sameids-eng"]},{"run":"ff1237f","sha":"f899bda4f0561c15316d7a4c129c7233ca5dd443","rows":["chk","sc-chk","stub"]},{"run":"ff1237g","sha":"f899bda4f0561c15316d7a4c129c7233ca5dd443","rows":["gate-ui","ui","clip","cli"]}]
+        include: [{"run":"r32886n","sha":"a35703b0ad690b1a3633b851ae3f246bb978ba05","rows":["gate-geo","gate-doc","eng-new","cli","hand","clip-geo","fmt-sc","red","old","default","pads","eng-mid","eng-saved","doc-mid","ui-mid","units","clip","chk","sc-chk","panic","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -205,6 +205,10 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[38] }}
         working-directory: src
         run: $ROW 38
+      - name: ${{ matrix.rows[39] }}
+        if: ${{ !cancelled() && matrix.rows[39] }}
+        working-directory: src
+        run: $ROW 39
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
