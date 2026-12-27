@@ -179,9 +179,9 @@ fn a_dense_loft_rebuilds_lighter_within_its_tolerance_and_is_refused_past_it() {
 /// `dense-wave-loft-0.69.0.sc` was saved by SolidCraft 0.69.0 from the commands of `dense_loft`
 /// (that release's `solidcraft-cli run --save`, the waves' points computed with `math.sin`):
 /// 0.69.0 skinned the sheet on the exact union of its sections' knots, 2 x 129 control points at
-/// (50, y, 0), in 8 faces with 25 edges and 18 vertices, 2424.918397 mm2. On open the loft is
-/// marked `union_knots` (`format/pending/surface-loft-union-knots.rs`), so it is built on that same
-/// union: the window shows it as saved, the rebuild beside it finds nothing that came out
+/// (50, y, 0), in 8 faces with 25 edges and 18 vertices, 2424.918397 mm2. A loft saved
+/// without `union_knots` keeps it (`format/pending/surface-loft-union-knots.rs`), so it is built on
+/// that same union: the window shows it as saved, the rebuild beside it finds nothing that came out
 /// differently, and the sheet keeps its 2 x 129 net, its 8 faces and its area (the same skin of
 /// the same rows). A new loft of the same sections is skinned on the knots they need, fewer than
 /// their union ([`DENSE_FEWER`]), in one face, with the area within 1e-6 of the saved one (each
@@ -270,9 +270,9 @@ fn a_loft_of_one_face_is_not_cut_where_its_net_gets_lighter() {
 /// [`dense_loft`]'s commands, the waves' points computed with `math.sin`, then `surface.edit_face`
 /// moving net point [0, 60] by (0, 0, -2)). 0.69.0 skinned the sections on the exact union of
 /// their knots, 2 × 129 control points, and the Edit Face's field is on that net. Opened here the
-/// loft is marked `union_knots` (`format/pending/surface-loft-union-knots.rs`): it is built on
-/// the same union, so the window shows the design as saved, the rebuild beside it finds nothing
-/// different, and every feature builds. Without the mark the loft is skinned on the knots its
+/// loft, saved without `union_knots`, keeps the union (`format/pending/surface-loft-union-knots.rs`):
+/// it is built on the same one, so the window shows the design as saved, the rebuild beside it finds nothing
+/// different, and every feature builds. With the field false the loft is skinned on the knots its
 /// sections need, in one face instead of 8, and the Edit Face, made on the fourth of them
 /// (`F4:face:3`), has lost its face, which is why saved lofts keep the union. A new loft gets the
 /// lighter net.
@@ -298,21 +298,22 @@ fn a_dense_loft_with_an_edit_face_saved_by_0_69_0_opens_as_saved_and_a_new_loft_
     assert!(opened.model.results.iter().all(|r| r.error.is_none()), "every feature builds, the Edit Face included");
     let mut saved: Value = serde_json::from_str(&opened.doc.to_json()).unwrap();
     let features = saved["features"].as_array_mut().unwrap();
-    assert!(features.iter_mut().filter(loft).all(|f| f["union_knots"] == json!(true)), "the mark is saved");
+    assert!(features.iter_mut().filter(loft).all(|f| f.get("union_knots").is_none()), "saved as it came");
     for f in features.iter_mut().filter(loft) {
-        f.as_object_mut().unwrap().remove("union_knots");
+        f["union_knots"] = json!(false);
     }
     let unmarked = Session::new(solidcraft_doc::Document::from_json(&saved.to_string()).unwrap());
     let failed: Vec<String> = unmarked.model.results.iter().filter_map(|r| r.error.clone()).collect();
     assert!(failed.len() == 1 && failed[0].contains("`F4:face:3` no longer exists"), "{failed:?}");
-    assert_eq!(face_count(&unmarked, "Wave"), 1, "without the mark: one face, not 8");
+    assert_eq!(face_count(&unmarked, "Wave"), 1, "off the union: one face, not 8");
 
     let mut fresh = Session::default();
     dense_loft(&mut fresh);
     assert_eq!(face_count(&fresh, "Wave"), 1, "a new loft");
     let [across, along] = net(&mut fresh, mid);
     assert!(across == 2 && along <= DENSE_FEWER, "a new loft: {across} x {along}");
-    assert!(!fresh.doc.to_json().contains("union_knots"), "a new loft saves no mark");
+    let saved: Value = serde_json::from_str(&fresh.doc.to_json()).unwrap();
+    assert!(saved["features"].as_array().unwrap().iter().any(|f| f["union_knots"] == json!(false)), "a new loft says so");
 }
 
 /// Two sections that are each almost one cubic, lofted into `Wall` by the feature `Loft`. `Low`
@@ -379,7 +380,7 @@ fn a_saved_loft_keeps_its_net_until_its_sections_change() {
     two_near_cubics(&mut s);
     assert!(!on_union(&s));
     assert_eq!(along(&mut s), [2, 6], "a new loft");
-    // As a design saved before is marked on open.
+    // As a loft saved before is read.
     run(&mut s, "timeline.edit", json!({"feature": "Loft", "set": {"union_knots": true}}));
     assert_eq!(along(&mut s), [2, 9], "the exact union");
     let net = run(&mut s, "model.control_net", json!({"body": "Wall", "face": at}));
@@ -413,6 +414,38 @@ fn a_saved_loft_keeps_its_net_until_its_sections_change() {
     run(&mut edited, "timeline.edit", json!({"feature": "Loft", "set": {"sections": sections}}));
     assert!(!on_union(&edited));
     assert_eq!(along(&mut edited), [2, 6]);
+}
+
+/// A loft an older release adds to a design that this one has saved keeps the union it was made on
+/// (`CodeRabbit` on #35144). That release keeps the design's `format_pending` and writes the loft
+/// without `union_knots`, with an Edit Face that moves its lower side on the 2 x 9 union. Opened
+/// here again both build on that net; with the field false, the loft has its 2 x 6 points and the
+/// Edit Face is refused.
+#[test]
+fn a_loft_an_older_release_adds_to_a_design_saved_here_keeps_its_union() {
+    fn loft(design: &mut Value) -> &mut Value {
+        design["features"].as_array_mut().unwrap().iter_mut().find(|f| f["type"] == json!("surface_loft")).unwrap()
+    }
+    let mut s = Session::default();
+    two_near_cubics(&mut s);
+    run(&mut s, "timeline.edit", json!({"feature": "Loft", "set": {"union_knots": true}}));
+    run(&mut s, "surface.edit_face", json!({"face": [18, 3.6875, 10], "body": "Wall", "moves": [{"at": [0, 4], "by": [0, 0, -2]}], "name": "Dent"}));
+    let dented = area(&s, "Wall");
+    let mut design: Value = serde_json::from_str(&s.doc.to_json()).unwrap();
+    let pending = design["format_pending"].as_array().unwrap();
+    assert!(pending.iter().any(|name| name == "surface-loft-union-knots"), "{pending:?}");
+    let open = |design: &Value| Session::new(solidcraft_doc::Document::from_json(&design.to_string()).unwrap());
+    let errors = |s: &Session| s.model.results.iter().filter_map(|r| r.error.clone()).collect::<Vec<String>>();
+    assert!(loft(&mut design).get("union_knots").is_none(), "as the older release writes it");
+    let again = open(&design);
+    assert!(sections_and_union(&again).1);
+    assert_eq!(errors(&again), Vec::<String>::new());
+    assert!((area(&again, "Wall") - dented).abs() <= 1e-9 * dented, "{} vs {dented}", area(&again, "Wall"));
+
+    loft(&mut design)["union_knots"] = json!(false);
+    let off = open(&design);
+    assert!(!sections_and_union(&off).1);
+    assert_eq!(errors(&off).len(), 1, "{:?}", errors(&off));
 }
 
 /// The mark goes by what a section picks, not by how the pick is written. Closed splines given as

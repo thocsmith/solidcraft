@@ -14,9 +14,9 @@
 //! how far the control points move, too: it is refused on the common-knot rows and made again on
 //! the rows as given.
 //!
-//! A loft's end frames are read on the rows its sheet stands on: their attempt builds the sheet
-//! too (`loft_sheet_end_frames`), so one that goes back to the rows as given takes its frames
-//! along.
+//! A loft's end frames are read on the rows its sheet stands on ([`on_the_rows_kept`]): the sheet
+//! is built to choose them, and only that chooses. Frames that can't be read there are refused, not
+//! read on the other rows.
 //!
 //! A design saved before this keeps the exact union (`united_knots`, which the application
 //! passes for a loft it marked): what was made on its net (an Edit Face's field) still finds it.
@@ -98,6 +98,48 @@ pub(super) fn with_common_knots<T>(
         }
     }
     attempt(k, all, None)
+}
+
+/// What `read` reads on the rows [`with_common_knots`] keeps for `build`, and what `build` made of
+/// them where they are common-knot rows (`None` on `all` as given, where `build` is not asked: its
+/// answer changes nothing). `build` alone chooses the rows: a `read` that fails on common-knot rows
+/// that `build` stands on is the answer, since what it would read on the rows as given belongs to
+/// another skin.
+///
+/// # Errors
+/// `read`'s on the rows kept, and the job's stops.
+pub(super) fn on_the_rows_kept<S, T>(
+    k: &mut Kernel,
+    all: &[Curve],
+    columns: usize,
+    united_knots: bool,
+    homogeneous_spacing: bool,
+    mut build: impl FnMut(&mut Kernel, &[Curve], Option<&[f64]>) -> solidcore::Result<Out<S>>,
+    mut read: impl FnMut(&mut Kernel, &[Curve], Option<&[f64]>) -> solidcore::Result<Out<T>>,
+) -> solidcore::Result<Out<(T, Option<S>)>> {
+    let kept = with_common_knots(
+        k,
+        all,
+        columns,
+        united_knots,
+        homogeneous_spacing,
+        |k, rows, section_params| {
+            let built = if rows == all {
+                None
+            } else {
+                match build(k, rows, section_params)? {
+                    Ok(built) => Some(built),
+                    Err(e) => return Ok(Err(e)),
+                }
+            };
+            // (the outcome of `read` is handed on as it is: an error here would try the other rows)
+            Ok(Ok((read(k, rows, section_params), built)))
+        },
+    )?;
+    match kept {
+        Ok((read, built)) => Ok(read?.map(|read| (read, built))),
+        Err(e) => Ok(Err(e)),
+    }
 }
 
 /// The parameters the skin through `all` as given spaces its sections at, for the skin through
@@ -398,6 +440,64 @@ mod tests {
         );
         assert!(matches!(r, Err(SolidError::OutOfFuel { .. })), "{r:?}");
         assert_eq!(calls, 3, "one attempt");
+    }
+
+    /// The build chooses the rows and the read follows (`CodeRabbit` on #35144). Built on the
+    /// common-knot rows, a read that fails there, typed or the kernel's, is the answer, though it
+    /// would succeed on the rows as given, and it is not asked again. A build refused there is read
+    /// on the rows as given, with nothing built beside it.
+    #[test]
+    fn what_is_read_is_read_on_the_rows_the_build_stands_on() {
+        let rows = cut_apart();
+        let mut k = Kernel::default();
+        for typed in [true, false] {
+            let mut reads = 0;
+            let r = on_the_rows_kept(
+                &mut k,
+                &rows,
+                1,
+                false,
+                false,
+                |_, _, _| -> solidcore::Result<Out<()>> { Ok(Ok(())) },
+                |_, all, _| -> solidcore::Result<Out<()>> {
+                    reads += 1;
+                    match (all == rows, typed) {
+                        (true, _) => Ok(Ok(())),
+                        (false, true) => Ok(Err(Error::Argument)),
+                        (false, false) => Err(unported()),
+                    }
+                },
+            );
+            let own = if typed {
+                matches!(r, Ok(Err(Error::Argument)))
+            } else {
+                matches!(r, Err(SolidError::Unported { .. }))
+            };
+            assert!(own, "{r:?}");
+            assert_eq!(reads, 1);
+        }
+        for refused in [false, true] {
+            let r = on_the_rows_kept(
+                &mut k,
+                &rows,
+                1,
+                false,
+                false,
+                |_, _, _| -> solidcore::Result<Out<()>> {
+                    Ok(if refused {
+                        Err(Error::Argument)
+                    } else {
+                        Ok(())
+                    })
+                },
+                |_, all, _| -> solidcore::Result<Out<bool>> { Ok(Ok(all == rows)) },
+            );
+            let built = if refused { None } else { Some(()) };
+            assert!(
+                matches!(r, Ok(Ok((given, b))) if given == refused && b == built),
+                "{r:?}"
+            );
+        }
     }
 
     /// With `united_knots` (a loft a design saved before #34057) the one attempt is on the rows
