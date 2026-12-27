@@ -255,6 +255,9 @@ pub struct SheetsMeeting<B> {
     pub alone: Vec<bool>,
     /// What is left short or open, for the feature's warning.
     pub notes: Vec<String>,
+    /// The places on a cut that `notes` says are left open, each with the place in the list of the
+    /// sheet that is cut there.
+    pub open: Vec<(usize, Vec3)>,
     /// The ends that can't be brought to a sheet they head toward, as listed: one of them may be
     /// joined to a third sheet, or cut away by it.
     pub short: Vec<EndShort>,

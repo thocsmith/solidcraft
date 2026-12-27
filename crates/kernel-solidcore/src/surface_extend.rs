@@ -279,27 +279,76 @@ fn extend_meeting(body: &Body, at: &[Vec3], opts: &ExtendOptions, notes: &mut Ve
 }
 
 /// `body` continued naturally past the edges at `sides`, each by a distance of its own: what a trim
-/// cuts back. Of one curved face one edge after another, each on the surface the one before left.
+/// cuts back. One after another, each on what the ones before left, but that edges meeting at a fold
+/// go together ([`folded_together`]), by the longest of their distances: gone unequal ways the two
+/// faces would lengthen the fold they share differently, and part. No sheet is refused for that which
+/// a trim of two would take: that one continues all edges along such a run by one length, the one the
+/// farthest of them needs.
+///
+/// Whether a round side has the room before a full turn ([`within_a_turn`]) is asked of the sheet as
+/// the ones before left it. So two ends that close on each other round one cylinder, however many
+/// faces it is drawn in, have what is left of the turn between them, not each all of it.
 pub(crate) fn extend_each(body: &Body, sides: &[(Vec3, f64)]) -> Result<Body> {
     body.require_brep("extend")?;
     let record = crate::native::brep_record(body)?;
     if plain_planar(&record) {
         return crate::surfaces::extend_each(body, sides);
     }
+    let mut long = body.clone();
     if body.face_count() == 1 {
-        let mut long = body.clone();
         for (at, distance) in sides {
+            within_a_turn(&long, &[*at], *distance)?;
             long = one_face(&long, &[*at], *distance, ExtendMode::Natural, Measure::AtMiddle, false)?.0;
         }
         return Ok(long);
     }
     let at: Vec<Vec3> = sides.iter().map(|s| s.0).collect();
-    let picked = picked_edges(&record, body.size(), &at)?;
-    let each: BTreeMap<usize, f64> = picked.iter().zip(sides).map(|((e, _), (_, by))| (*e, *by)).collect();
-    let longest = each.values().copied().fold(0.0, f64::max);
-    let (out, _, free, ..) = continued_by(body, &at, &picked, longest, &each, ExtendMode::Natural, true)?;
-    crosses_nothing_now(&out, &free)?;
-    Ok(out)
+    for run in folded_together(body, &picked_edges(&record, body.size(), &at)?)? {
+        let of = || run.iter().filter_map(|k| sides.get(*k));
+        let (at, longest) = (of().map(|s| s.0).collect::<Vec<_>>(), of().map(|s| s.1).fold(0.0, f64::max));
+        let picked = picked_edges(long.record(), long.size(), &at)?;
+        let (out, _, free, ..) = continued(&long, &at, &picked, longest, ExtendMode::Natural, true)?;
+        crosses_nothing_now(&out, &free)?;
+        long = out;
+    }
+    Ok(long)
+}
+
+/// The places in `picked` (each an edge of `body` with its face), parted into runs of edges that meet
+/// at folds, one after another: where an edge and the next one round the corner, on the other face of
+/// the side between, are both to grow ([`grown`]: also over one that only grows with them). Chains
+/// and closed rings are one run. In the order of their first ones.
+fn folded_together(body: &Body, picked: &[(usize, usize)]) -> Result<Vec<Vec<usize>>> {
+    let r = body.record();
+    let grow = grown(body, r, picked)?.faces;
+    let mut run_of: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut runs = 0_usize;
+    for (first, _) in picked {
+        if run_of.contains_key(first) {
+            continue;
+        }
+        let mut next = vec![*first];
+        while let Some(e) = next.pop() {
+            if run_of.insert(e, runs).is_some() {
+                continue;
+            }
+            for (&f, _) in grow.iter().filter(|(_, edges)| edges.contains(&e)) {
+                for (side, at) in next_to(r, f, e)? {
+                    let faces = record_edge(r, side)?.uses.iter().map(|u| u.face as usize);
+                    for g in faces.filter(|g| *g != f) {
+                        // Of a side in a hole of the other face no edge goes on.
+                        let Ok(cont) = continuing(r, g, side, at) else { continue };
+                        if grow.get(&g).is_some_and(|edges| edges.contains(&cont)) && !run_of.contains_key(&cont) {
+                            next.push(cont);
+                        }
+                    }
+                }
+            }
+        }
+        runs += 1;
+    }
+    let of = |run: usize| (0..picked.len()).filter(|k| picked.get(*k).and_then(|(e, _)| run_of.get(e)) == Some(&run)).collect();
+    Ok((0..runs).map(of).collect())
 }
 
 /// The flat run-off of a tangent extension off `picked` edges trimmed within a curved surface,
@@ -548,20 +597,6 @@ fn continued(
     mode: ExtendMode,
     exact: bool,
 ) -> Attempted<(Body, Vec<usize>, BTreeSet<usize>, Vec<ExtendNote>, Vec<Grew>)> {
-    continued_by(body, at, picked, distance, &BTreeMap::new(), mode, exact)
-}
-
-/// [`continued`] with distances of their own for some edges of a body of several faces (`each`, by
-/// edge). A face moves on by the longest of its edges.
-fn continued_by(
-    body: &Body,
-    at: &[Vec3],
-    picked: &[(usize, usize)],
-    distance: f64,
-    each: &BTreeMap<usize, f64>,
-    mode: ExtendMode,
-    exact: bool,
-) -> Attempted<(Body, Vec<usize>, BTreeSet<usize>, Vec<ExtendNote>, Vec<Grew>)> {
     if body.face_count() == 1 {
         if mode == ExtendMode::Natural {
             within_a_turn(body, at, distance)?;
@@ -576,19 +611,7 @@ fn continued_by(
     let Grown { faces: grow, along, crease: mut first, free } = grown(body, r, picked)?;
     if mode == ExtendMode::Natural {
         // every edge that grows, not only those picked: across a smooth split they grow too
-        if each.is_empty() {
-            within_a_turn(body, &grown_middles(r, picked, &grow)?, distance)?;
-        }
-        // Edges with distances of their own are asked with those that go as far: what one side is
-        // continued by is no limit of a round one elsewhere on the sheet.
-        for (k, by) in each.values().enumerate() {
-            if each.values().take(k).any(|before| before.to_bits() == by.to_bits()) {
-                continue;
-            }
-            let as_far = each.iter().filter(|(_, d)| d.to_bits() == by.to_bits()).map(|(e, _)| *e);
-            let at = as_far.map(|e| edge_middle(r, e)).collect::<Result<Vec<_>>>()?;
-            within_a_turn(body, &at, *by)?;
-        }
+        within_a_turn(body, &grown_middles(r, picked, &grow)?, distance)?;
     }
     if let (Some(c), true) = (first, along.is_empty()) {
         return Err(crease(c.side, c.cont).into());
@@ -616,14 +639,7 @@ fn continued_by(
         )
         .into());
     }
-    let distances = if has_corner(r, &grow)? {
-        corner_distances(body, r, &grow, distance, each, mode)?
-    } else if each.is_empty() {
-        BTreeMap::new()
-    } else {
-        let longest = |edges: &BTreeSet<usize>| edges.iter().filter_map(|e| each.get(e)).copied().fold(0.0, f64::max);
-        grow.iter().map(|(f, edges)| (*f, longest(edges))).collect()
-    };
+    let distances = if has_corner(r, &grow)? { corner_distances(body, r, &grow, distance, mode)? } else { BTreeMap::new() };
     // Try extending and sewing without keeping side splits first, matching `main` so multi-face
     // bodies that already sew cleanly (such as a cylinder wall with a lid) keep their exact face
     // order and face names. Retry with `keep_side_splits = true` only when the faces part or the
@@ -835,7 +851,6 @@ fn corner_distances(
     r: &brep::Brep,
     grow: &BTreeMap<usize, BTreeSet<usize>>,
     distance: f64,
-    each: &BTreeMap<usize, f64>,
     mode: ExtendMode,
 ) -> Attempted<BTreeMap<usize, f64>> {
     let how = match mode {
@@ -847,18 +862,16 @@ fn corner_distances(
     };
     let mut faces = Vec::new();
     let mut points = Vec::new();
-    let mut by = Vec::new();
     for (&f, edges) in grow {
         for &e in edges {
             let p = edge_middle(r, e)?;
-            by.push(each.get(&e).copied().unwrap_or(distance));
             faces.push(f);
             points.push([p.x, p.y, p.z]);
         }
     }
     let reach = body.size() * 0.05 + 1e-6;
     let (sb, _) = smlib_body_ordered(body)?;
-    let moved = sb.extend_distances_at_corners(&points, reach, &by, how).map_err(|e| match e {
+    let moved = sb.extend_distances_at_corners(&points, reach, distance, how).map_err(|e| match e {
         // a face's surface too far for the distance: typed, as one face's is ([`one_face`]),
         // at the faces' edges together, naming no distance (the faces move on by their own)
         solidcraft_smlib::Error::ExtendTooFar { why, .. } => Refusal::TooFar { at: None, distance, why, largest: None },
@@ -5172,6 +5185,63 @@ mod tests {
         }
         let e = extend_each(&s, &[(wall, 2.0), (round, 20.0)]).unwrap_err().to_string();
         assert!(e.contains("past a full turn"), "{e}");
+    }
+
+    /// The two sides of a fold go together, by the longer of their distances, and the rest by its own:
+    /// that L with its lower edges 9 and 6 down and an end 5 further, in any order: 29 · (15 + 10). A tube of
+    /// four faces, 10 square and 20 high, with 1 to 4 to go at the edges of its one end is a closed ring of
+    /// folds, and goes 4 all round: 40 · 24.
+    #[test]
+    fn the_sides_of_a_fold_go_by_the_longest_distance_across_it() {
+        let line = |a: [f64; 2], b: [f64; 2]| Seg2::Line { a: Vec2::new(a[0], a[1]), b: Vec2::new(b[0], b[1]) };
+        let l = vec![line([0.0, 0.0], [10.0, 0.0]), line([10.0, 0.0], [10.0, 10.0])];
+        let s = crate::extrude_sheet(&Plane::XY, &[l], 0.0, 20.0).unwrap();
+        let sides = [(Vec3::new(5.0, 0.0, 0.0), 9.0), (Vec3::new(10.0, 5.0, 0.0), 6.0), (Vec3::new(0.0, 0.0, 10.0), 5.0)];
+        for order in [[0, 1, 2], [2, 1, 0], [1, 2, 0]] {
+            let long = extend_each(&s, &order.map(|k| sides[k])).unwrap();
+            assert!(rel(area(&long), 725.0) < 1e-9, "{order:?}: {}", area(&long));
+            assert_eq!((long.face_count(), edges(&long)), (2, edges(&s)), "{order:?}");
+        }
+        let corners = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        let ring = (0..4).map(|k| line(corners[k], corners[(k + 1) % 4])).collect::<Vec<_>>();
+        let tube = crate::extrude_sheet(&Plane::XY, &[ring], 0.0, 20.0).unwrap();
+        let mut sides = vec![
+            (Vec3::new(5.0, 0.0, 0.0), 1.0),
+            (Vec3::new(10.0, 5.0, 0.0), 2.0),
+            (Vec3::new(5.0, 10.0, 0.0), 3.0),
+            (Vec3::new(0.0, 5.0, 0.0), 4.0),
+        ];
+        for _ in 0..4 {
+            sides.rotate_left(1);
+            let long = extend_each(&tube, &sides).unwrap();
+            assert!(rel(area(&long), 960.0) < 1e-9, "{sides:?}: {}", area(&long));
+            assert_eq!((long.face_count(), edges(&long)), (4, edges(&tube)), "{sides:?}");
+        }
+    }
+
+    /// Two ends that close on each other round one cylinder share what is left of the turn. An arc of
+    /// radius 10 and three quarters of a turn, 10 high, drawn as one face and as two, has 90 degrees left:
+    /// 50 at the one end and 35 at the other leave 5, 100 · 355° in area; 60 and 40 are refused, though each
+    /// alone has the room.
+    #[test]
+    fn two_ends_round_one_cylinder_share_what_is_left_of_the_turn() {
+        let arc = |start: f64, sweep: f64| Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 10.0, start, sweep };
+        let by = |degrees: f64| 10.0 * degrees.to_radians();
+        let (one, other) = (Vec3::new(10.0, 0.0, 5.0), Vec3::new(0.0, -10.0, 5.0));
+        for chain in [vec![arc(0.0, 1.5 * PI)], vec![arc(0.0, 0.75 * PI), arc(0.75 * PI, 0.75 * PI)]] {
+            let faces = chain.len();
+            let s = crate::extrude_sheet(&Plane::XY, &[chain], 0.0, 10.0).unwrap();
+            assert_eq!(s.face_count(), faces);
+            for sides in [[(one, by(50.0)), (other, by(35.0))], [(other, by(35.0)), (one, by(50.0))]] {
+                let long = extend_each(&s, &sides).unwrap();
+                assert!(rel(area(&long), 10.0 * by(355.0)) < 1e-6, "{faces} faces: {}", area(&long));
+            }
+            for (at, degrees) in [(one, 60.0), (other, 40.0)] {
+                assert!(extend_each(&s, &[(at, by(degrees))]).is_ok(), "{faces} faces, {degrees}");
+            }
+            let e = extend_each(&s, &[(one, by(60.0)), (other, by(40.0))]).unwrap_err().to_string();
+            assert!(e.contains("past a full turn"), "{faces} faces: {e}");
+        }
     }
 
     /// The issue's corner (#31079): a floor (the 20 square on XY), wall A on x = 0 and a spline

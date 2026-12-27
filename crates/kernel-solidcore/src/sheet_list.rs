@@ -14,7 +14,7 @@ use solidcraft_smlib::trim::{Kind, Listed, Meeting, Meets, Note};
 
 use crate::body::Body;
 use crate::distance::Members;
-use crate::surface_trim::{check_keep, distance_to, ends_turned_away, on_one_surface, point_words, touch_of};
+use crate::surface_trim::{check_keep, distance_to, ends_turned_away, on_one_surface, point_words, short_of, stops_short, touch_of, work_stopped};
 use crate::{KernelError, Result, TrimKeep};
 
 /// One sheet of a list trimmed by one another, over solidcore's body.
@@ -30,9 +30,12 @@ const REACHED: f64 = 2e-3;
 /// that meets none of the others is cut by none, and a note names it. With `extend` it also says
 /// which ends of a sheet of several surfaces head toward another sheet but turn away before it
 /// ([`ends_turned_away`]): the decision, which goes by the lines two sheets share, knows nothing there.
+/// Without `extend` two that it would bring together are refused, as a trim of the two alone is
+/// ([`refuse_short`]).
 ///
 /// # Errors
-/// [`KernelError::Invalid`], naming the sheet: a solid; one that can't be continued.
+/// [`KernelError::Invalid`], naming the sheet: a solid; one that can't be continued; without `extend`
+/// one that stops short of another it would meet.
 /// [`KernelError::Internal`] for one that, continued, doesn't reach what it was continued for.
 pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<SheetsMeeting> {
     for ListedSheet { name, body, keep } in listed {
@@ -44,9 +47,13 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
     }
     let one_surface: Vec<bool> = listed.iter().map(|s| on_one_surface(s.body)).collect();
     let (met, grown) = met_as_grown(listed, &one_surface, extend)?;
+    if !extend {
+        refuse_short(listed, &one_surface, &met)?;
+    }
     let name = |k: usize| listed.get(k).map_or("", |s| s.name);
     // The pairs a note says stay apart already.
     let apart: Vec<[usize; 2]> = met.notes.iter().filter(|n| n.kind != Kind::Open).map(|n| n.sheets).collect();
+    let open = met.notes.iter().filter(|n| n.kind == Kind::Open).map(|n| (n.sheets[0], Vec3::from(n.at))).collect();
     let mut notes: Vec<String> = Vec::new();
     // Two sides that end at one corner say the same.
     for note in met.notes.iter().map(|n| words(n, name, extend)) {
@@ -71,11 +78,63 @@ pub fn sheets_meeting(listed: &[ListedSheet<'_>], extend: bool) -> Result<Sheets
             if toward == of || told || alone.get(toward) != Some(&false) {
                 continue;
             }
-            let ends = ends_turned_away(sheet.body, other.body, one_surface.get(toward) == Some(&true))?;
+            let ends = told(ends_turned_away(sheet.body, other.body, one_surface.get(toward) == Some(&true)))?;
             short.extend(ends.into_iter().map(|side| EndShort { of, toward, side }));
         }
     }
-    Ok(SheetsMeeting { grown, cut_by, one_surface, ends_at, alone, notes, short })
+    Ok(SheetsMeeting { grown, cut_by, one_surface, ends_at, alone, notes, open, short })
+}
+
+/// What was `asked` only to tell the user more, or nothing where the question failed: that is no
+/// reason to refuse the trim. A stop is passed on.
+fn told<T: Default>(asked: Result<T>) -> Result<T> {
+    match asked {
+        Err(e) if !work_stopped(&e) => Ok(T::default()),
+        asked => asked,
+    }
+}
+
+/// Without Extend, refuses two of `listed` that stop short of each other where `met` leaves them apart
+/// and Extend would bring them together, also only one of them to the other: so does a trim of the two
+/// alone. Two that never come to each other, like sheets on opposite sides of a base, are no such two.
+/// Nor are two of which each runs through the surface of the other, beside it, which cut each other
+/// so in a trim of two: a note names them.
+///
+/// # Errors
+/// [`KernelError::Invalid`] with the first such two by name; a stop. A question that fails refuses nothing.
+fn refuse_short(listed: &[ListedSheet<'_>], one_surface: &[bool], met: &Meeting) -> Result<()> {
+    let (n, bodies): (usize, Vec<&Body>) = (listed.len(), listed.iter().map(|s| s.body).collect());
+    let brought = cuts(&told(decided(listed, &bodies, one_surface, true, &every_two(n)))?);
+    let apart = met.notes.iter().filter(|m| m.kind == Kind::Apart).map(|m| m.sheets);
+    let made = cuts(met);
+    let mut pairs: Vec<[usize; 2]> =
+        apart.chain(brought.into_iter().filter(|[i, j]| !made.contains(&[*i, *j]) && !made.contains(&[*j, *i]))).collect();
+    let name = |k: usize| listed.get(k).map_or("", |s| s.name);
+    for p in &mut pairs {
+        p.sort_by_key(|k| name(*k));
+    }
+    pairs.sort_by_key(|p| p.map(name));
+    pairs.dedup();
+    for [i, j] in pairs {
+        if met.touching.contains(&[i.min(j), i.max(j)]) {
+            continue;
+        }
+        for (which, x, y) in [("first", i, j), ("second", j, i)] {
+            let (Some(sheet), Some(other)) = (bodies.get(x), bodies.get(y)) else { continue };
+            if told(stops_short(sheet, other, one_surface.get(y) == Some(&true), false))? {
+                return Err(match short_of(which) {
+                    KernelError::Invalid(why) => KernelError::Invalid(format!("`{}` and `{}`: {why}", name(i), name(j))),
+                    e => e,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Every two of `n` sheets, each way round.
+fn every_two(n: usize) -> Vec<[usize; 2]> {
+    (0..n).flat_map(|i| (0..n).filter(move |j| *j != i).map(move |j| [i, j])).collect()
 }
 
 /// How the sheets `bodies`, to keep the points of `listed`, meet as solidcore decides it, with only the
@@ -109,8 +168,7 @@ fn met_as_grown(listed: &[ListedSheet<'_>], one_surface: &[bool], extend: bool) 
     let as_listed: Vec<&Body> = listed.iter().map(|s| s.body).collect();
     let ends = |(body, one): (&&Body, &bool)| *one && !crate::splitface::tool_runs_on(body, 0);
     let again = extend && as_listed.iter().zip(one_surface).any(ends);
-    let n = listed.len();
-    let mut among: Vec<[usize; 2]> = (0..n).flat_map(|i| (0..n).filter(move |j| *j != i).map(move |j| [i, j])).collect();
+    let mut among = every_two(listed.len());
     loop {
         let met = decided(listed, &as_listed, one_surface, extend, &among)?;
         let mut grown = Vec::with_capacity(listed.len());
@@ -181,7 +239,7 @@ fn words<'a>(note: &Note, name: impl Fn(usize) -> &'a str, extend: bool) -> Stri
         Kind::Apart if extend => {
             format!("`{a}` and `{b}` would meet at {at} but are left apart: if they should meet, extend them first with Surface Extend")
         }
-        Kind::Apart => format!("`{a}` and `{b}` stop short of each other and are not trimmed by each other: turn on Extend to close the gap"),
+        Kind::Apart => format!("`{a}` and `{b}` stop beside each other and are not trimmed by each other: turn on Extend to close the gap"),
         Kind::Ends => format!("`{a}` can't be extended far enough at {at}: its surface turns away before that, and its edge there is left open"),
     }
 }
@@ -223,6 +281,19 @@ mod tests {
             let told = ends_turned_away(sheet, &floor(z), true).unwrap();
             assert!(told.is_empty(), "z = {z}: {told:?}");
         }
+    }
+
+    /// A question asked only to tell more that fails, or that the kernel fails inside, tells nothing and
+    /// refuses nothing. A stop is one still, and an answer is passed on.
+    #[test]
+    fn a_failed_question_for_a_warning_refuses_nothing() {
+        let failed = [KernelError::Invalid("an end".into()), KernelError::Failed("an end".into()), KernelError::Internal("an end".into())];
+        for e in failed {
+            assert!(told::<Vec<usize>>(Err(e)).unwrap().is_empty());
+        }
+        let e = told::<Vec<usize>>(Err(KernelError::Stopped("cancelled".into()))).unwrap_err();
+        assert!(matches!(e, KernelError::Stopped(_)), "{e}");
+        assert_eq!(told(Ok(vec![3])).unwrap(), [3]);
     }
 
     /// Two walls 3 over a base: stopped at its first check for a stop, half way and at its last, the

@@ -192,7 +192,7 @@ impl Brep {
     }
 
     /// How far each edge of `self` nearest one of `points` (within `tolerance`) moves across its
-    /// face when they are extended together as `how` says, each by its own of `distances`, in the order of the points:
+    /// face when they are extended `distance` together as `how` says, in the order of the points:
     /// the distance, or farther for a face whose trimmed edge moves on to meet its neighbour's at
     /// a side they share, so both end on one point of it (solidcore's `trim_extend::corner`).
     /// Each face is then extended alone by its distance ([`Brep::extend_sheet`]). A corner the
@@ -202,8 +202,8 @@ impl Brep {
     /// [`crate::Error::NotExact`]; a distance too far for a face's surface is
     /// [`crate::Error::ExtendTooFar`]; bad picks are [`crate::Error::NoMatch`] or
     /// [`crate::Error::Argument`].
-    pub fn extend_distances_at_corners(&self, points: &[[f64; 3]], tolerance: f64, distances: &[f64], how: Continuation) -> Result<Vec<f64>> {
-        core::trim::extend_distances_at_corners(self.core(), points, tolerance, distances, how)
+    pub fn extend_distances_at_corners(&self, points: &[[f64; 3]], tolerance: f64, distance: f64, how: Continuation) -> Result<Vec<f64>> {
+        core::trim::extend_distances_at_corners(self.core(), points, tolerance, distance, how)
     }
 
     /// How far the edges of `self` nearest `points` (within `tolerance`) may be extended together

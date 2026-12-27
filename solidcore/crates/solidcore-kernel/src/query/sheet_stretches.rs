@@ -1098,6 +1098,13 @@ impl Kept<'_> {
         y.beyond.is_empty() || self.stays(y)
     }
 
+    /// Whether the sheet of `y` is continued to the sheet `cut` for the stretch, or there already
+    /// ([`Kept::comes`]): also with a part that does not stay ([`Contacts::lent`]).
+    fn is_brought(&self, cut: usize, y: &Standing) -> bool {
+        let on = |k: &usize| self.met.continued.contains(&(y.sheet, *k));
+        self.comes(y) || self.met.lent.contains(&(cut, y.sheet)) && y.beyond.iter().all(on)
+    }
+
     /// Whether the sheet `x` is cut by `y` along a stretch that is this to it.
     fn cut_along(&self, x: &Standing, y: &Standing) -> bool {
         let cut_by = |z: usize| self.met.cuts.contains(&(x.sheet, z));
@@ -1215,11 +1222,12 @@ impl Taken {
         let kept = self.kept(met);
         let contacts = self.contacts(&kept);
         let mut out = Vec::new();
-        for (x, y, m, _) in self.cut(&kept).filter(|(_, y, ..)| kept.comes(y)) {
-            for z in [x, y] {
-                if z.beyond.is_empty() || !kept.stays(z) {
-                    continue;
-                }
+        for (x, y, m, _) in self.cut(&kept) {
+            if !kept.is_brought(x.sheet, y) {
+                continue;
+            }
+            // What is cut stays, and what cuts it is brought there.
+            for z in [x, y].into_iter().filter(|z| !z.beyond.is_empty()) {
                 let nearest = contacts.get(&(x.sheet, y.sheet)).map(|c| c.0);
                 let place = nearest.filter(|_| kept.is_endless(z));
                 out.push((z.sheet, place.unwrap_or_else(|| m.middle())));
@@ -1241,7 +1249,7 @@ impl Taken {
         let mut far: Far = BTreeMap::new();
         let mut least: Far = BTreeMap::new();
         for (x, y, m, past) in self.cut(kept) {
-            let meets = kept.comes(y);
+            let meets = kept.is_brought(x.sheet, y);
             let mut goes = |sheet: usize, past: &Past| {
                 let gap = contacts.get(&(x.sheet, y.sheet)).filter(|_| meets);
                 for (edge, by) in past {

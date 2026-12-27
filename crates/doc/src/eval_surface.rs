@@ -3385,20 +3385,22 @@ fn several_trim(
     let listed: Vec<kernel::ListedSheet> =
         members.iter().map(|(_, b, _, shown, picks)| kernel::ListedSheet { name: &b.name, body: &shown.body, keep: picks }).collect();
     let mut met = kernel::sheets_meeting(&listed, extend)?;
-    let (alone, short) = (met.alone.clone(), std::mem::take(&mut met.short));
+    let (alone, short, open) = (met.alone.clone(), std::mem::take(&mut met.short), std::mem::take(&mut met.open));
+    let (grown, cut_by): (Vec<bool>, _) = (met.grown.iter().map(Option::is_some).collect(), met.cut_by.clone());
     let (trimmed, mut notes) = cut_where_they_meet(&members, met)?;
     for kernel::EndShort { of, toward, side } in &short {
         let (Some(at), Some((_, own, ..)), Some((_, other, ..))) = (side.at, members.get(*of), members.get(*toward)) else { continue };
         // One that a third surface took away, or that is joined to it, is short of nothing. One
         // that can't be looked for was left short, and nothing says that it was joined.
         let still = match left_free(&trimmed, *of, at) {
-            Err(e) if !halted(&e) => true,
+            Err(e) if !stopped(&e) => true,
             free => free?,
         };
         if still {
             notes.extend(side.note_between(&format!("`{}`", own.name), &format!("`{}`", other.name)));
         }
     }
+    notes.extend(hanging_notes(&members, &trimmed, &grown, &cut_by, &open)?);
     sides.told(Vec::new(), notes);
     if stitch {
         // One that meets none of the others stays a body of its own.
@@ -3435,6 +3437,174 @@ fn several_trim(
     }
     Ok(())
 }
+
+/// Whether every face of `body` lies on one plane: then that plane.
+fn one_plane(body: &Body) -> Option<Plane> {
+    let plane = body.planar_face(0)?;
+    let others: Vec<usize> = (1..body.face_count()).collect();
+    (others.is_empty() || body.faces_flush_with(0, &others).ok()?.len() == others.len()).then_some(plane)
+}
+
+/// Where a surface of a list was extended to the plane of another that it is trimmed by, and an edge
+/// it has there now runs on past that one, over none of the others: a note for each such part. The
+/// trim is as asked; the edge is open there, and may have been meant to close.
+///
+/// `grown` says which of `members` were extended, `cut_by` which cut each, and `trimmed` is what is
+/// left of them. Asked only of straight edges on a flat surface, as a trim of two measures its gap
+/// ([`extension_warnings`]); of what was there as drawn nothing is said. A part with one of the places
+/// `open` on it, each with the surface it is of, is told already. The surfaces are taken by name, so
+/// that the order of the list changes nothing.
+///
+/// # Errors
+/// A stop. A question that fails says nothing.
+fn hanging_notes(members: &[Member<'_>], trimmed: &[Traced], grown: &[bool], cut_by: &[Vec<usize>], open: &[(usize, Vec3)]) -> Result<Vec<String>> {
+    let name = |k: usize| members.get(k).map_or("", |m| m.1.name.as_str());
+    let mut order: Vec<usize> = (0..members.len()).collect();
+    order.sort_by_key(|k| name(*k));
+    let (mut notes, mut gaps) = (Vec::new(), std::collections::BTreeSet::new());
+    for &k in order.iter().filter(|k| grown.get(**k) == Some(&true)) {
+        let (Some((_, _, _, shown, _)), Some(own)) = (members.get(k), trimmed.get(k)) else { continue };
+        let by: Vec<usize> = order.iter().copied().filter(|l| cut_by.get(k).is_some_and(|by| by.contains(l))).collect();
+        let places: Vec<Vec3> = open.iter().filter(|(of, _)| *of == k).map(|(_, at)| *at).collect();
+        let others: Vec<(usize, &Body)> = order.iter().filter(|l| **l != k).filter_map(|l| Some((*l, &trimmed.get(*l)?.body))).collect();
+        let found = match hanging(&shown.body, &own.body, &others, &by, &places) {
+            Err(e) if !stopped(&e) => continue,
+            found => found?,
+        };
+        for Hanging { on, at, long } in found {
+            let (this, that) = (name(k), name(on));
+            if let Some(at) = at {
+                notes.push(format!(
+                    "extended `{this}` runs {} mm past the side of `{that}` at {}: its edge there is left open",
+                    show_mm(long),
+                    seam_point(at)
+                ));
+                continue;
+            }
+            // Two that were both extended and miss each other leave one gap.
+            if gaps.insert([k.min(on), k.max(on)]) {
+                let other = trimmed.get(on).map(|t| &t.body);
+                let told = other.and_then(|other| extension_warnings(&shown.body, &own.body, other, this, that));
+                notes.extend(told.map_or_else(|| vec![format!("there is an open gap between extended `{this}` and `{that}`")], |(notes, _)| notes));
+            }
+        }
+    }
+    Ok(notes)
+}
+
+/// A part of an edge of an extended surface that lies on nothing ([`hanging`]).
+struct Hanging {
+    /// The surface on whose plane it is, by its place in the list.
+    on: usize,
+    /// Where it leaves that surface; none where it is on it nowhere.
+    at: Option<Vec3>,
+    /// How long it is.
+    long: f64,
+}
+
+/// The parts of the straight free edges of `own`, what is left of `shown` as it was extended, that lie on the
+/// plane of one of `by` and on none of `others`, by their places in the list, nor on `shown`. None that
+/// one of `told` is on.
+fn hanging(shown: &Body, own: &Body, others: &[(usize, &Body)], by: &[usize], told: &[Vec3]) -> Result<Vec<Hanging>> {
+    use cad_geom::plane_geom;
+
+    let tol = others.iter().map(|(_, b)| *b).chain([own]).map(|b| b.tolerance().max(4e-6 * b.size())).fold(1e-9, f64::max);
+    let on = |body: &Body, p: Vec3| -> Result<bool> {
+        let faces: Vec<usize> = (0..body.face_count()).collect();
+        let near = kernel::point_closest(p, body, kernel::Members::Faces(&faces))?;
+        Ok(near.is_some_and(|near| near.distance <= tol))
+    };
+    let on_any = |p: Vec3| -> Result<bool> {
+        for (_, other) in others {
+            if on(other, p)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    };
+    let planes: Vec<(usize, &Body, Plane)> =
+        others.iter().filter(|(l, _)| by.contains(l)).filter_map(|(l, b)| Some((*l, *b, one_plane(b)?))).collect();
+    let mut found = Vec::new();
+    for edge in own.rim_edges(&(0..own.face_count()).collect::<Vec<_>>())? {
+        let Some(line) = own.edge_line(edge) else { continue };
+        let (start, end) = (line.start, line.end);
+        let long = start.dist(end);
+        let flat: Vec<_> = planes.iter().filter(|(.., plane)| plane_geom::segment_on_plane(plane, [start, end], tol)).collect();
+        // Shorter than this is one place.
+        let least = 20.0 * tol;
+        if flat.is_empty() || long <= least {
+            continue;
+        }
+        let at = |t: f64| start.lerp(end, t);
+        // Where the others' edges end or cross it, and evenly between.
+        let mut known = vec![0.0, 1.0];
+        for (_, other) in others {
+            for line in (0..other.edge_count()).filter_map(|e| other.edge_line(e)) {
+                known.extend(plane_geom::segment_places([start, end], [line.start, line.end], tol));
+            }
+        }
+        let mut stops = known.clone();
+        stops.extend((1..EDGE_STEPS).map(|i| f64::from(i) / f64::from(EDGE_STEPS)));
+        stops.sort_by(f64::total_cmp);
+        stops.dedup_by(|a, b| (*a - *b) * long <= tol);
+        let mut runs: Vec<[f64; 2]> = Vec::new();
+        let hangs = |t: f64| -> Result<bool> { Ok(!on_any(at(t))? && !on(shown, at(t))?) };
+        for (a, b) in stops.iter().zip(stops.iter().skip(1)) {
+            if (b - a) * long <= 4.0 * tol || !hangs(a.midpoint(*b))? {
+                continue;
+            }
+            match runs.last_mut().filter(|run| (a - run[1]) * long <= 4.0 * tol) {
+                Some(run) => run[1] = *b,
+                None => runs.push([*a, *b]),
+            }
+        }
+        for [mut a, mut b] in runs {
+            // An end that no straight edge gives is somewhere within the step beside it.
+            let step = 1.0 / f64::from(EDGE_STEPS);
+            let given = |t: f64| known.iter().any(|k| (k - t).abs() * long <= 4.0 * tol);
+            let inside = a.midpoint(b);
+            for (end, out) in [(&mut a, -step), (&mut b, step)] {
+                if !given(*end) {
+                    let (mut off, mut on) = ((*end + out).clamp(0.0, 1.0), inside);
+                    for _ in 0..40 {
+                        let half = off.midpoint(on);
+                        if hangs(half)? { on = half } else { off = half }
+                    }
+                    *end = on;
+                }
+            }
+            if (b - a) * long <= least {
+                continue;
+            }
+            let named = |p: &Vec3| plane_geom::place_on_segment([start, end], *p, 4.0 * tol).is_some_and(|t| t >= a && t <= b);
+            if told.iter().any(named) {
+                continue;
+            }
+            // The one it runs past, at the end where it leaves that; of several the first.
+            let mut ends = [at(a), at(b)];
+            ends.sort_by(|p, q| p.x.total_cmp(&q.x).then(p.y.total_cmp(&q.y)).then(p.z.total_cmp(&q.z)));
+            let mut leaves = None;
+            for (l, other, _) in &flat {
+                for p in ends {
+                    if leaves.is_none() && on(other, p)? {
+                        leaves = Some((*l, p));
+                    }
+                }
+            }
+            let part = (b - a) * long;
+            match (leaves, flat.first()) {
+                (Some((l, p)), _) => found.push(Hanging { on: l, at: Some(p), long: part }),
+                (None, Some((l, ..))) => found.push(Hanging { on: *l, at: None, long: part }),
+                (None, None) => {}
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// In how many parts an edge is looked at besides where straight edges of the others end or cross it: a
+/// curved one leaves it anywhere.
+const EDGE_STEPS: u32 = 16;
 
 /// Whether the point `at` of a side of the `k`-th of the surfaces `trimmed` by each other is on a
 /// free edge of it still, and on none of the others.

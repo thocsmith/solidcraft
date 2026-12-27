@@ -434,6 +434,34 @@ pub fn segment_on_plane(plane: &Plane, segment: [Vec3; 2], tol: f64) -> bool {
     segment.into_iter().all(|p| plane.height(p).abs() <= tol)
 }
 
+/// The place of `p` on the straight segment, 0 at its start and 1 at its end; `None` where `p` is
+/// farther than `tol` from it, for a segment of no length, and for input that is not finite.
+#[must_use]
+pub fn place_on_segment([start, end]: [Vec3; 2], p: Vec3, tol: f64) -> Option<f64> {
+    let way = end - start;
+    let t = ((p - start).dot(way) / way.dot(way)).clamp(0.0, 1.0);
+    (p.dist(start.lerp(end, t)) <= tol).then_some(t)
+}
+
+/// The places on the straight segment `on` ([`place_on_segment`]) where the segment `other` ends on
+/// it or crosses it, within `tol`. Where the two run along each other, those of `other`'s ends on it.
+#[must_use]
+pub fn segment_places(on: [Vec3; 2], other: [Vec3; 2], tol: f64) -> Vec<f64> {
+    let [p, q] = other;
+    let (way, along, from) = (on[1] - on[0], q - p, p - on[0]);
+    let (ww, aa, wa) = (way.dot(way), along.dot(along), way.dot(along));
+    let square = ww * aa - wa * wa;
+    // Where `other` comes nearest: square to the shortest way between the two lines.
+    let nearest = (square > 1e-12 * ww * aa)
+        .then(|| (wa * from.dot(way) - ww * from.dot(along)) / square)
+        .filter(|s| (0.0..=1.0).contains(s))
+        .map(|s| p.lerp(q, s));
+    let places = [p, q].into_iter().chain(nearest);
+    places
+        .filter_map(|p| place_on_segment(on, p, tol))
+        .collect()
+}
+
 /// Where a planar rim meets the x axis of a section normal to the sheet.
 /// Include *both* ends of a coincident edge. Duplicate hits at vertices are
 /// harmless since we classify open intervals, never count crossings.
@@ -1516,6 +1544,30 @@ mod tests {
         // turned over, its thickness runs back towards the plane
         assert_eq!(slab_depths(floor, (on, -Vec3::Z), 1.5), Some([2.0, 0.5]));
         assert_eq!(slab_depths(floor, (on, Vec3::X), 1.5), None);
+    }
+
+    /// Along the 40 from (0, 0, 0) to (40, 0, 0): a segment that crosses it at x = 10, one that ends on
+    /// it at x = 20, one over it, which only seems to cross, one along it from x = 30 on past its
+    /// end, and one beside it.
+    #[test]
+    fn places_where_a_segment_ends_on_another_or_crosses_it() {
+        let on = [Vec3::ZERO, Vec3::new(40.0, 0.0, 0.0)];
+        let places = |a: [f64; 3], b: [f64; 3]| {
+            let mut found = segment_places(on, [Vec3::from(a), Vec3::from(b)], 1e-6);
+            found.sort_by(f64::total_cmp);
+            found.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+            found
+        };
+        assert_eq!(places([10.0, -5.0, 0.0], [10.0, 5.0, 0.0]), [0.25]);
+        assert_eq!(places([20.0, 0.0, 0.0], [25.0, 0.0, 8.0]), [0.5]);
+        assert!(places([10.0, -5.0, 1.0], [10.0, 5.0, 1.0]).is_empty());
+        assert_eq!(places([30.0, 0.0, 0.0], [60.0, 0.0, 0.0]), [0.75]);
+        assert!(places([30.0, 2.0, 0.0], [60.0, 2.0, 0.0]).is_empty());
+        let place = |p: [f64; 3]| place_on_segment(on, Vec3::from(p), 0.5);
+        assert_eq!(place([30.0, 0.4, 0.0]), Some(0.75));
+        assert_eq!(place([30.0, 0.6, 0.0]), None);
+        assert_eq!(place([40.4, 0.0, 0.0]), Some(1.0));
+        assert_eq!(place_on_segment([on[0], on[0]], on[0], 0.5), None);
     }
 }
 

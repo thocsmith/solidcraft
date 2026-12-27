@@ -230,6 +230,66 @@ fn of_three_sheets_round_a_triangle_the_one_left_out_is_named() {
     }
 }
 
+/// Three upright sheets 10 high that stand round the triangle (0, 0), (40, 0), (0, 40): A on y = 0,
+/// x -10..30, 10 short of C; B on x = 0, y -10..50; C from (-8, 48) to (48, -8). A crosses B, and B
+/// crosses C. Of A the part before B is kept, which leads away from C. The part that runs toward C
+/// still goes the 10 to it and cuts it, as it would if A were drawn that far, and a note names the
+/// edge C has there. A itself is cut by B alone. The same in every order; and where A is kept beyond
+/// B, it is cut by C too, and nothing is open.
+#[test]
+fn a_part_that_goes_still_cuts_what_it_runs_toward() {
+    let upright = |[a, b]: [f64; 2], [c, d]: [f64; 2]| {
+        flat(&[[a, b, 0.0], [c, d, 0.0], [c, d, 10.0], [a, b, 10.0]])
+    };
+    let a = upright([-10.0, 0.0], [30.0, 0.0]);
+    let b = upright([0.0, -10.0], [0.0, 50.0]);
+    let c = upright([-8.0, 48.0], [48.0, -8.0]);
+    for (keep, cuts_a) in [(-5.0, vec![1]), (20.0, vec![1, 2])] {
+        let sheets = [
+            (&a, [keep, 0.0, 4.0]),
+            (&b, [0.0, 20.0, 4.0]),
+            (&c, [20.0, 20.0, 4.0]),
+        ];
+        for order in [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ] {
+            let met = meeting(&order.map(|i| sheets[i]), true);
+            for (i, sheet) in order.into_iter().zip(&met.sheets) {
+                let mut cut_by: Vec<usize> = sheet.cut_by.iter().map(|z| order[*z]).collect();
+                cut_by.sort_unstable();
+                let want = [cuts_a.clone(), vec![0, 2], vec![0, 1]];
+                assert_eq!(cut_by, want[i], "{keep}, {order:?}: sheet {i}");
+                if i > 0 {
+                    assert!(sheet.lengths.is_empty(), "{:?}", sheet.lengths);
+                    continue;
+                }
+                let [(at, by)] = sheet.lengths[..] else {
+                    panic!("{keep}, {order:?}: {:?}", sheet.lengths)
+                };
+                assert!(Point3::from(at).distance(Point3::new(30.0, 0.0, 5.0)) < 1e-6);
+                // With its room: 5 % and 1 % of the sheet's size.
+                let long = 10.0 * 1.05 + 0.01 * 1700.0_f64.sqrt();
+                assert!((by - long).abs() < 1e-5, "{keep}, {order:?}: {by}");
+            }
+            let open: Vec<_> = met.notes.iter().map(|n| (n.kind, n.sheets)).collect();
+            let places = |[x, y]: [usize; 2]| [order[x], order[y]];
+            let named: Vec<_> = open.iter().map(|(k, of)| (*k, places(*of))).collect();
+            if keep > 0.0 {
+                assert!(named.is_empty(), "{order:?}: {named:?}");
+                continue;
+            }
+            assert_eq!(named, [(Kind::Open, [2, 0])], "{order:?}");
+            let [x, y, _] = met.notes[0].at;
+            assert!((x - 40.0).abs() < 1e-6 && y.abs() < 1e-6, "{:?}", met.notes);
+        }
+    }
+}
+
 /// Two walls through a floor, at x = 10 and x = 30, of which the part at x < 10 is kept: the first cuts
 /// it, and what stays of it ends there; the second doesn't come to that, and is only cut by the floor
 /// itself. All touch as drawn but the walls. Where only the floor and the second may cut each other, the

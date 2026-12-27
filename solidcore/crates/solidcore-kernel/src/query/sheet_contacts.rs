@@ -31,6 +31,12 @@
 //! left open is filled if the sheets that cut it close it all round before it has grown by its own
 //! length that way; if not, the side stays as drawn. That is asked once the rest is settled, and a
 //! wedge is filled only if every sheet is still cut by the same ones then.
+//!
+//! What stays of a sheet may lead away from another that the sheet, as drawn, runs toward and stops
+//! short of. Where a third sheet cuts both as they are drawn, and takes from the first the part that
+//! runs there, the three stand round one place, and the second is cut by the first all the same, as it
+//! would be had the first been drawn that far ([`Contacts::lent`]). That is asked last, of a list
+//! that is settled, and all is settled again with it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -138,6 +144,33 @@ impl Cells {
         !seen.contains(&to)
     }
 
+    /// Whether some of the sheet as drawn hangs together with one of the cells `from`, of the sheet
+    /// continued at the sides `continued` and cut by the sheets `cut_by`.
+    fn hangs_on_drawn(
+        &self,
+        from: &BTreeSet<usize>,
+        continued: impl Fn(usize) -> bool,
+        cut_by: impl Fn(usize) -> bool,
+    ) -> bool {
+        let there = |i: usize| {
+            let cell = self.cells.get(i);
+            cell.is_some_and(|c| c.beyond.iter().any(|b| b.iter().all(|k| continued(*k))))
+        };
+        let mut next: Vec<usize> = from.iter().copied().filter(|i| there(*i)).collect();
+        let mut seen: BTreeSet<usize> = next.iter().copied().collect();
+        while let Some(i) = next.pop() {
+            if self.drawn(i) {
+                return true;
+            }
+            for (cell, by) in self.cells.get(i).into_iter().flat_map(|c| &c.beside) {
+                if there(*cell) && !by.iter().any(|z| cut_by(*z)) && seen.insert(*cell) {
+                    next.push(*cell);
+                }
+            }
+        }
+        false
+    }
+
     /// Which cells stay, of a sheet continued at the sides `continued` and cut by the sheets
     /// `cut_by`: the piece that hangs together with the points to keep, and, where only `sided` cut
     /// it, every other piece on its side of each of them. Which side that is, is told from piece to
@@ -204,6 +237,9 @@ pub struct Contacts {
     pub continued: BTreeSet<Of>,
     /// Of `cuts`, those taken because they were nearest among cuts that exclude each other.
     pub nearest: BTreeSet<Of>,
+    /// Of `cuts`, those by a part of the second sheet that a third takes away, which runs toward the
+    /// first as drawn and is continued to it.
+    pub lent: BTreeSet<Of>,
 }
 
 /// The nearest gap at which one sheet reaches what stays of another, and the sides continued for it.
@@ -279,6 +315,13 @@ fn as_near(open: &[(Of, f64)], nearest: f64) -> Vec<Of> {
         .collect()
 }
 
+/// Whether the sheet of `y`, continued at sides that head to the sheet of `x` alone, comes to it along
+/// the stretch `s`, and the two do not touch as drawn.
+fn lends(x: &Standing, y: &Standing, s: &Stretch) -> bool {
+    let heads = |k: &usize| y.heads.contains_key(k);
+    s.near && !s.touch && !x.uncut && !y.beyond.is_empty() && y.beyond.iter().all(heads)
+}
+
 struct List<'a> {
     cells: &'a [Cells],
     /// By `(a, b)`, whether `a` is cut by `b`: what each stretch is to `a` and to `b`.
@@ -294,6 +337,8 @@ struct List<'a> {
     short: BTreeSet<Of>,
     /// Of those, the ones what followed took away again: left out.
     lost: BTreeSet<Of>,
+    /// The cuts by a part of a sheet that doesn't stay ([`Contacts::lent`]).
+    lent: BTreeSet<Of>,
 }
 
 impl<'a> List<'a> {
@@ -306,6 +351,7 @@ impl<'a> List<'a> {
             apart: BTreeSet::new(),
             short: BTreeSet::new(),
             lost: BTreeSet::new(),
+            lent: BTreeSet::new(),
         };
         for s in all {
             let [a, b] = &s.on;
@@ -340,15 +386,21 @@ impl<'a> List<'a> {
                 continue;
             }
             let may = |of: Of| self.may(s, of);
-            let Some(mine) = stays.holds(x, self.touch(s), may) else {
+            let mut both = stays.holds(x, self.touch(s), may).and_then(|mine| {
+                let theirs = if y.beyond.is_empty() {
+                    Some(Vec::new())
+                } else {
+                    stays.holds(y, self.touch(s), may)
+                };
+                Some((mine, theirs?))
+            });
+            if both.is_none() && self.lent.contains(&cut) && lends(x, y, s) {
+                let mine = stays.holds(x, false, |_| false);
+                both = mine.map(|mine| (mine, y.beyond.iter().copied().collect()));
+            }
+            let Some((mine, theirs)) = both else {
                 continue;
             };
-            let theirs = if y.beyond.is_empty() {
-                Some(Vec::new())
-            } else {
-                stays.holds(y, self.touch(s), may)
-            };
-            let Some(theirs) = theirs else { continue };
             let (gap, sides) = found.get_or_insert_with(|| (s.gap, BTreeSet::new()));
             *gap = gap.min(s.gap);
             for (of, asked) in [(x, mine), (y, theirs)] {
@@ -505,6 +557,55 @@ impl<'a> List<'a> {
         }
     }
 
+    /// The cuts that `met` leaves out, or has as lent, by a part of a sheet that doesn't stay: the sheet
+    /// `b` of the cut `(a, b)` runs toward what stays of `a` with a part of it as drawn, and one sheet,
+    /// which cuts both and touches both as they are drawn, parts that from what stays of `b`. So nothing
+    /// that stays of `b` lies past the sides it is continued at for this.
+    fn lending(&self, met: &Contacts) -> BTreeSet<Of> {
+        let touches = |c: Of| {
+            let of = self.stretches.get(&c).into_iter().flatten();
+            met.cuts.contains(&c) && of.into_iter().any(|(.., s)| self.touch(s))
+        };
+        let mut stays = Stays::new(self.cells, &met.continued, &met.cuts, &met.cuts);
+        let mut found = BTreeSet::new();
+        for (cut, all) in &self.stretches {
+            let (a, b) = *cut;
+            let decided = met.cuts.contains(cut) && !met.lent.contains(cut);
+            if decided || met.cuts.contains(&(b, a)) {
+                continue;
+            }
+            let Some(sheet) = self.cells.get(b) else {
+                continue;
+            };
+            for (x, y, s) in all {
+                let there = lends(x, y, s) && stays.parts(x, b);
+                if !there || stays.holds(x, false, |_| false).is_none() {
+                    continue;
+                }
+                let on = |k: usize| y.beyond.contains(&k) || met.continued.contains(&(b, k));
+                let cut_by = |z: usize| met.cuts.contains(&(b, z));
+                // Nothing that stays of it is past those sides.
+                let staying = sheet.staying(on, cut_by);
+                let past = |i: &usize| {
+                    let cell = sheet.cells.get(*i);
+                    cell.is_some_and(|c| c.beyond.iter().all(|of| !of.is_disjoint(&y.beyond)))
+                };
+                let takes = |z: usize| {
+                    let round = z != a && touches((b, z)) && touches((a, z));
+                    round && sheet.staying(on, |by| by == z).is_disjoint(&y.cells)
+                };
+                if !staying.iter().any(past)
+                    && sheet.hangs_on_drawn(&y.cells, on, cut_by)
+                    && (0..self.cells.len()).any(takes)
+                {
+                    found.insert(*cut);
+                    break;
+                }
+            }
+        }
+        found
+    }
+
     /// Takes the sheets that touch as drawn and that `met` cuts by neither the other for sheets short
     /// of each other: whether there are any more of them.
     fn part(&mut self, met: &Contacts) -> bool {
@@ -625,7 +726,30 @@ pub fn settle(
     stretches: &[Stretch],
     poll: &mut dyn FnMut() -> Result<()>,
 ) -> Result<Contacts> {
-    let mut list = List::new(cells, stretches);
+    let (mut lent, mut never) = (BTreeSet::new(), BTreeSet::new());
+    // Every pass either finds one more that can't be lent or lends one more, so it ends.
+    loop {
+        let mut list = List::new(cells, stretches);
+        list.lent.clone_from(&lent);
+        let mut met = settled_with_wedges(&mut list, poll)?;
+        met.lent = &lent & &met.cuts;
+        let now = list.lending(&met);
+        let gone: BTreeSet<Of> = &lent - &now;
+        if !gone.is_empty() {
+            lent.retain(|c| now.contains(c));
+            never.extend(gone);
+            continue;
+        }
+        let more: BTreeSet<Of> = &(&now - &lent) - &never;
+        if more.is_empty() {
+            return Ok(met);
+        }
+        lent.extend(more);
+    }
+}
+
+/// [`settle`], with the cuts that `list` has lent.
+fn settled_with_wedges(list: &mut List, poll: &mut dyn FnMut() -> Result<()>) -> Result<Contacts> {
     let mut met = list.settled(poll)?;
     while list.part(&met) {
         met = list.settled(poll)?;

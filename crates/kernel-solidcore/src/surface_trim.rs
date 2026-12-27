@@ -1871,6 +1871,17 @@ fn end_grown(
     Ok(Some(Grown { body, at }))
 }
 
+/// Whether `x` stops short of `other`: of its surface where that is one (`one`), taken as it cuts, or,
+/// where only how they meet is asked (`probe`), as it stands ([`face_meet`]); else of the sheet itself.
+///
+/// # Errors
+/// A stop; a sheet that can't be read or measured; not `probe`, a cut by `other` that is refused.
+pub(crate) fn stops_short(x: &Body, other: &Body, one: bool, probe: bool) -> Result<bool> {
+    let (own, theirs): (Vec<usize>, Vec<usize>) = ((0..x.face_count()).collect(), (0..other.face_count()).collect());
+    let between = crate::distance::faces_closest(x, &own, other, &theirs)?.ok_or_else(unmeasured)?.distance;
+    Ok(between > touch_of(x) && (!one || matches!(face_meet(x, &SplitTool::Face { body: other, face: 0 }, probe)?, FaceMeet::Short)))
+}
+
 /// The ends of `x`, a sheet whose faces lie on several surfaces, that head toward `other` (on one
 /// surface or not, `one`) but turn away before they get there: `x` stops short of `other`, the end
 /// is on a curved face ([`heads_toward`]), and it can't be continued to `other`. Each is said as
@@ -1891,12 +1902,10 @@ pub(crate) fn ends_turned_away(x: &Body, other: &Body, one: bool) -> Result<Vec<
     if rim.edge_ids.iter().all(|e| flat(*e)) {
         return Ok(Vec::new());
     }
-    let tool = SplitTool::Face { body: other, face: 0 };
-    let (own, theirs): (Vec<usize>, Vec<usize>) = ((0..x.face_count()).collect(), (0..other.face_count()).collect());
-    let between = crate::distance::faces_closest(x, &own, other, &theirs)?.ok_or_else(unmeasured)?.distance;
-    if between <= touch_of(x) || one && !matches!(face_meet(x, &tool, true)?, FaceMeet::Short) {
+    if !stops_short(x, other, one, true)? {
         return Ok(Vec::new());
     }
+    let tool = SplitTool::Face { body: other, face: 0 };
     let target = Target { one, tool: &tool, sheet: other };
     let gap = target.gap(x)?;
     let mut out = Vec::new();
@@ -2284,7 +2293,7 @@ pub(crate) fn halted(e: &KernelError) -> bool {
 }
 
 /// Whether failure `e` is that the work was stopped: cancelled, or its allowance spent.
-fn work_stopped(e: &KernelError) -> bool {
+pub(crate) fn work_stopped(e: &KernelError) -> bool {
     matches!(e, KernelError::Stopped(_)) || crate::surface_extend::stopped()
 }
 
@@ -2447,7 +2456,7 @@ pub(crate) fn touch_of(x: &Body) -> f64 {
 }
 
 /// The refusal of a surface that stops short of the other without `extend`.
-fn short_of(name: &str) -> KernelError {
+pub(crate) fn short_of(name: &str) -> KernelError {
     KernelError::Invalid(format!("the {name} surface does not reach the other one: extend it to meet"))
 }
 
