@@ -11,10 +11,11 @@ doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- eval_surface trim 
 eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::surface::tests:: mutual_trim list_trim_saved both_short_saved shelf_saved arch_saved
 bool|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- a_mutual_trim a_whole_surface_trims a_surface_of_open unit::schema
 clippy|root|cargo clippy -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-smlib -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
-clippy-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clippy-sc|sc|cargo clippy -p cad-geom -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
 fmt-app|root|cargo fmt --all --check
 fmt-sc|sc|cargo fmt --all --check
 panic|sc|bash ~/drafts-panic-sites.sh
+geom|sc|cargo test -p cad-geom --lib --no-fail-fast -- plane_geom
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
