@@ -13131,7 +13131,7 @@ mod tests {
     }
 
     /// An upright sheet from `p` to `q` on plan, `z` low to high.
-    fn upright(s: &mut Session, name: &str, p: [f64; 2], q: [f64; 2], z: [f64; 2]) {
+    fn upright_sheet(s: &mut Session, name: &str, p: [f64; 2], q: [f64; 2], z: [f64; 2]) {
         let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
         let long = (dx * dx + dy * dy).sqrt();
         sheet_on(s, name, [p[0], p[1], z[0]], [dx / long, dy / long, 0.0], [0.0, 0.0, 1.0], [long, z[1] - z[0]]);
@@ -13196,8 +13196,8 @@ mod tests {
         for (end, area) in [(35.0, 2100.0), (33.0, 2_071.331_855_134_9)] {
             let draw = |s: &mut Session| {
                 sheet(s, "XY", "Base", [0.0, 0.0], [40.0, 30.0]);
-                upright(s, "SheetA", [5.0, 0.0], [5.0, 30.0], [3.0, 20.0]);
-                upright(s, "SheetB", [35.0, 0.0], [end, 30.0], [3.0, 20.0]);
+                upright_sheet(s, "SheetA", [5.0, 0.0], [5.0, 30.0], [3.0, 20.0]);
+                upright_sheet(s, "SheetB", [35.0, 0.0], [end, 30.0], [3.0, 20.0]);
             };
             let at = [("Base", [20.0, 15.0, 0.0]), ("SheetA", [5.0, 15.0, 10.0]), ("SheetB", [(35.0 + end) / 2.0, 15.0, 10.0])];
             closes(&format!("ending at {end}"), draw, &at, area, 1e-6, [3, 10, 8]);
@@ -13213,10 +13213,10 @@ mod tests {
     fn list_trim_closes_four_sheets_round_a_base() {
         let draw = |s: &mut Session| {
             sheet(s, "XY", "Base", [-5.0, -5.0], [45.0, 35.0]);
-            upright(s, "Front", [3.0, 0.0], [37.0, 0.0], [3.0, 20.0]);
-            upright(s, "Right", [40.0, 3.0], [40.0, 27.0], [3.0, 20.0]);
-            upright(s, "Back", [37.0, 30.0], [3.0, 30.0], [3.0, 20.0]);
-            upright(s, "Left", [0.0, 27.0], [0.0, 3.0], [3.0, 20.0]);
+            upright_sheet(s, "Front", [3.0, 0.0], [37.0, 0.0], [3.0, 20.0]);
+            upright_sheet(s, "Right", [40.0, 3.0], [40.0, 27.0], [3.0, 20.0]);
+            upright_sheet(s, "Back", [37.0, 30.0], [3.0, 30.0], [3.0, 20.0]);
+            upright_sheet(s, "Left", [0.0, 27.0], [0.0, 3.0], [3.0, 20.0]);
         };
         let at = [
             ("Base", [20.0, 15.0, 0.0]),
@@ -13236,10 +13236,10 @@ mod tests {
         let draw = |s: &mut Session| {
             sheet(s, "XY", "Base", [3.0, 3.0], [37.0, 27.0]);
             sheet_on(s, "Lid", [3.0, 3.0, 20.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [34.0, 24.0]);
-            upright(s, "Front", [3.0, 0.0], [37.0, 0.0], [3.0, 17.0]);
-            upright(s, "Right", [40.0, 3.0], [40.0, 27.0], [3.0, 17.0]);
-            upright(s, "Back", [37.0, 30.0], [3.0, 30.0], [3.0, 17.0]);
-            upright(s, "Left", [0.0, 27.0], [0.0, 3.0], [3.0, 17.0]);
+            upright_sheet(s, "Front", [3.0, 0.0], [37.0, 0.0], [3.0, 17.0]);
+            upright_sheet(s, "Right", [40.0, 3.0], [40.0, 27.0], [3.0, 17.0]);
+            upright_sheet(s, "Back", [37.0, 30.0], [3.0, 30.0], [3.0, 17.0]);
+            upright_sheet(s, "Left", [0.0, 27.0], [0.0, 3.0], [3.0, 17.0]);
         };
         let at = [
             ("Base", [20.0, 15.0, 0.0]),
@@ -13267,21 +13267,21 @@ mod tests {
         let at = |x: f64| [("Base", [20.0, 20.0, 0.0]), ("SheetA", [20.0, 0.0, 8.0]), ("SheetB", [x, 20.0, 8.0])];
         let short = |s: &mut Session| {
             sheet(s, "XY", "Base", [3.0, 3.0], [40.0, 40.0]);
-            upright(s, "SheetA", [3.0, 0.0], [40.0, 0.0], [3.0, 20.0]);
-            upright(s, "SheetB", [0.0, 3.0], [0.0, 40.0], [3.0, 20.0]);
+            upright_sheet(s, "SheetA", [3.0, 0.0], [40.0, 0.0], [3.0, 20.0]);
+            upright_sheet(s, "SheetB", [0.0, 3.0], [0.0, 40.0], [3.0, 20.0]);
         };
         closes("short base", short, &at(0.0), 3200.0, 1e-6, [3, 9, 6]);
         let uneven = |s: &mut Session| {
             sheet(s, "XY", "Base", [-10.0, -10.0], [40.0, 40.0]);
-            upright(s, "SheetA", [3.0, 0.0], [40.0, 0.0], [3.0, 12.0]);
-            upright(s, "SheetB", [0.0, 3.0], [0.0, 40.0], [3.0, 30.0]);
+            upright_sheet(s, "SheetA", [3.0, 0.0], [40.0, 0.0], [3.0, 12.0]);
+            upright_sheet(s, "SheetB", [0.0, 3.0], [0.0, 40.0], [3.0, 30.0]);
         };
         closes("unequal heights", uneven, &at(0.0), 3280.0, 1e-6, [3, 10, 7]);
         let (sin, cos) = (15f64.to_radians().det_sin(), 15f64.to_radians().det_cos());
         let tan = sin / cos;
         let leaning = |s: &mut Session| {
             sheet(s, "XY", "Base", [-10.0, -10.0], [40.0, 40.0]);
-            upright(s, "SheetA", [3.0, 0.0], [40.0, 0.0], [3.0, 20.0]);
+            upright_sheet(s, "SheetA", [3.0, 0.0], [40.0, 0.0], [3.0, 20.0]);
             sheet_on(s, "SheetB", [-3.0 * tan, 3.0, 3.0], [0.0, 1.0, 0.0], [-sin, 0.0, cos], [37.0, 17.0 / cos]);
         };
         closes("leaning", leaning, &at(-8.0 * tan), 3_281.810_782_814_3, 1e-6, [3, 9, 6]);
@@ -13299,7 +13299,7 @@ mod tests {
         let h = 1.25_f64.sqrt();
         let draw = |s: &mut Session| {
             sheet(s, "XY", "Base", [-20.0, 0.0], [40.0, 30.0]);
-            upright(s, "Upright", [2.0, 15.0], [40.0, 15.0], [5.0, 20.0]);
+            upright_sheet(s, "Upright", [2.0, 15.0], [40.0, 15.0], [5.0, 20.0]);
             sheet_on(s, "Leaning", [2.5, 0.0, 5.0], [0.0, 1.0, 0.0], [0.5 / h, 0.0, 1.0 / h], [30.0, 15.0 * h]);
         };
         let at = [("Base", [20.0, 5.0, 0.0]), ("Upright", [20.0, 15.0, 10.0]), ("Leaning", [6.0, 5.0, 12.0])];
@@ -13316,8 +13316,8 @@ mod tests {
         for foot in [0.0, 1.0] {
             let draw = |s: &mut Session| {
                 sheet(s, "XY", "Base", [0.0, 0.0], [40.0, 30.0]);
-                upright(s, "Low", [20.0, 0.0], [20.0, 30.0], [foot, 5.0]);
-                upright(s, "High", [2.0, 15.0], [40.0, 15.0], [10.0, 20.0]);
+                upright_sheet(s, "Low", [20.0, 0.0], [20.0, 30.0], [foot, 5.0]);
+                upright_sheet(s, "High", [2.0, 15.0], [40.0, 15.0], [10.0, 20.0]);
             };
             let at = [("Base", [30.0, 5.0, 0.0]), ("Low", [20.0, 5.0, 3.0]), ("High", [30.0, 15.0, 15.0])];
             for order in [[0, 1, 2], [2, 0, 1], [1, 2, 0]] {
@@ -13387,8 +13387,8 @@ mod tests {
         for (gap, area) in [(8.0, 2640.0), (20.0, 3600.0)] {
             let draw = |s: &mut Session| {
                 sheet(s, "XY", "Base", [-10.0, -10.0], [40.0, 40.0]);
-                upright(s, "Strip", [3.0, 0.0], [40.0, 0.0], [gap, gap + 5.0]);
-                upright(s, "Side", [0.0, 3.0], [0.0, 40.0], [3.0, gap + 5.0]);
+                upright_sheet(s, "Strip", [3.0, 0.0], [40.0, 0.0], [gap, gap + 5.0]);
+                upright_sheet(s, "Side", [0.0, 3.0], [0.0, 40.0], [3.0, gap + 5.0]);
             };
             let at = [("Base", [20.0, 20.0, 0.0]), ("Strip", [20.0, 0.0, gap + 2.0]), ("Side", [0.0, 20.0, gap + 2.0])];
             closes(&format!("strip {gap} above"), draw, &at, area, 1e-6, [3, 9, 6]);
@@ -13399,7 +13399,7 @@ mod tests {
             [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
         };
         let names = ["SheetA", "SheetB", "SheetC"];
-        let draw = |s: &mut Session| names.iter().enumerate().for_each(|(k, name)| upright(s, name, on(k, 0.4), on(k, 0.6), [0.0, 10.0]));
+        let draw = |s: &mut Session| names.iter().enumerate().for_each(|(k, name)| upright_sheet(s, name, on(k, 0.4), on(k, 0.6), [0.0, 10.0]));
         let at: Vec<(&str, [f64; 3])> = names.iter().enumerate().map(|(k, name)| (*name, [on(k, 0.5)[0], on(k, 0.5)[1], 5.0])).collect();
         closes("triangle", draw, &at, 1_778.828_904_456_7, 1e-6, [3, 9, 6]);
         let r = 0.5_f64.sqrt();
@@ -13424,7 +13424,7 @@ mod tests {
         let r = 0.5_f64.sqrt();
         let draw = |s: &mut Session| {
             sheet(s, "XY", "Base", [0.0, 0.0], [40.0, 40.0]);
-            upright(s, "Side", [0.0, 0.0], [0.0, 40.0], [3.0, 20.0]);
+            upright_sheet(s, "Side", [0.0, 0.0], [0.0, 40.0], [3.0, 20.0]);
             sheet_on(s, "Turned", [20.0, 20.0, 4.0], [r, 0.0, r], [-r, 0.0, r], [10.0 / r, 10.0 / r]);
         };
         let mut at = [("Base", [30.0, 30.0, 0.0]), ("Side", [0.0, 30.0, 10.0]), ("Turned", [20.0, 20.0, 14.0])];
@@ -13463,8 +13463,8 @@ mod tests {
         {
             let draw = |s: &mut Session| {
                 curved_base(s, curve, params.clone());
-                upright(s, "SheetA", [3.0, 0.0], [40.0, 0.0], [8.0, 20.0]);
-                upright(s, "SheetB", [0.0, 3.0], [0.0, 40.0], [8.0, 20.0]);
+                upright_sheet(s, "SheetA", [3.0, 0.0], [40.0, 0.0], [8.0, 20.0]);
+                upright_sheet(s, "SheetB", [0.0, 3.0], [0.0, 40.0], [8.0, 20.0]);
             };
             let at = [("Base", [20.0, 20.0, z]), ("SheetA", [20.0, 0.0, 14.0]), ("SheetB", [0.0, 20.0, 14.0])];
             closes(curve, draw, &at, area, 1e-4, [3, 9, 6]);
@@ -13484,22 +13484,22 @@ mod tests {
     #[test]
     fn list_trim_takes_a_sheet_of_two_faces_in_every_order() {
         let bent = |s: &mut Session, end: f64, z: [f64; 2]| {
-            upright(s, "Bent", [0.0, 0.0], [end, 0.0], z);
-            upright(s, "Other", [0.0, 40.0], [0.0, 0.0], z);
+            upright_sheet(s, "Bent", [0.0, 0.0], [end, 0.0], z);
+            upright_sheet(s, "Other", [0.0, 40.0], [0.0, 0.0], z);
             run(s, "surface.stitch", json!({"bodies": ["Bent", "Other"], "allow_open": true}));
         };
         let short = |s: &mut Session| {
             sheet(s, "XY", "Base", [3.0, 3.0], [37.0, 40.0]);
             bent(s, 37.0, [3.0, 20.0]);
-            upright(s, "Right", [40.0, 3.0], [40.0, 40.0], [3.0, 20.0]);
+            upright_sheet(s, "Right", [40.0, 3.0], [40.0, 40.0], [3.0, 20.0]);
         };
         let at = [("Base", [20.0, 20.0, 0.0]), ("Bent", [20.0, 0.0, 10.0]), ("Right", [40.0, 20.0, 10.0]), ("Back", [20.0, 40.0, 10.0])];
         closes("short", short, &at[..3], 4000.0, 1e-6, [4, 11, 6]);
         let through = |s: &mut Session| {
             sheet(s, "XY", "Base", [-10.0, -10.0], [50.0, 50.0]);
             bent(s, 40.0, [-5.0, 20.0]);
-            upright(s, "Right", [40.0, 0.0], [40.0, 40.0], [-5.0, 20.0]);
-            upright(s, "Back", [40.0, 40.0], [0.0, 40.0], [-5.0, 20.0]);
+            upright_sheet(s, "Right", [40.0, 0.0], [40.0, 40.0], [-5.0, 20.0]);
+            upright_sheet(s, "Back", [40.0, 40.0], [0.0, 40.0], [-5.0, 20.0]);
         };
         closes("through", through, &at, 4800.0, 1e-6, [5, 12, 4]);
     }
@@ -13513,7 +13513,7 @@ mod tests {
         for extend in [true, false] {
             let mut s = Session::default();
             sheet(&mut s, "XY", "Base", [0.0, 0.0], [40.0, 30.0]);
-            upright(&mut s, "SheetA", [5.0, 0.0], [5.0, 30.0], [0.0, 20.0]);
+            upright_sheet(&mut s, "SheetA", [5.0, 0.0], [5.0, 30.0], [0.0, 20.0]);
             sheet_on(&mut s, "Far", [0.0, 0.0, -460.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [40.0, 30.0]);
             let at = [("Base", [20.0, 15.0, 0.0]), ("SheetA", [5.0, 15.0, 10.0]), ("Far", [20.0, 15.0, -460.0])];
             let made = run(&mut s, "surface.trim", list_trim(&at, extend));
@@ -13641,7 +13641,7 @@ mod tests {
 
         let star = |s: &mut Session| {
             corner(s);
-            upright(s, "Slant", [-40.0, -40.0], [40.0, 40.0], up);
+            upright_sheet(s, "Slant", [-40.0, -40.0], [40.0, 40.0], up);
         };
         let at = [("Base", [30.0, 5.0, 0.0]), ("A", [10.0, AT_10, 5.0]), ("B", [AT_10, 10.0, 5.0]), ("Slant", [30.0, 30.0, 5.0])];
         cuts_as_drawn("three through one line", star, &at, &[1_258.382_517, 236.573_311, 236.573_311, 687.480_041]);
@@ -13649,7 +13649,7 @@ mod tests {
         let across = |s: &mut Session| {
             sheet(s, "XY", "Base", [-40.0, -40.0], [40.0, 40.0]);
             bowed(s, "A", false, up);
-            upright(s, "Wall", [0.0, -40.0], [0.0, 40.0], up);
+            upright_sheet(s, "Wall", [0.0, -40.0], [0.0, 40.0], up);
         };
         let (base, wall) = (("Base", [30.0, 30.0, 0.0]), ("Wall", [0.0, 30.0, 5.0]));
         let at = [base, ("A", [10.0, AT_10, 5.0]), wall];
@@ -13660,7 +13660,7 @@ mod tests {
                 bowed(s, "Up", false, [0.0, 10.0]);
                 bowed(s, "Down", false, [-10.0, 0.0]);
                 if with_wall {
-                    upright(s, "Wall", [0.0, -40.0], [0.0, 40.0], up);
+                    upright_sheet(s, "Wall", [0.0, -40.0], [0.0, 40.0], up);
                 }
             }
         };
@@ -13719,11 +13719,11 @@ mod tests {
     #[test]
     fn list_trim_continues_two_ends_of_a_sheet_of_two_faces_each_by_its_own_distance() {
         let draw = |s: &mut Session| {
-            upright(s, "P", [2.0, 10.0], [20.0, 10.0], [0.0, 10.0]);
-            upright(s, "Q", [20.0, 10.0], [20.0, 25.0], [0.0, 10.0]);
+            upright_sheet(s, "P", [2.0, 10.0], [20.0, 10.0], [0.0, 10.0]);
+            upright_sheet(s, "Q", [20.0, 10.0], [20.0, 25.0], [0.0, 10.0]);
             run(s, "surface.stitch", json!({"bodies": ["P", "Q"]}));
-            upright(s, "C", [0.0, 0.0], [0.0, 20.0], [0.0, 10.0]);
-            upright(s, "D", [0.0, 30.0], [40.0, 30.0], [0.0, 10.0]);
+            upright_sheet(s, "C", [0.0, 0.0], [0.0, 20.0], [0.0, 10.0]);
+            upright_sheet(s, "D", [0.0, 30.0], [40.0, 30.0], [0.0, 10.0]);
         };
         let at = [("P", [10.0, 10.0, 5.0]), ("C", [0.0, 15.0, 5.0]), ("D", [10.0, 30.0, 5.0])];
         cuts_in_every_order("two ends of two faces", draw, &at, &[400.0, 200.0, 200.0], true, |_| 1e-6);
@@ -13796,7 +13796,7 @@ mod tests {
             let hooked = |s: &mut Session| {
                 base(s);
                 over(s, "Hook", &[[-60.0, -10.0], [0.0, -10.0], [35.0, -10.0], [35.0, 20.0], [20.0, 20.0], [10.0, 20.0]]);
-                upright(s, "Wall", [0.0, -60.0 * k], [0.0, 60.0 * k], up);
+                upright_sheet(s, "Wall", [0.0, -60.0 * k], [0.0, 60.0 * k], up);
             };
             let at = of([("Base", [-30.0, 0.0, 0.0]), ("Hook", [-59.9, -10.0, 5.0]), ("Wall", [0.0, 0.0, 5.0])]);
             let areas = [1_193.970_043, 600.054_938].map(|a| k * k * a);
@@ -13820,7 +13820,7 @@ mod tests {
             run(s, "sketch.finish", json!({}));
             run(s, "surface.patch", json!({"sketch": "Base sketch", "body_name": "Base", "profiles": [0]}));
             bowed(s, "A", false, [-10.0, 10.0]);
-            upright(s, "Wall", [0.0, -40.0], [0.0, 40.0], [-10.0, 10.0]);
+            upright_sheet(s, "Wall", [0.0, -40.0], [0.0, 40.0], [-10.0, 10.0]);
         };
         let at = [("Base", [-30.0, -30.0, 0.0]), ("A", [-30.0, AT_30, 5.0]), ("Wall", [0.0, -30.0, 5.0])];
         cuts_as_drawn("a hole", draw, &at, &[1_252.071_006, 500.532_980, 310.650_888]);
@@ -13844,8 +13844,8 @@ mod tests {
             run(&mut s, "sketch.arc.three_point", json!({"start": [20, 0], "through": through, "end": [0, 20]}));
             run(&mut s, "sketch.finish", json!({}));
             run(&mut s, "surface.revolve", json!({"sketch": "Profile", "body_name": "Dome", "curves": ["a1"], "axis": "l1", "angle": 360}));
-            upright(&mut s, "One", [1.0, -40.0], [1.0, 40.0], [-20.0, 80.0]);
-            upright(&mut s, "Two", [-40.0, 2.0], [40.0, 2.0], [-20.0, 80.0]);
+            upright_sheet(&mut s, "One", [1.0, -40.0], [1.0, 40.0], [-20.0, 80.0]);
+            upright_sheet(&mut s, "Two", [-40.0, 2.0], [40.0, 2.0], [-20.0, 80.0]);
             let at = [("One", [1.0, 30.0, 50.0]), ("Dome", [-12.0, 8.0, 192.0_f64.sqrt()]), ("Two", [-30.0, 2.0, 50.0])];
             let mut trim = list_trim(&order.map(|i| at[i]), false);
             trim["stitch"] = json!(false);
@@ -13892,7 +13892,7 @@ mod tests {
                 let curve = if profile.len() == 3 { "a1" } else { "l2" };
                 run(&mut s, "sketch.finish", json!({}));
                 run(&mut s, "surface.revolve", json!({"sketch": "Profile", "body_name": "Round", "curves": [curve], "axis": "l1", "angle": 360}));
-                upright(&mut s, "Wall", [d, -40.0], [d, 40.0], [-20.0, 80.0]);
+                upright_sheet(&mut s, "Wall", [d, -40.0], [d, 40.0], [-20.0, 80.0]);
                 sheet_on(&mut s, "Floor", [-40.0, -40.0, 10.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [80.0, 80.0]);
                 let mut trim = list_trim(&[("Wall", [d, 30.0, 50.0]), ("Round", keep), ("Floor", [30.0, 30.0, 10.0])], extend);
                 trim["stitch"] = json!(false);
@@ -13939,9 +13939,9 @@ mod tests {
     #[test]
     fn list_trim_names_the_sheet_three_that_cut_each_other_off_leave_out() {
         let draw = |s: &mut Session| {
-            upright(s, "A", [5.0, 0.0], [25.0, 0.0], [0.0, 10.0]);
-            upright(s, "B", [0.0, -1.0], [0.0, -21.0], [0.0, 10.0]);
-            upright(s, "C", [-0.8, 3.6], [-16.8, 15.6], [0.0, 10.0]);
+            upright_sheet(s, "A", [5.0, 0.0], [25.0, 0.0], [0.0, 10.0]);
+            upright_sheet(s, "B", [0.0, -1.0], [0.0, -21.0], [0.0, 10.0]);
+            upright_sheet(s, "C", [-0.8, 3.6], [-16.8, 15.6], [0.0, 10.0]);
         };
         let at = [("A", [15.0, 0.0, 5.0]), ("B", [0.0, -11.0, 5.0]), ("C", [-8.8, 9.6, 5.0])];
         keeps("a triangle", draw, &at, &[("A", 210.0), ("B", 200.0), ("C", 260.0)], true);
@@ -13970,23 +13970,23 @@ mod tests {
         let shelf = |s: &mut Session| {
             sheet(s, "XY", "Floor", [0.0, 0.0], [40.0, 30.0]);
             sheet_on(s, "Shelf", [0.0, 0.0, 5.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [40.0, 30.0]);
-            upright(s, "Upper", [20.0, 0.0], [20.0, 30.0], [8.0, 20.0]);
-            upright(s, "End", [0.0, 30.0], [40.0, 30.0], [-1.0, 25.0]);
+            upright_sheet(s, "Upper", [20.0, 0.0], [20.0, 30.0], [8.0, 20.0]);
+            upright_sheet(s, "End", [0.0, 30.0], [40.0, 30.0], [-1.0, 25.0]);
         };
         let at = [("Floor", [5.0, 15.0, 0.0]), ("Shelf", [5.0, 15.0, 5.0]), ("Upper", [20.0, 15.0, 12.0]), ("End", [5.0, 30.0, 3.0])];
         keeps("shelf", shelf, &at, &[("Floor", 1200.0), ("Shelf", 600.0), ("Upper", 450.0), ("End", 200.0)], false);
         let rooms = |s: &mut Session| {
             sheet(s, "XY", "Floor", [0.0, 0.0], [20.0, 30.0]);
-            upright(s, "Wall", [23.0, 0.0], [23.0, 30.0], [-10.0, 30.0]);
+            upright_sheet(s, "Wall", [23.0, 0.0], [23.0, 30.0], [-10.0, 30.0]);
             sheet_on(s, "Ceiling", [0.0, 0.0, 30.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [50.0, 30.0]);
-            upright(s, "Beyond", [30.0, 0.0], [30.0, 30.0], [3.0, 30.0]);
+            upright_sheet(s, "Beyond", [30.0, 0.0], [30.0, 30.0], [3.0, 30.0]);
         };
         let at = [("Floor", [10.0, 15.0, 0.0]), ("Wall", [23.0, 15.0, 15.0]), ("Ceiling", [26.0, 15.0, 30.0]), ("Beyond", [30.0, 15.0, 15.0])];
         keeps("rooms", rooms, &at, &[("Floor", 690.0), ("Wall", 900.0), ("Ceiling", 210.0), ("Beyond", 810.0)], false);
         let past = |s: &mut Session| {
             sheet(s, "XY", "Base", [0.0, 0.0], [40.0, 30.0]);
-            upright(s, "Near", [45.0, 0.0], [45.0, 10.0], [3.0, 20.0]);
-            upright(s, "Far", [60.0, 20.0], [60.0, 30.0], [3.0, 20.0]);
+            upright_sheet(s, "Near", [45.0, 0.0], [45.0, 10.0], [3.0, 20.0]);
+            upright_sheet(s, "Far", [60.0, 20.0], [60.0, 30.0], [3.0, 20.0]);
         };
         let at = [("Base", [10.0, 15.0, 0.0]), ("Near", [45.0, 5.0, 15.0]), ("Far", [60.0, 25.0, 15.0])];
         keeps("past a side", past, &at, &[("Base", 1350.0), ("Near", 200.0), ("Far", 170.0)], true);
@@ -14012,10 +14012,10 @@ mod tests {
         let round = |from: f64, to: f64, far: bool| {
             move |s: &mut Session| {
                 sheet(s, "XY", "Base", [0.0, 0.0], [40.0, 30.0]);
-                upright(s, "Wall", [from, 15.0], [to, 15.0], [3.0, 20.0]);
-                upright(s, "Side", [0.0, 0.0], [0.0, 30.0], [-1.0, 20.0]);
+                upright_sheet(s, "Wall", [from, 15.0], [to, 15.0], [3.0, 20.0]);
+                upright_sheet(s, "Side", [0.0, 0.0], [0.0, 30.0], [-1.0, 20.0]);
                 if far {
-                    upright(s, "Mate", [80.0, 0.0], [80.0, 30.0], [0.0, 20.0]);
+                    upright_sheet(s, "Mate", [80.0, 0.0], [80.0, 30.0], [0.0, 20.0]);
                 }
             }
         };
@@ -14029,10 +14029,10 @@ mod tests {
         let under = |mate: bool| {
             move |s: &mut Session| {
                 sheet(s, "XY", "Base", [0.0, 0.0], [40.0, 30.0]);
-                upright(s, "Through", [10.0, 0.0], [10.0, 30.0], [-20.0, 20.0]);
+                upright_sheet(s, "Through", [10.0, 0.0], [10.0, 30.0], [-20.0, 20.0]);
                 sheet_on(s, "Under", [0.0, 0.0, -25.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [40.0, 30.0]);
                 if mate {
-                    upright(s, "Back", [0.0, 30.0], [40.0, 30.0], [-25.0, 20.0]);
+                    upright_sheet(s, "Back", [0.0, 30.0], [40.0, 30.0], [-25.0, 20.0]);
                 }
             }
         };
@@ -14055,8 +14055,8 @@ mod tests {
             run(s, "sketch.rectangle.two_point", json!({"p0": [15, -5], "p1": [25, 5]}));
             run(s, "sketch.finish", json!({}));
             run(s, "surface.patch", json!({"sketch": "Base sketch", "body_name": "Base", "profiles": [0]}));
-            upright(s, "SheetA", [-10.0, 0.0], [40.0, 0.0], [0.0, 20.0]);
-            upright(s, "SheetB", [0.0, -10.0], [0.0, 40.0], [0.0, 20.0]);
+            upright_sheet(s, "SheetA", [-10.0, 0.0], [40.0, 0.0], [0.0, 20.0]);
+            upright_sheet(s, "SheetB", [0.0, -10.0], [0.0, 40.0], [0.0, 20.0]);
         };
         let at = [("Base", [5.0, 30.0, 0.0]), ("SheetA", [10.0, 0.0, 10.0]), ("SheetB", [0.0, 20.0, 10.0])];
         keeps("a hole", draw, &at, &[("Base", 1550.0), ("SheetA", 800.0), ("SheetB", 800.0)], true);
@@ -14089,7 +14089,7 @@ mod tests {
             run(s, "surface.extrude", json!({"sketch": "Pipe sketch", "distance": 40, "body_name": "Pipe", "curves": ["c1"]}));
             run(s, "surface.stitch", json!({"bodies": ["Plate", "Pipe"], "allow_open": true}));
             sheet_on(s, "Level", [0.0, 0.0, 20.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [80.0, 80.0]);
-            upright(s, "Wall", [70.0, 0.0], [70.0, 80.0], [0.0, 20.0]);
+            upright_sheet(s, "Wall", [70.0, 0.0], [70.0, 80.0], [0.0, 20.0]);
         };
         let at = [("Plate", [5.0, 5.0, 0.0]), ("Level", [5.0, 5.0, 20.0]), ("Wall", [70.0, 5.0, 10.0])];
         keeps("a pipe in a hole", draw, &at, &[("Plate", 5600.0 + 375.0 * PI)], false);
@@ -14098,8 +14098,8 @@ mod tests {
             run(s, "sketch.line", json!({"points": [[0, 0], [8, 0], [8, 10], [30, 10], [30, 0], [40, 0]]}));
             run(s, "sketch.finish", json!({}));
             run(s, "surface.extrude", json!({"sketch": "Hat sketch", "distance": 40, "body_name": "Hat", "curves": ["l1", "l2", "l3", "l4", "l5"]}));
-            upright(s, "A", [30.0, 10.0], [40.0, 10.0], [0.0, 30.0]);
-            upright(s, "B", [35.0, 10.0], [35.0, 40.0], [0.0, 30.0]);
+            upright_sheet(s, "A", [30.0, 10.0], [40.0, 10.0], [0.0, 30.0]);
+            upright_sheet(s, "B", [35.0, 10.0], [35.0, 40.0], [0.0, 30.0]);
         };
         let at = [("Hat", [4.0, 20.0, 0.0]), ("A", [32.0, 10.0, 20.0]), ("B", [35.0, 20.0, 20.0])];
         keeps("a hat section", draw, &at, &[("Hat", 1650.0)], false);
@@ -14119,7 +14119,7 @@ mod tests {
             run(s, "sketch.finish", json!({}));
             run(s, "surface.extrude", json!({"sketch": "Arch sketch", "distance": 60, "body_name": "Arch", "curves": [id]}));
             sheet_on(s, "Floor", [-40.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [80.0, 60.0]);
-            upright(s, "Rib", [-25.0, 0.0], [-25.0, 60.0], [0.0, 20.0]);
+            upright_sheet(s, "Rib", [-25.0, 0.0], [-25.0, 60.0], [0.0, 20.0]);
         };
         let at = [("Arch", [0.0, 30.0, 10.0]), ("Floor", [30.0, 30.0, 0.0]), ("Rib", [-25.0, 30.0, 10.0])];
         keeps("both sides of an arch", draw, &at, &[("Arch", 600.0 * std::f64::consts::PI), ("Floor", 2700.0), ("Rib", 1200.0)], false);
@@ -14133,9 +14133,9 @@ mod tests {
     fn list_trim_meets_a_narrow_sheet_wherever_it_stands() {
         for x in [15.0, 18.0] {
             let draw = |s: &mut Session| {
-                upright(s, "Wall", [0.0, 0.0], [100.0, 0.0], [5.0, 30.0]);
+                upright_sheet(s, "Wall", [0.0, 0.0], [100.0, 0.0], [5.0, 30.0]);
                 sheet_on(s, "Strip", [x, -10.0, 2.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [4.0, 20.0]);
-                upright(s, "Side", [0.0, 10.0], [100.0, 10.0], [-5.0, 30.0]);
+                upright_sheet(s, "Side", [0.0, 10.0], [100.0, 10.0], [-5.0, 30.0]);
                 sheet_on(s, "Lid", [0.0, -10.0, 30.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [100.0, 20.0]);
             };
             let at = [("Wall", [50.0, 0.0, 20.0]), ("Strip", [x + 2.0, 5.0, 2.0]), ("Side", [50.0, 10.0, 20.0]), ("Lid", [50.0, 5.0, 30.0])];
@@ -14166,7 +14166,7 @@ mod tests {
             let draw = |s: &mut Session| {
                 arch(s, 3.0, 90.0, 120.0);
                 sheet_on(s, "Floor", [-20.0, -5.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [50.0, y + 10.0]);
-                upright(s, "Across", [-20.0, y], [30.0, y], [-5.0, 30.0]);
+                upright_sheet(s, "Across", [-20.0, y], [30.0, y], [-5.0, 30.0]);
             };
             let half = 10.0 * 0.5_f64.sqrt();
             let at = [("Floor", [0.0, 60.0, 0.0]), ("Arch", [half, 60.0, half]), ("Across", [2.0, y, 3.0])];
@@ -14181,7 +14181,7 @@ mod tests {
         let draw = |s: &mut Session| {
             arch(s, 20.0, 160.0, 30.0);
             sheet_on(s, "Floor", [-20.0, 0.0, -9.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [40.0, 30.0]);
-            upright(s, "End", [-20.0, 30.0], [20.0, 30.0], [-9.0, 15.0]);
+            upright_sheet(s, "End", [-20.0, 30.0], [20.0, 30.0], [-9.0, 15.0]);
         };
         let at = [("Floor", [0.0, 15.0, -9.0]), ("Arch", [0.0, 15.0, 10.0]), ("End", [0.0, 30.0, 12.0])];
         let areas = [("Arch", 300.0 * (PI + 2.0 * cad_geom::det::asin(0.9))), ("Floor", 60.0 * 19.0_f64.sqrt())];
@@ -14201,8 +14201,8 @@ mod tests {
         let opposite = |low: f64| {
             let mut s = Session::default();
             sheet(&mut s, "XY", "Base", [0.0, 0.0], [40.0, 30.0]);
-            upright(&mut s, "SheetA", [5.0, 0.0], [5.0, 30.0], [0.0, 20.0]);
-            upright(&mut s, "SheetB", [35.0, 0.0], [35.0, 30.0], [low, 20.0]);
+            upright_sheet(&mut s, "SheetA", [5.0, 0.0], [5.0, 30.0], [0.0, 20.0]);
+            upright_sheet(&mut s, "SheetB", [35.0, 0.0], [35.0, 30.0], [low, 20.0]);
             let made = run(&mut s, "surface.trim", list_trim(&[base, a, ("SheetB", b)], false));
             (s, made)
         };
@@ -14217,12 +14217,36 @@ mod tests {
 
         let mut s = Session::default();
         sheet(&mut s, "XY", "Base", [-10.0, -10.0], [40.0, 40.0]);
-        upright(&mut s, "SheetA", [3.0, 0.0], [40.0, 0.0], [0.0, 20.0]);
-        upright(&mut s, "SheetB", [0.0, 3.0], [0.0, 40.0], [0.0, 20.0]);
+        upright_sheet(&mut s, "SheetA", [3.0, 0.0], [40.0, 0.0], [0.0, 20.0]);
+        upright_sheet(&mut s, "SheetB", [0.0, 3.0], [0.0, 40.0], [0.0, 20.0]);
         let made = run(&mut s, "surface.trim", list_trim(&[base, ("SheetA", [20.0, 0.0, 10.0]), ("SheetB", [0.0, 20.0, 10.0])], false));
         let said = made["warning"].as_str().unwrap_or_default();
         assert!(said.contains("`SheetA` and `SheetB` stop short of each other"), "{made}");
         assert!((area(&s, "Base") - 3080.0).abs() < 1e-6, "{}", area(&s, "Base"));
+    }
+
+    /// A part the next sheet passes by is kept as the cuts it meets leave it. Three upright sheets 10
+    /// high that cross in pairs, on y = 0 (x -10…50), on x = 0 (y -10…50) and from (-8, 48) to
+    /// (48, -8), with crossings at (0, 0), (40, 0) and (0, 40): an outer part of the first, 10 long,
+    /// with the middles of the others, 40 and 40 √2 long, and an outer part of each, 10, 10 and 8 √2.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn list_trim_keeps_a_part_the_next_sheet_passes_by() {
+        let draw = |s: &mut Session| {
+            upright_sheet(s, "A", [-10.0, 0.0], [50.0, 0.0], [0.0, 10.0]);
+            upright_sheet(s, "B", [0.0, -10.0], [0.0, 50.0], [0.0, 10.0]);
+            upright_sheet(s, "C", [-8.0, 48.0], [48.0, -8.0], [0.0, 10.0]);
+        };
+        let root = 2f64.sqrt();
+        let outer = ("A", [-5.0, 0.0, 4.0]);
+        for (at, areas) in [
+            ([outer, ("B", [0.0, 20.0, 4.0]), ("C", [20.0, 20.0, 4.0])], [100.0, 400.0, 400.0 * root]),
+            ([outer, ("B", [0.0, -5.0, 4.0]), ("C", [-4.0, 44.0, 4.0])], [100.0, 100.0, 80.0 * root]),
+        ] {
+            for extend in [false, true] {
+                cuts_in_every_order(&format!("{at:?}, Extend {extend}"), draw, &at, &areas, extend, |_| 1e-6);
+            }
+        }
     }
 
     /// Without Extend a pipe of radius 10, z 0…40, cuts a wall on x = 0 that is larger all round, y -30…30
@@ -14236,7 +14260,7 @@ mod tests {
         run(&mut s, "sketch.circle.center", json!({"center": [0, 0], "radius": 10}));
         run(&mut s, "sketch.finish", json!({}));
         run(&mut s, "surface.extrude", json!({"sketch": "Pipe sketch", "distance": 40, "body_name": "Pipe", "curves": ["c1"]}));
-        upright(&mut s, "Wall", [0.0, -30.0], [0.0, 30.0], [-10.0, 50.0]);
+        upright_sheet(&mut s, "Wall", [0.0, -30.0], [0.0, 30.0], [-10.0, 50.0]);
         sheet_on(&mut s, "Level", [-30.0, -30.0, 20.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [60.0, 60.0]);
         let mut trim = list_trim(&[("Pipe", [8.0, 6.0, 30.0]), ("Wall", [0.0, 25.0, 45.0]), ("Level", [25.0, 25.0, 20.0])], false);
         trim["stitch"] = json!(false);
@@ -14256,9 +14280,9 @@ mod tests {
         let drawn = || {
             let mut s = Session::default();
             sheet(&mut s, "XY", "Base", [0.0, 0.0], [40.0, 30.0]);
-            upright(&mut s, "SheetA", [5.0, 0.0], [5.0, 30.0], [3.0, 20.0]);
+            upright_sheet(&mut s, "SheetA", [5.0, 0.0], [5.0, 30.0], [3.0, 20.0]);
             run(&mut s, "component.create", json!({"name": "Part", "grounded": false}));
-            upright(&mut s, "SheetB", [28.0, 0.0], [28.0, 30.0], [3.0, 20.0]);
+            upright_sheet(&mut s, "SheetB", [28.0, 0.0], [28.0, 30.0], [3.0, 20.0]);
             run(&mut s, "component.activate", json!({"component": "root"}));
             run(&mut s, "occurrence.move", json!({"occurrence": "Part:1", "space": "world", "translate": [7, 0, 0]}));
             s

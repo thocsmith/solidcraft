@@ -1887,7 +1887,7 @@ pub(crate) fn ends_turned_away(x: &Body, other: &Body, one: bool) -> Result<Vec<
         let face = record.edges.get(edge).and_then(|e| e.uses.first()).and_then(|u| record.faces.get(u.face as usize));
         face.is_none_or(|f| matches!(f.surface, Surface::Plane { .. } | Surface::PlaneThrough { .. }))
     };
-    let rim = boundary(x)?;
+    let rim = &boundary(x)?;
     if rim.edge_ids.iter().all(|e| flat(*e)) {
         return Ok(Vec::new());
     }
@@ -1900,8 +1900,8 @@ pub(crate) fn ends_turned_away(x: &Body, other: &Body, one: bool) -> Result<Vec<
     let target = Target { one, tool: &tool, sheet: other };
     let gap = target.gap(x)?;
     let mut out = Vec::new();
-    for side in other_sides(&rim, &[], &gap)? {
-        let edges = || side.iter().filter_map(|k| Some((rim.edges.get(*k)?.0, *rim.edge_ids.get(*k)?)));
+    for side in other_sides(rim, &[], &gap)? {
+        let edges = || side.iter().filter_map(move |k| Some((rim.edges.get(*k)?.0, *rim.edge_ids.get(*k)?)));
         let mut heads = false;
         for (mid, edge) in edges().filter(|(_, edge)| !flat(*edge)) {
             heads = heads || heads_toward(x, &record, edge, mid, &gap)?;
