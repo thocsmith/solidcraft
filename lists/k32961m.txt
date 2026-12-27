@@ -1,13 +1,16 @@
 chk|root|cargo check --workspace --all-targets --keep-going --message-format short
 sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-kern|root|cargo test -p solidcraft-kernel-solidcore --no-fail-fast --lib -- surface_trim surface_extend seam_ends faces_crossed round_seam distance
-kmod|root|cargo test -p solidcraft-kernel --no-fail-fast --lib -- registered_kernel result_versions
-doc|root|cargo test -p solidcraft-doc --no-fail-fast --lib -- surface trim extend
-eng|root|cargo test -p solidcraft-engine --no-fail-fast --lib --test integration -- cmd::surface:: surface_fillet surface_chamfer mutual_trim unit::schema
-ops|sc|cargo test -p solidcore-ops --no-fail-fast --lib -- seam_ends
-clip|root|cargo clippy -p solidcraft-kernel -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
-sc-clip|sc|cargo clippy -p solidcore-ops --all-targets -- -D warnings
+sc-loops|sc|cargo test -p solidcore-offset --lib -- construction
+sc-2350|sc|cargo test -p solidcore --no-fail-fast --test offset -- issue_2350_shell_offset_construction::
+sc-sheet|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- offset_face_sheet
+smlib|root|cargo test -p solidcraft-smlib --lib -- every_entry_point
+ksc|root|cargo test -p solidcraft-kernel-solidcore --no-fail-fast --lib -- surface_offset surfaces
+doc-fmt|root|cargo test -p solidcraft-doc --no-fail-fast --lib -- format:: walk
+eng|root|cargo test -p solidcraft-engine --no-fail-fast --lib --test integration -- offset_surface surface_offset surfaces_made_from surfaces_saved_with unit::schema
+sc-clip|sc|cargo clippy -p solidcore-offset -p solidcore-ops -p solidcore --all-targets -- -D warnings
+clip|root|cargo clippy -p solidcraft-smlib -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
 fmt-sc|sc|cargo fmt --all --check
+panic|sc|bash ~/drafts-panic-sites.sh
 stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
