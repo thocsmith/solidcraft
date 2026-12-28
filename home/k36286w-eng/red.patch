@@ -1,0 +1,13 @@
+diff --git a/crates/engine/src/cmd/edit.rs b/crates/engine/src/cmd/edit.rs
+index 9b12bb71f5c..0801fd22d75 100644
+--- a/crates/engine/src/cmd/edit.rs
++++ b/crates/engine/src/cmd/edit.rs
+@@ -6677,7 +6677,7 @@
+         }
+         // the edges of another sheet are new picks, also where they lie on those of the saved one
+         if let Some(now) = parameters.get("body").and_then(Value::as_str)
+-            && picked_on_another_sheet(s, &old, body, now)
++            && !std::env::var("RED").is_ok_and(|r| r == "edges") && picked_on_another_sheet(s, &old, body, now)
+         {
+             kept.from.fill(None);
+             extend_other_sheet = Some(now.to_owned());
