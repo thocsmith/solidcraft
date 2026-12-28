@@ -29,7 +29,7 @@ for line in rows[int(sys.argv[2]):int(sys.argv[2]) + 1]:
     if stop:
         result = f"not run: {stop} failed"
     elif missing or "/home/" in command:
-        result = "not run: needs a file of my own machine"
+        result = "SKIPPED, NOT TESTED: needs " + " ".join(missing or ["a file of my own machine"])
     elif time.time() - begun > slow:
         result = "not run: out of time"
     if result is None:
