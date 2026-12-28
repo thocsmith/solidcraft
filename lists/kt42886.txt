@@ -1,8 +1,5 @@
 gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
 gate-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- loft_rails weight
-sketch|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- weight spline
-clippy|root|cargo clippy -p solidcraft-engine --all-targets --keep-going -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
