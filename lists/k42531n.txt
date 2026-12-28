@@ -1,5 +1,14 @@
-gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
 gate-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+ops-lib|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- surface_cvs curve_gap
+ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- face_cvs::
+red|root|bash ~/red.sh insert remove
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- nets
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- net_edit knot assembly feature_walk
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- net_edits edit_face knot rebuild --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+clip-sc|sc|cargo clippy -p solidcore-ops --all-targets -- -D warnings
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+fmt-sc|sc|cargo fmt --all --check
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check

@@ -1,0 +1,35 @@
+gate-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+core|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- eval::own_surface
+ops-lib|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- surface_cvs
+ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- face_cvs::
+red-sc|root|bash ~/red.sh reaches stop
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- nets
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- edit_face split_at_knot redefine schema --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+eng-schema|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema
+red-eng|root|bash ~/red.sh trim extend split help schema
+clip-sc|sc|cargo clippy -p solidcore-ops --all-targets -- -D warnings
+clip|root|cargo clippy -p solidcraft-engine --all-targets -- -D warnings
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+fmt-sc|sc|cargo fmt --all --check
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+x-sclayers|sc|cargo xtask layers
