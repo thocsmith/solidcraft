@@ -1,0 +1,2 @@
+clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
+clip-geo|sc|cargo clippy -p cad-geom --all-targets -- -D warnings

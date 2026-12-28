@@ -1,0 +1,2 @@
+cli-new|root|bash ~/keep.sh cli-new
+hand|root|python3 -I ~/verify.py run ~/cli-new ~/cases.json ~/tray.json --vary all --timeout 300 --jobs 3

@@ -1,0 +1,1748 @@
+{
+ "cases": [
+  {
+   "name": "divided tray",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S72",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -2.5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -1,
+        -1
+       ],
+       [
+        101,
+        -1
+       ],
+       [
+        101,
+        81
+       ],
+       [
+        -1,
+        81
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S72",
+      "distance": 2.5,
+      "operation": "new",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S73",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -1,
+        -1
+       ],
+       [
+        101,
+        -1
+       ],
+       [
+        101,
+        1
+       ],
+       [
+        -1,
+        1
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S73",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S74",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -1,
+        79
+       ],
+       [
+        101,
+        79
+       ],
+       [
+        101,
+        81
+       ],
+       [
+        -1,
+        81
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S74",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S75",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -1,
+        -1
+       ],
+       [
+        1,
+        -1
+       ],
+       [
+        1,
+        81
+       ],
+       [
+        -1,
+        81
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S75",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S76",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        99,
+        -1
+       ],
+       [
+        101,
+        -1
+       ],
+       [
+        101,
+        81
+       ],
+       [
+        99,
+        81
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S76",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S77",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        49,
+        0
+       ],
+       [
+        51,
+        0
+       ],
+       [
+        51,
+        80
+       ],
+       [
+        49,
+        80
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S77",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "P",
+      "body_name": "Mid",
+      "keep_original": false,
+      "max_thickness": 3.6
+     }
+    }
+   ],
+   "want": {
+    "area": 17350,
+    "bodies": 1,
+    "how": "100*80 + 360*21.25 + 80*21.25"
+   }
+  },
+  {
+   "name": "divided tray, step in the floor",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S72",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -2.5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -1,
+        -1
+       ],
+       [
+        101,
+        -1
+       ],
+       [
+        101,
+        81
+       ],
+       [
+        -1,
+        81
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S72",
+      "distance": 2.5,
+      "operation": "new",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S73",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -1,
+        -1
+       ],
+       [
+        101,
+        -1
+       ],
+       [
+        101,
+        1
+       ],
+       [
+        -1,
+        1
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S73",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S74",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -1,
+        79
+       ],
+       [
+        101,
+        79
+       ],
+       [
+        101,
+        81
+       ],
+       [
+        -1,
+        81
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S74",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S75",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -1,
+        -1
+       ],
+       [
+        1,
+        -1
+       ],
+       [
+        1,
+        81
+       ],
+       [
+        -1,
+        81
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S75",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S76",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        99,
+        -1
+       ],
+       [
+        101,
+        -1
+       ],
+       [
+        101,
+        81
+       ],
+       [
+        99,
+        81
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S76",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S77",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        49,
+        0
+       ],
+       [
+        51,
+        0
+       ],
+       [
+        51,
+        80
+       ],
+       [
+        49,
+        80
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S77",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S78",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        70,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        80
+       ],
+       [
+        70,
+        80
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S78",
+      "distance": 1,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "P",
+      "body_name": "Mid",
+      "keep_original": false,
+      "max_thickness": 3.6
+     }
+    }
+   ],
+   "want": {
+    "area": 17280,
+    "bodies": 1,
+    "how": "floor 100*80; walls 220*21.25 + 140*20.75; divider 80*21.25"
+   }
+  },
+  {
+   "name": "one level divided tray, step in the floor",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S72",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -2.5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -1,
+        -1
+       ],
+       [
+        101,
+        -1
+       ],
+       [
+        101,
+        81
+       ],
+       [
+        -1,
+        81
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S72",
+      "distance": 2.5,
+      "operation": "new",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S73",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -1,
+        -1
+       ],
+       [
+        101,
+        -1
+       ],
+       [
+        101,
+        1
+       ],
+       [
+        -1,
+        1
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S73",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S74",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -1,
+        79
+       ],
+       [
+        101,
+        79
+       ],
+       [
+        101,
+        81
+       ],
+       [
+        -1,
+        81
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S74",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S75",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -1,
+        -1
+       ],
+       [
+        1,
+        -1
+       ],
+       [
+        1,
+        81
+       ],
+       [
+        -1,
+        81
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S75",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S76",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        99,
+        -1
+       ],
+       [
+        101,
+        -1
+       ],
+       [
+        101,
+        81
+       ],
+       [
+        99,
+        81
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S76",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S77",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        49,
+        0
+       ],
+       [
+        51,
+        0
+       ],
+       [
+        51,
+        80
+       ],
+       [
+        49,
+        80
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S77",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S78",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        70,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        80
+       ],
+       [
+        70,
+        80
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S78",
+      "distance": 1,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "P",
+      "body_name": "Mid",
+      "keep_original": false,
+      "steps": "one_level",
+      "max_thickness": 3.6
+     }
+    }
+   ],
+   "want": {
+    "area": 17350,
+    "bodies": 1,
+    "how": "the floor at z = -1.25 all over: as the tray without the step"
+   }
+  },
+  {
+   "name": "connected divided tray, step in the floor",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S72",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        -2.5
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -1,
+        -1
+       ],
+       [
+        101,
+        -1
+       ],
+       [
+        101,
+        81
+       ],
+       [
+        -1,
+        81
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S72",
+      "distance": 2.5,
+      "operation": "new",
+      "body_name": "P"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S73",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -1,
+        -1
+       ],
+       [
+        101,
+        -1
+       ],
+       [
+        101,
+        1
+       ],
+       [
+        -1,
+        1
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S73",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S74",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -1,
+        79
+       ],
+       [
+        101,
+        79
+       ],
+       [
+        101,
+        81
+       ],
+       [
+        -1,
+        81
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S74",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S75",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -1,
+        -1
+       ],
+       [
+        1,
+        -1
+       ],
+       [
+        1,
+        81
+       ],
+       [
+        -1,
+        81
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S75",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S76",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        99,
+        -1
+       ],
+       [
+        101,
+        -1
+       ],
+       [
+        101,
+        81
+       ],
+       [
+        99,
+        81
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S76",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S77",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        49,
+        0
+       ],
+       [
+        51,
+        0
+       ],
+       [
+        51,
+        80
+       ],
+       [
+        49,
+        80
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S77",
+      "distance": 20,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "S78",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        70,
+        0
+       ],
+       [
+        100,
+        0
+       ],
+       [
+        100,
+        80
+       ],
+       [
+        70,
+        80
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.extrude",
+     "params": {
+      "sketch": "S78",
+      "distance": 1,
+      "operation": "join",
+      "targets": [
+       "P"
+      ]
+     }
+    },
+    {
+     "command": "surface.midsurface",
+     "params": {
+      "body": "P",
+      "body_name": "Mid",
+      "keep_original": false,
+      "steps": "connected",
+      "max_thickness": 3.6
+     }
+    }
+   ],
+   "want": {
+    "area": 17320,
+    "bodies": 1,
+    "how": "floor 100*80 + 80*0.5; walls 220*21.25 + 140*20.75; divider 80*21.25"
+   }
+  }
+ ]
+}
