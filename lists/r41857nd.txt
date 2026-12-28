@@ -1,8 +1,10 @@
-gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-gate-sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_trim splitface seam_ends intersection
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- a_stop_while_a_gap_is_measured_to_a_cut_is_passed_on trim extend intersection
-clip|root|cargo clippy -p solidcraft-kernel -p solidcraft-doc -p solidcraft-kernel-solidcore --all-targets --keep-going -- -D warnings
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+clip|root|cargo clippy -p solidcraft-smlib -p solidcraft-doc -p solidcraft-kernel -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets -- -D warnings
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- midsurface
+eng-int|root|cargo test -p solidcraft-engine --no-fail-fast --test integration -- midsurface
+panic|sc|bash ~/drafts-panic-sites.sh
+fmt-app|root|cargo fmt --all --check
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
