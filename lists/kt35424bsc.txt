@@ -1,6 +1,6 @@
-gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-eng-loft|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- closed_loft closed_surface_loft shows_its_connectors loft_handles
-clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+gate-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+loft-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- sweep::
+loft-frames|sc|cargo test -p solidcore --test section_frames --no-fail-fast
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
