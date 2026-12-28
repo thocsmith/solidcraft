@@ -1,0 +1,2 @@
+doc-mid|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- midsurface format:: feature_walk name_lookup
+ui-mid|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- dialogs_midsurface

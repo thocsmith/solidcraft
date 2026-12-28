@@ -1,0 +1,4 @@
+eng-new|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- midsurface_steps_tests
+eng-mid|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- midsurface unit::schema
+eng-saved|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- a_midsurface_of_a_stepped_plate_saved_by_0_72_0 midsurface_stepped_wall_saved midsurface_blend_pairs_saved midsurface_steps_saved
+units|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- schema:: length_fields frames
