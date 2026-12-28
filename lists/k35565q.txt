@@ -1,0 +1,34 @@
+chk35565|root|cargo check --workspace --all-targets --keep-going --message-format short
+chk-sc35565|sc|cargo check --workspace --all-targets --keep-going --message-format short
+ks35565|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_offset report_no_gap surfaces:: offset_backend thicken smooth
+sc35565|sc|cargo test -p solidcore-ops -p solidcore-offset --lib --no-fail-fast -- offset
+sc-tan35565|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- tangent_chain::
+doc35565|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- expr:: sheet_library offset pick_distances format eval_surface feature_walk
+eng35565|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- driven clipboard_foreign by_timeline_add varying thicken gave_away given_picks_are_matched after_0_74_0 offset_surface surface_offset a_distance_per_face an_offset cmd::surface::tests::offset schema::
+ui35565|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- surface_offset personal_sheet_rules forms_prototype
+clip-ks35565|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings
+io35565|root|cargo test -p solidcraft-io --lib --no-fail-fast -- a_containers_ design
+fmt-sc35565|sc|cargo fmt --all --check
+clip-doc35565|root|cargo clippy -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+x-sclayers|sc|cargo xtask layers
