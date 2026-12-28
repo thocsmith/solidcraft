@@ -1,3 +1,11 @@
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+win|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- dialogs_wrap dialogs_helix command_registry command_help workspace sketch_palette context_menu dialogs_dense dialogs_surface sketch_link_tree timeline_2d i18n icon
+prev|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- preview preselect tools
+look|root|cargo test -p solidcraft-look --no-fail-fast
+audit|root|cargo test -p solidcraft-ui-egui --test icon_audit --no-fail-fast
+rib|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- ribbon schema
+wrap|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::cmd::sketch_wrap
+clip|root|cargo clippy -p solidcraft-look -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
