@@ -1,0 +1,13 @@
+# commit for kci.sh (no row): git checkout -q --detach 6bd75b47090bca75228b51ad28fb65953a8eed1b
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+api|root|cargo test -p solidcraft-kernel-api --lib --no-fail-fast -- result_rules
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- saved_rules format project eval_cost
+smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast -- entry_point trim extend trace
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_trim midsurface offset_curve inset
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend extension surface_trim mutual_trim other_result_rules knot_line offset_curve inset sketch_project a_side_met_at_its_middle two_sides_that_both --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+engt|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- surface_extend extend_
+MUST-FAIL-trace|root|git -C . apply ~/rev-trace.patch && { cargo test -p solidcraft-smlib --lib -- an_extension_records_the_rule; s=$?; git -C . apply -R ~/rev-trace.patch; exit $s; }
+MUST-FAIL-follow76|root|git -C . apply ~/rev-follow76.patch && { cargo test -p solidcraft-engine --lib --no-fail-fast -- picks_0_76_0_saved; s=$?; git -C . apply -R ~/rev-follow76.patch; exit $s; }
+MUST-FAIL-follow75|root|git -C . apply ~/rev-follow75.patch && { cargo test -p solidcraft-engine --lib --no-fail-fast -- picks_0_75_0_saved; s=$?; git -C . apply -R ~/rev-follow75.patch; exit $s; }

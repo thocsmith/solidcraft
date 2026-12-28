@@ -1,0 +1,3 @@
+# commit for kci.sh (no row): git checkout -q --detach 6bd75b47090bca75228b51ad28fb65953a8eed1b
+cli|root|cargo build -p solidcraft-cli
+saved|root|python3 ~/saved.py target/debug/solidcraft-cli
