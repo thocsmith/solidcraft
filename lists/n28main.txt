@@ -1,0 +1,6 @@
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+x-at|root|git log -1 --oneline upstream/main
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend
