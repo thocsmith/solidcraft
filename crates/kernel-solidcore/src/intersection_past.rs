@@ -724,7 +724,9 @@ fn starts_on((x, a): (&Body, usize), (y, b): (&Body, usize), tol: f64) -> Result
     for end in [0.0f64, 1.0] {
         let p = ca.at(ea.interval, end).map(|(p, _)| p).ok_or_else(|| lost(a))?;
         let near = match solidcore_ops::curve::closest_point_over(eb.parameters(), eb.interval, p.into(), 0.1 * tol) {
-            Err(e) if crate::body::ops_stopped(&e) => return Err(crate::body::ops_failure("intersection curve", e)),
+            Err(e) if crate::body::ops_stopped(&e) || matches!(e, solidcore_ops::Error::Internal(_)) => {
+                return Err(crate::body::ops_failure("intersection curve", e));
+            }
             near => near.ok().flatten(),
         };
         let Some(near) = near.filter(|near| Vec3::from(near.point).dist(p) <= tol) else { continue };

@@ -632,7 +632,7 @@ fn continued(
                     // the edges that are gone fewer.
                     count = match extended(true) {
                         Ok((kept, ..)) => kept.edge_count(),
-                        Err(e) if crate::watch::cancelled() => return Err((e, false)),
+                        Err(e) if e.halts() => return Err((e, false)),
                         Err(_) => alone.edge_count(),
                     };
                 }

@@ -871,7 +871,7 @@ pub fn extended_to_meet(a: &Body, b: &Body, keep_a: TrimKeep, keep_b: TrimKeep, 
 fn partly_gone(x: &Body, made: &Body) -> Result<bool> {
     match (crate::measure(x), crate::measure(made)) {
         (Ok(was), Ok(now)) => Ok(now.area < was.area * (1.0 - 1e-6)),
-        (Err(e), _) | (_, Err(e)) if work_stopped(&e) => Err(e),
+        (Err(e), _) | (_, Err(e)) if halted(&e) => Err(e),
         _ => Ok(false),
     }
 }
