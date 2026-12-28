@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"k41189u","sha":"0f30d70f4b2f42a011947c763a681dc4df2803a0","rows":["gate-geo","gate-doc","sc-chk","chk","eng-new","doc-mid","cli-new","hand","eng-mid","eng-saved","ui-mid","units","clip","clip-geo","fmt-sc","panic","red","cli-old","compare","saved","cli-main","main-new","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
+        include: [{"run":"r42526b","sha":"c3415a64de0358943d72275731ec0d3665d63c1a","rows":["fmt","fmt-sc","chk","sc-chk","sc-geom","kern","eng","eng-lib","sc-clip","clip","stub","geo","maths","layers","panic","red-co","red-build","red-twice-MUST-FAIL","red-stop-MUST-FAIL","red-large-MUST-FAIL","red-warn-MUST-FAIL","red-profiles-MUST-FAIL","red-back","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -221,6 +221,10 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[42] }}
         working-directory: src
         run: $ROW 42
+      - name: ${{ matrix.rows[43] }}
+        if: ${{ !cancelled() && matrix.rows[43] }}
+        working-directory: src
+        run: $ROW 43
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
