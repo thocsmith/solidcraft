@@ -215,7 +215,7 @@ pub fn stretch_over(
     on: f64,
     mut feet: impl FnMut(Point3) -> Sample,
 ) -> Option<Vec<Point3>> {
-    let mut ends = Vec::with_capacity(way.len());
+    let mut ends = Vec::new();
     let mut whole = 0.0_f64;
     let mut before: Option<Point3> = None;
     for p in way {
@@ -249,13 +249,14 @@ pub fn stretch_over(
         if room <= on || looks >= MOST_LOOKS {
             return None;
         }
-        let [a, b] = parts.swap_remove(widest);
+        let part = parts.get_mut(widest)?;
+        let [a, b] = *part;
         let middle = look(a.along + a.clear + 0.5 * room)?;
         looks += 1;
         if middle.over {
             found = Some((middle.along, [a, b]));
         } else {
-            parts.push([a, middle]);
+            *part = [a, middle];
             parts.push([middle, b]);
         }
     }
@@ -280,7 +281,7 @@ pub fn stretch_over(
     (0..=STRETCH_STEPS + 2)
         .map(|i| {
             let along = from + (i as f64 - 1.0) * step;
-            point_along(way, &ends, along.clamp(0.0, whole))
+            point_along(way, &ends, along.max(0.0).min(whole))
         })
         .collect()
 }
