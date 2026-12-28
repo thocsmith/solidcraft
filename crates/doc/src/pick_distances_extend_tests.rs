@@ -313,7 +313,8 @@ fn distances_that_read_a_name_an_older_build_gave_away_are_dropped_with_a_warnin
 /// A Surface Extend given on its own as an older build wrote it, with no names for its distances of
 /// its edges' own, `y` (10) and `z` (`y + 2 mm`, at the varying one's end): they get those they were saved
 /// under in a design that has them free. Where another parameter is `y` they are dropped, as `y + 2 mm`
-/// would read that; where one is `z`, which nothing reads, that one is left without a name.
+/// would read that; where one is `z`, which none of them reads, that one is left without a name, and it is
+/// said that `z` is another input.
 #[test]
 fn distances_given_on_their_own_get_their_names_back_or_are_dropped_before_the_step_goes_in() {
     let mut d = each();
@@ -324,16 +325,21 @@ fn distances_given_on_their_own_get_their_names_back_or_are_dropped_before_the_s
     let mut f = saved(&d)["features"][0].clone();
     f["param_names"] = json!(["d1"]);
     let saved_with: crate::SavedWith = serde_json::from_value(f.as_object_mut().unwrap().remove("distances_saved_with").unwrap()).unwrap();
-    for (taken, names, kept) in [("", &["d1", "y", "z"][..], true), ("z", &["d1", "y", ""], true), ("y", &["d1"], false)] {
+    for (taken, names, kept, says) in [
+        ("", &["d1", "y", "z"][..], true, &[][..]),
+        ("z", &["d1", "y", ""], true, &["something else in this design has (`z`)", "get new ones"]),
+        ("y", &["d1"], false, &["depends on `y`", "are dropped"]),
+    ] {
         let mut feature: crate::Feature = serde_json::from_value(f.clone()).unwrap();
         assert!(crate::settle_recorded(&mut feature, saved_with.clone()).is_none(), "{taken}");
         let mut into = Document::new("Other");
         if !taken.is_empty() {
             into.set_param(taken, "30", Some("mm"), None).unwrap();
         }
-        let dropped = crate::settle_recorded_in(&into, &[], &mut feature, saved_with.inputs.clone().unwrap());
-        assert_eq!(dropped.is_none(), kept, "{taken}: {dropped:?}");
-        assert!(dropped.is_none_or(|said| said.contains("depends on `y`") && said.contains("are dropped")), "{taken}");
+        let said = crate::settle_recorded_in(&into, &[], &mut feature, saved_with.inputs.clone().unwrap()).unwrap_or_default();
+        assert_eq!(said.is_empty(), says.is_empty(), "{taken}: {said}");
+        assert!(says.iter().all(|part| said.contains(part)), "{taken}: {said}");
+        assert_eq!(said.contains("are dropped"), !kept, "{taken}: {said}");
         assert_eq!(feature.param_names, names, "{taken}");
         let FeatureKind::SurfaceExtend { edge_distances, varying, .. } = &feature.kind else { panic!("{taken}") };
         assert_eq!((edge_distances.is_empty(), varying.is_empty()), (!kept, !kept), "{taken}");
