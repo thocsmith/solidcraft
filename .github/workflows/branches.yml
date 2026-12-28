@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"shr09chk","sha":"4c4e3885ae82fbf248ebabe6142335628495f665","rows":["gate-chk","gate-chk-sc","panic","fmt-sc","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]},{"run":"shr09cliplo","sha":"f07d44933d15b74eb1c030026115a36844912d94","rows":["fmt-sc","fmt","sc-clip","clip","sc-chk","chk","panic"]},{"run":"shr09clipup","sha":"4c4e3885ae82fbf248ebabe6142335628495f665","rows":["fmt-sc","fmt","sc-clip","clip"]},{"run":"shr09klo","sha":"f07d44933d15b74eb1c030026115a36844912d94","rows":["kern","ops"]},{"run":"shr09kup","sha":"4c4e3885ae82fbf248ebabe6142335628495f665","rows":["kern","ops"]},{"run":"shr09alo","sha":"f07d44933d15b74eb1c030026115a36844912d94","rows":["adapter","eng","doc"]},{"run":"shr09aup","sha":"4c4e3885ae82fbf248ebabe6142335628495f665","rows":["adapter","eng","doc"]}]
+        include: [{"run":"kt40151b","sha":"9895d96792295dd6329659d0ed334dd641f1d9e3","rows":["gate-chk","gate-chk-sc","off-ops","off-sc","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
