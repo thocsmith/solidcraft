@@ -136,13 +136,14 @@ fn joined(mut curves: Vec<Vec<Point3>>, near: f64) -> Vec<Vec<Point3>> {
         for _ in 0..2 {
             while let Some(end) = run.last().copied() {
                 let meets = |p: Option<&Point3>| p.is_some_and(|p| p.distance(end) <= near);
-                let Some(i) = curves
-                    .iter()
-                    .position(|c| meets(c.first()) || meets(c.last()))
+                let Some(met) = curves
+                    .iter_mut()
+                    .find(|c| meets(c.first()) || meets(c.last()))
                 else {
                     break;
                 };
-                let mut next = curves.swap_remove(i);
+                // Left empty in the list, it meets nothing more.
+                let mut next = std::mem::take(met);
                 if !meets(next.first()) {
                     next.reverse();
                 }
@@ -150,7 +151,9 @@ fn joined(mut curves: Vec<Vec<Point3>>, near: f64) -> Vec<Vec<Point3>> {
             }
             run.reverse();
         }
-        out.push(run);
+        if !run.is_empty() {
+            out.push(run);
+        }
     }
     out
 }
