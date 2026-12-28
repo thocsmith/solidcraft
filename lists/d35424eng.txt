@@ -1,0 +1,7 @@
+eng|root|cargo test -p solidcraft-engine --lib --test integration --no-fail-fast -- loft redefine unit::schema
+red-out|root|python3 ~/red35424.py
+red-build|root|cargo test -p solidcraft-engine --lib --no-run
+red-ring-MUST-FAIL|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- a_closed_loft_through_half_a_ring_starts_at_any_section
+red-edit-MUST-FAIL|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- a_closed_lofts_editing_handles_stay_closed
+red-3d-MUST-FAIL|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- a_closed_surface_loft_through_3d_sketches_has_no_handles
+red-back|root|git restore .
