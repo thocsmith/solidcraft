@@ -1538,6 +1538,7 @@ pub(super) fn connect(q: &Query, built: &mut Vec<(usize, Sheet)>, before: &[(usi
             corners: Vec::new(),
             outline: Loop2::default(),
             curved: true,
+            rounded: false,
             collapsed: false,
             normal: [0.0; 3],
             frame: Plane::XY,
