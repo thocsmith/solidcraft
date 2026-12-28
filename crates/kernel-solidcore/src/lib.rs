@@ -189,6 +189,7 @@ mod matchsurf;
 mod measure;
 mod memory;
 mod mesh_cache;
+mod mesh_centres;
 mod mesh_export;
 mod meshbody;
 #[cfg(test)]
