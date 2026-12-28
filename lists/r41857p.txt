@@ -1,6 +1,8 @@
-fmt-sc41862|sc|cargo fmt --all --check
-x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+joint|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- mid_joint
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
 x-assets|root|cargo xtask assets
