@@ -2521,6 +2521,10 @@ fn never_meets(e: &KernelError) -> bool {
     matches!(e, KernelError::Invalid(m) if m.contains("never meets the body"))
 }
 
+/// How much of the longest extension's length one that has not come round to the surface must have for
+/// [`up_to_body`] to stop it instead: enough that it reaches what the longest reaches.
+const NEARLY: f64 = 0.99;
+
 /// The faces extended past the target body and cut where they first run into it, keeping the
 /// pieces the surface's own faces lie in, and the faces of the target whose surfaces, extended,
 /// cut them. Where the target's faces as they are stop all of the extension, they cut it and no
@@ -2534,7 +2538,12 @@ fn never_meets(e: &KernelError) -> bool {
 /// is too long is accepted (the stop says where part of it never meets the body). Where no
 /// shorter length is stopped whole by the body as it is, the longest one is stopped by the faces
 /// it meets first, as the whole extension is: a body smaller than the extension (a lid narrower
-/// than the edge) is still reached.
+/// than the edge) is still reached. Just short of a full turn the far edge has come round to the
+/// surface, and the cut of the longest one can fail for that: then the longest that has not come
+/// round is stopped so, where it is nearly as long ([`NEARLY`]). It passes beside a surface body
+/// only where the longest one meets none of its faces either: one met in the last of that length is
+/// no body passed beside. A refusal that is an answer (a face set back behind another's surface)
+/// stands.
 fn up_to_body(body: &Body, at: &[Vec3], picked: &[(usize, usize)], (target, beside): (&Body, Beside), mode: ExtendMode) -> Result<(Body, StoppedBy)> {
     let inside = inside_points(body)?;
     let reach = reach_of(body, at, target)?;
@@ -2543,18 +2552,21 @@ fn up_to_body(body: &Body, at: &[Vec3], picked: &[(usize, usize)], (target, besi
     let mut shortened = false;
     // the longest shortened extension that missed part of the body, with its sides run on free
     // and the stop's refusal: where no length is cut whole, the faces it meets first may still
-    // stop it
+    // stop it. One with a moved side that ends on the surface (`longest_on`) is kept apart
     let mut longest: Option<(f64, Body, GrownPast, BTreeSet<usize>, KernelError)> = None;
+    let mut longest_on: Option<(f64, Body, GrownPast, BTreeSet<usize>, KernelError)> = None;
     let attempt = |length: f64| -> Attempted<Option<((Body, StoppedBy), BTreeSet<usize>)>> {
         let (long, grown, free, _, _) = continued(body, at, picked, length, mode, false).inspect_err(|r| shortened |= too_long(r))?;
-        match crate::surface_trim::stop_extension(&long, &sides_ending_on(body, &long, &grown)?, body, &inside, target) {
+        let sides = sides_ending_on(body, &long, &grown)?;
+        match crate::surface_trim::stop_extension(&long, &sides, body, &inside, target) {
             Ok(cut) => Ok(Some((alone(crate::record::after(cut, &long, &crate::record::counts(&[body]))), free))),
             // a shortened extension, or one short of the longest, that misses part of the body
             // may be too short: the search goes on, the longest such kept
             Err(e) if (shortened || length < reach) && never_meets(&e) => {
                 missed.get_or_insert(e.clone());
-                if longest.as_ref().is_none_or(|(l, ..)| length > *l) {
-                    longest = Some((length, long, grown, free, e));
+                let kept = if sides.is_empty() { &mut longest } else { &mut longest_on };
+                if kept.as_ref().is_none_or(|(l, ..)| length > *l) {
+                    *kept = Some((length, long, grown, free, e));
                 }
                 Ok(None)
             }
@@ -2573,7 +2585,11 @@ fn up_to_body(body: &Body, at: &[Vec3], picked: &[(usize, usize)], (target, besi
         // whole extension builds ([`past_the_body`]'s checks guard it). Where that refuses too,
         // the search's own answer is said.
         _ => {
-            if let Some((_, long, grown, free, e)) = longest {
+            longest_on = longest_on.filter(|(on, ..)| longest.as_ref().is_none_or(|(l, ..)| on > l));
+            let least = longest_on.as_ref().map_or(0.0, |(on, ..)| on * NEARLY);
+            let longest = longest.filter(|(l, ..)| *l >= least);
+            let mut beside = beside;
+            for (_, long, grown, free, e) in longest_on.into_iter().chain(longest) {
                 match met_first(body, &long, &grown, &inside, (target, beside), e) {
                     Ok(cut) => {
                         // A side run on free is checked as it is kept, after the cut.
@@ -2581,7 +2597,14 @@ fn up_to_body(body: &Body, at: &[Vec3], picked: &[(usize, usize)], (target, besi
                         return Ok(cut);
                     }
                     Err(e) if halts(&e) => return Err(e),
-                    Err(_) => {}
+                    Err(KernelError::Invalid(_)) => break,
+                    Err(_) => {
+                        beside = match crate::surface_trim::faces_met_first(&long, body, &inside, target) {
+                            Ok(met) if met.is_empty() => beside,
+                            Err(e) if halts(&e) => return Err(e),
+                            _ => Beside::Misses,
+                        };
+                    }
                 }
             }
         }
@@ -6197,6 +6220,111 @@ mod tests {
         let under = SplitTool::Face { body: &lid, face };
         let one = extend_surface(&cut, &at, &with(ExtendMode::Natural, ExtendLimit::UpTo(&under), true)).unwrap();
         assert!(rel(area(&one), area(&out)) < 1e-6, "{} vs {}", area(&one), area(&out));
+    }
+
+    /// A wall that is an arc (radius 100, 1 rad, z 0..40) extended up to a block over the lower half
+    /// of its edge stops on the block's front y = 15 all along the edge, also above the block: 40 high,
+    /// 100 (1 + asin 0.15) long. The longest extension tried is just short of a full turn, its far
+    /// edge back beside the wall's start, and can't be cut there.
+    #[test]
+    fn an_arc_wall_up_to_a_block_over_part_of_its_edge_stops_on_its_front() {
+        let at = [Vec3::new(100.0, 0.0, 20.0)];
+        let block = crate::box_solid(Vec3::new(50.0, 15.0, -8.0), Vec3::new(300.0, 25.0, 20.0)).unwrap();
+        let out = extend_surface(&arc_wall(), &at, &with(ExtendMode::Natural, ExtendLimit::UpToBody(&block), true)).unwrap();
+        #[allow(clippy::disallowed_methods)] // the test's closed form
+        let want = 40.0 * 100.0 * (1.0 + 0.15f64.asin());
+        assert!(rel(area(&out), want) < 1e-3, "{} vs {want}", area(&out)); // (measured on meshes)
+        let bb = measure(&out).unwrap().bbox;
+        assert!((bb.max.y - 15.0).abs() < 1e-6, "{bb:?}");
+        let face = crate::surfaces::nearest_face(&block, Vec3::new(98.87, 15.0, 10.0)).unwrap();
+        let front = SplitTool::Face { body: &block, face };
+        let one = extend_surface(&arc_wall(), &at, &with(ExtendMode::Natural, ExtendLimit::UpTo(&front), true)).unwrap();
+        assert!(rel(area(&one), area(&out)) < 1e-6, "{} vs {}", area(&one), area(&out));
+    }
+
+    /// The same block with a second one above it, set back to y = 60 over z 20..30: the wall runs on
+    /// there past y = 15 and meets it, so neither front stops all of the edge where it meets the
+    /// blocks. It is refused, and not stopped at y = 15 by an extension too short to reach y = 60.
+    #[test]
+    fn an_arc_wall_up_to_a_stepped_block_is_not_stopped_short_of_the_step() {
+        let at = [Vec3::new(100.0, 0.0, 20.0)];
+        let low = crate::box_solid(Vec3::new(50.0, 15.0, -8.0), Vec3::new(300.0, 90.0, 20.0)).unwrap();
+        let back = crate::box_solid(Vec3::new(50.0, 60.0, 10.0), Vec3::new(300.0, 90.0, 30.0)).unwrap();
+        let stepped = crate::boolean(&low, &back, crate::BoolOp::Union).unwrap().unwrap();
+        assert!(extend_surface(&arc_wall(), &at, &with(ExtendMode::Natural, ExtendLimit::UpToBody(&stepped), true)).is_err());
+    }
+
+    /// The same wall up to a lying cylinder lower than its edge (radius 15 about z = 20): over
+    /// z 0..5 and 35..40 the extension passes the cylinder by, and so does the cylinder's surface,
+    /// so nothing stops it there. It is refused, never carried round behind the cylinder. So is a
+    /// cylinder that leaves 1.5 at each end of an edge 100 high.
+    #[test]
+    fn an_arc_wall_up_to_a_cylinder_lower_than_its_edge_is_refused() {
+        let at = [Vec3::new(100.0, 0.0, 20.0)];
+        let low = crate::cylinder(Vec3::new(-300.0, 30.0, 20.0), Vec3::new(1.0, 0.0, 0.0), 15.0, 600.0).unwrap();
+        assert!(extend_surface(&arc_wall(), &at, &with(ExtendMode::Natural, ExtendLimit::UpToBody(&low), true)).is_err());
+
+        let arc = vec![Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 200.0, start: -1.0, sweep: 1.0 }];
+        let high = crate::extrude_sheet(&Plane::XY, &[arc], 0.0, 100.0).unwrap();
+        let at = [Vec3::new(200.0, 0.0, 50.0)];
+        let nearly = crate::cylinder(Vec3::new(-300.0, 92.5, 50.0), Vec3::new(1.0, 0.0, 0.0), 48.5, 600.0).unwrap();
+        assert!(extend_surface(&high, &at, &with(ExtendMode::Natural, ExtendLimit::UpToBody(&nearly), true)).is_err());
+    }
+
+    /// asin 0.15: how far round, in radians, the plane y = 15 cuts the [`arc_wall`] continued.
+    const TO_Y_15: f64 = 0.150_568_272_776_686;
+
+    /// The arc wall again, its longest extension come round to its start, where it ends past the body.
+    /// On the front y = 15 of the block over z -8..20 its end, z 0..40, is open for the upper 20. Up
+    /// to an upright sheet in that plane over z 50..70, which it passes beneath, it ends on the same
+    /// line, 10 to 50 below the sheet: 40 high, 100 (1 + asin 0.15) long, both times.
+    #[test]
+    fn an_arc_wall_that_passes_beside_a_sheet_stops_on_its_surface() {
+        let block = crate::box_solid(Vec3::new(50.0, 15.0, -8.0), Vec3::new(300.0, 25.0, 20.0)).unwrap();
+        let sheet = upright_from(Vec3::new(50.0, 15.0, 0.0), Vec3::X, 250.0, [50.0, 70.0]);
+        for (target, open) in [(&block, 20.0), (&sheet, 50.0)] {
+            let (a, past) = up_to_whole(&arc_wall(), Vec3::new(100.0, 0.0, 20.0), target);
+            assert!(rel(a, 4000.0 * (1.0 + TO_Y_15)) < 1e-3, "{open}: {a}"); // (measured on meshes)
+            let (at, far, edges) = past.unwrap();
+            assert!((at.y - 15.0).abs() < 1e-6 && (far - open).abs() < 1e-6 && edges == 1, "{open}: {at:?} {far} {edges}");
+        }
+    }
+
+    /// A sheet y = -86 just outside the arc wall's start (54.03, -84.15), over the lower half of its
+    /// height: the extension meets it only 524.8 along, in the last of the most it can be long (a full
+    /// turn is 528.3). Its plane cuts the extension 417.7 along already, on the other side of the
+    /// circle, over 90 from the sheet: it is refused, and never stopped there by an extension a little
+    /// shorter that meets no sheet, as if it passed beside it.
+    #[test]
+    fn an_arc_wall_that_meets_a_sheet_at_its_very_end_does_not_pass_beside_it() {
+        let sheet = upright_from(Vec3::new(45.0, -86.0, 0.0), Vec3::X, 15.0, [-8.0, 20.0]);
+        let opts = with(ExtendMode::Natural, ExtendLimit::UpToBody(&sheet), true);
+        assert!(extend_surface(&arc_wall(), &[Vec3::new(100.0, 0.0, 20.0)], &opts).is_err());
+    }
+
+    /// Stopped anywhere in that work, also between the two extensions it tries to stop, the arc wall
+    /// up to the sheet it passes beside is no answer about the sheet: neither built nor refused.
+    #[test]
+    fn an_arc_wall_stopped_on_its_way_to_a_sheet_beside_it_is_no_refusal() {
+        use solidcore_ops::cancel::{CancelToken, within};
+        let sheet = upright_from(Vec3::new(50.0, 15.0, 0.0), Vec3::X, 250.0, [50.0, 70.0]);
+        let wall = arc_wall();
+        // Whether it was built before the stop came, after `polls` looks for one.
+        let built = |polls: u64| {
+            let opts = with(ExtendMode::Natural, ExtendLimit::UpToBody(&sheet), true);
+            let got = within(&CancelToken::after_polls(polls), || extend_surface(&wall, &[Vec3::new(100.0, 0.0, 20.0)], &opts));
+            assert!(!matches!(got, Err(KernelError::Invalid(_))), "{polls}: {:?}", got.err());
+            got.is_ok()
+        };
+        let enough = (6..40).map(|n| 1_u64 << n).find(|polls| built(*polls)).unwrap();
+        for part in 9..16 {
+            built(enough / 16 * part);
+        }
+    }
+
+    fn arc_wall() -> Body {
+        let arc = vec![Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 100.0, start: -1.0, sweep: 1.0 }];
+        crate::extrude_sheet(&Plane::XY, &[arc], 0.0, 40.0).unwrap()
     }
 
     /// A face met first whose surface, extended, cuts the surface itself is left out while
