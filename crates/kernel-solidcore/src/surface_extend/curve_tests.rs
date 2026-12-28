@@ -55,6 +55,47 @@ fn a_flat_sheet_goes_up_to_a_line_on_its_plane() {
     }
 }
 
+/// The 10 x 10 square on XY up to the line y = 20 from x = -1020 to 980, two hundred times as long as the
+/// edge y = 10 it is for: 10 x 10 more, 200, as up to the same line from x = -5 to 15. Drawn 3 above the
+/// plane it is as far, and the 3 are told. At a hundredth of the size and ten times it, the same.
+#[test]
+fn a_line_much_longer_than_the_edge_is_met_all_the_same() {
+    for k in [0.01, 1.0, 10.0] {
+        let outer = Loop2::polygon(&[Vec2::new(0.0, 0.0), Vec2::new(10.0 * k, 0.0), Vec2::new(10.0 * k, 10.0 * k), Vec2::new(0.0, 10.0 * k)]);
+        let square = patch_region(&Plane::XY, &Region2 { outer, holes: vec![] }).unwrap();
+        let pick = [at(5.0 * k, 10.0 * k, 0.0)];
+        for ([from, to], z) in [([-5.0, 15.0], 0.0), ([-1020.0, 980.0], 0.0), ([-1020.0, 980.0], 3.0)] {
+            let case = format!("x{k}, from {from}, {z} up");
+            let curve = line(at(from * k, 20.0 * k, z * k), at(to * k, 20.0 * k, z * k));
+            let (out, notes) = up_to(&square, &pick, &[curve], ExtendMode::Natural).unwrap_or_else(|e| panic!("{case}: {e}"));
+            assert!(rel(area(&out), 200.0 * k * k) < 1e-9, "{case}: {}", area(&out));
+            assert!((measure(&out).unwrap().bbox.max.y - 20.0 * k).abs() < 1e-6, "{case}");
+            if z == 0.0 {
+                assert!(notes.is_empty(), "{case}: {notes:?}");
+            } else {
+                let gap = |n: &ExtendNote| matches!(n, ExtendNote::PassesCurveBy { distance, .. } if rel(*distance, 3.0 * k) < 1e-6);
+                assert!(matches!(notes.as_slice(), [n] if gap(n)), "{case}: {notes:?}");
+            }
+        }
+    }
+}
+
+/// The gap told is no less than it can be: 3 measured, by a measuring that may have missed 0.01, is 3.01, at the
+/// point of the 3. That counts for whether it is told too.
+#[test]
+fn the_gap_told_holds_what_the_measuring_may_have_missed() {
+    let measured = |distance: f64, within: f64| Spread {
+        beside: Some(solidcore_ops::curve_spread::Stray { distance, at: [1.0, 2.0, 3.0] }),
+        past: None,
+        within,
+    };
+    let told = passes_by(&measured(3.0, 0.01), 1e-5);
+    assert!(matches!(told, Some(ExtendNote::PassesCurveBy { distance, at: p }) if (distance - 3.01).abs() < 1e-12 && p == at(1.0, 2.0, 3.0)));
+    assert!(passes_by(&measured(0.9e-5, 0.2e-5), 1e-5).is_some());
+    assert!(passes_by(&measured(0.7e-5, 0.2e-5), 1e-5).is_none());
+    assert!(passes_by(&Spread::default(), 1e-5).is_none());
+}
+
 /// A line that crosses the picked edge is where the sheet ends all along: longer on one side of the crossing and
 /// trimmed on the other. x = 19.5 + 0.3 y leaves 20 · 22.5 = 450; x = 17.5 + y / 2 leaves 450 too. The arc of
 /// radius 30 about (49.9, 10) dips 0.1 over the edge at its middle and leaves 49.9 · 20 less the 588.696 of
@@ -219,7 +260,8 @@ fn a_curve_off_the_extension_gives_the_measured_gap_and_no_bend() {
 }
 
 /// The line x = 27 drawn from y = 5 to 15 only: the new edge runs on straight to the sides, 540, 5 past each
-/// end, which is said, and not as a gap beside the curve. 3 above the plane as well, both are said.
+/// end, which is said, and not as a gap beside the curve. 3 above the plane as well, both are said, the 3 with
+/// the ten-thousandth of it the measuring may miss.
 #[test]
 fn a_curve_shorter_than_the_edge_is_run_on_straight_and_said() {
     let (out, notes) = up_to(&sheet(), &EDGE, &[line(at(27.0, 5.0, 0.0), at(27.0, 15.0, 0.0))], ExtendMode::Natural).unwrap();
@@ -228,7 +270,7 @@ fn a_curve_shorter_than_the_edge_is_run_on_straight_and_said() {
     let (_, notes) = up_to(&sheet(), &EDGE, &[line(at(27.0, 5.0, 3.0), at(27.0, 15.0, 3.0))], ExtendMode::Natural).unwrap();
     assert!(
         matches!(notes.as_slice(), [ExtendNote::PassesCurveBy { distance, .. }, ExtendNote::RunsPastCurveEnd { distance: past, .. }]
-            if (distance - 3.0).abs() < 1e-6 && (past - 5.0).abs() < 1e-6),
+            if (3.0 - 1e-6..3.0 + 4e-4).contains(distance) && (past - 5.0).abs() < 1e-6),
         "{notes:?}"
     );
 }
@@ -361,9 +403,9 @@ fn a_closed_curve_round_a_disc_or_a_tube() {
     let (out, notes) = up_to(&cylinder(TAU), &[at(0.0, 10.0, 20.0)], &circle(10.0, 26.0), ExtendMode::Natural).unwrap();
     assert!(rel(area(&out), 20.0 * PI * 26.0) < 1e-3, "{}", area(&out)); // (measured on meshes)
     assert!(notes.is_empty(), "{notes:?}");
-    // A wider circle there is off the tube by 2.
+    // A wider circle there is off the tube by 2, and the measuring may miss a ten-thousandth of that.
     let (_, notes) = up_to(&cylinder(TAU), &[at(0.0, 10.0, 20.0)], &circle(12.0, 26.0), ExtendMode::Natural).unwrap();
-    assert!(matches!(notes.as_slice(), [ExtendNote::PassesCurveBy { distance, .. }] if (distance - 2.0).abs() < 1e-4), "{notes:?}");
+    assert!(matches!(notes.as_slice(), [ExtendNote::PassesCurveBy { distance, .. }] if (2.0 - 1e-6..2.0 + 4e-4).contains(distance)), "{notes:?}");
 }
 
 /// A tube open along one side: the cylinder from 0° round to 270°. Its straight edge at 270° goes up to the

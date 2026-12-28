@@ -107,14 +107,7 @@ pub fn spread(
 ) -> Result<Option<Spread>> {
     // Each side's chords stay within an eighth of what is asked.
     let bulge = how.within * 0.125;
-    let mut beziers = Vec::new();
-    for c in chain {
-        let Some(more) = pieces(k, c)? else {
-            return Ok(None);
-        };
-        beziers.extend(more);
-    }
-    let Some((points, off)) = chords(beziers, bulge) else {
+    let Some((points, off)) = polyline(k, chain, bulge)? else {
         return Ok(None);
     };
     let Some(chain) = Chain::new(points, off, how) else {
@@ -129,6 +122,65 @@ pub fn spread(
         within = within.max(off + chain.stray_along(k, &points, off, &mut out)?);
     }
     out.within = within + chain.off;
+    Ok(Some(out))
+}
+
+/// The points of a polyline that `curves`, end to end, stay within the returned distance of: no
+/// more than `bulge`, unless that takes more than [`MOST_POINTS`]. `None` where one of them has no
+/// rational Bézier form.
+///
+/// # Errors
+/// Those of the curves' decomposition into Bézier pieces.
+pub fn polyline(
+    k: &Kernel,
+    curves: &[EdgeCurve],
+    bulge: f64,
+) -> Result<Option<(Vec<Point3>, f64)>> {
+    Ok(all_pieces(k, curves)?.and_then(|p| chords(p, bulge)))
+}
+
+/// The least and the largest coordinates of a box that holds `curves`, larger than they are by no
+/// more than a thousandth of the box of their control points ([`polyline`]'s limit aside). `None`
+/// as [`polyline`]'s.
+///
+/// # Errors
+/// As [`polyline`]'s.
+pub fn bounds(k: &Kernel, curves: &[EdgeCurve]) -> Result<Option<[Point3; 2]>> {
+    let Some(pieces) = all_pieces(k, curves)? else {
+        return Ok(None);
+    };
+    let control: Option<Vec<Point3>> = pieces.iter().flatten().map(at).collect();
+    let Some([lo, hi]) = control.and_then(|c| box_of(&c)) else {
+        return Ok(None);
+    };
+    // (each chord's side of the box may be `off` short of the curve's)
+    let Some((points, off)) = chords(pieces, 5e-4 * lo.distance(hi)) else {
+        return Ok(None);
+    };
+    let room = Vec3::new(off, off, off);
+    Ok(box_of(&points).map(|[lo, hi]| [lo - room, hi + room]))
+}
+
+/// The box of `points`; `None` for none.
+fn box_of(points: &[Point3]) -> Option<[Point3; 2]> {
+    let first = *points.first()?;
+    Some(points.iter().fold([first, first], |[lo, hi], p| {
+        [
+            Vec3::new(lo.x.min(p.x), lo.y.min(p.y), lo.z.min(p.z)),
+            Vec3::new(hi.x.max(p.x), hi.y.max(p.y), hi.z.max(p.z)),
+        ]
+    }))
+}
+
+/// The Bézier pieces of `curves` in order ([`pieces`]).
+fn all_pieces(k: &Kernel, curves: &[EdgeCurve]) -> Result<Option<Vec<Vec<Hom>>>> {
+    let mut out = Vec::new();
+    for c in curves {
+        let Some(more) = pieces(k, c)? else {
+            return Ok(None);
+        };
+        out.extend(more);
+    }
     Ok(Some(out))
 }
 
@@ -266,6 +318,10 @@ struct Chain<'a> {
 
 impl<'a> Chain<'a> {
     fn new(points: Vec<Point3>, off: f64, how: &'a Reading) -> Option<Self> {
+        // (a point is no chain, however often it is given)
+        if points.windows(2).all(|pair| pair.first() == pair.last()) {
+            return None;
+        }
         let mut blocks: Vec<Block> = Vec::new();
         for (i, pair) in points.windows(2).enumerate() {
             let [a, b] = *pair else { continue };
@@ -293,7 +349,7 @@ impl<'a> Chain<'a> {
             ],
             _ => Vec::new(),
         };
-        (!blocks.is_empty()).then_some(Chain {
+        Some(Chain {
             points,
             ends,
             blocks,
@@ -713,6 +769,24 @@ mod tests {
                 "{from} to {to}: {s:?}"
             );
         }
+    }
+
+    /// A chain that is one point, given twice or more, has no length and is none; one that stands
+    /// still for a while and then goes on is a chain.
+    #[test]
+    fn a_chain_with_no_length_is_none() {
+        let how = Reading {
+            closed: false,
+            sweep: None,
+            on: 1e-5,
+            within: 1e-6,
+        };
+        let (p, q) = (Vec3::new(1.0, 2.0, 3.0), Vec3::new(1.0, 2.0, 4.0));
+        assert!(Chain::new(vec![p, p], 0.0, &how).is_none());
+        assert!(Chain::new(vec![p, p, p], 0.0, &how).is_none());
+        assert!(Chain::new(vec![p, p, q, q], 0.0, &how).is_some());
+        let s = stray(&[p + Vec3::X, q + Vec3::X], &[p, p, q, q], false, None);
+        assert!((s.beside.unwrap().distance - 1.0).abs() < 1e-12, "{s:?}");
     }
 
     /// A cancelled operation stops the measuring.

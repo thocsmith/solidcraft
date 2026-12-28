@@ -89,6 +89,45 @@ pub fn spread(curves: &[Piece], chain: &[Piece], how: &Reading) -> Result<Option
     })
 }
 
+/// The points of a polyline that `curves`, end to end, stay within `within` of, or as near as its
+/// most points allow ([`k::polyline`]). `None` as [`spread`]'s for a curve with no rational Bézier
+/// form.
+///
+/// # Errors
+/// As [`spread`]'s.
+pub fn polyline(curves: &[Piece], within: f64) -> Result<Option<Vec<[f64; 3]>>> {
+    if curves.is_empty() || !within.is_finite() {
+        return Err(Error::Argument);
+    }
+    if curves.iter().any(traced) {
+        return Ok(None);
+    }
+    let curves = records(curves)?;
+    run("curve_spread::polyline", |kernel| {
+        let found = k::polyline(kernel, &made(kernel, &curves)?, within)?;
+        Ok(found.map(|(points, _)| points.iter().map(|p| [p.x, p.y, p.z]).collect()))
+    })
+}
+
+/// The least and the largest coordinates of a box that holds `curves` and is little larger
+/// ([`k::bounds`]). `None` as [`polyline`]'s.
+///
+/// # Errors
+/// As [`spread`]'s.
+pub fn bounds(curves: &[Piece]) -> Result<Option<([f64; 3], [f64; 3])>> {
+    if curves.is_empty() {
+        return Err(Error::Argument);
+    }
+    if curves.iter().any(traced) {
+        return Ok(None);
+    }
+    let curves = records(curves)?;
+    run("curve_spread::bounds", |kernel| {
+        let found = k::bounds(kernel, &made(kernel, &curves)?)?;
+        Ok(found.map(|[lo, hi]| ([lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z])))
+    })
+}
+
 /// Whether the curves `curves` all lie apart from the closed curve `ring` (its curves end to end)
 /// on the plane square to the unit `normal` that both lie on: neither comes within `on` of the
 /// other or goes round any of it ([`solidcore::query::ring_apart`]). `None` as [`spread`]'s.
@@ -234,6 +273,41 @@ mod tests {
         let beside = s.beside.unwrap().distance;
         assert!((beside - want).abs() < 1e-3 * want, "{s:?} vs {want}");
         assert!(s.past.is_none() && s.within < 1e-3 * want, "{s:?}");
+    }
+
+    /// The arc of radius 30 from 20 to 140 degrees rises to y = 30 between its ends: the box holds
+    /// it, x from 30 cos 140 to 30 cos 20 and y from 30 sin 20 to 30, and is at most 0.06 larger
+    /// each way, a thousandth of its control points' box. A line's box is its own.
+    #[test]
+    fn a_box_holds_a_curve_between_its_ends() {
+        let frame = Frame {
+            origin: [0.0; 3],
+            x_axis: [1.0, 0.0, 0.0],
+            y_axis: [0.0, 1.0, 0.0],
+        };
+        let arc = Curve::Circle {
+            frame,
+            radius: 30.0,
+        };
+        let (from, to) = (PI / 9.0, 7.0 * PI / 9.0);
+        let (lo, hi) = bounds(&[(arc, [from, to])]).unwrap().unwrap();
+        let low = [30.0 * det::cos(to), 30.0 * det::sin(from), 0.0];
+        let high = [30.0 * det::cos(from), 30.0, 0.0];
+        let larger = |from: [f64; 3], by: [f64; 3]| {
+            let mut each = from.iter().zip(by).map(|(a, b)| b - a);
+            each.all(|d| (-1e-12..0.06).contains(&d))
+        };
+        assert!(larger(lo, low), "{lo:?}, not {low:?}");
+        assert!(larger(high, hi), "{hi:?}, not {high:?}");
+        let two = [
+            line([1.0, 5.0, 0.0], [2.0, 3.0, 0.0]),
+            line([2.0, 3.0, 0.0], [0.0, 4.0, 7.0]),
+        ];
+        let (lo, hi) = bounds(&two).unwrap().unwrap();
+        let apart = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).any(|(a, b)| (a - b).abs() > 1e-12);
+        assert!(!apart(lo, [0.0, 3.0, 0.0]), "{lo:?}");
+        assert!(!apart(hi, [2.0, 5.0, 7.0]), "{hi:?}");
+        assert!(matches!(bounds(&[]), Err(Error::Argument)));
     }
 
     #[test]

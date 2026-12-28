@@ -294,9 +294,10 @@ pub enum ExtendNote {
     /// An extension up to a curve ends beside it: the curve lies off the surface continued past the
     /// picked edges, and the new edge is on that surface, square across from the curve.
     PassesCurveBy {
-        /// How far the new edge is from the curve, at the most.
+        /// How far the new edge is from the curve, at the most: the largest distance measured with
+        /// what the measuring may have missed, so never less than it is.
         distance: f64,
-        /// The new edge's point there.
+        /// The new edge's point where the largest distance was measured.
         at: Vec3,
     },
     /// An extension up to a curve that ends short of the extension's sides: the new edge runs on past

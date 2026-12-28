@@ -147,7 +147,13 @@ fn direction_samples(
     no_normal: &mut Option<String>,
 ) -> Vec<solidcore_ops::curve_sweep::Sample> {
     let step = pts.len().div_ceil(MAX_DIRECTION_SAMPLES).max(1);
-    let mut foot_on = |f: usize, p: Vec3| {
+    let picked = pts.iter().step_by(step).chain(pts.last());
+    picked.map(|p| direction_sample(body, faces, *p, reach, no_normal)).collect()
+}
+
+/// The point `p` with its feet, as [`direction_samples`] gives each.
+fn direction_sample(body: &Body, faces: &[usize], p: Vec3, reach: f64, no_normal: &mut Option<String>) -> solidcore_ops::curve_sweep::Sample {
+    let mut foot_on = |f: usize| {
         let foot = body.point_lies_on_face(f, p, reach).ok().flatten()?;
         match body.face_normal_at(f, foot) {
             Ok(n) => n.map(|normal| (a3(foot), a3(normal))),
@@ -157,8 +163,26 @@ fn direction_samples(
             }
         }
     };
-    let picked = pts.iter().step_by(step).chain(pts.last());
-    picked.map(|p| solidcore_ops::curve_sweep::Sample { at: a3(*p), feet: faces.iter().filter_map(|f| foot_on(*f, *p)).collect() }).collect()
+    solidcore_ops::curve_sweep::Sample { at: a3(p), feet: faces.iter().filter_map(|f| foot_on(*f)).collect() }
+}
+
+/// Points of the curve `segs` where it runs over the faces `faces` of `body`, however short that stretch
+/// is of the whole ([`solidcore_ops::curve_sweep::stretch_over`]); none where it is found over them nowhere.
+///
+/// # Errors
+/// The kernel's, where the curve can't be read.
+fn stretch_over(body: &Body, faces: &[usize], segs: &[PathSeg], on: f64) -> Result<Vec<Vec3>> {
+    let curves = crate::point_path::record_curves_of_path(segs)?;
+    let failed = |e: solidcore_ops::Error| crate::body::ops_failure("where the curve lies over the faces", e);
+    let Some(way) = solidcore_ops::curve_spread::polyline(&curves, 0.1 * on).map_err(failed)? else { return Ok(Vec::new()) };
+    // Far enough that every point of the curve has a foot, which says how far the next point over the faces is.
+    let bounds = body.outline_bounds();
+    let mut far = reach_of(body).diagonal().max(1.0);
+    for p in &way {
+        far = far.max(solidcore_ops::measure::box_max_distance_to_point(a3(bounds.min), a3(bounds.max), *p).map_err(failed)?);
+    }
+    let found = solidcore_ops::curve_sweep::stretch_over(&way, on, |p| direction_sample(body, faces, v3(p), far, &mut None));
+    Ok(found.unwrap_or_default().into_iter().map(v3).collect())
 }
 
 /// How a 3D curve lies over faces grown to meet it ([`swept_over`]).
@@ -173,7 +197,8 @@ pub(crate) enum Over {
 }
 
 /// Points of a chain of segments the way it lies over faces is read at, at the least (as many of
-/// each segment).
+/// each segment). Where none of them lies over the faces, it is read along the stretch that does
+/// ([`stretch_over`]).
 const OVER_SAMPLES: usize = 32;
 
 /// How the one 3D curve `segs` lies over the faces `faces` of `body`, a point within `on` of a face
@@ -188,7 +213,11 @@ pub(crate) fn swept_over(body: &Body, faces: &[usize], sheet: &[usize], segs: &[
     let each = OVER_SAMPLES.div_ceil(segs.len().max(1));
     let points: Vec<Vec3> = segs.iter().flat_map(|s| (0..=each).filter_map(move |i| s.along(i as f64 / each as f64)).map(|(p, _)| p)).collect();
     let mut no_normal = None;
-    let samples = direction_samples(body, faces, &points, reach_of(body).diagonal().max(1.0), &mut no_normal);
+    let reach = reach_of(body).diagonal().max(1.0);
+    let mut samples = direction_samples(body, faces, &points, reach, &mut no_normal);
+    if !samples.iter().any(|s| cs::lies(s, on).is_some_and(|l| l.over)) {
+        samples.extend(direction_samples(body, faces, &stretch_over(body, faces, segs, on)?, reach, &mut no_normal));
+    }
     let (mut over, mut beside) = (Vec::new(), Vec::new());
     for s in samples {
         let Some(lies) = cs::lies(&s, on) else { continue };
@@ -499,28 +528,17 @@ fn chain_points(segs: &[PathSeg], tol: f64) -> Vec<Vec3> {
     pts
 }
 
-/// The bounds of a chain of segments, by its points to a thousandth of its length
-/// (at least a micrometre): where to look for it, not where it lies. `None` for no points.
+/// A box that holds a chain of segments and is little larger ([`solidcore_ops::curve_spread::bounds`]):
+/// where to look for it, not where it lies. `None` for no segments, and where they can't be read.
 pub(crate) fn bounds_of(segs: &[PathSeg]) -> Option<([f64; 3], [f64; 3])> {
-    let tol = segs.iter().filter_map(PathSeg::length).sum::<f64>() * 1e-3;
-    bounds_of_points(&chain_points(segs, tol.max(1e-3)))
+    solidcore_ops::curve_spread::bounds(&crate::point_path::record_curves_of_path(segs).ok()?).ok()?
 }
 
 /// The bounds of the curves of a tool of 3D curves ([`bounds_of`]); `None` for any other tool.
 pub(crate) fn bounds_of_curves(tool: &SplitTool) -> Option<([f64; 3], [f64; 3])> {
     let SplitTool::Curves3d { wires } = tool else { return None };
-    let mut points = Vec::new();
-    for w in wires {
-        let (lo, hi) = bounds_of(&path_segs(w).ok()?)?;
-        points.extend([v3(lo), v3(hi)]);
-    }
-    bounds_of_points(&points)
-}
-
-fn bounds_of_points(points: &[Vec3]) -> Option<([f64; 3], [f64; 3])> {
-    let first = *points.first()?;
-    let (lo, hi) = points.iter().fold((first, first), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
-    (lo.is_finite() && hi.is_finite()).then_some((a3(lo), a3(hi)))
+    let segs: Vec<PathSeg> = wires.iter().map(path_segs).collect::<Result<Vec<_>>>().ok()?.concat();
+    bounds_of(&segs)
 }
 
 /// One 3D curve swept along its direction: a patch for each segment, unbounded along the sweep

@@ -180,6 +180,137 @@ pub fn lies(s: &Sample, on: f64) -> Option<Lies> {
     nearest
 }
 
+/// The most points of a way looked at for a stretch over the faces ([`stretch_over`]).
+const MOST_LOOKS: usize = 256;
+/// The most points looked at to find where such a stretch begins, and where it ends.
+const END_LOOKS: usize = 24;
+/// The steps such a stretch is given in.
+const STRETCH_STEPS: usize = 32;
+
+/// A point of a way looked at ([`stretch_over`]).
+#[derive(Clone, Copy, Debug)]
+struct Look {
+    /// How far along the way it is.
+    along: f64,
+    /// How far along the way, at the least, the next point over the faces is.
+    clear: f64,
+    /// Whether it is over them.
+    over: bool,
+}
+
+/// Points along the polyline `way` where it runs over the faces ([`lies`], within `on`), however
+/// short that stretch is of the whole: evenly from just before it to just past it. `feet` gives
+/// the sample at a point, with its nearest point on each face. `None` where no stretch longer than
+/// `on` is found.
+///
+/// A point beside a flat face, `d` from the prism square over it, is no nearer than `d` along the
+/// way to any point over it. So between two points beside the faces only the part `d` on from the
+/// one and `d'` back from the other can run over them; the longest such part is halved until a
+/// point of it is over them or none is longer than `on`. On flat faces that misses nothing, short
+/// of [`MOST_LOOKS`]; over curved ones `d` is read on the tangent plane at the foot, and is an
+/// estimate.
+#[must_use]
+pub fn stretch_over(
+    way: &[Point3],
+    on: f64,
+    mut feet: impl FnMut(Point3) -> Sample,
+) -> Option<Vec<Point3>> {
+    let mut ends = Vec::with_capacity(way.len());
+    let mut whole = 0.0_f64;
+    let mut before: Option<Point3> = None;
+    for p in way {
+        whole += before.map_or(0.0, |b| b.distance(*p));
+        ends.push(whole);
+        before = Some(*p);
+    }
+    if !(whole.is_finite() && whole > 0.0) {
+        return None;
+    }
+    let mut look = |along: f64| -> Option<Look> {
+        let s = feet(point_along(way, &ends, along)?);
+        let over = lies(&s, on).is_some_and(|l| l.over);
+        let clear = if over { 0.0 } else { beside(&s) };
+        Some(Look { along, clear, over })
+    };
+    let (first, last) = (look(0.0)?, look(whole)?);
+    let mut looks = 2_usize;
+    let mut found = [first, last]
+        .into_iter()
+        .find(|l| l.over)
+        .map(|l| (l.along, [first, last]));
+    let mut parts = vec![[first, last]];
+    while found.is_none() {
+        let open = |[a, b]: &[Look; 2]| (b.along - b.clear) - (a.along + a.clear);
+        let (widest, room) = parts
+            .iter()
+            .map(open)
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(&b.1))?;
+        if room <= on || looks >= MOST_LOOKS {
+            return None;
+        }
+        let [a, b] = parts.swap_remove(widest);
+        let middle = look(a.along + a.clear + 0.5 * room)?;
+        looks += 1;
+        if middle.over {
+            found = Some((middle.along, [a, b]));
+        } else {
+            parts.push([a, middle]);
+            parts.push([middle, b]);
+        }
+    }
+    let (inside, [a, b]) = found?;
+    let mut end = |from: Look, side: f64| -> Option<f64> {
+        let (mut out, mut inner) = (from.along + side * from.clear, inside);
+        for _ in 0..END_LOOKS {
+            if (inner - out).abs() <= on {
+                break;
+            }
+            let l = look(0.5 * (out + inner))?;
+            if l.over {
+                inner = l.along;
+            } else {
+                out = l.along;
+            }
+        }
+        Some(out)
+    };
+    let (from, to) = (end(a, 1.0)?, end(b, -1.0)?);
+    let step = (to - from) / STRETCH_STEPS as f64;
+    (0..=STRETCH_STEPS + 2)
+        .map(|i| {
+            let along = from + (i as f64 - 1.0) * step;
+            point_along(way, &ends, along.clamp(0.0, whole))
+        })
+        .collect()
+}
+
+/// The point `along` the polyline `way`, whose points are `ends` along it.
+fn point_along(way: &[Point3], ends: &[f64], along: f64) -> Option<Point3> {
+    let next = ends.partition_point(|e| *e < along);
+    let Some(before) = next.checked_sub(1) else {
+        return way.first().copied();
+    };
+    let (Some(b), Some(to)) = (way.get(next), ends.get(next)) else {
+        return way.last().copied();
+    };
+    let (a, from) = (way.get(before)?, ends.get(before)?);
+    Some(*a + (*b - *a) * ((along - from) / (to - from)))
+}
+
+/// How far a sample beside the faces is, at the least, from the lines square to them through its
+/// feet; none for one with no foot, of which nothing is known.
+fn beside(s: &Sample) -> f64 {
+    s.feet
+        .iter()
+        .filter_map(|(p, normal)| {
+            let (from, n) = (s.at - *p, normal.unitize().ok()?);
+            Some((from - n * from.dot(n)).length())
+        })
+        .min_by(f64::total_cmp)
+        .unwrap_or(0.0)
+}
+
 /// The heights along the sweep, below and above the curve, that a sheet swept from a curve over
 /// the faces, on them or off them, may span to meet them once at each point of the curve: half
 /// way from its own meeting there to the next, infinite on a side with no next. `lies` is how
@@ -690,6 +821,67 @@ mod tests {
         let two = sample(Vec3::new(20.0, 0.0, 3.0), &[Vec3::ZERO, edge]);
         let nearest = lies(&two, 1e-6).unwrap();
         assert_eq!((nearest.foot, nearest.off, nearest.over), (1, 3.0, true));
+    }
+
+    /// The sample at `at` of the flat sheets z = 0, each over a box of x and y.
+    fn over_boxes(at: Point3, boxes: &[[[f64; 2]; 2]]) -> Sample {
+        let foot =
+            |[x, y]: &[[f64; 2]; 2]| Vec3::new(at.x.clamp(x[0], x[1]), at.y.clamp(y[0], y[1]), 0.0);
+        Sample {
+            at,
+            feet: boxes.iter().map(|b| (foot(b), Vec3::Z)).collect(),
+        }
+    }
+
+    /// The line y = 20 from x = -1020 to 980, over a sheet of x 0 to 10 and y 0 to 25, 3 up or on
+    /// it: its stretch over the sheet is x = 0 to 10, a two hundredth of it, and the points come
+    /// 10 / 32 apart from just before it to just past it. Of a sheet 0.01 wide too, and where the
+    /// line bends far from it.
+    #[test]
+    fn a_short_stretch_over_a_face_is_found_on_a_long_way() {
+        for (z, wide) in [(0.0, 10.0), (3.0, 10.0), (3.0, 0.01)] {
+            let ends = [Vec3::new(-1020.0, 20.0, z), Vec3::new(980.0, 20.0, z)];
+            let bent = [Vec3::new(-1020.0, 900.0, z), ends[0], ends[1]];
+            for way in [&ends[..], &bent[..]] {
+                let mut looks = 0;
+                let points = stretch_over(way, 1e-6, |p| {
+                    looks += 1;
+                    over_boxes(p, &[[[0.0, wide], [0.0, 25.0]]])
+                })
+                .unwrap();
+                assert_eq!(points.len(), 35);
+                let step = wide / 32.0;
+                for (i, p) in points.iter().enumerate() {
+                    let want = Vec3::new((i as f64 - 1.0) * step, 20.0, z);
+                    assert!(p.distance(want) < 3e-6, "{i}: {p:?}, not {want:?}");
+                }
+                assert!(looks < MOST_LOOKS, "{looks}");
+            }
+        }
+    }
+
+    /// The same line 1 off the side of the sheet runs nowhere over it, and that is told without
+    /// looking all along. Between two sheets it crosses neither, the first of three it meets is
+    /// found. A way with no length has no stretch.
+    #[test]
+    fn a_way_beside_the_faces_has_no_stretch_over_them() {
+        let way = [Vec3::new(-1020.0, 20.0, 0.0), Vec3::new(980.0, 20.0, 0.0)];
+        let mut looks = 0;
+        let mut look = |p: Point3, boxes: &[[[f64; 2]; 2]]| {
+            looks += 1;
+            over_boxes(p, boxes)
+        };
+        let below = [[0.0, 10.0], [0.0, 19.0]];
+        let above = [[0.0, 10.0], [21.0, 30.0]];
+        assert_eq!(stretch_over(&way, 1e-6, |p| look(p, &[below])), None);
+        assert_eq!(stretch_over(&way, 1e-6, |p| look(p, &[below, above])), None);
+        let across = [[300.0, 301.0], [0.0, 25.0]];
+        let points = stretch_over(&way, 1e-6, |p| look(p, &[below, above, across])).unwrap();
+        let over = |p: &Point3| (299.9..=301.1).contains(&p.x);
+        assert!(points.iter().all(over), "{points:?}");
+        assert_eq!(stretch_over(&way[..1], 1e-6, |p| look(p, &[below])), None);
+        assert_eq!(stretch_over(&[], 1e-6, |p| look(p, &[below])), None);
+        assert!(looks < MOST_LOOKS, "{looks} for them all");
     }
 
     /// A tangent 3 across and 4 up a sweep along z runs on across it, along x. The point (7, 5, 6)

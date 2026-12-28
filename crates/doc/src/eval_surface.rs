@@ -4380,6 +4380,21 @@ fn apart_mm(v: f64) -> String {
     if v >= 0.0005 { super::show_mm((v * 1000.0).round() / 1000.0) } else { format!("{v:.1e}") }
 }
 
+/// The rounding of the coordinates a distance was measured from, in mm, which does not take it to the
+/// next thousandth ([`at_most_mm`]).
+const ROUNDING: f64 = 1e-7;
+
+/// A distance that is not exceeded, in mm: up to the next thousandth, or to two figures where it is less
+/// than half of one, never down.
+fn at_most_mm(v: f64) -> String {
+    if v >= 0.0005 {
+        return super::show_mm(((v - ROUNDING) * 1000.0).ceil() / 1000.0);
+    }
+    let told = format!("{v:.1e}");
+    // (one twentieth more is the next figure, where this one was rounded down to)
+    if told.parse().is_ok_and(|t: f64| t < v) { format!("{:.1e}", 1.05 * v) } else { told }
+}
+
 /// What a Surface Extend up to a point or a vertex says where its curved extension does not pass
 /// through the point (#34040), how far by ([`apart_mm`]); nothing of another note.
 fn passes_the_point_by(n: &kernel::ExtendNote) -> Option<String> {
@@ -4393,14 +4408,14 @@ fn passes_the_point_by(n: &kernel::ExtendNote) -> Option<String> {
 }
 
 /// What a Surface Extend up to a curve says where its new edge is not that curve: how far they are
-/// apart at the most ([`apart_mm`]) and where in the sheet's frame, to a thousandth of a mm;
+/// apart at the most ([`at_most_mm`]) and where in the sheet's frame, to a thousandth of a mm;
 /// nothing of another note.
 fn off_the_curve(n: &kernel::ExtendNote) -> Option<String> {
     let mm = |v: f64| super::show_mm((v * 1000.0).round() / 1000.0 + 0.0);
     match n {
         kernel::ExtendNote::PassesCurveBy { distance, at } => Some(format!(
             "Surface Extend: the curve does not lie on the extended surface: the new edge is up to {} mm from it, at [{}, {}, {}] in the sheet's own frame. The surface is not bent to reach it, and Stitch at its default tolerance may leave that gap open.",
-            apart_mm(*distance),
+            at_most_mm(*distance),
             mm(at.x),
             mm(at.y),
             mm(at.z)
@@ -4489,6 +4504,18 @@ fn say_distance_notes(notes: &[kernel::ExtendNote], d: f64, feature: &str, warni
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A new edge is never said to be nearer its curve than it may be: 0.2004 mm is up to 0.201, and
+    /// 0.000123 up to 1.3e-4; 3 mm, with what rounding leaves on it, stays 3.
+    #[test]
+    fn a_gap_to_a_curve_is_told_no_smaller_than_it_is() {
+        let tells = [(3.0, "3"), (3.0 + 1e-9, "3"), (0.2004, "0.201"), (0.0006, "0.001"), (0.000_123, "1.3e-4"), (0.0001, "1.0e-4")];
+        for (distance, told) in tells {
+            let at = Vec3::new(1.0, 2.0, 0.0);
+            let said = off_the_curve(&kernel::ExtendNote::PassesCurveBy { distance, at }).unwrap_or_default();
+            assert!(said.contains(&format!("is up to {told} mm from it")), "{distance}: {said}");
+        }
+    }
 
     /// A point 0.0002 mm off the extension is not said to be 0 mm off it; one 0.2004 off is, to a
     /// thousandth.
