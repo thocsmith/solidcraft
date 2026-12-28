@@ -1,10 +1,7 @@
-cli-old|root|bash ~/old.sh
-cli-main|root|bash ~/main.sh
-cli|root|bash ~/keep.sh cli-new
-compare|root|python3 -I ~/verify.py compare ~/cli-old ~/cli-new ~/cases.json --vary all --timeout 120
-saved-main|root|python3 -I ~/verify9.py compare ~/cli-old ~/cli-main ~/cases.json --vary saved --timeout 120
-saved-new|root|python3 -I ~/verify9.py compare ~/cli-old ~/cli-new ~/cases.json --vary saved --timeout 120
-main-new|root|python3 -I ~/verify9.py compare ~/cli-main ~/cli-new ~/others.json --vary all --timeout 120
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+kern-trim|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_trim splitface surface_extend
+cli|root|cargo build -p solidcraft-cli
+clip|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
