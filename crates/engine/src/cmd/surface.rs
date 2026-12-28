@@ -12258,8 +12258,9 @@ mod tests {
     }
 
     /// The same where the size a distance rises to is written so (#34045): face 1 of `L` by 2, named `overall`,
-    /// face 2 by 2 at y = 0 rising to `overall * 2` at y = 20, moved apart: 10 · (20 + √(20² + 2²)) =
-    /// 400.998, face 2 out to x = 24, also with the picks the other way round and with face 2 alone.
+    /// face 2 by 1 at y = 0 rising to `overall * 2` at y = 20, moved apart: 10 · (20 + √(20² + 3²)) =
+    /// 402.237, face 2 out to x = 24. The same with the picks the other way round, and 202.237 with face 2
+    /// alone, each an edit of what was made. Face 2's own 1 is then `overall`: read there it would rise to 2.
     #[cfg(feature = "solidcore")]
     #[test]
     fn a_varying_offset_distance_that_reads_the_first_picks_follows_it_through_a_reorder() {
@@ -12269,14 +12270,14 @@ mod tests {
         run(&mut s, "sketch.finish", json!({}));
         run(&mut s, "surface.extrude", json!({"sketch": "S", "curves": ["l1", "l2"], "distance": 10, "body_name": "L"}));
         let (one, two) = (json!([10, 0, 5]), json!([20, 10, 5]));
-        let rising = json!({"sizes": [{"at": [20, 0, 0], "size": 2}, {"at": [20, 20, 0], "size": 4}]});
+        let rising = json!({"sizes": [{"at": [20, 0, 0], "size": 1}, {"at": [20, 20, 0], "size": 4}]});
         let by = json!({"body": "L", "faces": [one, two], "distance": [2, rising], "corners": "apart", "body_name": "O", "name": "Off"});
         run(&mut s, "surface.offset", by);
         let names = |s: &Session| s.doc.find_feature("Off").unwrap().param_names.clone();
         let (first, rises_to) = (names(&s)[0].clone(), names(&s).last().unwrap().clone());
         run(&mut s, "parameters.rename", json!({"name": first, "new_name": "overall"}));
         run(&mut s, "parameters.change", json!({"name": rises_to, "expression": "overall * 2"}));
-        let face_2 = 10.0 * 404f64.sqrt();
+        let face_2 = 10.0 * 409f64.sqrt();
         let at = |s: &Session, want: f64, what: &str| {
             let b = solidcraft_kernel::measure(&s.world_state().unwrap().body("O").unwrap().body).unwrap().bbox;
             assert!((area(s, "O") - want).abs() < 1e-6 && (b.max.x - 24.0).abs() < 1e-6, "{what}: {} and {b:?}", area(s, "O"));
@@ -12286,6 +12287,8 @@ mod tests {
             let params = json!({"body": "L", "faces": faces, "distance": "2", "body_name": "O"});
             run(&mut s, "timeline.redefine", json!({"feature": "Off", "command": "surface.offset", "params": params}));
             at(&s, want, &faces.to_string());
+            run(&mut s, "edit.undo", json!({}));
+            at(&s, 200.0 + face_2, "undone");
         }
     }
 
