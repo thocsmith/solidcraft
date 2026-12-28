@@ -1,0 +1,45 @@
+diff --git a/crates/engine/src/cmd/edit.rs b/crates/engine/src/cmd/edit.rs
+index cabe7a208b4..d87e3efef93 100644
+--- a/crates/engine/src/cmd/edit.rs
++++ b/crates/engine/src/cmd/edit.rs
+@@ -6725,7 +6725,7 @@
+         }
+         // the edges of another sheet are new picks, also where they lie on those of the saved one
+         if let Some(now) = parameters.get("body").and_then(Value::as_str)
+-            && picked_on_another_sheet(s, &old, body, now)
++            && !std::env::var("RED").is_ok_and(|r| r == "edges") && picked_on_another_sheet(s, &old, body, now)
+         {
+             kept.from.fill(None);
+             extend_other_sheet = Some(now.to_owned());
+@@ -8078,7 +8078,7 @@
+     let (FeatureKind::SurfaceExtend { edges: was, body: on, .. }, FeatureKind::SurfaceExtend { edges: now, body: to, .. }) = (&old.kind, new) else {
+         return None;
+     };
+-    if moved_to_another_sheet(s, old, on, to) {
++    if !std::env::var("RED").is_ok_and(|r| r == "field") && moved_to_another_sheet(s, old, on, to) {
+         return Some(vec![None; now.len()]);
+     }
+     let points = |edges: &[solidcraft_doc::Position]| edges.iter().map(|p| p.0).collect::<Vec<_>>();
+diff --git a/crates/kernel-solidcore/src/surface_extend.rs b/crates/kernel-solidcore/src/surface_extend.rs
+index 726dbcb2215..6b2cd5ef487 100644
+--- a/crates/kernel-solidcore/src/surface_extend.rs
++++ b/crates/kernel-solidcore/src/surface_extend.rs
+@@ -1066,7 +1066,7 @@
+ /// asked of the picker [`one_face`] goes by, on the sheet as it is.
+ fn one_pick_per_edge(body: &Body, at: &[Vec3]) -> Result<(Vec<Vec3>, Vec<Vec3>)> {
+     let moved = past_seams(body, at)?;
+-    if at.len() < 2 {
++    if at.len() < 2 || std::env::var("RED").is_ok_and(|r| r == "onepick") {
+         return Ok((at.to_vec(), moved));
+     }
+     let points: Vec<[f64; 3]> = moved.iter().map(|p| [p.x, p.y, p.z]).collect();
+@@ -2562,6 +2562,9 @@
+ /// that didn't grow are not named: one apart from those the target cuts would leave the question
+ /// without an answer.
+ fn extension_apart(body: &Body, long: &Body, grown: &GrownPast, near: &[Vec3], sides: &BTreeSet<usize>) -> Result<FarPoints> {
++    if std::env::var("RED").is_ok_and(|r| r == "apart") {
++        return Ok(FarPoints::default());
++    }
+     let off = near_the_surface(body);
+     let r = long.record();
+     let mut far = Vec::new();
