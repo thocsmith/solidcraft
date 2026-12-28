@@ -1166,6 +1166,20 @@ fn a_slanted_bore_is_cut_where_it_is_on_the_sheets_level() {
     cut(stepped_plate(), json!({"steps": "connected"}), 6060.0, 25.0, 2.0);
 }
 
+/// A straight bore of radius 3 through a plate and the pad on it is a hole in the one sheet; one
+/// that ends on the plate, or 0.5 into it, above the sheet, is none.
+#[test]
+fn a_bore_from_a_pad_is_a_hole_only_where_it_goes_through() {
+    let ring = std::f64::consts::PI * 9.0;
+    for (from, area) in [(-1.0, 6000.0 - ring), (2.0, 6000.0), (1.5, 6000.0)] {
+        let mut s = design(&[block([0.0, 0.0, 0.0], [100.0, 60.0, 2.0], "new"), block([10.0, 15.0, 2.0], [30.0, 30.0, 2.0], "join")]);
+        let bore = json!({"base": [25.0, 30.0, from], "axis": "Z", "radius": 3, "height": 10, "operation": "cut", "targets": ["Part"]});
+        s.execute("solid.cylinder", &bore).unwrap();
+        let made = midsurface(&mut s, &json!({"steps": "one_level"})).unwrap();
+        check(&made, area, 1, [1.0; 2]);
+    }
+}
+
 /// Holes whose sides lean, through the thick half of the stepped plate, are as wide on the sheet as
 /// at its level: a cone from radius 3 underneath to 5 on top is 3.5 at z = 1 and 4.5 at z = 3; a
 /// countersink from 3 at z = 2 to 5 on top is 3 and 4 there.
