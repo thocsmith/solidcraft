@@ -1,5 +1,0 @@
-gate-sc|sc|cargo check -p solidcore-offset -p solidcore-ops -p solidcore --all-targets --keep-going --message-format short
-sc-off|sc|cargo test -p solidcore-offset --lib --no-fail-fast -- offset_faces offset_geometry_creation local_operation
-sc-ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- offset every_test_file_is_built
-sc-edges|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- offset::tests::free_edges
-clip-sc|sc|cargo clippy -p solidcore-offset --all-targets -- -D warnings

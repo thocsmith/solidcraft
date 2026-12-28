@@ -174,11 +174,7 @@ def by_hand(c, r):
         if isinstance(l, dict): out += [f"{k} of {n} {(r['bodies'].get(n) or {}).get(k) or 0:.8g}, by hand {v:.8g}" for n, v in l.items() if not near((r["bodies"].get(n) or {}).get(k), v, tol)]
         elif l is not None:
             got = sorted(b[k] or 0 for b in B)
-            if w.get("among"):                          # each value on a body of its own, others allowed
-                left = list(got); at = lambda v: next((i for i, x in enumerate(left) if near(x, v, tol)), None); miss = False
-                for v in l: miss = miss or (i := at(v)) is None or left.pop(i) is None
-            else: miss = len(got) != len(l) or not all(near(p, q, tol) for p, q in zip(got, sorted(l)))
-            if miss: out.append(f"{k}s {[round(x, 6) for x in got]}, by hand {sorted(l)}")
+            if len(got) != len(l) or not all(near(p, q, tol) for p, q in zip(got, sorted(l))): out.append(f"{k}s {[round(x, 6) for x in got]}, by hand {sorted(l)}")
     for k, v in (("faces", sum(b["faces"] or 0 for b in B)), ("edges", sum(b["edges"] or 0 for b in B)), ("bodies", len(B))):
         if w.get(k) is not None and v != w[k]: out.append(f"{k} {v}, by hand {w[k]}")
     if w.get("warning") is False and r["warn"]: out.append(f"must not warn: {r['warn'][0][:160]}")

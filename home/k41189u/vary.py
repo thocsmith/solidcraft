@@ -176,7 +176,7 @@ def variants(case, kinds):
             elif kind == "order":
                 cmds = swapped(cmds); w = c.get("want") or {}
                 for key in ("areas", "volumes"):       # a stitched body takes the first pick's name
-                    if isinstance(w.get(key), dict): w[key] = list(w[key].values()); w["among"] = True    # the bodies it doesn't name may be there too
+                    if isinstance(w.get(key), dict): w[key] = list(w[key].values())
             elif kind == "undo":
                 M = {"command": "inspect.measure", "params": {}}
                 cmds = [x for x in cmds if not x["command"].startswith(LOOK)]
