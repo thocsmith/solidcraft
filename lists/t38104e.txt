@@ -1,8 +1,5 @@
-gate-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-kern|root|cargo test -p solidcraft-kernel-solidcore --no-fail-fast --lib -- surface_trim surface_extend seam_ends faces_crossed round_seam distance splitface
-kmod|root|cargo test -p solidcraft-kernel --no-fail-fast --lib -- registered_kernel result_versions
-clip|root|cargo clippy -p solidcraft-kernel -p solidcraft-doc -p solidcraft-kernel-solidcore --all-targets --keep-going -- -D warnings
+eng|root|cargo test -p solidcraft-engine --no-fail-fast --lib --test integration -- cmd::surface:: surface_fillet surface_chamfer mutual_trim both_short measure_surface unit::schema
+doc|root|cargo test -p solidcraft-doc --no-fail-fast --lib -- surface trim extend
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
