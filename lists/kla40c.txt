@@ -1,7 +1,8 @@
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-fmt-sc|sc|cargo fmt --all --check
-ksc320|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- offset_curve
+gate-cli|root|bash ~/keep.sh cli-new
+gate-old|root|bash ~/old.sh
+orders24|root|python3 ~/orders24.py ~/cli-old ~/cli-new
+lists|root|python3 ~/l40/lists.py ~/cli-old ~/cli-new
+multi|root|python3 ~/multi/multi.py ~/cli-old ~/cli-new
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
