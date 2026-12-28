@@ -1,4 +1,4 @@
-fmt-sc41862|sc|cargo fmt --all --check
+fmt-sc35565|sc|cargo fmt --all --check
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
