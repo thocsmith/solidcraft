@@ -1,0 +1,3 @@
+k|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- stitch slot overlap surfaces:: distance shared_edge surface_trim seam_ends surface_extend
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- stitch slot trim seam midsurface eval_surface
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- i18n text_ids stitch
