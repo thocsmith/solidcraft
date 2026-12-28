@@ -1,0 +1,33 @@
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+gate-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+sc-new|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- geom::curve_sweep query::curve_spread query::ring_apart eval::leaving
+sc-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- curve_spread curve_sweep trim::
+sc-trim|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- faces_split chains_named dropped
+k-new|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend splitface surface_trim
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- clipboard eval_surface
+eng-new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend_up_to_curve cmd::surface:: split_face cmd::clipboard:: cmd::component_clone
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+sc-clip|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
+eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- extend unit::schema
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+x-sclayers|sc|cargo xtask layers
