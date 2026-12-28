@@ -1,0 +1,35 @@
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- surface::mid_joint::
+sc-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- mid_joint
+kern|root|cargo test -p solidcraft-kernel --no-default-features --lib --no-fail-fast -- midsurface
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- midsurface
+eng-int|root|cargo test -p solidcraft-engine --no-fail-fast --test integration -- midsurface
+slots|root|cargo build -p solidcraft-cli && python3 ~/slots.py "${CARGO_TARGET_DIR:-target}/debug/solidcraft-cli" ~/slots-branch.json ~/base.json
+bite-close|root|bash ~/without.sh closing a_wall_over_a_slot_that_stops_on_the_plate_leaves_the_slot_a_hole
+bite-sew|root|bash ~/without.sh sewing a_wall_over_slots_past_both_ends_is_sewn_the_same_way_at_every_piece
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clip|root|cargo clippy --workspace --all-targets -- -D warnings
+fmt-app|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+x-sclayers|sc|cargo xtask layers

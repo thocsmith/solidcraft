@@ -1,0 +1,1674 @@
+[
+{
+"kind": "past one end",
+"want": 10392,
+"area": 10230.0,
+"warning": "Midsurface: the sheet of faces [4, 9] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 9971,
+"area": 9827.000000000005,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 21]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 9872,
+"area": 9736.000000000004,
+"warning": "Midsurface: the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 26]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 10059,
+"area": 9895.000000000005,
+"warning": "Midsurface: the sheet of faces [4, 9] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 10045,
+"area": 9897.0,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 21]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 9962,
+"area": 9828.0,
+"warning": "Midsurface: 2 faces [7, 9]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 26]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 10229,
+"area": 10071.000000000022,
+"warning": "Midsurface: the sheet of faces [4, 9] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 9749,
+"area": 9607.0,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 21]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 10170,
+"area": 10026.0,
+"warning": "Midsurface: the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 26]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 10095,
+"area": 9935.000000000004,
+"warning": "Midsurface: the sheet of faces [4, 9] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 10143,
+"area": 9997.00000000001,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 21]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 10082,
+"area": 9946.000000000002,
+"warning": "Midsurface: 2 faces [11, 13]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 26]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 10342,
+"area": 10180.0,
+"warning": "Midsurface: the sheet of faces [4, 9] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 9897,
+"area": 9751.0,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 21]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 9706,
+"area": 9576.000000000005,
+"warning": "Midsurface: 2 faces [11, 13]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 26]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 10386,
+"area": 10219.999999999996,
+"warning": "Midsurface: the sheet of faces [4, 9] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 9813,
+"area": 9657.0,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 21]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 10015,
+"area": 9875.000000000018,
+"warning": "Midsurface: the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 26]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 10264,
+"area": 10100.0,
+"warning": "Midsurface: the sheet of faces [4, 9] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 9874,
+"area": 9720.000000000015,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 21]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 9811,
+"area": 9675.0,
+"warning": "Midsurface: the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 26]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 9944,
+"area": 9784.000000000007,
+"warning": "Midsurface: the sheet of faces [4, 9] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 9724,
+"area": 9580.0,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 21]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past one end",
+"want": 9939,
+"area": 9807.000000000007,
+"warning": "Midsurface: the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 26]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9906,
+"area": 9744.0,
+"warning": "Midsurface: the sheet of faces [3, 8] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [10, 14]: a joint with the sheet of faces [3, 8] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9824,
+"area": 9668.000000000004,
+"warning": "Midsurface: the sheet of faces [3, 12] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [14, 19]: a joint with the sheet of faces [3, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9632,
+"area": 9502.000000000002,
+"warning": "Midsurface: 2 faces [10, 12]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [3, 16] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [18, 24]: a joint with the sheet of faces [3, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9880,
+"area": 9716.0,
+"warning": "Midsurface: the sheet of faces [3, 8] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [10, 14]: a joint with the sheet of faces [3, 8] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9796,
+"area": 9646.0,
+"warning": "Midsurface: the sheet of faces [3, 12] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [14, 19]: a joint with the sheet of faces [3, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9572,
+"area": 9442.000000000002,
+"warning": "Midsurface: 2 faces [6, 8]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [3, 16] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [18, 24]: a joint with the sheet of faces [3, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9922,
+"area": 9758.0,
+"warning": "Midsurface: the sheet of faces [3, 8] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [10, 14]: a joint with the sheet of faces [3, 8] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9678,
+"area": 9532.000000000005,
+"warning": "Midsurface: the sheet of faces [3, 12] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [14, 19]: a joint with the sheet of faces [3, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9691,
+"area": 9549.000000000002,
+"warning": "Midsurface: the sheet of faces [3, 16] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [18, 24]: a joint with the sheet of faces [3, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9836,
+"area": 9676.0,
+"warning": "Midsurface: the sheet of faces [3, 8] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [10, 14]: a joint with the sheet of faces [3, 8] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9814,
+"area": 9664.000000000011,
+"warning": "Midsurface: the sheet of faces [3, 12] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [14, 19]: a joint with the sheet of faces [3, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9605,
+"area": 9469.000000000015,
+"warning": "Midsurface: 2 faces [6, 8]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [3, 16] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [18, 24]: a joint with the sheet of faces [3, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9924,
+"area": 9760.0,
+"warning": "Midsurface: the sheet of faces [3, 8] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [10, 14]: a joint with the sheet of faces [3, 8] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9802,
+"area": 9646.000000000011,
+"warning": "Midsurface: the sheet of faces [3, 12] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [14, 19]: a joint with the sheet of faces [3, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9437,
+"area": 9311.00000000001,
+"warning": "Midsurface: the sheet of faces [3, 16] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [18, 24]: a joint with the sheet of faces [3, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9898,
+"area": 9732.000000000007,
+"warning": "Midsurface: the sheet of faces [3, 8] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [10, 14]: a joint with the sheet of faces [3, 8] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9855,
+"area": 9701.0,
+"warning": "Midsurface: the sheet of faces [3, 12] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [14, 19]: a joint with the sheet of faces [3, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9721,
+"area": 9583.00000000001,
+"warning": "Midsurface: the sheet of faces [3, 16] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [18, 24]: a joint with the sheet of faces [3, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9803,
+"area": 9645.000000000005,
+"warning": "Midsurface: the sheet of faces [3, 8] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [10, 14]: a joint with the sheet of faces [3, 8] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9855,
+"area": 9697.00000000001,
+"warning": "Midsurface: the sheet of faces [3, 12] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [14, 19]: a joint with the sheet of faces [3, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9574,
+"area": 9438.0,
+"warning": "Midsurface: the sheet of faces [3, 16] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [18, 24]: a joint with the sheet of faces [3, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9934,
+"area": 9770.000000000018,
+"warning": "Midsurface: the sheet of faces [3, 8] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [10, 14]: a joint with the sheet of faces [3, 8] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9815,
+"area": 9661.000000000004,
+"warning": "Midsurface: the sheet of faces [3, 12] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [14, 19]: a joint with the sheet of faces [3, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with one end",
+"want": 9470,
+"area": 9338.000000000004,
+"warning": "Midsurface: 2 faces [6, 8]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [3, 16] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [18, 24]: a joint with the sheet of faces [3, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 10200,
+"area": 10040.0,
+"warning": "Midsurface: the sheet of faces [4, 9] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 9798,
+"area": 9652.000000000011,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 21]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 9880,
+"area": 9744.000000000005,
+"warning": "Midsurface: the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 26]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 10223,
+"area": 10059.0,
+"warning": "Midsurface: the sheet of faces [4, 9] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 9817,
+"area": 9671.0,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 21]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 9842,
+"area": 9712.000000000005,
+"warning": "Midsurface: 2 faces [11, 13]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 26]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 9999,
+"area": 9845.000000000018,
+"warning": "Midsurface: the sheet of faces [4, 9] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 10224,
+"area": 10072.000000000002,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 21]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 10003,
+"area": 9879.0,
+"warning": "Midsurface: the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 26]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 10071,
+"area": 9905.00000000001,
+"warning": "Midsurface: the sheet of faces [4, 9] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 10142,
+"area": 9992.000000000004,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 21]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 9681,
+"area": 9550.999999999998,
+"warning": "Midsurface: the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 26]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 10405,
+"area": 10245.0,
+"warning": "Midsurface: the sheet of faces [4, 9] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 10202,
+"area": 10054.0,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 21]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 10098,
+"area": 9959.999999999996,
+"warning": "Midsurface: 2 faces [11, 13]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 26]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 10328,
+"area": 10164.0,
+"warning": "Midsurface: the sheet of faces [4, 9] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 10172,
+"area": 10020.0,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 21]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 9707,
+"area": 9571.000000000011,
+"warning": "Midsurface: the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 26]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 10117,
+"area": 9953.000000000002,
+"warning": "Midsurface: the sheet of faces [4, 9] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 10244,
+"area": 10090.000000000005,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 21]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 9716,
+"area": 9580.0,
+"warning": "Midsurface: the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 26]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 10332,
+"area": 10176.000000000007,
+"warning": "Midsurface: the sheet of faces [4, 9] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 9914,
+"area": 9764.0,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 21]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past the far end",
+"want": 9736,
+"area": 9600.0,
+"warning": "Midsurface: the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 26]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10679,
+"area": 10513.0,
+"warning": "Midsurface: the sheet of faces [12, 18]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 18]: a joint with the sheet of faces [4, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10252,
+"area": 10104.0,
+"warning": "Midsurface: 2 faces [7, 9]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [16, 23]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 23]: a joint with the sheet of faces [4, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10147,
+"area": 10005.000000000015,
+"warning": "Midsurface: 2 faces [7, 9]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [20, 28]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 28]: a joint with the sheet of faces [4, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10781,
+"area": 10615.0,
+"warning": "Midsurface: the sheet of faces [12, 18]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 18]: a joint with the sheet of faces [4, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10220,
+"area": 10058.0,
+"warning": "Midsurface: the sheet of faces [16, 23]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 23]: a joint with the sheet of faces [4, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10077,
+"area": 9942.999999999996,
+"warning": "Midsurface: 2 faces [11, 13]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [20, 28]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 28]: a joint with the sheet of faces [4, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10738,
+"area": 10570.000000000011,
+"warning": "Midsurface: the sheet of faces [12, 18]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 18]: a joint with the sheet of faces [4, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10106,
+"area": 9952.000000000015,
+"warning": "Midsurface: the sheet of faces [16, 23]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 23]: a joint with the sheet of faces [4, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10464,
+"area": 10324.0,
+"warning": "Midsurface: the sheet of faces [20, 28]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 28]: a joint with the sheet of faces [4, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10870,
+"area": 10699.999999999996,
+"warning": "Midsurface: the sheet of faces [12, 18]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 18]: a joint with the sheet of faces [4, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10088,
+"area": 9928.000000000013,
+"warning": "Midsurface: the sheet of faces [16, 23]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 23]: a joint with the sheet of faces [4, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10343,
+"area": 10197.000000000007,
+"warning": "Midsurface: 2 faces [7, 9]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [20, 28]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 28]: a joint with the sheet of faces [4, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10058,
+"area": 9896.0,
+"warning": "Midsurface: the sheet of faces [12, 18]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 18]: a joint with the sheet of faces [4, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10286,
+"area": 10127.999999999998,
+"warning": "Midsurface: the sheet of faces [16, 23]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 23]: a joint with the sheet of faces [4, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10230,
+"area": 10093.999999999996,
+"warning": "Midsurface: the sheet of faces [20, 28]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 28]: a joint with the sheet of faces [4, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10690,
+"area": 10520.000000000007,
+"warning": "Midsurface: the sheet of faces [12, 18]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 18]: a joint with the sheet of faces [4, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10425,
+"area": 10275.0,
+"warning": "Midsurface: 2 faces [7, 9]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [16, 23]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 23]: a joint with the sheet of faces [4, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10049,
+"area": 9917.000000000007,
+"warning": "Midsurface: the sheet of faces [20, 28]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 28]: a joint with the sheet of faces [4, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10470,
+"area": 10304.000000000013,
+"warning": "Midsurface: the sheet of faces [12, 18]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 18]: a joint with the sheet of faces [4, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 9935,
+"area": 9785.000000000004,
+"warning": "Midsurface: the sheet of faces [16, 23]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 23]: a joint with the sheet of faces [4, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10181,
+"area": 10049.0,
+"warning": "Midsurface: 4 faces [7, 9, 11, 13]: in a pair that needs a decision and was not built; 2 pairs need a decision (see their notes); the sheet of faces [20, 28]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 28]: a joint with the sheet of faces [4, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10585,
+"area": 10415.000000000011,
+"warning": "Midsurface: the sheet of faces [12, 18]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 18]: a joint with the sheet of faces [4, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10566,
+"area": 10412.000000000007,
+"warning": "Midsurface: the sheet of faces [16, 23]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 23]: a joint with the sheet of faces [4, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "past both ends",
+"want": 10126,
+"area": 9996.000000000004,
+"warning": "Midsurface: 2 faces [7, 9]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [20, 28]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 28]: a joint with the sheet of faces [4, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9864,
+"area": 9702.0,
+"warning": "Midsurface: the sheet of faces [12, 14]: a joint with the sheet of faces [2, 7] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 14]: a joint with the sheet of faces [2, 8] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9849,
+"area": 9691.000000000002,
+"warning": "Midsurface: the sheet of faces [16, 19]: a joint with the sheet of faces [2, 11] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 19]: a joint with the sheet of faces [2, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9826,
+"area": 9674.0,
+"warning": "Midsurface: the sheet of faces [20, 24]: a joint with the sheet of faces [2, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 24]: a joint with the sheet of faces [2, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 10002,
+"area": 9834.000000000004,
+"warning": "Midsurface: the sheet of faces [12, 14]: a joint with the sheet of faces [2, 7] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 14]: a joint with the sheet of faces [2, 8] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9773,
+"area": 9619.0,
+"warning": "Midsurface: the sheet of faces [16, 19]: a joint with the sheet of faces [2, 11] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 19]: a joint with the sheet of faces [2, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9782,
+"area": 9636.000000000007,
+"warning": "Midsurface: the sheet of faces [20, 24]: a joint with the sheet of faces [2, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 24]: a joint with the sheet of faces [2, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9984,
+"area": 9816.000000000007,
+"warning": "Midsurface: the sheet of faces [12, 14]: a joint with the sheet of faces [2, 7] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 14]: a joint with the sheet of faces [2, 8] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9716,
+"area": 9566.00000000001,
+"warning": "Midsurface: the sheet of faces [16, 19]: a joint with the sheet of faces [2, 11] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 19]: a joint with the sheet of faces [2, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9622,
+"area": 9480.0,
+"warning": "Midsurface: the sheet of faces [20, 24]: a joint with the sheet of faces [2, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 24]: a joint with the sheet of faces [2, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 10008,
+"area": 9836.00000000001,
+"warning": "Midsurface: the sheet of faces [12, 14]: a joint with the sheet of faces [2, 7] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 14]: a joint with the sheet of faces [2, 8] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9902,
+"area": 9740.000000000011,
+"warning": "Midsurface: the sheet of faces [16, 19]: a joint with the sheet of faces [2, 11] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 19]: a joint with the sheet of faces [2, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9658,
+"area": 9512.000000000015,
+"warning": "Midsurface: the sheet of faces [20, 24]: a joint with the sheet of faces [2, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 24]: a joint with the sheet of faces [2, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9936,
+"area": 9774.0,
+"warning": "Midsurface: the sheet of faces [12, 14]: a joint with the sheet of faces [2, 7] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 14]: a joint with the sheet of faces [2, 8] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9818,
+"area": 9666.000000000011,
+"warning": "Midsurface: the sheet of faces [16, 19]: a joint with the sheet of faces [2, 11] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 19]: a joint with the sheet of faces [2, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9625,
+"area": 9488.999999999995,
+"warning": "Midsurface: 2 faces [9, 11]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [20, 24]: a joint with the sheet of faces [2, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 24]: a joint with the sheet of faces [2, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9975,
+"area": 9805.000000000005,
+"warning": "Midsurface: the sheet of faces [12, 14]: a joint with the sheet of faces [2, 7] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 14]: a joint with the sheet of faces [2, 8] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9728,
+"area": 9578.0,
+"warning": "Midsurface: the sheet of faces [16, 19]: a joint with the sheet of faces [2, 11] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 19]: a joint with the sheet of faces [2, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9712,
+"area": 9574.00000000001,
+"warning": "Midsurface: 4 faces [5, 7, 9, 11]: in a pair that needs a decision and was not built; 2 pairs need a decision (see their notes); the sheet of faces [20, 24]: a joint with the sheet of faces [2, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 24]: a joint with the sheet of faces [2, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9888,
+"area": 9724.00000000001,
+"warning": "Midsurface: the sheet of faces [12, 14]: a joint with the sheet of faces [2, 7] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 14]: a joint with the sheet of faces [2, 8] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9804,
+"area": 9648.000000000007,
+"warning": "Midsurface: 2 faces [5, 7]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [16, 19]: a joint with the sheet of faces [2, 11] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 19]: a joint with the sheet of faces [2, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9726,
+"area": 9586.0,
+"warning": "Midsurface: the sheet of faces [20, 24]: a joint with the sheet of faces [2, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 24]: a joint with the sheet of faces [2, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 10008,
+"area": 9836.000000000004,
+"warning": "Midsurface: the sheet of faces [12, 14]: a joint with the sheet of faces [2, 7] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 14]: a joint with the sheet of faces [2, 8] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9784,
+"area": 9632.000000000002,
+"warning": "Midsurface: the sheet of faces [16, 19]: a joint with the sheet of faces [2, 11] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 19]: a joint with the sheet of faces [2, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "level with both ends",
+"want": 9684,
+"area": 9540.000000000002,
+"warning": "Midsurface: the sheet of faces [20, 24]: a joint with the sheet of faces [2, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 24]: a joint with the sheet of faces [2, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 9522,
+"area": 9428.000000000002,
+"warning": "Midsurface: the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 8560,
+"area": 8530.000000000005,
+"warning": "Midsurface: the sheet of faces [15, 21]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 9378,
+"area": 9256.000000000007,
+"warning": "Midsurface: the sheet of faces [18, 24]: a joint with the sheet of faces [3, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 8274,
+"area": 8258.000000000005,
+"warning": "Midsurface: the sheet of faces [13, 14]: a joint with the sheet of faces [3, 8] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 9622,
+"area": 9484.0,
+"warning": "Midsurface: the sheet of faces [14, 19]: a joint with the sheet of faces [3, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 8714,
+"area": 8674.0,
+"warning": "Midsurface: 2 faces [11, 13]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [19, 26]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 8977,
+"area": 8935.000000000007,
+"warning": "Midsurface: the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 9342,
+"area": 9264.000000000013,
+"warning": "Midsurface: the sheet of faces [15, 21]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 8499,
+"area": 8463.0,
+"warning": "Midsurface: 2 faces [10, 12]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [20, 24]: a joint with the sheet of faces [3, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 8458,
+"area": 8416.000000000007,
+"warning": "Midsurface: the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 9578,
+"area": 9440.000000000004,
+"warning": "Midsurface: the sheet of faces [14, 19]: a joint with the sheet of faces [3, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 9337,
+"area": 9213.000000000011,
+"warning": "Midsurface: the sheet of faces [18, 24]: a joint with the sheet of faces [3, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 9334,
+"area": 9214.0,
+"warning": "Midsurface: the sheet of faces [13, 14]: a joint with the sheet of faces [3, 8] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 9296,
+"area": 9183.999999999998,
+"warning": "Midsurface: the sheet of faces [14, 19]: a joint with the sheet of faces [3, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 8518,
+"area": 8476.000000000004,
+"warning": "Midsurface: 2 faces [11, 13]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [19, 26]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 9160,
+"area": 9092.000000000007,
+"warning": "Midsurface: the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 8824,
+"area": 8746.0,
+"warning": "Midsurface: 2 faces [6, 8]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [14, 19]: a joint with the sheet of faces [3, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 9716,
+"area": 9590.0,
+"warning": "Midsurface: the sheet of faces [19, 26]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 9410,
+"area": 9316.000000000013,
+"warning": "Midsurface: the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 9388,
+"area": 9260.00000000001,
+"warning": "Midsurface: the sheet of faces [14, 19]: a joint with the sheet of faces [3, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 9386,
+"area": 9268.0,
+"warning": "Midsurface: the sheet of faces [18, 24]: a joint with the sheet of faces [3, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 10010,
+"area": 9864.000000000007,
+"warning": "Midsurface: the sheet of faces [11, 16]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 8992,
+"area": 8908.0,
+"warning": "Midsurface: the sheet of faces [16, 19]: a joint with the sheet of faces [3, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends in a slot",
+"want": 9933,
+"area": 9805.000000000004,
+"warning": "Midsurface: the sheet of faces [22, 26]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends at a slot",
+"want": 9140,
+"area": 9072.0,
+"warning": "Midsurface: the sheet of faces [11, 14]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends at a slot",
+"want": 8848,
+"area": 8764.000000000004,
+"warning": "Midsurface: the sheet of faces [14, 17]: a joint with the sheet of faces [3, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends at a slot",
+"want": 9724,
+"area": 9604.000000000002,
+"warning": "Midsurface: the sheet of faces [19, 24]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends at a slot",
+"want": 8204,
+"refused": "failed: SMLib stitch: SMLib's check refuses the result (the first operand already fails it): 2 failed tests:\nSmFace::Test #33 Face has Coincident Edges: Face has Coincident Edges. [owner SmFace]\nSmFace::Test #34 Face has partially Coincident Edges: Face has partially Coincident Edges. [owner SmFace]"
+},
+{
+"kind": "ends at a slot",
+"want": 9754,
+"area": 9616.000000000002,
+"warning": "Midsurface: the sheet of faces [15, 19]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends at a slot",
+"want": 8964,
+"area": 8892.0,
+"warning": "Midsurface: the sheet of faces [19, 24]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends at a slot",
+"want": 8200,
+"area": 8184.0,
+"warning": "Midsurface: the sheet of faces [11, 14]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends at a slot",
+"want": 8753,
+"area": 8677.000000000015,
+"warning": "Midsurface: the sheet of faces [14, 17]: a joint with the sheet of faces [3, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends at a slot",
+"want": 9404,
+"area": 9278.0,
+"warning": "Midsurface: the sheet of faces [18, 22]: a joint with the sheet of faces [3, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends at a slot",
+"want": 9264,
+"refused": "failed: SMLib stitch: SMLib's check refuses the result (the first operand already fails it): 2 failed tests:\nSmFace::Test #33 Face has Coincident Edges: Face has Coincident Edges. [owner SmFace]\nSmFace::Test #34 Face has partially Coincident Edges: Face has partially Coincident Edges. [owner SmFace]"
+},
+{
+"kind": "ends at a slot",
+"want": 9390,
+"area": 9256.000000000004,
+"warning": "Midsurface: the sheet of faces [14, 17]: a joint with the sheet of faces [3, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends at a slot",
+"want": 8814,
+"area": 8754.00000000001,
+"warning": "Midsurface: 2 faces [10, 12]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [18, 22]: a joint with the sheet of faces [3, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends at a slot",
+"want": 8760,
+"refused": "failed: SMLib stitch: SMLib's check refuses the result (the first operand already fails it): 2 failed tests:\nSmFace::Test #33 Face has Coincident Edges: Face has Coincident Edges. [owner SmFace]\nSmFace::Test #34 Face has partially Coincident Edges: Face has partially Coincident Edges. [owner SmFace]"
+},
+{
+"kind": "ends at a slot",
+"want": 8608,
+"area": 8550.000000000004,
+"warning": "Midsurface: the sheet of faces [14, 17]: a joint with the sheet of faces [3, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends at a slot",
+"want": 9134,
+"area": 9034.000000000004,
+"warning": "Midsurface: the sheet of faces [19, 24]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends at a slot",
+"want": 8462,
+"refused": "failed: SMLib stitch: SMLib's check refuses the result (the first operand already fails it): 2 failed tests:\nSmFace::Test #33 Face has Coincident Edges: Face has Coincident Edges. [owner SmFace]\nSmFace::Test #34 Face has partially Coincident Edges: Face has partially Coincident Edges. [owner SmFace]"
+},
+{
+"kind": "ends at a slot",
+"want": 9771,
+"area": 9635.0,
+"warning": "Midsurface: the sheet of faces [15, 19]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends at a slot",
+"want": 8748,
+"area": 8680.000000000007,
+"warning": "Midsurface: the sheet of faces [18, 22]: a joint with the sheet of faces [3, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends at a slot",
+"want": 9974,
+"area": 9828.000000000016,
+"warning": "Midsurface: the sheet of faces [11, 14]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends at a slot",
+"want": 9182,
+"area": 9075.999999999996,
+"warning": "Midsurface: the sheet of faces [14, 17]: a joint with the sheet of faces [3, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends at a slot",
+"want": 9215,
+"area": 9101.0,
+"warning": "Midsurface: the sheet of faces [18, 22]: a joint with the sheet of faces [3, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends at a slot",
+"want": 8959,
+"area": 8959.000000000007,
+"warning": "",
+"bodies": 1
+},
+{
+"kind": "ends at a slot",
+"want": 8382,
+"area": 8347.999999999996,
+"warning": "Midsurface: the sheet of faces [14, 17]: a joint with the sheet of faces [3, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "ends at a slot",
+"want": 9460,
+"area": 9344.0,
+"warning": "Midsurface: the sheet of faces [19, 24]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 10194,
+"area": 10030.0,
+"warning": "Midsurface: the sheet of faces [5, 10] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [12, 17]: a joint with the sheet of faces [5, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 17]: a joint with the sheet of faces [5, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 9977,
+"area": 9819.000000000011,
+"warning": "Midsurface: the sheet of faces [17, 24]: a joint with the sheet of faces [5, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [17, 24]: a joint with the sheet of faces [5, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [17, 24]: a joint with the sheet of faces [5, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 9687,
+"area": 9555.000000000007,
+"warning": "Midsurface: 2 faces [11, 13]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [21, 29]: a joint with the sheet of faces [5, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [21, 29]: a joint with the sheet of faces [5, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [21, 29]: a joint with the sheet of faces [5, 19] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 9877,
+"area": 9715.00000000001,
+"warning": "Midsurface: the sheet of faces [5, 10] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [12, 17]: a joint with the sheet of faces [5, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 17]: a joint with the sheet of faces [5, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 10095,
+"area": 9941.0,
+"warning": "Midsurface: the sheet of faces [17, 24]: a joint with the sheet of faces [5, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [17, 24]: a joint with the sheet of faces [5, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [17, 24]: a joint with the sheet of faces [5, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 9755,
+"area": 9617.000000000004,
+"warning": "Midsurface: the sheet of faces [5, 18] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [20, 27]: a joint with the sheet of faces [5, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 27]: a joint with the sheet of faces [5, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 9939,
+"area": 9775.000000000007,
+"warning": "Midsurface: the sheet of faces [5, 10] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [12, 17]: a joint with the sheet of faces [5, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 17]: a joint with the sheet of faces [5, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 9841,
+"area": 9699.0,
+"warning": "Midsurface: the sheet of faces [5, 14] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [16, 22]: a joint with the sheet of faces [5, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 22]: a joint with the sheet of faces [5, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 9520,
+"area": 9388.0,
+"warning": "Midsurface: 2 faces [11, 13]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [21, 29]: a joint with the sheet of faces [5, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [21, 29]: a joint with the sheet of faces [5, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [21, 29]: a joint with the sheet of faces [5, 19] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 9912,
+"area": 9740.000000000005,
+"warning": "Midsurface: the sheet of faces [13, 19]: a joint with the sheet of faces [5, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [13, 19]: a joint with the sheet of faces [5, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [13, 19]: a joint with the sheet of faces [5, 11] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 9908,
+"area": 9756.000000000007,
+"warning": "Midsurface: the sheet of faces [17, 24]: a joint with the sheet of faces [5, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [17, 24]: a joint with the sheet of faces [5, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [17, 24]: a joint with the sheet of faces [5, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 10112,
+"area": 9966.000000000007,
+"warning": "Midsurface: the sheet of faces [5, 18] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [20, 27]: a joint with the sheet of faces [5, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 27]: a joint with the sheet of faces [5, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 10229,
+"area": 10065.0,
+"warning": "Midsurface: the sheet of faces [5, 10] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [12, 17]: a joint with the sheet of faces [5, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 17]: a joint with the sheet of faces [5, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 9706,
+"area": 9562.000000000011,
+"warning": "Midsurface: the sheet of faces [5, 14] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [16, 22]: a joint with the sheet of faces [5, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 22]: a joint with the sheet of faces [5, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 9736,
+"area": 9598.000000000004,
+"warning": "Midsurface: the sheet of faces [21, 29]: a joint with the sheet of faces [5, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [21, 29]: a joint with the sheet of faces [5, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [21, 29]: a joint with the sheet of faces [5, 19] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 10117,
+"area": 9957.000000000004,
+"warning": "Midsurface: the sheet of faces [5, 10] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [12, 17]: a joint with the sheet of faces [5, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 17]: a joint with the sheet of faces [5, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 9898,
+"area": 9742.0,
+"warning": "Midsurface: the sheet of faces [17, 24]: a joint with the sheet of faces [5, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [17, 24]: a joint with the sheet of faces [5, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [17, 24]: a joint with the sheet of faces [5, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 9688,
+"area": 9552.0,
+"warning": "Midsurface: the sheet of faces [5, 18] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [20, 27]: a joint with the sheet of faces [5, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 27]: a joint with the sheet of faces [5, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 9382,
+"area": 9228.000000000004,
+"warning": "Midsurface: the sheet of faces [5, 10] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [12, 17]: a joint with the sheet of faces [5, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 17]: a joint with the sheet of faces [5, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 9599,
+"area": 9455.000000000004,
+"warning": "Midsurface: the sheet of faces [5, 14] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [16, 22]: a joint with the sheet of faces [5, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 22]: a joint with the sheet of faces [5, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 9202,
+"area": 9074.0,
+"warning": "Midsurface: 2 faces [8, 9]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [5, 18] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [20, 27]: a joint with the sheet of faces [5, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 27]: a joint with the sheet of faces [5, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 9873,
+"area": 9715.000000000015,
+"warning": "Midsurface: the sheet of faces [5, 10] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [12, 17]: a joint with the sheet of faces [5, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 17]: a joint with the sheet of faces [5, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 9576,
+"area": 9432.000000000004,
+"warning": "Midsurface: the sheet of faces [5, 14] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [16, 22]: a joint with the sheet of faces [5, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 22]: a joint with the sheet of faces [5, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot open at the side",
+"want": 9920,
+"area": 9772.000000000007,
+"warning": "Midsurface: the sheet of faces [21, 29]: a joint with the sheet of faces [5, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [21, 29]: a joint with the sheet of faces [5, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [21, 29]: a joint with the sheet of faces [5, 19] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 10142.0,
+"warning": "Midsurface: the sheet of faces [12, 14]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 14]: a joint with the sheet of faces [4, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 9790.00000000001,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 17]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 10081.000000000015,
+"warning": "Midsurface: the sheet of faces [20, 22]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 22]: a joint with the sheet of faces [4, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 10395.000000000015,
+"warning": "Midsurface: the sheet of faces [12, 14]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 14]: a joint with the sheet of faces [4, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 10072.0,
+"warning": "Midsurface: 2 faces [7, 9]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 17]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 9588.000000000011,
+"warning": "Midsurface: 2 faces [7, 9]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 21]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 9916.000000000005,
+"warning": "Midsurface: the sheet of faces [4, 9] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [11, 13]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 10050.000000000002,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 17]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 9613.0,
+"warning": "Midsurface: the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 21]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 9763.000000000007,
+"warning": "Midsurface: the sheet of faces [4, 9] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [11, 13]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 9711.000000000002,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 17]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 9820.000000000004,
+"warning": "Midsurface: the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 21]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 9942.0,
+"warning": "Midsurface: the sheet of faces [12, 14]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 14]: a joint with the sheet of faces [4, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 9671.000000000018,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 17]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 10086.000000000004,
+"warning": "Midsurface: 2 faces [7, 9]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [20, 22]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 22]: a joint with the sheet of faces [4, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 10168.000000000011,
+"warning": "Midsurface: the sheet of faces [12, 14]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 14]: a joint with the sheet of faces [4, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 9845.0,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 17]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 9613.000000000007,
+"warning": "Midsurface: the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 21]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 10356.0,
+"warning": "Midsurface: the sheet of faces [12, 14]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [12, 14]: a joint with the sheet of faces [4, 10] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 9990.00000000001,
+"warning": "Midsurface: the sheet of faces [16, 18]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 18]: a joint with the sheet of faces [4, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 9875.0,
+"warning": "Midsurface: the sheet of faces [20, 22]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 22]: a joint with the sheet of faces [4, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 9975.000000000004,
+"warning": "Midsurface: the sheet of faces [4, 9] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [11, 13]: a joint with the sheet of faces [4, 9] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 9870.999999999993,
+"warning": "Midsurface: the sheet of faces [4, 13] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [15, 17]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "slot under half the wall",
+"want": null,
+"area": 9860.0,
+"warning": "Midsurface: the sheet of faces [4, 17] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn; the sheet of faces [19, 21]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 12100.0,
+"warning": "Midsurface: the sheet of faces [16, 17]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 17]: a joint with the sheet of faces [4, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 20]: a joint with the sheet of faces [4, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 20]: a joint with the sheet of faces [4, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 22]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 22]: a joint with the sheet of faces [4, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 12107.000000000013,
+"warning": "Midsurface: 1 faces [23]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [24, 26]: a joint with the sheet of faces [4, 20] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [24, 26]: a joint with the sheet of faces [4, 22] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [25, 27]: a joint with the sheet of faces [4, 21] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [29, 31]: a joint with the sheet of faces [4, 20] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [29, 31]: a joint with the sheet of faces [4, 21] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [33, 35]: a joint with the sheet of faces [4, 22] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 12791.000000000013,
+"warning": "Midsurface: 1 faces [27]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [28, 32]: a joint with the sheet of faces [4, 24] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 32]: a joint with the sheet of faces [4, 26] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [29, 33]: a joint with the sheet of faces [4, 25] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [35, 40]: a joint with the sheet of faces [4, 24] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [35, 40]: a joint with the sheet of faces [4, 25] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [35, 40]: a joint with the sheet of faces [4, 26] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [35, 40] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 12980.00000000001,
+"warning": "Midsurface: the sheet of faces [15, 17]: a joint with the sheet of faces [4, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [15, 17]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 20]: a joint with the sheet of faces [4, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 20]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 20]: a joint with the sheet of faces [4, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 20] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 13199.0,
+"warning": "Midsurface: the sheet of faces [23, 27]: a joint with the sheet of faces [4, 19] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [23, 27]: a joint with the sheet of faces [4, 21] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [24, 28]: a joint with the sheet of faces [4, 20] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [24, 28]: a joint with the sheet of faces [4, 22] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 35]: a joint with the sheet of faces [4, 19] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 35]: a joint with the sheet of faces [4, 20] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 35]: a joint with the sheet of faces [4, 21] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 35]: a joint with the sheet of faces [4, 22] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 35] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 12783.00000000001,
+"warning": "Midsurface: 1 faces [25]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [28, 32]: a joint with the sheet of faces [4, 24] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 32]: a joint with the sheet of faces [4, 26] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [29, 33]: a joint with the sheet of faces [4, 27] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [35, 40]: a joint with the sheet of faces [4, 24] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [35, 40]: a joint with the sheet of faces [4, 26] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [35, 40]: a joint with the sheet of faces [4, 27] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [35, 40] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 12992.000000000004,
+"warning": "Midsurface: the sheet of faces [15, 17]: a joint with the sheet of faces [4, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [15, 17]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 20]: a joint with the sheet of faces [4, 12] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 20]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 20]: a joint with the sheet of faces [4, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 20] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 12674.0,
+"warning": "Midsurface: the sheet of faces [11, 24] filled over 80.0 mm\u00b2 of openings that do not go straight through (in one face only, or closed or narrowing between the faces: a boss, rib, pocket or counterbore stands there): model that part separately; the sheet of faces [11, 24]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [11, 24]: a joint with the sheet of faces [4, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [11, 24]: a joint with the sheet of faces [4, 19] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [11, 24]: a joint with the sheet of faces [20, 22] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 22]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 22]: a joint with the sheet of faces [4, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 12100.0,
+"warning": "Midsurface: the sheet of faces [29, 31]: a joint with the sheet of faces [4, 25] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [29, 31]: a joint with the sheet of faces [4, 27] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 32]: a joint with the sheet of faces [4, 26] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 32]: a joint with the sheet of faces [4, 28] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [34, 36]: a joint with the sheet of faces [4, 25] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [34, 36]: a joint with the sheet of faces [4, 26] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [38, 40]: a joint with the sheet of faces [4, 27] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [38, 40]: a joint with the sheet of faces [4, 28] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 12075.000000000004,
+"warning": "Midsurface: the sheet of faces [16, 17]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 17]: a joint with the sheet of faces [4, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 20]: a joint with the sheet of faces [4, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 20]: a joint with the sheet of faces [4, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 22]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 22]: a joint with the sheet of faces [4, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 13227.000000000007,
+"warning": "Midsurface: the sheet of faces [23, 27]: a joint with the sheet of faces [4, 19] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [23, 27]: a joint with the sheet of faces [4, 21] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [24, 28]: a joint with the sheet of faces [4, 20] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [24, 28]: a joint with the sheet of faces [4, 22] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 35]: a joint with the sheet of faces [4, 19] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 35]: a joint with the sheet of faces [4, 20] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 35]: a joint with the sheet of faces [4, 21] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 35]: a joint with the sheet of faces [4, 22] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 35] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 11664.000000000011,
+"warning": "Midsurface: 2 faces [11, 13]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [26, 27]: a joint with the sheet of faces [4, 23] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [26, 27]: a joint with the sheet of faces [4, 24] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 30]: a joint with the sheet of faces [4, 24] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 30]: a joint with the sheet of faces [4, 25] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 32]: a joint with the sheet of faces [4, 23] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 32]: a joint with the sheet of faces [4, 25] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 12284.0,
+"warning": "Midsurface: the sheet of faces [19, 21]: a joint with the sheet of faces [4, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [19, 21]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 22]: a joint with the sheet of faces [4, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 22]: a joint with the sheet of faces [4, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [24, 26]: a joint with the sheet of faces [4, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [24, 26]: a joint with the sheet of faces [4, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 30]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 30]: a joint with the sheet of faces [4, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 12092.00000000001,
+"warning": "Midsurface: 1 faces [23]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [24, 26]: a joint with the sheet of faces [4, 20] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [24, 26]: a joint with the sheet of faces [4, 22] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [25, 27]: a joint with the sheet of faces [4, 21] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [29, 31]: a joint with the sheet of faces [4, 20] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [29, 31]: a joint with the sheet of faces [4, 21] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [33, 35]: a joint with the sheet of faces [4, 22] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 11754.000000000005,
+"warning": "Midsurface: the sheet of faces [26, 27]: a joint with the sheet of faces [4, 23] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [26, 27]: a joint with the sheet of faces [4, 24] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 30]: a joint with the sheet of faces [4, 24] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 30]: a joint with the sheet of faces [4, 25] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 32]: a joint with the sheet of faces [4, 23] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 32]: a joint with the sheet of faces [4, 25] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 11984.000000000002,
+"warning": "Midsurface: the sheet of faces [16, 17]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 17]: a joint with the sheet of faces [4, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 20]: a joint with the sheet of faces [4, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 20]: a joint with the sheet of faces [4, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 22]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 22]: a joint with the sheet of faces [4, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 13175.0,
+"warning": "Midsurface: the sheet of faces [23, 27]: a joint with the sheet of faces [4, 19] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [23, 27]: a joint with the sheet of faces [4, 21] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [24, 28]: a joint with the sheet of faces [4, 20] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [24, 28]: a joint with the sheet of faces [4, 22] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 35]: a joint with the sheet of faces [4, 19] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 35]: a joint with the sheet of faces [4, 20] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 35]: a joint with the sheet of faces [4, 21] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 35]: a joint with the sheet of faces [4, 22] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 35] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 11800.000000000005,
+"warning": "Midsurface: the sheet of faces [26, 27]: a joint with the sheet of faces [4, 23] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [26, 27]: a joint with the sheet of faces [4, 24] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 30]: a joint with the sheet of faces [4, 24] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 30]: a joint with the sheet of faces [4, 25] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 32]: a joint with the sheet of faces [4, 23] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 32]: a joint with the sheet of faces [4, 25] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 12054.0,
+"warning": "Midsurface: the sheet of faces [16, 17]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [16, 17]: a joint with the sheet of faces [4, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 20]: a joint with the sheet of faces [4, 14] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 20]: a joint with the sheet of faces [4, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 22]: a joint with the sheet of faces [4, 13] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [18, 22]: a joint with the sheet of faces [4, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 12700.000000000011,
+"warning": "Midsurface: the sheet of faces [20, 22]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 22]: a joint with the sheet of faces [4, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [23, 25]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [23, 25]: a joint with the sheet of faces [4, 18] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [23, 25]: a joint with the sheet of faces [4, 19] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [23, 25] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 11871.0,
+"warning": "Midsurface: the sheet of faces [26, 27]: a joint with the sheet of faces [4, 23] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [26, 27]: a joint with the sheet of faces [4, 24] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 30]: a joint with the sheet of faces [4, 24] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 30]: a joint with the sheet of faces [4, 25] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 32]: a joint with the sheet of faces [4, 23] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 32]: a joint with the sheet of faces [4, 25] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 12182.000000000007,
+"warning": "Midsurface: 1 faces [18]: in a pair that needs a decision and was not built; 1 pairs need a decision (see their notes); the sheet of faces [19, 21]: a joint with the sheet of faces [4, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [19, 21]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [20, 22]: a joint with the sheet of faces [4, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [24, 26]: a joint with the sheet of faces [4, 15] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [24, 26]: a joint with the sheet of faces [4, 16] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 30]: a joint with the sheet of faces [4, 17] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 13248.000000000004,
+"warning": "Midsurface: the sheet of faces [23, 27]: a joint with the sheet of faces [4, 19] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [23, 27]: a joint with the sheet of faces [4, 21] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [24, 28]: a joint with the sheet of faces [4, 20] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [24, 28]: a joint with the sheet of faces [4, 22] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 35]: a joint with the sheet of faces [4, 19] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 35]: a joint with the sheet of faces [4, 20] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 35]: a joint with the sheet of faces [4, 21] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 35]: a joint with the sheet of faces [4, 22] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [30, 35] runs on under a wall that starts at its edge and stops inside it: the two lie together there, but are not sewn",
+"bodies": 1
+},
+{
+"kind": "two crossing",
+"want": null,
+"area": 11866.000000000011,
+"warning": "Midsurface: the sheet of faces [26, 27]: a joint with the sheet of faces [4, 23] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [26, 27]: a joint with the sheet of faces [4, 24] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 30]: a joint with the sheet of faces [4, 24] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 30]: a joint with the sheet of faces [4, 25] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 32]: a joint with the sheet of faces [4, 23] was not made: no edge of this sheet lies along it, so the two sheets may not meet; the sheet of faces [28, 32]: a joint with the sheet of faces [4, 25] was not made: no edge of this sheet lies along it, so the two sheets may not meet",
+"bodies": 1
+}
+]
