@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"k41862w-chk","sha":"47ad67117c73545d4c14f9f543071fd627a953cb","rows":["chk41862","chk-sc41862","stub41862"]},{"run":"k41862w-ks","sha":"47ad67117c73545d4c14f9f543071fd627a953cb","rows":["ks41862","api41862","clip-ks41862","clip-api41862","geom41862","clip-geom41862"]},{"run":"k41862w-eng","sha":"47ad67117c73545d4c14f9f543071fd627a953cb","rows":["doc41862","eng41862","eng-new41862","ui41862"]},{"run":"k41862w-clip","sha":"47ad67117c73545d4c14f9f543071fd627a953cb","rows":["clip-doc41862"]},{"run":"k41862w-repo","sha":"47ad67117c73545d4c14f9f543071fd627a953cb","rows":["fmt-sc41862","x-fetch","panic","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
+        include: [{"run":"k35277y-chk","sha":"fa9b277607e58589bf5be2be8da6475e01f9775d","rows":["gate-chk-sc","gate-chk","panic","fmt-sc"]},{"run":"k35277y-ks","sha":"fa9b277607e58589bf5be2be8da6475e01f9775d","rows":["geom","sweep","ksc","MUST-FAIL-old-stop"]},{"run":"k35277y-doc","sha":"fa9b277607e58589bf5be2be8da6475e01f9775d","rows":["sketch","doc","io"]},{"run":"k35277y-eng","sha":"fa9b277607e58589bf5be2be8da6475e01f9775d","rows":["eng","eng-int","MUST-FAIL-old-step","MUST-FAIL-old-side"]},{"run":"k35277y-clip","sha":"fa9b277607e58589bf5be2be8da6475e01f9775d","rows":["clippy-sc","clippy"]},{"run":"k35277y-repo","sha":"fa9b277607e58589bf5be2be8da6475e01f9775d","rows":["x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -133,14 +133,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[20] }}
         working-directory: src
         run: $ROW 20
-      - name: ${{ matrix.rows[21] }}
-        if: ${{ !cancelled() && matrix.rows[21] }}
-        working-directory: src
-        run: $ROW 21
-      - name: ${{ matrix.rows[22] }}
-        if: ${{ !cancelled() && matrix.rows[22] }}
-        working-directory: src
-        run: $ROW 22
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end

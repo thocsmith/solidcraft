@@ -1,0 +1,3 @@
+sketch|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- --skip turned_copies_of_a_letter_share_one_answer
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- taper draft thin frame rational format link project sheet_surface own_curves_have_chords
+io|root|cargo test -p solidcraft-io --lib --no-fail-fast -- design
