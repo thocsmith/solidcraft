@@ -1,0 +1,7 @@
+eng|root|cargo test -p solidcraft-engine --lib --test integration --no-fail-fast -- loft redefine unit::schema
+red-co|root|sed -i 's/(Some(from), None) if from < sections.len() => from,/(Some(from), None) if from > sections.len() => from,/' crates/kernel-solidcore/src/surfaces.rs && sed -i 's/if old.is_some_and(|old| super::edit::stays_closed/if old.is_none() \\&\\& old.is_some_and(|old| super::edit::stays_closed/' crates/engine/src/cmd/features.rs && sed -i 's/if \*closed \\&\\& sections.iter().any(|s| s.body.is_some()/if sections.is_empty() \\&\\& *closed \\&\\& sections.iter().any(|s| s.body.is_some()/' crates/doc/src/eval_loft_shape.rs && test $(git diff --name-only | wc -l) = 3
+red-build|root|cargo test -p solidcraft-engine --lib --no-run
+red-ring-MUST-FAIL|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- a_closed_loft_through_half_a_ring_starts_at_any_section
+red-edit-MUST-FAIL|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- a_closed_lofts_editing_handles_stay_closed
+red-3d-MUST-FAIL|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- a_closed_surface_loft_through_3d_sketches_has_no_handles
+red-back|root|git restore . && git diff --exit-code

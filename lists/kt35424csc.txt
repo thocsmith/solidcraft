@@ -1,0 +1,13 @@
+fmt-sc|sc|cargo fmt --all --check
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- loft skin ring_walls full_breaks a_section_laid_over sweep:: an_error_making
+sc-ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- loft
+loft-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- sweep::
+loft-frames|sc|cargo test -p solidcore --test section_frames --no-fail-fast
+sc-clip|sc|cargo clippy -p solidcore-kernel -p solidcore-sweep -p solidcore-ops --all-targets --keep-going -- -D warnings
+panic|sc|python3 -I scripts/ci/check_panic_sites.py --base 0739957b85caa6ec0a4aa38714043a2ee84d98d2
+red-co|root|sed -i 's/if closed || e.is_unported_or_cancelled()/if e.is_unported_or_cancelled()/' solidcore/crates/solidcore-kernel/src/primitive/primitive_creation/p3/construct.rs && sed -i 's/^\( *\)SweepFailure::LoftClosedSectionsTooNear,/\1SweepFailure::LoftClosedWeights,/' solidcore/crates/solidcore-kernel/src/sweep/skin_closed.rs && test $(git diff --name-only | wc -l) = 2
+red-build|sc|cargo test -p solidcore-kernel --lib --no-run
+red-wall-MUST-FAIL|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- an_error_making_a_closed_wall_again
+red-near-MUST-FAIL|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- sections_nearer_than_the_knots_can_be
+red-back|root|git restore . && git diff --exit-code
