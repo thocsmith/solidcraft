@@ -860,7 +860,7 @@ fn crossings_that_are_one_place_split_a_curve_once() {
     let of = |splits: &[(f64, f64)]| one_each(splits.to_vec(), &long, 0.001);
     let on = [
         (0.0, 0.0),
-        (1.9, 0.08),
+        (1.9, 0.1),
         (2.0, 0.003),
         (45.0, 0.0),
         (90.0, 0.0),
@@ -870,7 +870,7 @@ fn crossings_that_are_one_place_split_a_curve_once() {
         (0.0, 0.0),
         (45.0, 0.0),
         (88.0, 0.003),
-        (88.1, 0.08),
+        (88.1, 0.1),
         (90.0, 0.0),
     ];
     assert_eq!(of(&back), [0.0, 45.0, 88.0, 90.0]);
