@@ -1,8 +1,0 @@
-sc-ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- loft sweep::
-sc-cases|sc|cargo test -p solidcore-ops --test kernel_cases --no-fail-fast -- loft
-loft-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- sweep::
-loft-frames|sc|cargo test -p solidcore --test section_frames --no-fail-fast
-red-turn|root|python3 ~/red35424sc.py turn
-red-build|sc|cargo test -p solidcore-ops --test ops --no-run
-red-turn-MUST-FAIL|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- a_closed_loft_starts_its_sections_alike
-red-back|root|git restore .
