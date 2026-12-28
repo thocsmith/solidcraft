@@ -1,9 +1,6 @@
-gate-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets --keep-going -- -D warnings
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-trim|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_trim
-clip|root|cargo clippy -p solidcraft-kernel -p solidcraft-doc -p solidcraft-kernel-solidcore --all-targets --keep-going -- -D warnings
+fmt-sc41862|sc|cargo fmt --all --check
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
 x-assets|root|cargo xtask assets

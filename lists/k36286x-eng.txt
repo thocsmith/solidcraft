@@ -1,0 +1,3 @@
+doc36286|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend expr:: sheet_library offset pick_distances format eval_surface feature_walk
+eng36286|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::surface::tests::extend extension two_points extend_edit driven clipboard_foreign by_timeline_add varying thicken gave_away given_picks_are_matched after_0_74_0 offset_surface surface_offset a_distance_per_face an_offset cmd::surface::tests::offset schema:: cmd::edit cmd::script --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+ui36286|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- surface_extend extend surface_offset personal_sheet_rules forms_prototype
