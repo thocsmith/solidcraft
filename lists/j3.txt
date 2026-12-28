@@ -1,11 +1,10 @@
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast -- trace edge_index_blends_match_point_picks every_entry_point_answers hostile_inputs
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- eval::surface stitch
-new|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- joined_sheets groups_come_in_the_order_of_their_names
-clip|root|cargo clippy -p solidcraft-smlib -p solidcraft-doc --all-targets -- -D warnings
-fmt-head|root|cargo fmt --all --check
-fmt-sc|sc|cargo fmt --all --check
+fmt35424|root|cargo fmt --all --check
+fmt-sc35424|sc|cargo fmt --all --check
+chk35424|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-chk35424|sc|cargo check --workspace --all-targets --keep-going --message-format short
+clip-sc35424|sc|cargo clippy -p solidcore-kernel -p solidcore-sweep -p solidcore-ops --all-targets --keep-going -- -D warnings
+kern35424|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- loft
+clip35424|root|cargo clippy -p solidcraft-kernel-api -p solidcraft-kernel -p solidcraft-feature-weld -p solidcraft-doc -p solidcraft-engine -p solidcraft-kernel-solidcore --all-targets --keep-going -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
