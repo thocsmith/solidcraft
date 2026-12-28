@@ -1,9 +1,10 @@
-clip-up|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings && cargo fmt --all --check
-to-low|root|git switch -q --detach d2fc920e1345936e90f7cdfda82f981cdc3dd44b
-clip-low|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings && cargo fmt --all --check
-to-up|root|git switch -q --detach 50cec2d1af89beb95e5aad65a902c01f18e0f489
+# commit for kci.sh (no row): git checkout -q --detach d3294a2a958b67c09287de1ebaa67be66e859614
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
-x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main || { git merge --abort; exit 1; }
+clip-sc|sc|cargo clippy --workspace --all-targets --keep-going -- -D warnings
+clip|root|cargo clippy --workspace --all-targets --keep-going -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
+panic|sc|bash ~/drafts-panic-sites.sh
 fmt|root|cargo fmt --all --check
 x-assets|root|cargo xtask assets
 x-icons|root|cargo xtask icons

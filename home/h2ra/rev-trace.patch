@@ -1,0 +1,13 @@
+diff --git a/crates/smlib/src/trim.rs b/crates/smlib/src/trim.rs
+index db1ae59f14c..8e9d932339c 100644
+--- a/crates/smlib/src/trim.rs
++++ b/crates/smlib/src/trim.rs
+@@ -189,7 +189,7 @@ impl Brep {
+             if let (false, Some(params)) = (keep.corners.is_empty(), params.as_object_mut()) {
+                 params.insert("kept".into(), trace::picks(self, trace::PickKind::NearestEdge, keep.corners, tolerance));
+             }
+-            if let (true, Some(params)) = (keep.geodesics_only, params.as_object_mut()) {
++            if let (true, Some(params)) = (false && keep.geodesics_only, params.as_object_mut()) {
+                 params.insert("geodesics_only".into(), json!(true));
+             }
+             params
