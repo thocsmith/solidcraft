@@ -55,6 +55,26 @@ pub fn lies(s: &Sample, on: f64) -> Option<Lies> {
     samples.first().and_then(|s| k::lies(s, on))
 }
 
+/// Points along the polyline `way` where it runs over the faces, however short that stretch is of
+/// the whole ([`k::stretch_over`]); `feet` gives the sample at a point of it. `None` where no
+/// stretch longer than `on` is found.
+#[must_use]
+pub fn stretch_over(
+    way: &[[f64; 3]],
+    on: f64,
+    mut feet: impl FnMut([f64; 3]) -> Sample,
+) -> Option<Vec<[f64; 3]>> {
+    let way: Vec<Vec3> = way.iter().copied().map(vec).collect();
+    let points = k::stretch_over(&way, on, |p| {
+        let s = feet(arr(p));
+        k::Sample {
+            at: vec(s.at),
+            feet: s.feet.iter().map(|(p, n)| (vec(*p), vec(*n))).collect(),
+        }
+    })?;
+    Some(points.into_iter().map(arr).collect())
+}
+
 /// Whether the faces turn back from the sweep along the unit direction `dir` somewhere on the
 /// curve ([`k::turns_back`]).
 #[must_use]

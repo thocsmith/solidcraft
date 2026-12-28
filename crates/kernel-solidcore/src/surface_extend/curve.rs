@@ -30,7 +30,7 @@
 use solidcraft_geom::prelude::*;
 use std::collections::BTreeSet;
 
-use solidcore_ops::curve_spread::{Piece, Reading};
+use solidcore_ops::curve_spread::{Piece, Reading, Spread};
 use solidcore_ops::extend::{ExtendRefusal, FLAT_RUN_OFF_OF_A_TRIMMED_EDGE};
 use solidcore_ops::measure::Toward;
 use solidcore_ops::ruled_strip::{Reach, far_tolerance};
@@ -433,10 +433,17 @@ fn off_the_curve(body: &Body, out: &Body, tool: &SplitTool, chain: &[PathSeg]) -
     let spread = solidcore_ops::curve_spread::spread(&new, &curve, &how)
         .map_err(|e| failed("the new edge's distance from the curve", e.to_string()))?
         .ok_or_else(|| KernelError::Failed("extend: the new edge's distance from the curve could not be measured".into()))?;
-    let beside = spread.beside.filter(|s| s.distance + spread.within > told);
-    let beside = beside.map(|s| ExtendNote::PassesCurveBy { distance: s.distance, at: Vec3::from(s.at) });
+    let beside = passes_by(&spread, told);
     let past = spread.past.map(|s| ExtendNote::RunsPastCurveEnd { distance: s.distance, at: Vec3::from(s.at) });
     Ok(beside.into_iter().chain(past).collect())
+}
+
+/// What is to be said of the gap `spread` tells beside the curve, where it may be more than `told`: the
+/// largest it can be, which is the largest measured and what the measuring may have missed.
+fn passes_by(spread: &Spread, told: f64) -> Option<ExtendNote> {
+    let s = spread.beside?;
+    let distance = s.distance + spread.within;
+    (distance > told).then(|| ExtendNote::PassesCurveBy { distance, at: Vec3::from(s.at) })
 }
 
 /// Points along an edge that tell whether it was one of the sheet's own ([`new_edges`]).
