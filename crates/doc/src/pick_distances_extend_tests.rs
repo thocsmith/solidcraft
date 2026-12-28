@@ -121,6 +121,9 @@ fn distances_that_read_otherwise_in_new_units_are_dropped_with_a_warning() {
         ("6 mm", "1/4", false),
         ("(w - 1) / 4", "6 mm", false),
         ("6 mm", "(w - 1) / 4", false),
+        // (1 mm in both while `w` is 1)
+        ("1 mm + (w - 1)", "6 mm", false),
+        ("6 mm", "1 mm + (w - 1)", false),
     ] {
         let mut d = each();
         d.units = "in".into();
@@ -304,6 +307,37 @@ fn distances_that_read_a_name_an_older_build_gave_away_are_dropped_with_a_warnin
     let [b, c] = opened.load_warnings.as_slice() else { panic!("{:?}", opened.load_warnings) };
     assert!(b.starts_with("B: depends on `z`, which was a size of A ") && b.contains("(5 mm, z / 2 to 12 mm)"), "{b}");
     assert!(c.starts_with("C: depends on `z`, which was a size of A ") && c.contains("(5 mm, 10 mm to z / 2)"), "{c}");
+}
+
+/// A Surface Extend given on its own as an older build wrote it, with no names for its distances of
+/// its edges' own, `y` (10) and `z` (`y + 2 mm`, at the varying one's end): they get those they were saved
+/// under in a design that has them free. Where another parameter is `y` they are dropped, as `y + 2 mm`
+/// would read that; where one is `z`, which nothing reads, that one is left without a name.
+#[test]
+fn distances_given_on_their_own_get_their_names_back_or_are_dropped_before_the_step_goes_in() {
+    let mut d = each();
+    if let FeatureKind::SurfaceExtend { varying, .. } = &mut d.features[0].kind {
+        varying[0].places.then[0].size = "y + 2 mm".into();
+    }
+    d.features[0].param_names = ["d1", "y", "z"].map(String::from).to_vec();
+    let mut f = saved(&d)["features"][0].clone();
+    f["param_names"] = json!(["d1"]);
+    let saved_with: crate::SavedWith = serde_json::from_value(f.as_object_mut().unwrap().remove("distances_saved_with").unwrap()).unwrap();
+    for (taken, names, kept) in [("", &["d1", "y", "z"][..], true), ("z", &["d1", "y", ""], true), ("y", &["d1"], false)] {
+        let mut feature: crate::Feature = serde_json::from_value(f.clone()).unwrap();
+        assert!(crate::settle_recorded(&mut feature, saved_with.clone()).is_none(), "{taken}");
+        let mut into = Document::new("Other");
+        if !taken.is_empty() {
+            into.set_param(taken, "30", Some("mm"), None).unwrap();
+        }
+        let dropped = crate::settle_recorded_in(&into, &[], &mut feature, saved_with.inputs.clone().unwrap());
+        assert_eq!(dropped.is_none(), kept, "{taken}: {dropped:?}");
+        assert!(dropped.is_none_or(|said| said.contains("depends on `y`") && said.contains("are dropped")), "{taken}");
+        assert_eq!(feature.param_names, names, "{taken}");
+        let FeatureKind::SurfaceExtend { edge_distances, varying, .. } = &feature.kind else { panic!("{taken}") };
+        assert_eq!((edge_distances.is_empty(), varying.is_empty()), (!kept, !kept), "{taken}");
+        into.insert_feature(feature, Vec::new()).unwrap_or_else(|e| panic!("{taken}: {e}"));
+    }
 }
 
 /// A Surface Extend given on its own (`timeline.add`), as its file has it, keeps its distances in

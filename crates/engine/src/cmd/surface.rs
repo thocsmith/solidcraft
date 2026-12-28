@@ -13947,6 +13947,41 @@ mod tests {
         assert!(!after[1].is_empty() && !before.contains(&after[1]), "{before:?}, then {after:?}");
     }
 
+    /// An edit of a Surface Extend that lists the same distance for every edge keeps each pick's own
+    /// name, which another feature may read, and the names go with their picks. The 20 × 20 sheet,
+    /// x = 20 by 5 and y = 20 by 10, given 5 and 5 has the area 400 + 2·100 + 25 = 625, and a box as
+    /// long as y = 20's distance holds 5·5·5 = 125. That distance made 1 by its name, it is
+    /// 400 + 100 + 20 + 5 = 525, and 1·5·5 = 25. One distance for all is one name.
+    #[test]
+    fn extend_edit_with_a_list_of_equal_distances_keeps_each_picks_name() {
+        let mut s = Session::default();
+        sheet_20(&mut s);
+        let edges = json!([[20, 10, 0], [10, 20, 0]]);
+        run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": edges, "distance": [5, 10], "name": "Each"}));
+        let names = |s: &Session| s.doc.find_feature("Each").unwrap().param_names.clone();
+        let [first, second] = <[String; 2]>::try_from(names(&s)[..2].to_vec()).unwrap();
+        run(&mut s, "solid.box", json!({"length": second, "width": 5, "height": 5, "corner": [0, 50, 0], "body_name": "Follows"}));
+        let edit = |s: &mut Session, edges: &Value, distance: Value| {
+            let params = json!({"body": "Sheet", "edges": edges, "distance": distance});
+            run(s, "timeline.redefine", json!({"feature": "Each", "command": "surface.extend", "params": params}));
+        };
+        edit(&mut s, &edges, json!([5, 5]));
+        assert_eq!(names(&s)[..2], [first.clone(), second.clone()]);
+        assert!((area(&s, "Sheet") - 625.0).abs() < 1e-9, "{}", area(&s, "Sheet"));
+        assert!((volume(&s, "Follows") - 125.0).abs() < 1e-9, "{}", volume(&s, "Follows"));
+        edit(&mut s, &json!([[10, 20, 0], [20, 10, 0]]), json!([5, 5]));
+        assert_eq!(names(&s)[..2], [second.clone(), first]);
+        run(&mut s, "parameters.change", json!({"name": second, "expression": "1 mm"}));
+        assert!((area(&s, "Sheet") - 525.0).abs() < 1e-9 && (volume(&s, "Follows") - 25.0).abs() < 1e-9, "{}", area(&s, "Sheet"));
+        let follows = s.model.state().body("Follows").unwrap().feature;
+        run(&mut s, "timeline.delete", json!({"features": [follows]}));
+        edit(&mut s, &edges, json!(3));
+        // 400 + 2·60 + 9
+        assert!((area(&s, "Sheet") - 529.0).abs() < 1e-9, "{}", area(&s, "Sheet"));
+        let one = s.doc.find_feature("Each").unwrap();
+        assert!(matches!(&one.kind, FeatureKind::SurfaceExtend { edge_distances, .. } if edge_distances.is_empty()), "{:?}", one.kind);
+    }
+
     /// Edit Feature of a Surface Extend with a distance per edge (#34041): the window gives the
     /// picks back where they are shown, and one distance, the first pick's. While that box is left
     /// as it is, each distance stays with the pick it was set on, and so does its parameter's
@@ -14145,10 +14180,10 @@ mod tests {
 
     /// Each edge keeps its own distance where a change before the extension moves it (#37145): a
     /// wall 40 high standing on z = `z0`, its top picked at 10 mm and its bottom at 4 mm, runs from
-    /// `z0` − 4 to `z0` + 50. At `z0` = 40 the bottom lies where the top was picked. An edit at
-    /// `z0` = 20 that leaves the box at 10 mm and picks both edges where they are now has no pick
-    /// left on the saved points: both take the box's 10 (10 to 70), with a warning that the
-    /// bottom's 4 is dropped.
+    /// `z0` − 4 to `z0` + 50. At `z0` = 40 the bottom lies where the top was picked. The window gives
+    /// both picks where their edges are now (`extend_picks_now`): sent back with the box left at 10 mm,
+    /// each keeps its own. An edit at `z0` = 20 that picks the bottom at another point of it instead
+    /// gives both the box's 10 (10 to 70), with a warning that the bottom's 4 is dropped.
     #[test]
     fn extend_distances_follow_their_edges_through_a_parameter_change() {
         let mut s = Session::default();
@@ -14172,9 +14207,32 @@ mod tests {
             assert_eq!(r["errors"], json!([]), "z0 = {z0}: {r}");
             stands(&s, z - 4.0, z + 50.0);
         }
-        let params = json!({"body": "Sheet", "edges": [[50, 8, 60], [50, 8, 20]], "distance": "10 mm"});
-        let reply = run(&mut s, "timeline.redefine", json!({"feature": "Each", "command": "surface.extend", "params": params}));
-        let said = "the edge picked at (50, 8, 0) is picked at another point now: its own distance, 4 mm, is dropped for 10 mm";
+        let edit = |s: &mut Session, edges: Vec<cad_values::Vec3>| {
+            let edges: Vec<Value> = edges.iter().map(|p| json!([p.x, p.y, p.z])).collect();
+            let params = json!({"body": "Sheet", "edges": edges, "distance": "10 mm"});
+            run(s, "timeline.redefine", json!({"feature": "Each", "command": "surface.extend", "params": params}))
+        };
+        let window = |s: &Session| -> Vec<cad_values::Vec3> {
+            let f = s.doc.find_feature("Each").unwrap();
+            let FeatureKind::SurfaceExtend { edges, .. } = &f.kind else { panic!("an extension") };
+            let before = s.model.state_before(f.id);
+            solidcraft_doc::extend_picks_now(before.body("Sheet").unwrap(), &f.edge_names, edges).iter().map(|p| p.0).collect()
+        };
+        for (z0, z) in [("40 mm", 40.0), ("20 mm", 20.0)] {
+            run(&mut s, "parameters.change", json!({"name": "z0", "expression": z0}));
+            let picks = window(&s);
+            assert!((picks[0].z - z - 40.0).abs() < 1e-6 && (picks[1].z - z).abs() < 1e-6, "{picks:?}");
+            let reply = edit(&mut s, picks);
+            assert!(reply.get("warning").is_none(), "z0 = {z0}: {reply}");
+            stands(&s, z - 4.0, z + 50.0);
+        }
+        let mut picks = window(&s);
+        let before = s.model.state_before(s.doc.find_feature("Each").unwrap().id);
+        let edges = before.body("Sheet").unwrap().body.edge_polylines(1e-3).unwrap();
+        let bottom = edges.iter().find(|line| line.iter().all(|p| (p.z - 20.0).abs() < 1e-6)).unwrap();
+        picks[1] = bottom[1];
+        let reply = edit(&mut s, picks);
+        let said = "is picked at another point now: its own distance, 4 mm, is dropped for 10 mm";
         assert!(reply["warning"].as_str().unwrap_or_default().contains(said), "{reply}");
         stands(&s, 10.0, 70.0);
     }

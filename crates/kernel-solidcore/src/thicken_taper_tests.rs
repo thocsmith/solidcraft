@@ -162,6 +162,21 @@ fn a_taper_steep_across_the_sheet_is_read_along_it() {
     assert!(rel(volume, 75.0) < 1e-9, "{volume}");
 }
 
+/// On a sheet through the origin with normal (0.6, 0.8, 0), 20 square, the thickness from 1 at its
+/// point (8, −6, 0) to 1e13 at (14, 2, 0), 10 off it along the normal, changes by 1e12 per mm square to
+/// the sheet: it is 1 all over it, and rounding makes some thousandths of that. Refused, where one to
+/// 1000 is the constant slab of 1: 400 mm³.
+#[test]
+fn a_taper_too_steep_across_a_turned_sheet_is_refused() {
+    let plane = Plane::from_normal(v(0.0, 0.0, 0.0), v(0.6, 0.8, 0.0)).unwrap();
+    let sheet = crate::patch_region(&plane, &Region2 { outer: square_loop([-10.0, -10.0], [10.0, 10.0]), holes: vec![] }).unwrap();
+    let thicken = |last: f64| thicken_tapered(&sheet, v(8.0, -6.0, 0.0), 1.0, v(14.0, 2.0, 0.0), last, false);
+    let volume = measure(&thicken(1000.0).unwrap()).unwrap().volume;
+    assert!(rel(volume, 400.0) < 1e-9, "{volume}");
+    let e = thicken(1e13).unwrap_err();
+    assert!(matches!(&e, KernelError::Invalid(m) if m.contains("too steeply across the sheet")), "{e}");
+}
+
 /// A wall is cut from a slab twice its thickest, and past 500 m from one of the 1000 m Thicken takes.
 /// A sheet 200 m square, 400 m thick on one side to 600 m on the other, holds 2e5·2e5·5e5 = 2e16 mm³;
 /// 400 m to 1200 m is refused as 1200 m is.

@@ -10,6 +10,7 @@
 
 use cad_values::Vec3;
 
+use crate::values::Aabb3;
 use crate::vec_geom::Vec3Geom as _;
 
 /// A thickness `from_thickness` at `from` changing at a constant rate to `to_thickness` at `to`.
@@ -89,14 +90,35 @@ impl ThicknessRamp {
     /// plane, and it is given at the foot of [`ThicknessRamp::from`] on the plane. Its slope lies in
     /// the plane, so what a flat sheet's thickness runs over is read there, however steep this ramp
     /// is across it: 1 at the origin to 1e13 at (−1e-12, 0, 10) is 1 − x/10 on XY.
+    ///
+    /// `None` where rounding may turn the thickness by more than 1e-6 on the part of the plane in
+    /// `over`: the part of the gradient along the normal, taken away, leaves some roundings of the
+    /// whole gradient behind, and the thickness at the foot is the difference of two that may be
+    /// large. With a normal along an axis nothing is left behind (the gradient's other parts are
+    /// not touched), so only the second counts.
     #[must_use]
-    pub fn over_plane(&self, origin: Vec3, normal: Vec3) -> ThicknessRamp {
-        let from = self.from - normal * (self.from - origin).dot(normal);
-        ThicknessRamp {
-            from,
-            from_thickness: self.at(from),
-            gradient: self.gradient - normal * self.gradient.dot(normal),
-        }
+    pub fn over_plane(&self, origin: Vec3, normal: Vec3, over: &Aabb3) -> Option<ThicknessRamp> {
+        const MOST: f64 = 1e-6;
+        const ROUNDINGS: f64 = 8.0;
+        let height = (self.from - origin).dot(normal);
+        let across = self.gradient.dot(normal);
+        let along_an_axis = [normal.x, normal.y, normal.z]
+            .iter()
+            .all(|part| *part == 0.0 || part.abs() == 1.0);
+        let taken_away = if along_an_axis {
+            (height * across).abs()
+        } else {
+            let far = (over.min - origin).len().max((over.max - origin).len());
+            let rate = self.slope().map_or(0.0, |(_, rate)| rate);
+            // (a corner of the box is at most the two named ones' distances away)
+            rate * (self.from.len() + origin.len() + 2.0 * far)
+        };
+        let known = ROUNDINGS * f64::EPSILON * taken_away <= MOST;
+        known.then(|| ThicknessRamp {
+            from: self.from - normal * height,
+            from_thickness: self.from_thickness - height * across,
+            gradient: self.gradient - normal * across,
+        })
     }
 
     /// The skin over a flat sheet: the sheet's plane through `origin` with unit normal `normal`,
@@ -133,7 +155,7 @@ mod tests {
         for z in [0.0, 2.0] {
             let steep =
                 ThicknessRamp::new(v(0.0, 0.0, z), 1.0, v(-1e-12, 0.0, z + 10.0), 1e13).unwrap();
-            let on = steep.over_plane(v(5.0, 5.0, z), up);
+            let on = steep.over_plane(v(5.0, 5.0, z), up, &around()).unwrap();
             let (dir, rate) = on.slope().unwrap();
             assert!(
                 (dir + v(1.0, 0.0, 0.0)).len() < 1e-15 && (rate - 0.1).abs() < 1e-12,
@@ -142,7 +164,39 @@ mod tests {
             assert!((on.at(v(20.0, 7.0, z)) + 1.0).abs() < 1e-11);
         }
         let along = ThicknessRamp::new(v(0.0, 0.0, 0.0), 1.0, v(20.0, 0.0, 0.0), 3.0).unwrap();
-        assert_eq!(along.over_plane(v(5.0, 5.0, 0.0), up), along);
+        assert_eq!(
+            along.over_plane(v(5.0, 5.0, 0.0), up, &around()),
+            Some(along)
+        );
+    }
+
+    /// The box from −20 to 20 each way.
+    fn around() -> Aabb3 {
+        Aabb3 {
+            min: v(-20.0, -20.0, -20.0),
+            max: v(20.0, 20.0, 20.0),
+        }
+    }
+
+    /// On the plane through the origin with normal (0.6, 0.8, 0), which holds (8, −6, 0), the ramp
+    /// from 1 there to 1 + r at (14, 2, 0), that point moved 10 along the normal, is 1 everywhere:
+    /// all of its gradient is across the plane. For r = 999 it is found to be 1 at (8, −6, 7) and
+    /// (−8, 6, 0). For r = 1e13 the rate is 1e12 per unit, and one rounding of it, 2e-4, makes some
+    /// thousandths over the 20 units from one point to the other: refused. So is a point given 0.1 above
+    /// XY with a rate of 1e12 along Z, whose thickness on XY is 1 − 1e11, known to about 1e-5 only.
+    #[test]
+    fn a_ramp_too_steep_across_a_plane_to_be_known_on_it_is_refused() {
+        let (o, normal) = (v(0.0, 0.0, 0.0), v(0.6, 0.8, 0.0));
+        let ramp = |r: f64| {
+            ThicknessRamp::new(v(8.0, -6.0, 0.0), 1.0, v(14.0, 2.0, 0.0), 1.0 + r).unwrap()
+        };
+        let on = ramp(999.0).over_plane(o, normal, &around()).unwrap();
+        for p in [v(8.0, -6.0, 7.0), v(-8.0, 6.0, 0.0)] {
+            assert!((on.at(p) - 1.0).abs() < 1e-9, "{}", on.at(p));
+        }
+        assert_eq!(ramp(1e13).over_plane(o, normal, &around()), None);
+        let above = ThicknessRamp::new(v(0.0, 0.0, 0.1), 1.0, v(0.0, 0.0, 10.1), 1e13).unwrap();
+        assert_eq!(above.over_plane(o, v(0.0, 0.0, 1.0), &around()), None);
     }
 
     /// The issue's ramp: 1 at x = 0 rising to 3 at x = 20 grows by 2/20 = 0.1 per unit along +X,

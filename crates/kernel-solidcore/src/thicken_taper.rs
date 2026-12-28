@@ -30,7 +30,8 @@ const NO_THICKNESS: f64 = 1e-9;
 ///
 /// # Errors
 /// [`KernelError::Invalid`] for a point or thickness not finite, the two points one, a thickness
-/// that reaches zero or changes sign on the sheet, and (not supported yet) a sheet whose faces
+/// that reaches zero or changes sign on the sheet, one that changes so steeply across the sheet that it is
+/// not known on it ([`ThicknessRamp::over_plane`]), and (not supported yet) a sheet whose faces
 /// are not all on one plane; the constant slab's and the cut's refusals; [`KernelError::Failed`]
 /// where part of the sheet would be missing from the wall, as [`crate::thicken`] has it.
 pub fn thicken_tapered(body: &Body, from: Vec3, from_thickness: f64, to: Vec3, to_thickness: f64, symmetric: bool) -> Result<Body> {
@@ -39,7 +40,15 @@ pub fn thicken_tapered(body: &Body, from: Vec3, from_thickness: f64, to: Vec3, t
         .ok_or_else(|| KernelError::Invalid("Thicken: a thickness that varies needs two different points and finite thicknesses".into()))?;
     // On a flat sheet only the thickness along it counts, however steep the ramp is across it.
     let flat = flat_sheet_plane(body);
-    let ramp = flat.as_ref().map_or(ramp, |plane| ramp.over_plane(plane.origin, plane.normal()));
+    let ramp = match &flat {
+        Ok(plane) => ramp.over_plane(plane.origin, plane.normal(), &body.outline_bounds()).ok_or_else(|| {
+            KernelError::Invalid(
+                "Thicken: the thickness changes too steeply across the sheet to be told on it: give the two thicknesses at points on the sheet"
+                    .into(),
+            )
+        })?,
+        Err(_) => ramp,
+    };
     let reach = match ramp.slope() {
         Some((dir, _)) => crate::measure::levels_along_direction(body, ramp.from(), dir)?,
         None => [0.0, 0.0],
