@@ -1,7 +1,10 @@
 chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-kern-trim|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_trim splitface surface_extend
-cli|root|cargo build -p solidcraft-cli
-clip|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings
+sc-layers|sc|cargo xtask layers
+sc-clip|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+sc-moved|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- proved_pcurve curve::from_parameters
+sc-trim|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- split_at trim parameter_line
+fmt-sc|sc|cargo fmt --all --check
+reg|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- registration tools::
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
