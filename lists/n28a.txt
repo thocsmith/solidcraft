@@ -1,5 +1,0 @@
-sc-newA|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- geom::curve_sweep query::curve_spread query::ring_apart eval::leaving
-sc-opsA|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- curve_spread curve_sweep trim:: split::
-kernA|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend splitface surface_trim surface_split
-engA|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend up_to split_face
-docA|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- eval_surface
