@@ -731,7 +731,7 @@ fn screw_sweep_meets_a_coaxial_cylinder_along_exact_helices() {
                 continue;
             };
             for u in edges {
-                let points = match &u.pcurve {
+                let points = match &*u.pcurve {
                     Curve2::Spline { points, .. } => points.len(),
                     Curve2::RationalSpline { homogeneous, .. } => homogeneous.len(),
                 };
@@ -744,7 +744,7 @@ fn screw_sweep_meets_a_coaxial_cylinder_along_exact_helices() {
                 let helix = matches!(
                     record.edges[u.edge as usize]
                         .nurbs
-                        .as_ref()
+                        .as_deref()
                         .unwrap_or(&record.edges[u.edge as usize].curve),
                     solidcore_record::brep::Curve::RationalSpline { .. }
                 );
@@ -3605,13 +3605,18 @@ fn a_strip_on_a_line_is_left_out_beside_one_on_fewer_knots() {
     }
 }
 
-/// A strip between curves almost on one line (tangency-labs/solidcraft#32998) beside a square one:
-/// fewer knots (tangency-labs/solidcraft#34057) may move a curve by half the zone tolerance, 1e-5,
-/// that a strip on a line is told by. As in the test above, but the piece that slides by 10 along
-/// itself is a cubic with knots of its own whose middle is off the line by `bow` (its two middle
-/// control points by 4/3 of that). Well inside the tolerance its strip is left out on either
-/// knots; about the tolerance either may keep it, thin as it is. What is built, and passes the
-/// check, on the exact union is so on fewer knots too, the area 60 within what such a strip adds.
+/// A strip between curves almost on one line (tangency-labs/solidcraft#32998) beside a square one is
+/// treated the same on fewer knots (tangency-labs/solidcraft#34057). As in the test above, but the
+/// piece that slides by 10 along itself is a cubic with knots of its own whose middle is off the
+/// line by `bow` (its two middle control points by 4/3 of that). The strip is left out where the
+/// skin's control points lie within the tolerance, 1e-5, of the line, and how far they stand off
+/// depends on the knots: on the exact union of both sections' (0.2, 0.35, 0.45, 0.6 and 0.7) by
+/// 1.01667 `bow` at most, on 0.2 and 0.7 alone by 1.14667 `bow`. For 9e-6 that is 9.15e-6 and
+/// 1.032e-5: left out on the one, kept on the other as a wall folded over itself that no check
+/// passes. The curve is the same, 9e-6 from the line, so the strip has no area and leaving it out is
+/// right. So a column this near a line keeps its knots, and both forms leave the strip out as long as
+/// 1.01667 `bow` is under 1e-5. Beyond that both give one answer, whichever it is; what is built and
+/// passes the check has the area 60 within what such a strip adds.
 #[test]
 fn a_strip_on_a_line_or_almost_is_no_harder_on_fewer_knots() {
     use solidcore_ops::sweep::{loft_sheet_leaving, UnitedKnots};
@@ -3625,7 +3630,7 @@ fn a_strip_on_a_line_or_almost_is_no_harder_on_fewer_knots() {
         ]
     };
     for bow in [
-        1e-7, 1e-6, 2e-6, 4e-6, 7e-6, 9e-6, 1.1e-5, 1.5e-5, 2e-5, 4e-5,
+        1e-7, 1e-6, 2e-6, 4e-6, 7e-6, 9e-6, 9.5e-6, 1.1e-5, 1.5e-5, 2e-5, 4e-5,
     ] {
         let sections = [
             section(0.0, bow, [&[0.2, 0.45, 0.7], &[0.25, 0.5, 0.75]]),
@@ -3638,14 +3643,15 @@ fn a_strip_on_a_line_or_almost_is_no_harder_on_fewer_knots() {
             sound.then(|| (b.area(1e-9).unwrap(), sources))
         });
         let [fewer, given] = &made;
-        assert!(fewer.is_some() || given.is_none(), "{bow:e}: {made:?}");
+        let left_in = |b: &Option<(f64, _)>| b.as_ref().map(|(_, sources)| sources.clone());
+        assert_eq!(left_in(fewer), left_in(given), "{bow:e}: {made:?}");
         for (area, sources) in made.iter().flatten() {
             assert!((area - 60.0).abs() < 100.0 * bow + 1e-7, "{bow:e}: {area}");
-            if bow <= 4e-6 {
+            if bow <= 9.5e-6 {
                 assert_eq!(sources, &Some(vec![vec![1, 3]]), "{bow:e}");
             }
         }
-        if bow <= 4e-6 {
+        if bow <= 9.5e-6 {
             assert!(fewer.is_some() && given.is_some(), "{bow:e}: {made:?}");
         }
     }
@@ -6573,7 +6579,7 @@ fn a_partial_revolve_s_annular_faces_have_the_sector_area_at_every_angle() {
                         panic!("{case}, face {f}: a vertex loop");
                     };
                     for e in edges {
-                        let (exact_drop, what) = match &e.pcurve {
+                        let (exact_drop, what) = match &*e.pcurve {
                             Curve2::Spline { knots, points } => {
                                 (knots.len() == points.len() + 2, "spline")
                             }

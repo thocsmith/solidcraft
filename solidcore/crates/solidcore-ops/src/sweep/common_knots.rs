@@ -23,6 +23,12 @@
 //! is built to choose them, and only that chooses. Frames that can't be read there are refused, not
 //! read on the other rows.
 //!
+//! A strip between two sections that lie on one straight line has no area and gets no face
+//! (tangency-labs/solidcraft#32998). The skin tells it by its control points, which other knots
+//! move: fewer of them stand farther off the same curve. So a column that comes near a line
+//! between two sections ([`strip_near_a_line`]) keeps its rows as given, and with them main's
+//! answer.
+//!
 //! A design saved before this keeps the exact union ([`UnitedKnots`], which the application
 //! passes for a loft it marked), in every column or in the rational ones: what was made on its
 //! net (an Edit Face's field) still finds it.
@@ -33,16 +39,20 @@
 //! from one section (two lofts that share it, or a loft and an extrusion of it) then have edges
 //! within the zone tolerance of each other, which every kernel comparison takes as one.
 
-use solidcore::geom::tol::{context_approx_tol_3d, SmallTopoType};
+use solidcore::geom::tol::{context_approx_tol_3d, context_zone_tol_3d, SmallTopoType};
 use solidcore::geom::vector3d::Vec3;
 use solidcore::kernel::{CancelToken, Kernel};
 use solidcore::nurbs::crv_basic::Curve as NurbCurve;
 use solidcore::nurbs::crv_common_knots::{common_knots_within, points_and_weights};
+use solidcore::nurbs::knots::Side;
 use solidcore::nurbs::math::{CPoint, NOW};
 use solidcore::sweep::skin_ends::chord_length_section_params;
 use solidcore::SolidError;
 
-use super::{flat_len, nurbs, Curve, Out, UnitedKnots, CURVE_MAX_POINTS, FLAT_MAX_LEN, MAX_CURVES};
+use super::{
+    flat_len, nurbs, points_on_a_line, Curve, Out, UnitedKnots, CURVE_MAX_POINTS, FLAT_MAX_LEN,
+    MAX_CURVES,
+};
 use crate::Error;
 
 const OP: &str = "solidcore_ops::sweep::common_knots";
@@ -193,7 +203,8 @@ fn within_parse_budget(all: &[Curve], curves: usize, reals: usize) -> bool {
 /// `all` (the sections' curves, section by section, `columns` to a section, lines already NURBS
 /// lines) with each column of B-splines, rational or not, put on common knots where the kernel
 /// finds knots every curve of the column lets go of within the approximation tolerance. A column
-/// with a [`Curve::Arc`], one `united` leaves on the exact union, a column where nothing goes or
+/// with a [`Curve::Arc`], one `united` leaves on the exact union, one that comes near a straight line
+/// between two of its sections ([`strip_near_a_line`]), a column where nothing goes or
 /// nothing is proved, and a column the kernel fails on keep their curves as given: the exact
 /// union the skin makes of them, as before, and so does a column whose result has more points
 /// than a curve may (its union did). A curve put on common knots keeps the end points and end
@@ -220,6 +231,7 @@ fn on_common_knots(
     }
     let mut common: Option<Vec<Curve>> = None;
     let tol = context_approx_tol_3d(k, None, SmallTopoType::NormalSize);
+    let near = context_zone_tol_3d(k, None, SmallTopoType::NormalSize) + tol;
     for col in 0..columns {
         k.check_cancelled(OP)?;
         let column = || all.iter().skip(col).step_by(columns);
@@ -230,6 +242,9 @@ fn on_common_knots(
             continue;
         };
         let (given, scales): (Vec<NurbCurve>, Vec<f64>) = taken.into_iter().unzip();
+        if strip_near_a_line(&given, near) {
+            continue;
+        }
         let made = match common_knots_within(&given, tol, k.cancel_token()) {
             Ok(Some(made))
                 if made
@@ -281,6 +296,42 @@ fn has_weights(c: &Curve) -> bool {
         Curve::Arc { .. } => true,
         Curve::Nurbs { points, .. } => points.iter().any(|p| p[3] != 1.0),
     }
+}
+
+/// How far points within some distance of a line may lie from the line through the first of them
+/// and the one farthest from it, in that distance `e`. With the two `s` apart along the line, a
+/// third is at `r s` from the first, `r^2 <= 1 + (2 e / s)^2`. From `s = 2 e` on that is at most 2,
+/// and the third lies within `e + (|1 - r| + |r|) e < 4.9 e` of the line through the two; below it
+/// every point is within `sqrt(8) e` of the first.
+const OFF_THE_CHORD: f64 = 5.0;
+
+/// Whether two neighbouring sections of a column (its curves `given`, in order) may lie within
+/// `near` of one straight line: whether the points at their knots and halfway between them do
+/// ([`OFF_THE_CHORD`]). The skin runs through every section, so with `near` the tolerance it leaves
+/// a strip on a line out by, and what common knots may move a section by, no such strip is missed,
+/// on the rows as given or on common knots. One found that is on no line only keeps its knots.
+fn strip_near_a_line(given: &[NurbCurve], near: f64) -> bool {
+    let rows: Vec<Option<Vec<Vec3>>> = given.iter().map(points_along).collect();
+    rows.windows(2).any(|pair| match pair {
+        [Some(one), Some(next)] => {
+            points_on_a_line(&[one.as_slice(), next].concat(), OFF_THE_CHORD * near)
+        }
+        _ => false,
+    })
+}
+
+/// The points of `c` at its knots and halfway between them; `None` where one can't be read.
+fn points_along(c: &NurbCurve) -> Option<Vec<Vec3>> {
+    let at = |t: f64| c.eval(t, Side::Left).ok();
+    let mut points = vec![at(*c.knots().first()?)?];
+    for span in c.knots().windows(2) {
+        if let &[from, to] = span {
+            if from < to {
+                points.extend([at(0.5 * (from + to))?, at(to)?]);
+            }
+        }
+    }
+    Some(points)
 }
 
 /// The kernel's curve of a [`Curve::Nurbs`] the parse takes ([`nurbs`]: its degree, size,
@@ -812,5 +863,38 @@ mod tests {
             on_common_knots(&k, &rows, 1, UnitedKnots::No).unwrap(),
             None
         );
+    }
+
+    /// A column whose strip lies near a line keeps its rows. Two cubics with x = 9 t + 3 t² - 2 t³
+    /// that bow by `4 bow t (1 - t)`, the second 10 further along x, on the knots of the ops test
+    /// `a_strip_on_a_line_or_almost_is_no_harder_on_fewer_knots`. With `bow` = 9e-6 all their points
+    /// lie within that of the x axis. With `bow` = 0.01 the middle of each lies 0.01 from it, past the
+    /// 7.5e-5 (5 times 1.5e-5) the points are looked at within, and the column is reduced as before.
+    /// So is one along the axis whose next section stands beside it: its strip has a width.
+    #[test]
+    fn a_column_near_a_line_keeps_its_rows() {
+        let k = Kernel::default();
+        let rows = |bow: f64, beside: f64| {
+            let off = 4.0 / 3.0 * bow;
+            let along = |d: f64, y: f64| {
+                [[0.0, 0.0], [3.0, off], [7.0, off], [10.0, 0.0]].map(|[a, z]| [d + a, y, z])
+            };
+            vec![
+                cut_cubic(along(0.0, 0.0), &[0.2, 0.45, 0.7]),
+                cut_cubic(along(10.0, beside), &[0.35, 0.6]),
+            ]
+        };
+        assert_eq!(
+            on_common_knots(&k, &rows(9e-6, 0.0), 1, UnitedKnots::No).unwrap(),
+            None
+        );
+        for far in [rows(0.01, 0.0), rows(9e-6, 1.0)] {
+            assert!(on_common_knots(&k, &far, 1, UnitedKnots::No)
+                .unwrap()
+                .is_some());
+        }
+        let points = points_along(&nurb_of(&rows(0.01, 0.0)[0]).unwrap().0).unwrap();
+        assert_eq!(points.len(), 9);
+        assert!(points.iter().all(|p| (0.0..=10.0).contains(&p.x)));
     }
 }
