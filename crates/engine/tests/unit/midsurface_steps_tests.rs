@@ -1154,14 +1154,15 @@ fn a_slanted_bore_is_cut_where_it_is_on_the_sheets_level() {
     // Nothing is said of a bore filled over.
     let made = midsurface(&mut slanted_bore(padded()), &json!({"steps": "one_level"})).unwrap();
     assert!(!made.warning.contains("filled over"), "{made:?}");
-    // A second pad on the first, over the bore.
+    // A second pad on the first, over the bore. Its pair spans 3.8 times its thickness, below the
+    // least of 5, and the bore's side runs between the faces of the two others: all three are for review.
     let twice = || {
         let mut part = padded();
         let (cmd, p) = block([15.0, 20.0, 4.0], [20.0, 20.0, 1.0], "join");
         part.execute(cmd, &p).unwrap();
         part
     };
-    cut(twice(), json!({"steps": "one_level", "max_thickness": 6}), 6000.0, 25.0 - aside, 1.0);
+    cut(twice(), json!({"steps": "one_level", "max_thickness": 6, "include_review_pairs": true}), 6000.0, 25.0 - aside, 1.0);
     cut(stepped_plate(), json!({}), 6000.0, 25.0, 2.0);
     cut(stepped_plate(), json!({"steps": "connected"}), 6060.0, 25.0, 2.0);
 }
