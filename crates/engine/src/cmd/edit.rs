@@ -3786,7 +3786,7 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
         // A new list of distances per face or per edge goes with the picks it is given for; new
         // picks alone leave the distances, and so their names, in their places.
         let of_picks = ["face_distances", "edge_distances", "varying"].iter().any(|field| set.get(*field).is_some());
-        let kept = of_picks.then(|| edited_offset_picks(&f.kind, &nf.kind).or_else(|| edited_extend_picks(&f.kind, &nf.kind))).flatten();
+        let kept = of_picks.then(|| edited_offset_picks(s, &f, &nf.kind).or_else(|| edited_extend_picks(s, &f, &nf.kind))).flatten();
         nf.param_names = matching_input_names(s, &f, &nf, kept.as_deref());
         if nf.param_names.iter().any(String::is_empty) {
             for (slot, fresh) in nf.param_names.iter_mut().filter(|name| name.is_empty()).zip(s.doc.free_d_names()) {
@@ -5644,9 +5644,17 @@ fn input_names_read_model(f: &Feature) -> bool {
 /// Starts the key of a Surface Offset's distance for one pick ([`key_offset_distances`]).
 const PICK_DISTANCE: &str = "surface.offset.pick";
 
-/// Which saved pick each pick of a Surface Offset is after an edit of its fields, both as saved.
-fn edited_offset_picks(old: &FeatureKind, new: &FeatureKind) -> Option<Vec<Option<usize>>> {
-    let (FeatureKind::SurfaceOffset { faces: was, .. }, FeatureKind::SurfaceOffset { faces: now, .. }) = (old, new) else { return None };
+/// Which saved pick each pick of the Surface Offset `old` is after an edit of its fields to `new`, both
+/// as saved. The faces of another sheet are new picks, also where they lie on those of the saved one.
+fn edited_offset_picks(s: &mut Session, old: &Feature, new: &FeatureKind) -> Option<Vec<Option<usize>>> {
+    let (FeatureKind::SurfaceOffset { faces: was, body: on, .. }, FeatureKind::SurfaceOffset { faces: now, body: to, .. }) = (&old.kind, new) else {
+        return None;
+    };
+    if let (Some(on), Some(to)) = (on, to)
+        && moved_to_another_sheet(s, old, on, to)
+    {
+        return Some(vec![None; now.len()]);
+    }
     let points = |faces: &[solidcraft_doc::FacePick]| faces.iter().map(|p| p.0).collect::<Vec<_>>();
     Some(crate::frames::match_saved_picks(&points(now), &points(was), &[solidcraft_doc::IDENTITY]).from)
 }
@@ -5669,6 +5677,36 @@ fn edited_placement(s: &Session, feature: &Feature, sheet: &str) -> Option<Strin
 fn picked_on_another_sheet(s: &Session, feature: &Feature, was: &str, now: &str) -> bool {
     let before = s.model.state_before(feature.id);
     was != now && before.body(was).is_some() && before.body(now).is_some_and(|body| body.split_from.as_deref() != Some(was))
+}
+
+/// [`picked_on_another_sheet`] for an edit of the feature's fields, which in a batch may come after one
+/// that made either sheet.
+fn moved_to_another_sheet(s: &mut Session, feature: &Feature, was: &str, now: &str) -> bool {
+    if was == now {
+        return false;
+    }
+    s.flush_deferred_edits();
+    picked_on_another_sheet(s, feature, was, now)
+}
+
+/// A distance `own` that the Surface Offset `old` keeps for a pick, once another pick comes first. Its
+/// `Distance` is the first pick's, so that name goes to the new first pick's distance: `own` reading it
+/// would change, or read itself. It reads the pick that was first by that one's own name, or where that
+/// pick is taken away (not `first_left`), has the distance it had written out.
+fn read_of_first_pick(old: &Feature, own: &solidcraft_doc::Expr, first_left: bool) -> solidcraft_doc::Expr {
+    let FeatureKind::SurfaceOffset { distance, .. } = &old.kind else { return own.clone() };
+    let inputs = old.kind.inputs();
+    let name = |label: &str| {
+        let at = inputs.iter().position(|(l, _, _)| *l == label)?;
+        old.param_names.get(at).map(String::as_str).filter(|name| !name.is_empty())
+    };
+    let written = format!("({})", shown_length(distance));
+    let instead = name("Face distance").filter(|_| first_left).unwrap_or(&written);
+    let mut read = own.to_string();
+    for gone in [name("Distance"), name("Face distance").filter(|_| !first_left)].into_iter().flatten() {
+        read = solidcraft_doc::expr::rename_reference(&read, gone, instead);
+    }
+    read.into()
 }
 
 /// Key each "Face distance" of a Surface Offset by the pick it is set on, so that its name, and
@@ -6754,7 +6792,12 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         offset_list_given = parameters.get("distance").is_some_and(Value::is_array);
         // (an edit with no picks is `surface.offset`'s to refuse)
         if offset_box_kept && !given.is_empty() {
-            let own = |from: &Option<usize>| stored_length(from.and_then(|i| face_distances.get(i)).unwrap_or(distance));
+            let same_first = kept.from.first() == Some(&Some(0));
+            let first_left = kept.from.contains(&Some(0));
+            let own = |from: &Option<usize>| {
+                let kept = from.and_then(|i| face_distances.get(i)).unwrap_or(distance);
+                stored_length(&if same_first { kept.clone() } else { read_of_first_pick(&old, kept, first_left) })
+            };
             parameters.insert("distance".into(), Value::Array(kept.from.iter().map(own).collect()));
         }
         offset_picks = Some((given, kept));
@@ -8051,9 +8094,15 @@ fn on_one_edge(body: &solidcraft_kernel::Body, a: cad_values::Vec3, b: cad_value
 /// Starts the key of a Surface Extend's distance for one pick ([`key_extend_distances`]).
 const EDGE_DISTANCE: &str = "surface.extend.pick";
 
-/// Which saved pick each pick of a Surface Extend is after an edit of its fields, both as saved.
-fn edited_extend_picks(old: &FeatureKind, new: &FeatureKind) -> Option<Vec<Option<usize>>> {
-    let (FeatureKind::SurfaceExtend { edges: was, .. }, FeatureKind::SurfaceExtend { edges: now, .. }) = (old, new) else { return None };
+/// Which saved pick each pick of the Surface Extend `old` is after an edit of its fields to `new`, both
+/// as saved. The edges of another sheet are new picks, also where they lie on those of the saved one.
+fn edited_extend_picks(s: &mut Session, old: &Feature, new: &FeatureKind) -> Option<Vec<Option<usize>>> {
+    let (FeatureKind::SurfaceExtend { edges: was, body: on, .. }, FeatureKind::SurfaceExtend { edges: now, body: to, .. }) = (&old.kind, new) else {
+        return None;
+    };
+    if moved_to_another_sheet(s, old, on, to) {
+        return Some(vec![None; now.len()]);
+    }
     let points = |edges: &[solidcraft_doc::Position]| edges.iter().map(|p| p.0).collect::<Vec<_>>();
     Some(crate::frames::match_saved_picks(&points(now), &points(was), &[solidcraft_doc::IDENTITY]).from)
 }
