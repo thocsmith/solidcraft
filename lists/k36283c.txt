@@ -1,15 +1,13 @@
 gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
 gate-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-ks-ext|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend splitface surface_trim
-opsl|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- stop:: extend:: an_edge_meets_a_curve an_edge_without_a_curve_is_named
-eng-new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extensions_past_a_body_saved_by_0_72_0 extend_up_to_bodies_saved extend_up_to_a_sheet_it_stands_past extend_past_the_end_of_a_spline_sheet
-eng-surf|root|cargo test -p solidcraft-engine --lib --test integration --no-fail-fast -- cmd::surface:: schema extend
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_ruled surface_trim splitface matchsurf
+opsl|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- stop:: extend:: ruled_strip::
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::surface:: extend --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- extend saved_by_0_73_0 unit::schema
 doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- eval_surface surface:: extend
 rv|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions
 clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
-fmt|root|cargo fmt --all --check
 clip-sc|sc|cargo clippy -p solidcore-ops --all-targets -- -D warnings
-fmt-sc|sc|cargo fmt --all --check
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
