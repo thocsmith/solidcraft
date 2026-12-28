@@ -12210,8 +12210,9 @@ mod tests {
         let by = json!({"body": "L", "faces": [one, two], "distance": [2, rising], "corners": "apart", "body_name": "O", "name": "Off"});
         run(&mut s, "surface.offset", by);
         let names = |s: &Session| s.doc.find_feature("Off").unwrap().param_names.clone();
-        run(&mut s, "parameters.rename", json!({"name": names(&s)[0], "new_name": "overall"}));
-        run(&mut s, "parameters.change", json!({"name": names(&s).last().unwrap(), "expression": "overall * 2"}));
+        let (first, rises_to) = (names(&s)[0].clone(), names(&s).last().unwrap().clone());
+        run(&mut s, "parameters.rename", json!({"name": first, "new_name": "overall"}));
+        run(&mut s, "parameters.change", json!({"name": rises_to, "expression": "overall * 2"}));
         let face_2 = 10.0 * 404f64.sqrt();
         let at = |s: &Session, want: f64, what: &str| {
             let b = solidcraft_kernel::measure(&s.world_state().unwrap().body("O").unwrap().body).unwrap().bbox;
