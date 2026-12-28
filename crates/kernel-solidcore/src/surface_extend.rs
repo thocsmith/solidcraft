@@ -3707,9 +3707,20 @@ fn bite_each_other(ea: &Body, behind_a: &[usize], eb: &Body, behind_b: &[usize],
 /// of it and the middle of every edge within `tol`. A surface that crosses `body` from side to
 /// side leaves some of it out, which is a trim, not an extension. One that crosses it between
 /// those points, or inside it alone, is told by [`Facing::run_through`].
+///
+/// A point that can't be measured is an error, not one left out: a stop or a failure inside the
+/// kernel says nothing of the surfaces.
 fn keeps_all_of(body: &Body, cut: &Body, tol: f64) -> Result<bool> {
-    let ends = |e: &crate::EdgeInfo| e.points.first().into_iter().chain(e.points.last()).chain([&e.mid]).all(|p| cut.face_at(*p, tol).is_some());
-    Ok(body.edges(tol)?.iter().all(ends))
+    let faces: Vec<usize> = (0..cut.face_count()).collect();
+    for e in body.edges(tol)? {
+        for p in e.points.first().into_iter().chain(e.points.last()).chain([&e.mid]) {
+            let nearest = crate::distance::point_closest(*p, cut, crate::distance::Members::Faces(&faces))?;
+            if nearest.ok_or_else(|| failed("meet", "a surface can't be measured to its extension cut back"))?.distance > tol {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
 }
 
 /// How two surfaces continued by one length meet ([`crossed`]).
@@ -5031,6 +5042,47 @@ mod tests {
             }
         });
         assert_eq!((got, asked), (Err(spent), vec![20.0, 10.0, 15.0]));
+    }
+
+    /// Whether an extension cut back keeps the outline of the surface: the square 0…10 keeps its
+    /// own, and its half 0…5 in x loses the corners 5 away from it. Where the kernel holding the
+    /// cut fails inside, or refuses, the failure is passed on and not read as a lost outline.
+    #[test]
+    fn an_outline_that_cant_be_measured_is_not_a_bitten_one() {
+        use solidcraft_kernel_api::{BackendError, BackendId, Exported, HeldBody, HeldTopology};
+        #[derive(Debug)]
+        struct Fails(Body, BackendError);
+        impl HeldBody for Fails {
+            fn backend(&self) -> BackendId {
+                BackendId("fails")
+            }
+            fn export(&self) -> std::result::Result<Exported, BackendError> {
+                Ok(Exported { record: self.0.record().clone(), history: None })
+            }
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+            fn topology(&self) -> Option<std::result::Result<HeldTopology, BackendError>> {
+                Some(Ok(solidcraft_kernel_api::topology::of_record(self.0.record())))
+            }
+            fn closest_to_point(
+                &self,
+                _point: [f64; 3],
+                _faces: &[u64],
+                _edges: &[u64],
+            ) -> Option<std::result::Result<Option<([f64; 3], f64)>, BackendError>> {
+                Some(Err(self.1.clone()))
+            }
+        }
+        let whole = square();
+        let half =
+            Region2 { outer: Loop2::polygon(&[Vec2::new(0.0, 0.0), Vec2::new(5.0, 0.0), Vec2::new(5.0, 10.0), Vec2::new(0.0, 10.0)]), holes: vec![] };
+        assert_eq!(keeps_all_of(&whole, &whole, 1e-6), Ok(true));
+        assert_eq!(keeps_all_of(&whole, &patch_region(&Plane::XY, &half).unwrap(), 1e-6), Ok(false));
+        for fails in [BackendError::Internal("boom".into()), BackendError::Failed("no distance".into())] {
+            let cut = Body::held(std::sync::Arc::new(Fails(whole.clone(), fails.clone())));
+            assert_eq!(keeps_all_of(&whole, &cut, 1e-6), Err(KernelError::from(fails)));
+        }
     }
 
     /// Reading whether a picked edge lies on one edge of the sheet as it is now: its middle where it

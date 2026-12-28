@@ -3339,13 +3339,27 @@ fn extension_warnings(before: &Body, grown: &Body, target: &Body, name: &str, ot
 
 /// The gap beside the side at which `surface` (the body `name`, `before` the trim and `grown` by it)
 /// was extended, where that ends on nothing of the other, `whole` before the trim and `target` as
-/// the trim keeps it ([`extension_warnings`]).
-fn extension_gap(surface: &'static str, [before, grown]: [&Body; 2], [whole, target]: [&Body; 2], name: &str, other: &str) -> Option<ExtensionGap> {
-    let (notes, places) = extension_warnings(before, grown, target, name, other)?;
+/// the trim keeps it ([`extension_warnings`]). An error only for work that was [`stopped`].
+fn extension_gap(
+    surface: &'static str,
+    [before, grown]: [&Body; 2],
+    [whole, target]: [&Body; 2],
+    name: &str,
+    other: &str,
+) -> Result<Option<ExtensionGap>> {
+    let Some((notes, places)) = extension_warnings(before, grown, target, name, other) else { return Ok(None) };
     let tol = grown.tolerance().max(target.tolerance());
-    // Where that can't be measured, both are told, which hides nothing.
-    let to_a_cut = on_its_cuts(whole, target, &places, tol).unwrap_or(false);
-    Some(ExtensionGap { surface, name: name.to_string(), notes, to_a_cut })
+    let to_a_cut = known_to_be_a_cut(on_its_cuts(whole, target, &places, tol))?;
+    Ok(Some(ExtensionGap { surface, name: name.to_string(), notes, to_a_cut }))
+}
+
+/// [`on_its_cuts`] as [`extension_gap`] reads it: where that can't be measured, both sides are told,
+/// which hides nothing; work that was [`stopped`] is passed on.
+fn known_to_be_a_cut(measured: kernel::Result<bool>) -> Result<bool> {
+    match measured.map_err(DocError::from) {
+        Err(e) if !stopped(&e) => Ok(false),
+        measured => measured,
+    }
 }
 
 /// Whether one of `places` lies, within `tol`, on an edge that `kept`, what a trim kept of `whole`,
@@ -3430,8 +3444,11 @@ fn mutual_trim(
             // to the other's plane: the two sides then lie on the one line the planes share, and the
             // gap between them is one, told of the first.
             let (of_a, of_b) = ([&first.body, &ta.body], [&shown.body, &tb.body]);
-            let gap = extension_gap("first", of_a, of_b, &a.name, &b.name);
-            sides.measured(gap.or_else(|| extension_gap("second", of_b, of_a, &b.name, &a.name)));
+            let gap = match extension_gap("first", of_a, of_b, &a.name, &b.name)? {
+                None => extension_gap("second", of_b, of_a, &b.name, &a.name)?,
+                gap => gap,
+            };
+            sides.measured(gap);
         }
         let tb = match placed {
             Some(m) => {
@@ -4777,6 +4794,18 @@ fn say_distance_notes(notes: &[kernel::ExtendNote], d: f64, feature: &str, warni
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whether a gap is measured to a cut: a refusal to measure it means both sides are told, but
+    /// work that was stopped stops the trim.
+    #[test]
+    fn a_stop_while_a_gap_is_measured_to_a_cut_is_passed_on() {
+        use kernel::KernelError as K;
+        assert!(known_to_be_a_cut(Ok(true)).unwrap());
+        assert!(!known_to_be_a_cut(Ok(false)).unwrap());
+        assert!(!known_to_be_a_cut(Err(K::Failed("no closest point".into()))).unwrap());
+        let got = known_to_be_a_cut(Err(K::Stopped("measure: cancelled".into())));
+        assert!(matches!(got, Err(DocError::Kernel(K::Stopped(_)))), "{got:?}");
+    }
 
     /// A Surface Fillet, extended, of a shelf z = −1 from x = −1 to 8, picked at x = 4, in a V
     /// (−3, 3), (0, −5), (20, 3) short of it at both ends (x, z along y = 2…8), by radius `r`, each

@@ -5158,6 +5158,38 @@ mod tests {
         }
     }
 
+    /// A flat sheet recorded by a plane through three points runs on as one recorded by its axes
+    /// does (#36989). The pair "a spline and a plane" of
+    /// [`two_sheets_short_of_each_other_are_extended_until_they_meet_in_either_order`]: in either
+    /// order the spline is extended to the axis, 0…15, and so is the flat sheet, 150, with nothing
+    /// told as left short or free. A B-spline's surface ends.
+    #[test]
+    fn a_flat_sheet_on_a_plane_through_three_points_runs_on_in_either_order() {
+        use solidcore_record::brep::Surface;
+        let by_axes = wall_at(0.0, 5.0, 15.0, 0.0, 10.0);
+        let mut record = by_axes.record().clone();
+        for face in &mut record.faces {
+            let Surface::Plane { origin, u_axis, v_axis } = face.surface else { panic!("a flat sheet: {:?}", face.surface) };
+            let to = |axis: [f64; 3]| [origin[0] + axis[0], origin[1] + axis[1], origin[2] + axis[2]];
+            face.surface = Surface::PlaneThrough { origin, u_point: to(u_axis), v_point: to(v_axis) };
+            face.nurbs = None;
+        }
+        let through = Body::from_record(record).unwrap();
+        assert!(matches!(through.record().faces[0].surface, Surface::PlaneThrough { .. }));
+        let bow = bowed(5.0, 15.0, [0.0, 10.0], false);
+        assert_eq!([&by_axes, &through, &bow].map(|b| tool_runs_on(b, 0)), [true, true, false]);
+        let on = [ON_BOWS[0], Vec3::new(0.0, 10.0, 5.0)];
+        for (ta, tb) in met("through three points", &bow, &through, on, [10.0 * bow_length(), 150.0]) {
+            let ends = corner_line(&ta, &tb);
+            assert!(near(ends[0], Vec3::ZERO) && near(ends[1], Vec3::new(0.0, 0.0, 10.0)), "{ends:?}");
+        }
+        let keep = on.map(TrimKeep::Side);
+        for (a, b, ka, kb) in [(&bow, &through, keep[0], keep[1]), (&through, &bow, keep[1], keep[0])] {
+            let (_, _, further, free) = mutual_trim_noted(a, b, ka, kb, true, ShortSides::Every, false).unwrap();
+            assert!(further.is_empty() && free.is_empty(), "{further:?} {free:?}");
+        }
+    }
+
     /// The step before a trim of a list extends two sheets and cuts neither (#36989, #41914). The
     /// bowed pair over 5…15, both short: each to the axis, 0…15, and then neither is cut by the
     /// other, on which it ends. With the mirror over −5…15, which also stops short of the first's

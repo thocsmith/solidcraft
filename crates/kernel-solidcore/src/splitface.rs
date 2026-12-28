@@ -491,13 +491,17 @@ impl Patch {
             })
             .collect();
         // The parameters of a corner along the surface's straight directions.
+        let on_plane = |du: Vec3, dv: Vec3, r: Vec3| {
+            let (a, b, d) = (du.dot(du), du.dot(dv), dv.dot(dv));
+            let det = a * d - b * b;
+            (det.abs() > 0.0).then(|| [(d * du.dot(r) - b * dv.dot(r)) / det, (a * dv.dot(r) - b * du.dot(r)) / det])
+        };
         let params = |c: Vec3| -> Option<[f64; 2]> {
             match &self.surface {
-                Surface::Plane { origin, u_axis, v_axis } => {
-                    let (du, dv, r) = (v3(*u_axis), v3(*v_axis), c - v3(*origin));
-                    let (a, b, d) = (du.dot(du), du.dot(dv), dv.dot(dv));
-                    let det = a * d - b * b;
-                    (det.abs() > 0.0).then(|| [(d * du.dot(r) - b * dv.dot(r)) / det, (a * dv.dot(r) - b * du.dot(r)) / det])
+                Surface::Plane { origin, u_axis, v_axis } => on_plane(v3(*u_axis), v3(*v_axis), c - v3(*origin)),
+                Surface::PlaneThrough { origin, u_point, v_point } => {
+                    let o = v3(*origin);
+                    on_plane(v3(*u_point) - o, v3(*v_point) - o, c - o)
                 }
                 Surface::Cylinder { frame, .. } | Surface::Cone { frame, .. } => {
                     let z = v3(frame.x_axis).cross(v3(frame.y_axis));
@@ -675,11 +679,21 @@ fn held_by_definition(surface: &Surface) -> bool {
 }
 
 /// Whether the surface of face `face` of `sheet`, as a tool cuts by it ([`face_patch`]), is all of
-/// it, however little of it the face covers: a plane, a cylinder, a cone, a sphere or a torus. Any
-/// other ends where its net does.
+/// it, however little of it the face covers: a plane (by its axes or through three points), a
+/// cylinder, a cone, a sphere or a torus. Any other ends where its net does.
 pub(crate) fn tool_runs_on(sheet: &Body, face: usize) -> bool {
     let surface = sheet.record().faces.get(face).map(|f| &f.surface);
-    matches!(surface, Some(Surface::Plane { .. } | Surface::Cylinder { .. } | Surface::Cone { .. } | Surface::Sphere { .. } | Surface::Torus { .. }))
+    matches!(
+        surface,
+        Some(
+            Surface::Plane { .. }
+                | Surface::PlaneThrough { .. }
+                | Surface::Cylinder { .. }
+                | Surface::Cone { .. }
+                | Surface::Sphere { .. }
+                | Surface::Torus { .. }
+        )
+    )
 }
 
 /// [`solidcore_ops::split::face_tool`], `None` where the question itself fails: the tool is then
