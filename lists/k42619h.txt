@@ -1,5 +1,15 @@
-gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-gate-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+sc-reach|sc|cargo test -p solidcore-kernel --lib -- query::tool_reach
+sc-split|sc|cargo test -p solidcore-ops --lib -- split::
+kern-ver|root|cargo test -p solidcraft-kernel --lib -- result_versions mutual_trim
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- eval_surface trim extend split
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::surface trim split_face split_body
+sc-clip|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clip|root|cargo clippy -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+cli|root|bash ~/keep.sh cli-new
+cli-old|root|bash ~/old.sh
+saved|root|python3 -I ~/saved.py ~/cli-old ~/cli-new ~/cases.json
+compare|root|python3 -I ~/verify.py compare ~/cli-old ~/cli-new ~/few.json --vary all --timeout 120
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
