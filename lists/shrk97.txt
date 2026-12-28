@@ -1,0 +1,34 @@
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+sc-clip|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend side_extend geodesic_offset turning:: certificate::
+ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- extend shrink
+fmt-sc|sc|cargo fmt --all --check
+sc-chk-35663|sc|git cat-file -e 105f1f7c2a2b6721d96d1609c7fcc84dbd904a05 || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 105f1f7c2a2b6721d96d1609c7fcc84dbd904a05; git checkout -q --detach 105f1f7c2a2b6721d96d1609c7fcc84dbd904a05 && git log -1 --format=%H && cargo check --workspace --all-targets --keep-going --message-format short; r=$?; git checkout -q --detach 80a80d43469a3382e8fee3b6e4545de6158e8a0d; exit $r
+chk-35663|root|git cat-file -e 105f1f7c2a2b6721d96d1609c7fcc84dbd904a05 || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 105f1f7c2a2b6721d96d1609c7fcc84dbd904a05; git checkout -q --detach 105f1f7c2a2b6721d96d1609c7fcc84dbd904a05 && git log -1 --format=%H && cargo check --workspace --all-targets --keep-going --message-format short; r=$?; git checkout -q --detach 80a80d43469a3382e8fee3b6e4545de6158e8a0d; exit $r
+sc-clip-35663|sc|git cat-file -e 105f1f7c2a2b6721d96d1609c7fcc84dbd904a05 || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 105f1f7c2a2b6721d96d1609c7fcc84dbd904a05; git checkout -q --detach 105f1f7c2a2b6721d96d1609c7fcc84dbd904a05 && git log -1 --format=%H && cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings; r=$?; git checkout -q --detach 80a80d43469a3382e8fee3b6e4545de6158e8a0d; exit $r
+kern-35663|sc|git cat-file -e 105f1f7c2a2b6721d96d1609c7fcc84dbd904a05 || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 105f1f7c2a2b6721d96d1609c7fcc84dbd904a05; git checkout -q --detach 105f1f7c2a2b6721d96d1609c7fcc84dbd904a05 && git log -1 --format=%H && cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend side_extend geodesic_offset turning:: certificate::; r=$?; git checkout -q --detach 80a80d43469a3382e8fee3b6e4545de6158e8a0d; exit $r
+fmt-sc-35663|sc|git cat-file -e 105f1f7c2a2b6721d96d1609c7fcc84dbd904a05 || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 105f1f7c2a2b6721d96d1609c7fcc84dbd904a05; git checkout -q --detach 105f1f7c2a2b6721d96d1609c7fcc84dbd904a05 && git log -1 --format=%H && cargo fmt --all --check; r=$?; git checkout -q --detach 80a80d43469a3382e8fee3b6e4545de6158e8a0d; exit $r
+turning-off-MUST-FAIL|sc|sed -i 's/&& radius \* self.turning(t1, s0) <= tol/\&\& (radius * self.turning(t1, s0) <= tol || self.depth < 99)/' crates/solidcore-kernel/src/nurbs/certificate/bends.rs; git diff --stat; cargo test -p solidcore-kernel --lib --no-fail-fast -- certificate:: far_under_the_tolerance 2>&1 | tee /tmp/o; git checkout -q HEAD -- crates/solidcore-kernel/src/nurbs/certificate/bends.rs; ! grep -q '^test .*FAILED' /tmp/o
+asked-length-MUST-FAIL|sc|sed -i 's/if x.max(y) < 0.5 \* s \&\& x.min(y) > clear {/if x.max(y) < 0.0 * s \&\& x.min(y) > clear {/' crates/solidcore-kernel/src/curve/geodesic_offset.rs; git diff --stat; cargo test -p solidcore-kernel --lib --no-fail-fast -- a_geodesic_that_soon_meets_a_side a_geodesic_along_a_side_of_the_box 2>&1 | tee /tmp/o; git checkout -q HEAD -- crates/solidcore-kernel/src/curve/geodesic_offset.rs; ! grep -q '^test .*FAILED' /tmp/o
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+x-sclayers|sc|cargo xtask layers
