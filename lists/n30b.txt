@@ -1,3 +1,0 @@
-kernB|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend splitface surface_trim surface_split
-engB|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend up_to split_face
-bite|root|bash ~/bite.sh

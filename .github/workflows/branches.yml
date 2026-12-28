@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"n30chk1","sha":"e90aaf3a852f684f2ae471889ab7a1ca3469661d","rows":["chk","sc","fmt-sc","panic","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]},{"run":"n30clip1","sha":"e90aaf3a852f684f2ae471889ab7a1ca3469661d","rows":["clip","clip-sc","stub"]},{"run":"n30kern1","sha":"e90aaf3a852f684f2ae471889ab7a1ca3469661d","rows":["kern","sclib","ops","smlib","ops-lib","reach"]},{"run":"n30eng1","sha":"e90aaf3a852f684f2ae471889ab7a1ca3469661d","rows":["eng","eng-int","doc","ui"]},{"run":"n30cmp1","sha":"e90aaf3a852f684f2ae471889ab7a1ca3469661d","rows":["cli","cli-main","cli-old","vs-old","vs-old-more","vs-main","vs-main-more"]},{"run":"n30a","sha":"557ec71aa15da49ba6b570d1d994df022b0cde4d","rows":["sc-newA","sc-opsA","kernA","engA","docA"]},{"run":"n30b","sha":"b5493fb3d6ebdf573afc8d86fa6c6c465a819e89","rows":["kernB","engB","bite"]},{"run":"n30c","sha":"4266e4c3a88c68d3ceec61d9442736433a393766","rows":["sc-newC","sc-opsC","kernC","engC","docC","engsC"]},{"run":"n30chk4","sha":"4266e4c3a88c68d3ceec61d9442736433a393766","rows":["chk","sc","fmt-sc","panic","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]},{"run":"n30clip4","sha":"4266e4c3a88c68d3ceec61d9442736433a393766","rows":["clip","clip-sc"]},{"run":"n30bite","sha":"557ec71aa15da49ba6b570d1d994df022b0cde4d","rows":["bite"]},{"run":"n30cmp4","sha":"4266e4c3a88c68d3ceec61d9442736433a393766","rows":["cli","cli-main","vs-main","vs-main-more"]}]
+        include: [{"run":"g80t","sha":"4c502b16502f566bf16509ac6315d43e0beee22e","rows":["x-fetch","x-mrg","chk-sc","chk","MUST-FAIL-corner-kern"]},{"run":"h2t","sha":"ffb0c68b6bb4c2831d542fb8389beccae98d8432","rows":["x-fetch","x-mrg","chk-sc","chk","smlib","MUST-FAIL-trace"]},{"run":"h2c","sha":"ffb0c68b6bb4c2831d542fb8389beccae98d8432","rows":["x-fetch","x-mrg","clip-sc","clip","fmt-sc","fmt"]},{"run":"h2k","sha":"ffb0c68b6bb4c2831d542fb8389beccae98d8432","rows":["x-fetch","x-mrg","ksc","fmtdoc"]},{"run":"h6t","sha":"2c9c3014c6fd2b071540508ddaabb4bf9cbfb39a","rows":["x-fetch","x-mrg","chk-sc","chk","smlib","MUST-FAIL-trace"]},{"run":"h6c","sha":"2c9c3014c6fd2b071540508ddaabb4bf9cbfb39a","rows":["x-fetch","x-mrg","clip-sc","clip","fmt-sc","fmt"]},{"run":"h6k","sha":"2c9c3014c6fd2b071540508ddaabb4bf9cbfb39a","rows":["x-fetch","x-mrg","ksc","fmtdoc"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -73,82 +73,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[5] }}
         working-directory: src
         run: $ROW 5
-      - name: ${{ matrix.rows[6] }}
-        if: ${{ !cancelled() && matrix.rows[6] }}
-        working-directory: src
-        run: $ROW 6
-      - name: ${{ matrix.rows[7] }}
-        if: ${{ !cancelled() && matrix.rows[7] }}
-        working-directory: src
-        run: $ROW 7
-      - name: ${{ matrix.rows[8] }}
-        if: ${{ !cancelled() && matrix.rows[8] }}
-        working-directory: src
-        run: $ROW 8
-      - name: ${{ matrix.rows[9] }}
-        if: ${{ !cancelled() && matrix.rows[9] }}
-        working-directory: src
-        run: $ROW 9
-      - name: ${{ matrix.rows[10] }}
-        if: ${{ !cancelled() && matrix.rows[10] }}
-        working-directory: src
-        run: $ROW 10
-      - name: ${{ matrix.rows[11] }}
-        if: ${{ !cancelled() && matrix.rows[11] }}
-        working-directory: src
-        run: $ROW 11
-      - name: ${{ matrix.rows[12] }}
-        if: ${{ !cancelled() && matrix.rows[12] }}
-        working-directory: src
-        run: $ROW 12
-      - name: ${{ matrix.rows[13] }}
-        if: ${{ !cancelled() && matrix.rows[13] }}
-        working-directory: src
-        run: $ROW 13
-      - name: ${{ matrix.rows[14] }}
-        if: ${{ !cancelled() && matrix.rows[14] }}
-        working-directory: src
-        run: $ROW 14
-      - name: ${{ matrix.rows[15] }}
-        if: ${{ !cancelled() && matrix.rows[15] }}
-        working-directory: src
-        run: $ROW 15
-      - name: ${{ matrix.rows[16] }}
-        if: ${{ !cancelled() && matrix.rows[16] }}
-        working-directory: src
-        run: $ROW 16
-      - name: ${{ matrix.rows[17] }}
-        if: ${{ !cancelled() && matrix.rows[17] }}
-        working-directory: src
-        run: $ROW 17
-      - name: ${{ matrix.rows[18] }}
-        if: ${{ !cancelled() && matrix.rows[18] }}
-        working-directory: src
-        run: $ROW 18
-      - name: ${{ matrix.rows[19] }}
-        if: ${{ !cancelled() && matrix.rows[19] }}
-        working-directory: src
-        run: $ROW 19
-      - name: ${{ matrix.rows[20] }}
-        if: ${{ !cancelled() && matrix.rows[20] }}
-        working-directory: src
-        run: $ROW 20
-      - name: ${{ matrix.rows[21] }}
-        if: ${{ !cancelled() && matrix.rows[21] }}
-        working-directory: src
-        run: $ROW 21
-      - name: ${{ matrix.rows[22] }}
-        if: ${{ !cancelled() && matrix.rows[22] }}
-        working-directory: src
-        run: $ROW 22
-      - name: ${{ matrix.rows[23] }}
-        if: ${{ !cancelled() && matrix.rows[23] }}
-        working-directory: src
-        run: $ROW 23
-      - name: ${{ matrix.rows[24] }}
-        if: ${{ !cancelled() && matrix.rows[24] }}
-        working-directory: src
-        run: $ROW 24
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end

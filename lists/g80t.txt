@@ -1,0 +1,6 @@
+# commit for kci.sh (no row): git checkout -q --detach 4c502b16502f566bf16509ac6315d43e0beee22e
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main || { git merge --abort; exit 1; }
+chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+MUST-FAIL-corner-kern|sc|git -C .. apply ~/rev-corner.patch && { cargo test -p solidcore-kernel --lib --no-fail-fast -- curved::ends_tests; s=$?; git -C .. apply -R ~/rev-corner.patch; exit $s; }

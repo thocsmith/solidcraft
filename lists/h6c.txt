@@ -1,0 +1,7 @@
+# commit for kci.sh (no row): git checkout -q --detach 2c9c3014c6fd2b071540508ddaabb4bf9cbfb39a
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main || { git merge --abort; exit 1; }
+clip-sc|sc|cargo clippy --workspace --all-targets --keep-going -- -D warnings
+clip|root|cargo clippy --workspace --all-targets --keep-going -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
+fmt|root|cargo fmt --all --check

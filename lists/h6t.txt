@@ -1,0 +1,7 @@
+# commit for kci.sh (no row): git checkout -q --detach 2c9c3014c6fd2b071540508ddaabb4bf9cbfb39a
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main || { git merge --abort; exit 1; }
+chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast
+MUST-FAIL-trace|root|git -C . apply ~/rev-trace.patch && { cargo test -p solidcraft-smlib --lib -- an_extension_records_the_rule; s=$?; git -C . apply -R ~/rev-trace.patch; exit $s; }

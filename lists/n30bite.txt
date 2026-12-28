@@ -1,1 +1,0 @@
-bite|root|bash ~/bite.sh
