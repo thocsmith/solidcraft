@@ -1495,6 +1495,15 @@ pub fn cylinder_start_at(_b: &Body, _p: Vec3, _cyl: &crate::CylinderFace, _seam:
     unanswered("cylinder_start_at", None)
 }
 
+/// The rounds resting on an edge that a move of the faces at `_at` leaves behind: none, as this
+/// build moves no face.
+///
+/// # Errors
+/// Never.
+pub fn rounds_left_on_edges(_b: &Body, _at: &[Vec3], _motion: Option<(Vec3, Vec3, Vec3, f64)>) -> Result<Vec<(usize, Option<usize>)>> {
+    Ok(Vec::new())
+}
+
 /// How many faces of `b` its record holds by their definition as a sweep: none, as the solidcore
 /// build answers for every body another kernel holds.
 #[must_use]
@@ -2119,7 +2128,7 @@ pub fn loft_with_rails_shaped(
 /// `joins[s]` its segments' joins, `rails` its guide rails, `shape` its connectors) pairs with
 /// `point` on section `section`: one on every section, in the order given (solidcore's
 /// `solidcore_ops::sweep::loft_paired_points`, asked in the order the loft is matched in). `None`
-/// where the skin's pairing cannot be read there.
+/// where the skin's pairing cannot be read there. `ring` as [`loft_shown`] takes it.
 ///
 /// # Errors
 /// Always, in the stub build.
@@ -2128,6 +2137,7 @@ pub fn loft_paired_points(
     _joins: &[Vec<bool>],
     _rails: &[Vec<Vec3>],
     _shape: &LoftShape,
+    _ring: bool,
     _section: usize,
     _point: LoftPoint,
 ) -> Result<Option<Vec<LoftPoint>>> {
@@ -2179,11 +2189,19 @@ pub fn loft_sheet_shaped(
 }
 
 /// The connectors a loft through `sections` (closed or open, in the order given) shows
-/// (`crate::loft_shown`).
+/// (`crate::loft_shown`). `ring`: it is a surface loft with both ends g0, which takes closed
+/// sections in one plane where it has no `rails` and no end angle; they are refused here as the
+/// loft itself refuses them.
 ///
 /// # Errors
 /// Always, in the stub build.
-pub fn loft_shown(_sections: &[(Plane, Vec<Seg2>)], _joins: &[Vec<bool>], _rails: &[Vec<Vec3>], _shape: &LoftShape) -> Result<Vec<LoftShown>> {
+pub fn loft_shown(
+    _sections: &[(Plane, Vec<Seg2>)],
+    _joins: &[Vec<bool>],
+    _rails: &[Vec<Vec3>],
+    _shape: &LoftShape,
+    _ring: bool,
+) -> Result<Vec<LoftShown>> {
     refused("loft shown")
 }
 
@@ -2924,6 +2942,19 @@ pub type ToNextEnd = solidcraft_kernel_api::op_values::ToNextEnd<Body>;
 /// Always, in the stub build.
 pub fn extrude_to_next(_prism: &Body, _bodies: &[&Body], _along: Vec3) -> Result<ToNextEnd> {
     refused("the extrude To Next")
+}
+
+/// A straight wall run To Next: the solid between the planes of `wall`, its long sides leaning by
+/// `draft`, cut where each part of it first meets the material of `bodies`.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn wall_to_next(
+    _wall: &cad_geom::plane_geom::WallPlanes,
+    _draft: Option<(&Plane, Vec3, f64)>,
+    _bodies: &[&Body],
+) -> Result<(Body, Vec<cad_geom::plane_geom::WallFace>, ToNextEnd)> {
+    refused("the wall To Next")
 }
 
 /// A chamfer of a turned part's end: the revolved section cut from the body.
