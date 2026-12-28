@@ -1,0 +1,1 @@
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- stitch trim divide midsurface thicken cmd::surface:: cmd::patterns a_wall four_sheets
