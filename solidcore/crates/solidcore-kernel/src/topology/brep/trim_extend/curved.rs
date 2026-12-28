@@ -641,6 +641,15 @@ fn trim_moved(
         return Err(too_long(ExtendRefusal::CrossesOutline));
     }
 
+    eprintln!(
+        "PROBE grown at_middle={at_middle} ways {:?} carried {} pieces {} joined {} box {:?} of {:?}",
+        trim.ways,
+        trim.carried,
+        trim.outer.len(),
+        trim.one.len(),
+        on.natural_uv_domain_with_nurb(k)?,
+        whole
+    );
     // the face facing the way the old one did: its upward use's sense against the surface's
     // normal, as the old face's was against the old surface's
     let middle = middle_of(k, outer.get(at))?;
@@ -685,6 +694,17 @@ fn trim_moved(
     }
     let check = check_brep_with_keys(k, &mut nb, CheckLevel::Level2, &notify_ref)?;
     if !check.is_valid() {
+        eprintln!("PROBE check at_middle={at_middle}: {:?}", check.lines());
+        for e in nb.edge_list() {
+            let c = crate::query::api_queries::edge_closest_point(k, &nb, *e, Point3::ZERO);
+            eprintln!(
+                "PROBE   edge {e:?} nearest the origin {:?}",
+                c.map(|c| c.closest.distance)
+            );
+        }
+        for v in nb.vertex_list() {
+            eprintln!("PROBE   vertex {:?}", nb.vertex(*v).map(|v| v.point));
+        }
         return Err(unsupported(
             "the extended trim crosses the face's other edges or is not valid",
         ));

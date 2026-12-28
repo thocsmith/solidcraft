@@ -1429,3 +1429,143 @@ fn a_neighbour_whose_geodesic_turns_back_keeps_its_angle() {
         assert!((a - want).abs() < 1e-5 * want, "{d} {circles:?}: {a}");
     }
 }
+
+/// Probe: a sheet waved both ways, one side and then the one beside it, each way.
+#[test]
+fn probe_waved_sides_in_steps() {
+    use crate::nurbs::b_spline_surface::BSplineSurface;
+    use crate::nurbs::math::CPoint;
+    let net: [[[f64; 3]; 10]; 4] = [
+        [
+            [0.0, 0.0, 0.0],
+            [9.948403367462282, 0.0, 0.0],
+            [19.912434216757603, 0.0, 0.0],
+            [29.89075001104237, 0.0, 0.0],
+            [40.13602590699121, 0.0, 0.0],
+            [50.50526278753621, 0.0, 0.0],
+            [61.027225585381224, 0.0, 0.0],
+            [74.16687965530343, 0.0, 0.0],
+            [87.16694525879646, 0.0, 0.0],
+            [100.0, 0.0, 0.0],
+        ],
+        [
+            [0.0, 41.0807187839825, 0.0],
+            [10.39517544828598, 41.0807187839825, 20.988554253901402],
+            [20.806680191783336, 41.0807187839825, 42.01007844661504],
+            [30.166975098216458, 41.0807187839825, 35.967704089128475],
+            [39.774407056760396, 41.0807187839825, 29.68005846991371],
+            [48.36493632261309, 41.0807187839825, -5.580435753710152],
+            [58.410766905524305, 41.0807187839825, -18.0862869289925],
+            [71.00682969439198, 41.08071878398248, -32.82505088398529],
+            [85.59713512389186, 41.0807187839825, -10.877142525730413],
+            [100.0, 41.0807187839825, 10.78880270924782],
+        ],
+        [
+            [0.0, 80.45033876389675, 0.0],
+            [9.786908332533043, 80.45033876389675, -22.38503279961785],
+            [19.58919046189751, 80.45033876389675, -44.80522920091999],
+            [29.797659565954085, 80.45033876389675, -38.348836628968925],
+            [40.28044956526589, 80.45033876389675, -31.630542340205103],
+            [51.30188237265593, 80.45033876389675, 6.012657914756896],
+            [62.01679445644882, 80.45033876389675, 19.32253207445243],
+            [75.37837989252799, 80.45033876389675, 35.01322457865003],
+            [87.76877920900584, 80.45033876389675, 11.605153023426217],
+            [100.00000000000003, 80.45033876389675, -11.502196802061036],
+        ],
+        [
+            [0.0, 120.0, 0.0],
+            [10.20010112322941, 120.0, 5.800430167581745],
+            [20.41622510853132, 120.0, 11.609971959785003],
+            [30.043941292847343, 120.0, 9.992636928478763],
+            [39.92738483156654, 120.0, 8.30917515960149],
+            [49.291021610374, 120.00000000000001, -1.2864129142785607],
+            [59.53756688141913, 120.00000000000001, -4.849784971755665],
+            [72.36153858617234, 120.00000000000001, -9.064182600877873],
+            [86.27011048012602, 120.0, -2.9930938910647393],
+            [100.0, 120.0, 3.0],
+        ],
+    ];
+    let net = net.map(|r| r.map(|[x, y, z]| CPoint::new(x, y, z, 1.0)).to_vec());
+    let us = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+    let vs = [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.2984521010238685,
+        0.2989209254788597,
+        0.2993494738285431,
+        0.6058103779023335,
+        0.6099980318952098,
+        0.6150083577638935,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+    ];
+    let patch = || BSplineSurface::from_data(3, 9, 3, 3, 7, 13, &net, &us, &vs).expect("a patch");
+    let (west, east) = ([0.0, 60.0], [100.0, 60.0]);
+    let (near, far) = ([30.0, 0.0], [30.0, 120.0]);
+    let find = |k: &Kernel, b: &Brep, name: &str, [x, y]: [f64; 2]| -> EdgeId {
+        let p = Point3::new(x, y, if x == 30.0 && y == 120.0 { 10.0 } else { 0.0 });
+        let mut best = (f64::INFINITY, b.edge_list()[0]);
+        for e in b.edge_list() {
+            let d = crate::query::api_queries::edge_closest_point(k, b, *e, p)
+                .map_or(f64::INFINITY, |c| c.closest.distance);
+            if d < best.0 {
+                best = (d, *e);
+            }
+        }
+        eprintln!("PROBE {name}: picked {:?} at {}", best.1, best.0);
+        best.1
+    };
+    for tol in [1e-6, 1e-5] {
+        for (d, first, then) in [
+            (5.0, ("west", west), ("far", far)),
+            (5.0, ("west", west), ("near", near)),
+            (5.0, ("east", east), ("far", far)),
+            (12.0, ("east", east), ("far", far)),
+            (16.0, ("east", east), ("far", far)),
+        ] {
+            let mut k = Kernel::default();
+            eprintln!("PROBE ==== tol {tol} d {d} {} then {}", first.0, then.0);
+            let (b, f) = sheet_on(&mut k, Surface::from(patch()), tol).expect("a sheet");
+            let e = find(&k, &b, first.0, first.1);
+            let how = Continuity::Curvature;
+            let all = Neighbours {
+                all_carried: true,
+                ..Neighbours::default()
+            };
+            let mut one = match extend_trim_keeping_on_surface(&mut k, &b, f, e, d, how, all) {
+                Ok(one) => one,
+                Err(e) => {
+                    eprintln!("PROBE {} all along refused: {e:?}", first.0);
+                    continue;
+                }
+            };
+            eprintln!(
+                "PROBE {} all along: {}",
+                first.0,
+                area(&k, &mut one.brep, one.face)
+            );
+            let e = find(&k, &one.brep, then.0, then.1);
+            let any = Neighbours::default();
+            match extend_trim_keeping_on_surface(&mut k, &one.brep, one.face, e, d, how, any) {
+                Ok(mut two) => eprintln!(
+                    "PROBE {} all along: {}",
+                    then.0,
+                    area(&k, &mut two.brep, two.face)
+                ),
+                Err(e) => eprintln!("PROBE {} all along refused: {e:?}", then.0),
+            }
+            match extend_trim_at_middle_on_surface(&mut k, &one.brep, one.face, e, d, how, any) {
+                Ok(mut two) => eprintln!(
+                    "PROBE {} at middle: {}",
+                    then.0,
+                    area(&k, &mut two.trim.brep, two.trim.face)
+                ),
+                Err(e) => eprintln!("PROBE {} at middle refused: {e:?}", then.0),
+            }
+        }
+    }
+}
