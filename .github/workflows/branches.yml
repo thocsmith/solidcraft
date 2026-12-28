@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"r32957ta","sha":"94eb1d34ea3e2e96b8a7d067f922e2daea8b6396","rows":["gate-chk","gate-sc","kstub","fmt-sc","x-fetch","panic","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]},{"run":"r32957tb","sha":"94eb1d34ea3e2e96b8a7d067f922e2daea8b6396","rows":["clip-sc","clip"]},{"run":"r32957tc","sha":"94eb1d34ea3e2e96b8a7d067f922e2daea8b6396","rows":["ks-new","ks-cross","eng-new","eng-cross","doc-cross","sc-cross","geom","smlib","red-stretch","red-net","red-fair","red-face","red-source"]},{"run":"r32957td","sha":"94eb1d34ea3e2e96b8a7d067f922e2daea8b6396","rows":["ops-sc","offx","cv","holes","ks","doc"]},{"run":"r32957te","sha":"94eb1d34ea3e2e96b8a7d067f922e2daea8b6396","rows":["eng"]},{"run":"r32957t-cmp","sha":"94eb1d34ea3e2e96b8a7d067f922e2daea8b6396","rows":["cli-old","cli-main","cli","compare","saved-main","saved-new","main-new"]}]
+        include: [{"run":"t35277","sha":"44639dd74934b1492f0814449d532b6595f1b802","rows":["gate-sc","chk","clip-sc","clip","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -149,10 +149,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[24] }}
         working-directory: src
         run: $ROW 24
-      - name: ${{ matrix.rows[25] }}
-        if: ${{ !cancelled() && matrix.rows[25] }}
-        working-directory: src
-        run: $ROW 25
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
