@@ -1,11 +1,9 @@
 gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
 gate-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-eng-new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- offset_definition_saved
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- net_edit project intersection format model_cache offset feature_walk placement_reuse to_face to_object
-ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_offset offset rigor splitface placement thicken topo seam delete_face
-clip-sc|sc|cargo clippy -p cad-geom -p cad-values -p solidcore-kernel -p solidcore-offset -p solidcore-ops --all-targets -- -D warnings
-clip|root|cargo clippy -p solidcraft-smlib -p solidcraft-kernel-api -p solidcraft-kernel -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine -p solidcraft-feature-holes --all-targets -- -D warnings
-fmt-sc|sc|cargo fmt --all --check
+ks-ext|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend
+eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- schema::surface
+eng-new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend_up_to extensions_past_a_body extend_past
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets --keep-going -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
