@@ -1,13 +1,6 @@
-gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-gate-sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_trim
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- eval_surface surface_fillet surface_chamfer seam
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- surface_fillet surface_chamfer mutual_trim a_trim_ intersection_curve_past_edge
-clip|root|cargo clippy -p solidcraft-doc --all-targets -- -D warnings
-fmt-app|root|cargo fmt --all --check
-fmt-sc|sc|cargo fmt --all --check
-low-38|root|bash ~/low.sh 95f435e0038a81f2e62c353f693b815f8fdef3fa
-low-36|root|bash ~/low.sh cc829e0f0f591f70cae7849f91d26589e9c55d13
+chk36286|root|cargo check --workspace --all-targets --keep-going --message-format short
+ks36286|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend extend_ surface_offset report_no_gap surfaces:: offset_backend thicken smooth
+clip-ks36286|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
