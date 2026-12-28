@@ -1,5 +1,12 @@
-gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-gate-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- surface::mid_joint::
+sc-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- mid_joint
+kern|root|cargo test -p solidcraft-kernel --no-default-features --lib --no-fail-fast -- midsurface
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- midsurface
+stitch|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- stitch_
+fmt-app|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
