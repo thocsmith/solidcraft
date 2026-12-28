@@ -1,0 +1,48 @@
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend side_extend geodesic_offset turning:: certificate::bends
+ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- extend shrink
+ops-lib|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- extend shrink
+replay|sc|cargo test -p solidcore-ops --test kernel_cases --no-fail-fast -- extend_sheet shrink_sheet_replays extend_hole
+smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast -- trace entry_point extend shrink
+adapter|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend extend shrink kernel_case
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend shrink
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend shrink schema::
+sc-clip|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clip|root|cargo clippy -p solidcraft-smlib -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
+chk-35663|root|git cat-file -e 1baf279c87957b97a992fa4cf691e6185b5ebdd3 || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 1baf279c87957b97a992fa4cf691e6185b5ebdd3; git checkout -q --detach 1baf279c87957b97a992fa4cf691e6185b5ebdd3 && git log -1 --format=%H && cargo check --workspace --all-targets --keep-going --message-format short; r=$?; git checkout -q --detach ff8961238e3544b9544108fa7e7dbaccb1c9b71a; exit $r
+sc-chk-35663|sc|git cat-file -e 1baf279c87957b97a992fa4cf691e6185b5ebdd3 || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 1baf279c87957b97a992fa4cf691e6185b5ebdd3; git checkout -q --detach 1baf279c87957b97a992fa4cf691e6185b5ebdd3 && git log -1 --format=%H && cargo check --workspace --all-targets --keep-going --message-format short; r=$?; git checkout -q --detach ff8961238e3544b9544108fa7e7dbaccb1c9b71a; exit $r
+kern-35663|sc|git cat-file -e 1baf279c87957b97a992fa4cf691e6185b5ebdd3 || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 1baf279c87957b97a992fa4cf691e6185b5ebdd3; git checkout -q --detach 1baf279c87957b97a992fa4cf691e6185b5ebdd3 && git log -1 --format=%H && cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend side_extend geodesic_offset turning:: certificate::bends; r=$?; git checkout -q --detach ff8961238e3544b9544108fa7e7dbaccb1c9b71a; exit $r
+ops-35663|sc|git cat-file -e 1baf279c87957b97a992fa4cf691e6185b5ebdd3 || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 1baf279c87957b97a992fa4cf691e6185b5ebdd3; git checkout -q --detach 1baf279c87957b97a992fa4cf691e6185b5ebdd3 && git log -1 --format=%H && cargo test -p solidcore-ops --test ops --no-fail-fast -- extend shrink; r=$?; git checkout -q --detach ff8961238e3544b9544108fa7e7dbaccb1c9b71a; exit $r
+ops-lib-35663|sc|git cat-file -e 1baf279c87957b97a992fa4cf691e6185b5ebdd3 || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 1baf279c87957b97a992fa4cf691e6185b5ebdd3; git checkout -q --detach 1baf279c87957b97a992fa4cf691e6185b5ebdd3 && git log -1 --format=%H && cargo test -p solidcore-ops --lib --no-fail-fast -- extend shrink; r=$?; git checkout -q --detach ff8961238e3544b9544108fa7e7dbaccb1c9b71a; exit $r
+replay-35663|sc|git cat-file -e 1baf279c87957b97a992fa4cf691e6185b5ebdd3 || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 1baf279c87957b97a992fa4cf691e6185b5ebdd3; git checkout -q --detach 1baf279c87957b97a992fa4cf691e6185b5ebdd3 && git log -1 --format=%H && cargo test -p solidcore-ops --test kernel_cases --no-fail-fast -- extend_sheet shrink_sheet_replays extend_hole; r=$?; git checkout -q --detach ff8961238e3544b9544108fa7e7dbaccb1c9b71a; exit $r
+smlib-35663|root|git cat-file -e 1baf279c87957b97a992fa4cf691e6185b5ebdd3 || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 1baf279c87957b97a992fa4cf691e6185b5ebdd3; git checkout -q --detach 1baf279c87957b97a992fa4cf691e6185b5ebdd3 && git log -1 --format=%H && cargo test -p solidcraft-smlib --lib --no-fail-fast -- trace entry_point extend shrink; r=$?; git checkout -q --detach ff8961238e3544b9544108fa7e7dbaccb1c9b71a; exit $r
+adapter-35663|root|git cat-file -e 1baf279c87957b97a992fa4cf691e6185b5ebdd3 || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 1baf279c87957b97a992fa4cf691e6185b5ebdd3; git checkout -q --detach 1baf279c87957b97a992fa4cf691e6185b5ebdd3 && git log -1 --format=%H && cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend extend shrink kernel_case; r=$?; git checkout -q --detach ff8961238e3544b9544108fa7e7dbaccb1c9b71a; exit $r
+doc-35663|root|git cat-file -e 1baf279c87957b97a992fa4cf691e6185b5ebdd3 || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 1baf279c87957b97a992fa4cf691e6185b5ebdd3; git checkout -q --detach 1baf279c87957b97a992fa4cf691e6185b5ebdd3 && git log -1 --format=%H && cargo test -p solidcraft-doc --lib --no-fail-fast -- extend shrink; r=$?; git checkout -q --detach ff8961238e3544b9544108fa7e7dbaccb1c9b71a; exit $r
+eng-35663|root|git cat-file -e 1baf279c87957b97a992fa4cf691e6185b5ebdd3 || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 1baf279c87957b97a992fa4cf691e6185b5ebdd3; git checkout -q --detach 1baf279c87957b97a992fa4cf691e6185b5ebdd3 && git log -1 --format=%H && cargo test -p solidcraft-engine --lib --no-fail-fast -- extend shrink schema::; r=$?; git checkout -q --detach ff8961238e3544b9544108fa7e7dbaccb1c9b71a; exit $r
+sc-clip-35663|sc|git cat-file -e 1baf279c87957b97a992fa4cf691e6185b5ebdd3 || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 1baf279c87957b97a992fa4cf691e6185b5ebdd3; git checkout -q --detach 1baf279c87957b97a992fa4cf691e6185b5ebdd3 && git log -1 --format=%H && cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings; r=$?; git checkout -q --detach ff8961238e3544b9544108fa7e7dbaccb1c9b71a; exit $r
+clip-35663|root|git cat-file -e 1baf279c87957b97a992fa4cf691e6185b5ebdd3 || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 1baf279c87957b97a992fa4cf691e6185b5ebdd3; git checkout -q --detach 1baf279c87957b97a992fa4cf691e6185b5ebdd3 && git log -1 --format=%H && cargo clippy -p solidcraft-smlib -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets -- -D warnings; r=$?; git checkout -q --detach ff8961238e3544b9544108fa7e7dbaccb1c9b71a; exit $r
+fmt-sc-35663|sc|git cat-file -e 1baf279c87957b97a992fa4cf691e6185b5ebdd3 || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 1baf279c87957b97a992fa4cf691e6185b5ebdd3; git checkout -q --detach 1baf279c87957b97a992fa4cf691e6185b5ebdd3 && git log -1 --format=%H && cargo fmt --all --check; r=$?; git checkout -q --detach ff8961238e3544b9544108fa7e7dbaccb1c9b71a; exit $r
+fmt-root-35663|root|git cat-file -e 1baf279c87957b97a992fa4cf691e6185b5ebdd3 || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 1baf279c87957b97a992fa4cf691e6185b5ebdd3; git checkout -q --detach 1baf279c87957b97a992fa4cf691e6185b5ebdd3 && git log -1 --format=%H && cargo fmt --all --check; r=$?; git checkout -q --detach ff8961238e3544b9544108fa7e7dbaccb1c9b71a; exit $r
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+x-sclayers|sc|cargo xtask layers
