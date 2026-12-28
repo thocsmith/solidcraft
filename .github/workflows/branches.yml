@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"r40390na","sha":"3126ec0282b2a28ee620efad408085dcf07953f7","rows":["gate-chk","ks-ext","rule-out","rv","clip","panic","fmt-app","fmt-sc"]},{"run":"r40390nb","sha":"3126ec0282b2a28ee620efad408085dcf07953f7","rows":["gate-sc-chk","opsl","clip-sc","doc","eng-new","eng-surf","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]},{"run":"r40390nc","sha":"3126ec0282b2a28ee620efad408085dcf07953f7","rows":["cli-new","cli-main","hand","rel","main"]}]
+        include: [{"run":"t35424","sha":"a82968da7472a8f205f36166b42fe6ae7ab47966","rows":["gate-sc","chk","loft","clip-sc","clip","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -153,10 +153,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[25] }}
         working-directory: src
         run: $ROW 25
-      - name: ${{ matrix.rows[26] }}
-        if: ${{ !cancelled() && matrix.rows[26] }}
-        working-directory: src
-        run: $ROW 26
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
