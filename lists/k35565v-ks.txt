@@ -1,6 +1,0 @@
-ks35565|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_offset report_no_gap surfaces:: offset_backend thicken smooth
-api35565|root|cargo test -p solidcraft-kernel-api --lib --no-fail-fast -- modelling
-clip-ks35565|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings
-clip-api35565|root|cargo clippy -p solidcraft-kernel-api --all-targets -- -D warnings
-geom35565|sc|cargo test -p cad-geom --lib --no-fail-fast -- sewable_turn
-clip-geom35565|sc|cargo clippy -p cad-geom --all-targets -- -D warnings

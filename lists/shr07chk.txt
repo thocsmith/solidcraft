@@ -1,6 +1,8 @@
-fmt-sc35565|sc|cargo fmt --all --check
-x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+gate-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
 panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+fmt-sc|sc|cargo fmt --all --check
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
 x-assets|root|cargo xtask assets
