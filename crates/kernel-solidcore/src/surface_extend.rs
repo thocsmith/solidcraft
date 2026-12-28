@@ -97,6 +97,7 @@ use solidcraft_smlib::trim::{Continuation, Measure};
 use crate::body::Body;
 use crate::history::{Change, EdgeOrigin, FaceOrigin, FaceProv};
 use crate::native::{body_from_smlib_ordered, smlib_body_ordered, smlib_operand_ordered};
+use crate::splitface::{FarPoints, far_points};
 use crate::surface_trim::TrimKeep;
 use crate::surfaces::{Followed, Parts, nearest_rim_edge, sewn_following, sheet_of_following};
 use crate::{KernelError, Result, SplitTool, record};
@@ -2341,12 +2342,12 @@ fn up_to(
                 closes = Some(closes.map_or(*turn, |c| c.min(*turn)));
             }
         })?;
-        let far = if crossed == Crossed::Kept { far_points(body, &long, &grown)? } else { Vec::new() };
+        let far = far_end(body, &long, &grown, crossed)?;
         let on = on_tolerance(body, &long);
         if over_itself(body, &far, on, length)? {
             return Err(Refusal::TooFar { at: None, distance: length, why: ExtendRefusal::OverATurn, largest: None });
         }
-        let cut = match cut_back(body, &long, &grown, tool, crossed) {
+        let cut = match cut_back(body, &long, &grown, tool, &far) {
             Ok(Ok(cut)) => cut,
             Ok(Err(not)) => {
                 partly |= matches!(not, NotCut::Partly { cut: true, .. } | NotCut::Across { cut: true, .. });
@@ -2408,6 +2409,34 @@ fn up_to(
     Ok(out)
 }
 
+/// What a target face has to part of the extension `long` with the far end `far`, from the points `near`
+/// on the pieces that stay: the corners its faces gained, and the ends of the moved sides that end on
+/// the side beside them (`sides`, [`sides_ending_on`]), which are no such corners. A target that parts
+/// only the other extensions is continued to those sides. The faces that didn't grow are not named: one
+/// apart from those the target cuts would leave the question without an answer.
+fn extension_apart(long: &Body, far: &FarEnd, near: &[Vec3], sides: &BTreeSet<usize>) -> Result<FarPoints> {
+    let r = long.record();
+    let mut off: Vec<Vec3> = far.corners.iter().map(|q| q.p).collect();
+    for side in sides {
+        for v in record_edge(r, *side)?.vertices {
+            let v = r.vertices.get(v as usize).ok_or_else(|| failed("cut back", format!("no vertex {v}")))?;
+            off.push(Vec3::new(v.point[0], v.point[1], v.point[2]));
+        }
+    }
+    Ok(far_points(near, &off))
+}
+
+/// Points of face `was` of `body` on the piece of it a target keeps: the middle of each edge it grew
+/// past that `ended` ([`ended_on`]) names, or with none the point `points` has inside it.
+fn staying(body: &Body, was: usize, grown: &GrownPast, ended: &BTreeMap<usize, BTreeSet<usize>>, points: &[Vec3]) -> Result<Vec<Vec3>> {
+    let past = grown.get(&was).into_iter().flatten().filter(|e| ended.contains_key(e));
+    let held = past.map(|e| edge_middle(body.record(), *e)).collect::<Result<Vec<_>>>()?;
+    if !held.is_empty() {
+        return Ok(held);
+    }
+    points.get(was).map(|p| vec![*p]).ok_or_else(|| failed("cut back", format!("face {was} has no point inside")))
+}
+
 /// `long` (`body` with its faces `grown` continued past their edges, [`continued`]) cut where the
 /// tool meets the shells that grew (the faces edges join to a grown one), keeping the pieces the
 /// faces of `body` lie in: of a face the tool cuts, the region holding a point inside the face as
@@ -2423,17 +2452,28 @@ fn up_to(
 /// side beside it, whose ends are no such corners: [`sides_ending_on`]). The history is over
 /// `[long]`.
 ///
-/// The tool may cross a face as it was drawn too. With `crossed` [`Crossed::Cut`] what lies past
+/// `far` is what the tool has to cut off ([`far_end`]), and says what becomes of the sheet where the
+/// tool crosses a face as it was drawn too. With [`Crossed::Cut`] what lies past
 /// that crossing is dropped with the rest. With [`Crossed::Kept`] every part of the faces as they
 /// were is kept ([`parts_crossed`]) and the extension alone is cut ([`cut_off`]), no line left across
 /// a face; where what is kept past the crossing holds on to the extension there (the tool crosses
 /// the picked edge itself, or meets the extension nowhere past it), it is refused.
-fn cut_back(body: &Body, long: &Body, grown: &GrownPast, tool: &SplitTool, crossed: Crossed) -> Result<std::result::Result<Body, NotCut>> {
+fn cut_back(body: &Body, long: &Body, grown: &GrownPast, tool: &SplitTool, far: &FarEnd) -> Result<std::result::Result<Body, NotCut>> {
     let origin = face_origins(long)?;
     let grows = |f: &usize| origin.get(*f).is_some_and(|o| grown.contains_key(o));
     let faces: Vec<usize> = connected_faces(long.record()).into_iter().filter(|s| s.iter().any(grows)).flatten().collect();
     let listed: BTreeSet<usize> = faces.iter().copied().collect();
-    let Some((split, map, made)) = crate::splitface::split_counted_if_crossed(long, &faces, tool)? else { return Ok(Err(NotCut::Missed)) };
+    // The points inside the faces of `body` are read once, for all of them, and only where asked for:
+    // a plane or a curve runs on past the sheet, so it needs none before the split.
+    let mut points = None;
+    let mut apart = FarPoints::default();
+    let ended = ended_on(body, long, grown)?;
+    if matches!(tool, SplitTool::Face { .. }) {
+        let inside: &[Vec3] = points.insert(crate::surface_untrim::face_points(body)?);
+        let near = grown.keys().map(|f| staying(body, *f, grown, &ended, inside)).collect::<Result<Vec<_>>>()?.concat();
+        apart = extension_apart(long, far, &near, &ended.values().flatten().copied().collect())?;
+    }
+    let Some((split, map, made)) = crate::splitface::split_apart_if_crossed(long, &faces, tool, &apart)? else { return Ok(Err(NotCut::Missed)) };
     let uncut: BTreeSet<usize> = faces.iter().zip(&made).filter(|(_, m)| **m == 0).map(|(f, _)| *f).collect();
     let (region, count) = crate::splitface::regions(&split, tool)?;
     let mut wanted = vec![false; count];
@@ -2448,26 +2488,23 @@ fn cut_back(body: &Body, long: &Body, grown: &GrownPast, tool: &SplitTool, cross
             want(piece);
         }
     }
-    // Of a face cut, the piece holding the face's inside as it was, by its exact distance (the
-    // points inside the faces of `body` read once, for all of them).
+    // Of a face cut, the piece holding the face's inside as it was, by its exact distance.
     let reach = split.size().max(1e-6) * 1e-3;
     let cut: Vec<usize> = faces.iter().copied().filter(|f| !uncut.contains(f)).collect();
-    let points = if cut.is_empty() { Vec::new() } else { crate::surface_untrim::face_points(body)? };
-    let parts = match crossed {
+    let points = match points {
+        Some(points) => points,
+        None if cut.is_empty() => Vec::new(),
+        None => crate::surface_untrim::face_points(body)?,
+    };
+    let parts = match far.crossed {
         Crossed::Cut => Vec::new(),
         Crossed::Kept => parts_crossed(body, &origin, &cut, tool)?,
     };
-    let ended = ended_on(body, long, grown)?;
     // A face the tool parts as it was is named by a point inside every part, not by the one inside it,
     // which may lie on the very line between two.
     for &f in cut.iter().filter(|f| parts.iter().all(|(g, _)| g != *f)) {
         let was = origin.get(f).copied().ok_or_else(|| failed("cut back", format!("face {f} comes from no face")))?;
-        let past = grown.get(&was).into_iter().flatten().filter(|e| ended.contains_key(e));
-        let mut held = past.map(|e| edge_middle(body.record(), *e)).collect::<Result<Vec<_>>>()?;
-        if held.is_empty() {
-            held.push(points.get(was).copied().ok_or_else(|| failed("cut back", format!("face {was} has no point inside")))?);
-        }
-        for p in held {
+        for p in staying(body, was, grown, &ended, &points)? {
             want(piece_holding(&split, &map, f, p, reach)?);
         }
     }
@@ -2479,17 +2516,14 @@ fn cut_back(body: &Body, long: &Body, grown: &GrownPast, tool: &SplitTool, cross
     // extension added (one off the face as it was): a target running along the extension, or
     // across only part of it, keeps a piece that still runs to the far end.
     let (whole, on) = (near_the_surface(body), split.size().max(1e-6) * 1e-9);
-    // Kept whole, a sheet may be left the least gap to its own start that `CLOSING` allows: a
-    // corner added there is not one of the sheet's.
-    let off = if crossed == Crossed::Kept { far_tolerance(body.size(), long.size()) } else { whole };
     let not_cut = |was: usize, cut: bool| if parts.is_empty() { NotCut::Partly { was, cut } } else { NotCut::Across { was, cut } };
     for &f in faces.iter().filter(|f| grows(f)) {
         let was = origin.get(f).copied().unwrap_or(f);
         if map.iter().zip(&kept).all(|(of, k)| *of != f || *k) {
             return Ok(Err(not_cut(was, false)));
         }
-        for p in added_corners(body, long.record(), f, was, off)? {
-            let reached = split.faces_within(p, on)?.iter().any(|(piece, _)| map.get(*piece) == Some(&f) && kept.get(*piece) == Some(&true));
+        for q in far.corners.iter().filter(|q| q.face == f) {
+            let reached = split.faces_within(q.p, on)?.iter().any(|(piece, _)| map.get(*piece) == Some(&f) && kept.get(*piece) == Some(&true));
             if reached {
                 return Ok(Err(not_cut(was, true)));
             }
@@ -2510,27 +2544,57 @@ fn cut_back(body: &Body, long: &Body, grown: &GrownPast, tool: &SplitTool, cross
             return Ok(Err(not_cut(was, true)));
         }
     }
-    if crossed == Crossed::Kept {
+    if far.crossed == Crossed::Kept {
         holds_whole(body, &out, whole)?;
     }
     Ok(Ok(out))
 }
 
-/// A point of a far edge of an extension ([`far_points`]).
+/// What a target has to cut off an extension ([`far_end`]). A target face has to part the corners from
+/// the sheet ([`extension_apart`]), and no piece kept may reach one ([`cut_back`]). The points along its
+/// far edges tell whether it has come round onto the sheet it grew from ([`over_itself`]), and whether
+/// some of it is left there ([`far_stands`]).
+struct FarEnd {
+    /// What becomes of the sheet as it was where the target crosses that.
+    crossed: Crossed,
+    /// The corners the grown faces gained ([`added_corners`]).
+    corners: Vec<FarPoint>,
+    /// Points along the far edges ([`along_far_edges`]), with the sheet [`Crossed::Kept`]; none else.
+    along: Vec<FarPoint>,
+}
+
+/// A point of the far end of an extension.
 struct FarPoint {
     /// The face of the extension it bounds, and the face of the body that was.
     face: usize,
     was: usize,
     p: Vec3,
-    /// Whether it is the edge's middle, where the extension's length is measured.
+    /// Whether it is the middle of an edge, where the extension's length is measured.
     middle: bool,
+}
+
+/// The far end of `long`, `body` with its faces `grown` continued, to be cut off with what the target
+/// crosses of the sheet itself `crossed`.
+fn far_end(body: &Body, long: &Body, grown: &GrownPast, crossed: Crossed) -> Result<FarEnd> {
+    // Kept whole, a sheet may be left the least gap to its own start that `CLOSING` allows: a
+    // corner added there is not one of the sheet's.
+    let (off, along) = match crossed {
+        Crossed::Cut => (near_the_surface(body), Vec::new()),
+        Crossed::Kept => (far_tolerance(body.size(), long.size()), along_far_edges(body, long, grown)?),
+    };
+    let mut corners = Vec::new();
+    for (face, was) in face_origins(long)?.into_iter().enumerate().filter(|(_, was)| grown.contains_key(was)) {
+        let added = added_corners(body, long.record(), face, was, off)?;
+        corners.extend(added.into_iter().map(|p| FarPoint { face, was, p, middle: false }));
+    }
+    Ok(FarEnd { crossed, corners, along })
 }
 
 /// Points along the far edges of `long`, `body` with its faces `grown` continued: the free edges of a
 /// grown face neither end of which `body` had, each at [`ALONG_FAR_EDGE`]. A corner `body` had is the one
 /// corner of `long` nearest it, so a far edge that comes to lie on the sheet's own start is still one.
 /// A side that runs from one extension to the opposite one is none ([`runs_between`]).
-fn far_points(body: &Body, long: &Body, grown: &GrownPast) -> Result<Vec<FarPoint>> {
+fn along_far_edges(body: &Body, long: &Body, grown: &GrownPast) -> Result<Vec<FarPoint>> {
     let (r, tol) = (long.record(), on_tolerance(body, long));
     let mut had = BTreeSet::new();
     for w in &body.record().vertices {
@@ -2577,15 +2641,15 @@ fn runs_between(body: &Body, was: usize, long: &Body, edge: usize, tol: f64) -> 
     continues_side(body, was, long, edge, tol)
 }
 
-/// Whether an extension of `body`, `length` long, with the far points `far` has run round onto the sheet
-/// it grew from, or as good as closed on it: one of them lies within `tol` of the face it comes from, as
+/// Whether an extension of `body`, `length` long, with the far end `far` has run round onto the sheet
+/// it grew from, or as good as closed on it: a point along it lies within `tol` of the face it comes from, as
 /// that was, or its middle within the gap a natural extension must leave ([`CLOSING`]): nearer than that
 /// the kernel can't always cut it. The gap is asked at the middle only, as near the tip of a cone a far
 /// edge is no farther from the edge it grew from. Only that face counts: another sheet or another face it
 /// runs over may be the very one it goes up to.
-fn over_itself(body: &Body, far: &[FarPoint], tol: f64, length: f64) -> Result<bool> {
+fn over_itself(body: &Body, far: &FarEnd, tol: f64, length: f64) -> Result<bool> {
     let gap = tol.max(4.0 * far_tolerance(body.size(), length));
-    for q in far {
+    for q in &far.along {
         let tol = if q.middle { gap } else { tol };
         if body.faces_within(q.p, tol)?.iter().any(|(g, _)| *g == q.was) {
             return Ok(true);
@@ -2594,14 +2658,14 @@ fn over_itself(body: &Body, far: &[FarPoint], tol: f64, length: f64) -> Result<b
     Ok(false)
 }
 
-/// Whether `cut`, an extension cut back (its history over that extension), still holds one of its far
-/// points `far`, on what is left of the face the point bounds, within `tol`.
-fn far_stands(cut: &Body, far: &[FarPoint], tol: f64) -> Result<bool> {
-    if far.is_empty() {
+/// Whether `cut`, an extension cut back (its history over that extension), still holds a point along its
+/// far end `far`, on what is left of the face the point bounds, within `tol`.
+fn far_stands(cut: &Body, far: &FarEnd, tol: f64) -> Result<bool> {
+    if far.along.is_empty() {
         return Ok(false);
     }
     let of = face_origins(cut)?;
-    for q in far {
+    for q in &far.along {
         if cut.faces_within(q.p, tol)?.iter().any(|(g, _)| of.get(*g) == Some(&q.face)) {
             return Ok(true);
         }
@@ -3075,9 +3139,12 @@ fn past_the_body(
     // What is left of the moved sides that end on the side beside them, as each face cuts.
     let mut sides = sides_ending_on(body, long, grown)?;
     let mut cut = crate::boolean_record::operand(long, 0, &counts);
+    // (the pieces kept are those the points inside the faces lie in)
+    let near: Vec<Vec3> = grown.keys().filter_map(|f| inside.get(*f).copied()).collect();
+    let apart = extension_apart(long, &far_end(body, long, grown, Crossed::Cut)?, &near, &sides)?;
     for (face, _) in met {
         let tool = SplitTool::Face { body: target, face: *face };
-        cut = match crate::surface_trim::trim_keep_if_crossed(&cut, &tool, TrimKeep::Regions(inside)) {
+        cut = match crate::surface_trim::trim_keep_apart_if_crossed(&cut, &tool, TrimKeep::Regions(inside), Some(&apart)) {
             Ok(Some(next)) => {
                 sides = edges_from(&next, &sides)?;
                 crate::record::after(next, &cut, &counts)
@@ -3684,9 +3751,9 @@ fn law_up_to(body: &Body, at: &[Vec3], record: &brep::Brep, edges: &BTreeSet<usi
 /// Cut a law strip back to the regions touching its starting edges. If all pieces
 /// belong to those regions the tool missed: there is no removal whose history
 /// could be composed with the split's.
-fn cut_law_strip(strip: &Body, tool: &SplitTool, on_edges: &[Vec3]) -> Result<Option<Body>> {
+fn cut_law_strip(strip: &Body, tool: &SplitTool, on_edges: &[Vec3], apart: &FarPoints) -> Result<Option<Body>> {
     let all: Vec<_> = (0..strip.face_count()).collect();
-    let Some((split, _)) = crate::splitface::split_if_crossed(strip, &all, tool)? else { return Ok(None) };
+    let Some((split, _, _)) = crate::splitface::split_apart_if_crossed(strip, &all, tool, apart)? else { return Ok(None) };
     let (region, _) = crate::splitface::regions(&split, tool)?;
     let mut wanted = BTreeSet::new();
     for face in crate::surface_trim::exact_nearest_faces(&split, on_edges)? {
@@ -3729,8 +3796,20 @@ fn law_up_to_tools(
         let long = law_strip(body, at, angle, length)?;
         let counts = crate::record::counts(&[&long]);
         let mut cut = crate::boolean_record::operand(&long, 0, &counts);
+        // What a target face has to part: the strip's corners off the surface it starts on.
+        let off = body.size().max(1e-6) * 1e-3;
+        let mut far = Vec::new();
+        if tools.iter().any(|t| matches!(t, SplitTool::Face { .. })) {
+            for v in &long.record().vertices {
+                let p = Vec3::new(v.point[0], v.point[1], v.point[2]);
+                if body.faces_within(p, off)?.is_empty() {
+                    far.push(p);
+                }
+            }
+        }
+        let apart = far_points(&on_edges, &far);
         for tool in tools {
-            cut = match cut_law_strip(&cut, tool, &on_edges) {
+            cut = match cut_law_strip(&cut, tool, &on_edges, &apart) {
                 Ok(Some(next)) => crate::record::after(next, &cut, &counts),
                 // One of several tools misses the strip: another cut it shorter.
                 Ok(None) if tools.len() > 1 => cut,
@@ -5794,7 +5873,7 @@ mod tests {
         let long = law_strip(&sheet, &at, 0.0, 4.0).unwrap();
         let wall = wave(Plane::XY, &[(0.0, 21.0), (12.5, 21.0), (13.0, 27.0), (13.5, 21.0), (40.0, 21.0)]);
         let tool = SplitTool::Face { body: &wall, face: 0 };
-        let cut = cut_law_strip(&long, &tool, &at).unwrap().unwrap();
+        let cut = cut_law_strip(&long, &tool, &at, &FarPoints::default()).unwrap().unwrap();
         let mut history = cut.history().unwrap().clone();
         for edge in &mut history.edges {
             edge.origins.clear();
@@ -6016,7 +6095,8 @@ mod tests {
         let tool = SplitTool::Face { body: &post, face };
         let at = [Vec3::new(0.0, -5.0, 0.0), Vec3::new(0.0, 5.0, 0.0)];
         let (long, grown, ..) = continued(&sheet, &at, &[], 8.0, ExtendMode::Natural, false).unwrap();
-        let cut = cut_back(&sheet, &long, &grown, &tool, Crossed::Cut).unwrap().unwrap();
+        let far = far_end(&sheet, &long, &grown, Crossed::Cut).unwrap();
+        let cut = cut_back(&sheet, &long, &grown, &tool, &far).unwrap().unwrap();
         assert!(!keeps_far_edge(&sheet, &long, Some(&grown), &cut, far_tolerance(sheet.size(), 8.0)).unwrap());
         let out = extend_surface(&sheet, &at, &with(ExtendMode::Natural, ExtendLimit::UpTo(&tool), true)).unwrap();
         let edges = &out.record().edges;
@@ -7658,6 +7738,84 @@ mod tests {
         assert!(rel(area(&up), 3500.0) < 1e-9, "{}", area(&up));
         let bb = measure(&up).unwrap().bbox;
         assert!((bb.max.x - 25.0).abs() < 1e-9, "{bb:?}");
+    }
+
+    /// A flat U on z = 0: legs x 0…10 and 30…40 up from a base x 0…40, y −10…0, the left one to y = 30
+    /// and the right one to y = `right`.
+    fn u_sheet(right: f64) -> Body {
+        let corners = [[0.0, -10.0], [40.0, -10.0], [40.0, right], [30.0, right], [30.0, 0.0], [10.0, 0.0], [10.0, 30.0], [0.0, 30.0]];
+        let outer = Loop2::polygon(&corners.map(|c| Vec2::new(c[0], c[1])));
+        patch_region(&Plane::XY, &Region2 { outer, holes: vec![] }).unwrap()
+    }
+
+    /// `sheet` extended past the edges at `at` up to the wall z −5…5 on the cubic from (`x0`, 45) to
+    /// (`x1`, 45), its inner points 1 above and 1 below, by its face or as a `whole` body: the area. The
+    /// wall's mean height over its own width is 45, and it leaves each end rising by 3 / (`x1` − `x0`).
+    fn up_to_s_wall(sheet: &Body, at: &[[f64; 2]], x0: f64, x1: f64, whole: bool) -> f64 {
+        let third = (x1 - x0) / 3.0;
+        let cubic =
+            Seg2::Cubic { p0: Vec2::new(x0, 45.0), p1: Vec2::new(x0 + third, 46.0), p2: Vec2::new(x1 - third, 44.0), p3: Vec2::new(x1, 45.0) };
+        let wall = crate::extrude_sheet(&Plane::XY, &[vec![cubic]], -5.0, 5.0).unwrap();
+        let at: Vec<Vec3> = at.iter().map(|p| Vec3::new(p[0], p[1], 0.0)).collect();
+        let tool = SplitTool::Face { body: &wall, face: 0 };
+        let to = if whole { ExtendLimit::UpToBody(&wall) } else { ExtendLimit::UpTo(&tool) };
+        area(&extend_surface(sheet, &at, &with(ExtendMode::Natural, to, true)).unwrap())
+    }
+
+    /// The left leg of a U (base 400, legs 300 and 600: the right one reaches y = 60) extended up to a
+    /// wall exactly as wide as it at y = 45 in the mean (#42540): 10 × 15 more, 1450. The wall parts the
+    /// extension from the leg as it is; continued, it would cut the right leg too, at 45 + 0.3 × 25 =
+    /// 52.5 in the mean, 75 off.
+    #[test]
+    fn extend_up_to_a_spline_wall_as_wide_as_the_leg_leaves_the_other_leg_whole() {
+        for whole in [false, true] {
+            let a = up_to_s_wall(&u_sheet(60.0), &[[5.0, 30.0]], 0.0, 10.0, whole);
+            assert!(rel(a, 1450.0) < 1e-6, "{a}");
+        }
+    }
+
+    /// The same with a square of 100 apart from it in the same body: it doesn't grow, and the wall has
+    /// nothing to part it from, 1550.
+    #[test]
+    fn extend_up_to_a_spline_wall_as_wide_as_the_leg_with_a_sheet_apart_in_the_body() {
+        let square =
+            Region2 { outer: Loop2::polygon(&[[60.0, 0.0], [70.0, 0.0], [70.0, 10.0], [60.0, 10.0]].map(|c| Vec2::new(c[0], c[1]))), holes: vec![] };
+        let both = crate::stitch(&[&u_sheet(60.0), &patch_region(&Plane::XY, &square).unwrap()], 0.0).unwrap();
+        assert_eq!(both.face_count(), 2);
+        for whole in [false, true] {
+            let a = up_to_s_wall(&both, &[[5.0, 30.0]], 0.0, 10.0, whole);
+            assert!(rel(a, 1550.0) < 1e-6, "{a}");
+        }
+    }
+
+    /// An Angle strip on the left leg up to a wall exactly as wide: flat, 10 × 15 more, 1450; at 30° the
+    /// same 15 in y along the slope, 1300 + 150 / cos 30° = 1473.205. The strip's surface is fitted to a
+    /// tolerance, so to 1e-5.
+    #[test]
+    fn an_angle_strip_up_to_a_spline_wall_as_wide_as_the_edge() {
+        let third = 10.0 / 3.0;
+        let cubic = Seg2::Cubic { p0: Vec2::new(0.0, 45.0), p1: Vec2::new(third, 46.0), p2: Vec2::new(2.0 * third, 44.0), p3: Vec2::new(10.0, 45.0) };
+        let wall = crate::extrude_sheet(&Plane::XY, &[vec![cubic]], -20.0, 20.0).unwrap();
+        let tool = SplitTool::Face { body: &wall, face: 0 };
+        for (angle, want) in [(0.0, 1450.0), (30.0, 1300.0 + 300.0 / 3.0_f64.sqrt())] {
+            let a = area(&extend_surface(&u_sheet(60.0), &[Vec3::new(5.0, 30.0, 0.0)], &law(angle, ExtendLimit::UpTo(&tool))).unwrap());
+            assert!(rel(a, want) < 1e-5, "{angle}: {a}");
+        }
+    }
+
+    /// Both legs of the U of 1000, each to y = 30, extended at once. The wall over the left one alone
+    /// parts that extension, but not the other, so it is continued to it: 10 × 15 and 10 × 22.5 more,
+    /// 1375. The wall over the gap alone ends on the inner sides of both and is continued both ways, at
+    /// 45 − 0.15 × 5 and 45 + 0.15 × 5 in the mean: 142.5 and 157.5 more, 1300.
+    #[test]
+    fn extend_of_two_legs_up_to_a_spline_wall_over_one_or_between_them_reaches_both() {
+        let both = [[5.0, 30.0], [35.0, 30.0]];
+        for whole in [false, true] {
+            let a = up_to_s_wall(&u_sheet(30.0), &both, 0.0, 10.0, whole);
+            assert!(rel(a, 1375.0) < 1e-6, "{a}");
+        }
+        let a = up_to_s_wall(&u_sheet(30.0), &both, 10.0, 30.0, false);
+        assert!(rel(a, 1300.0) < 1e-6, "{a}");
     }
 
     /// Issue #34349: an imported STEP full-turn cylinder wall whose opposite rim vertex lies at a
