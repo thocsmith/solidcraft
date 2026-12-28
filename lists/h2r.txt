@@ -1,0 +1,7 @@
+# commit for kci.sh (no row): git checkout -q --detach 0fb47e0f217e97221b10928f7da9c584347ff65f
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main || { git merge --abort; exit 1; }
+cases|sc|cargo test -p solidcore-ops --test kernel_cases --no-fail-fast
+MUST-FAIL-replay|sc|git -C .. apply ~/rev-replay.patch && { cargo test -p solidcore-ops --test kernel_cases -- an_extension_is_replayed; s=$?; git -C .. apply -R ~/rev-replay.patch; exit $s; }
+MUST-FAIL-miss|sc|git -C .. apply ~/rev-miss.patch && { cargo test -p solidcore-ops --test kernel_cases -- a_kept_side_that_is; s=$?; git -C .. apply -R ~/rev-miss.patch; exit $s; }
+fmt-sc|sc|cargo fmt --all --check
