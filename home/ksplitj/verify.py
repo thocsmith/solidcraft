@@ -263,9 +263,7 @@ def main():
     if a.what == "compare":
         if a.args[0].endswith(".json"):
             f = json.load(open(a.args[0])); old, known = f["cli"], {k: v for k, v in f["results"].items()}
-            if not os.path.isfile(old):       # no such CLI on this machine: its saved results will do if they cover every case
-                lacking = [c["name"] for c in cases if c.get("kind") == "saved" or known.get(c["name"], {}).get("sha") != sha(c)]
-                if lacking: die(f"the CLI of {a.args[0]} is gone ({old}), and it has no result for {lacking}")
+            if not os.path.isfile(old): die(f"the CLI of {a.args[0]} is gone: {old}")
         else: old = find_cli(a.args[0])
     jobs = {}
     for c in cases:
@@ -279,8 +277,7 @@ def main():
     for c in cases if old else ():                                       # a slow one is timed again, alone, before it is called slow
         k = c["name"]
         if c.get("kind") != "saved" and slow(O[k], N[k]):
-            if os.path.isfile(old): O[k]["t"] = min(O[k]["t"], run_case(old, c, a.timeout)["t"])
-            N[k]["t"] = min(N[k]["t"], run_case(new, c, a.timeout)["t"])
+            O[k]["t"] = min(O[k]["t"], run_case(old, c, a.timeout)["t"]); N[k]["t"] = min(N[k]["t"], run_case(new, c, a.timeout)["t"])
     bad, count, lines, reworded = 0, collections.Counter(), [], collections.defaultdict(list)
     for c in cases:
         k, n, allow = c["name"], N[c["name"]], c.get("allow") or {}; notes = []; flag = False
