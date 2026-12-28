@@ -13132,7 +13132,7 @@ mod tests {
             let varies = json!({"sizes": [{"at": [x, y, 0], "size": 2}, {"at": [ox, oy, 0], "size": e}]});
             let p = json!({"body": "P", "faces": faces, "distance": [2, varies, 2], "corners": "extended", "body_name": name});
             let reply = run(&mut s, "surface.offset", p);
-            assert_eq!(shells(&s, name), 1, "{name}");
+            assert_eq!(s.world_state().unwrap().body(name).unwrap().body.shell_count(), 1, "{name}");
             let said = reply["warning"].as_str().unwrap_or_default();
             assert_eq!(!said.is_empty(), crosses, "{name}: {reply}");
             if crosses {
