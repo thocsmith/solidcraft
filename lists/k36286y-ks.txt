@@ -1,0 +1,6 @@
+ks36286|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_trim splitface extend_ surface_offset report_no_gap surfaces:: offset_backend thicken smooth
+api36286|root|cargo test -p solidcraft-kernel-api --lib --no-fail-fast -- modelling
+clip-ks36286|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings
+clip-api36286|root|cargo clippy -p solidcraft-kernel-api --all-targets -- -D warnings
+geom36286|sc|cargo test -p cad-geom --lib --no-fail-fast -- thickness_ramp outline_move simple_region
+clip-geom36286|sc|cargo clippy -p cad-geom --all-targets -- -D warnings
