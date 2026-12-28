@@ -15,12 +15,15 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use cad_geom::level_change::{
-    abreast, along_one_edge, as_one, cut_at, edge_after, face_between, gap_between, height_over, level_with, loop_in, moved, on_curve, on_line,
-    on_one_level, outlines_apart, rises_from, same_curve, side_by_side, spanned_by, stands_square, stretch_between, together, within_height,
+    abreast, along_one_edge, as_one, cut_at, edge_after, face_between, gap_between, height_over, level_with, loop_in, moved, on_line, on_one_level,
+    outlines_apart, rises_from, same_curve, side_by_side, spanned_by, stands_square, stretch_between, together, within_height,
 };
 use solidcraft_kernel::extrude_sheet;
 
 use super::*;
+
+mod at_level;
+use at_level::Levels;
 
 /// What the sheet does where a wall steps in thickness.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -1019,7 +1022,10 @@ pub(super) fn settle(body: &Body, pairs: &[Pair], how: StepMode) -> Result<Settl
     let steps = steps_of(body, &q, pairs, matching)?;
     let both = on_both_sides(&q, pairs, matching)?;
     let mut settled = match how {
-        StepMode::Level(at) if !steps.is_empty() => Settled { pairs: one_level(pairs, &steps, at, matching)?, links: Vec::new() },
+        StepMode::Level(at) if !steps.is_empty() => {
+            let levels = Levels { body, q: &q, borders: borders_of(body, &q), matching };
+            Settled { pairs: one_level(&levels, pairs, &steps, at)?, links: Vec::new() }
+        }
         StepMode::Connected if !steps.is_empty() => connected(&q, pairs, steps, matching)?,
         StepMode::Level(Some(d)) => {
             let mut pairs = pairs.to_vec();
@@ -1075,7 +1081,8 @@ impl Groups {
 
 /// `pairs` with each wall that steps made one pair on one level ([`StepMode::Level`]), in the place
 /// of its first.
-fn one_level(pairs: &[Pair], steps: &[Step], at: Option<f64>, matching: f64) -> Result<Vec<Pair>> {
+fn one_level(levels: &Levels<'_>, pairs: &[Pair], steps: &[Step], at: Option<f64>) -> Result<Vec<Pair>> {
+    let matching = levels.matching;
     // One sheet each: the pairs that step to one another.
     let mut sheets = Groups((0..pairs.len()).collect());
     for s in steps {
@@ -1112,7 +1119,7 @@ fn one_level(pairs: &[Pair], steps: &[Step], at: Option<f64>, matching: f64) -> 
         let (main, level) = level_of(&members, &flats, at, matching)?;
         for sheet in all.iter().copied().filter(|i| sheets.of(*i) == *i) {
             let mine: Vec<&Pair> = sheets.with(sheet).into_iter().filter_map(|i| pairs.get(i)).collect();
-            if let Some(p) = through(&mine, steps, pairs, main, level, matching)? {
+            if let Some(p) = through(levels, &mine, steps, pairs, main, level)? {
                 out.push((sheet, p));
             }
         }
@@ -1161,18 +1168,21 @@ fn level_of(members: &[&Pair], flats: &[(&Pair, [f64; 3])], at: Option<f64>, mat
 
 /// One pair for `mine`, pairs that step to one another, on the level through `level`: the largest
 /// of them on the wall's `main` thickness (or, with none, the largest), carried through the others.
-fn through(mine: &[&Pair], steps: &[Step], pairs: &[Pair], main: f64, level: [f64; 3], matching: f64) -> Result<Option<Pair>> {
+/// Each is read on that level first ([`Levels::put`]), so that what they share of an opening is one.
+fn through(levels: &Levels<'_>, mine: &[&Pair], steps: &[Step], pairs: &[Pair], main: f64, level: [f64; 3]) -> Result<Option<Pair>> {
+    let matching = levels.matching;
     let on_main = |p: &Pair| (p.thickness - main).abs() <= level_slack(matching);
     let base = mine.iter().max_by(|a, b| on_main(a).cmp(&on_main(b)).then(a.overlap_area.total_cmp(&b.overlap_area)));
     let Some(base) = base.copied() else { return Ok(None) };
-    let mut one = base.clone();
-    one.mid.point = level;
-    one.thickness_origin = level;
+    let (mut one, mut unread) = levels.put(base, level)?;
     if mine.len() == 1 {
+        one.stepped.note = levels.close(&mut one)?.or(unread).map(str::to_string);
         return Ok(Some(one));
     }
     for p in mine.iter().filter(|p| p.faces != base.faces) {
-        let theirs = regions_in(p, &base.frame)?;
+        let (there, why) = levels.put(p, level)?;
+        unread = unread.or(why);
+        let theirs = regions_in(&there, &base.frame)?;
         // What a pad stands on is covered already, exactly.
         if !only_touch(&boolean(&theirs, &one.shared, BoolOp::Cut, base.faces)?, matching) {
             one.shared = boolean(&one.shared, &theirs, BoolOp::Union, base.faces)?;
@@ -1219,6 +1229,7 @@ fn through(mine: &[&Pair], steps: &[Step], pairs: &[Pair], main: f64, level: [f6
             one.stepped.between.extend(fresh);
         }
     }
+    unread = levels.close(&mut one)?.or(unread);
     one.overlap_area = one.shared.iter().map(|r| r.area()).sum();
     let elsewhere: Vec<String> =
         mine.iter().filter(|p| p.faces != base.faces).map(|p| format!("{:.3} mm at faces {:?}", p.thickness, p.faces)).collect();
@@ -1228,8 +1239,9 @@ fn through(mine: &[&Pair], steps: &[Step], pairs: &[Pair], main: f64, level: [f6
     let off = |p: &Pair| distance_along(level, p.mid.point, p.mid.outward).abs() > 0.5 * p.thickness + level_slack(matching);
     let outside: Vec<[usize; 2]> = mine.iter().filter(|p| off(p)).map(|p| p.faces).collect();
     let outside = if outside.is_empty() { String::new() } else { format!("; at faces {outside:?} it lies outside the wall") };
+    let unread = unread.map_or_else(String::new, |why| format!("; {why}"));
     one.stepped.note = Some(format!(
-        "{ONE_LEVEL} where the wall steps in thickness, and carries {:.3} mm: the wall is {}{apart}{outside}",
+        "{ONE_LEVEL} where the wall steps in thickness, and carries {:.3} mm: the wall is {}{apart}{outside}{unread}",
         one.thickness,
         elsewhere.join(", ")
     ));
@@ -1367,7 +1379,7 @@ fn another_beside(pairs: &[Pair], s: &Step, (under, cut): (&Pair, &Region2), cov
 
 /// Whether every side of `outline`, in pair `p`'s frame, lies along the body's `edges`, seen on the
 /// pair's mid-plane: a straight side along straight ones that reach both its ends, a curved one by
-/// its middle.
+/// its middle, as far from the curve itself as the kernel measures it.
 fn runs_along(q: &Query, p: &Pair, outline: &Loop2, edges: &[usize], slack: f64) -> Result<bool> {
     let frame = frame_of(&p.frame);
     let on = |at: Vec2| -> Result<[f64; 3]> {
@@ -1378,7 +1390,8 @@ fn runs_along(q: &Query, p: &Pair, outline: &Loop2, edges: &[usize], slack: f64)
     for e in edges {
         match straight(q, *e, &p.mid)? {
             Some(line) => lines.push(line),
-            None => curves.extend(seen(q, *e, &p.mid, 64)?),
+            // It lies on one level, a face of the wall's: the outline is seen there.
+            None => curves.extend(ends_of(q, *e).map(|[at, _]| (*e, OutwardPlane { point: at, outward: p.mid.outward }))),
         }
     }
     for s in &outline.segs {
@@ -1387,7 +1400,12 @@ fn runs_along(q: &Query, p: &Pair, outline: &Loop2, edges: &[usize], slack: f64)
             together(side[0], side[1], slack) || spanned_by(side, &lines, slack)
         } else {
             let middle = on(s.point_at(0.5))?;
-            curves.iter().any(|c| on_curve(c, middle, slack))
+            let mut near = false;
+            for (e, level) in &curves {
+                let there = ms::onto_plane(level, middle).map_err(ops_err("an outline at a step"))?;
+                near = near || q.edge_distance(*e, vec3(there), slack * 100.0).is_some_and(|d| d <= slack);
+            }
+            near
         };
         if !found {
             return Ok(false);

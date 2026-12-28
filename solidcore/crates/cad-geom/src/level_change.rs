@@ -263,22 +263,6 @@ pub fn spanned_by(side: [[f64; 3]; 2], lines: &[[[f64; 3]; 2]], tolerance: f64) 
     lo <= tolerance && hi >= place(side[1]) - tolerance
 }
 
-/// Whether `at` lies on the curve read at `points` in order along it: within `tolerance` and the
-/// little an arc of up to a full turn, read at 64 points or more, stands off its chords (an
-/// eightieth of one).
-#[must_use]
-pub fn on_curve(points: &[[f64; 3]], at: [f64; 3], tolerance: f64) -> bool {
-    points.iter().zip(points.iter().skip(1)).any(|(p, q)| {
-        let run = sub(*q, *p);
-        let Some(along) = unit(run) else {
-            return together(*p, at, tolerance);
-        };
-        let length = dot(run, along);
-        let t = distance_along(at, *p, along).clamp(0.0, length);
-        together(moved(*p, along, t), at, tolerance + 0.02 * length)
-    })
-}
-
 /// The line from the first end of `a` to the farthest end of `b`, two stretches of one straight
 /// line in any order and either way round. `None` when they are not on one line within
 /// `tolerance`.
@@ -487,19 +471,6 @@ mod tests {
             as_one(EDGE, [[51.0, 0.0, 2.0], [51.0, 9.0, 2.0]], 1e-4),
             None
         );
-    }
-
-    #[test]
-    fn a_point_of_a_circle_lies_on_its_64_chords() {
-        // Halfway between two of the points it stands r (1 - cos(pi / 64)) = 0.0012 r off the
-        // chord, under a fiftieth of the chord's 0.098 r.
-        let at = |k: f64| {
-            let (sin, cos) = crate::det::sin_cos(k * std::f64::consts::TAU / 64.0);
-            [10.0 * cos, 10.0 * sin, 0.0]
-        };
-        let circle: Vec<[f64; 3]> = (0..=64u32).map(|k| at(f64::from(k))).collect();
-        assert!(on_curve(&circle, at(7.5), 1e-6));
-        assert!(!on_curve(&circle, [9.5, 0.0, 0.0], 1e-6));
     }
 
     #[test]

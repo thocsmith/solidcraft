@@ -1169,15 +1169,7 @@ fn midsurface(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(e) = &suppress {
         check_expr(s, e, Kind::Length, cmd, "suppress_holes_below")?;
     }
-    let steps = match p.get("steps") {
-        None | Some(Value::Null) => MidsurfaceSteps::Apart,
-        Some(v) => match v.as_str() {
-            Some("apart") => MidsurfaceSteps::Apart,
-            Some("one_level") => MidsurfaceSteps::OneLevel,
-            Some("connected") => MidsurfaceSteps::Connected,
-            _ => return Err(bad(cmd, "`steps` must be apart, one_level or connected")),
-        },
-    };
+    let steps = midsurface_steps(p, cmd)?;
     // A bare level is in the design's unit, as the limits are.
     let level = match optional_expr(p, "level", cmd)?.map(|e| Expr::from(s.doc.with_design_unit(&e, Kind::Length))) {
         None => None,
@@ -1330,19 +1322,45 @@ fn midsurface(s: &mut Session, p: &Value) -> Result<Value> {
     add_feature(s, p, kind)
 }
 
+/// The `steps` of `p`, `apart` when it has none.
+fn midsurface_steps(p: &Value, cmd: &str) -> Result<MidsurfaceSteps> {
+    match p.get("steps") {
+        None | Some(Value::Null) => Ok(MidsurfaceSteps::Apart),
+        Some(v) => match v.as_str() {
+            Some("apart") => Ok(MidsurfaceSteps::Apart),
+            Some("one_level") => Ok(MidsurfaceSteps::OneLevel),
+            Some("connected") => Ok(MidsurfaceSteps::Connected),
+            _ => Err(bad(cmd, "`steps` must be apart, one_level or connected")),
+        },
+    }
+}
+
 fn midsurface_analyze(s: &mut Session, p: &Value) -> Result<Value> {
     use solidcraft_doc::midsurface as mid;
     let cmd = "surface.midsurface_analyze";
-    let input = midsurface_input(s, p, cmd)?;
+    let steps = midsurface_steps(p, cmd)?;
+    let mut input = midsurface_input(s, p, cmd)?;
     let opts = mid::Options {
         min_thickness: input.min,
         max_thickness: input.max,
         min_aspect: input.min_aspect,
         tolerance: 0.0,
         mid_tolerance: input.tolerance,
-        steps: mid::StepMode::Apart,
+        steps: match steps {
+            MidsurfaceSteps::Apart => mid::StepMode::Apart,
+            MidsurfaceSteps::OneLevel => mid::StepMode::Level(None),
+            MidsurfaceSteps::Connected => mid::StepMode::Connected,
+        },
     };
-    let a = mid::analyze(&input.body, &opts).map_err(|e| bad(cmd, e.to_string()))?;
+    let refused = |e: solidcraft_doc::DocError| bad(cmd, e.to_string());
+    let a = if input.max_expr.is_some() {
+        mid::analyze(&input.body, &opts).map_err(refused)?
+    } else {
+        // As the build searches, so that both see the same pairs.
+        let (a, limit) = mid::analyze_to_steps(&input.body, &opts).map_err(refused)?;
+        input.max = limit;
+        a
+    };
     let c = mid::completeness(&a, &mid::confident(&a));
     let reply = MidsurfaceAnalysis {
         body: input.name,

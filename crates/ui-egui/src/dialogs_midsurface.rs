@@ -231,9 +231,9 @@ fn faces_at(app: &SolveApp, body: &str, points: &Value) -> Option<[u64; 2]> {
     Some([face(a)?, face(b)?])
 }
 
-/// Find Pairs' request for `body`: the limits and the tolerance the command will be sent with
-/// ([`command`]), so the cards show the pairs it accepts. Empty fields are left out (the engine's
-/// defaults).
+/// Find Pairs' request for `body`: the limits, the tolerance and the choice at the steps that the
+/// command will be sent with ([`command`]), so the cards show the pairs it accepts. Empty fields
+/// are left out (the engine's defaults).
 fn analyze_params(o: &MidOpts, body: &str) -> Value {
     let mut p = json!({"body": body});
     if !o.max_thickness.trim().is_empty() {
@@ -247,6 +247,9 @@ fn analyze_params(o: &MidOpts, body: &str) -> Value {
     }
     if !o.tolerance.trim().is_empty() {
         p["tolerance"] = json!(o.tolerance);
+    }
+    if !o.steps.is_apart() {
+        p["steps"] = json!(o.steps);
     }
     p
 }
@@ -677,6 +680,10 @@ mod tests {
         let stored = MidOpts { tolerance: "0.01 mm".into(), ..o.clone() };
         assert_eq!(analyze_params(&stored, "Plate")["tolerance"], json!("0.01 mm"));
         assert_eq!(analyze_params(&stored, "Plate")["min_thickness"], json!("1.5 mm"));
+        // and with the choice at the steps, which says how far an empty maximum reaches.
+        assert!(analyze_params(&o, "Plate").get("steps").is_none());
+        let connected = MidOpts { steps: solidcraft_engine::doc::MidsurfaceSteps::Connected, ..o.clone() };
+        assert_eq!(analyze_params(&connected, "Plate")["steps"], json!("connected"));
         // A stored min_aspect (no box either) is sent back unchanged; none stored leaves it out.
         assert!(p.get("min_aspect").is_none());
         let (_, p) = command(&MidOpts { min_aspect: Some(8.0), ..o }, &ins).unwrap();

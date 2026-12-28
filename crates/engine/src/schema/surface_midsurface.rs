@@ -188,6 +188,12 @@ pub struct MidsurfaceAnalyzeParams {
     /// review (`varying`). Default: each wall's own, 1% of its thickness and at most 0.05 mm.
     #[serde(default)]
     pub tolerance: Option<LengthExpr>,
+    /// What the sheets will do where a wall steps in thickness, as `surface.midsurface` takes it:
+    /// the pairs are read as that build reads them. With `one_level` or `connected`, a pad or recess
+    /// alone leaves no wall needing a decision, and a `max_thickness` left out reaches the
+    /// thicknesses the walls step to. Default: `apart`.
+    #[serde(default)]
+    pub steps: Option<MidsurfaceSteps>,
 }
 
 /// One proposed pair of faces.

@@ -186,6 +186,23 @@ fn a_leaning_step_is_connected_halfway_through_its_slope() {
     check(&midsurface(&mut part(), &json!({"steps": "one_level"})).unwrap(), 6000.0, 1, [2.0, 2.0]);
 }
 
+/// The same slope in two triangles, cut from corner to corner, is the same step.
+#[test]
+fn a_leaning_step_in_triangles_is_connected_as_one_face() {
+    let mut s = design(&[
+        ("sketch.create", json!({"plane": {"origin": [0, 0, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": "S"})),
+        ("sketch.line", json!({"points": [[0, 0], [100, 0], [100, 2], [55, 2], [50, 4], [0, 4]], "closed": true})),
+        ("sketch.finish", json!({})),
+        ("solid.extrude", json!({"sketch": "S", "distance": 60, "body_name": "Part"})),
+        // The solid lies over y = -60 to 0.
+        ("solid.split_face", json!({"faces": [[52.5, -30, 3]], "body": "Part", "plane": {"origin": [50, 0, 4], "normal": [12, 1, 0]}})),
+    ]);
+    assert_eq!(s.model.state().body("Part").unwrap().body.face_count(), 9);
+    let made = midsurface(&mut s, &json!({"steps": "connected"})).unwrap();
+    check(&made, 60.0 * (95.0 + 26.0_f64.sqrt()), 3, [1.0, 2.0]);
+    assert_eq!((made.bodies, made.warning.as_str()), (1, ""), "{made:?}");
+}
+
 /// A wall 3 thick and up to z = 30 along the middle of the stepped plate, across the step. The
 /// plate's four sheets each reach its halfway plane, y = 30: 4 x 50 x 30 = 6000. Connected, the
 /// face at the step reaches it too, 30 x 1 on each side, and the wall's foot follows the step:
@@ -255,6 +272,20 @@ fn a_rib_on_the_flat_side_steps_with_the_floor() {
     let made = midsurface(&mut part(), &json!({"steps": "connected"})).unwrap();
     assert!((made.area - 8155.0).abs() < 1e-5 && (made.z[0] - 1.5).abs() < 1e-6, "{made:?}");
     assert!(!made.warning.contains("was not made"), "{made:?}");
+    // The rib stands on each half where that half lies, and on the face at the step between them:
+    // three faces meet there, the floor's on either side and the rib's.
+    let mut s = part();
+    let made = midsurface(&mut s, &json!({"steps": "connected"})).unwrap();
+    assert_eq!(made.bodies, 1, "{made:?}");
+    let foot = |x: [f64; 2], z: [f64; 2]| -> f64 {
+        let within = |v: f64, [lo, hi]: [f64; 2]| v > lo - 1e-6 && v < hi + 1e-6;
+        let runs = edges_of(&s).into_iter().filter(|(faces, _)| *faces >= 3);
+        let there = runs.filter(|(_, points)| points.iter().all(|p| within(p.x, x) && within(p.y, [30.0; 2]) && within(p.z, z)));
+        there.map(|(_, points)| length(&points)).sum()
+    };
+    for (x, z, long) in [([0.0, 50.0], [1.5; 2], 50.0), ([50.0, 100.0], [2.0; 2], 50.0), ([50.0; 2], [1.5, 2.0], 0.5)] {
+        assert!((foot(x, z) - long).abs() < 1e-6, "x {x:?} z {z:?}: {}", foot(x, z));
+    }
     for (p, area, z) in [(json!({"steps": "one_level"}), 8100.0, 2.0), (json!({"steps": "one_level", "level": "1.5 mm"}), 8150.0, 1.5)] {
         let made = midsurface(&mut part(), &p).unwrap();
         assert!((made.area - area).abs() < 1e-5 && (made.z[0] - z).abs() < 1e-6, "{p}: {made:?}");
@@ -532,6 +563,17 @@ fn a_thickness_left_out_between_two_is_named() {
 /// four leaning faces between them, 0.2 high and 0.4 wide, 1182.4 x sqrt(0.2^2 + 0.4^2) together.
 #[test]
 fn a_low_pad_with_leaning_sides_is_connected_along_its_slopes() {
+    check_low_pad(false);
+}
+
+/// The same, with one of the pad's sides in two triangles: from each corner at its top the step's
+/// end leads over both of them to the corner at the foot, and the face between the sheets is one.
+#[test]
+fn a_side_in_triangles_is_connected_as_the_whole_side_is() {
+    check_low_pad(true);
+}
+
+fn check_low_pad(triangles: bool) {
     let mut s = design(&[block([0.0, 0.0, 0.0], [4000.0, 2000.0, 2.0], "new"), block([1000.0, 900.0, 2.0], [396.0, 196.0, 0.4], "join")]);
     // A wedge cut off along each side; the second axis of XZ is -z.
     let sides = [("XZ", 1000.0, 0.4, -1.0, 2000), ("XZ", 1396.0, -0.4, -1.0, 2000), ("YZ", 900.0, 0.4, 1.0, 4000), ("YZ", 1096.0, -0.4, 1.0, 4000)];
@@ -546,6 +588,12 @@ fn a_low_pad_with_leaning_sides_is_connected_along_its_slopes() {
         ] {
             s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
         }
+    }
+    if triangles {
+        // From the corner (1000, 900) at the foot to (1000.4, 1095.6) at the top.
+        let across = json!({"origin": [1000, 900, 2], "normal": [489, -1, 0]});
+        s.execute("solid.split_face", &json!({"faces": [[1000.2, 998, 2.2]], "body": "Part", "plane": across})).unwrap();
+        assert_eq!(s.model.state().body("Part").unwrap().body.face_count(), 12);
     }
     let made = midsurface(&mut s, &json!({"steps": "connected", "max_thickness": 3, "stitch": false})).unwrap();
     let area = 8_000_000.0 - 396.0 * 196.0 + 395.2 * 195.2 + 1182.4 * 0.2_f64.det_hypot(0.4);
@@ -577,11 +625,19 @@ const FLOOR: [[i32; 3]; 3] = [[0, 0, 0], [1, 0, 0], [0, 1, 0]];
 /// How long the edges of the bodies other than `Part` are that border one face only: the free edges
 /// of flat sheets that are sewn wherever they meet.
 fn free_edges(s: &Session) -> f64 {
+    edges_of(s).iter().filter(|(faces, _)| *faces == 1).map(|(_, points)| length(points)).sum()
+}
+
+/// The edges of the bodies other than `Part`: how many faces each borders, and points along it.
+fn edges_of(s: &Session) -> Vec<(usize, Vec<cad_values::Vec3>)> {
     let state = s.model.state();
     let sheets = state.bodies.iter().filter(|b| b.name != "Part");
-    let edges = sheets.flat_map(|b| b.body.edge_faces_and_points()).filter(|(faces, _)| faces.len() == 1);
-    let length = |p: &[cad_values::Vec3]| (p[0].x - p[1].x).det_hypot(p[0].y - p[1].y).det_hypot(p[0].z - p[1].z);
-    edges.map(|(_, points)| points.windows(2).map(length).sum::<f64>()).sum()
+    sheets.flat_map(|b| b.body.edge_faces_and_points()).map(|(faces, points)| (faces.len(), points.to_vec())).collect()
+}
+
+/// How long the line through `points` is.
+fn length(points: &[cad_values::Vec3]) -> f64 {
+    points.windows(2).map(|p| (p[0].x - p[1].x).det_hypot(p[0].y - p[1].y).det_hypot(p[0].z - p[1].z)).sum()
 }
 
 /// `part` connected at its steps: `area` in `faces` faces from z = `z[0]` to `z[1]`, one body with
@@ -1046,4 +1102,133 @@ fn quarters_with_steps_are_turned_over_whole() {
         let edited = redefined(&mut s, &options(other)).unwrap();
         check_all(&mut s, &edited, other == "connected", -1, &format!("{steps}, in order, then {other}"));
     }
+}
+
+/// The points of the sheets' free edges round the openings, away from the outline of a part over
+/// 0..100 x 0..60.
+fn opening_points(s: &Session) -> Vec<cad_values::Vec3> {
+    let inside = |p: &cad_values::Vec3| p.x > 1.0 && p.x < 49.0 && p.y > 1.0 && p.y < 59.0;
+    let edges = edges_of(s).into_iter().filter(|(faces, points)| *faces == 1 && points.iter().all(inside));
+    edges.flat_map(|(_, points)| points).collect()
+}
+
+/// A bore of radius 3 through (25, 30, 2) that leans 30 degrees along x, through `part`.
+fn slanted_bore(mut part: Session) -> Session {
+    let up = 3.0_f64.sqrt() / 2.0;
+    let bore = json!({
+        "base": [20.0, 30.0, 2.0 - 10.0 * up], "axis": [0.5, 0.0, up], "radius": 3, "height": 20, "operation": "cut", "targets": ["Part"]
+    });
+    part.execute("solid.cylinder", &bore).unwrap();
+    part
+}
+
+/// The bore's opening is an ellipse 3 by 3 / cos 30, 32.648 mm², on every level, with its centre
+/// where the axis is there: x = 25 at z = 2, 1 / sqrt 3 less at z = 1 and as much more at z = 3.
+/// So it is through the thick half of the stepped plate, and through a pad, on whose plate only
+/// one side has the bore's mouth. On each thickness's own level it was right, and stays.
+#[test]
+fn a_slanted_bore_is_cut_where_it_is_on_the_sheets_level() {
+    let padded = || design(&[block([0.0, 0.0, 0.0], [100.0, 60.0, 2.0], "new"), block([10.0, 15.0, 2.0], [30.0, 30.0, 2.0], "join")]);
+    let ellipse = std::f64::consts::PI * 9.0 * 2.0 / 3.0_f64.sqrt();
+    let aside = 1.0 / 3.0_f64.sqrt();
+    let cut = |part: Session, p: Value, area: f64, x: f64, z: f64| {
+        let mut s = slanted_bore(part);
+        let made = midsurface(&mut s, &p).unwrap();
+        assert!((made.area - (area - ellipse)).abs() < 1e-5, "{p}: {made:?}");
+        // Read on z = 2 also where the sheets step: the bore is in the thick half's.
+        let points: Vec<_> = opening_points(&s).into_iter().filter(|at| (at.z - z).abs() < 1e-6).collect();
+        assert!(points.len() > 4, "{p}: {made:?}");
+        for at in points {
+            let (u, v) = ((at.x - x) * 3.0_f64.sqrt() / 2.0, at.y - 30.0);
+            assert!((u.det_hypot(v) - 3.0).abs() < 1e-6, "{p}: {at:?} is not on the bore, centred at x = {x}");
+        }
+    };
+    cut(stepped_plate(), json!({"steps": "one_level"}), 6000.0, 25.0 - aside, 1.0);
+    cut(stepped_plate(), json!({"steps": "one_level", "level": 3}), 6000.0, 25.0 + aside, 3.0);
+    cut(stepped_plate(), json!({"steps": "one_level", "level": 2}), 6000.0, 25.0, 2.0);
+    cut(padded(), json!({"steps": "one_level"}), 6000.0, 25.0 - aside, 1.0);
+    cut(stepped_plate(), json!({}), 6000.0, 25.0, 2.0);
+    cut(stepped_plate(), json!({"steps": "connected"}), 6060.0, 25.0, 2.0);
+}
+
+/// Holes whose sides lean, through the thick half of the stepped plate, are as wide on the sheet as
+/// at its level: a cone from radius 3 underneath to 5 on top is 3.5 at z = 1 and 4.5 at z = 3; a
+/// countersink from 3 at z = 2 to 5 on top is 3 and 4 there.
+#[test]
+fn a_tapered_hole_is_as_wide_as_at_the_sheets_level() {
+    let cone = |z: f64, height: f64| json!({"base": [25.0, 30.0, z], "axis": "Z", "radius": 3, "top_radius": 5, "height": height, "operation": "cut", "targets": ["Part"]});
+    let bore = json!({"base": [25, 30, 0], "axis": "Z", "radius": 3, "height": 4, "operation": "cut", "targets": ["Part"]});
+    let tapered = vec![("solid.cone", cone(0.0, 4.0))];
+    let sunk = vec![("solid.cone", cone(2.0, 2.0)), ("solid.cylinder", bore)];
+    for (holes, level, radius) in [(&tapered, 1, 3.5), (&tapered, 3, 4.5), (&sunk, 1, 3.0), (&sunk, 3, 4.0)] {
+        let mut s = stepped_plate();
+        for (cmd, p) in holes {
+            s.execute(cmd, p).unwrap();
+        }
+        let made = midsurface(&mut s, &json!({"steps": "one_level", "level": level})).unwrap();
+        check(&made, 6000.0 - std::f64::consts::PI * radius * radius, 1, [f64::from(level); 2]);
+        for at in opening_points(&s) {
+            assert!(((at.x - 25.0).det_hypot(at.y - 30.0) - radius).abs() < 1e-6, "level {level}, radius {radius}: {at:?}");
+        }
+    }
+}
+
+/// A slot over y = 20 to 40 with flat sides that lean, from x = 20 and 30 underneath: to 22 and 32
+/// on top it is at 20.5 to 30.5 on z = 1, to 18 and 32 at 19.5 to 30.5.
+#[test]
+fn a_slot_with_leaning_sides_is_where_it_is_on_the_sheets_level() {
+    for (top, x) in [([22, 32], [20.5, 30.5]), ([18, 32], [19.5, 30.5])] {
+        let mut s = stepped_plate();
+        for (cmd, p) in [
+            ("sketch.create", json!({"name": "Slot", "plane": {"origin": [0, 40, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}})),
+            ("sketch.line", json!({"points": [[20, 0], [30, 0], [top[1], 4], [top[0], 4]], "closed": true})),
+            ("sketch.finish", json!({})),
+            ("solid.extrude", json!({"sketch": "Slot", "distance": 20, "operation": "cut", "targets": ["Part"]})),
+        ] {
+            s.execute(cmd, &p).unwrap();
+        }
+        let made = midsurface(&mut s, &json!({"steps": "one_level"})).unwrap();
+        check(&made, 6000.0 - 20.0 * (x[1] - x[0]), 1, [1.0; 2]);
+        let points = opening_points(&s);
+        let (low, high) = points.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), at| (lo.min(at.x), hi.max(at.x)));
+        assert!((low - x[0]).abs() < 1e-6 && (high - x[1]).abs() < 1e-6, "{x:?}: {low} to {high}");
+    }
+}
+
+/// A disc 4 thick, of radius 30 underneath and 26 on top, cut down to 2 over x > 0: its side is one
+/// cone. On one level, z = 1, the sheet is the disc of radius 29 that the wall is there, not what
+/// its two sides share, half of radius 26 and half of 28.
+#[test]
+fn a_disc_with_a_leaning_side_ends_on_it_at_the_sheets_level() {
+    let mut s = design(&[
+        ("solid.cone", json!({"base": [0, 0, 0], "axis": "Z", "radius": 30, "top_radius": 26, "height": 4, "body_name": "Part"})),
+        block([0.0, -40.0, 2.0], [40.0, 80.0, 3.0], "cut"),
+    ]);
+    let made = midsurface(&mut s, &json!({"steps": "one_level"})).unwrap();
+    check(&made, std::f64::consts::PI * 841.0, 1, [1.0; 2]);
+}
+
+/// Find Pairs asks as the build does: with no limit given, `steps` other than `apart` reaches the
+/// thickness a wall steps to, 12 mm beside a plate of 2, which the limit suggested for the plate
+/// alone, 3, leaves out.
+#[test]
+fn the_analysis_reaches_the_thicknesses_the_build_does() {
+    let mut s = design(&[block([0.0, 0.0, 0.0], [200.0, 60.0, 2.0], "new"), block([200.0, 0.0, 0.0], [50.0, 60.0, 12.0], "join")]);
+    let mut thicknesses = |p: &Value| {
+        let reply = s.execute("surface.midsurface_analyze", p).unwrap();
+        let pairs = reply["pairs"].as_array().unwrap().iter().map(|p| p["thickness"].as_f64().unwrap()).collect::<Vec<_>>();
+        (pairs, reply["max_thickness"].as_f64().unwrap())
+    };
+    for steps in ["one_level", "connected"] {
+        let (found, limit) = thicknesses(&json!({"body": "Part", "steps": steps}));
+        assert!(found.iter().any(|t| (t - 12.0).abs() < 1e-9) && limit > 11.9, "{steps}: {found:?}, limit {limit}");
+        // A limit that is given holds.
+        let (found, _) = thicknesses(&json!({"body": "Part", "steps": steps, "max_thickness": 3}));
+        assert!(found.len() == 1 && (found[0] - 2.0).abs() < 1e-9, "{steps}: {found:?}");
+    }
+    for p in [json!({"body": "Part"}), json!({"body": "Part", "steps": "apart"})] {
+        assert_eq!(thicknesses(&p), (vec![2.0], 3.0), "{p}");
+    }
+    let refused = s.execute("surface.midsurface_analyze", &json!({"body": "Part", "steps": "middle"})).unwrap_err().to_string();
+    assert!(refused.contains("`steps` must be"), "{refused}");
 }

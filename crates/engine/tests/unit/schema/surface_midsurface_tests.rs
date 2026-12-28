@@ -36,7 +36,7 @@ fn schemas_and_the_key_check_agree() {
             "tolerance",
         ],
     );
-    assert_keys(input_schema_for::<MidsurfaceAnalyzeParams>(), &["body", "max_thickness", "min_aspect", "min_thickness", "tolerance"]);
+    assert_keys(input_schema_for::<MidsurfaceAnalyzeParams>(), &["body", "max_thickness", "min_aspect", "min_thickness", "steps", "tolerance"]);
 }
 
 /// A plate 40 x 30 x 2 named `Plate`, at `level`.
