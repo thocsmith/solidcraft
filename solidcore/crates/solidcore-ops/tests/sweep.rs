@@ -3643,7 +3643,9 @@ fn a_strip_on_a_line_or_almost_is_no_harder_on_fewer_knots() {
             sound.then(|| (b.area(1e-9).unwrap(), sources))
         });
         let [fewer, given] = &made;
-        let left_in = |b: &Option<(f64, _)>| b.as_ref().map(|(_, sources)| sources.clone());
+        let left_in = |b: &Option<(f64, Option<Vec<Vec<usize>>>)>| {
+            b.as_ref().map(|(_, sources)| sources.clone())
+        };
         assert_eq!(left_in(fewer), left_in(given), "{bow:e}: {made:?}");
         for (area, sources) in made.iter().flatten() {
             assert!((area - 60.0).abs() < 100.0 * bow + 1e-7, "{bow:e}: {area}");
