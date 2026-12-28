@@ -1,0 +1,26 @@
+# commit for kci.sh (no row): git checkout -q --detach 1a24a9dccbab74e5cb8d28a4eb1b6e53a64d05b2
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main || { git merge --abort; exit 1; }
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-smlib -p solidcraft-engine -p solidcraft-doc -p solidcraft-kernel-api -p solidcraft-ui-egui --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
+panic|sc|bash ~/drafts-panic-sites.sh
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+x-sclayers|sc|cargo xtask layers

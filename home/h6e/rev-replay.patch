@@ -1,0 +1,13 @@
+diff --git a/solidcore/crates/solidcore-ops/tests/kernel_cases.rs b/solidcore/crates/solidcore-ops/tests/kernel_cases.rs
+index 6f1685d4362..32f8bfd86ed 100644
+--- a/solidcore/crates/solidcore-ops/tests/kernel_cases.rs
++++ b/solidcore/crates/solidcore-ops/tests/kernel_cases.rs
+@@ -737,7 +737,7 @@ fn call_with_copy(
+             };
+             let geodesics_only = match &p["geodesics_only"] {
+                 Value::Null => false,
+-                Value::Bool(only) => *only,
++                Value::Bool(_) => false,
+                 _ => return Err(bad("geodesics_only")),
+             };
+             let keep = Keeping {

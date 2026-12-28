@@ -1,0 +1,13 @@
+diff --git a/crates/doc/src/eval_surface.rs b/crates/doc/src/eval_surface.rs
+index b622f8aff06..bf5dd00581c 100644
+--- a/crates/doc/src/eval_surface.rs
++++ b/crates/doc/src/eval_surface.rs
+@@ -2324,7 +2324,7 @@ fn followed(bodies: &[&ModelBody], names: &[String], picks: &[crate::Position])
+ /// ([`Rule::ExtendFollowsEdges`]) as [`followed`] says; before, a pick that still lies on its edge stayed
+ /// where it is, also at a corner, where the edge it picks can be the other one.
+ fn extension_picks(sheet: &ModelBody, names: &[String], picks: &[crate::Position]) -> Vec<Vec3> {
+-    if result_rules::has(Rule::ExtendFollowsEdges) {
++    if true {
+         return followed(&[sheet], names, picks);
+     }
+     let now = |(i, p): (usize, &crate::Position)| {
