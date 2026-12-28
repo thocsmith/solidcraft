@@ -1,0 +1,5 @@
+geom|sc|cargo test -p cad-geom --lib --no-fail-fast -- rational profile:: touch::
+sketch|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- profile spline touch tangent chords link rational periodic
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- frame rational format project sheet_surface
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- bend_zone custom_section frame_profile weighted rational sketch_project chord_wall
+eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- knots_tests rational weight

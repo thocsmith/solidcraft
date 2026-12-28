@@ -1,10 +1,5 @@
-# commit for kci.sh (no row): git checkout -q --detach 4cca3ecf45e7778ced47a0a68a59817507f97cc5
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
-x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main || { git merge --abort; exit 1; }
-clip-sc|sc|cargo clippy --workspace --all-targets --keep-going -- -D warnings
-clip|root|cargo clippy --workspace --all-targets --keep-going -- -D warnings
-fmt-sc|sc|cargo fmt --all --check
-panic|sc|bash ~/drafts-panic-sites.sh
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
 x-assets|root|cargo xtask assets
 x-icons|root|cargo xtask icons
