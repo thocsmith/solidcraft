@@ -1,0 +1,2 @@
+# commit for kci.sh (no row): git checkout -q --detach 6eb9a83a48cb9c2daec090121132bfbb1271e5de
+pin|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- a_side_extends_curvature_after_another_step_moved_the_one_beside_it
