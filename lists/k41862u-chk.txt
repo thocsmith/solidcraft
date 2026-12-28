@@ -1,0 +1,2 @@
+chk41862|root|cargo check --workspace --all-targets --keep-going --message-format short
+clip-doc41862|root|cargo clippy -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
