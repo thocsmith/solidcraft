@@ -1,0 +1,8 @@
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+ks-ext|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend splitface surface_trim seam_ends surfaces:: extend_crossing
+apart-out|root|bash ~/apart.sh
+rv|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions trim extend
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+panic|sc|bash ~/drafts-panic-sites.sh
+fmt-app|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
