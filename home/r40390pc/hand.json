@@ -1,0 +1,1072 @@
+{
+ "cases": [
+  {
+   "name": "nearest end beside",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SS",
+      "plane": {
+       "origin": [
+        0,
+        8,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -6,
+        2
+       ],
+       [
+        0,
+        8
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        8
+       ],
+       [
+        8,
+        4
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SS",
+      "distance": 6,
+      "body_name": "S",
+      "curves": [
+       "l1",
+       "l2"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SR",
+      "plane": {
+       "origin": [
+        0,
+        8,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        0
+       ],
+       [
+        20,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        9.5
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        20,
+        9.5
+       ],
+       [
+        2,
+        9.5
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SR",
+      "distance": 6,
+      "body_name": "R",
+      "curves": [
+       "l1",
+       "l2",
+       "l3"
+      ]
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "S",
+      "with": "R",
+      "keep": [
+       0,
+       5,
+       8
+      ],
+      "keep_with": [
+       0,
+       5,
+       0
+      ],
+      "extend": true,
+      "stitch": false
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "S": 158.24295116542135,
+     "R": 120
+    },
+    "warning": "heads toward the other too, but is left short"
+   }
+  },
+  {
+   "name": "further end beside, with one that meets the sheet",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SS",
+      "plane": {
+       "origin": [
+        0,
+        8,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -5,
+        3
+       ],
+       [
+        0,
+        8
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        8
+       ],
+       [
+        8,
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SS",
+      "distance": 6,
+      "body_name": "S",
+      "curves": [
+       "l1",
+       "l2"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SR",
+      "plane": {
+       "origin": [
+        0,
+        8,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        0
+       ],
+       [
+        20,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        9.5
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        20,
+        9.5
+       ],
+       [
+        2,
+        9.5
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SR",
+      "distance": 6,
+      "body_name": "R",
+      "curves": [
+       "l1",
+       "l2",
+       "l3"
+      ]
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "S",
+      "with": "R",
+      "keep": [
+       0,
+       5,
+       8
+      ],
+      "keep_with": [
+       0,
+       5,
+       0
+      ],
+      "extend": true,
+      "stitch": false
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "S": 140.77467942408902,
+     "R": 78.85714285714286
+    }
+   }
+  },
+  {
+   "name": "both ends beside",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SS",
+      "plane": {
+       "origin": [
+        0,
+        8,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -6,
+        2
+       ],
+       [
+        0,
+        8
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        8
+       ],
+       [
+        5,
+        2.5
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SS",
+      "distance": 6,
+      "body_name": "S",
+      "curves": [
+       "l1",
+       "l2"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SR",
+      "plane": {
+       "origin": [
+        0,
+        8,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        0
+       ],
+       [
+        0,
+        -1
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        -1
+       ],
+       [
+        4,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SR",
+      "distance": 6,
+      "body_name": "R",
+      "curves": [
+       "l1",
+       "l2"
+      ]
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "S",
+      "with": "R",
+      "keep": [
+       0,
+       5,
+       8
+      ],
+      "keep_with": [
+       0,
+       5,
+       -1
+      ],
+      "extend": true,
+      "stitch": false
+     }
+    }
+   ],
+   "want": {
+    "refused": "never meets the body"
+   }
+  },
+  {
+   "name": "nearest end beside, other order",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SS",
+      "plane": {
+       "origin": [
+        0,
+        8,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -6,
+        2
+       ],
+       [
+        0,
+        8
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        8
+       ],
+       [
+        8,
+        4
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SS",
+      "distance": 6,
+      "body_name": "S",
+      "curves": [
+       "l1",
+       "l2"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SR",
+      "plane": {
+       "origin": [
+        0,
+        8,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        0
+       ],
+       [
+        20,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        9.5
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        20,
+        9.5
+       ],
+       [
+        2,
+        9.5
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SR",
+      "distance": 6,
+      "body_name": "R",
+      "curves": [
+       "l1",
+       "l2",
+       "l3"
+      ]
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "R",
+      "with": "S",
+      "keep": [
+       0,
+       5,
+       0
+      ],
+      "keep_with": [
+       0,
+       5,
+       8
+      ],
+      "extend": true,
+      "stitch": false
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "S": 158.24295116542135,
+     "R": 120
+    },
+    "warning": "heads toward the other too, but is left short"
+   }
+  },
+  {
+   "name": "further end beside, with one that meets the sheet, other order",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SS",
+      "plane": {
+       "origin": [
+        0,
+        8,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -5,
+        3
+       ],
+       [
+        0,
+        8
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        8
+       ],
+       [
+        8,
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SS",
+      "distance": 6,
+      "body_name": "S",
+      "curves": [
+       "l1",
+       "l2"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SR",
+      "plane": {
+       "origin": [
+        0,
+        8,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        0
+       ],
+       [
+        20,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        9.5
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        20,
+        9.5
+       ],
+       [
+        2,
+        9.5
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SR",
+      "distance": 6,
+      "body_name": "R",
+      "curves": [
+       "l1",
+       "l2",
+       "l3"
+      ]
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "R",
+      "with": "S",
+      "keep": [
+       0,
+       5,
+       0
+      ],
+      "keep_with": [
+       0,
+       5,
+       8
+      ],
+      "extend": true,
+      "stitch": false
+     }
+    }
+   ],
+   "want": {
+    "areas": {
+     "S": 140.77467942408902,
+     "R": 78.85714285714286
+    }
+   }
+  },
+  {
+   "name": "both ends beside, other order",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SS",
+      "plane": {
+       "origin": [
+        0,
+        8,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -6,
+        2
+       ],
+       [
+        0,
+        8
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        8
+       ],
+       [
+        5,
+        2.5
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SS",
+      "distance": 6,
+      "body_name": "S",
+      "curves": [
+       "l1",
+       "l2"
+      ]
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SR",
+      "plane": {
+       "origin": [
+        0,
+        8,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        -4,
+        0
+       ],
+       [
+        0,
+        -1
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        -1
+       ],
+       [
+        4,
+        0
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SR",
+      "distance": 6,
+      "body_name": "R",
+      "curves": [
+       "l1",
+       "l2"
+      ]
+     }
+    },
+    {
+     "command": "surface.trim",
+     "params": {
+      "body": "R",
+      "with": "S",
+      "keep": [
+       0,
+       5,
+       -1
+      ],
+      "keep_with": [
+       0,
+       5,
+       8
+      ],
+      "extend": true,
+      "stitch": false
+     }
+    }
+   ],
+   "want": {
+    "refused": "never meets the body"
+   }
+  }
+ ]
+}

@@ -1,7 +1,9 @@
-opsl|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- stop:: extend:: split:: seam_ends an_edge_meets_a_curve an_edge_without_a_curve_is_named
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- eval_surface surface:: extend trim
-eng-new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- _saved saved_by tangent curvature extend_up_to_a_sheet_it_stands_past extend_past_the_end_of_a_spline_sheet blend_fit
-eng-surf|root|cargo test -p solidcraft-engine --lib --test integration --no-fail-fast -- cmd::surface:: schema extend trim --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+cli-new|root|bash ~/keep.sh cli-new
+cli-main|root|bash ~/main.sh
+hand|root|python3 -I ~/verify.py run ~/cli-new ~/hand.json --vary order,small,large,turn,far,undo --timeout 300 --jobs 3 --all
+rel|root|python3 -I ~/verify.py compare ~/release-076.json ~/cli-new ~/cases.json --timeout 300 --jobs 3
+main|root|python3 -I ~/verify.py compare ~/cli-main ~/cli-new ~/cases.json ~/hand.json --timeout 300 --jobs 3
+rule-out|root|bash ~/rule.sh a_nearest_side_that_only_passes_beside_a_sheet_is_left_and_the_other_end_extended a_folded_sheet_with_both_ends_beside_the_other_is_refused
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
