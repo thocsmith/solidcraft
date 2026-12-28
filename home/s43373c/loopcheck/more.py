@@ -23,7 +23,7 @@ arc=lambda a,f=lambda s:30:[on(-a/2+a*i/60,f(i/60)) for i in range(61)]
 J={
  "boss":(boss+sk(ring(8,0))+S([25,25,0],[25,25,-10]),"warn"),
  "bossfront":(boss+sk(ring(8,0))+S([25,25,0]),"any"),
- "bosswall":(boss+sk(ring(8,0))+S([25,25,0],[25,25,-10],[8,0,5]),"warn"),
+ "bosswall":(boss+sk(ring(8,0))+S([25,25,0],[25,25,-10],[8,0,5]),"right"),
  "bossdir":(boss+sk(ring(8,0))+S([25,25,0],[25,25,-10],direction=[0,0,1]),"right"),
  "pocket":(pocket+sk(ring(8,0))+S([25,25,0],[25,25,-20]),"warn"),
  "sqboss":(sqb+sk(sq(0),"sketch.line3d")+S([25,25,0],[25,25,-10]),"right"),
