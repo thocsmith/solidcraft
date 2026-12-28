@@ -1,0 +1,1 @@
+probe|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- probe_waved_sides_in_steps --nocapture
