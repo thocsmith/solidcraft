@@ -22,6 +22,8 @@ aside-outside|root|true && git checkout -q HEAD -- crates && sed -i 's/region_af
 aside-outside-fails|root|python3 ~/mustfail.py "sheets_in_a_cavity_are_put_back_in_it.* FAILED" cargo test -p solidcraft-kernel-solidcore --lib -- sheets_in_
 aside-by-index|root|true && git checkout -q HEAD -- crates && sed -i 's/region_after(region, &was, &now, h)/region_after(region, \&was, \&now, h).map(|_| region)/' crates/kernel-solidcore/src/surfaces/joined_sheets.rs && git diff --stat && test -n "$(git diff --name-only)"
 aside-by-index-fails|root|python3 ~/mustfail.py "in the cavity from" cargo test -p solidcraft-kernel-solidcore --lib -- sheets_in_two_cavities_go_back_to_their_own
+var-pick|root|true && git checkout -q HEAD -- crates && sed -i 's/kernel::blend_edges(&input.body, &\[\*p\])/kernel::pick_edges(\&input.body, \&[kernel::EdgePick::Point(*p)])/' crates/doc/src/eval.rs && git diff --stat && test -n "$(git diff --name-only)"
+var-pick-fails|root|python3 ~/mustfail.py "is not a seam between two faces" cargo test -p solidcraft-engine --lib -- a_variable_fillet_builds_on_the_line
 undo-end|root|true && git checkout -q HEAD -- crates && git status --short
 doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- eval::surface
 eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- rounds_where_sheets_meet open_edge_on_a_shared_one stitched_walls_one_line surface stitch fillet chamfer tspline weld_fillet saved_by_0_73 --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack --skip fillet_fit_taper_closes_to_a_point
