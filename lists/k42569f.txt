@@ -6,6 +6,7 @@ kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- fill
 clip|root|cargo clippy -p solidcraft-geom -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
 clip-sc|sc|cargo clippy -p solidcore-nurbs --all-targets -- -D warnings
 panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
 cli|root|cargo build -p solidcraft-cli
 own|root|python3 ~/ver/verify.py run target/debug/solidcraft-cli ~/ver/cases.json --vary all --timeout 300 --jobs 3
 cmp|root|python3 ~/ver/verify.py compare ~/ver/rel.json target/debug/solidcraft-cli ~/ver/cases.json --vary all --timeout 300 --jobs 3 --json $HOME/new.json
