@@ -1,6 +1,0 @@
-cli-new|root|bash ~/keep.sh cli-new
-cli-old|root|bash ~/old.sh
-compare|root|python3 -I ~/verify.py compare ~/cli-old ~/cli-new ~/default.json ~/tray.json --vary all --timeout 300 --jobs 3
-saved|root|python3 ~/saved.py ~/cli-old ~/cli-new ~/default.json
-cli-main|root|bash ~/main.sh
-main-new|root|python3 -I ~/verify.py compare ~/cli-main ~/cli-new ~/default.json ~/tray.json --vary all --timeout 300 --jobs 3
