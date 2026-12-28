@@ -1,7 +1,8 @@
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-gate-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-eng|root|cargo test -p solidcraft-engine --lib --test integration --no-fail-fast -- surface_offset face_distances varying body_name pattern_names cmd::edit --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
-clip|root|cargo clippy -p solidcraft-engine -p solidcraft-doc --all-targets --keep-going -- -D warnings
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+gate-sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_trim splitface seam_ends intersection
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- a_stop_while_a_gap_is_measured_to_a_cut_is_passed_on trim extend intersection
+clip|root|cargo clippy -p solidcraft-kernel -p solidcraft-doc -p solidcraft-kernel-solidcore --all-targets --keep-going -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
