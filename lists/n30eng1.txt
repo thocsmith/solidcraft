@@ -1,0 +1,4 @@
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend cmd::surface:: cmd::clipboard:: up_to split_face mutual_trim surface_fillet surface_chamfer --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- extend measure_surface unit::schema
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend extension clipboard feature_walk format eval_surface assembly
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- dialogs_surface

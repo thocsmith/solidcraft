@@ -1,0 +1,4 @@
+cli|root|bash ~/keep.sh cli-new
+cli-main|root|bash ~/main.sh
+vs-main|root|python3 -I ~/verify.py compare ~/cli-main ~/cli-new ~/cases.json --vary all --timeout 120
+vs-main-more|root|python3 -I ~/verify.py compare ~/cli-main ~/cli-new ~/more.json --timeout 120
