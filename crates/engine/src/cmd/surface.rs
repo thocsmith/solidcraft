@@ -12766,10 +12766,13 @@ mod tests {
 
     /// The places are read where the command says, not by their numbers. An offset made in the root on
     /// Part's sheet, which is then moved 7 mm along x: its pick and places stay saved as they were given,
-    /// 0 and 20 along x. An edit leaves them there with its one box, or given with `frame: "component"`,
-    /// also with the pick where it is shown. The saved numbers given anew are in the world, x = −7 and 13
-    /// of the sheet: 1.7 + x/10, 1.7 to 3.7 over it. Each is the same when Part moves on. An offset made on
-    /// the moved sheet takes places where it is modelled too, with the root and with Part active.
+    /// 0 and 20 along x, and it stays where it was made, over the root's x = 0…20, as one by a single distance
+    /// does (`an_offset_made_before_its_sheet_was_moved_stays_where_it_was_picked`). An edit with the saved
+    /// pick leaves all of it there, with its one box or with the places given with `frame: "component"`. With
+    /// the pick where the sheet is shown, or places given in the world, the offset goes where the sheet is
+    /// shown and on with Part. The saved numbers given anew are x = −7 and 13 of the sheet: 1.7 + x/10, 1.7
+    /// to 3.7 over it. An offset made on the moved sheet takes places where it is modelled too, with the root
+    /// and with Part active.
     #[cfg(feature = "solidcore")]
     #[test]
     fn a_varying_offset_distance_is_read_in_the_frame_it_is_given_in() {
@@ -12779,14 +12782,14 @@ mod tests {
         };
         let saved = || along_x(0.0, 1.0, 20.0, 3.0);
         let (own, anew) = (([1.0, 3.0], [0.0, 20.0]), ([1.7, 3.7], [-7.0, 13.0]));
-        for (what, x, distance, (by, places)) in [
-            ("the box alone", 10, json!(1), own),
-            ("as saved, and said so", 10, framed(saved(), "component"), own),
-            ("so in a list", 10, json!([framed(saved(), "component")]), own),
-            ("so with the pick where it is shown", 17, framed(saved(), "component"), own),
-            ("the saved numbers anew", 10, saved(), anew),
-            ("in the world, and said so", 10, framed(saved(), "world"), anew),
-            ("where the sheet is shown", 17, along_x(7.0, 1.0, 27.0, 3.0), own),
+        for (what, x, distance, on_part, (by, places)) in [
+            ("the box alone", 10, json!(1), false, own),
+            ("as saved, and said so", 10, framed(saved(), "component"), false, own),
+            ("so in a list", 10, json!([framed(saved(), "component")]), false, own),
+            ("so with the pick where it is shown", 17, framed(saved(), "component"), true, own),
+            ("the saved numbers anew", 10, saved(), true, anew),
+            ("in the world, and said so", 10, framed(saved(), "world"), true, anew),
+            ("where the sheet is shown", 17, along_x(7.0, 1.0, 27.0, 3.0), true, own),
         ] {
             let mut s = Session::default();
             run(&mut s, "component.create", json!({"name": "Part", "grounded": false}));
@@ -12795,7 +12798,7 @@ mod tests {
             let params = |x: i64, distance: Value| json!({"body": "Sheet", "faces": [[x, 10, 0]], "distance": distance, "body_name": "Lean"});
             let id = run(&mut s, "surface.offset", params(10, saved()))["feature"].as_u64().unwrap();
             move_part(&mut s, [7.0, 0.0, 0.0], false);
-            leans_by(&s, what, "Lean", &part_frame(&s), own.0);
+            leans_by(&s, what, "Lean", &solidcraft_doc::IDENTITY, own.0);
             assert!(places_along_x(&s, id, 0.0, 20.0), "{what}: {:?}", saved_offset_places(&s, id));
             run(&mut s, "timeline.redefine", json!({"feature": id, "command": "surface.offset", "params": params(x, distance)}));
             for moved in [false, true] {
@@ -12803,7 +12806,8 @@ mod tests {
                     move_part(&mut s, [5.0, -3.0, 2.0], false);
                 }
                 for s in [&s, &reopened(&s)] {
-                    leans_by(s, &format!("{what}, moved on: {moved}"), "Lean", &part_frame(s), by);
+                    let frame = if on_part { part_frame(s) } else { solidcraft_doc::IDENTITY };
+                    leans_by(s, &format!("{what}, moved on: {moved}"), "Lean", &frame, by);
                     assert!(places_along_x(s, id, places[0], places[1]), "{what}: {:?}", saved_offset_places(s, id));
                 }
             }
