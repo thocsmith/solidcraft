@@ -55,9 +55,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use solidcraft_kernel::OffsetCorners;
 
-use crate::expr::{Kind, eval_with_units_given, is_bare_number, is_literal, references};
+use crate::expr::{Kind, is_bare_number, is_literal, references, units_given};
 use crate::params::ParamUser;
-use crate::{BodyName, DocError, Document, Expr, Feature, FeatureKind, Mat, Position};
+use crate::{BodyName, DocError, Document, Expr, Feature, FeatureKind, Mat, Param, Position};
 
 /// The one distance, the picks and the settings that a feature's other distances were saved with.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -633,7 +633,8 @@ fn name_as_saved(design: &mut Document, kept: &[Kept]) {
 
 /// The features of `kept`, for their sizes that vary or for the others, with a length that isn't the
 /// same in the design's units as in the ones it was saved in, or that needn't stay so when a parameter
-/// changes. An older build that changed the units left the lengths it reads as long as they were.
+/// changes ([`units_given`]: where that can't be told, it needn't). An older build that changed the
+/// units left the lengths it reads as long as they were.
 fn read_otherwise(design: &Document, kept: &[Kept], varying: bool) -> Vec<usize> {
     let elsewhere = |saved: &SavedInputs| saved.units != design.units;
     // (one save writes every note, so they all say the same units)
@@ -644,13 +645,14 @@ fn read_otherwise(design: &Document, kept: &[Kept], varying: bool) -> Vec<usize>
     let (read_now, read_then) = (design.length_reader(), then.length_reader());
     let (values, _) = design.param_values();
     let look = |name: &str| values.get(name).copied().ok_or_else(|| DocError::Expr(format!("unknown parameter `{name}`")));
-    // `(w - 1) / 4` is 0 in every unit while `w` is 1, and `max(w, 1)` is `w` while that is longer:
-    // they are other lengths once `w` changes, so being as long now says nothing of them
-    let in_every_unit = |e: &str| is_literal(e) || eval_with_units_given(e, &look).is_some_and(|value| !value.unitless());
-    let same = |e: &str| match (read_now(e), read_then(e)) {
-        (Some(now), Some(then)) => (now - then).abs() <= 1e-9 * then.abs().max(1.0) && in_every_unit(e),
+    // `1 mm + (w - 1)` is 1 mm in every unit while `w` is 1, and `max(w, 1)` is `w` while that is
+    // longer: they are other lengths once `w` changes, so being as long now says nothing of them
+    let in_every_unit = |e: &str| is_literal(e) || units_given(e, &look).is_some_and(|value| !value.unitless());
+    let as_long = |e: &str| match (read_now(e), read_then(e)) {
+        (Some(now), Some(then)) => (now - then).abs() <= 1e-9 * then.abs().max(1.0),
         (now, then) => now == then,
     };
+    let same = |e: &str| in_every_unit(e) && as_long(e);
     let reads_the_same = |i: usize| {
         let inputs = design.features.get(i).map(|feature| feature.kind.inputs()).unwrap_or_default();
         inputs.iter().filter(|(_, _, kind)| *kind == Kind::Length).all(|(_, e, _)| same(e))
@@ -751,21 +753,63 @@ pub fn take_varying_note(raw: &mut Map<String, Value>) -> Result<Option<VaryingS
     Ok(said)
 }
 
-/// The sizes of the feature `id`, a step's that [`settle_recorded`] left as they are and that is in
-/// `design` now, dropped where a length of it is another one in the units of this design than in those
-/// it was saved in, as a design's own are when it opens ([`read_otherwise`]): `1/4` typed in inches is
-/// 6.35 mm there and 0.25 mm in a design in mm. `saved`: what they were read with, and what those of a
-/// Surface Offset that vary were, which go alone where only they were saved in other units. What to say
-/// of those dropped.
-pub fn settle_recorded_units(design: &mut Document, id: u64, saved: [Option<SavedInputs>; 2]) -> Option<String> {
-    let at = design.features.iter().position(|f| f.id == id)?;
-    let feature = design.features.get(at)?;
+/// Settle `feature`, a step's that [`settle_recorded`] left its sizes and that goes into `design` with
+/// the parameters `params`, by what they were read with when they were saved (`saved`, those of a Surface
+/// Offset that vary after the others), as a design's own are when it opens ([`settle`]). It is done
+/// before the step goes in: a name of sizes that are dropped is then no reason to refuse it.
+///
+/// Sizes the step has no names for, as an older build leaves them out, get those they were saved
+/// under where the design has them free. They are dropped where a length of them is another one in this
+/// design's units ([`read_otherwise`]: `1/4` typed in inches is 6.35 mm there and 0.25 mm in a design
+/// in mm), or reads one of those names that something else has here ([`readers_of_lost`]); those that
+/// vary go alone where that is only so of them. What to say of those dropped.
+pub fn settle_recorded_in(design: &Document, params: &[Param], feature: &mut Feature, saved: [Option<SavedInputs>; 2]) -> Option<String> {
+    let at = design.features.len();
     let has = [own(feature, &[]).is_some(), varying_sizes(&feature.kind) > 0];
     let these = saved.into_iter().zip([false, true]).zip(has);
-    let kept: Vec<Kept> = these.filter_map(|((saved, varying), has)| Some(Kept { at, varying, saved: saved.filter(|_| has)? })).collect();
-    let otherwise = kept.iter().find(|sizes| !read_otherwise(design, &kept, sizes.varying).is_empty())?;
-    let (varying, units) = (otherwise.varying, crate::expr::length_unit_or_mm(&otherwise.saved.units).to_owned());
-    let feature = design.features.get_mut(at)?;
+    let mut kept: Vec<Kept> = these.filter_map(|((saved, varying), has)| Some(Kept { at, varying, saved: saved.filter(|_| has)? })).collect();
+    if kept.is_empty() {
+        return None;
+    }
+    // (as an older build saves none for them)
+    while feature.param_names.last().is_some_and(String::is_empty) {
+        feature.param_names.pop();
+    }
+    let mut with = design.clone();
+    with.params.extend(params.iter().cloned());
+    with.features.push(feature.clone());
+    name_as_saved(&mut with, &kept);
+    // Which are read otherwise in this design's units: all of them (`false`), or those that vary.
+    let otherwise = [false, true].into_iter().find(|varying| !read_otherwise(&with, &kept, *varying).is_empty());
+    let units = kept.iter().find(|sizes| otherwise == Some(sizes.varying)).map(|sizes| crate::expr::length_unit_or_mm(&sizes.saved.units));
+    let in_units =
+        units.map(|units| format!("they were saved with `{units}` as the design's units, and with this design's one of its lengths is another"));
+    let dropped = if otherwise == Some(false) {
+        Some((false, in_units?))
+    } else {
+        let taken: HashSet<&str> = with.taken_names().chain(with.driven_names()).collect();
+        let mut lost = Lost::new();
+        {
+            let held: HashSet<&str> = kept.iter().flat_map(|sizes| sizes.names(&with)).collect();
+            let names = kept.iter().flat_map(|sizes| &sizes.saved.names);
+            lost.extend(names.filter(|name| !held.contains(name.as_str()) && taken.contains(name.as_str())).map(|name| (name.clone(), at)));
+        }
+        // Those that vary dropped for their units are gone with their names: what reads one goes too.
+        kept.retain(|sizes| {
+            let goes = otherwise.is_some() && sizes.varying;
+            if goes {
+                lose(&mut lost, at, &sizes.saved);
+            }
+            !goes
+        });
+        let reader = readers_of_lost(&with, &kept, &lost).into_iter().next().map(|(_, varying, name)| {
+            let why = format!("one of them depends on `{name}`, the name of a size when they were saved, which something else in this design has");
+            (varying, in_units.clone().unwrap_or(why))
+        });
+        reader.or_else(|| Some((true, in_units?)))
+    };
+    feature.param_names = with.features.pop()?.param_names;
+    let (varying, why) = dropped?;
     let sizes = sizes_it_had(&feature.kind);
     take(&mut feature.kind, !varying);
     let mut so = "one size is used for the whole feature";
@@ -776,9 +820,7 @@ pub fn settle_recorded_units(design: &mut Document, id: u64, saved: [Option<Save
         }
     }
     feature.param_names.truncate(feature.kind.inputs().len());
-    Some(format!(
-        "{sizes} are dropped, and {so}: they were saved with `{units}` as the design's units, and with this design's one of its lengths is another"
-    ))
+    Some(format!("{sizes} are dropped, and {so}: {why}"))
 }
 
 /// Leave out of `raw`, a feature of a newer build's file, the distances [`settle`] dropped from

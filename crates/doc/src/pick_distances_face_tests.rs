@@ -121,6 +121,7 @@ fn distances_that_read_otherwise_in_new_units_are_dropped_with_a_warning() {
         ("w", "", false),
         ("w / 2 + 1", "", false),
         ("(w - 4) / 4", "", false),
+        ("1 mm + (w - 4)", "", false),
         ("max(w, 1)", "in", false),
     ] {
         let mut d = each();
@@ -381,6 +382,65 @@ fn distances_given_on_their_own_are_kept_or_said_to_be_dropped() {
     }
 }
 
+/// A Surface Offset given on its own as an older build wrote it, with no names for the distances of
+/// its faces, `y` (5 mm) and `z` (`y * 2`): they get those they were saved under, in a design that has
+/// them free, and a name the step gives stays. Where something else in the design, or a parameter of
+/// the step, is `y`, the distances are dropped: `y * 2` would read that. Where it is `z`, which nothing
+/// reads, that one is left without a name. A name of distances that are dropped is no
+/// reason to refuse the step: with the design's units changed from inches to mm, `1 mm + (w - 1)` is
+/// 1 mm in both while the count `w` is 1, and 26.4 mm or 2 mm once it is 2.
+#[test]
+fn distances_given_on_their_own_get_their_names_back_or_are_dropped_before_the_step_goes_in() {
+    let step = |second: &str, units: &str, names: Value| {
+        let mut d = each();
+        d.units = units.into();
+        d.set_param("w", "1", Some(""), None).unwrap();
+        if let FeatureKind::SurfaceOffset { face_distances, .. } = &mut d.features[0].kind {
+            *face_distances = vec!["5".into(), second.into()];
+        }
+        d.features[0].param_names = ["d1", "y", "z"].map(String::from).to_vec();
+        let mut f = saved(&d)["features"][0].clone();
+        f["param_names"] = names;
+        let saved_with: crate::SavedWith = serde_json::from_value(f.as_object_mut().unwrap().remove("distances_saved_with").unwrap()).unwrap();
+        let mut feature: crate::Feature = serde_json::from_value(f).unwrap();
+        assert!(crate::settle_recorded(&mut feature, Some(saved_with.clone()), None).is_none());
+        (feature, saved_with.inputs.unwrap())
+    };
+    let design = |name: &str| {
+        let mut d = Document::new("Other");
+        d.set_param("w", "1", Some(""), None).unwrap();
+        if !name.is_empty() {
+            d.set_param(name, "30", Some("mm"), None).unwrap();
+        }
+        d
+    };
+    let older = || json!(["d1"]);
+    let all = || json!(["d1", "y", "z"]);
+    for (what, second, units, given, has, names, said) in [
+        ("free", "y * 2", "mm", older(), "", &["d1", "y", "z"][..], None),
+        ("given", "10", "mm", json!(["d1", "q"]), "", &["d1", "q", "z"], None),
+        ("as this build has it", "y * 2", "mm", all(), "", &["d1", "y", "z"], None),
+        ("one nothing reads is taken", "y * 2", "mm", older(), "z", &["d1", "y", ""], None),
+        ("one a distance reads is taken", "y * 2", "mm", older(), "y", &["d1"], Some("depends on `y`")),
+        ("other units", "1 mm + (w - 1)", "in", older(), "", &["d1"], Some("saved with `in`")),
+        ("other units, a name taken", "1 mm + (w - 1)", "in", all(), "z", &["d1"], Some("saved with `in`")),
+    ] {
+        for with_the_step in [false, true] {
+            let what = format!("{what}, a parameter of the step: {with_the_step}");
+            let (mut feature, inputs) = step(second, units, given.clone());
+            let mut into = design(if with_the_step { "" } else { has });
+            let params: Vec<_> = design(has).params.into_iter().filter(|p| with_the_step && p.name != "w").collect();
+            let dropped = crate::settle_recorded_in(&into, &params, &mut feature, [Some(inputs), None]);
+            assert_eq!(dropped.is_some(), said.is_some(), "{what}: {dropped:?}");
+            assert!(said.is_none_or(|why| dropped.is_some_and(|dropped| dropped.contains(why) && dropped.contains("are dropped"))), "{what}");
+            assert_eq!(feature.param_names, names, "{what}");
+            let FeatureKind::SurfaceOffset { face_distances, .. } = &feature.kind else { panic!("{what}") };
+            assert_eq!(face_distances.is_empty(), said.is_some(), "{what}");
+            into.insert_feature(feature, params).unwrap_or_else(|e| panic!("{what}: {e}"));
+        }
+    }
+}
+
 /// Distances of a Surface Offset that only a newer build can read, and what they go with, go back
 /// into the file as they came, whatever this build changes of the feature: that build then sees
 /// that they are not the feature's any more. Nothing was dropped here, and nothing says so.
@@ -542,12 +602,52 @@ fn a_steps_distances_that_read_otherwise_in_the_designs_units_are_dropped() {
         if let FeatureKind::SurfaceOffset { varying, .. } = &mut d.features[0].kind {
             varying[0].places.then[0].size = "1/4".into();
         }
-        let id = d.features[0].id;
-        let said = crate::settle_recorded_units(&mut d, id, saved);
-        let FeatureKind::SurfaceOffset { face_distances, varying, .. } = &d.features[0].kind else { panic!("an offset") };
+        let mut feature = d.features.remove(0);
+        let said = crate::settle_recorded_in(&d, &[], &mut feature, saved);
+        let FeatureKind::SurfaceOffset { face_distances, varying, .. } = &feature.kind else { panic!("an offset") };
         assert_eq!([face_distances.len(), varying.len()], left, "{units}: {said:?}");
         assert_eq!(said.is_none(), left == [2, 1], "{units}: {said:?}");
         assert!(said.is_none_or(|said| said.contains("are dropped") && said.contains("saved with `in`")), "{units}");
+    }
+}
+
+/// A step's distances per face, `a` and `b`, and the size `v` at the further place of the one that
+/// varies, written by a build that names only the first two or none of them. `v` comes back where it is
+/// free. Where another parameter is `v` it is left without a name, or all go if the distance of a face
+/// reads it. Where only the size that varies reads `b`, another parameter's now, it goes alone. Saved in
+/// inches, a size of `1/4` goes alone too, or takes the distances per face along if one of them reads `v`.
+#[test]
+fn a_steps_distances_that_vary_get_their_names_back_or_are_dropped_before_it_goes_in() {
+    for (what, names, second, size, taken, then, left, dropped) in [
+        ("free", &["d1", "a", "b"][..], "6", "4", "", "mm", [2, 1], None),
+        ("all free", &["d1"], "6", "b * 2", "", "mm", [2, 1], None),
+        ("taken, read by nothing", &["d1", "a", "b"], "6", "4", "v", "mm", [2, 1], None),
+        ("taken, read by a distance of a face", &["d1", "a", "b"], "v * 2", "4", "v", "mm", [0, 0], Some("depends on `v`")),
+        ("only the one that varies reads it", &["d1", "a", "q"], "6", "b * 2", "b", "mm", [2, 0], Some("depends on `b`")),
+        ("in inches", &["d1", "a", "b"], "6 mm", "1/4", "", "in", [2, 0], Some("saved with `in`")),
+        ("in inches, read by a distance of a face", &["d1", "a", "b"], "v * 2", "1/4", "", "in", [0, 0], Some("saved with `in`")),
+    ] {
+        let mut d = varying(true);
+        if let FeatureKind::SurfaceOffset { face_distances, varying, .. } = &mut d.features[0].kind {
+            *face_distances = vec!["2 mm".into(), second.into()];
+            varying[0].places.then[0].size = size.into();
+        }
+        let mut feature = d.features.remove(0);
+        feature.param_names = names.iter().map(|name| (*name).to_owned()).collect();
+        if !taken.is_empty() {
+            d.set_param(taken, "30", Some("mm"), None).unwrap();
+        }
+        let note = |units: &str, names: &[&str]| crate::SavedInputs { units: units.into(), names: names.iter().map(|n| (*n).to_owned()).collect() };
+        let said = crate::settle_recorded_in(&d, &[], &mut feature, [Some(note("mm", &["a", "b"])), Some(note(then, &["v"]))]);
+        let FeatureKind::SurfaceOffset { face_distances, varying, .. } = &feature.kind else { panic!("{what}") };
+        assert_eq!([face_distances.len(), varying.len()], left, "{what}: {said:?}");
+        assert_eq!(said.is_some(), dropped.is_some(), "{what}: {said:?}");
+        assert!(dropped.is_none_or(|why| said.is_some_and(|said| said.contains(why) && said.contains("are dropped"))), "{what}");
+        if left == [2, 1] {
+            let last = if taken == "v" { "" } else { "v" };
+            assert_eq!(feature.param_names, ["d1", "a", "b", last], "{what}");
+        }
+        d.insert_feature(feature, Vec::new()).unwrap_or_else(|e| panic!("{what}: {e}"));
     }
 }
 
@@ -617,12 +717,21 @@ fn distances_that_vary_are_saved_with_the_sheet_they_are_on() {
 /// Distances per face, 2 mm and 6 mm to `end`, of a design in inches that is then in millimetres. Its
 /// units changed by a build that reads one distance, `1/4` at the end is another length: all are dropped,
 /// as that build showed it. By one that reads those per face, which writes their note anew in
-/// millimetres, the varying one alone is. With a unit both stay.
+/// millimetres, the varying one alone is. With a unit both stay. `1 mm + (w - 1)` is 1 mm in both while
+/// the count `w` is 1, and another length once it changes: as `1/4`.
 #[test]
 fn distances_that_vary_and_read_otherwise_in_new_units_are_dropped() {
-    for (end, reads_each, left) in [("1/4 in", false, [2, 1]), ("1/4", false, [0, 0]), ("1/4 in", true, [2, 1]), ("1/4", true, [2, 0])] {
+    for (end, reads_each, left) in [
+        ("1/4 in", false, [2, 1]),
+        ("1/4", false, [0, 0]),
+        ("1/4 in", true, [2, 1]),
+        ("1/4", true, [2, 0]),
+        ("1 mm + (w - 1)", false, [0, 0]),
+        ("1 mm + (w - 1)", true, [2, 0]),
+    ] {
         let mut d = varying(true);
         d.units = "in".into();
+        d.set_param("w", "1", Some(""), None).unwrap();
         if let FeatureKind::SurfaceOffset { distance, face_distances, varying, .. } = &mut d.features[0].kind {
             *distance = "2 mm".into();
             *face_distances = vec!["2 mm".into(), "6 mm".into()];
