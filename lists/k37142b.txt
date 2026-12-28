@@ -1,0 +1,12 @@
+# commit for kci.sh (no row): git checkout -q --detach 591990657c49bf5f23cf0db341563ae435419019
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- geodesic_offset trim_extend surface::extend
+opsl|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- extend::
+rules|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- saved_rules
+api|root|cargo test -p solidcraft-kernel-api --lib --no-fail-fast -- result_rules
+smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast -- entry_point trim extend
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend surface_trim mutual_trim other_result_rules --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_trim midsurface
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-smlib -p solidcraft-engine -p solidcraft-doc -p solidcraft-kernel-api --all-targets -- -D warnings
