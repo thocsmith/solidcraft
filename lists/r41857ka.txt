@@ -1,0 +1,8 @@
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- surface::mid_joint:: surface::mid_outline::
+sc-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- mid_joint mid_outline
+kern|root|cargo test -p solidcraft-kernel --no-default-features --lib --no-fail-fast -- midsurface
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- midsurface
+stitch|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- stitch_
+bite-labels|root|bash ~/labels.sh
