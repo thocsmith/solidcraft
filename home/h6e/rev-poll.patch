@@ -1,0 +1,12 @@
+diff --git a/solidcore/crates/solidcore-kernel/src/curve/geodesic_offset.rs b/solidcore/crates/solidcore-kernel/src/curve/geodesic_offset.rs
+index 652a6c1266d..7d4ed77422f 100644
+--- a/solidcore/crates/solidcore-kernel/src/curve/geodesic_offset.rs
++++ b/solidcore/crates/solidcore-kernel/src/curve/geodesic_offset.rs
+@@ -698,7 +698,6 @@ pub(crate) fn at_constant_angle(
+                     let mut x = at + h * i as f64;
+                     let mut left = h;
+                     while left > CUT_MARGIN * h {
+-                        shoot.poll()?;
+                         y = onto_line(y, toward, others, period);
+                         let [end, long, turned] = step(x, y, left, toward, None)?;
+                         let same = rounding(y, others, period);
