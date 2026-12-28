@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"st8chk","sha":"1db646769ebbff8d31cadc48fbc05bf395dc4e20","rows":["gate-chk","gate-chks"]},{"run":"st8sc","sha":"1db646769ebbff8d31cadc48fbc05bf395dc4e20","rows":["kv","ops","over-MUST-FAIL","wide-MUST-FAIL","clear-MUST-FAIL","finite-MUST-FAIL"]},{"run":"st8doc","sha":"1db646769ebbff8d31cadc48fbc05bf395dc4e20","rows":["k","doc","ui","named-MUST-FAIL","odd-MUST-FAIL","window-MUST-FAIL","nested-MUST-FAIL"]},{"run":"st8eng","sha":"1db646769ebbff8d31cadc48fbc05bf395dc4e20","rows":["eng"]},{"run":"st8clip","sha":"1db646769ebbff8d31cadc48fbc05bf395dc4e20","rows":["clippy","clippy-sc","fmt","fmt-sc","panic","x-fetch","x-mrg","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
+        include: [{"run":"kt36233","sha":"14acd97bf89be0d0786c1ef9025c4899ce8d9aa3","rows":["gate-chk","gate-chk-sc","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -141,14 +141,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[22] }}
         working-directory: src
         run: $ROW 22
-      - name: ${{ matrix.rows[23] }}
-        if: ${{ !cancelled() && matrix.rows[23] }}
-        working-directory: src
-        run: $ROW 23
-      - name: ${{ matrix.rows[24] }}
-        if: ${{ !cancelled() && matrix.rows[24] }}
-        working-directory: src
-        run: $ROW 24
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
