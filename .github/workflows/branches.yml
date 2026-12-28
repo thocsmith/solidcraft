@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"g80sc","sha":"4c502b16502f566bf16509ac6315d43e0beee22e","rows":["x-fetch","x-mrg","chk-sc","kern","ops","opsl","cases","MUST-FAIL-corner-kern","MUST-FAIL-first-kern"]},{"run":"g80ad","sha":"4c502b16502f566bf16509ac6315d43e0beee22e","rows":["x-fetch","x-mrg","chk","ksc","smlib","doc","MUST-FAIL-rim-ad","MUST-FAIL-corner-ad"]},{"run":"g80en","sha":"4c502b16502f566bf16509ac6315d43e0beee22e","rows":["x-fetch","x-mrg","eng","engt","MUST-FAIL-rim-en","MUST-FAIL-first-en","MUST-FAIL-order"]},{"run":"g80ck","sha":"4c502b16502f566bf16509ac6315d43e0beee22e","rows":["x-fetch","x-mrg","clip-sc","clip","fmt-sc","panic","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]},{"run":"g80sy","sha":"4c502b16502f566bf16509ac6315d43e0beee22e","rows":["cli","sweep"]},{"run":"h2a","sha":"56edab3a4a9bfe2c3f10b0a1b47c239ba4a7ebd2","rows":["x-fetch","x-mrg","chk-sc","kern","ops","opsl","cases","MUST-FAIL-one-call","MUST-FAIL-bound","MUST-FAIL-angle","MUST-FAIL-poll","MUST-FAIL-replay","MUST-FAIL-miss"]},{"run":"h2e","sha":"56edab3a4a9bfe2c3f10b0a1b47c239ba4a7ebd2","rows":["x-fetch","x-mrg","chk","api","doc","smlib","ksc","eng","engt","MUST-FAIL-trace","MUST-FAIL-follow76","MUST-FAIL-follow75","ui","MUST-FAIL-picks","MUST-FAIL-rule","MUST-FAIL-rim","MUST-FAIL-order"]},{"run":"h2x","sha":"56edab3a4a9bfe2c3f10b0a1b47c239ba4a7ebd2","rows":["x-fetch","x-mrg","clip-sc","clip","fmt-sc","panic","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]},{"run":"h2s","sha":"56edab3a4a9bfe2c3f10b0a1b47c239ba4a7ebd2","rows":["cli","saved"]},{"run":"h6a","sha":"d1e1928d96b030fc562e43803056e04d5ee3b295","rows":["x-fetch","x-mrg","chk-sc","kern","ops","opsl","cases","MUST-FAIL-one-call","MUST-FAIL-bound","MUST-FAIL-angle","MUST-FAIL-poll","MUST-FAIL-replay","MUST-FAIL-miss"]},{"run":"h6e","sha":"d1e1928d96b030fc562e43803056e04d5ee3b295","rows":["x-fetch","x-mrg","chk","api","doc","smlib","ksc","eng","engt","MUST-FAIL-trace","MUST-FAIL-follow76","MUST-FAIL-follow75","ui","MUST-FAIL-picks","MUST-FAIL-rule","MUST-FAIL-rim","MUST-FAIL-order"]},{"run":"h6x","sha":"d1e1928d96b030fc562e43803056e04d5ee3b295","rows":["x-fetch","x-mrg","clip-sc","clip","fmt-sc","panic","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]},{"run":"h6s","sha":"d1e1928d96b030fc562e43803056e04d5ee3b295","rows":["cli","saved"]}]
+        include: [{"run":"r40390na","sha":"3126ec0282b2a28ee620efad408085dcf07953f7","rows":["gate-chk","ks-ext","rule-out","rv","clip","panic","fmt-app","fmt-sc"]},{"run":"r40390nb","sha":"3126ec0282b2a28ee620efad408085dcf07953f7","rows":["gate-sc-chk","opsl","clip-sc","doc","eng-new","eng-surf","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]},{"run":"r40390nc","sha":"3126ec0282b2a28ee620efad408085dcf07953f7","rows":["cli-new","cli-main","hand","rel","main"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -149,6 +149,14 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[24] }}
         working-directory: src
         run: $ROW 24
+      - name: ${{ matrix.rows[25] }}
+        if: ${{ !cancelled() && matrix.rows[25] }}
+        working-directory: src
+        run: $ROW 25
+      - name: ${{ matrix.rows[26] }}
+        if: ${{ !cancelled() && matrix.rows[26] }}
+        working-directory: src
+        run: $ROW 26
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end

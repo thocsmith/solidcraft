@@ -1,0 +1,8 @@
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+ks-ext|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend splitface surface_trim seam_ends surfaces:: extend_crossing
+rule-out|root|bash ~/rule.sh a_nearest_side_that_only_passes_beside_a_sheet_is_left_and_the_other_end_extended a_folded_sheet_with_both_ends_beside_the_other_is_refused
+rv|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions trim extend
+clip|root|cargo clippy --workspace --all-targets -- -D warnings
+panic|sc|bash ~/drafts-panic-sites.sh
+fmt-app|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check

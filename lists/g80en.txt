@@ -1,8 +1,0 @@
-# commit for kci.sh (no row): git checkout -q --detach 4c502b16502f566bf16509ac6315d43e0beee22e
-x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
-x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main || { git merge --abort; exit 1; }
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend extension surface_trim mutual_trim midsurface surface_fillet surface_chamfer --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
-engt|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- surface_extend extend_
-MUST-FAIL-rim-en|root|git -C . apply ~/rev-rim.patch && { cargo test -p solidcraft-engine --lib --no-fail-fast -- extend_slanted_tube; s=$?; git -C . apply -R ~/rev-rim.patch; exit $s; }
-MUST-FAIL-first-en|root|git -C . apply ~/rev-first.patch && { cargo test -p solidcraft-engine --lib --no-fail-fast -- a_trim_the_releases_build; s=$?; git -C . apply -R ~/rev-first.patch; exit $s; }
-MUST-FAIL-order|root|git -C . apply ~/rev-order.patch && { cargo test -p solidcraft-engine --lib --no-fail-fast -- surface_fillet_arch_rounded_foot_saved; s=$?; git -C . apply -R ~/rev-order.patch; exit $s; }
