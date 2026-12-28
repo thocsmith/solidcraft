@@ -14095,6 +14095,9 @@ mod tests {
     /// -5…7. The base keeps 42 × 42, `Wall` 50 × 15, `Lean` 30 × 15 or 42 × 15 and `End` what is past
     /// `Lean`, 20 × 7 - 49 / 2 tan 20°.
     ///
+    /// The base ends at x = 30, so the last 8 of the lower edge of `Wall` lie on nothing: that is said once, in
+    /// every order, and also where `Lean` ends at 18, since the base goes on under `Wall` from there.
+    ///
     /// Stitched only where `Lean` goes as far as the base does. Where it ends before, Stitch refuses the
     /// four in some orders, the pieces drawn by hand too (#40134).
     #[cfg(feature = "solidcore")]
@@ -14112,6 +14115,16 @@ mod tests {
         let end = 140.0 - 24.5 * sin / cos;
         for (long, lean) in [(50.0, 450.0), (62.0, 630.0)] {
             cuts_in_every_order(&format!("Lean {long}"), |s| draw(s, long), &at, &[1764.0, 750.0, lean, end], true, |_| 1e-3);
+            for order in every_order(4) {
+                let mut s = Session::default();
+                draw(&mut s, long);
+                let mut trim = list_trim(&order.iter().map(|k| at[*k]).collect::<Vec<_>>(), true);
+                trim["stitch"] = json!(false);
+                let made = run(&mut s, "surface.trim", trim);
+                let said = made["warning"].as_str().unwrap_or_default();
+                let past = "extended `Wall` runs 8 mm past the side of `Base` at [30, -12, 0]: its edge there is left open";
+                assert_eq!(said, past, "Lean {long}, {order:?}");
+            }
         }
         let want = 1764.0 + 750.0 + 630.0 + end;
         for order in every_order(4) {

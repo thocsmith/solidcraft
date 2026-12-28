@@ -245,6 +245,82 @@ fn a_wall_may_run_past_the_edge_of_a_base() {
     }
 }
 
+/// Three sheets that share the line y = -12, z = 0, each its own length of it: a base to x = 30, a wall
+/// on y = -12, `wall` long, and one that leans by 20 degrees over the base, to `lean`; then `more`.
+fn on_one_line(wall: f64, lean: f64, more: Flat) -> ([Flat; 4], Vec<Shared>) {
+    let turn = 20.0_f64.to_radians();
+    let (c, s) = (turn.det_cos(), turn.det_sin());
+    let list = [
+        level(0.0, [-30.0, 30.0], [-30.0, 30.0], [-4.0, 1.0, 0.0]),
+        across_y(-12.0, [-12.0, wall], [3.0, 15.0], [9.0, -12.0, 11.0]),
+        Flat {
+            o: [0.0, -12.0, 0.0],
+            x: [1.0, 0.0, 0.0],
+            y: [0.0, s, c],
+            from: [-32.0, 3.0],
+            to: [lean, 15.0],
+            keep: [-3.0, -12.0 + 12.0 * s, 12.0 * c],
+        },
+        more,
+    ];
+    let mut all = Vec::new();
+    for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+        let ends = [-1e4, 1e4].map(|x| [x, -12.0, 0.0]);
+        all.push(Shared {
+            sheets: [i, j],
+            line: ends.map(|p| [list[i].place(p), list[j].place(p)]).to_vec(),
+            // The wall and the leaning one are 20 degrees apart.
+            wide: i == 0,
+            ..shared(0, &list[0], 1, &list[1]).unwrap()
+        });
+    }
+    all.extend((0..3).filter_map(|i| shared(i, &list[i], 3, &list[3])));
+    (list, all)
+}
+
+/// The three on one line, and an end on x = -12 that closes their corner. The wall runs to x = 38, 8 past
+/// the base, and the leaning sheet stops with the base or 12 before it. That the wall is the longest
+/// leaves no hole: at its own end nothing crosses it, only the others' line runs on.
+#[test]
+fn the_longest_of_three_on_one_line_leaves_no_hole() {
+    for lean in [18.0, 30.0] {
+        let end = across_x(-12.0, [-12.0, 8.0], [-5.0, 7.0], [-12.0, -4.0, 3.0]);
+        let (list, all) = on_one_line(38.0, lean, end);
+        let (taken, met) = decided(&list.each_ref().map(Flat::laid), &all, false);
+        assert!(met.cuts.contains(&(1, 0)) && met.cuts.contains(&(1, 2)));
+        assert_eq!(taken.left(&met, &all), [], "{lean}");
+    }
+}
+
+/// The three on one line, and a sheet on x = 38 that cuts the wall. The base's surface runs on only 3
+/// past x = 30, the leaning one's only 3 past x = 18: the wall's border is open from 30 to 38, where the base
+/// ends, and named at x = 34 for both, not half way from where the leaning one ends.
+#[test]
+fn a_hole_is_named_where_no_sheet_on_its_line_is() {
+    let across = across_x(38.0, [-14.0, 8.0], [0.0, 15.0], [38.0, 0.0, 10.0]);
+    let (list, all) = on_one_line(40.0, 18.0, across);
+    let mut laid = list.each_ref().map(Flat::laid);
+    laid[0].charts[0].outline[1].limit = 3.0;
+    laid[2].charts[0].outline[1].limit = 3.0;
+    let (taken, met) = decided(&laid, &all, false);
+    let left = taken.left(&met, &all);
+    for by in [0, 2] {
+        let place = left.iter().find_map(|l| match l {
+            Left::Open([1, z], (of, t)) if *z == by => {
+                Some(all[*of].place(all[*of].which(1).unwrap(), *t))
+            }
+            _ => None,
+        });
+        let Some(p) = place else {
+            panic!("{by}: {left:?}")
+        };
+        assert!(
+            (p[0] - 34.0).abs() < 1e-3 && p[1].abs() < 1e-6,
+            "{by}: {p:?}"
+        );
+    }
+}
+
 /// A box without its last two sides: base z = 0, x -5..40, y -5..30, a lid z = 20 over it, A on
 /// y = 0, x -5..40, z -1..25, and B on x = 0, y -5..30, z -1..12, whose surface runs on only 3 more. A is
 /// cut along B from the base to the lid, and B comes to it up to 12: from there to the lid is a
@@ -809,20 +885,8 @@ fn the_middle_of_an_opening_over_the_start_of_a_circle() {
         ..ruling([0, 1], 0, 0.0, |y| [0.0, y])
     };
     let spans = [[0.0, 20.0], [20.0, 300.0], [300.0, 330.0], [330.0, 360.0]];
-    let measured = spans.map(|span| Measured {
-        shared: 0,
-        span,
-        nearest: (span[0], 0.0),
-        past: Default::default(),
-        ends: Default::default(),
-        lines: Default::default(),
-    });
-    let taken = Taken {
-        measured: measured.to_vec(),
-        ..Taken::default()
-    };
-    let open = BTreeSet::from([0, 2, 3]);
-    assert_eq!(taken.middle(&open, &[circle]), Some((0, 330.0)));
+    let open = [0, 2, 3].map(|i| (0, spans[i]));
+    assert_eq!(Taken::middle(open.to_vec(), &[circle]), Some((0, 330.0)));
 }
 
 /// Where a stretch is as near all along, its place is half way, whichever way its curve runs; else it
