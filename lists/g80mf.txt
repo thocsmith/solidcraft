@@ -1,7 +1,4 @@
-gate-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-sweep -p solidcore-ops --all-targets --keep-going -- -D warnings
-clip|root|cargo clippy -p solidcraft-kernel -p solidcraft-doc -p solidcraft-kernel-solidcore --all-targets --keep-going -- -D warnings
+MUST-FAIL-corner-kern|sc|git -C .. apply ~/rev-corner.patch && { cargo test -p solidcore-kernel --lib --no-fail-fast -- curved::ends_tests::; s=$?; git -C .. apply -R ~/rev-corner.patch; exit $s; }
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
