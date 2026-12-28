@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"k35277x1","sha":"67018bdd53ce4993ded7b1eea947447b3df45333","rows":["gate-chk-sc","gate-chk","panic","geom","sweep","sketch","ksc","MUST-FAIL-old-offset","clippy-sc","fmt-sc","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]},{"run":"k35277x2","sha":"67018bdd53ce4993ded7b1eea947447b3df45333","rows":["doc","eng","eng-int","MUST-FAIL-old-thin","clippy"]}]
+        include: [{"run":"r36283n","sha":"f7a79f62e1a177abceb1889152bf9f7bd4e81ddc","rows":["very-end-40390","gate-chk","gate-sc-chk","ks-ext","very-end-36283","opsl","eng-new","eng-surf","doc","rv","clip","clip-sc","fmt-app","fmt-sc","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -173,6 +173,22 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[30] }}
         working-directory: src
         run: $ROW 30
+      - name: ${{ matrix.rows[31] }}
+        if: ${{ !cancelled() && matrix.rows[31] }}
+        working-directory: src
+        run: $ROW 31
+      - name: ${{ matrix.rows[32] }}
+        if: ${{ !cancelled() && matrix.rows[32] }}
+        working-directory: src
+        run: $ROW 32
+      - name: ${{ matrix.rows[33] }}
+        if: ${{ !cancelled() && matrix.rows[33] }}
+        working-directory: src
+        run: $ROW 33
+      - name: ${{ matrix.rows[34] }}
+        if: ${{ !cancelled() && matrix.rows[34] }}
+        working-directory: src
+        run: $ROW 34
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end

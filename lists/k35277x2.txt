@@ -1,5 +1,0 @@
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- taper draft thin frame rational format sheet_surface own_curves_have_chords
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- weighted_profile rational needle_top_taper sheet_surface_cut splines_through_themselves
-eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- knots_tests taper thin frame coped rational weight loft_rails unit::schema
-MUST-FAIL-old-thin|root|git show db095f3589ba41b6370f001f159bcbca6863125f:crates/sketch/src/thin.rs > crates/sketch/src/thin.rs && cargo test -p solidcraft-engine --test integration --no-fail-fast -- a_thin_wall_thicker_than_a_weighted_curves_bend; c=$?; git checkout -q -- crates; exit $c
-clippy|root|cargo clippy -p solidcraft-sketch -p solidcraft-doc -p solidcraft-engine -p solidcraft-kernel-solidcore --all-targets --keep-going -- -D warnings
