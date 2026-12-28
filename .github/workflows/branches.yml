@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"shr08","sha":"2aafe7bfc206e2af54bcd1ef6913a5ff592a1066","rows":["sc-clip","fmt-sc","sc-clip-35663","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
+        include: [{"run":"k35565w-chk","sha":"4a79dd6f346f17dd27d69daaca8976b13d1c4cb4","rows":["chk35565","chk-sc35565","stub35565"]},{"run":"k35565w-ks","sha":"4a79dd6f346f17dd27d69daaca8976b13d1c4cb4","rows":["ks35565","api35565","clip-ks35565","clip-api35565","geom35565","clip-geom35565","cross35565"]},{"run":"k35565w-eng","sha":"4a79dd6f346f17dd27d69daaca8976b13d1c4cb4","rows":["doc35565","eng35565","ui35565","red-taken-back"]},{"run":"k35565w-clip","sha":"4a79dd6f346f17dd27d69daaca8976b13d1c4cb4","rows":["clip-doc35565"]},{"run":"k35565w-repo","sha":"4a79dd6f346f17dd27d69daaca8976b13d1c4cb4","rows":["fmt-sc35565","x-fetch","panic","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -141,10 +141,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[22] }}
         working-directory: src
         run: $ROW 22
-      - name: ${{ matrix.rows[23] }}
-        if: ${{ !cancelled() && matrix.rows[23] }}
-        working-directory: src
-        run: $ROW 23
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end

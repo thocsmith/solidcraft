@@ -1,7 +1,6 @@
-sc-clip|sc|cargo clippy --workspace --all-targets -- -D warnings
-fmt-sc|sc|cargo fmt --all --check
-sc-clip-35663|root|git switch -q --detach ac1ced4e9c7460b00aae6bbbe61d75f43b6fd818 && (cd solidcore && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check); r=$?; git switch -q --detach 2aafe7bfc206e2af54bcd1ef6913a5ff592a1066; exit $r
+fmt-sc35565|sc|cargo fmt --all --check
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
 x-assets|root|cargo xtask assets
