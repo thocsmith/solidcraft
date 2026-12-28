@@ -1,10 +1,13 @@
-# commit for kci.sh (no row): git checkout -q --detach d3294a2a958b67c09287de1ebaa67be66e859614
-x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
-x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main || { git merge --abort; exit 1; }
-clip-sc|sc|cargo clippy --workspace --all-targets --keep-going -- -D warnings
-clip|root|cargo clippy --workspace --all-targets --keep-going -- -D warnings
-fmt-sc|sc|cargo fmt --all --check
+gate-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+fold|sc|cargo test -p solidcore-develop --lib --no-fail-fast -- fold_curve
+develop|sc|cargo test -p solidcore-develop --lib --no-fail-fast
+p3|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- curve_class::p3 error::develop
+geom|sc|cargo test -p cad-geom --lib --no-fail-fast -- interval
+ops|sc|cargo test -p solidcore-ops --test develop --no-fail-fast
+clip-sc|sc|cargo clippy -p cad-geom -p solidcore-kernel -p solidcore-develop -p solidcore-ops --all-targets -- -D warnings
 panic|sc|bash ~/drafts-panic-sites.sh
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
 x-assets|root|cargo xtask assets
 x-icons|root|cargo xtask icons
