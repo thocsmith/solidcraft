@@ -1,0 +1,45 @@
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend geodesic_offset curve_surface_gap turning::
+ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- extend shrink curve_offset_on_surface
+ops-lib|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- extend
+replay|sc|cargo test -p solidcore-ops --test kernel_cases --no-fail-fast -- extend_sheet shrink_sheet_replays extend_hole
+smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast -- trace entry_point extend shrink
+adapter|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend kernel_case offset_curve inset
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend schema:: offset_curve
+versions|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend
+sc-clip|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clip|root|cargo clippy -p solidcraft-smlib -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
+times-after|sc|cargo test --release -p solidcore-kernel --lib -- --ignored --nocapture --test-threads 1 a_notched_rim_s_times
+times-before|sc|git cat-file -e e74c5e4b754df4ee59cf024b5cab34a960248f97 || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft e74c5e4b754df4ee59cf024b5cab34a960248f97; for f in crates/solidcore-kernel/src/topology/brep/trim_extend/shrink.rs crates/solidcore-kernel/src/topology/brep/trim_extend/shrink/crossings.rs crates/solidcore-kernel/src/topology/brep/trim_extend/shrink/one_curve.rs crates/solidcore-kernel/src/topology/brep/trim_extend/shrink/tests.rs crates/solidcore-kernel/src/topology/brep/trim_extend/shrink/tests/one_curve.rs; do git show e74c5e4b754df4ee59cf024b5cab34a960248f97:solidcore/$f > $f; done; git diff --stat; cargo test --release -p solidcore-kernel --lib -- --ignored --nocapture --test-threads 1 a_notched_rim_s_times; r=$?; git checkout -q HEAD -- crates/solidcore-kernel/src/topology/brep/trim_extend/shrink.rs crates/solidcore-kernel/src/topology/brep/trim_extend/shrink/crossings.rs crates/solidcore-kernel/src/topology/brep/trim_extend/shrink/one_curve.rs crates/solidcore-kernel/src/topology/brep/trim_extend/shrink/tests.rs crates/solidcore-kernel/src/topology/brep/trim_extend/shrink/tests/one_curve.rs; exit $r
+bend-sampled-MUST-FAIL|sc|sed -i -e 's/if (x.most() + y.most()) \* piece.scale \* width <= short {/if piece.depth >= 2 {/' crates/solidcore-kernel/src/curve/curve/turning/bend.rs; git diff --stat; cargo test -p solidcore-kernel --lib --no-fail-fast -- turning::bend 2>&1 | tee /tmp/o; git checkout -q HEAD -- crates/solidcore-kernel/src/curve/curve/turning/bend.rs; ! grep -q '^test .*FAILED' /tmp/o
+each-station-alone-MUST-FAIL|sc|sed -i -e 's/geodesic_by(k, surface, domain, of, tolerance, Stations::Together)/geodesic_by(k, surface, domain, of, tolerance, Stations::Each)/' crates/solidcore-kernel/src/curve/geodesic_offset.rs; git diff --stat; cargo test -p solidcore-kernel --lib --no-fail-fast -- a_geodesic_read_off_one_integration 2>&1 | tee /tmp/o; git checkout -q HEAD -- crates/solidcore-kernel/src/curve/geodesic_offset.rs; ! grep -q '^test .*FAILED' /tmp/o
+bend-alone-one-circle-MUST-FAIL|sc|sed -i -e 's/let one = (apart - known) \* parts/let one = 0.0 * (apart - known) * parts/' crates/solidcore-kernel/src/topology/brep/trim_extend/shrink/one_curve.rs; git diff --stat; cargo test -p solidcore-kernel --lib --no-fail-fast -- hardly_tighter 2>&1 | tee /tmp/o; git checkout -q HEAD -- crates/solidcore-kernel/src/topology/brep/trim_extend/shrink/one_curve.rs; ! grep -q '^test .*FAILED' /tmp/o
+flat-sampled-MUST-FAIL|sc|sed -i -e 's/out.flat = if normal.is_some() {/out.flat = if normal.is_some() \&\& false {/' crates/solidcore-kernel/src/topology/brep/trim_extend/shrink/one_curve.rs; git diff --stat; cargo test -p solidcore-kernel --lib --no-fail-fast -- bend_only_between 2>&1 | tee /tmp/o; git checkout -q HEAD -- crates/solidcore-kernel/src/topology/brep/trim_extend/shrink/one_curve.rs; ! grep -q '^test .*FAILED' /tmp/o
+fold-untold-MUST-FAIL|sc|sed -i -e 's/distance: Some(from),/distance: Some(from).filter(|_| false),/' crates/solidcore-kernel/src/topology/brep/trim_extend/shrink.rs; git diff --stat; cargo test -p solidcore-kernel --lib --no-fail-fast -- a_fold_tells 2>&1 | tee /tmp/o; git checkout -q HEAD -- crates/solidcore-kernel/src/topology/brep/trim_extend/shrink.rs; ! grep -q '^test .*FAILED' /tmp/o
+own-order-MUST-FAIL|root|sed -i -e 's/index: recorded.get(own).copied().flatten()/index: Some(own)/' crates/smlib/src/core/picked.rs; git diff --stat; cargo test -p solidcraft-smlib --lib --no-fail-fast -- a_pull_back_picked_at_a_corner 2>&1 | tee /tmp/o; git checkout -q HEAD -- crates/smlib/src/core/picked.rs; ! grep -q '^test .*FAILED' /tmp/o
+no-rebuild-MUST-FAIL|root|sed -i -e 's/self.keeping_row_checks(false, |s| Ok(s.take_recheck(wait))).unwrap_or_default()/{ let _ = wait; Vec::new() }/' crates/engine/src/cmd/open_saved_model.rs; git diff --stat; cargo test -p solidcraft-engine --lib --no-fail-fast -- a_trim_that_extends_a_tube_saved 2>&1 | tee /tmp/o; git checkout -q HEAD -- crates/engine/src/cmd/open_saved_model.rs; ! grep -q '^test .*FAILED' /tmp/o
+alone-35663|sc|git cat-file -e 645dbea147b5b11e776e690ee598d0f304d055ff || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 645dbea147b5b11e776e690ee598d0f304d055ff; git checkout -q --detach 645dbea147b5b11e776e690ee598d0f304d055ff && cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend::shrink turning::bend geodesic_offset && cargo test -p solidcore-ops --lib --no-fail-fast -- extend && cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings; r=$?; git checkout -q --detach 9d1c6d60c4968a84700377bddf81042c1e5a007f; exit $r
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+x-sclayers|sc|cargo xtask layers
