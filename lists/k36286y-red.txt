@@ -1,1 +1,0 @@
-red-taken-back|root|bash ~/red.sh
