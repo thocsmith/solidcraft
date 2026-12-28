@@ -16773,7 +16773,7 @@ fn absorb_sheet_cuts(
             }
             _ => true,
         };
-        let (mut sk, built) = match absorbed {
+        let (mut sk, built, note) = match absorbed {
             crate::sheet_surface_cuts::Absorbed::Read(read) if same => *read,
             crate::sheet_surface_cuts::Absorbed::OnSavedBody => {
                 if let Some(sk) = after.surface_sheets.get_mut(i) {
@@ -16800,6 +16800,9 @@ fn absorb_sheet_cuts(
                 continue;
             }
         };
+        if let Some(note) = note {
+            append_warning(warning, note);
+        }
         // Read back, the sheet and its holes are the body's again.
         sk.scaled = None;
         // The sheet remembers where the cut's letters went.
@@ -36941,7 +36944,8 @@ fn replay_planned(
                 None => (None, Some(first_copies().ok_or_else(missing)?), true),
             };
             let at = kept_in(doc, st, own, src);
-            let mut sewn: Vec<String> = Vec::new();
+            // The bodies sewn, each with the distance its edges were last paired at.
+            let mut sewn: Vec<(String, f64)> = Vec::new();
             for (k, placement) in mats.iter().enumerate() {
                 if !placement.keeps(Some(&PatternMemberKey::Stable(PatternMemberIdentity::Single))) {
                     continue;
@@ -36970,6 +36974,7 @@ fn replay_planned(
                         (false, true) => kernel::stitch_sheets(bodies, tol),
                         (false, false) => kernel::stitch(bodies, tol),
                     })?;
+                let distance = kernel::stitch_distance(&refs, tol);
                 let onto = mb.traced();
                 let operands: Vec<&Traced> = std::iter::once(&onto).chain(&copies).collect();
                 let mut sewn_copy = Traced::step(made, &operands);
@@ -36983,15 +36988,19 @@ fn replay_planned(
                 if let Some(slot) = st.bodies.get_mut(i) {
                     *slot = out;
                 }
-                if !sewn.contains(&name) {
-                    sewn.push(name);
+                match sewn.iter_mut().find(|(n, _)| *n == name) {
+                    Some((_, last)) => *last = distance,
+                    None => sewn.push((name, distance)),
                 }
             }
             if !*allow_open {
-                for name in &sewn {
+                for (name, distance) in &sewn {
                     let open = st.body(name).map(|b| b.body.open_edge_count()).transpose()?.unwrap_or(0);
                     if open > 0 {
                         append_warning(warning, format!("Stitch result `{name}` remains open (boundary edges: {open})."));
+                        if let Some(b) = st.body(name) {
+                            surface::note_shared_edges(&b.body, *distance, warning)?;
+                        }
                     }
                 }
             }
