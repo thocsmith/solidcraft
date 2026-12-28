@@ -1,0 +1,34 @@
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- loft skin ring_walls full_breaks a_section_laid_over
+sc-ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- sweep::a_closed_loft sweep::a_closed_surface_loft sweep::closed_loft sweep::ordinary_rings sweep::a_waving_ring railed::a_closed_loft
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-sweep -p solidcore-ops --all-targets --keep-going -- -D warnings
+clip|root|cargo clippy -p solidcraft-kernel-api -p solidcraft-kernel -p solidcraft-feature-weld -p solidcraft-doc -p solidcraft-engine -p solidcraft-kernel-solidcore --all-targets --keep-going -- -D warnings
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- loft
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- loft
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- loft format:: placement_reuse
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- loft unit::schema
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --no-default-features --tests --locked
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+fmt-sc|sc|cargo fmt --all --check
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+x-sclayers|sc|cargo xtask layers
