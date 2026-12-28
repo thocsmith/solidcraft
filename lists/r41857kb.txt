@@ -1,4 +1,4 @@
 eng-int|root|cargo test -p solidcraft-engine --no-fail-fast --test integration -- midsurface
 eng-lib|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- midsurface drafted
-slots|root|cargo build -p solidcraft-cli && python3 ~/slots.py "${CARGO_TARGET_DIR:-target}/debug/solidcraft-cli" ~/slots-branch.json ~/base.json
+slots|root|cargo build -p solidcraft-cli && python3 ~/slots.py "${CARGO_TARGET_DIR:-target}/debug/solidcraft-cli" /tmp/slots-branch.json ~/base.json
 rv|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions
