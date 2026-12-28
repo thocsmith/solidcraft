@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"r32957sa","sha":"3b33d15de41b65aa5684188b999a4fac916986eb","rows":["gate-chk","gate-sc","kstub","fmt-sc","x-fetch","panic","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]},{"run":"r32957sb","sha":"3b33d15de41b65aa5684188b999a4fac916986eb","rows":["clip-sc","clip"]},{"run":"r32957sc","sha":"3b33d15de41b65aa5684188b999a4fac916986eb","rows":["ks-new","ks-cross","eng-new","eng-cross","doc-cross","sc-cross","geom","smlib","red-stretch","red-net","red-fair","red-face","red-source"]},{"run":"r32957sd","sha":"3b33d15de41b65aa5684188b999a4fac916986eb","rows":["ops-sc","offx","cv","holes","ks","doc"]},{"run":"r32957se","sha":"3b33d15de41b65aa5684188b999a4fac916986eb","rows":["eng"]},{"run":"r32957s-cmp","sha":"3b33d15de41b65aa5684188b999a4fac916986eb","rows":["cli-old","cli-main","cli","compare","saved-main","saved-new","main-new"]}]
+        include: [{"run":"g80sc","sha":"ba9c79b04e5464223b42c9877a3f25332e075904","rows":["x-fetch","x-mrg","chk-sc","kern","ops","opsl","cases","MUST-FAIL-corner-kern","MUST-FAIL-first-kern"]},{"run":"g80ad","sha":"ba9c79b04e5464223b42c9877a3f25332e075904","rows":["x-fetch","x-mrg","chk","ksc","smlib","doc","MUST-FAIL-rim-ad","MUST-FAIL-corner-ad"]},{"run":"g80en","sha":"ba9c79b04e5464223b42c9877a3f25332e075904","rows":["x-fetch","x-mrg","eng","engt","MUST-FAIL-rim-en","MUST-FAIL-first-en"]},{"run":"g80ck","sha":"ba9c79b04e5464223b42c9877a3f25332e075904","rows":["x-fetch","x-mrg","clip-sc","clip","fmt-sc","panic","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]},{"run":"g80sw","sha":"ba9c79b04e5464223b42c9877a3f25332e075904","rows":["cli","sweep"]},{"run":"g80sm","sha":"cd9f53baa70c4bdbaadf6dbc9f7d3cbf4441332d","rows":["cli","sweep-main"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -149,10 +149,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[24] }}
         working-directory: src
         run: $ROW 24
-      - name: ${{ matrix.rows[25] }}
-        if: ${{ !cancelled() && matrix.rows[25] }}
-        working-directory: src
-        run: $ROW 25
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end

@@ -1,0 +1,13 @@
+diff --git a/solidcore/crates/solidcore-kernel/src/topology/brep/trim_extend/curved.rs b/solidcore/crates/solidcore-kernel/src/topology/brep/trim_extend/curved.rs
+index 988d598c1ab..6dd1f8de637 100644
+--- a/solidcore/crates/solidcore-kernel/src/topology/brep/trim_extend/curved.rs
++++ b/solidcore/crates/solidcore-kernel/src/topology/brep/trim_extend/curved.rs
+@@ -307,7 +307,7 @@ pub fn extend_closed_cylindrical_rim(
+             "a distance not finite and positive",
+         ));
+     }
+-    if ONLY_AS_FIRST_BUILT.with(Cell::get) {
++    if false && ONLY_AS_FIRST_BUILT.with(Cell::get) {
+         return Ok(None);
+     }
+     let own = b

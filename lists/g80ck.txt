@@ -1,10 +1,10 @@
-gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-gate-sc|sc|cargo check -p solidcore-offset -p cad-geom -p cad-values -p solidcore-convert -p solidcore-kernel -p solidcore-ops --all-targets --keep-going --message-format short
-kstub|root|cargo xtask kernel-stub
-fmt-sc|sc|cargo fmt --all --check
+# commit for kci.sh (no row): git checkout -q --detach ba9c79b04e5464223b42c9877a3f25332e075904
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
-panic|sc|bash ~/drafts-panic-sites.sh
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-smlib -p solidcraft-engine -p solidcraft-doc --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
+panic|sc|bash ~/drafts-panic-sites.sh
 fmt|root|cargo fmt --all --check
 x-assets|root|cargo xtask assets
 x-icons|root|cargo xtask icons
