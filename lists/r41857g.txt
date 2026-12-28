@@ -6,8 +6,12 @@ kern|root|cargo test -p solidcraft-kernel --no-default-features --lib --no-fail-
 doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- midsurface
 eng-int|root|cargo test -p solidcraft-engine --no-fail-fast --test integration -- midsurface
 slots|root|cargo build -p solidcraft-cli && python3 ~/slots.py "${CARGO_TARGET_DIR:-target}/debug/solidcraft-cli" ~/slots-branch.json ~/base.json
+stitch|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- stitch_
+panic|sc|bash ~/drafts-panic-sites.sh
 bite-close|root|bash ~/without.sh closing a_wall_over_a_slot_that_stops_on_the_plate_leaves_the_slot_a_hole
 bite-sew|root|bash ~/without.sh sewing a_wall_over_slots_past_both_ends_is_sewn_the_same_way_at_every_piece
+bite-pairs|root|bash ~/without.sh secondpair every_plate_under_a_wall_over_slots_has_its_halves_sewn_first
+bite-numbers|root|bash ~/without.sh numbers the_sheets_beside_a_wall_over_slots_keep_the_numbers_0_75_0_gave_them
 clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
 clip|root|cargo clippy --workspace --all-targets -- -D warnings
 fmt-app|root|cargo fmt --all --check

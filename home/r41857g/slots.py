@@ -81,6 +81,36 @@ def parts():
                 axis = [r.randint(-3, 3), r.randint(-3, 3), r.choice([-2, -1, 1, 2])]
                 turn = (axis, r.randint(3, 177), [r.randint(-50, 50) for _ in range(3)])
             out.append(part(kind, slots, walls, turn, want))
+    # Two plates in line under one wall, and crossing walls of different height with slots on both sides, or cut
+    # through the wall's foot too, after it is joined.
+    for kind in ("two plates in line", "crossing, slots both sides", "slots through the wall's foot"):
+        for i in range(36):
+            n, l = 1 + i % 3, r.randint(4, 8)
+            y = r.randint(18, 60)
+            cut = lambda xs, h=T + 1: [box([x, y - 8, -1], [l, 20, h], "cut") for x in xs]
+            first, second = sorted(r.sample((6, 16, 26, 50, 60, 72), n)), sorted(r.sample((6, 16, 26, 50, 60, 72), n))
+            if kind == "two plates in line":
+                gap = r.randint(5, 25)
+                x0, x1 = -r.randint(0, 15), 2 * W + gap + r.randint(0, 15)
+                cmds = [box([0, 0, 0], [W, W, T])] + cut(first) + [wall(x0, x1, y), box([W + gap, 0, 0], [W, W, T], "join")] + cut([W + gap + x for x in second])
+                want = 2 * W * W - 2 * n * 20 * l + (x1 - x0) * H + 2 * (2 * W - 2 * n * l)
+            elif kind == "crossing, slots both sides":
+                left, right = sorted(r.sample((4, 14, 24), n)), sorted(r.sample((56, 66, 76), 1 + (i // 3) % 3))
+                high, low = r.choice([(30, 14), (14, 30), (24, 16)])
+                x0, x1 = -r.randint(1, 15), W + r.randint(1, 15)
+                cmds = [box([0, 0, 0], [W, W, T])] + cut(left + right) + [wall(x0, x1, y, high), box([43, -10, T], [4, W + 20, low], "join")]
+                m = len(left + right)
+                want = W * W - m * 20 * l + (x1 - x0) * high + 2 * (W - m * l) + (W + 20) * low + 2 * W
+            else:
+                x0, x1 = -r.randint(1, 15), r.choice([85, 88, W + 10])
+                cmds = [box([0, 0, 0], [W, W, T]), wall(x0, x1, y)] + cut(first, T + 1 + 3)
+                want = W * W - n * 20 * l + (x1 - x0) * H - n * l * 3 + 2 * (min(x1, W) - n * l)
+            if i % 4:
+                axis = [r.randint(-3, 3), r.randint(-3, 3), r.choice([-2, -1, 1, 2])]
+                cmds.append(dict(command="solid.move", params=dict(bodies=["P"], axis=axis, angle=r.randint(3, 177), origin=[3, -7, 11])))
+            cmds.append(dict(command="surface.midsurface", params=dict(body="P", max_thickness=5, min_aspect=3, body_name="Mid")))
+            cmds.append(dict(command="inspect.measure", params={}))
+            out.append(dict(kind=kind, want=want, commands=cmds))
     return out
 
 
