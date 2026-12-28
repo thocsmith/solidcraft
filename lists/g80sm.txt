@@ -1,3 +1,0 @@
-# commit for kci.sh (no row): git checkout -q --detach cd9f53baa70c4bdbaadf6dbc9f7d3cbf4441332d
-cli|root|cargo build -p solidcraft-cli
-sweep-main|root|python3 ~/sweep.py target/debug/solidcraft-cli ~/got.json ~/want.json

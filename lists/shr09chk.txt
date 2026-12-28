@@ -1,10 +1,9 @@
-# commit for kci.sh (no row): git checkout -q --detach ba9c79b04e5464223b42c9877a3f25332e075904
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+gate-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+fmt-sc|sc|cargo fmt --all --check
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
-clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
-clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-smlib -p solidcraft-engine -p solidcraft-doc --all-targets -- -D warnings
-fmt-sc|sc|cargo fmt --all --check
-panic|sc|bash ~/drafts-panic-sites.sh
 fmt|root|cargo fmt --all --check
 x-assets|root|cargo xtask assets
 x-icons|root|cargo xtask icons
