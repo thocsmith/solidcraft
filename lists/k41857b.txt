@@ -1,12 +1,13 @@
-cad-geom|sc|cargo test -p cad-geom --lib -- space_section path:: close_points
-sc-clip|sc|cargo clippy -p cad-geom -p solidcore-nurbs -p solidcore-faceted --all-targets -- -D warnings
 chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-kern-new|root|cargo test -p solidcraft-kernel-solidcore --lib -- loft_space_solid
-eng-new|root|cargo test -p solidcraft-engine --test integration -- sketch3d_profiles::
-clip|root|cargo clippy -p solidcraft-feature-forms -p solidcraft-doc -p solidcraft-kernel-solidcore --all-targets -- -D warnings
+sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- surface::mid_joint::
+sc-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- mid_joint
+eng-int|root|cargo test -p solidcraft-engine --no-fail-fast --test integration -- midsurface
+bite|sc|bash ~/bite.sh ~/unfix.patch "a_step_past_the_sides_end_is_none_also_where_the_part_runs_to_the_other_end a_corner_on_its_parts_line_stays_where_the_side_beside_it_runs_on_in_one_line" test -p solidcore-kernel --lib --no-fail-fast -- surface::mid_joint::
+bite-eng|root|bash ~/bite.sh ~/unfix.patch "a_part_that_stays_up_to_a_corner_the_plates_end_runs_on_from_leaves_the_others_to_be_joined" test -p solidcraft-engine --test integration -- a_part_that_stays_up_to_a_corner
+sc-clip|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clip|root|cargo clippy -p solidcraft-engine --all-targets -- -D warnings
+fmt|root|cargo fmt --all --check
 fmt-sc|sc|cargo fmt --all --check
-fmt-app|root|cargo fmt --all --check
-panic|sc|python3 scripts/ci/check_panic_sites.py --base f3161a1e93
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
