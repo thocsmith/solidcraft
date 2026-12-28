@@ -1,0 +1,13 @@
+diff --git a/crates/doc/src/eval.rs b/crates/doc/src/eval.rs
+index 3e44cfb5df9..40421817807 100644
+--- a/crates/doc/src/eval.rs
++++ b/crates/doc/src/eval.rs
+@@ -40484,7 +40484,7 @@ fn eval_feature(
+     // whole: a Surface Fillet refused at every short side is made at the nearest alone, all those releases
+     // extended, before any side is extended as they could not.
+     let before = (st.clone(), warning.clone());
+-    match by(own, st, warning) {
++    match by(own.with(Rule::ExtendAlongLines).with(Rule::ExtendFollowsEdges), st, warning) {
+         Err(e) if !surface::halted(&e) => {}
+         done => return done,
+     }

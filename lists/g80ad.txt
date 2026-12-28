@@ -1,0 +1,9 @@
+# commit for kci.sh (no row): git checkout -q --detach 4c502b16502f566bf16509ac6315d43e0beee22e
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main || { git merge --abort; exit 1; }
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_trim midsurface offset_curve inset
+smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast -- entry_point trim extend
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend extension surface format project
+MUST-FAIL-rim-ad|root|git -C . apply ~/rev-rim.patch && { cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- a_closed_slanted_tube_rim; s=$?; git -C . apply -R ~/rev-rim.patch; exit $s; }
+MUST-FAIL-corner-ad|root|git -C . apply ~/rev-corner.patch && { cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend_curved_ends_tests; s=$?; git -C . apply -R ~/rev-corner.patch; exit $s; }

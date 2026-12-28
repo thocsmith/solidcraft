@@ -1,0 +1,13 @@
+diff --git a/solidcore/crates/solidcore-kernel/src/topology/brep/trim_extend/curved.rs b/solidcore/crates/solidcore-kernel/src/topology/brep/trim_extend/curved.rs
+index 988d598c1ab..4ad3c27d0ca 100644
+--- a/solidcore/crates/solidcore-kernel/src/topology/brep/trim_extend/curved.rs
++++ b/solidcore/crates/solidcore-kernel/src/topology/brep/trim_extend/curved.rs
+@@ -254,7 +254,7 @@ pub fn extend_trim_on_surface(
+     }
+     match native_failure(carried)? {
+         Some(made) => Ok(made),
+-        None => extended(k, b, f, e, distance, how, Ends::Any),
++        None => extended(k, b, f, e, distance, how, Ends::Carried),
+     }
+ }
+ 

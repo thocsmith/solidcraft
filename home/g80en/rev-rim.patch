@@ -1,0 +1,13 @@
+diff --git a/solidcore/crates/solidcore-ops/src/extend.rs b/solidcore/crates/solidcore-ops/src/extend.rs
+index 91dba37e2e5..32eac1a3cdd 100644
+--- a/solidcore/crates/solidcore-ops/src/extend.rs
++++ b/solidcore/crates/solidcore-ops/src/extend.rs
+@@ -568,7 +568,7 @@ fn one_face(
+                 // A target sets the final boundary. A closed rim can grow along the cylinder's
+                 // rulings without the focal limit of a constant-width geodesic offset. Decide
+                 // from its geometry, before building: a failure of this construction is kept.
+-                let along = if measure == Measure::ToTarget
++                let along = if false && measure == Measure::ToTarget
+                     && how == Continuity::Natural
+                     && distance > b.tolerance()
+                 {
