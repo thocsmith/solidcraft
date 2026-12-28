@@ -2529,6 +2529,7 @@ struct FarPoint {
 /// Points along the far edges of `long`, `body` with its faces `grown` continued: the free edges of a
 /// grown face neither end of which `body` had, each at [`ALONG_FAR_EDGE`]. A corner `body` had is the one
 /// corner of `long` nearest it, so a far edge that comes to lie on the sheet's own start is still one.
+/// A side that runs from one extension to the opposite one is none ([`runs_between`]).
 fn far_points(body: &Body, long: &Body, grown: &GrownPast) -> Result<Vec<FarPoint>> {
     let (r, tol) = (long.record(), on_tolerance(body, long));
     let mut had = BTreeSet::new();
@@ -2547,6 +2548,9 @@ fn far_points(body: &Body, long: &Body, grown: &GrownPast) -> Result<Vec<FarPoin
                 if edge.uses.len() != 1 || edge.vertices.iter().any(|v| had.contains(&(*v as usize))) {
                     continue;
                 }
+                if runs_between(body, was, long, u.edge as usize, tol)? {
+                    continue;
+                }
                 let curve = ExactCurve::read(edge.parameters()).map_err(|err| failed("far edge", format!("edge {}'s curve: {err}", u.edge)))?;
                 for fraction in ALONG_FAR_EDGE {
                     let (p, _) =
@@ -2557,6 +2561,20 @@ fn far_points(body: &Body, long: &Body, grown: &GrownPast) -> Result<Vec<FarPoin
         }
     }
     Ok(out)
+}
+
+/// Whether the free edge `edge` of `long` runs from one extension of face `was` of `body` to an opposite
+/// one, along a side of the face as it was: both its ends are off that face, and it goes on that side
+/// ([`continues_side`]). A far edge that has come round onto the sheet's own start has an end on the face.
+fn runs_between(body: &Body, was: usize, long: &Body, edge: usize, tol: f64) -> Result<bool> {
+    let r = long.record();
+    for v in record_edge(r, edge)?.vertices {
+        let w = r.vertices.get(v as usize).ok_or_else(|| failed("far edge", format!("no vertex {v}")))?;
+        if body.faces_within(w.point.into(), tol)?.iter().any(|(f, _)| *f == was) {
+            return Ok(false);
+        }
+    }
+    continues_side(body, was, long, edge, tol)
 }
 
 /// Whether an extension of `body`, `length` long, with the far points `far` has run round onto the sheet
