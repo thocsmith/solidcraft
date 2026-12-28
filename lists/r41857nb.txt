@@ -1,9 +1,13 @@
-cli-new|root|bash ~/keep.sh cli-new
-cli-main|root|bash ~/main.sh
-hand|root|python3 -I ~/verify.py run ~/cli-new ~/hand.json --vary order,small,large,turn,far,undo --timeout 300 --jobs 3 --all
-rel|root|python3 -I ~/verify.py compare ~/release-076.json ~/cli-new ~/cases.json --timeout 300 --jobs 3
-main|root|python3 -I ~/verify.py compare ~/cli-main ~/cli-new ~/cases.json ~/hand.json --timeout 300 --jobs 3
-rule-out|root|bash ~/rule.sh a_nearest_side_that_only_passes_beside_a_sheet_is_left_and_the_other_end_extended a_folded_sheet_with_both_ends_beside_the_other_is_refused
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- midsurface
+eng-int|root|cargo test -p solidcraft-engine --no-fail-fast --test integration -- midsurface
+eng-lib|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- midsurface drafted
+slots|root|cargo build -p solidcraft-cli && python3 ~/slots.py "${CARGO_TARGET_DIR:-target}/debug/solidcraft-cli" /tmp/slots-branch.json ~/base.json
+rv|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions
+clip|root|cargo clippy -p solidcraft-smlib -p solidcraft-doc -p solidcraft-kernel -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets -- -D warnings
+panic|sc|bash ~/drafts-panic-sites.sh
+fmt-app|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
