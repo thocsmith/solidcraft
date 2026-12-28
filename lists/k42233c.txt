@@ -3,7 +3,6 @@ chk|root|cargo check --workspace --all-targets --keep-going --message-format sho
 kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- crv_common_knots crv_deviation crv_tool
 ops-lib|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- common_knots
 ops-loft|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- loft sweep::
-red|root|bash ~/strip/red.sh
 doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- loft eval_surface
 doc-format|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- format feature_walk
 ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- loft united_knots nets
@@ -14,7 +13,6 @@ sc-clip|sc|cargo clippy --workspace --all-targets -- -D warnings
 fmt-sc|sc|cargo fmt --all --check
 panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
 stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
-probe|root|bash ~/strip/probe.sh
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
