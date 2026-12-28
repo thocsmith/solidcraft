@@ -1,0 +1,50 @@
+chk35565|root|cargo check --workspace --all-targets --keep-going --message-format short
+chk-sc35565|sc|cargo check --workspace --all-targets --keep-going --message-format short
+ks35565|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_offset report_no_gap surfaces:: offset_backend thicken smooth
+sc35565|sc|cargo test -p solidcore-ops -p solidcore-offset --lib --no-fail-fast -- offset
+sc-tan35565|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- tangent_chain::
+doc35565|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- offset pick_distances format eval_surface feature_walk
+eng35565|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- by_timeline_add varying thicken gave_away given_picks_are_matched after_0_74_0 offset_surface surface_offset a_distance_per_face an_offset cmd::surface::tests::offset schema::
+ui35565|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- surface_offset
+clip-ks35565|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings
+io35565|root|cargo test -p solidcraft-io --lib --no-fail-fast -- a_containers_ design
+fmt35565|root|cargo fmt --all --check
+fmt-sc35565|sc|cargo fmt --all --check
+gate-to41862|root|git -c advice.detachedHead=false checkout -q --detach 71430eb87357737e250c359087256248a5d12870
+chk41862|root|cargo check --workspace --all-targets --keep-going --message-format short
+chk-sc41862|sc|cargo check --workspace --all-targets --keep-going --message-format short
+ks41862|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surfaces:: surface_offset:: report_no_gap thick taper a_wall_mitred offset_backend offset_faces smooth
+eng-new41862|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- by_timeline_add gave_away schema::sizes after_0_74_0 given_picks_are_matched a_varying_offset_distance an_offset_edit_without_a_body a_varying_thickness the_places_of_a_varying_thickness a_varying_size_made_the_same two_sizes_that_differ two_picks_on_one_face varying_size thicken
+doc41862|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- expr:: pick_distances size_places feature_walk format eval_surface
+eng41862|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- offset_surface varying varies an_offset offset_edit offset_distances cmd::surface::tests::offset schema::
+clip-ks41862|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings
+io41862|root|cargo test -p solidcraft-io --lib --no-fail-fast -- a_containers_ design
+sc-tan41862|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- tangent_chain::
+geom41862|sc|cargo test -p cad-geom --lib --no-fail-fast -- sewable_turn thickness_ramp plane_geom
+api41862|root|cargo test -p solidcraft-kernel-api --lib --no-fail-fast -- modelling
+clip-geom41862|sc|cargo clippy -p cad-geom --all-targets -- -D warnings
+clip-api41862|root|cargo clippy -p solidcraft-kernel-api --all-targets -- -D warnings
+fmt41862|root|cargo fmt --all --check
+fmt-sc41862|sc|cargo fmt --all --check
+clip-doc41862|root|cargo clippy -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+x-sclayers|sc|cargo xtask layers
