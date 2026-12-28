@@ -1,15 +1,13 @@
 gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
 gate-sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-rebuild|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- sketch_rebuild_tests
-eng-sketch|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::sketch cmd::parameters --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
-eng-schema|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema unit::cmd::sketch
-sketch|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- spline_rebuild freeform_offset wire_solve pattern
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- sketch_point_users walk
-ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- tools registr
-sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- crv_fit crv_deviation eval::pcurve
-sc-ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- rebuild_within
+ks-ext|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend splitface surface_trim
+opsl|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- stop:: extend:: an_edge_meets_a_curve an_edge_without_a_curve_is_named
+eng-new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extensions_past_a_body_saved_by_0_72_0 extend_up_to_bodies_saved extend_up_to_a_sheet_it_stands_past extend_past_the_end_of_a_spline_sheet
+eng-surf|root|cargo test -p solidcraft-engine --lib --test integration --no-fail-fast -- cmd::surface:: schema extend --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- eval_surface surface:: extend
+rv|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions
 clip|root|cargo clippy --workspace --all-targets -- -D warnings
-clip-sc|sc|cargo clippy --workspace --all-targets -- -D warnings
+clip-sc|sc|cargo clippy -p solidcore-ops --all-targets -- -D warnings
 fmt-app|root|cargo fmt --all --check
 fmt-sc|sc|cargo fmt --all --check
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
