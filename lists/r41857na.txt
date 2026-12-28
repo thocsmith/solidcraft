@@ -1,0 +1,9 @@
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- surface::mid_joint:: surface::mid_outline:: heal::stitch::
+sc-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- mid_joint mid_outline stitch
+sc-stitch|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- stitch::
+bite|root|bash ~/bite.sh
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops -p cad-geom --all-targets -- -D warnings
+smlib|root|cargo test -p solidcraft-smlib --no-fail-fast
+kern|root|cargo test -p solidcraft-kernel --no-default-features --lib --no-fail-fast -- midsurface
+stitch|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- stitch

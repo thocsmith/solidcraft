@@ -1,6 +1,14 @@
-fmt-sc36286|sc|cargo fmt --all --check
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- midsurface
+eng-int|root|cargo test -p solidcraft-engine --no-fail-fast --test integration -- midsurface
+eng-lib|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- midsurface drafted
+slots|root|cargo build -p solidcraft-cli && python3 ~/slots.py "${CARGO_TARGET_DIR:-target}/debug/solidcraft-cli" /tmp/slots-branch.json ~/base.json
+rv|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions
+clip|root|cargo clippy -p solidcraft-smlib -p solidcraft-doc -p solidcraft-kernel -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets -- -D warnings
+panic|sc|bash ~/drafts-panic-sites.sh
+fmt-app|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
-panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
 x-assets|root|cargo xtask assets
