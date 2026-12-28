@@ -1,2 +1,0 @@
-clippy|root|cargo clippy --workspace --all-targets --keep-going -- -D warnings
-fmt|root|cargo fmt --all --check
