@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"shrk96q","sha":"ff8961238e3544b9544108fa7e7dbaccb1c9b71a","rows":["chk","sc-chk","kern","ops","ops-lib","replay","smlib","adapter","doc","eng","sc-clip","clip","fmt-sc","chk-35663","sc-chk-35663","kern-35663","ops-35663","ops-lib-35663","replay-35663","smlib-35663","adapter-35663","doc-35663","eng-35663","sc-clip-35663","clip-35663","fmt-sc-35663","fmt-root-35663","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
+        include: [{"run":"k42569g","sha":"8e8e4a859e79886f1936da88aa2ca5bdb596953b","rows":["chk","chk-sc","nurbs","geom","kern","clip","clip-sc","panic","stub","cli","own","cmp","near","eng","doc","integ","red-stop","red-level","red-form","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -209,38 +209,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[39] }}
         working-directory: src
         run: $ROW 39
-      - name: ${{ matrix.rows[40] }}
-        if: ${{ !cancelled() && matrix.rows[40] }}
-        working-directory: src
-        run: $ROW 40
-      - name: ${{ matrix.rows[41] }}
-        if: ${{ !cancelled() && matrix.rows[41] }}
-        working-directory: src
-        run: $ROW 41
-      - name: ${{ matrix.rows[42] }}
-        if: ${{ !cancelled() && matrix.rows[42] }}
-        working-directory: src
-        run: $ROW 42
-      - name: ${{ matrix.rows[43] }}
-        if: ${{ !cancelled() && matrix.rows[43] }}
-        working-directory: src
-        run: $ROW 43
-      - name: ${{ matrix.rows[44] }}
-        if: ${{ !cancelled() && matrix.rows[44] }}
-        working-directory: src
-        run: $ROW 44
-      - name: ${{ matrix.rows[45] }}
-        if: ${{ !cancelled() && matrix.rows[45] }}
-        working-directory: src
-        run: $ROW 45
-      - name: ${{ matrix.rows[46] }}
-        if: ${{ !cancelled() && matrix.rows[46] }}
-        working-directory: src
-        run: $ROW 46
-      - name: ${{ matrix.rows[47] }}
-        if: ${{ !cancelled() && matrix.rows[47] }}
-        working-directory: src
-        run: $ROW 47
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end

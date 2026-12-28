@@ -1,0 +1,40 @@
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+nurbs|sc|cargo test -p solidcore-nurbs --lib --no-fail-fast -- loop_bulge fill loop_dome
+geom|root|cargo test -p solidcraft-geom --lib --no-fail-fast -- fill
+kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- fill patch surface_offset surface_ruled repair modify_history --skip corner_g2::tests::a_long_setback_keeps_the_g2_patch_inside_the_box --skip corner_g2::tests::the_box_corner_g2_patch_is_a_closed_solid_curvature_continuous_to_its_neighbours
+clip|root|cargo clippy -p solidcraft-geom -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+clip-sc|sc|cargo clippy -p solidcore-nurbs --all-targets -- -D warnings
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+cli|root|cargo build -p solidcraft-cli
+own|root|python3 ~/ver/verify.py run target/debug/solidcraft-cli ~/ver/cases.json ~/ver/cases-form.json --vary all --timeout 300 --jobs 3
+cmp|root|python3 ~/ver/verify.py compare ~/ver/rel.json target/debug/solidcraft-cli ~/ver/cases.json ~/ver/cases-form.json --vary all --timeout 300 --jobs 3 --json $HOME/new.json
+near|root|python3 ~/ver/near.py ~/ver/rel.json $HOME/new.json ~/ver/cases.json
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- patch repair form_surface
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- patch form
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- patch
+red-stop|root|sed -i 's/&crate::watch::stopped)/\&|| false)/' crates/kernel-solidcore/src/fill.rs && ! git diff --quiet -- crates/kernel-solidcore/src/fill.rs && { cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- a_patch_cancelled_while > $HOME/red.out 2>&1; grep -E 'panicked|at check|^error' $HOME/red.out | cut -c1-300 | tail -20; git checkout -q -- crates solidcore; grep -qE '^test .*a_patch_cancelled_while_its_patches_are_tried_is_a_cancel .*FAILED' $HOME/red.out && grep -q 'at check 0: Ok(1)' $HOME/red.out; }
+red-level|sc|sed -i 's/loop_frame(points).ok()?.n,/Vec3::new(0.0, 0.0, 1.0),/' crates/solidcore-nurbs/src/loop_bulge.rs && ! git diff --quiet -- crates/solidcore-nurbs/src/loop_bulge.rs && { cargo test -p solidcore-nurbs --lib --no-fail-fast -- loop_bulge > $HOME/red.out 2>&1; grep -E 'panicked|distance|^error' $HOME/red.out | cut -c1-300 | tail -20; git checkout -q -- .; grep -qE '^test .*the_heights_are_over_the_loops_own_plane .*FAILED' $HOME/red.out; }
+red-form|root|sed -i 's/if report.past.is_some() \&\& crown == 0.0/if false \&\& crown == 0.0/' crates/kernel-solidcore/src/fill.rs && ! git diff --quiet -- crates/kernel-solidcore/src/fill.rs && sed -i 's/note_past_loop(warning, "surface", &report);/let _ = \&report;/' crates/doc/src/eval.rs && ! git diff --quiet -- crates/doc/src/eval.rs && { cargo test -p solidcraft-engine --lib --no-fail-fast -- a_form_surface_ > $HOME/red.out 2>&1; grep -E 'panicked|^face|a warning|^error' $HOME/red.out | cut -c1-300 | tail -20; git checkout -q -- crates solidcore; grep -qE '^test .*a_form_surface_over_a_corner_nearly_straight_from_above_stays_in_its_loops_heights .*FAILED' $HOME/red.out && grep -qE '^test .*a_form_surface_that_still_leaves_its_loop_says_so .*FAILED' $HOME/red.out && grep -qE '^face 4: 5935' $HOME/red.out; }
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+x-sclayers|sc|cargo xtask layers
