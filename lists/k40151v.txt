@@ -1,0 +1,7 @@
+cli|root|bash ~/vs-main.sh fbe076cdb8d26c2f16669ec2d32c8ffa72eb276b 47c365cebd39264ef0267f143dfd9de1202836f5
+rounds-main|root|python3 ~/verify.py compare ~/cli-main ~/cli-branch ~/rounds.json
+rounds-075|root|python3 ~/verify.py compare ~/rounds-075.json ~/cli-branch ~/rounds.json
+same|root|python3 ~/verify.py compare ~/cli-main ~/cli-branch ~/same.json
+sweep|root|python3 ~/sweep.py ~/cli-branch 1000 2
+hand|root|python3 ~/verify.py run ~/cli-branch ~/cases.json --vary small,turn,undo
+hand-thk|root|python3 ~/verify.py run ~/cli-branch ~/cases-thicken.json --vary small,undo
