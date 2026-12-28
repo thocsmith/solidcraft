@@ -1,0 +1,7 @@
+k|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- stitch slot overlap surfaces:: distance shared_edge
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- stitch slot trim midsurface eval_surface
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- i18n text_ids stitch
+named-MUST-FAIL|root|sed -i 's/^    let named = if name.contains.*/    let named = "";/' crates/doc/src/stitch_text.rs; git diff --stat; cargo test -p solidcraft-doc --lib --no-fail-fast -- stitch_text slot_text; r=$?; git restore crates/doc/src/stitch_text.rs; (exit $r)
+odd-MUST-FAIL|root|sed -i 's/!paired || even(before)/even(before)/' crates/doc/src/stitch_text.rs; git diff --stat; cargo test -p solidcraft-doc --lib --no-fail-fast -- stitch_text slot_text; r=$?; git restore crates/doc/src/stitch_text.rs; (exit $r)
+window-MUST-FAIL|root|sed -i 's/^        left_open_notes(locale, &text).unwrap_or(text)$/        text/' crates/ui-egui/src/i18n.rs; git diff --stat; cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- mutual_trim_extension_gap_warnings; r=$?; git restore crates/ui-egui/src/i18n.rs; (exit $r)
+nested-MUST-FAIL|root|sed -i 's/^    let points = skin_points(inner)?;/    if (va - vb).abs() <= hair { return Ok(false); } let points = skin_points(inner)?;/' crates/kernel-solidcore/src/distance.rs; git diff --stat; cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- a_solid_is_nested_in_one; r=$?; git restore crates/kernel-solidcore/src/distance.rs; (exit $r)
