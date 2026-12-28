@@ -3,6 +3,7 @@ ops-loft|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- loft a_stri
 sc-clip|sc|cargo clippy --workspace --all-targets -- -D warnings
 fmt-sc|sc|cargo fmt --all --check
 chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+red|root|bash ~/strip/red.sh
 to42233|root|(git cat-file -e 69ec312f61d344f588255789b78094d5b11a7567 2>/dev/null || git fetch -q origin kci-src-k35144t-42233 || git fetch -q https://github.com/thocsmith/solidcraft kci-src-k35144t-42233) && git switch -q --detach 69ec312f61d344f588255789b78094d5b11a7567 && git log -1 --oneline
 sc-chk33|sc|cargo check --workspace --all-targets --keep-going --message-format short
 ops-loft33|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- loft a_strip_on_a_line
