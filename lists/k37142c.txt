@@ -1,0 +1,11 @@
+# commit for kci.sh (no row): git checkout -q --detach 1e650face4d2de59a9495749872191d6d804829c
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- geodesic_offset trim_extend surface::extend
+opsl|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- extend::
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend surface_trim mutual_trim other_result_rules --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+routes|root|sed -i -e 's/^        let want = if said\[1\]/        eprintln!("ROUTE {what}: at its middle {}", said[1]);\n&/' crates/engine/src/tests/extend_along_parameter_lines.rs && grep -c ROUTE crates/engine/src/tests/extend_along_parameter_lines.rs && cargo test -p solidcraft-engine --lib -- a_side_extends_curvature_after_another --nocapture; code=$?; git restore crates/engine/src/tests/extend_along_parameter_lines.rs; exit $code
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_trim midsurface
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-smlib -p solidcraft-engine -p solidcraft-doc -p solidcraft-kernel-api --all-targets -- -D warnings
+fmt|root|cargo fmt --all --check
