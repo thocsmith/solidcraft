@@ -37,4 +37,6 @@ red followed $followed
 red around $around
 red steep $steep
 echo "$good of $rounds fail without their fix"
+# (the rows after this one read the source as it was)
+git apply -R ~/red.patch || exit 1
 [ $good = $rounds ]
