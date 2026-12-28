@@ -1,3 +1,0 @@
-adapter|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend extend shrink untrim
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend shrink untrim
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend untrim

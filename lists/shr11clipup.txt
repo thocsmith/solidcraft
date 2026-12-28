@@ -1,4 +1,0 @@
-fmt-sc|sc|cargo fmt --all --check
-fmt|root|cargo fmt --all --check
-sc-clip|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
-clip|root|cargo clippy -p solidcraft-smlib -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets -- -D warnings
