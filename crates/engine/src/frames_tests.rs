@@ -4069,6 +4069,18 @@ fn given_picks_are_matched_to_the_saved_ones_by_point() {
     let more = [vec![c], vec![b; 5001]].concat();
     let want: Vec<Option<usize>> = std::iter::once(Some(5000)).chain((0..5000).map(Some)).chain([None]).collect();
     assert_eq!(from(&more, &many, &[IDENTITY]), want);
+    // 3,000 picks and 3,000 saved ones, no two at one point and all within 1e-9 of each other, so that
+    // each given one is nearest the same saved one: the k-th nearest takes the k-th saved one, in the
+    // time of at most some 9,000 searches among them (27 million distances), not of the 9 billion of a search
+    // again for each given one whenever a saved one is taken
+    let close = |y: &dyn Fn(f64) -> f64| (0..3000).map(|k| v(1.0, y(f64::from(k)), 20.0)).collect::<Vec<_>>();
+    let (saved, given) = (close(&|k| k * 1e-13), close(&|k| -1e-10 - k * 1e-18));
+    let started = std::time::Instant::now();
+    let found = from(&given, &saved, &[IDENTITY]);
+    assert_eq!(found, (0..3000).map(Some).collect::<Vec<_>>());
+    let found = from(&given.iter().rev().copied().collect::<Vec<_>>(), &saved, &[IDENTITY]);
+    assert_eq!(found, (0..3000).rev().map(Some).collect::<Vec<_>>());
+    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
     // shown 1 mm along x, `a` is where `b` is saved: the frame most are found in holds for all,
     // and the first one where they tie
     let mut along = IDENTITY;
@@ -4086,6 +4098,128 @@ fn given_picks_are_matched_to_the_saved_ones_by_point() {
     let saved = world.map(|p| apply_point(&back, p));
     let KeptPicks { from, frame } = match_saved_picks(&[world[2], world[0]], &saved, &[IDENTITY, far]);
     assert_eq!((from, frame), (vec![Some(2), Some(0)], far));
+}
+
+/// #40140: a redefine with the values a feature was made with, in the world, leaves it as it was.
+#[test]
+fn an_unchanged_edit_in_a_moved_or_turned_part_changes_nothing() {
+    let block = |s: &mut Session| {
+        run(s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Block"}));
+    };
+    let cylinder = |s: &mut Session| {
+        run(s, "solid.cylinder", json!({"base": [10, 10, 0], "diameter": 20, "height": 20, "body_name": "Cyl"}));
+    };
+    let profile = |s: &mut Session| {
+        run(s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+        run(s, "sketch.rectangle.two_point", json!({"p0": [5, 5], "p1": [15, 15]}));
+        run(s, "sketch.finish", json!({}));
+    };
+    let rib = |s: &mut Session| {
+        run(s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Block"}));
+        run(s, "sketch.create", json!({"plane": {"origin": [0, 15, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": "S"}));
+        run(s, "sketch.line", json!({"points": [[0, 30], [40, 30]], "ids": ["a"]}));
+        run(s, "sketch.finish", json!({}));
+    };
+    let rib_params = json!({"sketch": "S", "curves": ["a"], "thickness": 3, "draft": 2});
+    // The parameters with the points (`true`) and directions, in the part's own coordinates.
+    type Case<'a> = (&'static str, &'a dyn Fn(&mut Session), Value, Vec<(&'static str, bool, Vec3)>);
+    let v = Vec3::new;
+    let cases: Vec<Case> = vec![
+        ("surface.extrude", &profile, json!({"sketch": "S", "profiles": "all"}), vec![("/to", true, v(20.0, 15.0, 30.0))]),
+        ("solid.rib", &rib, rib_params.clone(), vec![("/pull", false, v(0.0, 0.0, 1.0))]),
+        ("solid.web", &rib, rib_params, vec![("/pull", false, v(0.0, 0.0, 1.0))]),
+        (
+            "construct.plane.tangent",
+            &cylinder,
+            json!({"face": {}}),
+            vec![("/face/face", true, v(20.0, 10.0, 10.0)), ("/at", true, v(20.0, 10.0, 10.0))],
+        ),
+        (
+            "construct.plane.midplane",
+            &block,
+            json!({"a": {}, "b": {}}),
+            vec![("/a/face", true, v(0.0, 15.0, 10.0)), ("/b/face", true, v(40.0, 15.0, 10.0))],
+        ),
+        ("construct.plane.along_path", &block, json!({"path": {}, "t": 0.25}), vec![("/path/edge", true, v(20.0, 0.0, 20.0))]),
+        (
+            "construct.plane.square_to_line",
+            &block,
+            json!({"line": {}, "point": {}}),
+            vec![("/line/edge", true, v(20.0, 0.0, 20.0)), ("/point/vertex", true, v(0.0, 30.0, 20.0))],
+        ),
+    ];
+    // The second one puts the block's back edge where its front edge is picked.
+    let placings =
+        [json!({"translate": [100, 0, 10]}), json!({"translate": [0, 30, 0]}), json!({"matrix": [[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0]]})];
+    let mut failed = Vec::new();
+    for (command, build, params, values) in &cases {
+        for placing in &placings {
+            let mut s = Session::default();
+            run(&mut s, "component.create", json!({"name": "Part", "grounded": false}));
+            build(&mut s);
+            let mut mv = placing.clone();
+            mv["occurrence"] = json!("Part:1");
+            run(&mut s, "occurrence.move", mv);
+            run(&mut s, "component.activate", json!({"component": "Part"}));
+            let frame = s.active_component_frame();
+            let mut shown = params.clone();
+            for (at, point, value) in values {
+                let w = if *point { solidcraft_doc::apply_point(&frame, *value) } else { solidcraft_doc::apply_vector(&frame, *value) };
+                let (parent, key) = at.rsplit_once('/').unwrap();
+                shown.pointer_mut(parent).unwrap()[key] = json!([w.x, w.y, w.z]);
+            }
+            let id = run(&mut s, command, shown.clone())["feature"].as_u64().unwrap();
+            let before = serde_json::to_value(&s.doc.feature(id).unwrap().kind).unwrap();
+            let size = run(&mut s, "inspect.measure", json!({}));
+            let edit = s.execute("timeline.redefine", &json!({"feature": id, "command": command, "params": shown, "world": true}));
+            if let Err(e) = edit {
+                failed.push(format!("{command} {placing}: {e}"));
+                continue;
+            }
+            let after = serde_json::to_value(&s.doc.feature(id).unwrap().kind).unwrap();
+            if !alike(&before, &after) {
+                failed.push(format!("{command} {placing}: {before} became {after}"));
+            }
+            let now = run(&mut s, "inspect.measure", json!({}));
+            if !alike(&size["total"], &now["total"]) {
+                failed.push(format!("{command} {placing}: {} became {}", size["total"], now["total"]));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "after an unchanged edit:\n{}", failed.join("\n"));
+}
+
+/// The same values, numbers to a millionth: a turned part's points come back with float dust.
+fn alike(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(a), Value::Number(b)) => (a.as_f64().unwrap() - b.as_f64().unwrap()).abs() < 1e-6,
+        (Value::Array(a), Value::Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| alike(a, b)),
+        (Value::Object(a), Value::Object(b)) => a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).is_some_and(|w| alike(v, w))),
+        _ => a == b,
+    }
+}
+
+/// A Rib's pull sent back as `timeline.inspect` prints it, in the part's coordinates, is kept
+/// as saved, as a Draft's is; `world: true` reads it in the world.
+#[test]
+fn a_ribs_saved_pull_sent_back_stays_as_saved() {
+    let mut s = Session::default();
+    run(&mut s, "component.create", json!({"name": "Part", "grounded": false}));
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Block"}));
+    run(&mut s, "sketch.create", json!({"plane": {"origin": [0, 15, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": "S"}));
+    run(&mut s, "sketch.line", json!({"points": [[0, 30], [40, 30]], "ids": ["a"]}));
+    run(&mut s, "sketch.finish", json!({}));
+    let params = json!({"sketch": "S", "curves": ["a"], "thickness": 3, "draft": 2, "pull": [0, 0, 1]});
+    let id = run(&mut s, "solid.rib", params.clone())["feature"].as_u64().unwrap();
+    run(&mut s, "occurrence.move", json!({"occurrence": "Part:1", "matrix": [[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0]]}));
+    let before = s.doc.feature(id).unwrap().kind.clone();
+    let reply = run(&mut s, "timeline.redefine", json!({"feature": id, "command": "solid.rib", "params": params}));
+    assert_eq!(s.doc.feature(id).unwrap().kind, before, "{reply}");
+    assert!(reply["warning"].as_str().is_some_and(|w| w.contains("`pull`")), "{reply}");
+    let turned = json!({"feature": id, "command": "solid.rib", "world": true,
+        "params": {"sketch": "S", "curves": ["a"], "thickness": 3, "draft": 2, "pull": [0, -1, 0]}});
+    run(&mut s, "timeline.redefine", turned);
+    assert!(alike(&serde_json::to_value(&s.doc.feature(id).unwrap().kind).unwrap(), &serde_json::to_value(&before).unwrap()));
 }
 
 /// A pattern in the root whose source stands in a moved component, ending To Object on the

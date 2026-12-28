@@ -161,10 +161,11 @@ pub(crate) fn curved_wall_at_four_face_corner(body: &Body) -> Result<bool> {
 /// (#18568) A failure that does not say why: a bare status, solidcore's text, a result that is
 /// not a solid, or an offset refused as unsound.
 fn is_bare_failure(e: &Error) -> bool {
-    matches!(
-        e,
-        Error::Status(_) | Error::Solidcore(_) | Error::NotSolid | Error::Exception | Error::Refused(solidcore_ops::Error::OffsetRefused { .. })
-    )
+    e.is_solid_leak()
+        || matches!(
+            e,
+            Error::Status(_) | Error::Solidcore(_) | Error::NotSolid | Error::Exception | Error::Refused(solidcore_ops::Error::OffsetRefused { .. })
+        )
 }
 
 /// `smlib_offset_faces`: the faces nearest `points` (each within `tolerance`) of a solid moved
@@ -206,6 +207,22 @@ pub(crate) fn transform_face(body: &Body, face: usize, translate: [f64; 3], orig
         let motion = solidcore_ops::offset::Motion { translate, origin, axis, angle };
         let changed = solidcore_ops::offset::transform_face_with(&w, &order, face, motion, solidcore_ops::Contract::Closed)?;
         Ok((w, changed))
+    })
+}
+
+/// The faces that look like a round resting on a sharp edge which a move of `faces` leaves behind
+/// ([`solidcore_ops::offset::rounds_left_on_edges`]), in the body's own order; `motion` is a
+/// transform's translation, origin, axis and angle, none for a move along the normals.
+pub(crate) fn rounds_left_on_edges(
+    body: &Body,
+    faces: &[usize],
+    motion: Option<([f64; 3], [f64; 3], [f64; 3], f64)>,
+) -> Result<Vec<(usize, Option<usize>)>> {
+    const CALL: &str = "smlib_rounds_left_on_edges";
+    require_finished(CALL, body)?;
+    ops_as(CALL, &[("brep", body)], offset_error, || {
+        let motion = motion.map(|(translate, origin, axis, angle)| solidcore_ops::offset::Motion { translate, origin, axis, angle });
+        solidcore_ops::offset::rounds_left_on_edges(body, &body.own_order(), faces, motion)
     })
 }
 
@@ -277,29 +294,30 @@ pub(crate) fn offset_sheet(body: &Body, distance: f64) -> Result<Body> {
     Ok(w)
 }
 
-/// The faces of a sheet moved by `distance` along their normals as one sheet
+/// The faces of a sheet moved by `distances` along their normals as one sheet
 /// (tangency-labs/solidcraft#32027): across a sharp edge the faces are extended until their
 /// offsets meet, or trimmed where they cross ([`solidcore_ops::offset::offset_sheet_joined`]).
 /// Faces that close (a block's six) give the offset solid. Each face carries its source face's
-/// attributes, so a tagged input's history names each face's source.
-pub(crate) fn offset_sheet_joined(body: &Body, distance: f64) -> Result<Body> {
-    if !distance_ok(distance) {
+/// attributes, so a tagged input's history names each face's source. `distances`: one for every
+/// face, or one per face in the body's face order, all of one sign (#34044).
+pub(crate) fn offset_sheet_joined(body: &Body, distances: &[f64]) -> Result<Body> {
+    if distances.is_empty() || !distances.iter().all(|&d| distance_ok(d)) {
         return Err(Error::Argument);
     }
     const CALL: &str = "smlib_offset_sheet_joined";
     let w = working_copy(CALL, body)?;
     // Closed, as offset_sheet: the feature's body is checked by SolidCraft, not proved here too
-    ops_as(CALL, &[("brep", body)], offset_error, || solidcore_ops::offset::offset_sheet_joined(&w, distance, solidcore_ops::Contract::Closed))?;
+    ops_as(CALL, &[("brep", body)], offset_error, || solidcore_ops::offset::offset_sheet_joined(&w, distances, solidcore_ops::Contract::Closed))?;
     Ok(w)
 }
 
 /// Whether two faces of `body` turn sharply across an edge they share, for an offset by
-/// `distance` ([`solidcore_ops::offset::sheet_turns_sharply`]): a sheet [`offset_sheet_joined`]
+/// `distances` ([`solidcore_ops::offset::sheet_turns_sharply`]): a sheet [`offset_sheet_joined`]
 /// joins.
-pub(crate) fn sheet_turns_sharply(body: &Body, distance: f64) -> Result<bool> {
+pub(crate) fn sheet_turns_sharply(body: &Body, distances: &[f64]) -> Result<bool> {
     const CALL: &str = "smlib_sheet_turns_sharply";
     require_finished(CALL, body)?;
-    ops_as(CALL, &[("brep", body)], offset_error, || solidcore_ops::offset::sheet_turns_sharply(body, distance))
+    ops_as(CALL, &[("brep", body)], offset_error, || solidcore_ops::offset::sheet_turns_sharply(body, distances))
 }
 
 /// The closed solid `body` grown by `distance` along its faces' outward normals (negative: shrunk):

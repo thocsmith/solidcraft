@@ -752,12 +752,28 @@ fn call_with_copy(
         // the sharp edges they share.
         "offset_sheet" | "offset_sheet_joined" => {
             let s = copy_for_edit(&first()?)?;
-            let d = p["distance"].as_f64().ok_or_else(|| bad("distance"))?;
+            let d = p["distance"].as_f64();
+            // a joined offset of faces at distances of their own (#34044) records `distances`,
+            // one per face in the body's face order: a list of numbers, every entry, or the
+            // case is bad data (an entry dropped would shift every face after it)
+            let each: Option<Vec<f64>> = match &p["distances"] {
+                Value::Null => None,
+                v => Some(
+                    v.as_array()
+                        .and_then(|a| a.iter().map(Value::as_f64).collect::<Option<Vec<f64>>>())
+                        .ok_or_else(|| bad("distances"))?,
+                ),
+            };
             let closed = solidcore_ops::Contract::Closed;
             let r = if op == "offset_sheet" {
-                offset::offset_sheet_with(&s.body, d, closed)
+                offset::offset_sheet_with(&s.body, d.ok_or_else(|| bad("distance"))?, closed)
             } else {
-                offset::offset_sheet_joined(&s.body, d, closed)
+                let distances = match (each, d) {
+                    (Some(each), _) => each,
+                    (None, Some(d)) => vec![d],
+                    (None, None) => return Err(bad("distance")),
+                };
+                offset::offset_sheet_joined(&s.body, &distances, closed)
             };
             in_place(Slot { order: None, ..s }, r)
         }
@@ -2126,6 +2142,37 @@ fn record_order_lookup_distinguishes_unsupported_from_failed_preparation() {
     }
 }
 
+/// A joined sheet offset's recorded `distances` (#34044) are numbers, every one: a list with an
+/// entry that is not one, or a `distances` that is not a list, stops the case as bad data before
+/// anything is built, rather than offsetting the faces by the entries that are left.
+#[test]
+fn offset_sheet_joined_dispatch_refuses_distances_that_are_not_numbers() {
+    let body = Arc::new(solidcore_ops::make_box([0.0; 3], [20.0; 3]).unwrap());
+    for distances in [
+        serde_json::json!([1.0, "2", 3.0]),
+        serde_json::json!([1.0, null]),
+        serde_json::json!(2.0),
+    ] {
+        let input = Slot {
+            body: body.clone(),
+            order: None,
+        };
+        let out = call(
+            &serde_json::json!({"op": "offset_sheet_joined", "params": {"distances": distances}}),
+            &mut [input],
+        );
+        let said = match &out {
+            Err(stop) => format!("{stop:?}"),
+            Ok(Ok(_)) => "built".to_owned(),
+            Ok(Err(why)) => why.clone(),
+        };
+        assert!(
+            matches!(&out, Err(Stop::Fail(why)) if why.ends_with("parameter distances")),
+            "{distances}: {said}"
+        );
+    }
+}
+
 #[test]
 fn chamfer_dispatch_preserves_order_direction_sizes_and_operand() {
     session::set_thread_fixes(solidcore::kernel::UpstreamFixes::NAMES.iter().copied()).unwrap();
@@ -2179,14 +2226,11 @@ fn chamfer_dispatch_preserves_order_direction_sizes_and_operand() {
                 .any(|(a, b)| a != b),
             "the measurement-copy check must exercise renumbered entities"
         );
-        for edge in 0..made.edges.len() {
+        for (edge, made_edge) in made.edges.iter().enumerate() {
             let pair =
                 edge_faces_along_ordered(&out.body, &made_order, edge, [0.0, 0.0, 1.0]).unwrap();
             for (face, lean) in pair {
-                assert!(made.edges[edge]
-                    .uses
-                    .iter()
-                    .any(|u| u.face as usize == face));
+                assert!(made_edge.uses.iter().any(|u| u.face as usize == face));
                 let normal = out
                     .body
                     .face_normal_at_edge(&made_order, edge, face)

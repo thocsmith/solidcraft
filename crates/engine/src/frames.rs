@@ -9,7 +9,7 @@
 //! Nothing changes while every placement is the identity (the common case, and every design
 //! without moved components).
 
-use std::collections::{BTreeMap, BinaryHeap, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 
 use cad_values::Vec3;
 use serde_json::{Map, Value};
@@ -344,7 +344,7 @@ fn table(id: &str) -> &'static [(&'static str, K)] {
     }
 }
 
-/// Commands with no row in [`table`] that keep the picks of a body or surface in the feature:
+/// Commands with no row in [`table`] that keep picks, points or directions in the feature:
 /// Edit Feature gives them back as they are shown (in the world), and the constructor takes them
 /// into the feature's component, as it does for a new one (`component::to_active_frame`). Marking
 /// the redefine as mapped would keep them in the world, where the rebuild looks for the face or
@@ -366,8 +366,72 @@ pub(crate) fn picks_stay_world(id: &str) -> bool {
             | "surface.boundary"
             | "surface.unstitch"
             | "surface.reverse_normal"
+            | "surface.extrude"
             | "solid.pipe"
+            | "solid.rib"
+            | "solid.web"
+            | "construct.plane.tangent"
+            | "construct.plane.midplane"
+            | "construct.plane.along_path"
+            | "construct.plane.square_to_line"
     )
+}
+
+/// The placements that take a point saved in `feature` to where Edit Feature shows it. A pick
+/// saved `on_body` is in the frame of the body it is on (`body`, else any body), one frame per
+/// placement of that body, which is looked for in the model before the feature: a later one may
+/// have removed it. The feature's own component's frame comes last there, for a command given the
+/// point as it is saved. Any other pick is in the component's frame alone.
+///
+/// `named` is what the edit calls that body. Where it is one of its placements by its world name
+/// (`Sheet`, `Sheet (Part:2)`), the edit's picks are read there and nowhere else ([`frame_at`]),
+/// so that placement is the only one, without the component's either: a point can be one pick
+/// through it and another through the next.
+///
+/// Without `body`, the body `first`, the feature's first saved pick, lies on comes before the others,
+/// at the placement its component is edited in: the feature found its body by that pick, and an edit
+/// that keeps none of the picks has nothing else to tell the placements apart by.
+pub(crate) fn saved_pick_frames(
+    s: &Session,
+    feature: &solidcraft_doc::Feature,
+    body: Option<&str>,
+    first: Option<Vec3>,
+    named: Option<&str>,
+    on_body: bool,
+) -> Vec<Mat> {
+    let mut frames: Vec<Mat> = Vec::new();
+    if on_body {
+        let before = s.model.state_before(feature.id);
+        let mut placed = s.placed_document().body_frames_with_source(&before);
+        placed.retain(|(world, own, ..)| body.is_none_or(|body| body == own || body == world));
+        if let Some((.., m)) = placed.iter().find(|(world, ..)| Some(world.as_str()) == named) {
+            return vec![*m];
+        }
+        if body.is_none()
+            && let Some(first) = first
+        {
+            let active = s.active_path();
+            let holds: std::collections::BTreeSet<&str> =
+                before.bodies.iter().filter(|b| body_distance(b, first).is_some()).map(|b| b.definition_name()).collect();
+            placed.sort_by_key(|(_, own, component, path, _)| (!holds.contains(own.as_str()), *component != s.active_component || *path != active));
+        }
+        for (.., m) in placed {
+            if !frames.contains(&m) {
+                frames.push(m);
+            }
+        }
+    }
+    let m = component_frame(s, feature.component);
+    if !frames.contains(&m) {
+        frames.push(m);
+    }
+    frames
+}
+
+/// Where `component` is shown: at the placement it is edited in while it is the active one, else
+/// at its first.
+pub fn component_frame(s: &Session, component: u64) -> Mat {
+    if component == s.active_component { s.active_component_frame() } else { s.placed_document().component_transform(component) }
 }
 
 /// Which saved pick each given pick is ([`match_saved_picks`]).
@@ -380,11 +444,11 @@ pub(crate) struct KeptPicks {
     pub frame: Mat,
 }
 
-/// Match the picks an edit gives, as the command reads them, to the feature's saved ones, one to one
+/// Match the picks an edit gives, as shown in the world, to the feature's saved ones, one to one
 /// and by point, so that what was set on a pick (a distance of its own) stays with it when picks
 /// are added, taken away or reordered. `frames` are the placements the saved points may be shown
-/// through (the identity where both are in one frame): the one under which most picks are found is
-/// taken, the first of equals, never one for one pick and another for the next.
+/// through ([`saved_pick_frames`]): the one under which most picks are found is taken, the first
+/// of equals, never one for one pick and another for the next.
 ///
 /// Two points are one pick when they differ by no more than the rounding of taking a point into
 /// a frame and back: each coordinate is a sum of four products, so a trip loses a few
@@ -409,56 +473,82 @@ pub(crate) fn match_saved_picks(given: &[Vec3], saved: &[Vec3], frames: &[Mat]) 
 
 /// [`match_saved_picks`] with the saved picks `shown` through `m`: the pairs within rounding,
 /// nearest first, each pick in one pair. Picks at the very same point are matched together, in
-/// order, and each given point holds only the nearest saved one still free, never every pair: a
-/// point picked thousands of times costs what one does.
+/// order: a point picked thousands of times costs what one does.
+///
+/// Two points that are each other's nearest are a pair whatever becomes of the rest. They are found by
+/// going from a point to its nearest, from there to that one's nearest and so on, each time to a
+/// nearer pair, until one leads back. A pair taken leaves the way to it standing, so the searches are
+/// as many as the points, however many of them are near one another.
 fn nearest_picks(given: &[Vec3], saved: &[Vec3], shown: &[Vec3], m: &Mat) -> Vec<Option<usize>> {
-    use std::cmp::Reverse;
     let placed = Vec3::new(m[3][0], m[3][1], m[3][2]).len();
     let (given_points, mut given_left) = picks_by_point(given);
     let (saved_points, mut saved_left) = picks_by_point(saved);
-    // (where it is shown, saved point, reach), by x: a given point is compared only with those
-    // near it along x
-    let mut by_x: Vec<(Vec3, usize, f64)> = saved_points
+    // where each saved point is shown, and its reach
+    let places: Vec<(Vec3, f64)> = saved_points
         .iter()
         .zip(&saved_left)
-        .enumerate()
-        .filter_map(|(i, (p, picks))| {
-            let q = *shown.get(*picks.front()?)?;
-            Some((q, i, (64.0 * f64::EPSILON * (p.len() + q.len() + placed)).max(1e-9)))
+        .map(|(p, picks)| {
+            let q = picks.front().and_then(|k| shown.get(*k)).copied().unwrap_or(*p);
+            (q, (64.0 * f64::EPSILON * (p.len() + q.len() + placed)).max(1e-9))
         })
         .collect();
-    by_x.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
-    let widest = by_x.iter().map(|(_, _, reach)| *reach).fold(0.0, f64::max);
-    // The nearest saved point with a pick left, for given point `j`. Distances are not negative,
+    // both by x: a point is compared only with those near it along x (twice the reach, so that
+    // rounding leaves out no pair from one side alone)
+    let given_by_x = sorted_by_x(given_points.iter().map(|p| p.x));
+    let saved_by_x = sorted_by_x(places.iter().map(|(q, _)| q.x));
+    let window = 2.0 * places.iter().map(|(_, reach)| *reach).fold(0.0, f64::max);
+    // Given point `j` and saved point `i` as a pair, the nearest first. Distances are not negative,
     // so their bits sort as they do.
-    let nearest = |j: usize, left: &[VecDeque<usize>]| -> Option<Reverse<(u64, usize, usize)>> {
-        let p = *given_points.get(j)?;
-        let start = by_x.partition_point(|(q, _, _)| q.x < p.x - widest);
-        by_x.iter()
-            .skip(start)
-            .take_while(|(q, _, _)| q.x <= p.x + widest)
-            .filter(|(_, i, _)| left.get(*i).is_some_and(|picks| !picks.is_empty()))
-            .filter_map(|(q, i, reach)| Some(q.dist(p)).filter(|d| d <= reach).map(|d| (d.to_bits(), j, *i)))
-            .min()
-            .map(Reverse)
+    let pair = |j: usize, i: usize| -> Option<(u64, usize, usize)> {
+        let (p, (q, reach)) = (given_points.get(j)?, places.get(i)?);
+        Some(q.dist(*p)).filter(|d| d <= reach).map(|d| (d.to_bits(), j, i))
     };
-    let mut next: BinaryHeap<_> = (0..given_points.len()).filter_map(|j| nearest(j, &saved_left)).collect();
     let mut from = vec![None; given.len()];
-    while let Some(Reverse((_, j, i))) = next.pop() {
-        let (Some(new), Some(old)) = (given_left.get_mut(j), saved_left.get_mut(i)) else { continue };
-        while let (Some(&a), Some(&b)) = (new.front(), old.front()) {
-            if let Some(slot) = from.get_mut(a) {
-                *slot = Some(b);
+    for start in 0..given_points.len() {
+        // a given point, its nearest saved one, that one's nearest given one, …
+        let mut way = vec![start];
+        while let Some(&end) = way.last() {
+            let from_given = way.len() % 2 == 1;
+            let (here, there, there_by_x) =
+                if from_given { (&given_left, &saved_left, &saved_by_x) } else { (&saved_left, &given_left, &given_by_x) };
+            let left = |picks: &[VecDeque<usize>], k: usize| picks.get(k).is_some_and(|picks| !picks.is_empty());
+            let x = if from_given { given_points.get(end).map(|p| p.x) } else { places.get(end).map(|(q, _)| q.x) };
+            let nearest = x.filter(|_| left(here, end)).and_then(|x| {
+                let first = there_by_x.partition_point(|(there, _)| *there < x - window);
+                let near = there_by_x.iter().skip(first).take_while(|(there, _)| *there <= x + window).map(|(_, k)| *k);
+                near.filter(|k| left(there, *k)).filter_map(|k| if from_given { pair(end, k) } else { pair(k, end) }).min()
+            });
+            // only where it starts: any further point has the one before it
+            let Some((_, j, i)) = nearest else { break };
+            let next = if from_given { i } else { j };
+            if way.len().checked_sub(2).and_then(|before| way.get(before)) != Some(&next) {
+                way.push(next);
+                continue;
             }
-            new.pop_front();
-            old.pop_front();
-        }
-        // picks left over once that saved point's are taken go to the next nearest
-        if !new.is_empty() {
-            next.extend(nearest(j, &saved_left));
+            way.truncate(way.len() - 2);
+            if let (Some(new), Some(old)) = (given_left.get_mut(j), saved_left.get_mut(i)) {
+                while let (Some(&a), Some(&b)) = (new.front(), old.front()) {
+                    if let Some(slot) = from.get_mut(a) {
+                        *slot = Some(b);
+                    }
+                    new.pop_front();
+                    old.pop_front();
+                }
+            }
+            // picks left over once that saved point's are taken go to the next nearest
+            if way.is_empty() {
+                way.push(start);
+            }
         }
     }
     from
+}
+
+/// Each of `xs` with its place among them, sorted by x.
+fn sorted_by_x(xs: impl Iterator<Item = f64>) -> Vec<(f64, usize)> {
+    let mut sorted: Vec<_> = xs.enumerate().map(|(k, x)| (x, k)).collect();
+    sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
+    sorted
 }
 
 /// The points of `picks`, each once, in the order they first come, and the picks at each.
@@ -476,6 +566,18 @@ fn picks_by_point(picks: &[Vec3]) -> (Vec<Vec3>, Vec<VecDeque<usize>>) {
         }
     }
     (points, at)
+}
+
+/// Whether world points `a` and `b` pick one face of `body` (any placement of it), or without a
+/// body named, of a body both lie on. `world` is the placed model of `s`.
+pub(crate) fn on_one_face(s: &Session, world: &solidcraft_doc::ModelState, body: Option<&str>, a: Vec3, b: Vec3) -> bool {
+    let frames = s.body_frames();
+    let picked = |wb: &solidcraft_doc::ModelBody| match body {
+        Some(body) => wb.name == body || frames.iter().any(|(world, own, _)| *world == wb.name && own == body),
+        None => body_distance(wb, a).is_some() && body_distance(wb, b).is_some(),
+    };
+    let face = |wb: &solidcraft_doc::ModelBody, p: Vec3| solidcraft_doc::appearance::one_face_at(wb, p).ok();
+    world.bodies.iter().filter(|wb| picked(wb)).any(|wb| face(wb, a).is_some_and(|f| face(wb, b) == Some(f)))
 }
 
 /// The world placement of bodies (name → frame), with moves not captured yet.
@@ -1460,7 +1562,10 @@ impl Mapper<'_> {
 
     fn body(&mut self, v: &Value) -> Option<Value> {
         match v {
-            Value::String(n) => self.own_name(n).map(Value::String),
+            Value::String(n) => self.own_name(n).map(|own| {
+                NAMED.with(|named| named.replace(Some((own.clone(), n.clone()))));
+                Value::String(own)
+            }),
             Value::Array(a) => {
                 let out: Vec<Value> = a.iter().map(|x| self.body(x).unwrap_or_else(|| x.clone())).collect();
                 Some(Value::Array(out))
@@ -1496,6 +1601,9 @@ thread_local! {
     static OUTER_MOVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The picks of the running command.
     static PICKS: std::cell::RefCell<Vec<Pick>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The placement the running command's `body` named, where that isn't the part's own name:
+    /// (the part's own name, which the command is given, the placement's), for [`named_placement`].
+    static NAMED: std::cell::RefCell<Option<(String, String)>> = const { std::cell::RefCell::new(None) };
     /// A new box's corner coordinates shifted by a size that defines a parameter: (axis, the text
     /// given, the text naming the parameter), for [`name_box_corner`].
     static BOX_NAMES: std::cell::RefCell<Vec<(usize, String, String)>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -1559,10 +1667,22 @@ pub(crate) fn picked_frame(point: Vec3) -> Option<Mat> {
     PICKS.with(|picks| picks.borrow().iter().find(|p| p.local == point && !p.bodies.is_empty()).map(|p| p.frame))
 }
 
+/// The frame the running command's `nth` pick seen at `point` was taken into (counting from 0, as
+/// [`picked_world`] does), when it was picked on a face.
+pub(crate) fn picked_frame_nth(point: Vec3, nth: usize) -> Option<Mat> {
+    PICKS.with(|picks| picks.borrow().iter().filter(|p| p.local == point).nth(nth).filter(|p| !p.bodies.is_empty()).map(|p| p.frame))
+}
+
 /// Where the running command's `nth` pick seen at `point` was picked (counting from 0: two picks
 /// on parts placed apart can be the same point in their own frames).
 pub(crate) fn picked_world(point: Vec3, nth: usize) -> Option<Vec3> {
     PICKS.with(|picks| picks.borrow().iter().filter(|p| p.local == point).nth(nth).map(|p| p.world))
+}
+
+/// The placement (`Panel (Part:2)`) the running command named where it is given the part's own name
+/// `own` (`Panel`). `None` where it was called by that name, which is also every placement's.
+pub(crate) fn named_placement(own: &str) -> Option<String> {
+    NAMED.with(|named| named.borrow().as_ref().filter(|(o, _)| o == own).map(|(_, placement)| placement.clone()))
 }
 
 /// `world`, a point where the model shows it, in the frame of the placed body `body` (its world
@@ -1582,6 +1702,7 @@ pub(crate) fn in_body_frame(s: &Session, body: &str, world: Vec3) -> Option<Vec3
 /// Start a command with picks from the viewport and map them into their components' frames.
 pub(crate) fn prepare_world_picks(s: &Session, id: &str, params: &Value) -> crate::Result<Option<Value>> {
     PICKS.with(|picks| picks.borrow_mut().clear());
+    NAMED.with(|named| named.take());
     BOX_NAMES.with(|names| names.borrow_mut().clear());
     refuse_posed_picks(s, id, params)?;
     to_local(s, id, params)
@@ -1680,6 +1801,7 @@ pub(crate) fn host_call() -> HostCall {
         outer_move: OUTER_MOVE.with(|v| v.replace(false)),
         refusal: REFUSAL.with(|v| v.take()),
         picks: PICKS.with(|v| v.take()),
+        named: NAMED.with(|v| v.take()),
         box_names: BOX_NAMES.with(|v| v.take()),
         copy_frames: COPY_FRAMES.with(|v| v.take()),
     }
@@ -1691,6 +1813,7 @@ pub(crate) struct HostCall {
     outer_move: bool,
     refusal: Option<String>,
     picks: Vec<Pick>,
+    named: Option<(String, String)>,
     box_names: Vec<(usize, String, String)>,
     copy_frames: Option<Value>,
 }
@@ -1702,6 +1825,7 @@ impl Drop for HostCall {
         OUTER_MOVE.with(|v| v.set(self.outer_move));
         REFUSAL.with(|v| v.replace(self.refusal.take()));
         PICKS.with(|v| v.replace(std::mem::take(&mut self.picks)));
+        NAMED.with(|v| v.replace(self.named.take()));
         BOX_NAMES.with(|v| v.replace(std::mem::take(&mut self.box_names)));
         COPY_FRAMES.with(|v| v.replace(self.copy_frames.take()));
     }
@@ -2957,7 +3081,7 @@ fn world_vectors(cmd: &str) -> &'static [(&'static str, &'static str, bool)] {
         "solid.sweep" | "surface.sweep" => {
             &[("/orientation", "/orientation/direction", false), ("/orientation/direction", "/orientation/direction", false)]
         }
-        "solid.draft" => &[("/pull", "/pull", false)],
+        "solid.draft" | "solid.rib" | "solid.web" => &[("/pull", "/pull", false)],
         "solid.dogbone" => &[("/along", "/along", false)],
         "plastic.boss" | "plastic.snap_fit" | "plastic.rest" => {
             &[("/direction", "/direction", false), ("/hook", "/hook", false), ("/along", "/along", false)]

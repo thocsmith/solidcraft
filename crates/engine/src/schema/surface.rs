@@ -128,6 +128,11 @@ pub struct StitchParams {
     /// without it makes it a solid. Default: false, a result that closes is a solid.
     #[serde(default)]
     pub stays_surface: Option<bool>,
+    /// Default true: two sheets that run on into each other across a seam a third ends on are joined
+    /// there, so they face the same way whatever the order they come in. False: sewn in that order,
+    /// as features saved before it keep.
+    #[serde(default)]
+    pub faces_one_way: Option<bool>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
 }
@@ -321,8 +326,9 @@ pub struct OffsetParams {
     /// The body the faces are on, by name. Default: the body at the points.
     #[serde(default)]
     pub body: Option<String>,
-    /// How far, along the faces' normals; negative: against them; 0 copies the faces.
-    pub distance: LengthExpr,
+    /// How far, along the faces' normals; negative: against them; 0 copies the faces. A list
+    /// gives each point of `faces` its own distance, in its order (#34044).
+    pub distance: OffsetDistance,
     /// True: each point picks its face's whole chain of smoothly joined faces. Default: false.
     #[serde(default)]
     pub chain: Option<bool>,
@@ -343,6 +349,52 @@ pub struct OffsetParams {
     pub corners: Option<OffsetCornersParam>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
+}
+
+/// Surface Offset's `distance`: one length for every face, or a list of them, one per point of
+/// `faces` in its order (#34044), each read as the handler reads it. Whether the list is as long
+/// as `faces` is the handler's to check.
+#[derive(Clone, Debug, PartialEq)]
+pub enum OffsetDistance {
+    /// One distance for every face.
+    One(LengthExpr),
+    /// Each pick's own.
+    Each(Vec<LengthExpr>),
+}
+
+impl<'de> Deserialize<'de> for OffsetDistance {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        match Value::deserialize(d)? {
+            Value::Array(list) if list.is_empty() || list.len() > MAX_PICKS => {
+                Err(D::Error::custom(whole("`distance` lists one distance per point of `faces`")))
+            }
+            Value::Array(list) => list
+                .into_iter()
+                .map(|v| LengthExpr::deserialize(v).map_err(D::Error::custom))
+                .collect::<Result<Vec<_>, _>>()
+                .map(OffsetDistance::Each),
+            v => LengthExpr::deserialize(v).map(OffsetDistance::One).map_err(D::Error::custom),
+        }
+    }
+}
+
+impl JsonSchema for OffsetDistance {
+    fn schema_name() -> Cow<'static, str> {
+        "OffsetDistance".into()
+    }
+    fn inline_schema() -> bool {
+        true
+    }
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        let one = generator.subschema_for::<LengthExpr>();
+        json_schema!({
+            "description": "How far each face moves along its normal: one length for every face, or a list, one per point of `faces` in its order.",
+            "anyOf": [
+                one,
+                {"type": "array", "items": one, "minItems": 1, "maxItems": MAX_PICKS}
+            ]
+        })
+    }
 }
 
 /// Surface Offset's `corners`.
@@ -887,7 +939,9 @@ pub struct SurfaceTrimParams {
     #[serde(default)]
     pub extend: Option<bool>,
     /// Mutual trim only (with `with`), default false: the kept pieces are sewn into `body`, and
-    /// `with` is then gone; refused where they share no edge.
+    /// `with` is then gone, the body a Stitch of the kept pieces makes: an edge joins two faces, so
+    /// where a piece ends on the middle or a seam of another the faces are not all joined there, and
+    /// the warning says so. Refused where they meet along no edge.
     #[serde(default)]
     pub stitch: Option<bool>,
     #[serde(flatten, deserialize_with = "feature_common")]

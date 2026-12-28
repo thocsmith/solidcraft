@@ -19,10 +19,27 @@ impl Brep {
         r
     }
 
+    /// [`Brep::stitch`] for sheets a user sees each side of: where more than two end on one seam,
+    /// two that run on into each other across it are joined there if the stored order left them
+    /// facing opposite ways.
+    pub fn stitch_sheets(&self, tolerance: f64) -> Result<(Brep, bool)> {
+        let r = core::merge::stitch_sheets(self.core(), tolerance).map(|(b, closed)| (Brep::made_core(b), closed));
+        trace::call("stitch_sheets", &[self], &r, |(b, _)| vec![b.id], || json!({"tolerance": tolerance}));
+        r
+    }
+
     /// Sew with `tolerance` as the pairing distance, without widening it by entity uncertainty.
     pub fn stitch_at_requested_tolerance(&self, tolerance: f64) -> Result<(Brep, bool)> {
         let r = core::merge::stitch_at_requested_tolerance(self.core(), tolerance).map(|(b, closed)| (Brep::made_core(b), closed));
         trace::call("stitch_at_requested_tolerance", &[self], &r, |(b, _)| vec![b.id], || json!({"tolerance": tolerance}));
+        r
+    }
+
+    /// [`Brep::stitch_at_requested_tolerance`], joining sheets at a seam as [`Brep::stitch_sheets`]
+    /// does.
+    pub fn stitch_sheets_at_requested_tolerance(&self, tolerance: f64) -> Result<(Brep, bool)> {
+        let r = core::merge::stitch_sheets_at_requested_tolerance(self.core(), tolerance).map(|(b, closed)| (Brep::made_core(b), closed));
+        trace::call("stitch_sheets_at_requested_tolerance", &[self], &r, |(b, _)| vec![b.id], || json!({"tolerance": tolerance}));
         r
     }
 
@@ -80,21 +97,27 @@ impl Brep {
         r
     }
 
-    /// This sheet's faces moved by `distance` along their normals as one sheet
+    /// This sheet's faces moved by `distances` along their normals as one sheet
     /// (tangency-labs/solidcraft#32027): across a sharp edge the faces are extended until their
     /// offsets meet, or trimmed where they cross; faces that close give the offset solid. A tagged
     /// input's [`Brep::history`] names each face's source. Faces that do not face one way across
-    /// their shared edges are the caller's to turn first.
-    pub fn offset_sheet_joined(&self, distance: f64) -> Result<Brep> {
-        let r = core::offset::offset_sheet_joined(self.core(), distance).map(Brep::made_core);
-        trace::made("offset_sheet_joined", &[self], &r, || json!({"distance": distance}));
+    /// their shared edges are the caller's to turn first. `distances` holds one distance for
+    /// every face, or one per face in this sheet's face order, all of one sign
+    /// (tangency-labs/solidcraft#34044): each face moves by its own.
+    pub fn offset_sheet_joined(&self, distances: &[f64]) -> Result<Brep> {
+        let r = core::offset::offset_sheet_joined(self.core(), distances).map(Brep::made_core);
+        trace::made("offset_sheet_joined", &[self], &r, || match distances {
+            [distance] => json!({"distance": distance}),
+            _ => json!({"distances": distances}),
+        });
         r
     }
 
     /// Whether two faces of this sheet turn sharply across an edge they share, for an offset by
-    /// `distance` (as the joined offset's construction classifies the edge): a sheet
-    /// [`Brep::offset_sheet_joined`] joins (one without is single or smooth faces).
-    pub fn turns_sharply(&self, distance: f64) -> Result<bool> {
-        core::offset::sheet_turns_sharply(self.core(), distance)
+    /// `distances` (as [`Brep::offset_sheet_joined`] takes them, and as the joined offset's
+    /// construction classifies the edge): a sheet [`Brep::offset_sheet_joined`] joins (one
+    /// without is single or smooth faces).
+    pub fn turns_sharply(&self, distances: &[f64]) -> Result<bool> {
+        core::offset::sheet_turns_sharply(self.core(), distances)
     }
 }
