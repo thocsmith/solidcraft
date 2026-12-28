@@ -493,6 +493,21 @@ mod tests {
         !out.faces_within(p, 1e-6).unwrap().is_empty()
     }
 
+    /// Half a turn, (10, 0) round to (-10, 0), extended from both its straight edges up to a point
+    /// asin(1/5) before its start, at y = -2: the plane y = -2 stops both, so it spans
+    /// pi + 2 asin(1/5). Its two arcs then run from one extension to the other along the arcs as they
+    /// were: they lie on the sheet by right, and tell nothing of a turn closed.
+    #[test]
+    fn two_opposite_edges_go_up_to_one_point() {
+        let more = 0.2_f64.det_asin();
+        let at = [on_round(0.0, 5.0), on_round(180.0, 5.0)];
+        let up = up_to(&round(180.0), &at, on_round(-more.to_degrees(), 5.0), ExtendMode::Natural, 0.0).unwrap();
+        let want = 10.0 * (PI + 2.0 * more) * 10.0;
+        assert!(rel(area(&up), want) < 1e-3, "{} vs {want}", area(&up)); // (measured on meshes)
+        assert_eq!(up.face_count(), 1);
+        assert!((measure(&up).unwrap().bbox.min.y + 2.0).abs() < 1e-6);
+    }
+
     /// The plane through the point `d` further than an arc's edge, square to the way the edge is left,
     /// is `10 sin d` past it, and the cylinder is there again `180° + d` before the edge: on an arc of
     /// more than that, the plane crosses the arc as it was drawn. The arc stays whole: `10 · 10 · (sweep +
