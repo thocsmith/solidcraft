@@ -2301,12 +2301,18 @@ fn patch_pick_bodies(st: &ModelState, first: usize) -> Vec<&ModelBody> {
 
 /// Points on the edges picked at `picks`, where the edges are now (#33103). A pick whose edge
 /// was named when it was picked (`names`, one a pick, empty for none) is that edge wherever a
-/// change before the feature has moved it: the pick itself while it still lies on the edge, else
-/// the edge's middle. A pick with no name, or whose name finds no edge of `bodies` now, is the
+/// change before the feature has moved it: the pick itself while it still lies on the edge and
+/// off its ends, else the edge's middle. A pick with no name, or whose name finds no edge of `bodies` now, is the
 /// point it was, and the edge nearest that, as before names were kept.
 fn followed(bodies: &[&ModelBody], names: &[String], picks: &[crate::Position]) -> Vec<Vec3> {
-    let now = |name: &String, at: Vec3| bodies.iter().find_map(|b| crate::naming::find_edge(b, name, at).ok());
+    let now = |name: &String, at: Vec3| bodies.iter().find_map(|b| crate::name_lookup::locate_edge_off_corners(b, name, at).ok());
     picks.iter().enumerate().map(|(i, p)| names.get(i).filter(|n| !n.is_empty()).and_then(|n| now(n, p.0)).unwrap_or(p.0)).collect()
+}
+
+/// The picks of an extension of `sheet`, the model before it, where their edges are now
+/// (`names`, its `Feature::edge_names`), as evaluating it finds them: what its Edit window shows.
+pub fn extend_picks_now(sheet: &ModelBody, names: &[String], picks: &[crate::Position]) -> Vec<crate::Position> {
+    followed(&[sheet], names, picks).into_iter().map(crate::Position).collect()
 }
 
 /// The names of the edges of `bodies` picked at `picks`, one a pick: empty for a pick that lies
@@ -2720,7 +2726,7 @@ fn round_the_seam(sewn: &Traced, round: SeamBlend<'_>) -> Result<Traced> {
     }
     let rounded = match round(&sewn.body, &picks, true) {
         Ok(rounded) => rounded,
-        Err(e) if stopped(&e) => return Err(e),
+        Err(e) if stopped(&e) || !does_not_fit(&e) => return Err(e),
         Err(e) => {
             // The code of the blend as it is, before the try below fails with its own.
             let code = match &e {
@@ -2983,7 +2989,7 @@ fn round_to_faces(
     // they do not meet along whole edges.
     let rounded = match round_the_seam(&sewn, round) {
         Ok(rounded) => rounded,
-        Err(e) if whole || stopped(&e) => return Err(e),
+        Err(e) if whole || stopped(&e) || !does_not_fit(&e) => return Err(e),
         Err(_) => return Err(refused(", and its round can't end partway along the seam there")),
     };
     let (piece, blends) = kernel::rounded_parts(&rounded.body, sheet.point.0, solid.point.0)?;
@@ -4865,5 +4871,42 @@ mod tests {
             sketch.add_line_pts(corners[i], corners[(i + 1) % 3], Some(id)).unwrap();
         }
         assert_eq!(smooth(&solved(&sketch), None, &["first", "second", "third"]), 0);
+    }
+
+    /// #41737: `round_the_seam` tries `with_seam_ends_apart` (which skips whole-body reference
+    /// checks) only when the blend failed to fit, never when the whole-body check refused the
+    /// input as invalid (such as a two-distance chamfer whose reference swaps sides along a seam).
+    #[test]
+    fn round_the_seam_does_not_bypass_invalid_refusal_via_seam_ends_apart() {
+        let rect = |u0: f64, v0: f64, u1: f64, v1: f64| Region2 {
+            outer: cad_values::Loop2::polygon(&[Vec2::new(u0, v0), Vec2::new(u1, v0), Vec2::new(u1, v1), Vec2::new(u0, v1)]),
+            holes: Vec::new(),
+        };
+        let floor = kernel::patch_region(&Plane::XY, &rect(-10.0, -5.0, 30.0, 5.0)).unwrap();
+        let wall = kernel::patch_region(&Plane { origin: Vec3::ZERO, x: Vec3::X, y: Vec3::Z }, &rect(0.0, 0.0, 20.0, 10.0)).unwrap();
+        let (tf, tw) = kernel::mutual_trim(
+            &floor,
+            &wall,
+            kernel::TrimKeep::Side(Vec3::new(10.0, 3.0, 0.0)),
+            kernel::TrimKeep::Side(Vec3::new(10.0, 0.0, 5.0)),
+            false,
+        )
+        .unwrap();
+        let sewn = kernel::stitch(&[&tf, &tw], 0.0).unwrap();
+        // Confirm `seam_ends_set_apart` would actually split this sewn body if reached.
+        assert!(kernel::seam_ends_set_apart(&sewn).unwrap().is_some());
+        let traced = Traced::unnamed(sewn);
+        let called_apart = std::cell::Cell::new(false);
+        let refuse_whole = |body: &kernel::Body, _seams: &[Vec<Vec3>], whole: bool| {
+            if whole {
+                Err(DocError::Invalid("reference swaps sides".into()))
+            } else {
+                called_apart.set(true);
+                Ok(body.clone())
+            }
+        };
+        let err = round_the_seam(&traced, &refuse_whole).unwrap_err();
+        assert!(!called_apart.get(), "with_seam_ends_apart must not run on DocError::Invalid");
+        assert!(matches!(err, DocError::Invalid(ref why) if why == "reference swaps sides"), "{err:?}");
     }
 }
