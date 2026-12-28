@@ -110,6 +110,9 @@ pub(super) struct Stepped {
     pub(super) over: Vec<usize>,
     /// What of it another thickness covers, cut out of it: never a hole to fill.
     cut: Vec<Region2>,
+    /// The notes of its pairs on an opening filled over that the sheet on one level isn't: another
+    /// thickness goes on there, and has the opening.
+    pub(super) opened: Vec<String>,
     /// What the sheet says of its level, for the report.
     pub(super) note: Option<String>,
 }
@@ -353,9 +356,25 @@ impl Course {
     }
 }
 
+/// Whether two faces either side of edge `e` lie in one plane and look the same way, read at the
+/// points of their edges.
+fn in_one_plane(q: &Query, e: usize, faces: [usize; 2], slack: f64) -> bool {
+    let near = slack * 100.0;
+    let Some((at, _)) = q.edge_interval(e).and_then(|[t0, t1]| q.edge_at(e, 0.5 * (t0 + t1))) else { return false };
+    let normal = |f: usize| q.face_uv(f, at, near).and_then(|uv| q.face_normal(f, uv)).map(array);
+    let Some(out) = normal(faces[0]) else { return false };
+    let alike = |n: &[f64; 3]| same_direction(*n, out) && distance_along(*n, [0.0; 3], out) > 0.0;
+    // Most faces that meet turn at the edge between them: those are told apart here.
+    normal(faces[1]).is_some_and(|n| alike(&n))
+        && faces.iter().all(|f| {
+            normals_at_edges(q, *f, near).is_some_and(|all| all.iter().all(alike))
+                && edge_points(q, *f).is_some_and(|points| on_one_level(&points, array(at), out, slack))
+        })
+}
+
 /// From edge `e` over face `first` and on over the faces `may` takes, across edges that run beside
-/// `e` seen on the plane `on`, to the faces `ends` takes: the edge each is reached at, and the faces
-/// run over on the way there.
+/// `e` seen on the plane `on` or part two faces of one plane, to the faces `ends` takes: the edge
+/// each is reached at, and the faces run over on the way there.
 fn over_from(
     q: &Query,
     on: &OutwardPlane,
@@ -375,7 +394,8 @@ fn over_from(
             if !there && (came.contains_key(&g) || !may(g)) {
                 continue;
             }
-            if !course(q, x, on)?.is_some_and(|c| here.beside(&c, slack)) {
+            // A slope cut into pieces, triangles say, is one slope: from piece to piece any edge does.
+            if !course(q, x, on)?.is_some_and(|c| here.beside(&c, slack)) && (there || !in_one_plane(q, x, [f, g], slack)) {
                 continue;
             }
             if there {
@@ -1179,10 +1199,15 @@ fn through(levels: &Levels<'_>, mine: &[&Pair], steps: &[Step], pairs: &[Pair], 
         one.stepped.note = levels.close(&mut one)?.or(unread).map(str::to_string);
         return Ok(Some(one));
     }
+    // The openings of each, and what each is filled over.
+    let mut open: Vec<Region2> = one.shared.iter().flat_map(openings).collect();
+    let mut feet: Vec<Region2> = one.filled.clone();
     for p in mine.iter().filter(|p| p.faces != base.faces) {
         let (there, why) = levels.put(p, level)?;
         unread = unread.or(why);
         let theirs = regions_in(&there, &base.frame)?;
+        open.extend(theirs.iter().flat_map(openings));
+        feet.extend(regions_in(&Pair { shared: there.filled.clone(), ..there }, &base.frame)?);
         // What a pad stands on is covered already, exactly.
         if !only_touch(&boolean(&theirs, &one.shared, BoolOp::Cut, base.faces)?, matching) {
             one.shared = boolean(&one.shared, &theirs, BoolOp::Union, base.faces)?;
@@ -1200,8 +1225,24 @@ fn through(levels: &Levels<'_>, mine: &[&Pair], steps: &[Step], pairs: &[Pair], 
         one.thinnest = one.thinnest.min(p.thinnest);
         one.thickest = one.thickest.max(p.thickest);
     }
+    // Under a pad the wall's own faces show only one mouth of a bore through both, or two that a
+    // slanted one's side runs between: its sheet is filled over there. The pad's pair has the bore.
+    for (hole, foot) in open.iter().flat_map(|hole| feet.iter().map(move |foot| (hole, foot))) {
+        let through = boolean(std::slice::from_ref(hole), std::slice::from_ref(foot), BoolOp::Intersect, base.faces)?;
+        if only_touch(&boolean(&through, &one.shared, BoolOp::Intersect, base.faces)?, matching) {
+            continue;
+        }
+        one.shared = boolean(&one.shared, &through, BoolOp::Cut, base.faces)?;
+        not_filled(&mut one, &through, matching)?;
+    }
     let own = |s: &&Step| s.pairs.iter().all(|i| pairs.get(*i).is_some_and(|p| mine.iter().any(|m| m.faces == p.faces)));
     let frame = frame_of(&base.frame);
+    for (at, note) in mine.iter().flat_map(|p| &p.marks).filter_map(|(mark, note)| if let Mark::Step(at) = mark { Some((*at, note)) } else { None }) {
+        let [u, v] = ms::in_frame(&frame, at).map_err(ops_err("an opening on its wall's level"))?;
+        if !one.filled.iter().any(|r| r.contains(Vec2::new(u, v))) {
+            one.stepped.opened.push(note.clone());
+        }
+    }
     for s in steps.iter().filter(own) {
         // Where a step leans, the wall runs on between its two edges.
         for run in &s.straight {

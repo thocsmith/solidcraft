@@ -273,18 +273,21 @@ fn a_rib_on_the_flat_side_steps_with_the_floor() {
     assert!((made.area - 8155.0).abs() < 1e-5 && (made.z[0] - 1.5).abs() < 1e-6, "{made:?}");
     assert!(!made.warning.contains("was not made"), "{made:?}");
     // The rib stands on each half where that half lies, and on the face at the step between them:
-    // three faces meet there, the floor's on either side and the rib's.
+    // three faces meet there, the floor's on either side and the rib's. An edge holds two of them,
+    // and the third ends on it.
     let mut s = part();
     let made = midsurface(&mut s, &json!({"steps": "connected"})).unwrap();
     assert_eq!(made.bodies, 1, "{made:?}");
-    let foot = |x: [f64; 2], z: [f64; 2]| -> f64 {
+    let foot = |x: [f64; 2], z: [f64; 2]| -> [f64; 2] {
         let within = |v: f64, [lo, hi]: [f64; 2]| v > lo - 1e-6 && v < hi + 1e-6;
-        let runs = edges_of(&s).into_iter().filter(|(faces, _)| *faces >= 3);
-        let there = runs.filter(|(_, points)| points.iter().all(|p| within(p.x, x) && within(p.y, [30.0; 2]) && within(p.z, z)));
-        there.map(|(_, points)| length(&points)).sum()
+        let there = |p: &cad_values::Vec3| within(p.x, x) && within(p.y, [30.0; 2]) && within(p.z, z);
+        let runs: Vec<_> = edges_of(&s).into_iter().filter(|(_, points)| points.iter().all(there)).collect();
+        let long = |faces: usize| runs.iter().filter(|(n, _)| *n == faces).map(|(_, points)| length(points)).sum::<f64>();
+        [long(1), long(2)]
     };
     for (x, z, long) in [([0.0, 50.0], [1.5; 2], 50.0), ([50.0, 100.0], [2.0; 2], 50.0), ([50.0; 2], [1.5, 2.0], 0.5)] {
-        assert!((foot(x, z) - long).abs() < 1e-6, "x {x:?} z {z:?}: {}", foot(x, z));
+        let [one, two] = foot(x, z);
+        assert!((one - long).abs() < 1e-6 && (two - long).abs() < 1e-6, "x {x:?} z {z:?}: {one} and {two}");
     }
     for (p, area, z) in [(json!({"steps": "one_level"}), 8100.0, 2.0), (json!({"steps": "one_level", "level": "1.5 mm"}), 8150.0, 1.5)] {
         let made = midsurface(&mut part(), &p).unwrap();
@@ -1147,6 +1150,18 @@ fn a_slanted_bore_is_cut_where_it_is_on_the_sheets_level() {
     cut(stepped_plate(), json!({"steps": "one_level", "level": 3}), 6000.0, 25.0 + aside, 3.0);
     cut(stepped_plate(), json!({"steps": "one_level", "level": 2}), 6000.0, 25.0, 2.0);
     cut(padded(), json!({"steps": "one_level"}), 6000.0, 25.0 - aside, 1.0);
+    cut(padded(), json!({"steps": "one_level", "level": 3}), 6000.0, 25.0 + aside, 3.0);
+    // Nothing is said of a bore filled over.
+    let made = midsurface(&mut slanted_bore(padded()), &json!({"steps": "one_level"})).unwrap();
+    assert!(!made.warning.contains("filled over"), "{made:?}");
+    // A second pad on the first, over the bore.
+    let twice = || {
+        let mut part = padded();
+        let (cmd, p) = block([15.0, 20.0, 4.0], [20.0, 20.0, 1.0], "join");
+        part.execute(cmd, &p).unwrap();
+        part
+    };
+    cut(twice(), json!({"steps": "one_level", "max_thickness": 6}), 6000.0, 25.0 - aside, 1.0);
     cut(stepped_plate(), json!({}), 6000.0, 25.0, 2.0);
     cut(stepped_plate(), json!({"steps": "connected"}), 6060.0, 25.0, 2.0);
 }

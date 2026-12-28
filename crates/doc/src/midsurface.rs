@@ -5588,7 +5588,9 @@ pub fn report_chosen(analysis: &Analysis, chosen: &[Pair], sheets: &[Sheet]) -> 
         for note in p.notes.iter().filter(|n| n.starts_with("blocked")) {
             out.push(format!("the sheet of faces {:?} was built though it is {note}", p.faces));
         }
-        for note in p.notes.iter().filter(|n| n.starts_with("stepped")) {
+        // Not where another thickness of its wall has the bore, and so the sheet through both.
+        let opened = |n: &String| sheets.iter().any(|s| s.stepped.opened.contains(n));
+        for note in p.notes.iter().filter(|n| n.starts_with("stepped") && !opened(n)) {
             out.push(format!("the sheet of faces {:?} was built over a bore: {note}", p.faces));
         }
         // Faces that overlap on only part of the smaller one: the sheet covers that part alone,
