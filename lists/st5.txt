@@ -1,0 +1,48 @@
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+gate-chks|sc|cargo check --workspace --all-targets --keep-going --message-format short
+kv|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- validation check_memo heal::stitch dividing_cut foot_lines shared_edges open_slots overhangs proximity crv_deviation
+geom|sc|cargo test -p cad-geom --lib -- path::
+ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- stitch::
+opsk|sc|cargo test -p solidcore-ops --test kernel_cases --no-fail-fast
+k|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- stitch shared_edge slot surface_trim overlap surfaces:: splitface:: thicken midsurface
+smlib|root|cargo test -p solidcraft-smlib --lib tests::every_entry_point
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- stitch slot trim midsurface eval_surface format:: thicken
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- stitch trim divide midsurface thicken cmd::surface:: cmd::patterns a_wall four_sheets
+engs|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- i18n text_ids stitch
+clippy|root|cargo clippy --workspace --all-targets --keep-going -- -D warnings
+clippy-sc|sc|cargo clippy --workspace --all-targets --keep-going -- -D warnings
+stubk|root|cargo check -p solidcraft-kernel --no-default-features
+kstub|root|cargo xtask kernel-stub
+fmt-sc|sc|cargo fmt --all --check
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+co78|root|git switch -q --detach f558fd93b0517e2934afae8b55bb62b104e74b99
+chk78|root|cargo check --workspace --all-targets --keep-going --message-format short
+chks78|sc|cargo check --workspace --all-targets --keep-going --message-format short
+ops78|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- stitch::
+kv78|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- heal::stitch shared_edges open_slots
+k78|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- stitch surface_trim slot
+doc78|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- stitch slot trim midsurface
+eng78|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- stitch trim midsurface
+coback|root|git switch -q --detach ccdba28dcf5ffbc5276a29759170611aaa171819
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+x-sclayers|sc|cargo xtask layers
