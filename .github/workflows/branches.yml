@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"n29chk","sha":"8220c2468194e03b8444883ccac94230b51f8682","rows":["chk","sc","fmt-sc","panic","x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]},{"run":"n29clip","sha":"8220c2468194e03b8444883ccac94230b51f8682","rows":["clip","clip-sc"]},{"run":"n29a","sha":"9120821d8eadaf8399ca1030ed172d111a2cdda2","rows":["sc-newA","sc-opsA","kernA","engA","docA"]},{"run":"n29b","sha":"1036dc07a7b6c420cfb4ad067bebf7fa52abbaa7","rows":["kernB","engB"]},{"run":"n29c","sha":"8220c2468194e03b8444883ccac94230b51f8682","rows":["sc-newC","sc-opsC","kernC","engC","docC","engsC"]},{"run":"n29bite","sha":"9120821d8eadaf8399ca1030ed172d111a2cdda2","rows":["bite"]}]
+        include: [{"run":"r32957ta","sha":"94eb1d34ea3e2e96b8a7d067f922e2daea8b6396","rows":["gate-chk","gate-sc","kstub","fmt-sc","x-fetch","panic","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]},{"run":"r32957tb","sha":"94eb1d34ea3e2e96b8a7d067f922e2daea8b6396","rows":["clip-sc","clip"]},{"run":"r32957tc","sha":"94eb1d34ea3e2e96b8a7d067f922e2daea8b6396","rows":["ks-new","ks-cross","eng-new","eng-cross","doc-cross","sc-cross","geom","smlib","red-stretch","red-net","red-fair","red-face","red-source"]},{"run":"r32957td","sha":"94eb1d34ea3e2e96b8a7d067f922e2daea8b6396","rows":["ops-sc","offx","cv","holes","ks","doc"]},{"run":"r32957te","sha":"94eb1d34ea3e2e96b8a7d067f922e2daea8b6396","rows":["eng"]},{"run":"r32957t-cmp","sha":"94eb1d34ea3e2e96b8a7d067f922e2daea8b6396","rows":["cli-old","cli-main","cli","compare","saved-main","saved-new","main-new"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -149,6 +149,10 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[24] }}
         working-directory: src
         run: $ROW 24
+      - name: ${{ matrix.rows[25] }}
+        if: ${{ !cancelled() && matrix.rows[25] }}
+        working-directory: src
+        run: $ROW 25
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end

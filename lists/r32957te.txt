@@ -1,0 +1,1 @@
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- net_edits edit_face control_net sketch_project cmd::surface:: thicken split clipboard native_cad_import _saved
