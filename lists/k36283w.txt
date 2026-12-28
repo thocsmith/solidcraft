@@ -1,12 +1,7 @@
-gate-geo|sc|cargo test -p cad-geom --lib -- level_change
-gate-doc|root|cargo check -p solidcraft-doc --tests
-gate-eng|root|cargo check -p solidcraft-engine --tests
-eng-new|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- midsurface_steps_tests
-red|root|bash ~/red.sh
-doc-mid|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- midsurface
-clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
-clip-geo|sc|cargo clippy -p cad-geom --all-targets -- -D warnings
-fmt-sc|sc|cargo fmt --all --check
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_ruled surface_trim matchsurf
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::surface:: extend
+clip|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings
+fmt-own|root|cargo fmt --all --check
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
