@@ -4,7 +4,7 @@
 use cad_geom::det::DetMath;
 use serde_json::Value;
 use solidcraft_derive::json;
-use solidcraft_geom::MeshGeom;
+use solidcraft_geom::{MeshGeom, Seg2Geom};
 use solidcraft_kernel::api::record::brep::Curve;
 use solidcraft_kernel::curves::curve_point;
 use solidcraft_sketch::{ConstraintKind, CurveKind, Sketch};
@@ -860,4 +860,48 @@ fn undo_after_a_rebuild_restores_the_points_and_what_was_tied_to_them() {
     let (back, live) = (s.doc.sketch(side).unwrap(), sketch(&s));
     assert_eq!((&back.curves, &back.points, &back.constraints), (&stored.curves, &stored.points, &stored.constraints));
     assert_eq!((live.curves, live.points, live.constraints), (shown.curves, shown.points, shown.constraints));
+}
+
+/// A rebuilt spline with an offset beside it: the offset is fitted again from the rebuilt spline,
+/// and the points it needs no more go with the edit (#41288), whose check of the rebuilt spline
+/// runs before they do.
+///
+/// The spline runs through 121 points of y = 3 sin(2 pi x / 60) for x = 0 to 60, so its 120 pieces
+/// give the offset at least 121 points. The crest is at (15, 3) and the trough at (45, -3); the
+/// offset 2 mm above has its highest point 2 mm over the crest, y = 5, and its lowest 2 mm over
+/// the trough, y = -1 (its ends are higher: the spline starts and ends at y = 0). A rebuild within
+/// 0.05 mm moves both by 0.05 mm at most, and an offset is fitted within 0.002 mm.
+#[test]
+fn an_offset_beside_a_rebuilt_spline_follows_it_and_leaves_no_points_behind() {
+    let mut s = new_sketch();
+    let points: Vec<[f64; 2]> = (0..=120).map(|i| [0.5 * i as f64, 3.0 * (std::f64::consts::PI * i as f64 / 60.0).det_sin()]).collect();
+    let id = run(&mut s, "sketch.spline.fit_point", json!({"points": points}))["curves"][0].as_str().unwrap().to_string();
+    let made = run(&mut s, "sketch.offset", json!({"curves": [id], "distance": 2, "side": [15, 20]}));
+    let offset = made["curves"][0].as_str().unwrap().to_string();
+    let heights = |sk: &Sketch| {
+        let pieces = sk.exact_pieces(sk.curve_index(&offset).unwrap());
+        let ys = pieces.iter().flat_map(|piece| (0..=32).map(move |j| piece.point_at(f64::from(j) / 32.0).y));
+        ys.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), y| (low.min(y), high.max(y)))
+    };
+    let unused = |sk: &Sketch| {
+        (1..sk.points.len()).filter(|p| sk.curves.iter().all(|c| !c.kind.uses(*p))).map(|p| sk.points[p].id.clone()).collect::<Vec<_>>()
+    };
+    let before = sketch(&s);
+    let fitted = spline(&before, &offset).0.len();
+    assert!(fitted >= 121, "{fitted}");
+    let (low, high) = heights(&before);
+    assert!((low + 1.0).abs() < 0.003 && (high - 5.0).abs() < 0.003, "{low} to {high}");
+
+    let r = run(&mut s, CMD, json!({"curve": id, "tolerance": 0.05}));
+    assert!(r["bound"].as_f64().unwrap() <= 0.05, "{r}");
+    // the spline's own 119 inner points: the offset's are not the rebuild's to report
+    assert_eq!(r["removed_points"].as_array().unwrap().len(), 119, "{r}");
+    let after = sketch(&s);
+    assert_eq!(spline(&after, &id).0.len() as u64, r["points"].as_u64().unwrap());
+    let refitted = spline(&after, &offset).0.len();
+    assert!(refitted < fitted, "{refitted} of {fitted}: the offset needs fewer points");
+    assert_eq!(unused(&after), Vec::<String>::new());
+    assert_eq!(unused(s.doc.sketch(s.active_sketch.unwrap()).unwrap()), Vec::<String>::new());
+    let (low, high) = heights(&after);
+    assert!((low + 1.0).abs() < 0.053 && (high - 5.0).abs() < 0.053, "{low} to {high}");
 }
