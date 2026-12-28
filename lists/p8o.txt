@@ -1,3 +1,0 @@
-# commit for kci.sh (no row): git checkout -q --detach fd2e496f794d31fc0ff5bb3c0be10ea51e06519d
-x-patch|root|git apply ~/probe.patch
-probe|root|cargo test -p solidcraft-kernel-solidcore --lib -- zz_probe --nocapture 2>&1 | tee ~/probe.out | cut -c1-900
