@@ -1,0 +1,44 @@
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+gate-chks|sc|cargo check --workspace --all-targets --keep-going --message-format short
+kv|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- heal::stitch shared_edges open_slots overhangs
+ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- stitch::
+k|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- stitch slot overlap surfaces:: distance shared_edge
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- stitch slot trim midsurface eval_surface
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- stitch trim divide midsurface thicken cmd::surface:: cmd::patterns a_wall four_sheets
+cross-k-MUST-FAIL|root|sed -i 's/^    decided(shells_cross(body, solids.len(), tol), .*/    Ok(false)/' crates/kernel-solidcore/src/distance.rs; git diff --stat; cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- loose_faces_that_close_so_that_they_cross; r=$?; git restore crates/kernel-solidcore/src/distance.rs; (exit $r)
+cross-eng-MUST-FAIL|root|sed -i 's/^    decided(shells_cross(body, solids.len(), tol), .*/    Ok(false)/' crates/kernel-solidcore/src/distance.rs; git diff --stat; cargo test -p solidcraft-engine --lib --no-fail-fast -- stitch_refuses_loose_faces a_stitch_that_divides_faces_refuses crossing_shells_saved; r=$?; git restore crates/kernel-solidcore/src/distance.rs; (exit $r)
+wide-MUST-FAIL|sc|sed -i 's/^const AS_WIDE: f64 = 1e-6;/const AS_WIDE: f64 = 0.0;/' crates/solidcore-kernel/src/query/open_slots.rs; git diff --stat; cargo test -p solidcore-kernel --lib --no-fail-fast -- open_slots; r=$?; git restore crates/solidcore-kernel/src/query/open_slots.rs; (exit $r)
+clippy|root|cargo clippy --workspace --all-targets --keep-going -- -D warnings
+clippy-sc|sc|cargo clippy --workspace --all-targets --keep-going -- -D warnings
+fmt|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+co78|root|git switch -q --detach 070f07415ab2aac192443b762e88019d5eb567a5
+chk78|root|cargo check --workspace --all-targets --keep-going --message-format short
+chks78|sc|cargo check --workspace --all-targets --keep-going --message-format short
+ops78|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- stitch::
+kv78|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- heal::stitch shared_edges open_slots
+eng78|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- stitch trim midsurface
+point78-MUST-FAIL|root|git restore --source=f558fd93b0517e2934afae8b55bb62b104e74b99 -- solidcore/crates/solidcore-kernel/src/query/open_slots.rs; git diff --stat; cargo test -p solidcraft-engine --lib --no-fail-fast -- a_stitch_that_turns_a_floor_names_the_gap; r=$?; git restore solidcore/crates/solidcore-kernel/src/query/open_slots.rs; (exit $r)
+coback|root|git switch -q --detach e4d38d80a7b9b6d263c3db93de707822fe3915d9
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+x-sclayers|sc|cargo xtask layers
