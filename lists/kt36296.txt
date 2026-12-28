@@ -1,7 +1,5 @@
-gate-36|root|bash ~/keep.sh cli-36
-gate-38|root|bash ~/at.sh 38 upstream 6cbf51579e3b29f60f235fad311b7c43df12fc61
-gate-main|root|bash ~/at.sh main upstream b6ddb7b3b06650c5f8bbce63ee32fddb8d6a4d3d
-probe|root|python3 ~/tr/probe.py main=~/cli-main 36=~/cli-36 38=~/cli-38
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+gate-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
