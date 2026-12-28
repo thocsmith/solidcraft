@@ -14105,6 +14105,31 @@ mod tests {
         assert!(reply["error"].is_null() && reply["warning"].as_str().is_some_and(|said| said.contains("are dropped")), "{reply}");
     }
 
+    /// Two 20 × 20 sheets in one place (#34041), as `offset_edit_takes_the_faces_of_another_sheet_in_the_same_place_as_new_picks`
+    /// has for an offset: x = 20 of the first by 5 and y = 20 by 10 (750), then the same points picked
+    /// on the other with the box left at 5. Those are other edges, so both take 5, 25 × 25 = 625, and the edit
+    /// says that 10 is dropped; with [5, 10] given for the other it is 750. The first is as drawn then.
+    #[test]
+    fn extend_edit_takes_the_edges_of_another_sheet_in_the_same_place_as_new_picks() {
+        for (distance, want, dropped) in [(json!("5"), 625.0, true), (json!([5, 10]), 750.0, false)] {
+            let mut s = Session::default();
+            sheet_20(&mut s);
+            run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S2"}));
+            run(&mut s, "sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [20, 20]}));
+            run(&mut s, "sketch.finish", json!({}));
+            run(&mut s, "surface.patch", json!({"sketch": "S2", "body_name": "Other"}));
+            let edges = json!([[20, 10, 0], [10, 20, 0]]);
+            run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": edges, "distance": [5, 10], "name": "Each"}));
+            assert!((area(&s, "Sheet") - 750.0).abs() < 1e-9, "{}", area(&s, "Sheet"));
+            let params = json!({"body": "Other", "edges": edges, "distance": distance});
+            let reply = run(&mut s, "timeline.redefine", json!({"feature": "Each", "command": "surface.extend", "params": params}));
+            assert!((area(&s, "Other") - want).abs() < 1e-9, "{distance}: {}", area(&s, "Other"));
+            assert!((area(&s, "Sheet") - 400.0).abs() < 1e-9, "{distance}: {}", area(&s, "Sheet"));
+            let said = reply["warning"].as_str().unwrap_or_default();
+            assert_eq!(said.contains("picked on Other now: the distances set on edges of Sheet (10 mm) are dropped for 5 mm"), dropped, "{reply}");
+        }
+    }
+
     /// An edit that puts the extension on another sheet, in a part shown 100 away along y (#34041): its
     /// edges x = 20 and y = 20 are at the same points of its own frame as the first sheet's, by 5 and
     /// 10, but those are other edges, so both take the box's 5: 25 × 25 = 625. The first is as drawn.

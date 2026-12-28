@@ -6648,6 +6648,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     let mut extend_box_kept = false;
     let mut extend_list_given = false;
     let mut extend_picks = None;
+    let mut extend_other_sheet = None;
     if let FeatureKind::SurfaceExtend { distance, edge_distances, varying, edges, body, up_to: None, picks_on_bodies, .. } = &old.kind
         && !(edge_distances.is_empty() && varying.is_empty())
         && cid == "surface.extend"
@@ -6673,6 +6674,13 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
             if found(&there) >= found(&kept) {
                 kept = there;
             }
+        }
+        // the edges of another sheet are new picks, also where they lie on those of the saved one
+        if let Some(now) = parameters.get("body").and_then(Value::as_str)
+            && picked_on_another_sheet(s, &old, body, now)
+        {
+            kept.from.fill(None);
+            extend_other_sheet = Some(now.to_owned());
         }
         extend_list_given = parameters.get("distance").is_some_and(Value::is_array);
         extend_box_kept = super::varying_size::is_stored_length(s, parameters.get("distance"), distance);
@@ -7126,8 +7134,10 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
     }
-    let extend_dropped =
-        extend_picks.as_ref().filter(|_| extend_box_kept).and_then(|(given, kept)| dropped_edge_distances(&trial, &old, given, kept));
+    let extend_dropped = extend_picks.as_ref().filter(|_| extend_box_kept).and_then(|(given, kept)| match &extend_other_sheet {
+        Some(sheet) => edge_distances_left_behind(&old.kind, sheet),
+        None => dropped_edge_distances(&trial, &old, given, kept),
+    });
     let offset_dropped = offset_picks.as_ref().filter(|_| offset_box_kept).and_then(|(given, kept)| match &offset_other_sheet {
         Some(sheet) => face_distances_left_behind(&old.kind, sheet),
         None => dropped_face_distances(&trial, &old.kind, given, kept),
@@ -7972,21 +7982,14 @@ fn dropped_edge_distances(
     given: &[cad_values::Vec3],
     kept: &crate::frames::KeptPicks,
 ) -> Option<String> {
-    let FeatureKind::SurfaceExtend { distance, edge_distances, varying, edges, body, .. } = &old.kind else { return None };
+    let FeatureKind::SurfaceExtend { distance, edges, body, .. } = &old.kind else { return None };
     // in the saved picks' frame, which is another one only where the edit is on another sheet
     let back = solidcraft_doc::mat_inverse(&kept.frame)?;
     let new: Vec<cad_values::Vec3> =
         given.iter().zip(&kept.from).filter(|(_, from)| from.is_none()).map(|(p, _)| solidcraft_doc::apply_point(&back, *p)).collect();
     let still: std::collections::BTreeSet<usize> = kept.from.iter().flatten().copied().collect();
-    // a pick's own: the first's distance is the box's, so only one that varies is
-    let own = |i: usize| -> Option<String> {
-        let start = i.checked_sub(1).and_then(|k| edge_distances.get(k)).unwrap_or(distance);
-        match varying.iter().find(|v| v.edge == i).and_then(|v| v.places.then.last()).filter(|last| last.size != *start) {
-            Some(last) => Some(format!("{} to {}", shown_length(start), shown_length(&last.size))),
-            None => (start != distance).then(|| shown_length(start)),
-        }
-    };
-    let gone: Vec<(String, usize)> = (0..edges.len()).filter(|i| !still.contains(i)).filter_map(|i| Some((own(i)?, i))).collect();
+    let gone: Vec<(String, usize)> =
+        (0..edges.len()).filter(|i| !still.contains(i)).filter_map(|i| Some((own_edge_distance(&old.kind, i)?, i))).collect();
     if new.is_empty() || gone.is_empty() {
         return None;
     }
@@ -8012,6 +8015,29 @@ fn dropped_edge_distances(
         })
         .collect();
     (!dropped.is_empty()).then(|| dropped.join("; "))
+}
+
+/// The distance of its own that pick `i` of a Surface Extend has, as a message names it: the first's is
+/// the window's, so only one that varies is its own.
+fn own_edge_distance(kind: &FeatureKind, i: usize) -> Option<String> {
+    let FeatureKind::SurfaceExtend { distance, edge_distances, varying, .. } = kind else { return None };
+    let start = i.checked_sub(1).and_then(|k| edge_distances.get(k)).unwrap_or(distance);
+    match varying.iter().find(|v| v.edge == i).and_then(|v| v.places.then.last()).filter(|last| last.size != *start) {
+        Some(last) => Some(format!("{} to {}", shown_length(start), shown_length(&last.size))),
+        None => (start != distance).then(|| shown_length(start)),
+    }
+}
+
+/// What an edit of a Surface Extend with a distance per edge (`old`) drops by picking on another sheet
+/// (`now`), as [`face_distances_left_behind`] says of a Surface Offset's faces. The first eight are named.
+fn edge_distances_left_behind(old: &FeatureKind, now: &str) -> Option<String> {
+    let FeatureKind::SurfaceExtend { distance, edges, body: was, .. } = old else { return None };
+    let own: Vec<String> = (0..edges.len()).filter_map(|i| own_edge_distance(old, i)).collect();
+    let named = own.get(..8).unwrap_or(&own).join(", ");
+    let more = if own.len() > 8 { ", …" } else { "" };
+    (!own.is_empty()).then(|| {
+        format!("its edges are picked on {now} now: the distances set on edges of {was} ({named}{more}) are dropped for {}", shown_length(distance))
+    })
 }
 
 /// Whether points `a` and `b` lie on one edge of `body`.
