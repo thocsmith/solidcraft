@@ -133,8 +133,15 @@ fn face_move(body: &Body, face: usize, distance: &FaceDistance) -> Result<FaceMo
         return Ok(FaceMove::By(from_distance));
     }
     // On a flat face only the distance along it counts, however steep the ramp is across it.
-    let on_face = body.exact_plane(face).map_or(ramp, |plane| ramp.over_plane(plane.origin, plane.normal()));
     let alone = crate::surfaces::taken(body, body.record(), &[(face, false)])?;
+    let on_face = match body.exact_plane(face) {
+        Some(plane) => ramp.over_plane(plane.origin, plane.normal(), &alone.outline_bounds()).ok_or_else(|| {
+            KernelError::Invalid(format!(
+                "Offset: the distance changes too steeply across face {face} to be told on it: give the two distances at points on the face"
+            ))
+        })?,
+        None => ramp,
+    };
     let reach = match on_face.slope() {
         Some((along, _)) => crate::measure::levels_along_direction(&alone, on_face.from(), along)?,
         None => [0.0, 0.0],

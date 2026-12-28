@@ -151,6 +151,24 @@ fn a_distance_steep_across_a_face_is_read_along_it() {
     near(bb.max.y, 1.0);
 }
 
+/// The wall from (0, 0) to (16, 12), 20 long, has the normal (0.6, −0.8, 0): a distance from 1 at the
+/// origin to more at (6, −8, 0), 10 off it, is 1 all over it. To 1000 it is found to be, and the wall of
+/// 20·40 moves to y = −0.8. To 1e13 it changes by 1e12 per mm across the wall, and rounding makes some
+/// thousandths of that along it: refused.
+#[test]
+fn a_distance_too_steep_across_a_turned_face_is_refused() {
+    let (sheet, faces) = walls(&[(0.0, 0.0), (16.0, 12.0)]);
+    let to = |last: f64| {
+        let steep = FaceDistance::Varying { from: v(0.0, 0.0, 0.0), from_distance: 1.0, to: v(6.0, -8.0, 0.0), to_distance: last };
+        offset_surface_varying(&sheet, &faces, &[steep], 0.01, OffsetCorners::Extended)
+    };
+    let (out, _) = to(1000.0).unwrap();
+    near(area(&out), 800.0);
+    near(measure(&out).unwrap().bbox.min.y, -0.8);
+    let e = to(1e13).unwrap_err();
+    assert!(matches!(&e, KernelError::Invalid(m) if m.contains("too steeply across face 0")), "{e}");
+}
+
 /// A curved rim stays exact: a cylinder's flat end (radius 10) moved by 1 at x = −10 to 3 at
 /// x = 10 is an ellipse of half axes 10 and 10·√1.01, 100π·√1.01, from z = 21 to z = 23.
 #[test]
