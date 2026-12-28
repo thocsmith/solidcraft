@@ -1,4 +1,9 @@
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+gate-sc|sc|cargo check -p solidcore-offset -p cad-geom -p cad-values -p solidcore-convert -p solidcore-kernel -p solidcore-ops --all-targets --keep-going --message-format short
+kstub|root|cargo xtask kernel-stub
+fmt-sc|sc|cargo fmt --all --check
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+panic|sc|bash ~/drafts-panic-sites.sh
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
 x-assets|root|cargo xtask assets

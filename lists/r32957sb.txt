@@ -1,0 +1,2 @@
+clip-sc|sc|cargo clippy -p cad-geom -p cad-values -p solidcore-kernel -p solidcore-offset -p solidcore-ops --all-targets -- -D warnings
+clip|root|cargo clippy -p solidcraft-smlib -p solidcraft-kernel-api -p solidcraft-kernel -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine -p solidcraft-feature-holes --all-targets -- -D warnings

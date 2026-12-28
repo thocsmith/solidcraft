@@ -1,4 +1,0 @@
-geom|sc|cargo test -p cad-geom --lib --no-fail-fast -- rational numbered:: sketch:: profile:: passes:: conic
-sweep|sc|cargo test -p solidcore-sweep --lib --no-fail-fast -- loft prism::tests
-ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- offset taper draft rational weighted numbered smlib_sweeps stopped_work
-MUST-FAIL-old-stop|root|sed -i 's/Err(e) if weighted && .*matches!(e, KernelError::Stopped(_)) =>/Err(_) if weighted =>/' crates/kernel-solidcore/src/build.rs && cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- stopped_work_is_not_tried_again; c=$?; git checkout -q -- crates; exit $c
