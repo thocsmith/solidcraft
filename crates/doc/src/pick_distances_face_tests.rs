@@ -486,7 +486,9 @@ fn varying(of_one_pick: bool) -> Document {
 #[test]
 fn distances_that_vary_go_with_their_picks_too() {
     for (of_one_pick, named) in [(true, "(5 mm, 10 mm to 4 mm)"), (false, "(5 mm to 4 mm)")] {
-        let d = varying(of_one_pick);
+        let mut d = varying(of_one_pick);
+        // a name for each of its sizes, as a step made with them has
+        d.features[0].param_names = (1..=d.features[0].kind.inputs().len()).map(|k| format!("d{k}")).collect();
         let mut file = saved(&d);
         let picks = json!([[10.0, 0.0, 5.0], [20.0, 10.0, 5.0]]);
         let distances = if of_one_pick { json!(["5", "10"]) } else { json!(["5"]) };

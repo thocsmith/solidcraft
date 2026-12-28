@@ -12606,8 +12606,8 @@ mod tests {
             [("Alone", json!([[60, 0, 20]]), json!([rising])), ("Beside", json!([[20, 0, 20], [60, 0, 20]]), json!([1, rising]))]
         {
             run(&mut s, "surface.offset", json!({"body": "W", "faces": faces, "distance": distance, "corners": "apart", "body_name": name}));
-            let made = s.model.state().body(name).unwrap();
-            let bbox = solidcraft_kernel::measure(&made.body).unwrap().bbox;
+            let state = s.model.state();
+            let bbox = solidcraft_kernel::measure(&state.body(name).unwrap().body).unwrap().bbox;
             let farthest = bbox.min.y.abs().max(bbox.max.y.abs());
             assert!((farthest - 1.01).abs() < 1e-6, "{name}: {farthest}");
         }

@@ -130,7 +130,7 @@ fn face_move(body: &Body, face: usize, distance: &FaceDistance) -> Result<FaceMo
     let ramp = ThicknessRamp::new(from, from_distance, to, to_distance)
         .ok_or_else(|| KernelError::Invalid("Offset: a distance that varies needs two different points and finite distances".into()))?;
     if ramp.slope().is_none() {
-        return Ok(FaceMove::By(from_distance));
+        return if fits(from_distance) { Ok(FaceMove::By(from_distance)) } else { Err(not_finite()) };
     }
     // On a flat face only the distance along it counts, however steep the ramp is across it.
     let alone = crate::surfaces::taken(body, body.record(), &[(face, false)])?;
@@ -170,7 +170,9 @@ fn face_move(body: &Body, face: usize, distance: &FaceDistance) -> Result<FaceMo
             crate::blend::trimmed_mm(high)
         )));
     }
-    Ok(FaceMove::Ramp(ramp))
+    // As it is along the face: the one given, where steep across it, is told at the face's points only
+    // to the rounding of their place along the normal.
+    Ok(FaceMove::Ramp(on_face))
 }
 
 /// Whether an offset takes the distance `d`.
@@ -203,7 +205,13 @@ fn picked(body: &Body, faces: &[usize], distances: &[FaceDistance], tolerance: f
     if distances.len() != faces.len() {
         return Err(KernelError::Invalid("the offset takes one distance for each picked face".into()));
     }
-    if !distances.iter().flat_map(FaceDistance::sizes).all(fits) {
+    // What one that varies comes to on its face is looked at there ([`face_move`]): a place may lie far
+    // off the face, where a distance no face takes says nothing of those on it.
+    let taken = |distance: &FaceDistance| match distance {
+        FaceDistance::Constant(d) => fits(*d),
+        FaceDistance::Varying { .. } => distance.sizes().into_iter().all(f64::is_finite),
+    };
+    if !distances.iter().all(taken) {
         return Err(not_finite());
     }
     if !(tolerance.is_finite() && (1e-6..=10.0).contains(&tolerance)) {

@@ -263,7 +263,11 @@ fn what_a_varying_distance_does_not_take() {
     assert!(refusal(&sheet, &[0], &[along_x(5.0, 1.0, 5.0, 3.0)]).contains("two different points"));
     let twice = refusal(&sheet, &[0, 0], &[along_x(0.0, 1.0, 40.0, 3.0), FaceDistance::Constant(1.0)]);
     assert!(twice.contains("at 1 mm to 3 mm and at 1 mm"), "{twice}");
-    assert!(refusal(&sheet, &[0], &[along_x(0.0, 1.0, 40.0, f64::NAN)]).contains("must be finite"));
+    // (2e6 is past what a face takes: at the end of it, half way along it, or all over it)
+    for bad in [along_x(0.0, 1.0, 40.0, f64::NAN), along_x(0.0, 1.0, 40.0, 2e6), along_x(0.0, 1.0, 20.0, 2e6), along_x(0.0, 2e6, 40.0, 2e6)] {
+        let why = refusal(&sheet, &[0], &[bad]);
+        assert!(why.contains("must be finite"), "{bad:?}: {why}");
+    }
     // Equal sizes on the curved side are one distance: radius 12, not a refusal.
     let (out, _) = offset_surface_varying(&c, &[side], &[along_x(-10.0, 2.0, 10.0, 2.0)], 0.01, OffsetCorners::Extended).unwrap();
     let want = 2.0 * std::f64::consts::PI * 12.0 * 20.0;
