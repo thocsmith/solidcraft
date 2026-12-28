@@ -12024,10 +12024,21 @@ mod tests {
         let mut older = in_file(&s);
         let names = older["param_names"].clone();
         older["param_names"] = json!([names[0]]);
-        run(&mut t, "timeline.add", json!({ "feature": older }));
+        let reply = run(&mut t, "timeline.add", json!({ "feature": older }));
+        assert!(reply["warning"].is_null(), "{reply}");
         assert_eq!(json!(t.doc.find_feature("Off").unwrap().param_names), names);
         run(&mut t, "solid.box", json!({"length": names[2], "width": 5, "height": 5, "corner": [0, 50, 0], "body_name": "Follows"}));
         assert!((volume(&t, "Follows") - 4.0 * 5.0 * 5.0).abs() < 1e-9, "{}", volume(&t, "Follows"));
+        // where something else has that name, the distance is kept under a new one, and it is said that
+        // what follows reads the other, 30 mm
+        let mut t = Session::default();
+        l(&mut t);
+        run(&mut t, "parameters.add", json!({"name": names[2], "expression": "30 mm"}));
+        let reply = run(&mut t, "timeline.add", json!({ "feature": older }));
+        assert!(reply["warning"].as_str().is_some_and(|said| said.contains(&format!("has (`{}`)", names[2].as_str().unwrap()))), "{reply}");
+        assert_eq!(in_file(&t)["face_distances"], older["face_distances"]);
+        let new = t.doc.find_feature("Off").unwrap().param_names.clone();
+        assert!(json!(new[1]) == names[1] && !new[2].is_empty() && json!(new[2]) != names[2], "{new:?}");
     }
 
     /// A list given in an edit says each pick's own distance, also where they are all as long (#34044):
@@ -12064,6 +12075,38 @@ mod tests {
         run(&mut s, "timeline.delete", json!({"features": [follows]}));
         edit(&mut s, &faces, json!(3));
         assert!((area(&s, "O") - 460.0).abs() < 1e-9 && names(&s).len() == 1, "{}: {:?}", area(&s, "O"), names(&s));
+    }
+
+    /// Two sheets in one place (#34044): the L of `offset_surface_takes_a_distance_per_face`, 10 · (40 + d1 +
+    /// d2), and `M`, extruded from the same sketch. Its offset at 2 and 4 is 460. An edit that picks the same
+    /// points on `M`, the box left at 2, picks other faces: both take 2, 440, and the edit says that 2 and 4
+    /// are dropped. With [2, 4] given for `M` it is 460, and the names of the distances on `L`'s faces go to
+    /// none of its. The same points on the sheet it is on keep both, whose names stay.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn offset_edit_takes_the_faces_of_another_sheet_in_the_same_place_as_new_picks() {
+        for (sheet, distance, want, dropped) in [("L", json!("2"), 460.0, false), ("M", json!("2"), 440.0, true), ("M", json!([2, 4]), 460.0, false)]
+        {
+            let mut s = Session::default();
+            run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+            run(&mut s, "sketch.line", json!({"points": [[0, 0], [20, 0], [20, 20]]}));
+            run(&mut s, "sketch.finish", json!({}));
+            for name in ["L", "M"] {
+                run(&mut s, "surface.extrude", json!({"sketch": "S", "curves": ["l1", "l2"], "distance": 10, "body_name": name}));
+            }
+            let faces = json!([[10, 0, 5], [20, 10, 5]]);
+            run(&mut s, "surface.offset", json!({"body": "L", "faces": faces, "distance": [2, 4], "body_name": "O", "name": "Off"}));
+            let own_names = |s: &Session| s.doc.find_feature("Off").unwrap().param_names[1..].to_vec();
+            let were = own_names(&s);
+            let params = json!({"body": sheet, "faces": faces, "distance": distance, "body_name": "O"});
+            let reply = run(&mut s, "timeline.redefine", json!({"feature": "Off", "command": "surface.offset", "params": params}));
+            assert!((area(&s, "O") - want).abs() < 1e-9, "{sheet} by {distance}: {}", area(&s, "O"));
+            let note = reply["note"].as_str().unwrap_or_default();
+            assert_eq!(note.contains("picked on M now: the distances set on the faces of L (2 mm, 4 mm) are dropped for 2 mm"), dropped, "{reply}");
+            let are = own_names(&s);
+            assert_eq!(are.len(), if dropped { 0 } else { 2 }, "{sheet} by {distance}: {are:?}");
+            assert!(if sheet == "L" { are == were } else { are.iter().all(|name| !were.contains(name)) }, "{sheet} by {distance}: {were:?}, {are:?}");
+        }
     }
 
     /// An edit's picks are matched to the saved ones through the placement it picks on (#34044).
@@ -13024,6 +13067,119 @@ mod tests {
         }
     }
 
+    /// #40106 with a distance per face (#34044): a floor from x = -10 to 10 on y = 0 with a wall 45
+    /// long at each end leaning 10° in, extruded 10. Moved in, the right wall by a and the left by b, the
+    /// walls cross at x = (b - a) / (2 cos 10°), y = (20 cos 10° - a - b) / (2 sin 10°), and end at
+    /// y = 45 cos 10° less a or b times sin 10°. By 4 and 1 that is (-1.523, 42.316), short of the ends,
+    /// and the warning names both walls and their distances, also where the floor, whose distance is the
+    /// first, stays at 0. By 3 and 1 it would be at y = 45.2, past the ends: nothing is said of a crossing,
+    /// nor with corners apart.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn offset_surface_says_which_walls_cross_by_their_own_distances() {
+        let mut s = Session::default();
+        let (c, d) = (10f64.to_radians().det_cos(), 10f64.to_radians().det_sin());
+        let (x, y) = (10.0 - 45.0 * d, 45.0 * c);
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+        run(&mut s, "sketch.line", json!({"points": [[x, y], [10, 0], [-10, 0], [-x, y]]}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.extrude", json!({"sketch": "S", "curves": ["l1", "l2", "l3"], "distance": 10, "body_name": "P"}));
+        let faces = run(&mut s, "model.faces", json!({"body": "P"}))["faces"].as_array().unwrap().clone();
+        let wall = |side: f64| {
+            let middle = |f: &&Value| (f["centroid"][0].as_f64().unwrap() - side * (10.0 + x) / 2.0).abs() < 1e-6;
+            faces.iter().find(middle).unwrap()["index"].as_u64().unwrap()
+        };
+        let (right, left) = (wall(1.0), wall(-1.0));
+        let (a, b) = (right.min(left), right.max(left));
+        let picks = json!([[0, 0, 5], [(10.0 + x) / 2.0, y / 2.0, 5], [-(10.0 + x) / 2.0, y / 2.0, 5]]);
+        for (i, (by, corners, crosses)) in
+            [([2, 4, 1], "extended", true), ([0, 4, 1], "extended", true), ([2, 3, 1], "extended", false), ([2, 4, 1], "apart", false)]
+                .into_iter()
+                .enumerate()
+        {
+            let p = json!({"body": "P", "faces": picks, "distance": by, "corners": corners, "body_name": format!("O{i}")});
+            let reply = run(&mut s, "surface.offset", p);
+            let said = reply["warning"].as_str().unwrap_or_default();
+            assert_eq!(said.contains("cross each other"), crosses, "{by:?}, {corners}: {reply}");
+            if crosses {
+                let place = format!("the offsets of faces {}, {} (indices {a}, {b}) of `P` cross each other at [-1.523, 42.316, ", a + 1, b + 1);
+                let than = if right < left { "than 4 mm and 1 mm" } else { "than 1 mm and 4 mm" };
+                assert!(said.contains(&place) && said.contains(than), "{by:?}: {said}");
+            }
+        }
+    }
+
+    /// #40106 with a distance that varies (#34045): the round and the two walls of
+    /// `offset_surface_says_which_two_walls_cross`, moved in by 2, which leaves the walls just clear, but
+    /// the right one by 2 at the round rising to e at its open end, 45 on. Where e is 3 they cross
+    /// 42.76 along it, at (-0.482, 43.334), and the warning names both walls with their distances;
+    /// where it is 2.05 they would 45.23 along, past its end, and nothing is said (worked out at
+    /// the kernel's `a_wall_moved_further_along_it_crosses_the_other_where_its_distance_says`).
+    #[test]
+    fn offset_surface_says_where_a_distance_that_varies_makes_walls_cross() {
+        let mut s = Session::default();
+        let (c, d) = (10f64.to_radians().det_cos(), 10f64.to_radians().det_sin());
+        let (x, y) = (10.0 * c, 10.0 * d);
+        let (ox, oy) = (x - 45.0 * d, y + 45.0 * c);
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+        run(&mut s, "sketch.line", json!({"points": [[ox, oy], [x, y]]}));
+        run(&mut s, "sketch.arc.three_point", json!({"start": [x, y], "through": [0, -10], "end": [-x, y]}));
+        run(&mut s, "sketch.line", json!({"points": [[-x, y], [-ox, oy]]}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.extrude", json!({"sketch": "S", "curves": ["l1", "a1", "l2"], "distance": 10, "body_name": "P"}));
+        let faces = json!([[0, -10, 5], [(x + ox) / 2.0, (y + oy) / 2.0, 5], [-(x + ox) / 2.0, (y + oy) / 2.0, 5]]);
+        for (e, name, crosses) in [(3.0, "Crossing", true), (2.05, "Clear", false)] {
+            let varies = json!({"sizes": [{"at": [x, y, 0], "size": 2}, {"at": [ox, oy, 0], "size": e}]});
+            let p = json!({"body": "P", "faces": faces, "distance": [2, varies, 2], "corners": "extended", "body_name": name});
+            let reply = run(&mut s, "surface.offset", p);
+            assert_eq!(shells(&s, name), 1, "{name}");
+            let said = reply["warning"].as_str().unwrap_or_default();
+            assert_eq!(!said.is_empty(), crosses, "{name}: {reply}");
+            if crosses {
+                assert!(said.contains(" of `P` cross each other at [-0.482, 43.334, "), "{said}");
+                assert!(said.contains("2 mm to 3 mm"), "{said}");
+            }
+        }
+    }
+
+    /// #40106: a round of radius 10 and a wall 45 long tangent to each of its ends, each leaning 10°
+    /// in, 10 high. Moved in by 3 the two walls pass through each other at x = 0,
+    /// y = 7 / sin 10° = 40.31: the sheet is built uncut as before, 2 · 45 · 10 + 7 · (200° in
+    /// radians) · 10 = 1144.35, with a warning that names both. By 2 they stay clear of each other
+    /// and nothing is said; nor of the faces moved apart, which may cross as asked.
+    #[test]
+    fn offset_surface_says_which_two_walls_cross() {
+        let mut s = Session::default();
+        let (c, d) = (10f64.to_radians().det_cos(), 10f64.to_radians().det_sin());
+        let (x, y) = (10.0 * c, 10.0 * d);
+        let (ox, oy) = (x - 45.0 * d, y + 45.0 * c);
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+        run(&mut s, "sketch.line", json!({"points": [[ox, oy], [x, y]]}));
+        run(&mut s, "sketch.arc.three_point", json!({"start": [x, y], "through": [0, -10], "end": [-x, y]}));
+        run(&mut s, "sketch.line", json!({"points": [[-x, y], [-ox, oy]]}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.extrude", json!({"sketch": "S", "curves": ["l1", "a1", "l2"], "distance": 10, "body_name": "P"}));
+        // the two walls on P, the flat faces leaning to either side, as a script reads their indices
+        let faces = run(&mut s, "model.faces", json!({"body": "P"}))["faces"].as_array().unwrap().clone();
+        let wall = |side: f64| {
+            let middle = |f: &&Value| (f["centroid"][0].as_f64().unwrap() - side * (x + ox) / 2.0).abs() < 1e-6 && !f["plane_normal"].is_null();
+            faces.iter().find(middle).unwrap()["index"].as_u64().unwrap()
+        };
+        let (a, b) = (wall(1.0).min(wall(-1.0)), wall(1.0).max(wall(-1.0)));
+        let mut offset = |distance: f64, corners: &str, name: &str| {
+            let p = json!({"body": "P", "faces": [[0, -10, 5]], "chain": true, "distance": distance, "corners": corners, "body_name": name});
+            let reply = run(&mut s, "surface.offset", p);
+            let want = 900.0 + 10.0 * (10.0 - distance) * 200f64.to_radians();
+            assert!((area(&s, name) - want).abs() < 1e-5, "{name}: {}", area(&s, name));
+            reply["warning"].as_str().map(str::to_string)
+        };
+        let said = offset(3.0, "extended", "Crossing").expect("a warning");
+        let named = format!("Offset: the offsets of faces {}, {} (indices {a}, {b}) of `P` cross each other at [0, 40.311, ", a + 1, b + 1);
+        assert!(said.starts_with(&named), "{said}, not {named}");
+        assert_eq!(offset(2.0, "extended", "Clear"), None);
+        assert_eq!(offset(3.0, "apart", "Apart"), None);
+    }
+
     /// A positive Offset Surface distance goes outward from the solid on a mirrored body too
     /// (#20236), picked as the issue picks them (no body named): a 10 mm cube on x = 5..15
     /// mirrored in YZ, its copy on x = -15..-5. The mirror uses the copy's faces from their
@@ -13213,6 +13369,83 @@ mod tests {
         assert!(e.contains("past the end"), "{e}");
         assert_eq!(s.doc.features.len(), before);
         assert!((area(&s, "Sheet") - 500.0).abs() < 1e-6);
+    }
+
+    /// A Natural extension folds out to x=20, back to x=0, then out to the wall.
+    /// A half-height block must stop the command with its reason, in either X orientation.
+    /// Raising the block to z=20 or z=25 still stops the entire edge on its first crossing.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn a_natural_extension_that_folds_back_is_refused_behind_a_block() {
+        for (sign, top) in [(1.0, 10.0), (-1.0, 10.0), (1.0, 20.0), (1.0, 25.0)] {
+            let mut s = Session::default();
+            run(&mut s, "sketch.create", json!({"name": "S", "plane": "XY"}));
+            let points = [
+                [18.0, -2.0],
+                [18.0, -17.0],
+                [18.0, -45.0],
+                [-38.0, -45.0],
+                [-43.75, -8.0 / 3.0],
+                [-17.5, -4.0 / 3.0],
+                [-7.5, -2.0 / 3.0],
+                [0.0, 0.0],
+            ];
+            let points: Vec<_> = points.into_iter().map(|[x, y]| [sign * x, y]).collect();
+            run(
+                &mut s,
+                "sketch.spline.control_knots",
+                json!({
+                    "points": points, "degree": 3,
+                    "knots": [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 3, 3]
+                }),
+            );
+            run(&mut s, "sketch.finish", json!({}));
+            run(&mut s, "surface.extrude", json!({"sketch": "S", "distance": 20, "body_name": "P", "curves": ["s1"]}));
+            let block_x = if sign > 0.0 { 15.0 } else { -22.0 };
+            let wall_x = if sign > 0.0 { 12.0 } else { -30.0 };
+            run(
+                &mut s,
+                "solid.box",
+                json!({"corner": [block_x, 0, -5], "length": 7, "width": 9, "height": top + 5.0, "operation": "new", "body_name": "B"}),
+            );
+            run(
+                &mut s,
+                "solid.box",
+                json!({"corner": [wall_x, 13, -5], "length": 18, "width": 9, "height": 30, "operation": "new", "body_name": "Wall"}),
+            );
+            run(
+                &mut s,
+                "solid.box",
+                json!({"corner": [block_x, 0, -5], "length": 7, "width": 22, "height": 4, "operation": "new", "body_name": "Bar"}),
+            );
+            run(&mut s, "solid.combine", json!({"target": "B", "tools": ["Wall", "Bar"], "operation": "join"}));
+            // Block + wall + bar, less the bar's two overlaps:
+            // 7*9*(top+5) + 18*9*30 + 7*22*4 - 2*7*9*4.
+            let target_volume = 63.0 * (top + 5.0) + 4972.0;
+            assert!((volume(&s, "B") - target_volume).abs() < 1e-6);
+            let before_area = area(&s, "P");
+            let before = s.doc.to_json();
+            let params = json!({"body": "P", "edges": [[0, 0, 10]], "mode": "natural", "up_to": {"body": "B"}});
+            if top < 20.0 {
+                let error = s.execute("surface.extend", &params).unwrap_err().to_string();
+                assert!(error.contains("runs on past the side"), "sign={sign}: {error}");
+                assert_eq!(s.doc.to_json(), before, "a refused extension leaves the design unchanged");
+                assert_eq!(area(&s, "P"), before_area);
+            } else {
+                run(&mut s, "surface.extend", params);
+                // On the continuation
+                // x=5/8 s(s-6)^2, y=2s, x(.93)=14.940973125 and x(.94)=15.042115.
+                // The first x=15 crossing has 1.86<y<1.88 and increasing x,y.
+                // Thus 15<arc length<16.88 and 300<added area<337.6 mm^2.
+                let added = area(&s, "P") - before_area;
+                assert!(added > 300.0 && added < 337.6, "top={top}: {added}");
+                let bb = bbox(&s, "P");
+                assert!(bb.max.y > 1.86 && bb.max.y < 1.88, "{bb:?}");
+                assert!((bb.max.z - 20.0).abs() < 1e-6, "{bb:?}");
+                assert_eq!(s.world_state().unwrap().body("P").unwrap().body.face_count(), 1);
+            }
+            assert!((volume(&s, "B") - target_volume).abs() < 1e-6, "the stopping body stays unchanged");
+        }
     }
 
     /// Extend up to a whole body: the sheet 0…10 × 0…10 extended in x under two blocks made one

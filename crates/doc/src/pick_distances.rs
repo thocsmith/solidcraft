@@ -647,7 +647,9 @@ fn read_otherwise(design: &Document, kept: &[Kept], varying: bool) -> Vec<usize>
     let look = |name: &str| values.get(name).copied().ok_or_else(|| DocError::Expr(format!("unknown parameter `{name}`")));
     // `1 mm + (w - 1)` is 1 mm in every unit while `w` is 1, and `max(w, 1)` is `w` while that is
     // longer: they are other lengths once `w` changes, so being as long now says nothing of them
-    let in_every_unit = |e: &str| is_literal(e) || units_given(e, &look).is_some_and(|value| !value.unitless());
+    // (a number that is always 0, `(0)` or `1 - 1`, is as long in every unit; one that reads a parameter
+    // has no value here)
+    let in_every_unit = |e: &str| is_literal(e) || units_given(e, &look).is_some_and(|value| !value.unitless() || value.v == 0.0);
     let as_long = |e: &str| match (read_now(e), read_then(e)) {
         (Some(now), Some(then)) => (now - then).abs() <= 1e-9 * then.abs().max(1.0),
         (now, then) => now == then,
@@ -762,7 +764,9 @@ pub fn take_varying_note(raw: &mut Map<String, Value>) -> Result<Option<VaryingS
 /// under where the design has them free. They are dropped where a length of them is another one in this
 /// design's units ([`read_otherwise`]: `1/4` typed in inches is 6.35 mm there and 0.25 mm in a design
 /// in mm), or reads one of those names that something else has here ([`readers_of_lost`]); those that
-/// vary go alone where that is only so of them. What to say of those dropped.
+/// vary go alone where that is only so of them. What to say of those dropped, and of the names of those
+/// kept that something else has here: their sizes get new ones, and what is added after the step and
+/// reads the old one reads that other input.
 pub fn settle_recorded_in(design: &Document, params: &[Param], feature: &mut Feature, saved: [Option<SavedInputs>; 2]) -> Option<String> {
     let at = design.features.len();
     let has = [own(feature, &[]).is_some(), varying_sizes(&feature.kind) > 0];
@@ -808,8 +812,17 @@ pub fn settle_recorded_in(design: &Document, params: &[Param], feature: &mut Fea
         });
         reader.or_else(|| Some((true, in_units?)))
     };
+    let stays = |sizes: &&Kept| dropped.as_ref().is_none_or(|(only_varying, _)| *only_varying && !sizes.varying);
+    let others: Vec<String> = kept
+        .iter()
+        .filter(stays)
+        .flat_map(|sizes| sizes.saved.names.iter().zip(sizes.names(&with)))
+        .filter(|(was, now)| !was.is_empty() && now.is_empty())
+        .map(|(was, _)| format!("`{was}`"))
+        .collect();
+    let others = names_others_have(&others);
     feature.param_names = with.features.pop()?.param_names;
-    let (varying, why) = dropped?;
+    let Some((varying, why)) = dropped else { return others };
     let sizes = sizes_it_had(&feature.kind);
     take(&mut feature.kind, !varying);
     let mut so = "one size is used for the whole feature";
@@ -820,7 +833,22 @@ pub fn settle_recorded_in(design: &Document, params: &[Param], feature: &mut Fea
         }
     }
     feature.param_names.truncate(feature.kind.inputs().len());
-    Some(format!("{sizes} are dropped, and {so}: {why}"))
+    let said = format!("{sizes} are dropped, and {so}: {why}");
+    Some(others.map_or_else(|| said.clone(), |others| format!("{said}; {others}")))
+}
+
+/// What to say of `names`, those sizes were saved under that something else in the design has: the first
+/// [`NAMED`] of them.
+fn names_others_have(names: &[String]) -> Option<String> {
+    let more = names.len().saturating_sub(NAMED);
+    let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+    (!names.is_empty()).then(|| {
+        format!(
+            "sizes of it were saved under names that something else in this design has ({}{more}) and get new ones: \
+             what is added after it and reads one of those names doesn't read its size",
+            names.iter().take(NAMED).map(String::as_str).collect::<Vec<_>>().join(", ")
+        )
+    })
 }
 
 /// Leave out of `raw`, a feature of a newer build's file, the distances [`settle`] dropped from

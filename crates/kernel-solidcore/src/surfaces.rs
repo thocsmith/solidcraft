@@ -3304,8 +3304,8 @@ pub fn offset_faces_joined(body: &Body, picked: &[usize], distance: f64, toleran
 /// for every face). Two picked faces that meet smoothly and are given different distances to one side are
 /// refused, naming them: their offsets lie apart along the whole edge and never meet. A component
 /// whose distances are not all of one sign (a face at zero beside moved ones, or faces moved to
-/// both sides) is moved apart, said ([`OffsetKeptApart::SIDES_DIFFER`]): the joined construction
-/// extracts one side of every face.
+/// both sides) is moved apart, said ([`OffsetKeptApart::SIDES_DIFFER`], or `SIDES_DIFFER_SEWN` where the
+/// offsets meet within `tolerance` all the same): the joined construction extracts one side of every face.
 pub fn offset_faces_joined_each(body: &Body, picked: &[usize], distances: &[f64], tolerance: f64) -> Result<(Body, Vec<OffsetKeptApart>)> {
     let r = body.record();
     if distances.len() != picked.len() {
@@ -3489,6 +3489,8 @@ fn unsewn_edge_refused(body: &Body, faces: &[usize], at: &BTreeMap<usize, FaceMo
 /// offset need not leave a gap: the individual offsets can still sew together (#38604). Drop a
 /// component's note only when the stitch's history shows all its faces joined
 /// to the same neighbours, once per shared edge. One shell alone can still have an open seam.
+/// Faces not moved to one side are said even then, as what they are ([`OffsetKeptApart::SIDES_DIFFER_SEWN`]):
+/// none was extended or trimmed to meet another.
 fn offset_faces_noted(body: &Body, moved: Body, notes: &mut Vec<OffsetKeptApart>) -> Body {
     let Some(history) = moved.history().filter(|_| !notes.is_empty()) else { return moved };
     // Each source face's unique offset, or None where a face split.
@@ -3510,15 +3512,20 @@ fn offset_faces_noted(body: &Body, moved: Body, notes: &mut Vec<OffsetKeptApart>
         }
         Some(across)
     };
-    notes.retain(|note| {
-        note.faces.iter().any(|&face| {
+    notes.retain_mut(|note| {
+        let open = note.faces.iter().any(|&face| {
             let Some(&Some(i)) = offsets.get(&face) else { return true };
             let (Some(before), Some(mut actual)) = (neighbours(body, face), neighbours(&moved, i)) else { return true };
             let mut expected: Vec<_> = before.into_iter().filter_map(|f| offsets.get(&f).copied().flatten()).collect();
             expected.sort_unstable();
             actual.sort_unstable();
             expected.is_empty() || expected != actual
-        })
+        });
+        let sides_differ = note.defect == OffsetKeptApart::SIDES_DIFFER;
+        if !open && sides_differ {
+            OffsetKeptApart::SIDES_DIFFER_SEWN.clone_into(&mut note.defect);
+        }
+        open || sides_differ
     });
     moved
 }

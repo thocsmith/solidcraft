@@ -1785,7 +1785,7 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             // a design saved before `corners` moves each face on its own, as it always did (#32027)
             let corners = corners.unwrap_or(kernel::OffsetCorners::Apart);
             let faces: Vec<Vec3> = crate::plain(faces).into_iter().map(|p| where_shown(placed.as_ref(), p)).collect();
-            let (made, kept_apart) = from_shown(doc, st, f, *shown_pick, |st| {
+            let (made, kept_apart, cross) = from_shown(doc, st, f, *shown_pick, |st| {
                 let i = body_at(st, body, &faces)?;
                 let Some(mb) = st.bodies.get(i) else { return Err(DocError::Invalid("body".into())) };
                 let picks = if *chain { smooth_chain(mb, &faces) } else { faces.clone() };
@@ -1832,11 +1832,34 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
                     }
                 };
                 let (moved, kept_apart) = kernel::offset_surface_varying(&mb.body, &picked, &distances, tol, corners)?;
-                Ok((Traced::step(moved, &[&mb.traced()]), kept_apart))
+                // Joined, two faces that share no corner can still move through each other: said,
+                // and built as it always was (#40106). Moved apart, faces may cross as asked.
+                // (with a distance per face the first may be 0 and others not, #34044, and one that varies
+                // may be 0 at a place, #34045)
+                let moves = distances.iter().any(|d| d.sizes() != [0.0; 2]);
+                let cross = if moves && corners == kernel::OffsetCorners::Extended {
+                    match kernel::offsets_that_cross(&mb.body, &moved) {
+                        Ok(cross) => cross.map(|c| {
+                            let by = |face: usize| picked.iter().zip(&distances).find(|(f, _)| **f == face).map(|(_, d)| *d);
+                            offsets_cross(&c, &mb.name, c.faces.map(by))
+                        }),
+                        Err(e @ kernel::KernelError::Stopped(_)) => return Err(e.into()),
+                        Err(e) => {
+                            log::warn!("Surface Offset `{}`: its faces could not be compared for crossing each other: {e}", f.name);
+                            None
+                        }
+                    }
+                } else {
+                    None
+                };
+                Ok((Traced::step(moved, &[&mb.traced()]), kept_apart, cross))
             })?;
             // faces extended corners could not join move apart: never silently (#32027)
             for note in kept_apart {
                 append_warning(warning, format!("Offset: {note}"));
+            }
+            if let Some(cross) = cross {
+                append_warning(warning, format!("Offset: {cross}"));
             }
             let name = new_name(st, f, 0);
             st.bodies.push(ModelBody::traced_new(name, made, f.id));
@@ -4411,6 +4434,25 @@ fn point_frames(pts: &[Vec3], leave: Vec3, stations: usize) -> Result<Vec<kernel
         .collect())
 }
 
+/// What Surface Offset says of two faces of `body` it moved through each other (#40106), numbered
+/// as [`crate::face_numbers`] numbers them, with a place on the crossing to a thousandth of a mm, and
+/// with the distances the two moved `by` where they are not the same (#34044).
+fn offsets_cross(c: &kernel::OffsetsCross, body: &str, by: [Option<kernel::FaceDistance>; 2]) -> String {
+    // Without a minus sign on a value that rounds to zero.
+    let mm = |v: f64| super::show_mm((v * 1000.0).round() / 1000.0 + 0.0);
+    let shorter = match by {
+        [Some(one), Some(other)] if !one.same_as(&other) => format!("shorter distances than {one} and {other} keep them apart"),
+        _ => "a shorter distance keeps them apart".to_string(),
+    };
+    format!(
+        "the offsets of {} of `{body}` cross each other at [{}, {}, {}] and are not trimmed there: {shorter}",
+        crate::face_numbers::faces(&c.faces),
+        mm(c.at.x),
+        mm(c.at.y),
+        mm(c.at.z)
+    )
+}
+
 /// The other sheets kept in the frame of the sheet `of` (in its component, moved as it is), which
 /// a side of it may lie on: they are read as they are. The feature's placement key reads the same
 /// ones ([`crate::eval`], `placement_digest`), for each extension of a walk that evaluates none, so
@@ -4565,6 +4607,19 @@ mod tests {
         let mut alone = None;
         say_distance_notes(&[other.clone(), n], 20.0, "Extend1", &mut alone);
         assert_eq!(alone, Some(format!("{}; {sentence}", middle_only(&other, 20.0).unwrap_or_default())));
+    }
+
+    /// #40106: two offsets that cross are named by the numbers a person reads and the indices a
+    /// script takes, with the body and the place, and with their distances where these differ (#34044).
+    #[test]
+    fn offsets_that_cross_are_named_with_the_place() {
+        let c = kernel::OffsetsCross { faces: [0, 2], at: Vec3::new(-0.0001, 40.31139, 5.0) };
+        let place = "the offsets of faces 1, 3 (indices 0, 2) of `P` cross each other at [0, 40.311, 5] and are not trimmed there";
+        let by = |d: f64| Some(kernel::FaceDistance::Constant(d));
+        assert_eq!(offsets_cross(&c, "P", [by(3.0); 2]), format!("{place}: a shorter distance keeps them apart"));
+        assert_eq!(offsets_cross(&c, "P", [by(4.0), by(1.5)]), format!("{place}: shorter distances than 4 mm and 1.5 mm keep them apart"));
+        let varies = kernel::FaceDistance::Varying { from: Vec3::ZERO, from_distance: 2.0, to: Vec3::X, to_distance: 3.0 };
+        assert_eq!(offsets_cross(&c, "P", [Some(varies), by(2.0)]), format!("{place}: shorter distances than 2 mm to 3 mm and 2 mm keep them apart"));
     }
 
     /// #39926: the places are named to a thousandth of a mm, three at the most.
