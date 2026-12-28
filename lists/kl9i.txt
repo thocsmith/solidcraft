@@ -1,6 +1,7 @@
 gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
 gate-sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
 kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_trim seam_ends intersection
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- blend_fit mutual_trim surface_extend intersection_curve_past_edge
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
