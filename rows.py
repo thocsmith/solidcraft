@@ -50,7 +50,12 @@ for line in rows[int(sys.argv[2]):int(sys.argv[2]) + 1]:
         ran = [t for t in tail if t.startswith("test result:")]
         count = sum(int(re.search(r"(\d+) passed", t).group(1)) for t in ran)
         result = f"exit {code}" + (f", {count} passed" if ran else "")
-        if ran and not count and " test " in command:
+        lost = sum(int(re.search(r"(\d+) failed", t).group(1)) for t in ran)
+        if want_failure and not bad and not lost:  # no test ran and failed: a compile error, or none matched
+            bad, result = True, result + ": no test failed"
+        elif want_failure and not bad:
+            result += f", {lost} failed as they must"
+        elif ran and not count and " test " in command:
             bad, result = True, result + ": no test matched"
         if bad:
             failed.append(name)

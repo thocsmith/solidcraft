@@ -1,0 +1,39 @@
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+sc-clip|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend side_extend geodesic_offset turning:: certificate::
+ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- extend shrink
+gap-off-MUST-FAIL|sc|sed -i -e 's/if 3 \* speed.f.degrees().0 <= MAX_DEGREE {/if 3 * speed.f.degrees().0 <= MAX_DEGREE \&\& depth_off() {/' -e '$ a fn depth_off() -> bool { false }' crates/solidcore-kernel/src/nurbs/certificate/bends.rs; git diff --stat; cargo test -p solidcore-kernel --lib --no-fail-fast -- certificate::bends 2>&1 | tee /tmp/o; git checkout -q HEAD -- crates/solidcore-kernel/src/nurbs/certificate/bends.rs; ! grep -q '^test .*FAILED' /tmp/o
+notched-told|sc|timeout 1500 cargo test -p solidcore-kernel --lib -- --ignored --nocapture --test-threads 1 a_notched_rim_s_times 2>&1 | grep -v '^test result'; true
+adapter|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend extend shrink kernel_case
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend shrink
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend shrink schema::
+clip|root|cargo clippy -p solidcraft-smlib -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
+sc-chk-35663|sc|git cat-file -e 6199780605e2205c64ec25f3198d7e335b0af63f || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 6199780605e2205c64ec25f3198d7e335b0af63f; git checkout -q --detach 6199780605e2205c64ec25f3198d7e335b0af63f && git log -1 --format=%H && cargo check --workspace --all-targets --keep-going --message-format short; r=$?; git checkout -q --detach d228058f3a1fe05c41b52f86f1f2f54f62e949b9; exit $r
+chk-35663|root|git cat-file -e 6199780605e2205c64ec25f3198d7e335b0af63f || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 6199780605e2205c64ec25f3198d7e335b0af63f; git checkout -q --detach 6199780605e2205c64ec25f3198d7e335b0af63f && git log -1 --format=%H && cargo check --workspace --all-targets --keep-going --message-format short; r=$?; git checkout -q --detach d228058f3a1fe05c41b52f86f1f2f54f62e949b9; exit $r
+sc-clip-35663|sc|git cat-file -e 6199780605e2205c64ec25f3198d7e335b0af63f || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 6199780605e2205c64ec25f3198d7e335b0af63f; git checkout -q --detach 6199780605e2205c64ec25f3198d7e335b0af63f && git log -1 --format=%H && cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings; r=$?; git checkout -q --detach d228058f3a1fe05c41b52f86f1f2f54f62e949b9; exit $r
+kern-35663|sc|git cat-file -e 6199780605e2205c64ec25f3198d7e335b0af63f || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 6199780605e2205c64ec25f3198d7e335b0af63f; git checkout -q --detach 6199780605e2205c64ec25f3198d7e335b0af63f && git log -1 --format=%H && cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend side_extend geodesic_offset turning:: certificate::; r=$?; git checkout -q --detach d228058f3a1fe05c41b52f86f1f2f54f62e949b9; exit $r
+ops-35663|sc|git cat-file -e 6199780605e2205c64ec25f3198d7e335b0af63f || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 6199780605e2205c64ec25f3198d7e335b0af63f; git checkout -q --detach 6199780605e2205c64ec25f3198d7e335b0af63f && git log -1 --format=%H && cargo test -p solidcore-ops --test ops --no-fail-fast -- extend shrink; r=$?; git checkout -q --detach d228058f3a1fe05c41b52f86f1f2f54f62e949b9; exit $r
+fmt-sc-35663|sc|git cat-file -e 6199780605e2205c64ec25f3198d7e335b0af63f || git fetch -q --depth 1 https://github.com/thocsmith/solidcraft 6199780605e2205c64ec25f3198d7e335b0af63f; git checkout -q --detach 6199780605e2205c64ec25f3198d7e335b0af63f && git log -1 --format=%H && cargo fmt --all --check; r=$?; git checkout -q --detach d228058f3a1fe05c41b52f86f1f2f54f62e949b9; exit $r
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+x-sclayers|sc|cargo xtask layers
