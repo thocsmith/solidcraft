@@ -1,11 +1,7 @@
-gate-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-fold|sc|cargo test -p solidcore-develop --lib --no-fail-fast -- fold_curve
-develop|sc|cargo test -p solidcore-develop --lib --no-fail-fast
-p3|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- curve_class::p3 error::develop
-geom|sc|cargo test -p cad-geom --lib --no-fail-fast -- interval
-ops|sc|cargo test -p solidcore-ops --test develop --no-fail-fast
-clip-sc|sc|cargo clippy -p cad-geom -p solidcore-kernel -p solidcore-develop -p solidcore-ops --all-targets -- -D warnings
-panic|sc|bash ~/drafts-panic-sites.sh
+clip-up|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings && cargo fmt --all --check
+to-low|root|git switch -q --detach d2fc920e1345936e90f7cdfda82f981cdc3dd44b
+clip-low|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings && cargo fmt --all --check
+to-up|root|git switch -q --detach 50cec2d1af89beb95e5aad65a902c01f18e0f489
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
