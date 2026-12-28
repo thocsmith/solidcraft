@@ -1,9 +1,0 @@
-fmt|root|cargo fmt --all --check
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- loft
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- loft format:: placement_reuse
-clip|root|cargo clippy -p solidcraft-kernel-api -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine -p solidcraft-kernel-solidcore --all-targets --keep-going -- -D warnings
-stub|root|cargo check -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --no-default-features --tests --locked
-geo|root|cargo xtask app-geometry
-maths|root|cargo xtask maths-copies
-layers|root|cargo xtask layers

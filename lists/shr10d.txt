@@ -1,0 +1,1 @@
+diag|sc|git -C .. apply ~/diag.patch && cargo test -p solidcore-kernel --lib --no-fail-fast -- met_in_a_shallow_dip stand_still_at_their_knot --nocapture

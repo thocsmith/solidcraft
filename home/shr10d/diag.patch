@@ -1,0 +1,48 @@
+diff --git a/solidcore/crates/solidcore-kernel/src/topology/brep/trim_extend/shrink/tests.rs b/solidcore/crates/solidcore-kernel/src/topology/brep/trim_extend/shrink/tests.rs
+index 98847ea0fe6..fdc746bca78 100644
+--- a/solidcore/crates/solidcore-kernel/src/topology/brep/trim_extend/shrink/tests.rs
++++ b/solidcore/crates/solidcore-kernel/src/topology/brep/trim_extend/shrink/tests.rs
+@@ -1146,6 +1146,43 @@ fn a_smooth_neighbour_met_in_a_shallow_dip_is_cut_there() {
+     let want = 200.0 + 55.0 / 3.0 - (0.1 + 10.0 * (0.001 + 0.001 / 4.0 - 0.002 / 3.0));
+     assert!((a - want).abs() < 1e-6, "{a} not {want}");
+     let e = edge_at(&k, &s.0, [15.0, 10.0, 0.0]);
++    let loops = loops_of(&k, &s.0, s.1).unwrap();
++    let tol = s.0.tolerance();
++    let nb = loops[0]
++        .iter()
++        .find(|u| !is_straight(&u.curve, tol).unwrap())
++        .unwrap();
++    let (v, step) = (Point3::new(10.0, 10.0, 0.0), -Vec3::Y);
++    println!("DIAG tol {tol:e} nb {:?} same {}", nb.interval, nb.same);
++    for d in [
++        0.05, 0.025, 0.0125, 0.0118, 0.011, 0.01, 0.009, 0.008, 0.007, 0.00625, 0.003125, 0.0015625,
++    ] {
++        let built = all_edges(&mut k, &s.0, s.1, &[e], d, Proof::Later).map(|r| r.map(|_| "built"));
++        println!("DIAG {d}: {built:?}");
++        for x in [30.0, 60.0, 80.0] {
++            let line = flat([10.0 - x, 10.0 - d], [20.0 + x, 10.0 - d]);
++            println!("DIAG   line {x}: {:?}", meetings(&k, &nb.curve, &line, tol));
++            println!("DIAG   swapped: {:?}", meetings(&k, &line, &nb.curve, tol));
++        }
++        // the first root of 2t^2 - 10t^3 = d
++        let (mut lo, mut hi) = (0.0, 2.0 / 15.0);
++        for _ in 0..60 {
++            let t = 0.5 * (lo + hi);
++            if 2.0 * t * t - 10.0 * t * t * t < d {
++                lo = t;
++            } else {
++                hi = t;
++            }
++        }
++        let start = shared_end(nb, false);
++        let along = nb.direction(&k, false).unwrap().dot(step);
++        println!(
++            "DIAG   to {lo}: along {along:e} way {:?} bends {:?} back {:?}",
++            way_along(&k, nb, false, lo, (v, step), tol),
++            bends_along(&k, nb, false, lo, (v, step), along, tol),
++            comes_back(&k, &nb.curve, [start, lo], (v, step), false, tol)
++        );
++    }
+     match shrink_trim(&mut k, &s.0, s.1, &[e], 0.1) {
+         Err(SolidError::ExtendRefused {
+             distance: Some(l), ..
