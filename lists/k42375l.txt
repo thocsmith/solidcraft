@@ -1,15 +1,12 @@
-sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-sc-lib|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- surface_cvs curve_gap pcurve
-sc-ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- face_cvs::
-sc-clip|sc|cargo clippy -p solidcore-ops --all-targets -- -D warnings
-fmt-sc|sc|cargo fmt --all --check
-panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+cad-geom|sc|cargo test -p cad-geom --lib -- space_section path:: close_points
+sc-clip|sc|cargo clippy -p cad-geom -p solidcore-nurbs -p solidcore-faceted --all-targets -- -D warnings
 chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-k-nets|root|cargo test -p solidcraft-kernel-api -p solidcraft-kernel-solidcore --lib --no-fail-fast -- nets
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- net_edit edit_face knot named_face_lookup format:: feature_walk
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- net_edits edit_face component_transfer clipboard moving_an_extension
-eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema
-clip|root|cargo clippy -p solidcraft-kernel-api -p solidcraft-kernel -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
+kern-new|root|cargo test -p solidcraft-kernel-solidcore --lib -- loft_space_solid
+eng-new|root|cargo test -p solidcraft-engine --test integration -- sketch3d_profiles::
+clip|root|cargo clippy -p solidcraft-feature-forms -p solidcraft-doc -p solidcraft-kernel-solidcore --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
+fmt-app|root|cargo fmt --all --check
+panic|sc|python3 scripts/ci/check_panic_sites.py --base f3161a1e93
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
