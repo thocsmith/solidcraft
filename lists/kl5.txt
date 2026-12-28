@@ -1,0 +1,39 @@
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+gate-sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
+kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_trim surface_extend seam_ends faces_crossed round_seam distance intersection surfaces:: surface_ruled repair
+eng|root|cargo test -p solidcraft-engine --no-fail-fast --lib --test integration -- cmd::surface:: surface_fillet surface_chamfer mutual_trim both_short measure_surface unit::schema intersection_curve_past_edge cmd::sketch_project:: cmd::component_clone:: unit::sketch_edit_removed
+doc|root|cargo test -p solidcraft-doc --no-fail-fast --lib -- surface trim extend project clipboard model_cache format:: named_projection feature_refs
+sc-ops|sc|cargo test -p solidcore-ops --no-fail-fast --lib -- seam_ends curve_clear
+sc-new|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- query::curve_clear blend::blend_corner::on_face
+kmod|root|cargo test -p solidcraft-kernel --no-fail-fast --lib -- registered_kernel result_versions
+sketch|root|cargo test -p solidcraft-sketch --lib -- --skip turned_copies_of_a_letter
+clip|root|cargo clippy -p solidcraft-sketch -p solidcraft-kernel-api -p solidcraft-kernel -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+sc-clip|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
+fmt-app|root|cargo fmt --all --check
+panic|sc|bash ~/drafts-panic-sites.sh
+stub|root|cargo xtask kernel-stub
+stubchk|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+low-38|root|bash ~/low.sh 69c41ba11f838f076fda5e365782621a3d685578
+low-36|root|bash ~/low.sh 326d5dd161933b0d8769faf9850ab80a5bc91725
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+fmt|root|cargo fmt --all --check
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+x-sclayers|sc|cargo xtask layers
