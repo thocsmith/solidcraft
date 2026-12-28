@@ -168,6 +168,7 @@ fn a_taper_steep_across_the_sheet_is_read_along_it() {
 /// 1000 is the constant slab of 1: 400 mm³.
 #[test]
 fn a_taper_too_steep_across_a_turned_sheet_is_refused() {
+    use solidcraft_geom::PlaneGeom as _;
     let plane = Plane::from_normal(v(0.0, 0.0, 0.0), v(0.6, 0.8, 0.0)).unwrap();
     let sheet = crate::patch_region(&plane, &Region2 { outer: square_loop([-10.0, -10.0], [10.0, 10.0]), holes: vec![] }).unwrap();
     let thicken = |last: f64| thicken_tapered(&sheet, v(8.0, -6.0, 0.0), 1.0, v(14.0, 2.0, 0.0), last, false);
