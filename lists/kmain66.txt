@@ -1,9 +1,12 @@
-very-end-has|root|bash ~/without.sh nothing passes an_arc_wall_that_meets_a_sheet_at_its_very_end_does_not_pass_beside_it
-at-start-has|root|bash ~/without.sh nothing passes an_arc_wall_come_round_to_a_sheet_at_its_start_does_not_pass_beside_it
-very-end-no-rule|root|bash ~/without.sh rule fails an_arc_wall_that_meets_a_sheet_at_its_very_end_does_not_pass_beside_it
-at-start-no-rule|root|bash ~/without.sh rule fails an_arc_wall_come_round_to_a_sheet_at_its_start_does_not_pass_beside_it
-low-block-no-loop|root|bash ~/without.sh loop fails an_arc_wall_up_to_a_block_over_part_of_its_edge_stops_on_its_front
-beside-no-loop|root|bash ~/without.sh loop fails an_arc_wall_that_passes_beside_a_sheet_stops_on_its_surface
+chk66|root|cargo check --workspace --all-targets --keep-going --message-format short
+sc66|sc|cargo check --workspace --all-targets --keep-going --message-format short
+wall66|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- an_arc_wall
+bite66|root|bash ~/bite.sh
+kern66|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend splitface surface_trim surface_split
+eng66|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend trim up_to split_face
+clip66|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets --keep-going -- -D warnings
+clip-sc66|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+fmt-sc66|sc|cargo fmt --all --check
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
