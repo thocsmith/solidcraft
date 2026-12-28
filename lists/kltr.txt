@@ -1,13 +1,7 @@
-gate-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-sck|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- curve_class run_along runs_along within_edge proto_topology
-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- measure
-sweepcut|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- boolean
-smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast -- trim within
-ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend bounds
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- bounds sweep_tool swept
-clip-sc|sc|cargo clippy -p solidcore-kernel --all-targets --keep-going -- -D warnings
-clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-smlib --all-targets --keep-going -- -D warnings
+gate-36|root|bash ~/keep.sh cli-36
+gate-38|root|bash ~/at.sh 38 upstream 6cbf51579e3b29f60f235fad311b7c43df12fc61
+gate-main|root|bash ~/at.sh main upstream b6ddb7b3b06650c5f8bbce63ee32fddb8d6a4d3d
+probe|root|python3 ~/tr/probe.py main=~/cli-main 36=~/cli-36 38=~/cli-38
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
