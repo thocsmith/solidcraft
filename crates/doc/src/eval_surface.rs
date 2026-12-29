@@ -3728,6 +3728,7 @@ fn kept_cells<'a>(
     };
     if picks.len() <= 1 {
         let cells = vec![(cut_through(keep_of(picks))?, keep_of(picks))];
+        let tools = tools.into_iter().map(|(_, tool, tool_picks)| (tool, tool_picks)).collect();
         return Ok(KeptCells { drawn, shown, tools, cells });
     }
     // Within a few millionths of the surface's size, a point lies on a piece already kept.
@@ -3741,6 +3742,7 @@ fn kept_cells<'a>(
             cells.push((cut_through(keep)?, keep));
         }
     }
+    let tools = tools.into_iter().map(|(_, tool, tool_picks)| (tool, tool_picks)).collect();
     Ok(KeptCells { drawn, shown, tools, cells })
 }
 
