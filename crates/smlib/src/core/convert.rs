@@ -37,7 +37,6 @@ use solidcore::geom::axis2_placement::Axis2Placement;
 use solidcore::geom::extent1d::Extent1d;
 use solidcore::geom::extent2d::Extent2d;
 use solidcore::geom::object::ObjectRef;
-use solidcore::geom::tol::{approx_tol3d, approximation_tolerance};
 use solidcore::nurbs::b_spline_curve::{BSplineCurve, BSplineCurveForm, CanonicalData, KnotType};
 use solidcore::nurbs::b_spline_surface::{BSplineSurface, BSplineSurfaceForm, CanonicalSurfaceData};
 use solidcore::nurbs::crv_basic::Curve as NurbCurve;
@@ -301,7 +300,7 @@ pub(crate) fn to_arrays(body: &Body) -> Result<Arrays> {
 /// The faces of `body` (indices in its own face order) whose surface has no B-spline form, which
 /// [`to_arrays`] writes as a net fitted to it ([`written_net::written_face_surface`]): an implicit offset
 /// the kernel has no certified sheet of, kept for the writer (a crease inside its base). Each
-/// with how far its net may be from it at the fit's samples ([`fitted_bound`]), from the face's
+/// with how far its net may be from it at the fit's samples ([`written_net::fitted_bound`]), from the face's
 /// tolerance in the record ([`solidcore_record::brep::approximation_tolerance`]).
 pub(crate) fn fitted_faces(body: &Body) -> Result<Vec<(usize, f64)>> {
     with_body("FittedFaces", body, |k, b| Ok(fitted_faces_of(k, b)))?
@@ -323,16 +322,7 @@ fn fitted_faces_of(k: &Kernel, b: &Brep) -> Result<Vec<(usize, f64)>> {
         return Ok(Vec::new());
     }
     let xsect = written_net::record_tolerance(b, written_net::max_zone_tol(b).map_err(called)?);
-    fitted.into_iter().map(|(i, f)| Ok((i, fitted_bound(k, approximation_tolerance(face_tolerance(b, f)?, xsect))))).collect()
-}
-
-/// How far a net [`written_net::written_face_surface`] fits for a face whose record states `tol` may be
-/// from the face's surface, checked at samples, not proved: the fit's own tolerance, which the
-/// fitter holds its samples to, and as much again, which its knot removal may add after the
-/// samples were tested (`Surface::approximate_surface` removes the knots whose removal keeps the
-/// net within that tolerance of the tested one). Not upstream (#32919).
-fn fitted_bound(k: &Kernel, tol: f64) -> f64 {
-    2.0 * approx_tol3d(k, tol)
+    fitted.into_iter().map(|(i, f)| Ok((i, written_net::fitted_bound(k, face_tolerance(b, f)?, xsect)))).collect()
 }
 
 /// [`to_arrays`] of a body made to read a file's trims from: the trims it builds raise their

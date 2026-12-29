@@ -88,6 +88,16 @@ pub fn written_face_surface(
     approximate_face_surface(k, surface, approximation_tolerance(zone, record), zone)
 }
 
+/// How far a net [`written_face_surface`] fits for a face of tolerance `face`, in a record that
+/// states `record` for its body, may be from the face's surface, checked at samples, not proved:
+/// the fit's own tolerance, which the fitter holds its samples to, and as much again, which its
+/// knot removal may add after the samples were tested (`Surface::approximate_surface` removes the
+/// knots whose removal keeps the net within that tolerance of the tested one). Not upstream
+/// (tangency-labs/solidcraft#32919).
+pub fn fitted_bound(k: &Kernel, face: f64, record: f64) -> f64 {
+    2.0 * approx_tol3d(k, approximation_tolerance(face, record))
+}
+
 /// The B-spline written for a face surface with no B-spline form, within `tol` of it (#21926).
 /// An implicit offset surface gets the kernel's certified net of it, proved within `tol` at
 /// every parameter ([`certified_offset_surface_with_joints`], the net a shell or a thicken
