@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"m32957-chk","sha":"79150a18fb4bf814b16053e0a7bf9a1fb899945c","rows":["gate-chk","gate-sc","fmt","fmt-sc"]},{"run":"m32957-t","sha":"79150a18fb4bf814b16053e0a7bf9a1fb899945c","rows":["eng","integ","doc","ks","clip","red-out","red-build","red-nothing-MUST-FAIL","red-back"]},{"run":"m32957-repo","sha":"79150a18fb4bf814b16053e0a7bf9a1fb899945c","rows":["x-fetch","x-mrg","panic","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
+        include: [{"run":"n43373","sha":"afe98c5b15e18ca25b99062da86cdc61bc0751bd","rows":["sc-chk","clip-sc","sc-kern","x-fetch","x-mrg","panic"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -73,70 +73,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[5] }}
         working-directory: src
         run: $ROW 5
-      - name: ${{ matrix.rows[6] }}
-        if: ${{ !cancelled() && matrix.rows[6] }}
-        working-directory: src
-        run: $ROW 6
-      - name: ${{ matrix.rows[7] }}
-        if: ${{ !cancelled() && matrix.rows[7] }}
-        working-directory: src
-        run: $ROW 7
-      - name: ${{ matrix.rows[8] }}
-        if: ${{ !cancelled() && matrix.rows[8] }}
-        working-directory: src
-        run: $ROW 8
-      - name: ${{ matrix.rows[9] }}
-        if: ${{ !cancelled() && matrix.rows[9] }}
-        working-directory: src
-        run: $ROW 9
-      - name: ${{ matrix.rows[10] }}
-        if: ${{ !cancelled() && matrix.rows[10] }}
-        working-directory: src
-        run: $ROW 10
-      - name: ${{ matrix.rows[11] }}
-        if: ${{ !cancelled() && matrix.rows[11] }}
-        working-directory: src
-        run: $ROW 11
-      - name: ${{ matrix.rows[12] }}
-        if: ${{ !cancelled() && matrix.rows[12] }}
-        working-directory: src
-        run: $ROW 12
-      - name: ${{ matrix.rows[13] }}
-        if: ${{ !cancelled() && matrix.rows[13] }}
-        working-directory: src
-        run: $ROW 13
-      - name: ${{ matrix.rows[14] }}
-        if: ${{ !cancelled() && matrix.rows[14] }}
-        working-directory: src
-        run: $ROW 14
-      - name: ${{ matrix.rows[15] }}
-        if: ${{ !cancelled() && matrix.rows[15] }}
-        working-directory: src
-        run: $ROW 15
-      - name: ${{ matrix.rows[16] }}
-        if: ${{ !cancelled() && matrix.rows[16] }}
-        working-directory: src
-        run: $ROW 16
-      - name: ${{ matrix.rows[17] }}
-        if: ${{ !cancelled() && matrix.rows[17] }}
-        working-directory: src
-        run: $ROW 17
-      - name: ${{ matrix.rows[18] }}
-        if: ${{ !cancelled() && matrix.rows[18] }}
-        working-directory: src
-        run: $ROW 18
-      - name: ${{ matrix.rows[19] }}
-        if: ${{ !cancelled() && matrix.rows[19] }}
-        working-directory: src
-        run: $ROW 19
-      - name: ${{ matrix.rows[20] }}
-        if: ${{ !cancelled() && matrix.rows[20] }}
-        working-directory: src
-        run: $ROW 20
-      - name: ${{ matrix.rows[21] }}
-        if: ${{ !cancelled() && matrix.rows[21] }}
-        working-directory: src
-        run: $ROW 21
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
