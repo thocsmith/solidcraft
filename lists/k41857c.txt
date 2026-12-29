@@ -1,0 +1,2 @@
+fmt-sc|sc|cargo fmt --all --check
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
