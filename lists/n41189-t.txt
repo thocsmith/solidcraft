@@ -1,8 +1,0 @@
-geo|sc|cargo test -p cad-geom --lib --no-fail-fast -- level_change
-sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- surface::mid_joint:: surface::mid_outline:: surface::mid_sheet::
-sc-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- mid_joint mid_sheet
-kern|root|cargo test -p solidcraft-kernel --no-default-features --lib --no-fail-fast -- midsurface
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- midsurface format:: feature_walk name_lookup
-eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- midsurface unit::schema
-eng-lib|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- midsurface drafted schema:: length_fields frames
-ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- dialogs_midsurface

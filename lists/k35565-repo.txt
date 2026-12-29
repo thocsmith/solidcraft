@@ -1,11 +1,5 @@
-sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-fmt-app|root|cargo fmt --all --check
-fmt-sc|sc|cargo fmt --all --check
-clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
-clip-sc|sc|cargo clippy -p cad-geom --all-targets -- -D warnings
-panic|sc|bash ~/drafts-panic-sites.sh
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 fmt|root|cargo fmt --all --check
 x-assets|root|cargo xtask assets
