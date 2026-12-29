@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"main35663","sha":"a32597054a44768caf311c6703ba889ddc9ed2e9","rows":["x-fetch","x-mrg","what","sc","chk"]},{"run":"main36296","sha":"d980e6de0ea20fd170629e3e517a4e08b39fe0f6","rows":["x-fetch","x-mrg","what","sc","chk"]}]
+        include: [{"run":"fwn5-t","sha":"175a140e13cf6375e34d11d169ce54ef61dc6c0c","rows":["dev","opsdev","clip-sc","fmt-sc","wrap","eng-lib","doc","clippy"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -69,6 +69,18 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[4] }}
         working-directory: src
         run: $ROW 4
+      - name: ${{ matrix.rows[5] }}
+        if: ${{ !cancelled() && matrix.rows[5] }}
+        working-directory: src
+        run: $ROW 5
+      - name: ${{ matrix.rows[6] }}
+        if: ${{ !cancelled() && matrix.rows[6] }}
+        working-directory: src
+        run: $ROW 6
+      - name: ${{ matrix.rows[7] }}
+        if: ${{ !cancelled() && matrix.rows[7] }}
+        working-directory: src
+        run: $ROW 7
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
