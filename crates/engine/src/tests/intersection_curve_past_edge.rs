@@ -119,7 +119,8 @@ fn past_edge_takes_bodies_and_faces_and_a_yes_or_no() {
     assert!(e.contains("continues bodies and faces"), "{e}");
     let e = refused(&mut s, json!({"a": {"body": "Floor"}, "b": {"body": "Wall"}, "past_edge": "yes"}));
     assert!(e.contains("past_edge"), "{e}");
-    // One face a side: a list of them, as Project to Surface takes, is refused, not read in part.
+    // One face a side: a list of them, as Project to Surface takes, is no parameter of it.
+    s.param_check = crate::schema::ParamCheck::Strict;
     let e = refused(&mut s, json!({"a": {"body": "Floor"}, "b": {"body": "Wall"}, "faces": [{"face": [0, 0, 10]}], "past_edge": true}));
     assert!(e.contains("faces"), "{e}");
     assert!(s.model.state().sketch(s.active_sketch.unwrap()).unwrap().sketch.links.is_empty());
