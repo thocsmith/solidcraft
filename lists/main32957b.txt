@@ -3,3 +3,5 @@ x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit
 what|root|git log --oneline -2 --no-decorate upstream/main
 sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
 chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_offset surfaces::
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- offset
