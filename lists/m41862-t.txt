@@ -1,0 +1,7 @@
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- driven clipboard_foreign by_timeline_add varying thicken gave_away given_picks_are_matched after_0_74_0 offset_surface surface_offset a_distance_per_face an_offset a_saved_model_says cmd::surface::tests::offset schema:: cmd::edit cmd::script varies varying_size two_sizes_that_differ two_picks_on_one_face the_places_of --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- expr:: sheet_library pick_distances size_places feature_walk format eval_surface
+io|root|cargo test -p solidcraft-io --lib --no-fail-fast -- a_containers_offset_distances
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- surface_offset offset_surface edit_surface_change personal_sheet_rules forms_prototype
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surfaces:: surface_offset report_no_gap thick taper a_wall_mitred offset_backend offset_faces smooth
+api|root|cargo test -p solidcraft-kernel-api --lib --no-fail-fast -- modelling
+geom|sc|cargo test -p cad-geom --lib --no-fail-fast -- sewable_turn thickness_ramp plane_geom
