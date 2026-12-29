@@ -446,6 +446,24 @@ fn a_kept_face_that_is_not_proved_stays_so() {
     kept(&out, &sheet);
 }
 
+/// A kept face that is a net fitted to an offset (#32919) is still named so in the match's result,
+/// by the same tolerance, sewn to the rebuilt face or apart from it; the rebuilt face, named fitted
+/// before the match, is not.
+#[test]
+fn a_kept_face_that_is_fitted_stays_named_so() {
+    let upright = face(Vec3::ZERO, Y, Z, 10.0, 10.0);
+    let apart = [floor(), face(v(0.0, 0.0, 20.0), X, Y, 10.0, 10.0)].map(|b| (b.record().clone(), vec![crate::record::generated(Vec::new())]));
+    for sheet in [sewn_up(&[&floor(), &upright], 1), sheet_of(apart.to_vec(), false, &[]).unwrap()] {
+        let rebuilt = sheet.face_at(v(5.0, 5.0, 0.0), 1e-6).unwrap();
+        let other = 1 - rebuilt;
+        let sheet = sheet.with_fitted_faces(vec![(rebuilt, 0.001), (other, 0.002)]);
+        let (out, area, _) = matched(&sheet, v(5.0, 5.0, 0.0), &target_from(15.0), v(15.0, 5.0, 0.0));
+        assert!((area - 150.0).abs() < 1e-6, "{area}");
+        let now = origins(&out).unwrap().iter().position(|f| *f == other).unwrap();
+        assert_eq!(out.fitted_faces(), [(now, 0.002)]);
+    }
+}
+
 /// Two faces on one plane, over x ∈ [−10, 0] and [0, 10], in either order: the pick at (5, 5) is on
 /// the second, though the first's plane passes through it as well. That one is rebuilt, 150 mm², and
 /// the other stays joined at x = 0. 0.69.0 took whichever face came first and gave 250 mm².

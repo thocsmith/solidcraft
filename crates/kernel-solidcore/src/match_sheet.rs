@@ -109,6 +109,7 @@ pub(crate) fn put_back(body: &Body, target: &Body, face: usize, sheet: &Body, tu
         notes.push("whether the faces next to the rebuilt face are still joined to it could not be checked".into());
         return Ok((out, notes));
     };
+    let out = fitted_as_in(out, body, face, &origins);
     let mut open = BTreeMap::new();
     if sewn_back {
         match parted(body, face, &near, &out, &origins, reach) {
@@ -184,6 +185,17 @@ fn as_made(out: &Body, face: usize, sheet: &Body, operands: &[&Body]) -> Result<
         crate::validation::know(&again, |k| k.stitch_passed = true);
     }
     Ok(Some(again))
+}
+
+/// `out`, the match's result, with each face it took from `body` named fitted where `body` has it
+/// fitted ([`Body::fitted_faces`], #32919), by the same tolerance: the match leaves those faces'
+/// nets alone. The rebuilt face `face` is no fit of an offset. `origins`: the face of `body` each
+/// face of `out` is ([`origins`]).
+fn fitted_as_in(out: Body, body: &Body, face: usize, origins: &[usize]) -> Body {
+    let fitted = body.fitted_faces();
+    let of = |was: usize| fitted.iter().find(|(f, _)| *f == was && was != face).map(|&(_, tol)| tol);
+    let marks = origins.iter().enumerate().filter_map(|(now, was)| of(*was).map(|tol| (now, tol))).collect();
+    out.with_fitted_faces(marks)
 }
 
 /// The note of `n` faces next to the rebuilt one that are no longer joined to it all along the
