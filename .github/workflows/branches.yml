@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"k35277z-chk","sha":"81a8d83dc9a08bdeaf4e873ac2c2d35e2864d29b","rows":["gate-chk-sc","gate-chk","panic","fmt-sc"]},{"run":"k35277z-clip","sha":"81a8d83dc9a08bdeaf4e873ac2c2d35e2864d29b","rows":["clippy-sc","clippy"]},{"run":"k35277z-repo","sha":"81a8d83dc9a08bdeaf4e873ac2c2d35e2864d29b","rows":["x-fetch","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]},{"run":"k35277z-test","sha":"81a8d83dc9a08bdeaf4e873ac2c2d35e2864d29b","rows":["eng","eng-int"]}]
+        include: [{"run":"k35565y-chk","sha":"6387661fb651acad96a4ee606b09defdc6ec5f8b","rows":["chk35565","chk-sc35565","stub35565"]},{"run":"k35565y-ks","sha":"6387661fb651acad96a4ee606b09defdc6ec5f8b","rows":["ks35565","api35565","clip-ks35565","clip-api35565","geom35565","clip-geom35565","cross35565"]},{"run":"k35565y-eng","sha":"6387661fb651acad96a4ee606b09defdc6ec5f8b","rows":["doc35565","eng35565","ui35565"]},{"run":"k35565y-clip","sha":"6387661fb651acad96a4ee606b09defdc6ec5f8b","rows":["clip-doc35565"]},{"run":"k35565y-repo","sha":"6387661fb651acad96a4ee606b09defdc6ec5f8b","rows":["fmt-sc35565","x-fetch","panic","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]},{"run":"k41862y-chk","sha":"fb1c5488a0ffa605bb9ddbe0af2432f48caa2b8d","rows":["chk41862","chk-sc41862","stub41862"]},{"run":"k41862y-ks","sha":"fb1c5488a0ffa605bb9ddbe0af2432f48caa2b8d","rows":["ks41862","api41862","clip-ks41862","clip-api41862","geom41862","clip-geom41862"]},{"run":"k41862y-eng","sha":"fb1c5488a0ffa605bb9ddbe0af2432f48caa2b8d","rows":["doc41862","eng41862","eng-new41862","ui41862"]},{"run":"k41862y-clip","sha":"fb1c5488a0ffa605bb9ddbe0af2432f48caa2b8d","rows":["clip-doc41862"]},{"run":"k41862y-repo","sha":"fb1c5488a0ffa605bb9ddbe0af2432f48caa2b8d","rows":["fmt-sc41862","x-fetch","panic","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]},{"run":"k36286z-chk","sha":"4172a2dc2faddcd38e9fcfcc914f90c926ce94c2","rows":["chk36286","chk-sc36286","stub36286"]},{"run":"k36286z-ks","sha":"4172a2dc2faddcd38e9fcfcc914f90c926ce94c2","rows":["ks36286","api36286","clip-ks36286","clip-api36286","geom36286","clip-geom36286"]},{"run":"k36286z-eng","sha":"4172a2dc2faddcd38e9fcfcc914f90c926ce94c2","rows":["doc36286","eng36286","ui36286"]},{"run":"k36286z-red","sha":"4172a2dc2faddcd38e9fcfcc914f90c926ce94c2","rows":["red-taken-back"]},{"run":"k36286z-clip","sha":"4172a2dc2faddcd38e9fcfcc914f90c926ce94c2","rows":["clip-doc36286"]},{"run":"k36286z-repo","sha":"4172a2dc2faddcd38e9fcfcc914f90c926ce94c2","rows":["fmt-sc36286","x-fetch","panic","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -133,6 +133,14 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[20] }}
         working-directory: src
         run: $ROW 20
+      - name: ${{ matrix.rows[21] }}
+        if: ${{ !cancelled() && matrix.rows[21] }}
+        working-directory: src
+        run: $ROW 21
+      - name: ${{ matrix.rows[22] }}
+        if: ${{ !cancelled() && matrix.rows[22] }}
+        working-directory: src
+        run: $ROW 22
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
