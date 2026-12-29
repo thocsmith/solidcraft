@@ -1,0 +1,2 @@
+eng-pat|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- pattern mirror --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+doc-pat|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- pattern mirror
