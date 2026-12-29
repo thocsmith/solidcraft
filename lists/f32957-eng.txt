@@ -1,0 +1,1 @@
+eng-new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- offset_definition_saved offset_surface_says_which_two_walls_cross surface_offset_apart_saved cmd::sketch_project

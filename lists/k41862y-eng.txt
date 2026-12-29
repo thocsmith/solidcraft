@@ -1,4 +1,0 @@
-doc41862|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- sheet_library expr:: pick_distances size_places feature_walk format eval_surface
-eng41862|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- offset_surface varying varies an_offset offset_edit offset_distances cmd::surface::tests::offset schema:: surface_offset cmd::edit cmd::script --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
-eng-new41862|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- driven clipboard_foreign by_timeline_add gave_away schema::sizes after_0_74_0 given_picks_are_matched a_varying_offset_distance an_offset_edit_without_a_body a_varying_thickness the_places_of_a_varying_thickness a_varying_size_made_the_same two_sizes_that_differ two_picks_on_one_face varying_size thicken
-ui41862|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- surface_offset personal_sheet_rules forms_prototype

@@ -1,0 +1,2 @@
+engt|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- surface_extend extend_
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend extension surface_trim mutual_trim trim_three midsurface surface_fillet surface_chamfer --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
