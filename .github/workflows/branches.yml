@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"main43663","sha":"34f7aa5e40023c0babd197773c74819c52ad0b81","rows":["x-fetch","x-mrg","what","sc","chk"]}]
+        include: [{"run":"y36296-chk","sha":"0bacce48152c8e7c9fb5c6472433ae2f8f983821","rows":["gate-chk-sc","gate-chk","fmt","fmt-sc","sc-clip"]},{"run":"y36296-t","sha":"0bacce48152c8e7c9fb5c6472433ae2f8f983821","rows":["count","kern","time"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
