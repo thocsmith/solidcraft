@@ -237,6 +237,7 @@ const ANSWERING: &[&str] = &[
     "shell_faces",
     "shell_faces_with_walls",
     "curved_wall_at_four_face_corner",
+    "rest_of_flat_ends",
     "rounds_left_on_edges",
     "offset_faces_by_index",
     "offset_faces",
@@ -264,7 +265,6 @@ const ANSWERING: &[&str] = &[
     "extend_pick",
     "extend_distances_at_corners",
     "extend_room_to_a_turn",
-    "extend_sheet_edges",
     "face_points",
     "face_point",
     "trim_by_dropped_curves",
@@ -458,6 +458,7 @@ fn every_entry_point_answers() {
     says("shell_faces", a.shell_faces(&[0], 1.0));
     says("shell_faces_with_walls", a.shell_faces_with_walls(&[0], 1.0, crate::ShellRules::Usual).map(|(made, _)| made));
     says("curved_wall_at_four_face_corner", a.curved_wall_at_four_face_corner());
+    says("rest_of_flat_ends", a.rest_of_flat_ends(&[0], 1.0));
     assert!(a.shell_faces(&[usize::MAX], 1.0).is_err());
     says("offset_faces", a.offset_faces(&top, 0.1, 1.0));
     says("offset_faces_by_index", a.offset_faces_by_index(&[0], 1.0).map(|(moved, _)| moved));
@@ -496,7 +497,6 @@ fn every_entry_point_answers() {
     assert!(matches!(says("extend_pick", sheet.extend_pick(p(5.0, 0.0, 5.0), 0.1)), Some(Some(_))));
     says("extend_distances_at_corners", sheet.extend_distances_at_corners(&[p(5.0, 0.0, 5.0)], 0.1, 1.0, Continuation::Natural));
     says("extend_room_to_a_turn", sheet.extend_room_to_a_turn(&[p(5.0, 0.0, 5.0)], 0.1));
-    says("extend_sheet_edges", sheet.extend_sheet_edges(&[p(5.0, 0.0, 5.0)], 0.1));
     assert!(sheet.extend_distances_at_corners(&[], 0.1, 1.0, Continuation::Natural).is_err());
     assert!(a.extend_distances_at_corners(&[p(5.0, 10.0, 10.0)], 0.1, f64::NAN, Continuation::Natural).is_err());
     says("face_points", a.face_points());
