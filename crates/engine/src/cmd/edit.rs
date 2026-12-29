@@ -5704,10 +5704,6 @@ fn picked_on_another_sheet(s: &Session, feature: &Feature, was: &str, now: &str)
 fn distances_read_anew(old: &Feature, kept: &[Option<usize>]) -> HashMap<String, String> {
     let mut anew = HashMap::new();
     let FeatureKind::SurfaceOffset { distance, face_distances, varying, .. } = &old.kind else { return anew };
-    // (one distance is every pick's, whichever comes first)
-    if face_distances.is_empty() {
-        return anew;
-    }
     let left: HashSet<usize> = kept.iter().flatten().copied().collect();
     let written = |e: &solidcraft_doc::Expr| format!("({})", shown_length(e));
     let inputs = old.kind.inputs();
@@ -5726,7 +5722,8 @@ fn distances_read_anew(old: &Feature, kept: &[Option<usize>]) -> HashMap<String,
             anew.insert(name.clone(), written(size));
         }
     }
-    if kept.first() != Some(&Some(0)) {
+    // (with no list saved, one distance is every pick's, whichever comes first)
+    if kept.first() != Some(&Some(0)) && !face_distances.is_empty() {
         let first = named("Face distance").next().map(|(_, name)| name).filter(|name| left.contains(&0) && !name.is_empty());
         let instead = first.cloned().unwrap_or_else(|| written(distance));
         anew.extend(named("Distance").map(|(_, name)| (name.clone(), instead.clone())));
