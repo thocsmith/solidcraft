@@ -1,0 +1,2 @@
+wrap|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::cmd::sketch_wrap unit::cmd::sketch_helix
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- project clipboard clone
