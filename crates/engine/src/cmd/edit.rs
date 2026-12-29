@@ -1,7 +1,7 @@
 //! Undo/redo, the timeline, deletion and selection.
 
 use solidcraft_geom::prelude::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use serde::Deserialize;
@@ -2364,19 +2364,19 @@ fn numbers_as_expressions(mut set: Value, before: &Value) -> Value {
 }
 
 /// The stored form of a curve pick given without its `type`, as it is copied from
-/// timeline.inspect or the design file (`{"loops": [["c1", "c2"]], "sides": [...], "holes": [...]}`): the type its
-/// loops spell, `curves` for loops of curve ids and `sided_curves` for loops of `{curve, side}`.
+/// timeline.inspect or the design file (`{"loops": [["c1", "c2"]], "sides": [...], "holes": [...], "beside": [...]}`):
+/// the type its loops spell, `curves` for loops of curve ids and `sided_curves` for loops of `{curve, side}`.
 /// `None` for anything else, which is read as the feature commands read it.
 fn untyped_stored_profiles(pv: &Value) -> Option<&'static str> {
     let o = pv.as_object()?;
-    if o.contains_key("type") || o.keys().any(|k| k != "loops" && k != "sides" && k != "holes") {
+    if o.contains_key("type") || o.keys().any(|k| !matches!(k.as_str(), "loops" | "sides" | "holes" | "beside")) {
         return None;
     }
     let loops = o.get("loops")?.as_array().filter(|loops| !loops.is_empty() && loops.iter().all(Value::is_array))?;
     let mut entries = loops.iter().filter_map(Value::as_array).flatten();
     if entries.clone().all(Value::is_string) {
         Some("curves")
-    } else if !o.contains_key("sides") && !o.contains_key("holes") && entries.all(Value::is_object) {
+    } else if !["sides", "holes", "beside"].iter().any(|k| o.contains_key(*k)) && entries.all(Value::is_object) {
         Some("sided_curves")
     } else {
         None
@@ -5695,26 +5695,57 @@ fn picked_on_another_sheet(s: &Session, feature: &Feature, was: &str, now: &str)
     was != now && before.body(was).is_some() && before.body(now).is_some_and(|body| body.split_from.as_deref() != Some(was))
 }
 
-/// A distance `own` that the Surface Offset `old` keeps for a pick, once another pick comes first. Its
-/// `Distance` is the first pick's, so that name goes to the new first pick's distance: `own` reading it
-/// would change, or read itself. It reads the pick that was first by that one's own name, or where that
-/// pick is taken away (not `first_left`), has the distance it had written out.
-fn read_of_first_pick(old: &Feature, own: &solidcraft_doc::Expr, first_left: bool) -> solidcraft_doc::Expr {
-    let FeatureKind::SurfaceOffset { distance, face_distances, .. } = &old.kind else { return own.clone() };
+/// The names of the Surface Offset `old`'s distances that mean something else, or nothing, once an edit's
+/// picks are the saved ones `kept` names, each with what the distances kept read in its place:
+/// - its `Distance` is the first pick's, so where another pick comes first that name goes to that one's
+///   distance. A distance reading it would change, or read itself. It reads the pick that was first by
+///   that one's own name, or where that pick is taken away too, has its distance written out;
+/// - the own distance of a pick taken away, and the size it varies to, written out: their names go with it.
+fn distances_read_anew(old: &Feature, kept: &[Option<usize>]) -> HashMap<String, String> {
+    let mut anew = HashMap::new();
+    let FeatureKind::SurfaceOffset { distance, face_distances, varying, .. } = &old.kind else { return anew };
     // (one distance is every pick's, whichever comes first)
     if face_distances.is_empty() {
-        return own.clone();
+        return anew;
     }
+    let left: HashSet<usize> = kept.iter().flatten().copied().collect();
+    let written = |e: &solidcraft_doc::Expr| format!("({})", shown_length(e));
     let inputs = old.kind.inputs();
-    let name = |label: &str| {
-        let at = inputs.iter().position(|(l, _, _)| *l == label)?;
-        old.param_names.get(at).map(String::as_str).filter(|name| !name.is_empty())
+    let named = |label: &'static str| {
+        let of_label = inputs.iter().zip(&old.param_names).filter(move |((l, _, _), _)| *l == label);
+        of_label.map(|(_, name)| name).enumerate()
     };
-    let written = format!("({})", shown_length(distance));
-    let instead = name("Face distance").filter(|_| first_left).unwrap_or(&written);
+    for ((pick, name), own) in named("Face distance").zip(face_distances) {
+        if !left.contains(&pick) {
+            anew.insert(name.clone(), written(own));
+        }
+    }
+    let sizes = varying.iter().flat_map(|v| v.places.then.iter().map(move |then| (v.face, &then.size)));
+    for ((_, name), (pick, size)) in named("Size at next place").zip(sizes) {
+        if pick.is_some_and(|pick| !left.contains(&pick)) {
+            anew.insert(name.clone(), written(size));
+        }
+    }
+    if kept.first() != Some(&Some(0)) {
+        let first = named("Face distance").next().map(|(_, name)| name).filter(|name| left.contains(&0) && !name.is_empty());
+        let instead = first.cloned().unwrap_or_else(|| written(distance));
+        anew.extend(named("Distance").map(|(_, name)| (name.clone(), instead.clone())));
+    }
+    anew.remove("");
+    anew
+}
+
+/// `own` with the names in `anew` ([`distances_read_anew`]) replaced, also those in what one was replaced by.
+fn read_anew(own: &solidcraft_doc::Expr, anew: &HashMap<String, String>) -> solidcraft_doc::Expr {
+    // Distances that each read the one before twice double in length each time: one longer than this
+    // keeps the name, and the edit is refused for it.
+    const LONGEST: usize = 10_000;
     let mut read = own.to_string();
-    for gone in [name("Distance"), name("Face distance").filter(|_| !first_left)].into_iter().flatten() {
-        read = solidcraft_doc::expr::rename_reference(&read, gone, instead);
+    for _ in 0..anew.len() {
+        if read.len() > LONGEST || !solidcraft_doc::expr::references(&read).iter().any(|name| anew.contains_key(name)) {
+            break;
+        }
+        read = solidcraft_doc::expr::rename_references(&read, &|name| anew.get(name).map(String::as_str));
     }
     read.into()
 }
@@ -6768,9 +6799,8 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
             let shown = |at| solidcraft_doc::apply_point(&kept.frame, at);
             // (on another sheet they stay where they are shown)
             let as_saved = as_saved && parameters.get("body").and_then(Value::as_str) == body.as_ref().map(|b| &**b);
-            let same_first = kept.from.first() == Some(&Some(0));
-            let first_left = kept.from.contains(&Some(0));
-            let length = |e: &solidcraft_doc::Expr| stored_length(&if same_first { e.clone() } else { read_of_first_pick(&old, e, first_left) });
+            let anew = distances_read_anew(&old, &kept.from);
+            let length = |e: &solidcraft_doc::Expr| stored_length(&read_anew(e, &anew));
             let varies = |own: &solidcraft_doc::Expr, v: &solidcraft_doc::VaryingFaceDistance| {
                 if as_saved {
                     return crate::schema::sizes::given_back_as_saved(own, &v.places, &length);
