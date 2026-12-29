@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"v37142","sha":"eec345d8a6c51c5549264b2cc587fe9f5de2c9d1","rows":["chk-sc","fmt-sc","clip-sc","kern","ops"]},{"run":"v37166","sha":"fa750cb35079bf07d25a70d4559b6666ff4137cb","rows":["chk-sc","fmt-sc","clip-sc","kern","ops"]},{"run":"v37142-mf","sha":"eec345d8a6c51c5549264b2cc587fe9f5de2c9d1","rows":["mf-put","mf-is-in","MUST-FAIL-middle"]}]
+        include: [{"run":"u32957-chk","sha":"17ce1e6a608e05bcf7c16b8b6f6e61e3c239d9b0","rows":["fmt","fmt-sc","x-fetch","x-mrg","what","gate-sc","gate-chk","x-layers","x-app-geometry","x-lists","x-skills","x-i18n","panic"]},{"run":"u32957-t","sha":"17ce1e6a608e05bcf7c16b8b6f6e61e3c239d9b0","rows":["sc-offset","sc-ops","ks","smlib","doc","clip-sc","clip","red-out","red-build","red-hair-MUST-FAIL","red-back","red2-out","red2-build","red2-trims-MUST-FAIL","red2-back"]},{"run":"u32957-eng","sha":"17ce1e6a608e05bcf7c16b8b6f6e61e3c239d9b0","rows":["eng","eng-int"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -69,6 +69,46 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[4] }}
         working-directory: src
         run: $ROW 4
+      - name: ${{ matrix.rows[5] }}
+        if: ${{ !cancelled() && matrix.rows[5] }}
+        working-directory: src
+        run: $ROW 5
+      - name: ${{ matrix.rows[6] }}
+        if: ${{ !cancelled() && matrix.rows[6] }}
+        working-directory: src
+        run: $ROW 6
+      - name: ${{ matrix.rows[7] }}
+        if: ${{ !cancelled() && matrix.rows[7] }}
+        working-directory: src
+        run: $ROW 7
+      - name: ${{ matrix.rows[8] }}
+        if: ${{ !cancelled() && matrix.rows[8] }}
+        working-directory: src
+        run: $ROW 8
+      - name: ${{ matrix.rows[9] }}
+        if: ${{ !cancelled() && matrix.rows[9] }}
+        working-directory: src
+        run: $ROW 9
+      - name: ${{ matrix.rows[10] }}
+        if: ${{ !cancelled() && matrix.rows[10] }}
+        working-directory: src
+        run: $ROW 10
+      - name: ${{ matrix.rows[11] }}
+        if: ${{ !cancelled() && matrix.rows[11] }}
+        working-directory: src
+        run: $ROW 11
+      - name: ${{ matrix.rows[12] }}
+        if: ${{ !cancelled() && matrix.rows[12] }}
+        working-directory: src
+        run: $ROW 12
+      - name: ${{ matrix.rows[13] }}
+        if: ${{ !cancelled() && matrix.rows[13] }}
+        working-directory: src
+        run: $ROW 13
+      - name: ${{ matrix.rows[14] }}
+        if: ${{ !cancelled() && matrix.rows[14] }}
+        working-directory: src
+        run: $ROW 14
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end

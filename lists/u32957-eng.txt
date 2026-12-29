@@ -1,0 +1,2 @@
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- offset surface_match cmd::surface schema
+eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- schema help

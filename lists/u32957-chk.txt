@@ -1,0 +1,13 @@
+fmt|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+what|root|git log --oneline -2 --no-decorate upstream/main
+gate-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+x-layers|root|cargo xtask layers
+x-app-geometry|root|cargo xtask app-geometry
+x-lists|root|cargo xtask lists
+x-skills|root|cargo xtask skills
+x-i18n|root|cargo xtask i18n --check --no-registry
+panic|sc|bash ~/drafts-panic-sites.sh

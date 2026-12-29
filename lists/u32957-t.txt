@@ -1,0 +1,15 @@
+sc-offset|sc|cargo test -p solidcore-offset --lib --no-fail-fast
+sc-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- offset:: surface_cvs
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_offset splitface match_sheet matchsurf a_loft_through_three_ellipses_grown_sharp_cuts_a_block a_loft_through_four_circles_grown_sharp_cuts_a_block a_grown_loft_whose_seams_trim_is_refused_goes_on_its_net
+smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast -- convert offset fitted
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- offset project merged_side
+clip-sc|sc|cargo clippy -p solidcore-offset -p solidcore-ops --all-targets --keep-going -- -D warnings
+clip|root|cargo clippy -p solidcraft-smlib -p solidcraft-kernel -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets --keep-going -- -D warnings
+red-out|root|sed -i 's/if held_by_definition(f.modelled()) || own.domain/if held_by_definition(\&f.surface) || own.domain/' crates/kernel-solidcore/src/splitface.rs && test $(git diff --numstat | cut -f1) = 1
+red-build|root|cargo test -p solidcraft-kernel-solidcore --lib --no-run
+red-hair-MUST-FAIL|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- a_kept_offset_a_hair_off_an_edge
+red-back|root|git restore .
+red2-out|root|sed -i 's/let mates = uncertifiable == Uncertifiable::KeepImplicit;/let mates = false;/' solidcore/crates/solidcore-offset/src/offset/offset_executive/p1.rs && test $(git diff --numstat | cut -f1) = 1
+red2-build|root|cargo test -p solidcraft-kernel-solidcore --lib --no-run
+red2-trims-MUST-FAIL|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- a_certified_spline_offset_keeps_the_base_pcurves_exactly
+red2-back|root|git restore .
