@@ -1,0 +1,8 @@
+kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- geodesic_offset trim_extend surface::extend knot prism ellipse hyperbola
+ops|sc|cargo test -p solidcore-ops --no-fail-fast --test ops -- extend curve_closest_point:: offset_on_surface curve_offset
+opsl|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- extend:: curve:: stop:: ruled_strip::
+cases|sc|cargo test -p solidcore-ops --test kernel_cases --no-fail-fast
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_trim midsurface offset_curve inset
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend extension format project surface edge_pick
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend extension surface_trim mutual_trim trim_three midsurface surface_fillet surface_chamfer surface_edge_pick --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+engt|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- surface_extend extend_
