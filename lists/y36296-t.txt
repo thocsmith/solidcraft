@@ -1,3 +1,0 @@
-count|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- a_refused_hole_move_takes a_hole_in_a_cylinder_moves
-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend::shrink
-time|sc|cargo test --release -p solidcore-kernel --lib -- refused_hole_moves_times --ignored --nocapture
