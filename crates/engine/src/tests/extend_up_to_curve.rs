@@ -196,7 +196,7 @@ fn an_extension_whose_curves_are_all_trimmed_away_takes_no_other() {
     gone(&s, "trimmed");
     let mut opened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
     gone(&opened, "opened");
-    let mut emptied = s.doc.clone();
+    let mut emptied = (*s.doc).clone();
     match &mut emptied.features.iter_mut().find(|f| f.id == id).unwrap().kind {
         solidcraft_doc::FeatureKind::SurfaceExtend { up_to: Some(solidcraft_doc::ExtendTo::Curves(c)), .. } => c.curves = Some(Vec::new()),
         kind => panic!("no extension up to curves: {kind:?}"),
