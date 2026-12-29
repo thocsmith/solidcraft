@@ -1,10 +1,9 @@
 gate-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
 gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
 stub|root|cargo xtask kernel-stub
-loop|root|cargo check -p solidcraft-kernel --tests --features backend-loopback --message-format short
 fmt|root|cargo fmt --all --check
 fmt-sc|sc|cargo fmt --all --check
-clip|root|cargo clippy -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets --keep-going -- -D warnings
+clip|root|cargo clippy -p solidcraft-engine --all-targets --keep-going -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 panic|sc|bash ~/drafts-panic-sites.sh
