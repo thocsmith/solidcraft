@@ -1,2 +1,0 @@
-eng-int|root|cargo test -p solidcraft-engine --no-fail-fast --test integration -- midsurface
-eng-lib|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- midsurface drafted

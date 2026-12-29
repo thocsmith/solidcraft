@@ -1,5 +1,0 @@
-sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-fmt-app|root|cargo fmt --all --check
-fmt-sc|sc|cargo fmt --all --check
-clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops -p cad-geom --all-targets -- -D warnings
