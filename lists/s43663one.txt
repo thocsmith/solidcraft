@@ -1,1 +1,0 @@
-eng-split|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::split_face
