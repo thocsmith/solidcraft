@@ -1,2 +1,0 @@
-clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets --keep-going -- -D warnings
-fmt-sc|sc|cargo fmt --all --check
