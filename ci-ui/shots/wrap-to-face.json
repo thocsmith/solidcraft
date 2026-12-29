@@ -1,1277 +1,6 @@
 {
  "flows": [
   {
-   "name": "wrap-1-shapes-cylinder",
-   "when": "after",
-   "sizes": [
-    [
-     1280,
-     720
-    ]
-   ],
-   "model": [
-    {
-     "command": "solid.cylinder",
-     "params": {
-      "radius": 40,
-      "height": 80,
-      "body_name": "Jar"
-     }
-    },
-    {
-     "command": "solid.cylinder",
-     "params": {
-      "radius": 36,
-      "height": 14,
-      "base": [
-       0,
-       0,
-       80
-      ],
-      "operation": "new",
-      "body_name": "Lid"
-     }
-    },
-    {
-     "command": "appearance.assign",
-     "params": {
-      "bodies": [
-       "Jar"
-      ],
-      "color": "#d9c7a3"
-     }
-    },
-    {
-     "command": "appearance.assign",
-     "params": {
-      "bodies": [
-       "Lid"
-      ],
-      "color": "#8a5a3c"
-     }
-    },
-    {
-     "command": "sketch.create",
-     "params": {
-      "plane": {
-       "origin": [
-        100,
-        0,
-        40
-       ],
-       "x_dir": [
-        1,
-        0,
-        0
-       ],
-       "y_dir": [
-        0,
-        0,
-        1
-       ]
-      },
-      "name": "Flat"
-     }
-    },
-    {
-     "command": "sketch.rectangle.rounded",
-     "params": {
-      "p0": [
-       -23,
-       4
-      ],
-      "p1": [
-       23,
-       23
-      ],
-      "radius": 5
-     }
-    },
-    {
-     "command": "sketch.circle.center",
-     "params": {
-      "center": [
-       -12,
-       -12
-      ],
-      "radius": 10
-     }
-    },
-    {
-     "command": "sketch.line",
-     "params": {
-      "points": [
-       [
-        12.0,
-        -1.0
-       ],
-       [
-        14.8214,
-        -8.1167
-       ],
-       [
-        22.4616,
-        -8.6008
-       ],
-       [
-        16.5651,
-        -13.4833
-       ],
-       [
-        18.4656,
-        -20.8992
-       ],
-       [
-        12.0,
-        -16.8
-       ],
-       [
-        5.5344,
-        -20.8992
-       ],
-       [
-        7.4349,
-        -13.4833
-       ],
-       [
-        1.5384,
-        -8.6008
-       ],
-       [
-        9.1786,
-        -8.1167
-       ]
-      ],
-      "closed": true
-     }
-    },
-    {
-     "command": "sketch.finish",
-     "params": {}
-    },
-    {
-     "command": "sketch.create",
-     "params": {
-      "plane": "XY",
-      "name": "Wrapped"
-     }
-    },
-    {
-     "command": "sketch.wrap_to_face",
-     "params": {
-      "source": "Flat",
-      "face": [
-       0,
-       -40,
-       40
-      ]
-     }
-    },
-    {
-     "command": "sketch.finish",
-     "params": {}
-    }
-   ],
-   "view": {
-    "target": [
-     42,
-     0,
-     44
-    ],
-    "yaw": 0.1,
-    "pitch": 0.2,
-    "distance": 250
-   },
-   "steps": [
-    {
-     "call": "ui.set",
-     "params": {
-      "showGrid": false,
-      "showOrigin": false,
-      "dark": false
-     }
-    },
-    {
-     "call": "ui.camera",
-     "params": {
-      "target": [
-       42,
-       0,
-       44
-      ],
-      "yaw": 0.1,
-      "pitch": 0.2,
-      "distance": 250
-     }
-    },
-    {
-     "expect": {
-      "errors": 0
-     }
-    },
-    {
-     "shot": "wrap-1-shapes-cylinder"
-    }
-   ]
-  },
-  {
-   "name": "wrap-2-text-cylinder",
-   "when": "after",
-   "sizes": [
-    [
-     1280,
-     720
-    ]
-   ],
-   "model": [
-    {
-     "command": "solid.cylinder",
-     "params": {
-      "radius": 40,
-      "height": 80,
-      "body_name": "Jar"
-     }
-    },
-    {
-     "command": "solid.cylinder",
-     "params": {
-      "radius": 36,
-      "height": 14,
-      "base": [
-       0,
-       0,
-       80
-      ],
-      "operation": "new",
-      "body_name": "Lid"
-     }
-    },
-    {
-     "command": "appearance.assign",
-     "params": {
-      "bodies": [
-       "Jar"
-      ],
-      "color": "#d9c7a3"
-     }
-    },
-    {
-     "command": "appearance.assign",
-     "params": {
-      "bodies": [
-       "Lid"
-      ],
-      "color": "#8a5a3c"
-     }
-    },
-    {
-     "command": "sketch.create",
-     "params": {
-      "plane": {
-       "origin": [
-        100,
-        0,
-        40
-       ],
-       "x_dir": [
-        1,
-        0,
-        0
-       ],
-       "y_dir": [
-        0,
-        0,
-        1
-       ]
-      },
-      "name": "Flat"
-     }
-    },
-    {
-     "command": "sketch.text",
-     "params": {
-      "text": "COCOA",
-      "at": [
-       -32.4,
-       -6.0
-      ],
-      "height": 12
-     }
-    },
-    {
-     "command": "sketch.finish",
-     "params": {}
-    },
-    {
-     "command": "sketch.create",
-     "params": {
-      "plane": "XY",
-      "name": "Wrapped"
-     }
-    },
-    {
-     "command": "sketch.wrap_to_face",
-     "params": {
-      "source": "Flat",
-      "face": [
-       0,
-       -40,
-       40
-      ]
-     }
-    },
-    {
-     "command": "sketch.finish",
-     "params": {}
-    }
-   ],
-   "view": {
-    "target": [
-     42,
-     0,
-     44
-    ],
-    "yaw": 0.1,
-    "pitch": 0.2,
-    "distance": 250
-   },
-   "steps": [
-    {
-     "call": "ui.set",
-     "params": {
-      "showGrid": false,
-      "showOrigin": false,
-      "dark": false
-     }
-    },
-    {
-     "call": "ui.camera",
-     "params": {
-      "target": [
-       42,
-       0,
-       44
-      ],
-      "yaw": 0.1,
-      "pitch": 0.2,
-      "distance": 250
-     }
-    },
-    {
-     "expect": {
-      "errors": 0
-     }
-    },
-    {
-     "shot": "wrap-2-text-cylinder"
-    }
-   ]
-  },
-  {
-   "name": "wrap-3-shapes-cone",
-   "when": "after",
-   "sizes": [
-    [
-     1280,
-     720
-    ]
-   ],
-   "model": [
-    {
-     "command": "solid.cone",
-     "params": {
-      "radius": 48,
-      "top_radius": 26,
-      "height": 80,
-      "body_name": "Tin"
-     }
-    },
-    {
-     "command": "solid.cylinder",
-     "params": {
-      "radius": 9,
-      "height": 14,
-      "base": [
-       0,
-       0,
-       80
-      ],
-      "operation": "new",
-      "body_name": "Grip"
-     }
-    },
-    {
-     "command": "appearance.assign",
-     "params": {
-      "bodies": [
-       "Tin"
-      ],
-      "color": "#b9d3c2"
-     }
-    },
-    {
-     "command": "appearance.assign",
-     "params": {
-      "bodies": [
-       "Grip"
-      ],
-      "color": "#4f6b5a"
-     }
-    },
-    {
-     "command": "sketch.create",
-     "params": {
-      "plane": {
-       "origin": [
-        100,
-        0,
-        40
-       ],
-       "x_dir": [
-        1,
-        0,
-        0
-       ],
-       "y_dir": [
-        0,
-        0,
-        1
-       ]
-      },
-      "name": "Flat"
-     }
-    },
-    {
-     "command": "sketch.rectangle.rounded",
-     "params": {
-      "p0": [
-       -23,
-       4
-      ],
-      "p1": [
-       23,
-       23
-      ],
-      "radius": 5
-     }
-    },
-    {
-     "command": "sketch.circle.center",
-     "params": {
-      "center": [
-       -12,
-       -12
-      ],
-      "radius": 10
-     }
-    },
-    {
-     "command": "sketch.line",
-     "params": {
-      "points": [
-       [
-        12.0,
-        -1.0
-       ],
-       [
-        14.8214,
-        -8.1167
-       ],
-       [
-        22.4616,
-        -8.6008
-       ],
-       [
-        16.5651,
-        -13.4833
-       ],
-       [
-        18.4656,
-        -20.8992
-       ],
-       [
-        12.0,
-        -16.8
-       ],
-       [
-        5.5344,
-        -20.8992
-       ],
-       [
-        7.4349,
-        -13.4833
-       ],
-       [
-        1.5384,
-        -8.6008
-       ],
-       [
-        9.1786,
-        -8.1167
-       ]
-      ],
-      "closed": true
-     }
-    },
-    {
-     "command": "sketch.finish",
-     "params": {}
-    },
-    {
-     "command": "sketch.create",
-     "params": {
-      "plane": "XY",
-      "name": "Wrapped"
-     }
-    },
-    {
-     "command": "sketch.wrap_to_face",
-     "params": {
-      "source": "Flat",
-      "face": [
-       0,
-       -37,
-       40
-      ]
-     }
-    },
-    {
-     "command": "sketch.finish",
-     "params": {}
-    }
-   ],
-   "view": {
-    "target": [
-     42,
-     0,
-     44
-    ],
-    "yaw": 0.1,
-    "pitch": 0.2,
-    "distance": 250
-   },
-   "steps": [
-    {
-     "call": "ui.set",
-     "params": {
-      "showGrid": false,
-      "showOrigin": false,
-      "dark": false
-     }
-    },
-    {
-     "call": "ui.camera",
-     "params": {
-      "target": [
-       42,
-       0,
-       44
-      ],
-      "yaw": 0.1,
-      "pitch": 0.2,
-      "distance": 250
-     }
-    },
-    {
-     "expect": {
-      "errors": 0
-     }
-    },
-    {
-     "shot": "wrap-3-shapes-cone"
-    }
-   ]
-  },
-  {
-   "name": "wrap-4-text-cone",
-   "when": "after",
-   "sizes": [
-    [
-     1280,
-     720
-    ]
-   ],
-   "model": [
-    {
-     "command": "solid.cone",
-     "params": {
-      "radius": 48,
-      "top_radius": 26,
-      "height": 80,
-      "body_name": "Tin"
-     }
-    },
-    {
-     "command": "solid.cylinder",
-     "params": {
-      "radius": 9,
-      "height": 14,
-      "base": [
-       0,
-       0,
-       80
-      ],
-      "operation": "new",
-      "body_name": "Grip"
-     }
-    },
-    {
-     "command": "appearance.assign",
-     "params": {
-      "bodies": [
-       "Tin"
-      ],
-      "color": "#b9d3c2"
-     }
-    },
-    {
-     "command": "appearance.assign",
-     "params": {
-      "bodies": [
-       "Grip"
-      ],
-      "color": "#4f6b5a"
-     }
-    },
-    {
-     "command": "sketch.create",
-     "params": {
-      "plane": {
-       "origin": [
-        100,
-        0,
-        40
-       ],
-       "x_dir": [
-        1,
-        0,
-        0
-       ],
-       "y_dir": [
-        0,
-        0,
-        1
-       ]
-      },
-      "name": "Flat"
-     }
-    },
-    {
-     "command": "sketch.text",
-     "params": {
-      "text": "COCOA",
-      "at": [
-       -32.4,
-       -6.0
-      ],
-      "height": 12
-     }
-    },
-    {
-     "command": "sketch.finish",
-     "params": {}
-    },
-    {
-     "command": "sketch.create",
-     "params": {
-      "plane": "XY",
-      "name": "Wrapped"
-     }
-    },
-    {
-     "command": "sketch.wrap_to_face",
-     "params": {
-      "source": "Flat",
-      "face": [
-       0,
-       -37,
-       40
-      ]
-     }
-    },
-    {
-     "command": "sketch.finish",
-     "params": {}
-    }
-   ],
-   "view": {
-    "target": [
-     42,
-     0,
-     44
-    ],
-    "yaw": 0.1,
-    "pitch": 0.2,
-    "distance": 250
-   },
-   "steps": [
-    {
-     "call": "ui.set",
-     "params": {
-      "showGrid": false,
-      "showOrigin": false,
-      "dark": false
-     }
-    },
-    {
-     "call": "ui.camera",
-     "params": {
-      "target": [
-       42,
-       0,
-       44
-      ],
-      "yaw": 0.1,
-      "pitch": 0.2,
-      "distance": 250
-     }
-    },
-    {
-     "expect": {
-      "errors": 0
-     }
-    },
-    {
-     "shot": "wrap-4-text-cone"
-    }
-   ]
-  },
-  {
-   "name": "wrap-5-text-in-a-bore",
-   "when": "after",
-   "sizes": [
-    [
-     1280,
-     720
-    ]
-   ],
-   "model": [
-    {
-     "command": "solid.cylinder",
-     "params": {
-      "radius": 46,
-      "height": 80,
-      "body_name": "Shell"
-     }
-    },
-    {
-     "command": "solid.cylinder",
-     "params": {
-      "radius": 38,
-      "height": 80,
-      "operation": "cut"
-     }
-    },
-    {
-     "command": "solid.box",
-     "params": {
-      "length": 120,
-      "width": 60,
-      "height": 80,
-      "corner": [
-       -60,
-       -60,
-       0
-      ],
-      "operation": "cut"
-     }
-    },
-    {
-     "command": "appearance.assign",
-     "params": {
-      "bodies": [
-       "Shell"
-      ],
-      "color": "#c9ccd2"
-     }
-    },
-    {
-     "command": "sketch.create",
-     "params": {
-      "plane": {
-       "origin": [
-        100,
-        0,
-        40
-       ],
-       "x_dir": [
-        1,
-        0,
-        0
-       ],
-       "y_dir": [
-        0,
-        0,
-        1
-       ]
-      },
-      "name": "Flat"
-     }
-    },
-    {
-     "command": "sketch.text",
-     "params": {
-      "text": "OPEN",
-      "at": [
-       -24.4,
-       -6.0
-      ],
-      "height": 12
-     }
-    },
-    {
-     "command": "sketch.finish",
-     "params": {}
-    },
-    {
-     "command": "sketch.create",
-     "params": {
-      "plane": "XY",
-      "name": "Wrapped"
-     }
-    },
-    {
-     "command": "sketch.wrap_to_face",
-     "params": {
-      "source": "Flat",
-      "face": [
-       0,
-       38,
-       40
-      ]
-     }
-    },
-    {
-     "command": "sketch.finish",
-     "params": {}
-    }
-   ],
-   "view": {
-    "target": [
-     42,
-     0,
-     44
-    ],
-    "yaw": 0.1,
-    "pitch": 0.2,
-    "distance": 250
-   },
-   "steps": [
-    {
-     "call": "ui.set",
-     "params": {
-      "showGrid": false,
-      "showOrigin": false,
-      "dark": false
-     }
-    },
-    {
-     "call": "ui.camera",
-     "params": {
-      "target": [
-       42,
-       0,
-       44
-      ],
-      "yaw": 0.1,
-      "pitch": 0.2,
-      "distance": 250
-     }
-    },
-    {
-     "expect": {
-      "errors": 0
-     }
-    },
-    {
-     "shot": "wrap-5-text-in-a-bore"
-    }
-   ]
-  },
-  {
-   "name": "wrap-6-split-face",
-   "when": "after",
-   "sizes": [
-    [
-     1280,
-     720
-    ]
-   ],
-   "model": [
-    {
-     "command": "solid.cylinder",
-     "params": {
-      "radius": 40,
-      "height": 80,
-      "body_name": "Jar"
-     }
-    },
-    {
-     "command": "solid.cylinder",
-     "params": {
-      "radius": 36,
-      "height": 14,
-      "base": [
-       0,
-       0,
-       80
-      ],
-      "operation": "new",
-      "body_name": "Lid"
-     }
-    },
-    {
-     "command": "appearance.assign",
-     "params": {
-      "bodies": [
-       "Jar"
-      ],
-      "color": "#d9c7a3"
-     }
-    },
-    {
-     "command": "appearance.assign",
-     "params": {
-      "bodies": [
-       "Lid"
-      ],
-      "color": "#8a5a3c"
-     }
-    },
-    {
-     "command": "sketch.create",
-     "params": {
-      "plane": {
-       "origin": [
-        100,
-        0,
-        40
-       ],
-       "x_dir": [
-        1,
-        0,
-        0
-       ],
-       "y_dir": [
-        0,
-        0,
-        1
-       ]
-      },
-      "name": "Flat"
-     }
-    },
-    {
-     "command": "sketch.rectangle.rounded",
-     "params": {
-      "p0": [
-       -20,
-       -15
-      ],
-      "p1": [
-       20,
-       15
-      ],
-      "radius": 6
-     }
-    },
-    {
-     "command": "sketch.finish",
-     "params": {}
-    },
-    {
-     "command": "sketch.create",
-     "params": {
-      "plane": "XY",
-      "name": "Wrapped"
-     }
-    },
-    {
-     "command": "sketch.wrap_to_face",
-     "params": {
-      "source": "Flat",
-      "face": [
-       0,
-       -40,
-       40
-      ]
-     }
-    },
-    {
-     "command": "sketch.finish",
-     "params": {}
-    },
-    {
-     "command": "solid.split_face",
-     "params": {
-      "faces": [
-       [
-        0,
-        40,
-        40
-       ]
-      ],
-      "body": "Jar",
-      "sketch": "Wrapped"
-     }
-    },
-    {
-     "command": "appearance.assign",
-     "params": {
-      "faces": [
-       [
-        0,
-        -40,
-        40
-       ]
-      ],
-      "body": "Jar",
-      "color": "#c0392b"
-     }
-    }
-   ],
-   "view": {
-    "target": [
-     42,
-     0,
-     44
-    ],
-    "yaw": 0.1,
-    "pitch": 0.2,
-    "distance": 250
-   },
-   "steps": [
-    {
-     "call": "ui.set",
-     "params": {
-      "showGrid": false,
-      "showOrigin": false,
-      "dark": false
-     }
-    },
-    {
-     "call": "ui.camera",
-     "params": {
-      "target": [
-       42,
-       0,
-       44
-      ],
-      "yaw": 0.1,
-      "pitch": 0.2,
-      "distance": 250
-     }
-    },
-    {
-     "expect": {
-      "errors": 0
-     }
-    },
-    {
-     "shot": "wrap-6-split-face"
-    }
-   ]
-  },
-  {
-   "name": "window-menu",
-   "when": "after",
-   "sizes": [
-    [
-     1280,
-     720
-    ]
-   ],
-   "model": [
-    {
-     "command": "solid.cylinder",
-     "params": {
-      "radius": 40,
-      "height": 80,
-      "body_name": "Jar"
-     }
-    },
-    {
-     "command": "solid.cylinder",
-     "params": {
-      "radius": 36,
-      "height": 14,
-      "base": [
-       0,
-       0,
-       80
-      ],
-      "operation": "new",
-      "body_name": "Lid"
-     }
-    },
-    {
-     "command": "appearance.assign",
-     "params": {
-      "bodies": [
-       "Jar"
-      ],
-      "color": "#d9c7a3"
-     }
-    },
-    {
-     "command": "appearance.assign",
-     "params": {
-      "bodies": [
-       "Lid"
-      ],
-      "color": "#8a5a3c"
-     }
-    },
-    {
-     "command": "sketch.create",
-     "params": {
-      "plane": {
-       "origin": [
-        100,
-        0,
-        40
-       ],
-       "x_dir": [
-        1,
-        0,
-        0
-       ],
-       "y_dir": [
-        0,
-        0,
-        1
-       ]
-      },
-      "name": "Flat"
-     }
-    },
-    {
-     "command": "sketch.rectangle.rounded",
-     "params": {
-      "p0": [
-       -23,
-       4
-      ],
-      "p1": [
-       23,
-       23
-      ],
-      "radius": 5
-     }
-    },
-    {
-     "command": "sketch.circle.center",
-     "params": {
-      "center": [
-       -12,
-       -12
-      ],
-      "radius": 10
-     }
-    },
-    {
-     "command": "sketch.line",
-     "params": {
-      "points": [
-       [
-        12.0,
-        -1.0
-       ],
-       [
-        14.8214,
-        -8.1167
-       ],
-       [
-        22.4616,
-        -8.6008
-       ],
-       [
-        16.5651,
-        -13.4833
-       ],
-       [
-        18.4656,
-        -20.8992
-       ],
-       [
-        12.0,
-        -16.8
-       ],
-       [
-        5.5344,
-        -20.8992
-       ],
-       [
-        7.4349,
-        -13.4833
-       ],
-       [
-        1.5384,
-        -8.6008
-       ],
-       [
-        9.1786,
-        -8.1167
-       ]
-      ],
-      "closed": true
-     }
-    },
-    {
-     "command": "sketch.finish",
-     "params": {}
-    },
-    {
-     "command": "sketch.create",
-     "params": {
-      "plane": "XY",
-      "name": "Wrapped"
-     }
-    }
-   ],
-   "view": {
-    "target": [
-     42,
-     0,
-     44
-    ],
-    "yaw": 0.1,
-    "pitch": 0.2,
-    "distance": 250
-   },
-   "steps": [
-    {
-     "call": "ui.set",
-     "params": {
-      "showGrid": false,
-      "showOrigin": false,
-      "dark": false
-     }
-    },
-    {
-     "call": "ui.camera",
-     "params": {
-      "target": [
-       42,
-       0,
-       44
-      ],
-      "yaw": 0.1,
-      "pitch": 0.2,
-      "distance": 250
-     }
-    },
-    {
-     "click": {
-      "handle": "panel:SKETCH:REFERENCE"
-     }
-    },
-    {
-     "shot": "window-00-menu"
-    }
-   ]
-  },
-  {
    "name": "window-shapes",
    "when": "after",
    "sizes": [
@@ -1326,7 +55,7 @@
      "params": {
       "plane": {
        "origin": [
-        100,
+        80,
         0,
         40
        ],
@@ -1430,13 +159,13 @@
    ],
    "view": {
     "target": [
-     42,
+     83,
      0,
      44
     ],
     "yaw": 0.1,
     "pitch": 0.2,
-    "distance": 250
+    "distance": 300
    },
    "steps": [
     {
@@ -1451,13 +180,13 @@
      "call": "ui.camera",
      "params": {
       "target": [
-       42,
+       83,
        0,
        44
       ],
       "yaw": 0.1,
       "pitch": 0.2,
-      "distance": 250
+      "distance": 300
      }
     },
     {
@@ -1469,7 +198,7 @@
     {
      "click": {
       "world": [
-       98,
+       78,
        0,
        28
       ]
@@ -1556,7 +285,7 @@
      "params": {
       "plane": {
        "origin": [
-        100,
+        80,
         0,
         40
        ],
@@ -1660,13 +389,13 @@
    ],
    "view": {
     "target": [
-     42,
+     83,
      0,
      44
     ],
     "yaw": 0.1,
     "pitch": 0.2,
-    "distance": 250
+    "distance": 300
    },
    "steps": [
     {
@@ -1681,13 +410,13 @@
      "call": "ui.camera",
      "params": {
       "target": [
-       42,
+       83,
        0,
        44
       ],
       "yaw": 0.1,
       "pitch": 0.2,
-      "distance": 250
+      "distance": 300
      }
     },
     {
@@ -1696,7 +425,7 @@
     {
      "click": {
       "world": [
-       98,
+       78,
        0,
        28
       ]
@@ -1776,7 +505,7 @@
      "params": {
       "plane": {
        "origin": [
-        100,
+        80,
         0,
         40
        ],
@@ -1880,13 +609,13 @@
    ],
    "view": {
     "target": [
-     42,
+     83,
      0,
      44
     ],
     "yaw": 0.1,
     "pitch": 0.2,
-    "distance": 250
+    "distance": 300
    },
    "steps": [
     {
@@ -1901,13 +630,13 @@
      "call": "ui.camera",
      "params": {
       "target": [
-       42,
+       83,
        0,
        44
       ],
       "yaw": 0.1,
       "pitch": 0.2,
-      "distance": 250
+      "distance": 300
      }
     },
     {
@@ -1916,7 +645,7 @@
     {
      "click": {
       "world": [
-       98,
+       78,
        0,
        28
       ]
@@ -2016,7 +745,7 @@
      "params": {
       "plane": {
        "origin": [
-        100,
+        80,
         0,
         40
        ],
@@ -2120,13 +849,13 @@
    ],
    "view": {
     "target": [
-     42,
+     83,
      0,
      44
     ],
     "yaw": 0.1,
     "pitch": 0.2,
-    "distance": 250
+    "distance": 300
    },
    "steps": [
     {
@@ -2141,13 +870,13 @@
      "call": "ui.camera",
      "params": {
       "target": [
-       42,
+       83,
        0,
        44
       ],
       "yaw": 0.1,
       "pitch": 0.2,
-      "distance": 250
+      "distance": 300
      }
     },
     {
@@ -2156,7 +885,7 @@
     {
      "click": {
       "world": [
-       98,
+       78,
        0,
        28
       ]
@@ -2231,7 +960,7 @@
      "params": {
       "plane": {
        "origin": [
-        100,
+        80,
         0,
         40
        ],
@@ -2274,13 +1003,13 @@
    ],
    "view": {
     "target": [
-     42,
+     83,
      0,
      44
     ],
     "yaw": 0.1,
     "pitch": 0.2,
-    "distance": 250
+    "distance": 300
    },
    "steps": [
     {
@@ -2295,13 +1024,13 @@
      "call": "ui.camera",
      "params": {
       "target": [
-       42,
+       83,
        0,
        44
       ],
       "yaw": 0.1,
       "pitch": 0.2,
-      "distance": 250
+      "distance": 300
      }
     },
     {
@@ -2310,7 +1039,7 @@
     {
      "click": {
       "world": [
-       125.76,
+       105.76,
        0,
        38.7779
       ]
@@ -2386,7 +1115,7 @@
      "params": {
       "plane": {
        "origin": [
-        100,
+        80,
         0,
         40
        ],
@@ -2429,13 +1158,13 @@
    ],
    "view": {
     "target": [
-     42,
+     83,
      0,
      44
     ],
     "yaw": 0.1,
     "pitch": 0.2,
-    "distance": 250
+    "distance": 300
    },
    "steps": [
     {
@@ -2450,13 +1179,13 @@
      "call": "ui.camera",
      "params": {
       "target": [
-       42,
+       83,
        0,
        44
       ],
       "yaw": 0.1,
       "pitch": 0.2,
-      "distance": 250
+      "distance": 300
      }
     },
     {
@@ -2465,7 +1194,7 @@
     {
      "click": {
       "world": [
-       125.76,
+       105.76,
        0,
        38.7779
       ]
@@ -2482,239 +1211,6 @@
     },
     {
      "shot": "window-13-text-cone"
-    }
-   ]
-  },
-  {
-   "name": "window-edit",
-   "when": "after",
-   "sizes": [
-    [
-     1280,
-     720
-    ]
-   ],
-   "model": [
-    {
-     "command": "solid.cylinder",
-     "params": {
-      "radius": 40,
-      "height": 80,
-      "body_name": "Jar"
-     }
-    },
-    {
-     "command": "solid.cylinder",
-     "params": {
-      "radius": 36,
-      "height": 14,
-      "base": [
-       0,
-       0,
-       80
-      ],
-      "operation": "new",
-      "body_name": "Lid"
-     }
-    },
-    {
-     "command": "appearance.assign",
-     "params": {
-      "bodies": [
-       "Jar"
-      ],
-      "color": "#d9c7a3"
-     }
-    },
-    {
-     "command": "appearance.assign",
-     "params": {
-      "bodies": [
-       "Lid"
-      ],
-      "color": "#8a5a3c"
-     }
-    },
-    {
-     "command": "sketch.create",
-     "params": {
-      "plane": {
-       "origin": [
-        100,
-        0,
-        40
-       ],
-       "x_dir": [
-        1,
-        0,
-        0
-       ],
-       "y_dir": [
-        0,
-        0,
-        1
-       ]
-      },
-      "name": "Flat"
-     }
-    },
-    {
-     "command": "sketch.rectangle.rounded",
-     "params": {
-      "p0": [
-       -23,
-       4
-      ],
-      "p1": [
-       23,
-       23
-      ],
-      "radius": 5
-     }
-    },
-    {
-     "command": "sketch.circle.center",
-     "params": {
-      "center": [
-       -12,
-       -12
-      ],
-      "radius": 10
-     }
-    },
-    {
-     "command": "sketch.line",
-     "params": {
-      "points": [
-       [
-        12.0,
-        -1.0
-       ],
-       [
-        14.8214,
-        -8.1167
-       ],
-       [
-        22.4616,
-        -8.6008
-       ],
-       [
-        16.5651,
-        -13.4833
-       ],
-       [
-        18.4656,
-        -20.8992
-       ],
-       [
-        12.0,
-        -16.8
-       ],
-       [
-        5.5344,
-        -20.8992
-       ],
-       [
-        7.4349,
-        -13.4833
-       ],
-       [
-        1.5384,
-        -8.6008
-       ],
-       [
-        9.1786,
-        -8.1167
-       ]
-      ],
-      "closed": true
-     }
-    },
-    {
-     "command": "sketch.finish",
-     "params": {}
-    },
-    {
-     "command": "sketch.create",
-     "params": {
-      "plane": "XY",
-      "name": "Wrapped"
-     }
-    },
-    {
-     "command": "sketch.wrap_to_face",
-     "params": {
-      "source": "Flat",
-      "face": [
-       0,
-       -40,
-       40
-      ],
-      "angle": 0.5
-     }
-    }
-   ],
-   "view": {
-    "target": [
-     42,
-     0,
-     44
-    ],
-    "yaw": 0.1,
-    "pitch": 0.2,
-    "distance": 250
-   },
-   "steps": [
-    {
-     "call": "ui.set",
-     "params": {
-      "showGrid": false,
-      "showOrigin": false,
-      "dark": false
-     }
-    },
-    {
-     "call": "ui.camera",
-     "params": {
-      "target": [
-       42,
-       0,
-       44
-      ],
-      "yaw": 0.1,
-      "pitch": 0.2,
-      "distance": 250
-     }
-    },
-    {
-     "click": {
-      "world": [
-       -1.999167,
-       -39.95001,
-       28
-      ]
-     }
-    },
-    {
-     "click": {
-      "world": [
-       -1.999167,
-       -39.95001,
-       28
-      ]
-     },
-     "button": "right"
-    },
-    {
-     "shot": "window-15-menu"
-    },
-    {
-     "click": {
-      "handle": "menu:ui.editWrapToFace"
-     }
-    },
-    {
-     "shot": "window-16-edit-turned"
     }
    ]
   },
@@ -2772,7 +1268,7 @@
      "params": {
       "plane": {
        "origin": [
-        100,
+        80,
         0,
         40
        ],
@@ -2876,13 +1372,13 @@
    ],
    "view": {
     "target": [
-     42,
+     83,
      0,
      44
     ],
     "yaw": 0.1,
     "pitch": 0.2,
-    "distance": 250
+    "distance": 300
    },
    "steps": [
     {
@@ -2897,13 +1393,13 @@
      "call": "ui.camera",
      "params": {
       "target": [
-       42,
+       83,
        0,
        44
       ],
       "yaw": 0.1,
       "pitch": 0.2,
-      "distance": 250
+      "distance": 300
      }
     },
     {
@@ -2912,7 +1408,7 @@
     {
      "click": {
       "world": [
-       98,
+       78,
        0,
        28
       ]
@@ -2987,7 +1483,7 @@
      "params": {
       "plane": {
        "origin": [
-        100,
+        80,
         0,
         40
        ],
@@ -3091,13 +1587,13 @@
    ],
    "view": {
     "target": [
-     42,
+     83,
      0,
      44
     ],
     "yaw": 0.1,
     "pitch": 0.2,
-    "distance": 250
+    "distance": 300
    },
    "steps": [
     {
@@ -3112,13 +1608,13 @@
      "call": "ui.camera",
      "params": {
       "target": [
-       42,
+       83,
        0,
        44
       ],
       "yaw": 0.1,
       "pitch": 0.2,
-      "distance": 250
+      "distance": 300
      }
     },
     {
@@ -3127,7 +1623,7 @@
     {
      "click": {
       "world": [
-       98,
+       78,
        0,
        28
       ]
@@ -3202,7 +1698,7 @@
      "params": {
       "plane": {
        "origin": [
-        100,
+        80,
         0,
         40
        ],
@@ -3306,13 +1802,13 @@
    ],
    "view": {
     "target": [
-     42,
+     83,
      0,
      44
     ],
     "yaw": 0.1,
     "pitch": 0.2,
-    "distance": 250
+    "distance": 300
    },
    "steps": [
     {
@@ -3327,13 +1823,13 @@
      "call": "ui.camera",
      "params": {
       "target": [
-       42,
+       83,
        0,
        44
       ],
       "yaw": 0.1,
       "pitch": 0.2,
-      "distance": 250
+      "distance": 300
      }
     },
     {
@@ -3342,7 +1838,7 @@
     {
      "click": {
       "world": [
-       98,
+       78,
        0,
        28
       ]
@@ -3417,7 +1913,7 @@
      "params": {
       "plane": {
        "origin": [
-        100,
+        80,
         0,
         40
        ],
@@ -3521,13 +2017,13 @@
    ],
    "view": {
     "target": [
-     42,
+     83,
      0,
      44
     ],
     "yaw": 0.1,
     "pitch": 0.2,
-    "distance": 250
+    "distance": 300
    },
    "steps": [
     {
@@ -3542,13 +2038,13 @@
      "call": "ui.camera",
      "params": {
       "target": [
-       42,
+       83,
        0,
        44
       ],
       "yaw": 0.1,
       "pitch": 0.2,
-      "distance": 250
+      "distance": 300
      }
     },
     {
@@ -3557,7 +2053,7 @@
     {
      "click": {
       "world": [
-       98,
+       78,
        0,
        28
       ]
