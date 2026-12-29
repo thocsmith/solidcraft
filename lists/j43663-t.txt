@@ -1,0 +1,7 @@
+eng-split|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::split_face
+eng-pat|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- split_face
+eng-script|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::script
+sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- geom::curve_sweep
+ksplit|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- split
+doc-fmt|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- format name_lookup
+ops-stray|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- stray_cuts
