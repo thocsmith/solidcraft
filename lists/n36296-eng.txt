@@ -1,0 +1,1 @@
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend shrink untrim

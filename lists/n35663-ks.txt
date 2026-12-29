@@ -1,0 +1,4 @@
+kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend side_extend
+ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- extend shrink untrim
+adapter|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend extend shrink untrim circular_rim circular_hole
+clip|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings
