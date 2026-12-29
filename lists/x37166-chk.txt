@@ -1,6 +1,12 @@
+chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+fmt|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
+clip-sc|sc|cargo clippy --workspace --all-targets --keep-going -- -D warnings
+clip|root|cargo clippy --workspace --all-targets --keep-going -- -D warnings
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
-fmt|root|cargo fmt --all --check
+panic|sc|bash ~/drafts-panic-sites.sh
 x-assets|root|cargo xtask assets
 x-icons|root|cargo xtask icons
 x-licences|root|cargo xtask licences --check
