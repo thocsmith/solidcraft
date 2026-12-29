@@ -1,0 +1,5 @@
+gate-sc4|sc|cargo check --workspace --all-targets --keep-going --message-format short
+gate-chk4|root|cargo check --workspace --all-targets --keep-going --message-format short
+fmt4|root|cargo fmt --all --check
+fmt-sc4|sc|cargo fmt --all --check
+clip-sc4|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings

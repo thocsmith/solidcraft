@@ -1,0 +1,5 @@
+ks-ext|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend splitface surface_trim seam_ends surfaces:: extend_crossing
+rv|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions trim extend
+opsl|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- stop:: extend:: split:: seam_ends an_edge_meets_a_curve an_edge_without_a_curve_is_named
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- eval_surface surface:: extend trim
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings

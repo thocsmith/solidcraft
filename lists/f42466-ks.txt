@@ -1,0 +1,2 @@
+kern3|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend splitface surface_trim surface_split
+fmt3|root|cargo fmt --all --check

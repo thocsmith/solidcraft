@@ -1,0 +1,9 @@
+sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- surface::mid_joint:: surface::mid_outline:: heal::stitch::
+sc-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- mid_joint mid_outline stitch
+sc-stitch|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- stitch::
+smlib|root|cargo test -p solidcraft-smlib --no-fail-fast
+kern|root|cargo test -p solidcraft-kernel --no-default-features --lib --no-fail-fast -- midsurface
+rv|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions
+stitch|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- stitch
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- midsurface
+clip|root|cargo clippy -p solidcraft-smlib -p solidcraft-doc -p solidcraft-kernel -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets -- -D warnings
