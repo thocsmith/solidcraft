@@ -1,2 +1,0 @@
-kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend_ends_tests surface_extend surface_trim splitface seam_ends intersection
-clip|root|cargo clippy -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-sketch -p solidcraft-doc -p solidcraft-engine --all-targets --keep-going -- -D warnings

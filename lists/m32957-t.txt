@@ -1,0 +1,9 @@
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- offset_definition_saved cmd::sketch_project an_offset_is_exact_at_any_tolerance schema::
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema surface_offset intersection
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- project
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_offset
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets --keep-going -- -D warnings
+red-out|root|sed -i 's/if offset_faces_left_out { format!("{nothing}: {OFFSET_FACE_ALONE}") } else { nothing }/nothing/' crates/doc/src/project.rs && test $(git diff --numstat | cut -f1) = 1
+red-build|root|cargo test -p solidcraft-engine --lib --no-run
+red-nothing-MUST-FAIL|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- a_saved_crossing_left_with_nothing_says_how
+red-back|root|git restore .

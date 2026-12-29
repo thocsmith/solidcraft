@@ -1,1 +1,0 @@
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend_cut_the_other_leg_off_saved cmd::surface:: mutual_trim surface_fillet surface_chamfer trim_three both_short
