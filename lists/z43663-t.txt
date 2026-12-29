@@ -1,0 +1,3 @@
+eng-split|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::split_face
+eng-script|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::script
+doc-fmt|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- format name_lookup
