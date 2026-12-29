@@ -1,5 +1,0 @@
-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-fmt|root|cargo fmt --all --check
-fmt-sc|sc|cargo fmt --all --check
-clip-sc|sc|cargo clippy --workspace --all-targets --keep-going -- -D warnings

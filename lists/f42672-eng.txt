@@ -1,1 +1,0 @@
-eng4|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- up_to cut_the_other_leg scaled_flat_tool_saved

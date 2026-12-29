@@ -1,1 +1,0 @@
-eng|root|cargo test -p solidcraft-engine --lib --test integration --no-fail-fast -- cmd::surface:: schema extend trim _saved saved_by tangent curvature blend_fit --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack

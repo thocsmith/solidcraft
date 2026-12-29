@@ -1,2 +1,0 @@
-lists|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- mutual_trim_of_three a_trim_of_three trim_three_kept both_short four_sheets
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend_cut_the_other_leg_off_saved cmd::surface:: surface_extend mutual_trim surface_fillet surface_chamfer trim_three saved blend_fit

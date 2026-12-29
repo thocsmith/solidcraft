@@ -1,3 +1,0 @@
-kern1|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend splitface surface_trim surface_split
-clip1|root|cargo clippy -p solidcraft-kernel-api -p solidcraft-smlib -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets --keep-going -- -D warnings
-rv1|root|bash scripts/test-result-versions-pending.sh
