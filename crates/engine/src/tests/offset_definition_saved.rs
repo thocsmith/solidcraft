@@ -798,6 +798,56 @@ fn a_mirror_of_saved_and_new_extrudes_takes_the_face_as_each_does() {
     });
 }
 
+/// A mirror of a Split Face, with the block it is on, takes the tool's offset face as that Split Face is
+/// marked (#31010 made such copies). [`CUTTER`]'s sheet thickened by 2, or a new offset of it by 2, splits
+/// the top of a block, the sheet of [`TWO_FACES_UNDER_THE_CUTTER`]: both faces, 48.8602 and twice half the
+/// rest of 90 of the lower one, or, by the thickened face with the Split Face marked as saved by 0.74.0,
+/// the upper face alone. The mirrored block has the same faces, and the mirror says so where the Split
+/// Face does. The block's other faces are 20 x 10 four times and 20 x 20.
+#[test]
+fn a_mirror_of_a_split_face_takes_the_face_as_the_split_face_does() {
+    let [upper, lower] = TWO_FACES_UNDER_THE_CUTTER;
+    let half = (90.0 - lower) / 2.0;
+    for (thickened, saved) in [(true, true), (true, false), (false, true)] {
+        following_designs(|| {
+            let mut s = Session::default();
+            Placed(false).wall(&mut s, "Arch", 0.0, &[CUTTER]);
+            if thickened {
+                run(&mut s, "surface.thicken", json!({"bodies": ["Arch"], "thickness": 2, "body_name": "Tool"}));
+            } else {
+                Placed(false).offset(&mut s, "Arch", "Tool", &[[0.0, 4.5, 10.0]]);
+            }
+            run(&mut s, "solid.box", json!({"corner": [-10, -5, -10], "length": 20, "width": 20, "height": 10, "body_name": "Block", "name": "Box"}));
+            let plane = json!({"origin": [0, -0.5, 0], "normal": [0, 1, 0]});
+            run(&mut s, "solid.split_face", json!({"body": "Block", "faces": [[0, -4, 0]], "plane": plane, "name": "Halves"}));
+            let tool = json!({"body": "Tool", "point": [0, 2.5, 10]});
+            run(&mut s, "solid.split_face", json!({"body": "Block", "faces": [[0, -4, 0], [0, 10, 0]], "tool": tool, "name": "Cut"}));
+            let mut design: Value = serde_json::from_str(&s.doc.to_json()).unwrap();
+            let cut = design["features"].as_array_mut().unwrap().iter_mut().find(|f| f["name"] == json!("Cut")).unwrap();
+            assert!(cut.get("offset_tool_as_reached").is_none(), "a new one has no mark");
+            if saved {
+                cut["offset_tool_as_reached"] = json!(true);
+            }
+            let mut s = Session::new(solidcraft_doc::Document::from_json(&design.to_string()).unwrap());
+            let plane = json!({"origin": [40, 0, 0], "normal": [1, 0, 0]});
+            let made = run(&mut s, "solid.mirror", json!({"features": ["Box", "Halves", "Cut"], "plane": plane, "name": "Mirror"}));
+            assert!(made["error"].is_null(), "{made}");
+            builds(&s);
+            let as_reached = thickened && saved;
+            let mut want = vec![upper, 310.0 - upper, 200.0, 200.0, 200.0, 200.0, 400.0];
+            want.extend(if as_reached { vec![90.0] } else { vec![lower, half, half] });
+            want.sort_by(f64::total_cmp);
+            let bodies: Vec<String> = s.model.state().bodies.iter().map(|b| b.name.clone()).filter(|b| b != "Arch" && b != "Tool").collect();
+            assert_eq!(bodies.len(), 2, "the block and its copy: {bodies:?}");
+            for body in &bodies {
+                let now = areas(&mut s, body);
+                assert!(are(&now, &want), "{body}, thickened {thickened}, saved {saved}: {now:?}, not {want:?}");
+            }
+            assert_eq!(["Cut", "Mirror"].map(|name| says_as_reached(&mut s, name)), [as_reached; 2], "thickened {thickened}, saved {saved}");
+        });
+    }
+}
+
 /// `offset-cuts-two-faces-0.73.0.sc`, saved by SolidCraft 0.73.0 (`solidcraft-cli run --save`):
 /// [`CUTTER`]'s sheet thickened by 2 ("Thick", whose inner face that release kept as an offset), and
 /// two sheets of [`TWO_FACES_UNDER_THE_CUTTER`]. A Trim by that face kept what is below it of

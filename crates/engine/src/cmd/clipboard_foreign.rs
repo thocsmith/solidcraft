@@ -425,6 +425,8 @@ pub(super) fn paste(s: &mut Session, p: &Value) -> Result<Value> {
             added.closed_surface_models = feature.closed_surface_models;
             // A copied cut takes a tool face that keeps its offset as its original does (#32919).
             added.offset_tool_as_reached = feature.offset_tool_as_reached;
+            // And its reading of units (#33773).
+            added.complex_unit_factors = feature.complex_unit_factors;
             // A pasted cut or join chooses anew which piece keeps a body's name (#29302).
             added.name_kept_by = solidcraft_doc::records_kept_piece(added).then(Vec::new);
             for name in &mut added.param_names {
