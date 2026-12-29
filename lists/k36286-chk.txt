@@ -1,0 +1,7 @@
+gate-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+stub|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+fmt|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
+clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine -p solidcraft-kernel-solidcore -p solidcraft-kernel-api -p solidcraft-kernel -p solidcraft-smlib --all-targets --keep-going -- -D warnings
+clip-sc|sc|cargo clippy -p cad-geom --all-targets --keep-going -- -D warnings
