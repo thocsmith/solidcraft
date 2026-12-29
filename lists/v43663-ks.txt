@@ -1,0 +1,5 @@
+sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- geom::curve_sweep
+ksplit|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- split
+doc-fmt|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- format name_lookup
+ops-stray|sc|cargo test -p solidcore-ops --test measure --no-fail-fast -- stray_cuts
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings

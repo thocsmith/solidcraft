@@ -1,0 +1,5 @@
+gate-co|root|git checkout -q --detach 0cbbf9423ffbdab59a21580af72aefe43f2fc793
+sketch|root|cargo test -p solidcraft-sketch --no-fail-fast
+wrap|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::cmd::sketch_wrap unit::cmd::sketch_helix unit::cmd::surface_offset unit::cmd::sketch_links unit::cmd::sketch_project
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- project clipboard clone
+eng-lib|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::sketch_project cmd::sketch_link cmd::sketch_3d cmd::surface_offset schema
