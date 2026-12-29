@@ -12271,6 +12271,54 @@ mod tests {
         at(&s, 200.0, 24.0, "face 2 alone");
     }
 
+    /// Two edits, one after the other: `L` of [`offset_distance_that_reads_the_first_picks_follows_it_through_a_reorder`],
+    /// face 1 by 2 and face 2 by twice that, with face 2's pick put first, which has it read face 1's own
+    /// distance by its name, and then face 1's pick taken away with the box left as it is. Face 2 alone,
+    /// 20 by 10 = 200, stays 4 out, at x = 24, its distance written out as twice 2 mm. So it does where the
+    /// design was saved and opened between the two, and again after the second edit is undone, which gives
+    /// face 1 back: 10 · (40 + 2 + 4) = 460.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn offset_distance_that_reads_another_picks_is_written_out_when_that_one_is_taken_away() {
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+        run(&mut s, "sketch.line", json!({"points": [[0, 0], [20, 0], [20, 20]]}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "surface.extrude", json!({"sketch": "S", "curves": ["l1", "l2"], "distance": 10, "body_name": "L"}));
+        let (one, two) = (json!([10, 0, 5]), json!([20, 10, 5]));
+        run(&mut s, "surface.offset", json!({"body": "L", "faces": [one, two], "distance": [2, 4], "body_name": "O", "name": "Off"}));
+        let made = s.doc.find_feature("Off").unwrap().param_names.clone();
+        run(&mut s, "parameters.change", json!({"name": made[2], "expression": format!("{} * 2", made[0])}));
+        // the box shows the first pick's distance as it is written
+        let shown = |s: &Session| {
+            let solidcraft_doc::FeatureKind::SurfaceOffset { distance, .. } = &s.doc.find_feature("Off").unwrap().kind else { panic!("an offset") };
+            distance.to_string()
+        };
+        let redefine = |s: &mut Session, faces: Value| {
+            let params = json!({"body": "L", "faces": faces, "distance": shown(s), "body_name": "O"});
+            run(s, "timeline.redefine", json!({"feature": "Off", "command": "surface.offset", "params": params}));
+        };
+        let at = |s: &Session, want: f64, what: &str| {
+            let b = solidcraft_kernel::measure(&s.world_state().unwrap().body("O").unwrap().body).unwrap().bbox;
+            assert!((area(s, "O") - want).abs() < 1e-9 && (b.max.x - 24.0).abs() < 1e-9, "{what}: {} and {b:?}", area(s, "O"));
+        };
+        redefine(&mut s, json!([two, one]));
+        at(&s, 460.0, "the other way round");
+        assert_eq!(shown(&s), format!("{} * 2", made[1]), "it reads face 1's own distance");
+        let opened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+        for (what, mut s) in [("in one session", s), ("opened between", opened)] {
+            at(&s, 460.0, what);
+            for time in ["once", "again"] {
+                redefine(&mut s, json!([two]));
+                at(&s, 200.0, &format!("{what}, {time}"));
+                assert!(solidcraft_doc::expr::references(&shown(&s)).is_empty(), "{what}, {time}: {}", shown(&s));
+                run(&mut s, "edit.undo", json!({}));
+                at(&s, 460.0, &format!("{what}, {time}, undone"));
+                assert_eq!(shown(&s), format!("{} * 2", made[1]), "{what}, {time}, undone");
+            }
+        }
+    }
+
     /// Distances per face save the sheet they are for also where the command names none (#34044): the one
     /// body the first pick lies on, so a design changed before the offset by a build that doesn't read
     /// them is seen to have another sheet there. `M` stands clear of `L`. Two sheets in one place leave it
@@ -14407,6 +14455,45 @@ mod tests {
         assert!((area(&s, "Sheet") - 529.0).abs() < 1e-9, "{}", area(&s, "Sheet"));
         let one = s.doc.find_feature("Each").unwrap();
         assert!(matches!(&one.kind, FeatureKind::SurfaceExtend { edge_distances, .. } if edge_distances.is_empty()), "{:?}", one.kind);
+    }
+
+    /// A distance of a Surface Extend that reads another edge's is written out when that edge's pick is taken
+    /// away (#34041). The 20 × 20 sheet, x = 20 by 5 and y = 20 by twice that: 25 × 30 = 750. With x = 20's
+    /// pick taken away and the box left as it is, y = 20 still goes by 10: 20 × 30 = 600. So it does after an
+    /// edit that put y = 20 first, and where the design was then saved and opened; undoing it gives 750. With
+    /// y = 20 by 4 at x = 0 rising to twice x = 20's 5, it is alone 400 + 20 · (4 + 10) / 2 = 540.
+    #[test]
+    fn extend_distance_that_reads_another_edges_is_written_out_when_that_one_is_taken_away() {
+        let (x, y) = (json!([20, 10, 0]), json!([10, 20, 0]));
+        let rising = json!({"sizes": [{"at": [0, 20, 0], "size": 4}, {"at": [20, 20, 0], "size": 9}]});
+        for (of_y, alone) in [(json!(9), 600.0), (rising, 540.0)] {
+            let mut s = Session::default();
+            sheet_20(&mut s);
+            run(&mut s, "surface.extend", json!({"body": "Sheet", "edges": [x, y], "distance": [5, of_y], "name": "Each"}));
+            let names = s.doc.find_feature("Each").unwrap().param_names.clone();
+            let own = names.iter().rfind(|name| !name.is_empty()).unwrap();
+            run(&mut s, "parameters.change", json!({"name": own, "expression": format!("{} * 2", names[0])}));
+            let both = area(&s, "Sheet");
+            assert!(of_y.is_object() || (both - 750.0).abs() < 1e-9, "{both}");
+            let edit = |s: &mut Session, edges: Value| {
+                // the box shows the first pick's distance
+                let FeatureKind::SurfaceExtend { distance, .. } = &s.doc.find_feature("Each").unwrap().kind else { panic!("an extension") };
+                let params = json!({"body": "Sheet", "edges": edges, "distance": distance.to_string()});
+                run(s, "timeline.redefine", json!({"feature": "Each", "command": "surface.extend", "params": params}));
+            };
+            edit(&mut s, json!([y]));
+            assert!((area(&s, "Sheet") - alone).abs() < 1e-9, "at once: {}", area(&s, "Sheet"));
+            run(&mut s, "edit.undo", json!({}));
+            edit(&mut s, json!([y, x]));
+            assert!((area(&s, "Sheet") - both).abs() < 1e-9, "the other way round: {}", area(&s, "Sheet"));
+            let opened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+            for (what, mut s) in [("in one session", s), ("opened between", opened)] {
+                edit(&mut s, json!([y]));
+                assert!((area(&s, "Sheet") - alone).abs() < 1e-9, "{what}: {}", area(&s, "Sheet"));
+                run(&mut s, "edit.undo", json!({}));
+                assert!((area(&s, "Sheet") - both).abs() < 1e-9, "{what}, undone: {}", area(&s, "Sheet"));
+            }
+        }
     }
 
     /// Edit Feature of a Surface Extend with a distance per edge (#34041): the window gives the
@@ -16848,6 +16935,163 @@ mod tests {
                     assert!((area(&s, name) - want).abs() < 1e-6 * want, "{order:?} x {side}: {name} {} against {want}", area(&s, name));
                 }
                 assert!(out["warning"].is_null(), "{order:?} x {side}: {out}");
+            }
+        }
+    }
+
+    /// The sheets of [`mutual_trim_of_three_extends_an_arch_at_both_ends_before_it_is_cut`], the arch
+    /// about z = `centre` from `from` to `to` degrees and the floor out to ±`half`, trimmed in `order` with `extend`,
+    /// keeping what lies at x > 0 (`side` 1) or x < 0 of the arch and the floor and the wall between
+    /// the two: what the trim said, and the three areas.
+    fn arch_floor_and_wall(centre: f64, [from, to]: [f64; 2], half: f64, side: f64, order: [usize; 3]) -> (serde_json::Value, [f64; 3]) {
+        let names = ["Arch", "Floor", "Wall"];
+        let keeps = [json!([4.0 * side, 5, centre + 3.0]), json!([2.0 * side, 5, 0]), json!([0, 5, 3])];
+        let mut s = Session::default();
+        let plane = json!({"origin": [0, 8, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]});
+        run(&mut s, "sketch.create", json!({"name": "SArch", "plane": plane}));
+        let start = [5.0 * from.to_radians().det_cos(), centre + 5.0 * from.to_radians().det_sin()];
+        run(&mut s, "sketch.arc.center_point", json!({"center": [0, centre], "start": start, "sweep": to - from, "id": "g1"}));
+        run(&mut s, "sketch.finish", json!({}));
+        for (name, ends) in [("Floor", [[-half, 0.0], [half, 0.0]]), ("Wall", [[0.0, -3.0], [0.0, 10.0]])] {
+            run(&mut s, "sketch.create", json!({"name": format!("S{name}"), "plane": plane}));
+            run(&mut s, "sketch.line", json!({"points": ends, "ids": ["g1"]}));
+            run(&mut s, "sketch.finish", json!({}));
+        }
+        for name in names {
+            run(&mut s, "surface.extrude", json!({"sketch": format!("S{name}"), "curves": ["g1"], "distance": 6, "body_name": name}));
+        }
+        let [body, with @ ..] = order;
+        let trim = json!({
+            "body": names[body], "keep": keeps[body], "with": with.map(|k| names[k]), "keep_with": with.map(|k| keeps[k].clone()),
+            "extend": true,
+        });
+        let said = run(&mut s, "surface.trim", trim);
+        (said, names.map(|name| area(&s, name)))
+    }
+
+    /// #42906: the end of a sheet that a Trim of three keeps is extended to the next sheet, whatever
+    /// the end that is cut away does. The arch, floor and wall of
+    /// [`mutual_trim_of_three_extends_an_arch_at_both_ends_before_it_is_cut`], and the same areas. The
+    /// arch runs down through the floor on the side the wall cuts away (to 30° below its middle; it
+    /// meets the floor at asin(1/5) = 11.5°) and stops at its middle on the side kept: asked whole,
+    /// it reached the floor, and the kept half stayed 30 · π/2 with no message. The floor is long,
+    /// or stops at ±4.5, short of the arch at ±√24 as well. Next, both ends of the arch and the
+    /// floor are short: one end of each was extended, which could be the one cut away. Last, an arch
+    /// about z = 2.5 from 10° above its middle on both sides, the floor out to ±3.8 of ±√18.75: once
+    /// it is extended at the end cut away it has too little of a turn left to run on in at the other,
+    /// so it is extended there as drawn.
+    #[test]
+    fn mutual_trim_of_three_extends_the_end_it_keeps() {
+        for side in [1.0, -1.0] {
+            let long_away = if side > 0.0 { [0.0, 210.0] } else { [-30.0, 180.0] };
+            for (centre, ends, half) in [(1.0, long_away, 20.0), (1.0, long_away, 4.5), (1.0, [0.0, 180.0], 4.5), (2.5, [10.0, 170.0], 3.8)] {
+                let foot = 30.0 * (centre / 5.0_f64).det_asin();
+                let areas = [15.0 * std::f64::consts::PI + foot, 6.0 * (25.0 - centre * centre).sqrt(), 6.0 * (centre + 5.0)];
+                for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+                    let (said, got) = arch_floor_and_wall(centre, ends, half, side, order);
+                    for (got, want) in got.iter().zip(areas) {
+                        assert!((got - want).abs() < 1e-6 * want, "{centre}, {ends:?}, floor {half}, {order:?} x {side}: {got} against {want}");
+                    }
+                    assert!(said["warning"].is_null(), "{centre}, {ends:?}, floor {half}, {order:?} x {side}: {said}");
+                }
+            }
+        }
+    }
+
+    /// #42906: one of 83 random trims whose cut away end is long and whose kept end is short. An arch about
+    /// z = c = 8.549 from (20.68, 1.386), above the floor, over the top and down through the floor on the
+    /// left, 3.748 deep, keeping its right half: r = |(20.68, 7.163)|, so 3.748 r (π/2 + asin(c/r)) down to
+    /// the floor, the floor out to √(r² − c²) and the wall c + r high. The arch stopped at 1.386, 5.57 mm² less.
+    #[test]
+    fn mutual_trim_of_three_extends_a_short_kept_end_where_the_long_one_goes() {
+        let mut s = Session::default();
+        let (c, deep) = (8.549_f64, 3.748_f64);
+        for name in ["Arch", "Floor", "Wall"] {
+            let plane = json!({"origin": [0, 0, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]});
+            run(&mut s, "sketch.create", json!({"name": format!("S{name}"), "plane": plane}));
+            match name {
+                "Arch" => run(&mut s, "sketch.arc.center_point", json!({"center": [0, c], "start": [20.68, 1.386], "sweep": 230.692, "id": "g1"})),
+                "Floor" => run(&mut s, "sketch.line", json!({"points": [[-36.379, 0], [36.379, 0]], "ids": ["g1"]})),
+                _ => run(&mut s, "sketch.line", json!({"points": [[0, -4.377], [0, 39.565]], "ids": ["g1"]})),
+            };
+            run(&mut s, "sketch.finish", json!({}));
+            run(&mut s, "surface.extrude", json!({"sketch": format!("S{name}"), "curves": ["g1"], "distance": deep, "body_name": name}));
+        }
+        let keep = json!([15.476, -1.874, 24.025]);
+        let said = run(
+            &mut s,
+            "surface.trim",
+            json!({"body": "Arch", "keep": keep, "with": ["Floor", "Wall"], "keep_with": [[10.073, -1.874, 0], [0, -1.874, 15.217]], "extend": true}),
+        );
+        let r = 20.68_f64.det_hypot(7.163);
+        let wants = [r * (std::f64::consts::FRAC_PI_2 + (c / r).det_asin()), (r * r - c * c).sqrt(), c + r];
+        for (name, want) in ["Arch", "Floor", "Wall"].into_iter().zip(wants) {
+            assert!((area(&s, name) - deep * want).abs() < 1e-6 * deep * want, "{name} {} against {}", area(&s, name), deep * want);
+        }
+        assert!(said["warning"].is_null(), "{said}");
+    }
+
+    /// #42906: a kept end that heads for the other sheet's surface but would pass the sheet itself
+    /// stays as it is, and the Trim says so: the arch of [`mutual_trim_of_three_extends_the_end_it_keeps`]
+    /// (y = 2…8) over a floor beside it, y = 10…20. Its kept quarter stays 15 π. The floor is cut by
+    /// the arch's surface at √24, and the wall, as wide as the arch, by the floor's: 10 √24 and 36.
+    #[test]
+    fn mutual_trim_of_three_leaves_a_kept_end_that_would_pass_the_other_sheet() {
+        let mut s = Session::default();
+        for (name, y, depth) in [("Arch", 8, 6), ("Floor", 20, 10), ("Wall", 8, 6)] {
+            let plane = json!({"origin": [0, y, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]});
+            run(&mut s, "sketch.create", json!({"name": format!("S{name}"), "plane": plane}));
+            match name {
+                "Arch" => run(&mut s, "sketch.arc.center_point", json!({"center": [0, 1], "start": [5, 1], "sweep": 210, "id": "g1"})),
+                "Floor" => run(&mut s, "sketch.line", json!({"points": [[-20, 0], [20, 0]], "ids": ["g1"]})),
+                _ => run(&mut s, "sketch.line", json!({"points": [[0, -3], [0, 10]], "ids": ["g1"]})),
+            };
+            run(&mut s, "sketch.finish", json!({}));
+            run(&mut s, "surface.extrude", json!({"sketch": format!("S{name}"), "curves": ["g1"], "distance": depth, "body_name": name}));
+        }
+        let trim = json!({"body": "Arch", "keep": [4, 5, 4], "with": ["Floor", "Wall"], "keep_with": [[2, 15, 0], [0, 5, 3]], "extend": true});
+        let said = run(&mut s, "surface.trim", trim);
+        for (name, want) in [("Arch", 15.0 * std::f64::consts::PI), ("Floor", 10.0 * 24.0_f64.sqrt()), ("Wall", 36.0)] {
+            assert!((area(&s, name) - want).abs() < 1e-6 * want, "{name} {} against {want}", area(&s, name));
+        }
+        let said = said["warning"].as_str().unwrap_or_default();
+        assert!(
+            said.contains("`Arch` is not extended to meet `Floor`: its end at [5, 5, 1]") && said.contains("past the end of the other"),
+            "{said}"
+        );
+    }
+
+    /// #42906: a sheet of several faces cuts the others only where it reaches, so the floor is cut
+    /// again along the end that is extended. The arch is a folded sheet over y = 2…8 now:
+    /// (x, z) = (6, 2) (4, 6) (−4, 6) (−8, −2), so its right leg, slope 2, meets the floor at x = 7 and
+    /// its left one runs through it at −7. Kept on either side of the wall: 4 across and the leg down
+    /// from (±4, 6), 3√5, so 6 (4 + 3√5). The floor is kept right of the wall, 6 · 7, cut there by the
+    /// right leg extended also where that is cut away. The wall is 6 · 6, and nothing is said.
+    #[test]
+    fn mutual_trim_of_three_cuts_the_floor_along_the_end_it_extends() {
+        let orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+        for (order, side) in orders.into_iter().flat_map(|order| [(order, 2), (order, -2)]) {
+            let mut s = Session::default();
+            let plane = json!({"origin": [0, 8, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]});
+            let lines =
+                [("Arch", json!([[6, 2], [4, 6], [-4, 6], [-8, -2]])), ("Floor", json!([[-20, 0], [20, 0]])), ("Wall", json!([[0, -3], [0, 10]]))];
+            for (name, points) in &lines {
+                run(&mut s, "sketch.create", json!({"name": format!("S{name}"), "plane": plane}));
+                run(&mut s, "sketch.line", json!({"points": points}));
+                run(&mut s, "sketch.finish", json!({}));
+                let curves: Vec<_> = (1..points.as_array().unwrap().len()).map(|k| format!("l{k}")).collect();
+                run(&mut s, "surface.extrude", json!({"sketch": format!("S{name}"), "curves": curves, "distance": 6, "body_name": name}));
+            }
+            let (names, keeps) = (["Arch", "Floor", "Wall"], [json!([side, 5, 6]), json!([2, 5, 0]), json!([0, 5, 3])]);
+            let [body, with @ ..] = order;
+            let trim = json!({
+                "body": names[body], "keep": keeps[body], "with": with.map(|k| names[k]), "keep_with": with.map(|k| keeps[k].clone()),
+                "extend": true,
+            });
+            let said = run(&mut s, "surface.trim", trim);
+            assert!(said["warning"].is_null(), "{order:?}, {side}: {said}");
+            for (name, want) in names.iter().zip([6.0 * (4.0 + 3.0 * 5.0_f64.sqrt()), 42.0, 36.0]) {
+                assert!((area(&s, name) - want).abs() < 1e-6 * want, "{order:?}, {side}: {name} {} against {want}", area(&s, name));
             }
         }
     }

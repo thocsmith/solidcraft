@@ -1,7 +1,7 @@
 //! Undo/redo, the timeline, deletion and selection.
 
 use solidcraft_geom::prelude::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use serde::Deserialize;
@@ -5697,22 +5697,71 @@ fn moved_to_another_sheet(s: &mut Session, feature: &Feature, was: &str, now: &s
     picked_on_another_sheet(s, feature, was, now)
 }
 
-/// A distance `own` that the Surface Offset `old` keeps for a pick, once another pick comes first. Its
-/// `Distance` is the first pick's, so that name goes to the new first pick's distance: `own` reading it
-/// would change, or read itself. It reads the pick that was first by that one's own name, or where that
-/// pick is taken away (not `first_left`), has the distance it had written out.
-fn read_of_first_pick(old: &Feature, own: &solidcraft_doc::Expr, first_left: bool) -> solidcraft_doc::Expr {
-    let FeatureKind::SurfaceOffset { distance, .. } = &old.kind else { return own.clone() };
+/// The names of the Surface Offset `old`'s distances that mean something else, or nothing, once an edit's
+/// picks are the saved ones `kept` names, each with what the distances kept read in its place:
+/// - its `Distance` is the first pick's, so where another pick comes first that name goes to that one's
+///   distance. A distance reading it would change, or read itself. It reads the pick that was first by
+///   that one's own name, or where that pick is taken away too, has its distance written out;
+/// - the own distance of a pick taken away, written out: its name goes with it.
+fn distances_read_anew(old: &Feature, kept: &[Option<usize>]) -> HashMap<String, String> {
+    let mut anew = HashMap::new();
+    let FeatureKind::SurfaceOffset { distance, face_distances, .. } = &old.kind else { return anew };
+    let left: HashSet<usize> = kept.iter().flatten().copied().collect();
+    let written = |e: &solidcraft_doc::Expr| format!("({})", shown_length(e));
     let inputs = old.kind.inputs();
-    let name = |label: &str| {
-        let at = inputs.iter().position(|(l, _, _)| *l == label)?;
-        old.param_names.get(at).map(String::as_str).filter(|name| !name.is_empty())
+    let named = |label: &'static str| {
+        let of_label = inputs.iter().zip(&old.param_names).filter(move |((l, _, _), _)| *l == label);
+        of_label.map(|(_, name)| name).enumerate()
     };
-    let written = format!("({})", shown_length(distance));
-    let instead = name("Face distance").filter(|_| first_left).unwrap_or(&written);
+    for ((pick, name), own) in named("Face distance").zip(face_distances) {
+        if !left.contains(&pick) {
+            anew.insert(name.clone(), written(own));
+        }
+    }
+    if kept.first() != Some(&Some(0)) {
+        let first = named("Face distance").next().map(|(_, name)| name).filter(|name| left.contains(&0) && !name.is_empty());
+        let instead = first.cloned().unwrap_or_else(|| written(distance));
+        anew.extend(named("Distance").map(|(_, name)| (name.clone(), instead.clone())));
+    }
+    anew.remove("");
+    anew
+}
+
+/// [`distances_read_anew`] for the Surface Extend `old`, where each distance's name goes with its pick
+/// ([`key_extend_distances`]): the distances of the picks taken away, and the sizes they vary to, written
+/// out. With no list saved, `Distance` is every pick's and stays so.
+fn edge_distances_read_anew(old: &Feature, kept: &[Option<usize>]) -> HashMap<String, String> {
+    let mut anew = HashMap::new();
+    let FeatureKind::SurfaceExtend { edge_distances, varying, .. } = &old.kind else { return anew };
+    let left: HashSet<usize> = kept.iter().flatten().copied().collect();
+    let mut places = varying.iter().flat_map(|v| v.places.then.iter().map(move |_| v.edge));
+    let mut edges = 1..;
+    for ((label, own, _), name) in old.kind.inputs().iter().zip(&old.param_names) {
+        let pick = match *label {
+            "Distance" if !edge_distances.is_empty() => Some(0),
+            "Edge distance" => edges.next(),
+            "Size at next place" => places.next(),
+            _ => None,
+        };
+        if pick.is_some_and(|pick| !left.contains(&pick)) {
+            anew.insert(name.clone(), format!("({})", shown_length(&own.as_str().into())));
+        }
+    }
+    anew.remove("");
+    anew
+}
+
+/// `own` with the names in `anew` ([`distances_read_anew`]) replaced, also those in what one was replaced by.
+fn read_anew(own: &solidcraft_doc::Expr, anew: &HashMap<String, String>) -> solidcraft_doc::Expr {
+    // Distances that each read the one before twice double in length each time: one longer than this
+    // keeps the name, and the edit is refused for it.
+    const LONGEST: usize = 10_000;
     let mut read = own.to_string();
-    for gone in [name("Distance"), name("Face distance").filter(|_| !first_left)].into_iter().flatten() {
-        read = solidcraft_doc::expr::rename_reference(&read, gone, instead);
+    for _ in 0..anew.len() {
+        if read.len() > LONGEST || !solidcraft_doc::expr::references(&read).iter().any(|name| anew.contains_key(name)) {
+            break;
+        }
+        read = solidcraft_doc::expr::rename_references(&read, &|name| anew.get(name).map(String::as_str));
     }
     read.into()
 }
@@ -6734,15 +6783,17 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         extend_box_kept = super::varying_size::is_stored_length(s, parameters.get("distance"), distance);
         // (an edit with no picks is `surface.extend`'s to refuse)
         if extend_box_kept && !given.is_empty() {
+            let anew = edge_distances_read_anew(&old, &kept.from);
+            let length = |e: &solidcraft_doc::Expr| stored_length(&read_anew(e, &anew));
             let own = |from: &Option<usize>| {
-                let Some(i) = *from else { return stored_length(distance) };
+                let Some(i) = *from else { return length(distance) };
                 let start = i.checked_sub(1).and_then(|k| edge_distances.get(k)).unwrap_or(distance);
                 match varying.iter().find(|v| v.edge == i) {
                     Some(v) => {
                         let shown = |at: cad_values::Vec3| solidcraft_doc::apply_point(&kept.frame, at);
-                        crate::schema::sizes::given_back(start, &v.places, &shown, &stored_length)
+                        crate::schema::sizes::given_back(start, &v.places, &shown, &length)
                     }
-                    None => stored_length(start),
+                    None => length(start),
                 }
             };
             parameters.insert("distance".into(), Value::Array(kept.from.iter().map(own).collect()));
@@ -6800,12 +6851,8 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         offset_list_given = parameters.get("distance").is_some_and(Value::is_array);
         // (an edit with no picks is `surface.offset`'s to refuse)
         if offset_box_kept && !given.is_empty() {
-            let same_first = kept.from.first() == Some(&Some(0));
-            let first_left = kept.from.contains(&Some(0));
-            let own = |from: &Option<usize>| {
-                let kept = from.and_then(|i| face_distances.get(i)).unwrap_or(distance);
-                stored_length(&if same_first { kept.clone() } else { read_of_first_pick(&old, kept, first_left) })
-            };
+            let anew = distances_read_anew(&old, &kept.from);
+            let own = |from: &Option<usize>| stored_length(&read_anew(from.and_then(|i| face_distances.get(i)).unwrap_or(distance), &anew));
             parameters.insert("distance".into(), Value::Array(kept.from.iter().map(own).collect()));
         }
         offset_picks = Some((given, kept));
