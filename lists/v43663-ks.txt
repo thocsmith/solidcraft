@@ -1,0 +1,1 @@
+ops-stray|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- stray_cuts
