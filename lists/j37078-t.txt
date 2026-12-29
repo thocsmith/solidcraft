@@ -1,7 +1,0 @@
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- stitch trim seam divide thicken cmd::surface:: surface_fillet a_wall four_sheets
-k|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- stitch slot overlap surfaces:: distance shared_edge surface_trim seam_ends
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- stitch slot trim seam midsurface eval_surface
-ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- i18n text_ids stitch
-kv|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- query:: heal::stitch shared_edges
-ops|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- stitch:: trim
-opsl|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- stitch
