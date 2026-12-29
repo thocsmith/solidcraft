@@ -1,0 +1,7 @@
+dev|sc|cargo test -p solidcore-develop --lib --no-fail-fast
+opsdev|sc|cargo test -p solidcore-ops --test develop --no-fail-fast
+sketch|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- wire link
+wrap|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::cmd::sketch_wrap unit::cmd::sketch_helix unit::cmd::surface_offset_curve unit::cmd::sketch_links unit::schema::sketch_project unit::boolean_regression
+eng-lib|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::sketch_project cmd::sketch_link cmd::clipboard cmd::component_clone
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- project clipboard merged_side_names name_lookup format
+win|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- dialogs_wrap dialogs_surface preview timeline_2d command_registry sketch_link_tree
