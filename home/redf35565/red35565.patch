@@ -1,0 +1,53 @@
+diff --git a/crates/doc/src/eval_surface.rs b/crates/doc/src/eval_surface.rs
+index 26ad8d25e89..6177b632b87 100644
+--- a/crates/doc/src/eval_surface.rs
++++ b/crates/doc/src/eval_surface.rs
+@@ -1813,7 +1813,7 @@
+                 // Joined, two faces that share no corner can still move through each other: said,
+                 // and built as it always was (#40106). Moved apart, faces may cross as asked.
+                 // (with a distance per face the first may be 0 and others not, #34044)
+-                let moves = distances.iter().any(|d| *d != 0.0);
++                let moves = if std::env::var("RED").is_ok_and(|r| r == "first") { d != 0.0 } else { distances.iter().any(|d| *d != 0.0) };
+                 let cross = if moves && corners == kernel::OffsetCorners::Extended {
+                     match kernel::offsets_that_cross(&mb.body, &moved) {
+                         Ok(cross) => cross.map(|c| {
+diff --git a/crates/engine/src/cmd/edit.rs b/crates/engine/src/cmd/edit.rs
+index f2b53c82b18..180278fceed 100644
+--- a/crates/engine/src/cmd/edit.rs
++++ b/crates/engine/src/cmd/edit.rs
+@@ -5662,7 +5662,7 @@
+     {
+         // an edit before this one in a batch may have made either sheet
+         s.flush_deferred_edits();
+-        if picked_on_another_sheet(s, old, on, to) {
++        if !std::env::var("RED").is_ok_and(|r| r == "sheet") && picked_on_another_sheet(s, old, on, to) {
+             return Some(vec![None; now.len()]);
+         }
+     }
+@@ -5707,11 +5707,11 @@
+         of_label.map(|(_, name)| name).enumerate()
+     };
+     for ((pick, name), own) in named("Face distance").zip(face_distances) {
+-        if !left.contains(&pick) {
++        if !std::env::var("RED").is_ok_and(|r| r == "taken") && !left.contains(&pick) {
+             anew.insert(name.clone(), written(own));
+         }
+     }
+-    if kept.first() != Some(&Some(0)) {
++    if !std::env::var("RED").is_ok_and(|r| r == "read") && kept.first() != Some(&Some(0)) {
+         let first = named("Face distance").next().map(|(_, name)| name).filter(|name| left.contains(&0) && !name.is_empty());
+         let instead = first.cloned().unwrap_or_else(|| written(distance));
+         anew.extend(named("Distance").map(|(_, name)| (name.clone(), instead.clone())));
+diff --git a/crates/engine/src/cmd/surface.rs b/crates/engine/src/cmd/surface.rs
+index 77fc4320d19..6b5ebe6f572 100644
+--- a/crates/engine/src/cmd/surface.rs
++++ b/crates/engine/src/cmd/surface.rs
+@@ -1005,7 +1005,7 @@
+     };
+     // Distances per face are for the faces of one sheet: saved by its name, so that a design changed
+     // before the offset by a build that doesn't read them can't bring them back on another (#34044).
+-    if own_distances {
++    if own_distances && !std::env::var("RED").is_ok_and(|r| r == "named") {
+         name_picked_sheet(s, &mut kind);
+     }
+     add_feature(s, p, pick_frame(s, kind))
