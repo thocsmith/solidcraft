@@ -490,6 +490,31 @@ fn a_tube_short_of_a_floor_meets_it_in_a_closed_circle() {
     }
 }
 
+/// A disc of radius 10 about (-15, 0), its rim in arcs, beside a wall on x = 0. The arcs that face the wall
+/// are continued, as those arcs picked in Surface Extend are, not the whole rim: the rest stays, and goes on
+/// straight from its ends. The half facing the wall has them at (-15, ±10), along x, so the curve runs over
+/// y = -10…10 on a wider wall. A quarter has them at (-15 + 10/√2, ±10/√2), at 45°: at x = 0 they are at
+/// y = ±15. A rim in one piece has no arc that faces the wall more than another: refused.
+#[test]
+fn a_disc_is_continued_at_the_arcs_that_face_the_wall() {
+    let disc = |arcs: u32| {
+        let sweep = 2.0 * PI / f64::from(arcs);
+        let arc = |k: u32| Seg2::Arc { center: Vec2::new(-15.0, 0.0), radius: 10.0, start: (f64::from(k) - 0.5) * sweep, sweep };
+        let outer = Loop2 { segs: (0..arcs).map(arc).collect() };
+        crate::patch_region(&Plane::XY, &Region2 { outer, holes: Vec::new() }).unwrap()
+    };
+    let wide = wall([-30.0, 30.0], [-6.0, 24.0]);
+    for (arcs, half) in [(2, 10.0), (4, 15.0)] {
+        let disc = disc(arcs);
+        meets_along("a wide wall", &disc, &wide, &[along_y(-half, half)]);
+        meets_along("a narrow wall, short too", &disc, &wall([-8.0, 8.0], [4.0, 24.0]), &[along_y(-8.0, 8.0)]);
+    }
+    let whole = disc(1);
+    for (a, b) in [(&whole, &wide), (&wide, &whole)] {
+        assert!(matches!(meeting_edges_past(a, None, b, None, 1e-3), Err(KernelError::Invalid(_))));
+    }
+}
+
 /// A box is met as it is, with the sheet alone continued up to its face x = 0; and one face of a box runs
 /// on as a sheet of its own: its top, x = -30…-5 at z = 0, meets the wall as a floor there does.
 #[test]
