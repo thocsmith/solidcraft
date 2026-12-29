@@ -1,1 +1,0 @@
-win|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- dialogs_wrap timeline_2d command_registry
