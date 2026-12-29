@@ -293,6 +293,13 @@ fn a_rib_on_the_flat_side_steps_with_the_floor() {
         let made = midsurface(&mut part(), &p).unwrap();
         assert!((made.area - area).abs() < 1e-5 && (made.z[0] - z).abs() < 1e-6, "{p}: {made:?}");
     }
+    // Turned out of line with the axes, each pair still covers half of the smaller face (#41483).
+    for (p, area) in [(json!({}), 8100.0), (json!({"steps": "connected"}), 8155.0), (json!({"steps": "one_level"}), 8100.0)] {
+        let mut s = part();
+        s.execute("solid.move", &json!({"bodies": ["Part"], "axis": [1, 2, 3], "origin": [0, 0, 0], "angle": 37})).unwrap();
+        let made = midsurface(&mut s, &p).unwrap();
+        assert!((made.area - area).abs() < 1e-5 && !made.warning.contains("need a decision"), "turned, {p}: {made:?}");
+    }
 }
 
 /// Plates 8 and 3 thick side by side, 100 x 60 each and flat underneath, with a rib 60 x 3 x 5 on
