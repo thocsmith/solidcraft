@@ -1,3 +1,0 @@
-ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_trim midsurface
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- extend extension surface format project
-clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc --all-targets --keep-going -- -D warnings

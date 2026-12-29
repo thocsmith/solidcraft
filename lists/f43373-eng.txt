@@ -1,3 +1,0 @@
-eng-split|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::split_face
-eng-schema|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema
-eng-script|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::script
