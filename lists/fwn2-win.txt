@@ -1,4 +1,0 @@
-win|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- dialogs_wrap dialogs_helix dialogs_offset_curve command_registry command_help workspace sketch_palette context_menu dialogs_dense dialogs_surface sketch_link_tree timeline_2d i18n icon preview preselect tools
-audit|root|cargo test -p solidcraft-ui-egui --test icon_audit --no-fail-fast
-look|root|cargo test -p solidcraft-look --no-fail-fast
-clip|root|cargo clippy -p solidcraft-kernel -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-feature-sheet-metal -p solidcraft-look -p solidcraft-sketch -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings

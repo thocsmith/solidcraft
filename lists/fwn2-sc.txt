@@ -1,6 +1,0 @@
-geom|sc|cargo test -p cad-geom --no-fail-fast flat_place
-dev|sc|cargo test -p solidcore-develop --lib --no-fail-fast -- fold_curve
-opsdev|sc|cargo test -p solidcore-ops --test develop --no-fail-fast
-sketch|root|cargo test -p solidcraft-sketch --no-fail-fast
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- project format clipboard clone model_cache name surface
-flat|root|cargo test -p solidcraft-feature-sheet-metal --lib --no-fail-fast -- flat
