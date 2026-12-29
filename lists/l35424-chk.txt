@@ -1,4 +1,0 @@
-sc-chk|sc|cargo check --workspace --all-targets --keep-going --message-format short
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-fmt-app|root|cargo fmt --all --check
-fmt-sc|sc|cargo fmt --all --check

@@ -1,0 +1,3 @@
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+clip-sc|sc|cargo clippy -p cad-geom -p solidcore-kernel -p solidcore-develop -p solidcore-ops --all-targets -- -D warnings
+stub|root|cargo xtask kernel-stub
