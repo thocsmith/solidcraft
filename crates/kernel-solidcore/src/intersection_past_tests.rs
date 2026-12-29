@@ -494,22 +494,24 @@ fn a_tube_short_of_a_floor_meets_it_in_a_closed_circle() {
 /// are continued, as those arcs picked in Surface Extend are, not the whole rim: the rest stays, and goes on
 /// straight from its ends. The half facing the wall has them at (-15, ±10), along x, so the curve runs over
 /// y = -10…10 on a wider wall. A quarter has them at (-15 + 10/√2, ±10/√2), at 45°: at x = 0 they are at
-/// y = ±15. A rim in one piece has no arc that faces the wall more than another: refused.
+/// y = ±15. A rim in one closed edge is told to face the wall by its middle, across from where it starts:
+/// starting on the far side it is continued all round and the curve runs over the whole wall; starting
+/// at the wall it is refused, a limit.
 #[test]
 fn a_disc_is_continued_at_the_arcs_that_face_the_wall() {
-    let disc = |arcs: u32| {
+    let disc = |arcs: u32, start: f64| {
         let sweep = 2.0 * PI / f64::from(arcs);
-        let arc = |k: u32| Seg2::Arc { center: Vec2::new(-15.0, 0.0), radius: 10.0, start: (f64::from(k) - 0.5) * sweep, sweep };
+        let arc = |k: u32| Seg2::Arc { center: Vec2::new(-15.0, 0.0), radius: 10.0, start: start + f64::from(k) * sweep, sweep };
         let outer = Loop2 { segs: (0..arcs).map(arc).collect() };
         crate::patch_region(&Plane::XY, &Region2 { outer, holes: Vec::new() }).unwrap()
     };
     let wide = wall([-30.0, 30.0], [-6.0, 24.0]);
-    for (arcs, half) in [(2, 10.0), (4, 15.0)] {
-        let disc = disc(arcs);
+    for (arcs, start, half) in [(2, -0.5 * PI, 10.0), (4, -0.25 * PI, 15.0), (1, PI, 30.0)] {
+        let disc = disc(arcs, start);
         meets_along("a wide wall", &disc, &wide, &[along_y(-half, half)]);
         meets_along("a narrow wall, short too", &disc, &wall([-8.0, 8.0], [4.0, 24.0]), &[along_y(-8.0, 8.0)]);
     }
-    let whole = disc(1);
+    let whole = disc(1, 0.0);
     for (a, b) in [(&whole, &wide), (&wide, &whole)] {
         assert!(matches!(meeting_edges_past(a, None, b, None, 1e-3), Err(KernelError::Invalid(_))));
     }
