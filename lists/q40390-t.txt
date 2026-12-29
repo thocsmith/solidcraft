@@ -1,8 +1,0 @@
-ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend splitface surface_trim seam_ends surfaces:: extend_crossing
-rv|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions trim extend
-opsl|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- stop:: extend:: split:: seam_ends an_edge_meets_a_curve an_edge_without_a_curve_is_named
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- eval_surface surface:: extend trim
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend cmd::surface:: trim
-turn-out|root|sed -i 's/longest = short_of_a_turn(body, at, picked, on \* NEARLY, mode)?;/longest = None;/' crates/kernel-solidcore/src/surface_extend.rs && test $(git diff --numstat | cut -f1) = 1
-turn|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend an_arch_beside > /tmp/turn 2>&1; grep -E 'FAILED|panicked|test result|^error' -A2 /tmp/turn; true
-turn-back|root|git restore crates/kernel-solidcore/src/surface_extend.rs
