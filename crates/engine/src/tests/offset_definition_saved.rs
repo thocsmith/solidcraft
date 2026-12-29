@@ -424,7 +424,7 @@ fn offset_cuts_and_is_crossed(placed: Placed) {
     placed.flat(s, "Ground", [0.0, 0.0, 100.0], x, [-20.0, 20.0, -20.0, 20.0]);
     let (a, b) = (json!({"body": "Side", "point": placed.at([0.0, 2.5, 118.0])}), json!({"body": "Ground", "point": placed.at([0.0, -2.5, 100.0])}));
     run(s, "surface.fillet", json!({"a": a, "b": b, "radius": 2, "extend": true}));
-    let want = 1501.132_358;
+    let want = 1_501.132_358;
     let filleted = area(s, "Side");
     assert!(rel(filleted, want) < NEAR, "Surface Fillet: {filleted}, not {want}");
 
@@ -1025,8 +1025,8 @@ fn solid(s: &mut Session, body: &str) -> f64 {
 const BY_1_5: f64 = 635.468_225;
 const BY_2: f64 = 817.807_155;
 const BY_2_5: f64 = 985.404_179;
-const BY_3: f64 = 1138.259_297;
-const BOTH_BY_0_25: f64 = 1022.258_944;
+const BY_3: f64 = 1_138.259_297;
+const BOTH_BY_0_25: f64 = 1_022.258_944;
 const BY_2_TALLER: f64 = 872.327_632;
 
 /// Offset Face and the other direct edits take a face that keeps its offset, and the faces beside
