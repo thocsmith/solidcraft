@@ -1,0 +1,2 @@
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- frame weighted rational chord_wall splines_through_themselves sweep_into_itself
+eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- knots_tests rational weight profile_curves
