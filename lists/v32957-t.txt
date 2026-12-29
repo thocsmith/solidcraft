@@ -1,7 +1,0 @@
-ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_offset splitface match_sheet matchsurf adopt a_loft_through_three_ellipses_grown_sharp_cuts_a_block a_loft_through_four_circles_grown_sharp_cuts_a_block a_grown_loft_whose_seams_trim_is_refused_goes_on_its_net
-smlib|root|cargo test -p solidcraft-smlib --lib --no-fail-fast -- convert offset fitted
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- offset project merged_side shelf eval_surface model_cache format
-holes|root|cargo test -p solidcraft-feature-holes -p solidcraft-feature-fabrication --lib --no-fail-fast
-eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- schema help
-sc-offset|sc|cargo test -p solidcore-offset --lib --no-fail-fast
-sc-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- offset:: surface_cvs

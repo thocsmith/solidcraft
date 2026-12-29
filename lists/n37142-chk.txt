@@ -1,14 +1,10 @@
+chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
 fmt|root|cargo fmt --all --check
 fmt-sc|sc|cargo fmt --all --check
-gate-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-clip-sc|sc|cargo clippy -p cad-values -p cad-geom -p solidcore-kernel -p solidcore-offset -p solidcore-ops --all-targets --keep-going -- -D warnings
-clip|root|cargo clippy -p solidcraft-kernel-api -p solidcraft-smlib -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-sketch -p solidcraft-feature-holes -p solidcraft-feature-fabrication -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets --keep-going -- -D warnings
+clip-sc|sc|cargo clippy --workspace --all-targets --keep-going -- -D warnings
+clip|root|cargo clippy --workspace --all-targets --keep-going -- -D warnings
 stub|root|cargo xtask kernel-stub
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- offset surface_match cmd::surface schema split_face a_rib_ clipboard
-red-out|root|sed -i 's/if found.offset_tool_as_reached =>/if false =>/' crates/doc/src/eval.rs && test $(git diff --numstat | cut -f1) = 1
-red-copy-MUST-FAIL|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- a_mirror_of_a_split_face_takes_the_face_as_the_split_face_does
-red-back|root|git restore .
 x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
 panic|sc|bash ~/drafts-panic-sites.sh
