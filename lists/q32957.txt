@@ -1,0 +1,9 @@
+fmt|root|cargo fmt --all --check
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- splitface
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- offset_definition_saved cmd::surface schema
+eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- schema help
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets --keep-going -- -D warnings
+x-app-geometry|root|cargo xtask app-geometry
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-skills|root|cargo xtask skills
