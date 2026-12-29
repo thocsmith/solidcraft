@@ -6,7 +6,6 @@ use super::edge_picks::{Doubts, Held, Redefined, extension_picks, followed, kept
 use super::*;
 use crate::{FaceAt, FilletTrim, RuledCorners, RuledMode, SheetSection};
 use cad_values::Seg2;
-use solidcraft_kernel::result_rules::{self, Rule};
 
 /// Qualify the portable result, which can differ from the native body checked
 /// before export. A bad edge lift must leave the source and timeline intact.

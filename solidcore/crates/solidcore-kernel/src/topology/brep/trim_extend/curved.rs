@@ -4705,7 +4705,7 @@ mod tests {
     /// top's length, the integral of 10 sqrt(1 + 0.09 sin^2 t) over a turn. Area 300 pi + 2 L.
     /// Where the plane does not lean along the seam's side the moved top's ends lie beside the
     /// seam, which crosses it a little farther along: the seam is lengthened to there and stays
-    /// one edge, the top one closed edge.
+    /// one edge, the top one closed edge. A trim grown as releases to 0.75.0 grew it too.
     #[test]
     fn a_whole_cylinder_cut_at_a_slant_grows_its_top_whichever_way_it_leans() {
         let n = 256;
@@ -4755,16 +4755,22 @@ mod tests {
                 ],
             );
             let e = edge_at(&k, &b, [-10.0, 0.0, z(-10.0, 0.0)]);
-            for how in [Continuity::Natural, Continuity::Curvature] {
-                let mut out = extend_trim_on_surface(&mut k, &b, f, e, 2.0, how)
-                    .unwrap_or_else(|err| panic!("leaning {lean}, {how:?}: {err:?}"));
+            for (how, geodesics_only) in [
+                (Continuity::Natural, false),
+                (Continuity::Curvature, false),
+                (Continuity::Natural, true),
+            ] {
+                let what = format!("leaning {lean}, {how:?}, geodesics only {geodesics_only}");
+                let beside = Neighbours {
+                    geodesics_only,
+                    ..Neighbours::default()
+                };
+                let mut out = extend_trim_keeping_on_surface(&mut k, &b, f, e, 2.0, how, beside)
+                    .unwrap_or_else(|err| panic!("{what}: {err:?}"));
                 let a = area(&k, &mut out);
-                assert!(
-                    (a - want).abs() < 1e-6 * want,
-                    "leaning {lean}, {how:?}: {a} vs {want}"
-                );
-                assert_eq!(out.brep.edge_list().len(), 3, "leaning {lean}, {how:?}");
-                assert!(out.added.is_empty(), "leaning {lean}, {how:?}");
+                assert!((a - want).abs() < 1e-6 * want, "{what}: {a} vs {want}");
+                assert_eq!(out.brep.edge_list().len(), 3, "{what}");
+                assert!(out.added.is_empty(), "{what}");
             }
         }
     }

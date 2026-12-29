@@ -12,6 +12,7 @@
 use std::cell::OnceCell;
 
 use solidcraft_geom::Aabb3;
+use solidcraft_kernel::result_rules::{self, Rule};
 
 use super::surface::seam_point;
 use super::*;
