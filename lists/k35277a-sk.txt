@@ -1,0 +1,4 @@
+geom|sc|cargo test -p cad-geom --lib --no-fail-fast -- rational profile:: touch:: panel_drill passes
+sweep|sc|cargo test -p solidcore-sweep --lib --no-fail-fast -- rational weighted loft_sections
+sketch|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- --skip turned_copies_of_a_letter_share_one_answer
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- frame rational format project sheet_surface

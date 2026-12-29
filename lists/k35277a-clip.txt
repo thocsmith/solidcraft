@@ -1,0 +1,2 @@
+clippy-sc|sc|cargo clippy -p cad-geom -p solidcore-sweep --all-targets --keep-going -- -D warnings
+clippy|root|cargo clippy -p solidcraft-sketch -p solidcraft-doc -p solidcraft-engine -p solidcraft-kernel-api -p solidcraft-kernel-solidcore --all-targets --keep-going -- -D warnings
