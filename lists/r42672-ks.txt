@@ -1,4 +1,0 @@
-kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend splitface surface_trim surface_split
-sc|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- geom::curve_sweep query::curve_spread query::ring_apart query::tool_reach eval::leaving
-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- curve_spread curve_sweep trim:: split:: seam_ends
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- eval::surface extend saved_rules format_stream clipboard
