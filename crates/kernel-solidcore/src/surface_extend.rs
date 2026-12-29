@@ -2674,7 +2674,6 @@ impl CutPieces {
 /// may have been cut by another tool since. `None` where the tool misses them all.
 fn pieces_at(body: &Body, long: &Body, grown: &GrownPast, tool: &SplitTool, far: &FarEnd) -> Result<Option<CutPieces>> {
     let origin = face_origins(long)?;
-    let grows = |f: &usize| origin.get(*f).is_some_and(|o| grown.contains_key(o));
     let faces = grown_shells(long, grown)?;
     let listed: BTreeSet<usize> = faces.iter().copied().collect();
     // The points inside the faces of `body` are read once, for all of them, and only where asked for:

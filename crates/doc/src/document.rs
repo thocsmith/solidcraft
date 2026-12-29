@@ -5651,8 +5651,8 @@ pub enum ExtendTo {
 
 /// The sketch curves an extension goes up to: those of `sketch` named by `curves`, planar or in
 /// space, which join end to end into one curve. `None`: every planar curve of the sketch that is
-/// not construction geometry, or, where it has none, every 3D curve. An empty list is not that: the
-/// curves were named, and a Trim took the last of them away. The feature then fails and says so.
+/// not construction geometry, or, where it has none, every 3D curve. An empty list is not that: it
+/// names no curve, and the feature fails and says so.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
 pub struct ExtendCurves {
     pub sketch: SketchId,

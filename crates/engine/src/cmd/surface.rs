@@ -1999,14 +1999,14 @@ fn extend(s: &mut Session, p: &Value) -> Result<Value> {
                 ));
             }
             let sketch = sketch_id(s, o.get("sketch"), cmd, "up_to.sketch")?;
-            // Left out means all of the sketch's curves. An empty list names none, as is left when a Trim
-            // took the last named one away, and never means all.
+            // Left out means all of the sketch's curves. An empty list names none, and never
+            // means all.
             let named = o.get("curves").is_some_and(|v| !v.is_null());
             let curves = curve_ids(o.get("curves"), cmd, "up_to.curves")?;
             if named && curves.is_empty() {
                 return Err(bad(
                     cmd,
-                    "`up_to.curves` names no curve (they may have been trimmed away): pick another To object or type a distance, or name the curves to extend up to; without `curves` all of the sketch's count",
+                    "`up_to.curves` names no curve: pick another To object or type a distance, or name the curves to extend up to; without `curves` all of the sketch's count",
                 ));
             }
             Some(ExtendTo::Curves(ExtendCurves { sketch: SketchId(sketch), curves: named.then_some(curves) }))

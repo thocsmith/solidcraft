@@ -4252,8 +4252,8 @@ pub(super) fn curve_chains(ss: &SolvedSketch, ids: &[String]) -> Result<Vec<Vec<
 
 /// The curves of `ss` a Surface Extend goes up to, each as its exact segments end to end: those
 /// named by `ids`, planar or in space; with `None`, its 3D curves with `in_space`, else every planar
-/// curve that is not construction geometry. An empty `ids` is refused: the curves named are gone, and
-/// the sketch's others are not what was picked. More than [`MAX_CHAIN_CURVES`] are refused before any
+/// curve that is not construction geometry. An empty `ids` names none and is refused: the
+/// sketch's curves are not what was picked. More than [`MAX_CHAIN_CURVES`] are refused before any
 /// is read, however they are given. A curve known only as points, or a spline the sketch
 /// gives only the lines between points on it of ([`solidcraft_sketch::Sketch::exact_segs`]), is
 /// refused: the new edge would not be the curve's.
@@ -4261,7 +4261,7 @@ fn curves_to_extend_to(ss: &SolvedSketch, ids: Option<&[String]>, in_space: bool
     let count = match ids {
         Some([]) => {
             return Err(DocError::Invalid(format!(
-                "the curves of sketch `{}` it extended up to are gone: pick another To object or type a distance, or name the curves to extend up to in `up_to`",
+                "the extension names no curve of sketch `{}` to extend up to: pick another To object or type a distance, or name the curves in `up_to`",
                 ss.name
             )));
         }
