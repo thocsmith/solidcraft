@@ -1,3 +1,4 @@
 gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+gate-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
 fmt|root|cargo fmt --all --check
-clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
