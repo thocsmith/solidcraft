@@ -1,0 +1,7 @@
+x-fetch|root|git fetch -q upstream main && git update-ref refs/remotes/origin/main upstream/main
+x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
+panic|sc|bash ~/drafts-panic-sites.sh
+x-app-geometry|root|cargo xtask app-geometry
+x-layers|root|cargo xtask layers
+x-maths-copies|root|cargo xtask maths-copies
+x-sclayers|sc|cargo xtask layers
