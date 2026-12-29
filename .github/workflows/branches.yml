@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"v43663-chk","sha":"34f7aa5e40023c0babd197773c74819c52ad0b81","rows":["gate-sc","gate-chk","stub","stub1","fmt"]},{"run":"v43663-clip","sha":"34f7aa5e40023c0babd197773c74819c52ad0b81","rows":["clip"]},{"run":"v43663-eng","sha":"34f7aa5e40023c0babd197773c74819c52ad0b81","rows":["eng-split","eng-schema","eng-script"]},{"run":"v43663-ks","sha":"34f7aa5e40023c0babd197773c74819c52ad0b81","rows":["sc-kern","ksplit","doc-fmt","ops-stray","clip-sc"]},{"run":"v43663-repo","sha":"34f7aa5e40023c0babd197773c74819c52ad0b81","rows":["x-fetch","x-mrg","panic","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
+        include: [{"run":"o32957-chk","sha":"cc7e67054816194505620fc8388de8308935d485","rows":["gate-chk","gate-sc","fmt","fmt-sc"]},{"run":"o32957-t","sha":"cc7e67054816194505620fc8388de8308935d485","rows":["ks","eng","doc","clip","red-out","red-build","red-hair-MUST-FAIL","red-back"]},{"run":"o32957-repo","sha":"cc7e67054816194505620fc8388de8308935d485","rows":["x-fetch","x-mrg","panic","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
