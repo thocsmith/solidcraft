@@ -1,0 +1,6 @@
+fmt-sc|sc|cargo fmt --all --check
+geom|sc|cargo test -p cad-geom --lib --no-fail-fast
+sweep|sc|cargo test -p solidcore-sweep --lib --no-fail-fast -- rational weighted loft_sections
+sketch|root|cargo test -p solidcraft-sketch --lib --no-fail-fast -- area rational weighted
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- frame rational
+clippy-sc|sc|cargo clippy -p cad-geom --all-targets --keep-going -- -D warnings
