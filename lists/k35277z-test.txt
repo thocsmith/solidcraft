@@ -1,0 +1,2 @@
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- bend_zone custom_section frame_profile weighted rational sketch_project chord_wall
+eng-int|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- knots_tests rational weight
