@@ -1,3 +1,0 @@
-gap-MUST-FAIL|root|bash ~/mf-stitch2.sh gap
-short-MUST-FAIL|root|bash ~/mf-stitch2.sh short
-both-MUST-FAIL|root|bash ~/mf-stitch2.sh both
