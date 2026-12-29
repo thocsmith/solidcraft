@@ -1,0 +1,7 @@
+kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- a_closed_loft_stopped_at_any_step_is_a_stop a_closed_loft_joins_the_matching_sides_of_turned_sections
+eng|root|cargo test -p solidcraft-engine --lib --test integration --no-fail-fast -- loft --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+clip|root|cargo clippy -p solidcraft-engine -p solidcraft-kernel-solidcore --all-targets --keep-going -- -D warnings
+red-out|root|sed -i 's/s.doc.resolve_feature_name_in(name, s.active_component).ok());/s.doc.find_feature(name));/' crates/engine/src/cmd/features.rs && test $(git diff --numstat | cut -f1) = 1
+red-build|root|cargo test -p solidcraft-engine --lib --no-run
+red-comp-MUST-FAIL|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- a_lofts_editing_handles_are_the_active_components
+red-back|root|git restore .
