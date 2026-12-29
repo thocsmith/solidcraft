@@ -1,8 +1,0 @@
-kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- intersection surface_extend surface_trim splitface seam_ends circular_rim match_sheet distance_tests
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- a_stop_while_a_gap_is_measured_to_a_cut_is_passed_on trim extend intersection project
-sc-new|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- query::curve_clear blend::blend_corner::on_face
-sc-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- curve_clear
-seam-ends|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- seam_ends
-kver|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- extend_cut_the_other_leg_off_saved intersection_curve_past_edge cmd::sketch_project:: cmd::component_clone:: cmd::surface:: mutual_trim trim_three surface_fillet surface_chamfer both_short
-schema|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema unit::sketch_edit_removed
