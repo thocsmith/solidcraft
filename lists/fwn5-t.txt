@@ -1,8 +1,0 @@
-dev|sc|cargo test -p solidcore-develop --lib --no-fail-fast
-opsdev|sc|cargo test -p solidcore-ops --test develop --no-fail-fast
-clip-sc|sc|cargo clippy -p solidcore-develop -p solidcore-ops --all-targets --keep-going -- -D warnings
-fmt-sc|sc|cargo fmt --all --check
-wrap|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::cmd::sketch_wrap unit::cmd::sketch_helix unit::cmd::surface_offset_curve unit::cmd::sketch_links unit::schema::sketch_project
-eng-lib|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::sketch_project cmd::sketch_link
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- project clipboard merged_side_names name_lookup
-clippy|root|cargo clippy -p solidcraft-doc -p solidcraft-engine --all-targets --keep-going -- -D warnings

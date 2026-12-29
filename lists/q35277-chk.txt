@@ -1,0 +1,4 @@
+gate-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+fmt-sc|sc|cargo fmt --all --check
+geom|sc|cargo test -p cad-geom --no-fail-fast
