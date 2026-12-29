@@ -490,6 +490,30 @@ fn a_tube_short_of_a_floor_meets_it_in_a_closed_circle() {
     }
 }
 
+/// #41870 with the option on: a tube of radius 10 that ends on one level face of a box, and crosses the
+/// other or ends on it too, inside its four sides. Whichever is picked first, both circles are there and
+/// nothing is told missing: the tube's own rim, a copy of the spline the box's face gets, and the crossing.
+#[test]
+fn a_tube_ending_on_a_box_keeps_both_circles_past_its_edges() {
+    let block = crate::box_solid(Vec3::new(-30.0, -30.0, 0.0), Vec3::new(30.0, 30.0, 10.0)).unwrap();
+    for (from, to) in [(0.0, 20.0), (-5.0, 10.0)] {
+        let round = Seg2::Arc { center: Vec2::new(0.0, 0.0), radius: 10.0, start: 0.0, sweep: 2.0 * PI };
+        let tube = crate::extrude_sheet(&Plane::XY, &[vec![round]], from, to).unwrap();
+        for (a, b, order) in [(&tube, &block, "tube first"), (&block, &tube, "box first")] {
+            let met = meeting_edges_past(a, None, b, None, 1e-2).unwrap();
+            assert!(!met.cut_short, "z {from}..{to}, {order}");
+            assert_eq!(met.edges.len(), 2, "z {from}..{to}, {order}");
+            for z in [0.0, 10.0] {
+                let circle =
+                    met.edges.iter().find(|e| (e.points[0].z - z).abs() < OFF).unwrap_or_else(|| panic!("z {from}..{to}, {order}: none at z = {z}"));
+                let length = solidcore_ops::curve::arc_length(&circle.curve, Some(circle.interval)).unwrap();
+                assert!((length - 20.0 * PI).abs() < 1e-7, "z {from}..{to}, {order}: {length}");
+                assert!(circle.points.iter().all(|p| (p.dist(Vec3::new(0.0, 0.0, z)) - 10.0).abs() < OFF), "z {from}..{to}, {order}");
+            }
+        }
+    }
+}
+
 /// A disc of radius 10 about (-15, 0), its rim in arcs, beside a wall on x = 0. The arcs that face the wall
 /// are continued, as those arcs picked in Surface Extend are, not the whole rim: the rest stays, and goes on
 /// straight from its ends. The half facing the wall has them at (-15, ±10), along x, so the curve runs over

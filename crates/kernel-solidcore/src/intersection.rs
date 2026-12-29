@@ -5,7 +5,7 @@
 //! tolerance, or the line, circle or ellipse it is) on its interval. Which edges are new comes from
 //! the imprint's own history: an edge no edge of either operand became.
 
-use solidcore_record::brep::Edge;
+use solidcore_record::brep::{Curve, Edge};
 use solidcraft_geom::Aabb3;
 
 use crate::body::{Body, MeshTolerance};
@@ -206,10 +206,27 @@ pub(crate) fn part_lies_on(cut: &Body, at: usize, over: Option<[f64; 2]>, body: 
     if near.is_empty() {
         return Ok(false);
     }
-    let form = body.ops_body_result("SMLib intersection curve", || failed("edges", "the body has no solidcore form"))?;
+    if crate::watch::stopped() {
+        return Err(KernelError::Stopped("intersection curve cancelled".into()));
+    }
+    proved_on("SMLib intersection curve: edges", body, &near, e.parameters(), over.unwrap_or(e.interval), tol)
+}
+
+/// Whether `curve` over `over` is proved to lie within `tol` of one of the edges `edges` of `body`: the one
+/// way that is told, here and where a grown or rebuilt face is checked against its neighbours
+/// ([`crate::surface_extend::runs_on`]). An imprint or a sewing can copy an edge verbatim, or split it
+/// (#41870): the same curve inside the edge's own interval is on it at every parameter, also where bounding
+/// both against their chords runs out of subdivisions. The parameter curves are compared, weights included,
+/// so the proof never depends on a conic label, a leader or drawing points. Any other is solidcore's proof,
+/// whose `false` is also the answer where it ran out.
+pub(crate) fn proved_on(what: &str, body: &Body, edges: &[usize], curve: &Curve, over: [f64; 2], tol: f64) -> Result<bool> {
+    let copied = |other: &Edge| other.parameters() == curve && other.interval[0] <= over[0] && over[1] <= other.interval[1];
+    if edges.iter().filter_map(|&i| body.record().edges.get(i)).any(copied) {
+        return Ok(true);
+    }
+    let form = body.ops_body_result(what, || failed("edges", "the body has no solidcore form"))?;
     let (ops, order) = &*form;
-    ops.curve_on_edges(order, &near, e.parameters(), over.unwrap_or(e.interval), tol)
-        .map_err(|e| crate::body::ops_failure("SMLib intersection curve: edges", e))
+    ops.curve_on_edges(order, edges, curve, over, tol).map_err(|e| crate::body::ops_failure(what, e))
 }
 
 /// A box holding edge `e`; `None` where none is proved (an intersection curve, solved off its
