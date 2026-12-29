@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"p35277-chk","sha":"2378bfea7406b435cb4fd91372615ab37c5ae64c","rows":["gate-chk-sc","gate-chk","fmt-sc"]},{"run":"p35277-sk","sha":"2378bfea7406b435cb4fd91372615ab37c5ae64c","rows":["geom","sketch","doc"]},{"run":"p35277-eng","sha":"2378bfea7406b435cb4fd91372615ab37c5ae64c","rows":["eng","eng-int"]},{"run":"p35277-clip","sha":"2378bfea7406b435cb4fd91372615ab37c5ae64c","rows":["clippy-sc","clippy"]},{"run":"p35277-repo","sha":"2378bfea7406b435cb4fd91372615ab37c5ae64c","rows":["x-fetch","x-mrg","panic","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
+        include: [{"run":"j42215-chk","sha":"2fda508492d88286760edd980232a7e51fb8fc47","rows":["gate-sc","gate-chk","fmt","fmt-sc","clip-sc"]},{"run":"j42215-ks","sha":"2fda508492d88286760edd980232a7e51fb8fc47","rows":["kern","doc","sc-new","sc-ops","seam-ends","clip"]},{"run":"j42215-eng","sha":"2fda508492d88286760edd980232a7e51fb8fc47","rows":["eng","schema"]},{"run":"j42215-repo","sha":"2fda508492d88286760edd980232a7e51fb8fc47","rows":["x-fetch","x-mrg","panic","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
