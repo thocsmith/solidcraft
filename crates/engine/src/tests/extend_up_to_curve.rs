@@ -172,9 +172,9 @@ fn spline_and_line(s: &mut Session) {
 }
 
 /// One stroke of Trim takes both parts of the only curve named ([`spline_and_line`]), below and above the line
-/// that crosses it. The extension doesn't go to that line, 580, in its place: it fails and says that its curves
-/// are gone, also saved and opened, and with all of the sketch's curves asked for it goes there. Undo gives the
-/// curve and its 600 back.
+/// that crosses it. The extension doesn't go to that line, 580, in its place: it still names the
+/// curve and fails by its name, as where the curve is deleted, also saved and opened, and with all of the sketch's
+/// curves asked for it goes there. A list saved empty names none and fails too. Undo gives the curve and its 600 back.
 #[test]
 fn an_extension_whose_curves_are_all_trimmed_away_takes_no_other() {
     let mut s = Session::default();
@@ -187,15 +187,25 @@ fn an_extension_whose_curves_are_all_trimmed_away_takes_no_other() {
     let trimmed = run(&mut s, "sketch.trim.path", stroke);
     assert_eq!(trimmed["trimmed"].as_array().map(Vec::len), Some(2), "{trimmed}");
     let gone = |s: &Session, what: &str| {
-        assert_eq!(named(&s.doc, id), Some(Vec::new()), "{what}: named, and none left");
+        assert_eq!(named(&s.doc, id), Some(vec!["s1".to_string()]), "{what}: still named");
         let said = s.model.result(id).unwrap().error.clone().unwrap_or_default();
-        assert!(said.contains("the curves of sketch `Curve` it extended up to are gone"), "{what}: {said:?}");
+        assert!(said.contains("curve `s1` in sketch `Curve`"), "{what}: {said:?}");
         let got = area(s, "Sheet");
         assert!((got - 400.0).abs() < 1e-6, "{what}: not extended, not {got}");
     };
     gone(&s, "trimmed");
     let mut opened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
     gone(&opened, "opened");
+    let mut emptied = s.doc.clone();
+    match &mut emptied.features.iter_mut().find(|f| f.id == id).unwrap().kind {
+        solidcraft_doc::FeatureKind::SurfaceExtend { up_to: Some(solidcraft_doc::ExtendTo::Curves(c)), .. } => c.curves = Some(Vec::new()),
+        kind => panic!("no extension up to curves: {kind:?}"),
+    }
+    let emptied = Session::new(solidcraft_doc::Document::from_json(&emptied.to_json()).unwrap());
+    assert_eq!(named(&emptied.doc, id), Some(Vec::new()), "saved empty, not left out");
+    let said = emptied.model.result(id).unwrap().error.clone().unwrap_or_default();
+    assert!(said.contains("names no curve of sketch `Curve`"), "{said:?}");
+    is(&emptied, 400.0, "none named, not extended");
     run(&mut opened, "timeline.redefine", json!({"feature": id, "command": "surface.extend", "params": extend(json!({}))}));
     assert_eq!(named(&opened.doc, id), None, "all of the sketch's");
     is(&opened, 580.0, "up to the line, asked for");
