@@ -1,3 +1,0 @@
-stub|root|cargo xtask kernel-stub
-fmt|root|cargo fmt --all -- --check
-clip|root|cargo clippy -p solidcraft-doc --all-targets -- -D warnings

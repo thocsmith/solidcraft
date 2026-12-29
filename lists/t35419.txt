@@ -1,2 +1,0 @@
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- net_edit nets
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- net_edit edit_face --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
