@@ -3935,13 +3935,17 @@ const CROSSING_HALVINGS: usize = 6;
 /// histories are over `[a.body]` and `[b.body]`.
 pub(crate) fn extend_to_meet(a: &Facing, b: &Facing, within: f64) -> Result<Option<(Body, Body)>> {
     let (for_a, for_b) = (Builds::default(), Builds::default());
-    match extended_to_meet(a, b, within, &mut MeetingTurn::new([&for_a, &for_b]), false)? {
-        Asked::Reached(met) => Ok(Some(met)),
-        Asked::NotYet { .. } | Asked::Never => Ok(None),
+    match extended_to_meet(a, b, within, &mut MeetingTurn::new([&for_a, &for_b]), false) {
+        Ok(Asked::Reached(met)) => Ok(Some(met)),
+        Ok(Asked::NotYet { .. } | Asked::Never) => Ok(None),
+        // One that is refused the length they would meet at doesn't meet the other. A stop is no answer.
+        Err(e @ KernelError::Invalid(_)) if !halts(&e) => Ok(None),
+        Err(e) => Err(e),
     }
 }
 
-/// [`extend_to_meet`], however far, asked at the next length of `turn`.
+/// [`extend_to_meet`], however far, asked at the next length of `turn`. An extension refused on the way is
+/// the error, for the trim to say why the two don't meet.
 pub(crate) fn extend_to_meet_in_turn(a: &Facing, b: &Facing, turn: &mut MeetingTurn) -> Result<Asked<(Body, Body)>> {
     extended_to_meet(a, b, f64::INFINITY, turn, true)
 }
