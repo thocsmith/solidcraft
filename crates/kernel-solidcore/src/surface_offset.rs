@@ -537,9 +537,9 @@ mod tests {
             let plane = Plane { origin: Vec3::ZERO, x: turned(axis, deg, Vec3::X), y: turned(axis, deg, Vec3::Y) };
             for long in [past, 3000.0] {
                 let l = crate::surfaces::extrude_sheet(&plane, std::slice::from_ref(&legs), 0.0, long).unwrap();
-                for d in [10.0, -10.0] {
-                    let row = format!("{deg}° about {axis:?}, {long} long, by {d}");
-                    let (out, kept_apart) = offset_surface_with(&l, &[0, 1], d, 0.01, OffsetCorners::Extended).unwrap();
+                for (d, record) in [(10.0, OffsetRecord::Definition), (-10.0, OffsetRecord::Definition), (10.0, OffsetRecord::Net)] {
+                    let row = format!("{deg}° about {axis:?}, {long} long, by {d}, {record:?}");
+                    let (out, kept_apart) = offset_surface_with(&l, &[0, 1], d, 0.01, OffsetCorners::Extended, record).unwrap();
                     assert!(kept_apart.is_empty(), "{row}: {kept_apart:?}");
                     assert_eq!((out.face_count(), edges(&out)), (2, 7), "{row}");
                     let area = measure(&out).unwrap().area;
