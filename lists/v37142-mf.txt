@@ -1,0 +1,3 @@
+mf-put|root|sed -i 's/let m = along(held, uv);/let m = 0.5 * (a + z);/' solidcore/crates/solidcore-kernel/src/topology/brep/trim_extend/middle.rs
+mf-is-in|root|grep -q 'let m = 0.5 [*] (a + z);' solidcore/crates/solidcore-kernel/src/topology/brep/trim_extend/middle.rs
+MUST-FAIL-middle|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- a_side_is_moved_at_its_middle_where
