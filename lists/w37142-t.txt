@@ -1,0 +1,2 @@
+kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- geodesic_offset trim_extend surface::extend
+cases|sc|cargo test -p solidcore-ops --test kernel_cases --no-fail-fast

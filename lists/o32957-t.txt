@@ -1,8 +1,0 @@
-ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- splitface surface_offset surface_extend
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- offset_definition_saved copied_hole_wall_piece_saved pattern_of_a_combine_keeps_the_later_features a_round_on_a_copys_combine_pocket cmd::sketch_project
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- project merged_side
-clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc --all-targets --keep-going -- -D warnings
-red-out|root|sed -i 's/if held_by_definition(f.modelled()) || own.domain/if held_by_definition(\&f.surface) || own.domain/' crates/kernel-solidcore/src/splitface.rs && test $(git diff --numstat | cut -f1) = 1
-red-build|root|cargo test -p solidcraft-kernel-solidcore --lib --no-run
-red-hair-MUST-FAIL|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- a_kept_offset_a_hair_off_an_edge
-red-back|root|git restore .
