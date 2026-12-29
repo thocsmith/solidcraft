@@ -277,53 +277,6 @@ fn new_offset_read_and_edited(certify: bool) {
     assert!(back.doc.to_json().contains("keeps_definition"));
 }
 
-/// A cubic Bézier profile `p` in XY that turns only one way, moved by `d` to its right (into the
-/// hollow of an arch drawn from left to right): the hand values of what its offset cuts.
-struct Arch {
-    p: [[f64; 2]; 4],
-}
-
-impl Arch {
-    /// The profile's point and derivative at `t`.
-    fn at(&self, t: f64) -> ([f64; 2], [f64; 2]) {
-        let [a, b, c, d] = self.p;
-        let s = 1.0 - t;
-        let point = [0, 1].map(|k| s * s * s * a[k] + 3.0 * s * s * t * b[k] + 3.0 * s * t * t * c[k] + t * t * t * d[k]);
-        let along = [0, 1].map(|k| 3.0 * (s * s * (b[k] - a[k]) + 2.0 * s * t * (c[k] - b[k]) + t * t * (d[k] - c[k])));
-        (point, along)
-    }
-
-    /// The profile moved by `d`, S + d (y', -x') / |S'|: its point at `t`.
-    fn moved(&self, t: f64, d: f64) -> [f64; 2] {
-        let ([x, y], [u, v]) = self.at(t);
-        let l = u.det_hypot(v);
-        [x + d * v / l, y - d * u / l]
-    }
-
-    /// The length of the profile moved by `d` and the area between it and y = `floor`, summed over
-    /// 20 000 chords: each within 1e-8 of the curve's own.
-    fn measures(&self, d: f64, floor: f64) -> (f64, f64) {
-        let n = 20_000;
-        let points: Vec<[f64; 2]> = (0..=n).map(|i| self.moved(f64::from(i) / f64::from(n), d)).collect();
-        points.windows(2).fold((0.0, 0.0), |(length, area), w| {
-            let ([x0, y0], [x1, y1]) = (w[0], w[1]);
-            (length + (x1 - x0).det_hypot(y1 - y0), area + (x1 - x0) * (0.5 * (y0 + y1) - floor))
-        })
-    }
-
-    /// The area between y = `floor` and the profile moved by `d` and carried on straight from both
-    /// ends, `steep` down for one along, out to x = ±`out` or down to the floor, and the length of
-    /// each straight end. The profile is the same either side of x = 0.
-    fn carried_on(&self, d: f64, floor: f64, out: f64) -> (f64, f64) {
-        let [x, y] = self.moved(0.0, d);
-        let (_, [u, v]) = self.at(0.0);
-        let steep = v / u;
-        let run = (x + out).min((y - floor) / steep);
-        let ends = run * (2.0 * (y - floor) - steep * run);
-        (self.measures(d, floor).1 + ends, run * steep.det_hypot(1.0))
-    }
-}
-
 /// The world, or the world turned about the origin by the rotation whose columns are thirds of
 /// (2, 2, -1), (-1, 2, 2) and (2, -1, 2): no axis is left along another.
 #[derive(Clone, Copy)]
@@ -398,16 +351,16 @@ fn cut_into(s: &mut Session, body: &str, mut want: [f64; 2]) {
 /// tolerance of the exact offset, a few hundred-thousandths of these areas.
 const NEAR: f64 = 2e-5;
 
-/// The arch that cuts: it turns down 3 for 2 along at both ends.
-const CUTTER: Arch = Arch { p: [[-6.0, 0.0], [-2.0, 6.0], [2.0, 6.0], [6.0, 0.0]] };
+/// The arch that cuts, a cubic Bézier profile in XY: it turns down 3 for 2 along at both ends.
+const CUTTER: [[f64; 2]; 4] = [[-6.0, 0.0], [-2.0, 6.0], [2.0, 6.0], [6.0, 0.0]];
 
 /// The areas the arch [`CUTTER`] moved by 2 cuts [-10, 10] x [-5, 15] into. It ends at x = ∓4.336,
 /// y = -1.109, and carried on straight it meets y = -5 before the sides: 64.036 is below it.
-fn cutters_areas() -> [f64; 2] {
-    let (below, _) = CUTTER.carried_on(2.0, -5.0, 10.0);
-    assert!((below - 64.0360863).abs() < 1e-6, "{below}");
-    [below, 400.0 - below]
-}
+///
+/// Worked out from the profile S(t) alone, outside SolidCraft: the moved arch is
+/// S + 2 (y', -x') / |S'|, and the area under it, by Simpson's rule in t over 4000 steps, and under
+/// its two straight ends, two trapezoids. The other hand values of these tests are made the same way.
+const CUTTERS_AREAS: [f64; 2] = [64.036_086_332, 335.963_913_668];
 
 /// A new Surface Offset keeps its offset as its definition and counts as the spline face its net
 /// is (tangency-labs/solidcraft#32919): it cuts, holds a round and is crossed as the same offset
@@ -416,7 +369,7 @@ fn cutters_areas() -> [f64; 2] {
 /// gave half the crossing.
 ///
 /// The cutter is [`CUTTER`] moved by 2, which ends inside the sheet and the block and goes on
-/// straight. Split Face cuts the 20 x 20 sheet into [`cutters_areas`], Split Body the block 20 high
+/// straight. Split Face cuts the 20 x 20 sheet into [`CUTTERS_AREAS`], Split Body the block 20 high
 /// on it into 20 times those, and Trim keeps the piece below.
 ///
 /// Surface Fillet, r = 2 with extend, runs between an arch moved by 2 (it turns down 3 for 5 at both
@@ -425,7 +378,8 @@ fn cutters_areas() -> [f64; 2] {
 /// section at angle a from the wall lying 2 (1 - cos a) further in than L: π L - 4 (π/2 - 1) θ, θ
 /// the angle the arch turns through, 2 atan 0.6. The sheet keeps what is below the arch moved by 4,
 /// carried on straight to x = ±20, and where the round ends, at the wall's ends, the strip 2 wide
-/// between that and the arch moved by 2, two trapezoids.
+/// between that and the arch moved by 2, two trapezoids. L = 29.551800, the sheet keeps 700.545184
+/// below the arch, and each strip's two sides are 7.030952 and 8.230952 long: 1501.132358 in all.
 ///
 /// An intersection curve of a face with a sheet tilted by 1 in 20 takes the face joined smoothly
 /// to it too. The pair's ends turn down 3 for 5, so they are at x = ±(15 - 6/√34), y = -10/√34.
@@ -443,7 +397,7 @@ fn offset_cuts_and_is_crossed(placed: Placed) {
     let mut s = Session::default();
     let s = &mut s;
 
-    placed.wall(s, "Wall", 0.0, &[CUTTER.p]);
+    placed.wall(s, "Wall", 0.0, &[CUTTER]);
     placed.offset(s, "Wall", "Cutter", &[[0.0, 4.5, 10.0]]);
     let square = [-10.0, 10.0, -5.0, 15.0];
     placed.flat(s, "Face", [0.0; 3], x, square);
@@ -455,7 +409,7 @@ fn offset_cuts_and_is_crossed(placed: Placed) {
     run(s, "solid.split_face", json!({"body": "Face", "faces": [below], "tool": tool}));
     run(s, "solid.split_body", json!({"body": "Block", "tool": tool}));
     run(s, "surface.trim", json!({"body": "Sheet", "tool": tool, "keep": below}));
-    let [small, large] = cutters_areas();
+    let [small, large] = CUTTERS_AREAS;
     cut_into(s, "Face", [small, large]);
     let left = area(s, "Sheet");
     assert!(rel(left, small) < NEAR, "Trim: {left}, not {small}");
@@ -465,17 +419,12 @@ fn offset_cuts_and_is_crossed(placed: Placed) {
     assert_eq!(volumes.len(), 2, "Split Body: {measured}");
     assert!(rel(volumes[0], 20.0 * small) < NEAR && rel(volumes[1], 20.0 * large) < NEAR, "Split Body: {volumes:?}");
 
-    let arch = Arch { p: [[-15.0, 0.0], [-5.0, 6.0], [5.0, 6.0], [15.0, 0.0]] };
-    placed.wall(s, "Arch", 100.0, &[arch.p]);
+    placed.wall(s, "Arch", 100.0, &[[[-15.0, 0.0], [-5.0, 6.0], [5.0, 6.0], [15.0, 0.0]]]);
     placed.offset(s, "Arch", "Side", &[[0.0, 4.5, 110.0]]);
     placed.flat(s, "Ground", [0.0, 0.0, 100.0], x, [-20.0, 20.0, -20.0, 20.0]);
     let (a, b) = (json!({"body": "Side", "point": placed.at([0.0, 2.5, 118.0])}), json!({"body": "Ground", "point": placed.at([0.0, -2.5, 100.0])}));
     run(s, "surface.fillet", json!({"a": a, "b": b, "radius": 2, "extend": true}));
-    let pi = std::f64::consts::PI;
-    let (length, _) = arch.measures(2.0, 0.0);
-    let ((_, near), (ground, far)) = (arch.carried_on(2.0, -20.0, 20.0), arch.carried_on(4.0, -20.0, 20.0));
-    let want = 23.0 * length + pi * length - 4.0 * (0.5 * pi - 1.0) * 2.0 * 0.6f64.det_atan() + ground + 2.0 * (near + far);
-    assert!((want - 1501.1325).abs() < 1e-3, "{want}");
+    let want = 1501.132_358;
     let filleted = area(s, "Side");
     assert!(rel(filleted, want) < NEAR, "Surface Fillet: {filleted}, not {want}");
 
@@ -526,7 +475,7 @@ fn leaves_faces_out(s: &mut Session, name: &str) -> bool {
 fn a_new_offset_is_named_by_its_net() {
     let knots = |k: [i32; 2]| json!({"u": k.map(|v| vec![v; 4]).concat(), "v": k.map(|v| vec![v; 4]).concat()});
     let flat: Vec<Vec<[i32; 3]>> = (0..4).map(|i| (0..4).map(|j| [10 * i, 10 * j, 0]).collect()).collect();
-    let w = 0.5f64.sqrt();
+    let w = std::f64::consts::FRAC_1_SQRT_2;
     let quarter = [[1.0, 0.0, 1.0], [1.0, 1.0, w], [0.0, 1.0, 1.0]];
     let tube = [[25.0, 0.0, 1.0], [25.0, 5.0, w], [20.0, 5.0, 1.0]];
     let points = quarter.map(|[a, b, _]| tube.map(|[r, z, _]| [a * r, b * r, z]));
@@ -574,7 +523,7 @@ fn cuts_and_crossings_0_73_0_saved_on_offsets_stay_as_they_were() {
         for _ in 0..2 {
             crossed_between(&mut s, "On Offset", &whole);
             crossed_between(&mut s, "On Thicken", &half);
-            cut_into(&mut s, "Floor", cutters_areas());
+            cut_into(&mut s, "Floor", CUTTERS_AREAS);
             rebuilt_the_same(&mut s);
         }
         // every feature evaluated again from the design alone, no saved model read
@@ -602,7 +551,7 @@ fn cuts_and_crossings_0_73_0_saved_on_offsets_stay_as_they_were() {
         Placed(false).flat(&mut s, "Second", [0.0, 0.0, -60.0], [1.0, 0.0, 0.0], [-10.0, 10.0, -5.0, 15.0]);
         let tool = json!({"body": "Thick", "point": [0, 2.5, -50]});
         run(&mut s, "solid.split_face", json!({"body": "Second", "faces": [[0, -4, -60]], "tool": tool}));
-        cut_into(&mut s, "Second", cutters_areas());
+        cut_into(&mut s, "Second", CUTTERS_AREAS);
         builds(&s);
     });
 }
@@ -656,12 +605,7 @@ fn are(now: &[f64], want: &[f64]) -> bool {
 /// The sheet [-10, 10] x [-5, 15], split along y = -0.5, cut by [`CUTTER`]'s arch moved by 2, whose
 /// ends are at y = -1.109: what is under the arch of the upper face, 15.1759, and of the lower face
 /// where the arch is carried on straight past its ends.
-fn two_faces_under_the_cutter() -> [f64; 2] {
-    let points: Vec<[f64; 2]> = (0..=20_000).map(|i| CUTTER.moved(f64::from(i) / 20_000.0, 2.0)).collect();
-    let upper: f64 = points.windows(2).map(|w| (w[1][0] - w[0][0]) * (0.5 * (w[0][1] + w[1][1]) + 0.5).max(0.0)).sum();
-    assert!((upper - 15.1758969).abs() < 1e-6, "{upper}");
-    [upper, cutters_areas()[0] - upper]
-}
+const TWO_FACES_UNDER_THE_CUTTER: [f64; 2] = [15.175_896_922, 48.860_189_410];
 
 /// Whether the feature `name` says that it takes an offset face only as far as it reaches.
 fn says_as_reached(s: &mut Session, name: &str) -> bool {
@@ -673,7 +617,7 @@ fn says_as_reached(s: &mut Session, name: &str) -> bool {
 /// `offset-tools-as-reached-0.74.0.sc`, saved by SolidCraft 0.74.0 (`solidcraft-cli run --save`), its
 /// `cache/` taken out, so it opens with nothing but its features: 0.74.0 opened it so and gave the
 /// areas below. [`CUTTER`]'s sheet thickened by 2 ("Arch Thick", whose inner face that release kept as an
-/// offset) cuts three sheets of [`two_faces_under_the_cutter`]: a Trim, a Split Face of both faces, and
+/// offset) cuts three sheets of [`TWO_FACES_UNDER_THE_CUTTER`]: a Trim, a Split Face of both faces, and
 /// a Mutual Trim with that face copied ("Inner"). 0.74.0 cut the upper face and left the lower one whole.
 ///
 /// They stay so, though the same cuts made now go on through the lower face, and each says it is kept
@@ -686,7 +630,7 @@ fn cuts_0_74_0_saved_without_their_shapes_stay_as_they_were() {
         let mut s = Session::default();
         run(&mut s, "doc.open", json!({"path": path}));
         sampled(&s);
-        let [upper, lower] = two_faces_under_the_cutter();
+        let [upper, lower] = TWO_FACES_UNDER_THE_CUTTER;
         let cuts = ["Trim Two Faces", "Split Two Faces", "Mutual Trim"];
         let as_saved = |s: &mut Session| {
             for (body, want) in [("Trimmed", vec![upper, 90.0]), ("Split", vec![upper, 90.0, 310.0 - upper]), ("Mutual", vec![upper, 90.0])] {
@@ -730,7 +674,7 @@ fn cuts_0_74_0_saved_take_a_new_offset_as_a_new_cut_does() {
             run(&mut s, "doc.open", json!({"path": path}));
             s
         };
-        let [upper, lower] = two_faces_under_the_cutter();
+        let [upper, lower] = TWO_FACES_UNDER_THE_CUTTER;
         // after the feature `after`, `gone` deleted, the arch offset by 2 as `body`
         let new_offset = |s: &mut Session, after: &str, gone: Option<&str>, body: &str| {
             run(s, "timeline.rollback", json!({"feature": after}));
@@ -776,7 +720,7 @@ fn cuts_0_74_0_saved_take_a_new_offset_as_a_new_cut_does() {
 }
 
 /// `offset-tools-by-face-0.75.0.sc`, saved by SolidCraft 0.75.0 (`solidcraft-cli run --save`), its
-/// `cache/` taken out. A Mutual Trim ("Three") cuts the sheet of [`two_faces_under_the_cutter`] by two others:
+/// `cache/` taken out. A Mutual Trim ("Three") cuts the sheet of [`TWO_FACES_UNDER_THE_CUTTER`] by two others:
 /// the inner face of [`CUTTER`]'s sheet thickened by 2, copied ("Inner"), which that release kept as an offset
 /// and took only as far as it reaches; and "Side", the wall over the curve (0, -2), (1, 0), (1, 8), (0, 20)
 /// moved by 1, which was a plain net there and was carried on past its end at y = -2.447.
@@ -856,7 +800,7 @@ fn a_mirror_of_saved_and_new_extrudes_takes_the_face_as_each_does() {
 
 /// `offset-cuts-two-faces-0.73.0.sc`, saved by SolidCraft 0.73.0 (`solidcraft-cli run --save`):
 /// [`CUTTER`]'s sheet thickened by 2 ("Thick", whose inner face that release kept as an offset), and
-/// two sheets of [`two_faces_under_the_cutter`]. A Trim by that face kept what is below it of
+/// two sheets of [`TWO_FACES_UNDER_THE_CUTTER`]. A Trim by that face kept what is below it of
 /// "Trimmed", and a Split Face cut both faces of "Split". 0.73.0 cut only as far as the face
 /// reached: it left the lower faces whole (20 x 4.5 = 90), with 15.1759 of the upper ones under the
 /// arch.
@@ -872,7 +816,7 @@ fn cuts_through_two_faces_0_73_0_saved_on_an_offset_stay_as_they_were() {
     following_designs(|| {
         let mut s = opened("offset-cuts-two-faces-0.73.0.sc");
         sampled(&s);
-        let [upper, _] = two_faces_under_the_cutter();
+        let [upper, _] = TWO_FACES_UNDER_THE_CUTTER;
         let half = area(&mut s, "Half");
         assert!((half - 126.80613).abs() < 1e-4, "{half}");
 
@@ -940,7 +884,7 @@ fn offset_converted(certify: bool) {
         run(&mut s, "document.certify_geometry", json!({"on": true}));
     }
     let placed = Placed(false);
-    placed.wall(&mut s, "Wall", 0.0, &[CUTTER.p]);
+    placed.wall(&mut s, "Wall", 0.0, &[CUTTER]);
     placed.offset(&mut s, "Wall", "Cutter", &[[0.0, 4.5, 10.0]]);
     run(&mut s, "surface.thicken", json!({"bodies": ["Wall"], "thickness": 2, "body_name": "Thick"}));
     let volume = |s: &mut Session| {
@@ -1006,7 +950,7 @@ fn offset_converted(certify: bool) {
 fn a_saved_fitted_mark_on_a_kept_offset_is_dropped() {
     let mut s = Session::default();
     let world = Placed(false);
-    world.wall(&mut s, "Wall", 0.0, &[CUTTER.p]);
+    world.wall(&mut s, "Wall", 0.0, &[CUTTER]);
     world.offset(&mut s, "Wall", "Cutter", &[[0.0, 4.5, 10.0]]);
     let mut saved = s.model.saved(&s.doc).expect("the model saves");
     for body in saved.records["model_bodies"].as_array_mut().unwrap() {
@@ -1024,14 +968,16 @@ fn solid(s: &mut Session, body: &str) -> f64 {
     bodies.iter().find(|b| b["name"] == json!(body)).unwrap_or_else(|| panic!("{body}: {m}"))["volume_mm3"].as_f64().unwrap()
 }
 
-/// The volume between [`CUTTER`]'s wall moved by `a` and by `b`, `height` tall, its ends square to
-/// it: L (b - a) - θ (b² - a²) / 2 for each mm of height, L the arch's length and θ the angle it
-/// turns through, 2 atan 1.5 (it leaves its ends 3 for 2).
-fn between(a: f64, b: f64, height: f64) -> f64 {
-    let (length, _) = CUTTER.measures(0.0, 0.0);
-    let turned = 2.0 * 1.5_f64.det_atan();
-    height * (length * (b - a) - 0.5 * turned * (b * b - a * a))
-}
+/// The volume between [`CUTTER`]'s wall and that wall moved by 1.5, 2, 2.5 and 3, 30 tall, its ends
+/// square to it; between it moved by -0.25 and by 2.25; and by 2 again, 32 tall. For each mm of height
+/// it is L (b - a) - θ (b² - a²) / 2 between the moves a and b, L = 15.595706696 the arch's length
+/// and θ = 2 atan 1.5 the angle it turns through (it leaves its ends 3 for 2).
+const BY_1_5: f64 = 635.468_225;
+const BY_2: f64 = 817.807_155;
+const BY_2_5: f64 = 985.404_179;
+const BY_3: f64 = 1138.259_297;
+const BOTH_BY_0_25: f64 = 1022.258_944;
+const BY_2_TALLER: f64 = 872.327_632;
 
 /// Offset Face and the other direct edits take a face that keeps its offset, and the faces beside
 /// it, as 0.74.0 does (tangency-labs/solidcraft#32919). A face that keeps its offset by 2 and is
@@ -1053,17 +999,14 @@ fn kept_face_edited(certify: bool) {
     let kept = [0.0, 2.5, 10.0];
     let offset = |at: &[[f64; 3]], distance: f64| ("solid.offset_face", json!({"faces": at, "distance": distance}));
     let edits = [
-        (vec![offset(&[kept], 0.5)], between(0.0, 2.5, 30.0)),
-        (vec![offset(&[kept], -0.5)], between(0.0, 1.5, 30.0)),
-        (vec![offset(&[kept], 0.3), offset(&[[0.0, 2.2, 10.0]], 0.2)], between(0.0, 2.5, 30.0)),
-        (vec![offset(&[kept, [0.0, 4.5, 10.0]], 0.25)], between(-0.25, 2.25, 30.0)),
-        (vec![("solid.press_pull", json!({"face": kept, "distance": 0.5}))], between(0.0, 2.5, 30.0)),
-        (vec![("solid.transform_face", json!({"face": kept, "translate": [0, 0, 1]}))], between(0.0, 2.0, 30.0)),
-        (vec![offset(&[[0.0, 3.5, 25.0]], 2.0)], between(0.0, 2.0, 32.0)),
-        (
-            vec![("solid.replace_face", json!({"faces": [[0, 3.5, 25]], "target": {"origin": [0, 0, 27], "normal": [0, 0, 1]}}))],
-            between(0.0, 2.0, 32.0),
-        ),
+        (vec![offset(&[kept], 0.5)], BY_2_5),
+        (vec![offset(&[kept], -0.5)], BY_1_5),
+        (vec![offset(&[kept], 0.3), offset(&[[0.0, 2.2, 10.0]], 0.2)], BY_2_5),
+        (vec![offset(&[kept, [0.0, 4.5, 10.0]], 0.25)], BOTH_BY_0_25),
+        (vec![("solid.press_pull", json!({"face": kept, "distance": 0.5}))], BY_2_5),
+        (vec![("solid.transform_face", json!({"face": kept, "translate": [0, 0, 1]}))], BY_2),
+        (vec![offset(&[[0.0, 3.5, 25.0]], 2.0)], BY_2_TALLER),
+        (vec![("solid.replace_face", json!({"faces": [[0, 3.5, 25]], "target": {"origin": [0, 0, 27], "normal": [0, 0, 1]}}))], BY_2_TALLER),
     ];
     for stitched in [false, true] {
         for (edit, want) in &edits {
@@ -1072,7 +1015,7 @@ fn kept_face_edited(certify: bool) {
                 run(&mut s, "document.certify_geometry", json!({"on": true}));
             }
             let world = Placed(false);
-            world.wall(&mut s, "Wall", 0.0, &[CUTTER.p]);
+            world.wall(&mut s, "Wall", 0.0, &[CUTTER]);
             run(&mut s, "surface.thicken", json!({"bodies": ["Wall"], "thickness": 2, "body_name": "Thick"}));
             if stitched {
                 run(&mut s, "face.delete", json!({"body": "Thick", "faces": [kept], "heal": false}));
@@ -1080,7 +1023,7 @@ fn kept_face_edited(certify: bool) {
                 run(&mut s, "surface.stitch", json!({"bodies": ["Thick", "Lid"]}));
             }
             let was = solid(&mut s, "Thick");
-            assert!(rel(was, between(0.0, 2.0, 30.0)) < 1e-6, "stitched {stitched}: {was}");
+            assert!(rel(was, BY_2) < 1e-6, "stitched {stitched}: {was}");
             for (command, params) in edit {
                 let mut params = params.clone();
                 params[if *command == "solid.press_pull" { "face_body" } else { "body" }] = json!("Thick");
@@ -1106,13 +1049,7 @@ fn faces_0_74_0_moved_on_a_thicken_still_move() {
     following_designs(|| {
         let mut s = opened("thickened-wall-faces-moved-0.74.0.sc");
         sampled(&s);
-        let want = [
-            ("Offset", between(0.0, 2.5, 30.0)),
-            ("Twice", between(0.0, 2.5, 30.0)),
-            ("Pulled", between(0.0, 1.5, 30.0)),
-            ("Slid", between(0.0, 2.0, 30.0)),
-            ("Taller", between(0.0, 2.0, 32.0)),
-        ];
+        let want = [("Offset", BY_2_5), ("Twice", BY_2_5), ("Pulled", BY_1_5), ("Slid", BY_2), ("Taller", BY_2_TALLER)];
         let stands = |s: &mut Session| {
             for (body, volume) in want {
                 let now = solid(s, body);
@@ -1128,7 +1065,7 @@ fn faces_0_74_0_moved_on_a_thicken_still_move() {
         run(&mut s, "solid.offset_face", json!({"body": "Offset", "faces": [[0, 2, 10]], "distance": 0.5}));
         builds(&s);
         let now = solid(&mut s, "Offset");
-        assert!(rel(now, between(0.0, 3.0, 30.0)) < 1e-6, "{now}");
+        assert!(rel(now, BY_3) < 1e-6, "{now}");
     });
 }
 

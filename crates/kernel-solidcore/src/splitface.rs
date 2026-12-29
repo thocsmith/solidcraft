@@ -3105,7 +3105,7 @@ mod tests {
             let corner = sheet.record().vertices.iter().map(|v| v.point).min_by(|a, b| a[0].total_cmp(&b[0])).unwrap();
             let (x, y) = (corner[0], corner[1] + 0.4 * sheet.tolerance().min(FITTED_AT_MOST));
             let block = box_solid(Vec3::new(x, y, 0.0), Vec3::new(x + 15.0, y + 30.0, 10.0)).unwrap();
-            let moved = || !matches!(fitted_parts(&block, &sheet, 0), Ok(None));
+            let moved = || fitted_parts(&block, &sheet, 0).unwrap().is_some();
             assert!(moved(), "{record:?}");
             let scope = offset_tools_as_reached_scope(true);
             assert_eq!((moved(), scope.left_one()), (!keeps, keeps), "{record:?}: as saved before");
