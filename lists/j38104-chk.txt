@@ -1,0 +1,7 @@
+fmt|root|cargo fmt --all --check
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+stub|root|cargo xtask kernel-stub
+loop|root|cargo check -p solidcraft-kernel --tests --features backend-loopback --message-format short
+sc-lib|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- seam_ends measure::
+sc-trim|sc|cargo test -p solidcore-ops --test trim --no-fail-fast
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel --all-targets --keep-going -- -D warnings
