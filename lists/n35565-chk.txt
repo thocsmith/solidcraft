@@ -1,0 +1,30 @@
+fmt|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
+gate-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+stub|root|cargo xtask kernel-stub
+stub-tests|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
+loop|root|cargo check -p solidcraft-kernel --tests --features backend-loopback --message-format short
+clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine -p solidcraft-kernel-solidcore -p solidcraft-kernel-api -p solidcraft-kernel -p solidcraft-smlib -p solidcraft-ui-egui --all-targets --keep-going -- -D warnings
+clip-sc|sc|cargo clippy -p cad-geom -p solidcore-kernel -p solidcore-offset -p solidcore-ops --all-targets --keep-going -- -D warnings
+x-fetch|root|git fetch -q upstream main
+x-ref|root|git update-ref refs/remotes/origin/main upstream/main
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-step-records|root|cargo xtask step-records
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+x-sclayers|sc|cargo xtask layers
