@@ -1,8 +1,0 @@
-fmt|root|cargo fmt --all --check
-fmt-sc|sc|cargo fmt --all --check
-gate-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-stub-tests|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
-sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- surface::mid_joint:: surface::mid_outline:: heal::stitch::
-clip-sc|sc|cargo clippy -p cad-geom -p solidcore-kernel -p solidcore-ops -p solidcore --all-targets --keep-going -- -D warnings
-eng-int|root|cargo test -p solidcraft-engine --no-fail-fast --test integration -- surface_midsurface
-clip-eng|root|cargo clippy -p solidcraft-engine --all-targets -- -D warnings
