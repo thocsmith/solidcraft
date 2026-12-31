@@ -1,2 +1,0 @@
-ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- surface_offset offset_surface personal_sheet_rules forms_prototype
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- expr:: sheet_library offset pick_distances format an_extension_that_ends_past_its_target feature_walk
