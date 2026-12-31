@@ -1,6 +1,0 @@
-fmt|root|cargo fmt --all --check
-gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
-stub-tests|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
-layers|root|cargo xtask layers
-clip|root|cargo clippy -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine --all-targets --keep-going -- -D warnings
-kern|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- offset each

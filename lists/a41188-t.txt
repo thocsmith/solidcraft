@@ -1,0 +1,4 @@
+fmt|root|cargo fmt --all --check
+kern|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- delete_rounds:: --nocapture
+eng-int|root|cargo test -p solidcraft-engine --no-fail-fast --test integration -- delete_face
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets --keep-going -- -D warnings
