@@ -1,0 +1,14 @@
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_offset report_no_gap surfaces:: offset_backend thicken smooth grown
+api|root|cargo test -p solidcraft-kernel-api --lib --no-fail-fast -- modelling
+kern|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- the_offset_of_faces_by_index
+sml|root|cargo test -p solidcraft-smlib --lib --no-fail-fast -- every_entry_point_answers
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- expr:: sheet_library offset pick_distances format eval_surface feature_walk
+geom|sc|cargo test -p cad-geom --lib --no-fail-fast -- sewable_turn
+sc-err|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- error::offset self_intersection
+sc-off|sc|cargo test -p solidcore-offset --lib --no-fail-fast -- construction:: curve_on_surfaces written_net corner_reach a_non_finite_offset implicit_offsets_are_replaced a_face_given_its_net a_seam_curve_is_refused
+sc-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- a_sheet_turns_sharply splits_across_the_seam a_grown_
+sc-cases|sc|cargo test -p solidcore-ops --test kernel_cases --no-fail-fast -- offset
+sc-tan|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- tangent_chain::
+sc-2350|sc|cargo test -p solidcore --test offset --no-fail-fast -- issue_2350
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- driven clipboard_foreign by_timeline_add varying thicken gave_away given_picks_are_matched after_0_74_0 offset_surface surface_offset a_distance_per_face an_offset a_saved_model_says cmd::surface::tests::offset schema:: cmd::edit cmd::script walls_joined_by_a_tangent patch_trim_thicken --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- surface_offset offset_surface personal_sheet_rules forms_prototype
