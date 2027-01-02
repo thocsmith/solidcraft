@@ -87,7 +87,9 @@ pub(crate) fn skinned_surface_closed(
     want_maps: bool,
 ) -> Result<MappedSkin> {
     let (curves, maps) = compatible(cross_sections, want_maps)?;
-    Ok((BSplineSurface::from_gw_nurb(&closed_skin(&curves)?), maps))
+    // (on the knots its control points were solved for, which `maps` name: moved apart, two close ones
+    // along the sections would leave the skin off them)
+    Ok((BSplineSurface::keeping_knots(&closed_skin(&curves)?), maps))
 }
 
 /// [`skinned_surface_closed`]'s skin made again so that it does not overshoot between sections of
@@ -409,6 +411,52 @@ mod tests {
             Some(&SweepFailure::LoftClosedSectionsTooNear),
             "{refused:?}"
         );
+    }
+
+    /// Sections with two knots of their own 6e-9 apart, nearer than the 1.2e-8 a surface's knots are
+    /// spread to: the skin keeps those knots and passes through its first section to rounding, whether
+    /// pieces of the section end at them or it is smooth there.
+    #[test]
+    fn knots_of_the_sections_a_hair_apart_stay_where_they_are() {
+        let (a, b) = (0.3, 0.3 + 6e-9);
+        for inner in [vec![a, b, 0.7], vec![a, a, a, b, b, b, 0.7]] {
+            let knots = [vec![0.0; 4], inner.clone(), vec![1.0; 4]].concat();
+            let count = knots.len() - 4;
+            // (the same open curve on each of four planes round Z)
+            let section = |turn: usize| {
+                let (c, s) = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)][turn];
+                let net = (0..count)
+                    .map(|i| {
+                        let x = i as f64;
+                        let out = 50.0 + x * (6.0 - x);
+                        CPoint::from_point(Vec3::new(out * c, out * s, 4.0 * x))
+                    })
+                    .collect();
+                Curve::new(net, 3, knots.clone()).unwrap()
+            };
+            let sections: Vec<BSplineCurve> = (0..4)
+                .map(|turn| BSplineCurve::from_nurb(section(turn), 3, false))
+                .collect();
+            let (skin, maps) = skinned_surface_closed(&sections, true).unwrap();
+            let net = skin.gw_nurb().unwrap();
+            assert_eq!(net.v_knots(), knots, "{inner:?}");
+            for map in maps.unwrap() {
+                let map = map.unwrap();
+                assert_eq!((map.get(a), map.get(b)), (Some(a), Some(b)), "{inner:?}");
+            }
+            let seam = net.cpts().into_iter().next().unwrap();
+            let seam = Curve::new(seam, 3, net.v_knots().to_vec()).unwrap();
+            let first = section(0);
+            for t in [0.1, 0.2, 0.29, 0.31, 0.5, 0.6, 0.8] {
+                let at = |c: &Curve| {
+                    let mut d = [Vec3::ZERO; 1];
+                    crv_derivs_into(c, t, Side::Right, &mut d).unwrap();
+                    d[0]
+                };
+                let miss = (at(&seam) - at(&first)).length();
+                assert!(miss < 1e-11, "{inner:?} at {t}: {miss:e}");
+            }
+        }
     }
 
     /// #34056: circles whose quarters end a hair apart make the skin of circles whose quarters
