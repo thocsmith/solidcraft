@@ -3990,7 +3990,8 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
                 names_gone = gone;
             }
         }
-        nf.names_by_pick &= nf.untrims_several();
+        // Several saved without the mark (0.81.0) go on counting; those that were one face start with it.
+        nf.names_by_pick = nf.untrims_several() && (f.names_by_pick || !f.untrims_several());
     }
     // Hole edits refuse out-of-range drill tip angles (#9088), matching `solid.hole` while leaving
     // saved designs untouched when evaluated directly.
@@ -8777,10 +8778,14 @@ fn redefine(s: &mut Session, p: &Value, named: Option<&Feature>) -> Result<Value
             slot.pieces_by_face.clear();
         }
         if matches!(slot.kind, FeatureKind::SurfaceUntrim { .. }) {
-            // Names given are those of the copies it makes, one after another, until they are stored by
-            // pick; names that went along with their faces are by pick already.
-            let moved = matches!(by_profile, NamesByProfile::Move { .. });
-            slot.names_by_pick = !names_given && (old.names_by_pick || moved) && slot.untrims_several();
+            // Names that went along with their faces, and given ones, which the constructor stored so, are
+            // by pick. Several saved without the mark (0.81.0) go on counting, given names too.
+            slot.names_by_pick = slot.untrims_several() && (old.names_by_pick || !old.untrims_several());
+            if names_given && slot.untrims_several() && !slot.names_by_pick {
+                slot.body_names = Feature::requests(&asked_body_names(&params));
+                slot.requested_body_names.clone_from(&slot.body_names);
+                super::kept_body::pin_hidden_names(&s.doc, &old, slot);
+            }
         } else if matches!(by_profile, NamesByProfile::Move { .. }) {
             // The names are those of the bodies there are, one after another.
             slot.names_by_pick = false;

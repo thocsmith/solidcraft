@@ -664,7 +664,11 @@ fn untrim(s: &mut Session, p: &Value) -> Result<Value> {
         shown_pick: false,
         picks_on_bodies: false,
     };
-    add_feature(s, p, pick_frame(s, kind))
+    let reply = add_feature(s, p, pick_frame(s, kind))?;
+    if let Some(id) = reply.get("feature").and_then(Value::as_u64) {
+        s.name_untrim_copies_by_pick(id);
+    }
+    Ok(reply)
 }
 
 /// The profiles and curves a surface builder takes: `curves`, and `profiles` (all of them when

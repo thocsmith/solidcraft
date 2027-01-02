@@ -8600,7 +8600,8 @@ pub struct Feature {
     /// bodies keep their names. The session sets it once every pick makes a body of its own: named by
     /// pick or counted, the bodies then have the same names. Without it (saved before then, or a pick
     /// that makes no body of its own since the start) the bodies are counted as they come out. An Untrim
-    /// has it also where a pick makes no body from the start: the names then stay out of its slot.
+    /// of several faces has it from when it is made, also where a pick makes no body: the names then stay
+    /// out of its slot. 0.81.0 saved those without it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub names_by_pick: bool,
     /// The face each piece of this Unstitch of a whole body was made from, by its name, with the name the

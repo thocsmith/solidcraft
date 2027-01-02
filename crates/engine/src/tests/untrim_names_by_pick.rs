@@ -374,6 +374,22 @@ fn made(s: &Session) -> Vec<(String, f64, f64)> {
     bodies.map(|b| (b.name.clone(), b.body.exact_bounds().unwrap().min)).map(|(name, low)| (name, low.x.round(), low.z.round())).collect()
 }
 
+/// Made with no copy at all, with names given: each name is that of the face at its place.
+#[test]
+fn names_given_before_there_is_a_copy_are_those_of_the_faces_in_order() {
+    let mut s = two_blocks_one_open();
+    open_block(&mut s, "A", true);
+    let faces = json!([{"body": "A", "point": [5, 5, 10]}, {"body": "B", "point": [25, 5, 10]}]);
+    run(&mut s, "surface.untrim", json!({"faces": faces, "outer": true, "in_place": true, "body_names": ["L", "R"], "name": "Tops"}));
+    assert!(made(&s).is_empty());
+    open_block(&mut s, "B", false);
+    assert_eq!(made(&s), are(&[("R", 20.0, 10.0)]));
+    open_block(&mut s, "A", false);
+    for s in [&s, &reopened(&s)] {
+        assert_eq!(made(s), are(&[("L", 0.0, 10.0), ("R", 20.0, 10.0)]));
+    }
+}
+
 /// A face that gets its first copy after the names were stored is numbered past a name that a rename
 /// freed.
 #[test]

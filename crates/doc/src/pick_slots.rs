@@ -173,16 +173,14 @@ impl Feature {
         self.body_names.iter().map(|n| n.trim()).find(|n| !past_empty || !n.is_empty()).filter(|n| !n.is_empty())
     }
 
-    /// Whether this Untrim of several faces counts its copies, `made` of them, while the picks
-    /// `left_out` have none: untrimmed where they are, or on a face picked before.
-    pub fn counts_past_empty_slots(&self, made: usize, left_out: &[usize]) -> bool {
-        self.untrims_several() && made > 0 && !left_out.is_empty() && self.makes_a_body_per_pick(made.saturating_add(left_out.len()))
-    }
-
     /// Name this Untrim's copies by pick from now on, with the picks `left_out` making none: the names
     /// the copies have, `made`, go to the slots of the picks they are of, and so do those asked for.
+    /// With no copy to have them, the names asked for are those of the picks in order.
     pub fn name_copies_by_pick(&mut self, made: &[String], left_out: &[usize]) {
         self.names_by_pick = true;
+        if made.is_empty() {
+            return;
+        }
         let past_made = self.body_names.iter().skip(made.len()).cloned();
         self.body_names = made.iter().cloned().chain(past_made).collect();
         let slots = self.body_name_slots_left_out(self.body_names.len().max(self.requested_body_names.len()), left_out);
@@ -207,7 +205,7 @@ impl Feature {
     }
 
     /// Whether the picks of `old`, this feature before an edit, are still the first ones, in their places.
-    /// An Untrim's names are always by pick: an edit moves them along with the faces.
+    /// An edit moves an Untrim's names along with the faces itself.
     pub fn keeps_places_of_picks(&self, old: &Feature) -> bool {
         if let (FeatureKind::SurfaceUntrim { .. }, FeatureKind::SurfaceUntrim { .. }) = (&old.kind, &self.kind) {
             return true;
