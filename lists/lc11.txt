@@ -1,0 +1,13 @@
+fetch|root|git fetch -q upstream main
+gate-chk|root|cargo check -p solidcraft-doc -p solidcraft-kernel-solidcore -p solidcraft-engine --tests
+eng-own|root|cargo test -p solidcraft-engine --test integration -- loft_connector_ends_tests unit::schema
+eng-int|root|cargo test -p solidcraft-engine --test integration -- loft
+eng-lib|root|cargo test -p solidcraft-engine --lib -- loft schemas_and_the_key_check_agree
+doc|root|cargo test -p solidcraft-doc --lib -- loft
+fmt|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
+panic|sc|bash ~/drafts-panic-sites.sh
+x-app-geometry|root|cargo xtask app-geometry --base upstream/main
+x-maths-copies|root|cargo xtask maths-copies
+x-layers|root|cargo xtask layers --base upstream/main
+clip|root|cargo clippy -p solidcraft-doc -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets -- -D warnings
