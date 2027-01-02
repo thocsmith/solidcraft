@@ -312,7 +312,9 @@ jobs:
         if: steps.app.outputs.cache-hit != 'true'
         working-directory: src
         run: |
-          cargo build -p solidcraft --bin solidcraft --profile ci --locked
+          # Two at a time: with four, the runner ran out of memory and was lost (53296531676).
+          (while sleep 60; do free -m | awk '/Mem|Swap/{printf "%s %s/%s  ", $1, $3, $2} END{print ""}'; done) &
+          cargo build -j 2 -p solidcraft --bin solidcraft --profile ci --locked
           mkdir -p ../app && cp target/ci/solidcraft ../app/ && ls -lh ../app
       - name: Keep the app
         if: steps.app.outputs.cache-hit != 'true'
