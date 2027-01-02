@@ -1109,7 +1109,6 @@ fn pick_frame(s: &Session, mut kind: FeatureKind) -> FeatureKind {
 /// Untrim's faces are put on their bodies one by one, in [`pick_frame`].)
 fn keep_picks_on_source(s: &Session, kind: &mut FeatureKind) {
     use FeatureKind::{SurfaceOffset, SurfaceRuled};
-    let state = s.model.state();
     let frames = s.body_frames();
     name_picked_sheet(s, kind);
     let source = match &*kind {
@@ -14198,6 +14197,28 @@ mod tests {
             assert_eq!(are.len(), 2, "{set}: {are:?}");
             assert!(if kept { are == were } else { are.iter().all(|name| !were.contains(name)) }, "{set}: {were:?}, {are:?}");
         }
+    }
+
+    /// In a run of edits a batch evaluates once, an edit onto another sheet with a list reads the model, so
+    /// it is there that an edit before it is said to have failed: a box of no height.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn offset_field_edit_onto_another_sheet_names_a_failed_edit_before_it() {
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+        run(&mut s, "sketch.line", json!({"points": [[0, 0], [20, 0], [20, 20]]}));
+        run(&mut s, "sketch.finish", json!({}));
+        for name in ["L", "M"] {
+            run(&mut s, "surface.extrude", json!({"sketch": "S", "curves": ["l1", "l2"], "distance": 10, "body_name": name}));
+        }
+        let faces = json!([[10, 0, 5], [20, 10, 5]]);
+        run(&mut s, "surface.offset", json!({"body": "L", "faces": faces, "distance": [2, 4], "body_name": "O", "name": "Off"}));
+        run(&mut s, "solid.box", json!({"length": 5, "width": 5, "height": 5, "corner": [60, 0, 0], "operation": "new_body", "name": "Low"}));
+        s.set_defer_edit_refreshes(true);
+        run(&mut s, "timeline.edit", json!({"feature": "Low", "set": {"height": "0"}}));
+        let e = s.execute("timeline.edit", &json!({"feature": "Off", "set": {"body": "M", "face_distances": ["3", "5"]}}));
+        let e = e.expect_err("the box has no height").to_string();
+        assert!(e.contains("Low"), "{e}");
     }
 
     /// A pick's distance written with the feature's `Distance`, the first pick's, stays what it is when an
