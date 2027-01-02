@@ -1,4 +1,0 @@
-scen-4athickenv2|root|cargo test -p solidcraft-ui-egui --test scenarios --no-fail-fast -- surface_thicken_varies
-ui-4athickenv2|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- thicken_varies varying_places surface_dialogs_make_their_commands preselect_tests
-fmt-4athickenv2|root|cargo fmt --all -- --check
-clip-4athickenv|root|cargo clippy -p solidcraft-engine -p solidcraft-ui-egui --all-targets --keep-going -- -D warnings

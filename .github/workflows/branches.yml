@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"wu66b","sha":"8d7a5b61b30242d7dacde96466f2bc61cd0952ec","rows":["scen-4athickenv2","ui-4athickenv2","fmt-4athickenv2","clip-4athickenv"]}]
+        include: [{"run":"mv4","sha":"33f956b5012f50e3c58c97bbf2bf2aa315995662","rows":["gate-chk","engine","doc","clip","fmt","x-format-pending","x-fetch","stub","x-app-geometry","x-layers"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -65,6 +65,30 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[3] }}
         working-directory: src
         run: $ROW 3
+      - name: ${{ matrix.rows[4] }}
+        if: ${{ !cancelled() && matrix.rows[4] }}
+        working-directory: src
+        run: $ROW 4
+      - name: ${{ matrix.rows[5] }}
+        if: ${{ !cancelled() && matrix.rows[5] }}
+        working-directory: src
+        run: $ROW 5
+      - name: ${{ matrix.rows[6] }}
+        if: ${{ !cancelled() && matrix.rows[6] }}
+        working-directory: src
+        run: $ROW 6
+      - name: ${{ matrix.rows[7] }}
+        if: ${{ !cancelled() && matrix.rows[7] }}
+        working-directory: src
+        run: $ROW 7
+      - name: ${{ matrix.rows[8] }}
+        if: ${{ !cancelled() && matrix.rows[8] }}
+        working-directory: src
+        run: $ROW 8
+      - name: ${{ matrix.rows[9] }}
+        if: ${{ !cancelled() && matrix.rows[9] }}
+        working-directory: src
+        run: $ROW 9
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
