@@ -9183,6 +9183,32 @@ impl Session {
         Ok(restored_form)
     }
 
+    /// Live-model evaluations performed on this session so far (never incremented by adopting an
+    /// already-evaluated worker model).
+    pub fn eval_count(&self) -> usize {
+        self.evaluations
+    }
+
+    /// Whether checkpoint `id` can be restored on a worker thread without touching Form state,
+    /// cross-document file identity (`DesignFile`), or motion traces (which are skipped on scratch
+    /// copies).
+    pub fn can_restore_checkpoint_off_thread(&self, id: u64) -> bool {
+        self.forms_prototype.is_none()
+            && self.checkpoints.iter().find(|c| c.id == id).is_some_and(|c| {
+                c.document_id == self.document_id && c.form.as_ref().is_none_or(|form| form.is_none()) && c.doc.assembly.traces.is_empty()
+            })
+    }
+
+    /// Current checkpoint ids in order, used to detect checkpoint mutations across a worker run.
+    pub fn checkpoint_ids(&self) -> Vec<u64> {
+        self.checkpoints.iter().map(|c| c.id).collect()
+    }
+
+    /// The next checkpoint id that [`Session::checkpoint`] would assign.
+    pub fn next_checkpoint_id(&self) -> u64 {
+        self.next_checkpoint
+    }
+
     /// Forget checkpoint `id` without going back. Later checkpoints stay: a batch forgets the
     /// checkpoint it took before its first step, and one a step of it took outlives the batch.
     /// What was done since stands with that, unless an earlier checkpoint is still held: the recovery
@@ -9276,6 +9302,9 @@ impl Session {
             redo_watch.entry(step.part).or_insert(false);
         }
         Session {
+            // A field that restoring a checkpoint changes also goes into `accept_restore_checkpoint`, and into
+            // `scratch_for_restore_checkpoint` if the copy must start with it. So does one that says what the
+            // session may read.
             stop: self.stop.clone(),
             is_copy: true,
             copied_at: if self.is_copy && self.undo.is_empty() && self.redo.is_empty() { self.copied_at } else { StepId::next() },
@@ -9547,6 +9576,34 @@ impl Session {
             crash::compute_done(self, active, result.is_ok());
         }
         result
+    }
+
+    /// [`Session::scratch`] carrying checkpoints, section, analysis, and control nets so
+    /// `edit.restore_checkpoint` can evaluate off the window thread and be adopted via
+    /// [`Session::accept_restore_checkpoint`] without re-running `refresh()`.
+    pub fn scratch_for_restore_checkpoint(&self) -> Session {
+        let mut copy = self.scratch();
+        copy.path.clone_from(&self.path);
+        copy.checkpoints = self.checkpoints.clone();
+        copy.next_checkpoint = self.next_checkpoint;
+        copy.section = self.section.clone();
+        copy.section_hidden = self.section_hidden.clone();
+        copy.section_folder = self.section_folder.clone();
+        copy.section_slices = self.section_slices.clone();
+        copy.section_sources = self.section_sources.clone();
+        copy.section_hatch = self.section_hatch;
+        copy.bodies_hidden_together = self.bodies_hidden_together.clone();
+        copy.status_order = self.status_order.clone();
+        copy.status_activation = self.status_activation.clone();
+        copy.latest_analysis = self.latest_analysis;
+        copy.control_nets = self.control_nets.clone();
+        copy.comb = self.comb.clone();
+        copy.analysis = self.analysis;
+        copy.thickness_limits = self.thickness_limits.clone();
+        copy.weld_on_held = self.weld_on_held.clone();
+        copy.set_command_check(self.command_check());
+        copy.plugin_state.defer_user_settings();
+        copy
     }
 
     /// [`Session::scratch`] for a motion trace that may be wanted no more before its end: once
@@ -10956,6 +11013,225 @@ impl Session {
             self.publish_sketch_finish(event);
         }
         for message in computed.log {
+            self.echo(message);
+        }
+        Ok(())
+    }
+
+    /// Adopt a session produced by running `edit.restore_checkpoint` on
+    /// [`Session::scratch_for_restore_checkpoint`] off the window thread, preserving exact
+    /// checkpoint, history, visibility, section, and evaluated-model state without re-running
+    /// `refresh()` on the window thread.
+    pub fn accept_restore_checkpoint(&mut self, computed: Session, params: &Value, reply: &Value) -> Result<()> {
+        if self.forms_prototype.is_some() || computed.forms_prototype.is_some() {
+            return Err(EngineError::Other("a Form editor became active while restoring the checkpoint; nothing was applied".into()));
+        }
+        if self.document_id != computed.document_id {
+            return Err(EngineError::Other("the design changed to another document while restoring the checkpoint; nothing was applied".into()));
+        }
+        let owner = self.historical_sketch_owner(computed.active_sketch, computed.sketching_view);
+        if computed.active_sketch.is_some() && owner.is_none() {
+            return Err(EngineError::Other("the sketch's view closed while restoring the checkpoint; nothing was applied".into()));
+        }
+        let active_sheet_sketch =
+            computed.active_sheet_sketch.filter(|entry| self.checked_sheet_sketch_owner(&self.view_context, Some(entry), &computed.doc).is_ok());
+
+        let changed = !Arc::ptr_eq(&self.doc, &computed.doc);
+        crash::accepted_command(self, &self.doc, &computed.doc, "edit.restore_checkpoint", params, changed);
+        #[cfg(feature = "usage-stats")]
+        if self.count_usage
+            && changed
+            && let Some(spec) = find_command("edit.restore_checkpoint")
+        {
+            usage::note(usage::Bucket::Operations, spec.id);
+            if let Some(ms) = reply.get("ms").and_then(Value::as_f64) {
+                usage::note_compute(spec.id, ms);
+            }
+        }
+        #[cfg(not(feature = "usage-stats"))]
+        let _ = reply;
+
+        // What the restore changed of the design and of what is shown of it. The rest stays as it is here, or is set
+        // further down. A new field of the design as it stands that restoring a checkpoint changes must be named
+        // here too (and in `scratch_for_restore_checkpoint`, if the copy must start with this session's).
+        let Session {
+            doc,
+            model,
+            undo,
+            redo,
+            redo_watch,
+            active_sketch,
+            sketch_finish_pending,
+            sketch_finish_failed,
+            open_drawing,
+            sketch_entry,
+            mode,
+            selection,
+            selection_all_bodies,
+            issued_ids,
+            recheck,
+            changed_within,
+            kept_watch,
+            log,
+            revision,
+            visibility_revision,
+            browser_stamp,
+            document_id,
+            design_revision,
+            active_component,
+            active_occurrence_path,
+            pending_moves,
+            pending_move_records,
+            pending_joint_bases,
+            last_capture_state,
+            exploded,
+            config_baseline,
+            study_model_baseline,
+            row_models,
+            row_failures,
+            world_cache,
+            joints_settled,
+            joint_issues,
+            hold_after_body_move,
+            bodies_hidden_together,
+            split_picks_asked,
+            callout_edits,
+            body_name_change,
+            doc_generation,
+            section,
+            section_hidden,
+            section_folder,
+            section_hatch,
+            section_slices,
+            section_sources,
+            analysis,
+            control_nets,
+            comb,
+            status_order,
+            status_activation,
+            latest_analysis,
+            visibility,
+            checkpoints,
+            weld_on_held,
+            late_ties,
+            copies_made,
+            noted_patterns,
+            ..
+        } = computed;
+
+        self.limited_inside = changed_within.clone();
+        self.changed_within = changed_within;
+        self.doc_generation = doc_generation;
+        self.carried_layout = None;
+        self.doc = doc;
+        self.document_id = document_id;
+        self.design_revision = design_revision;
+        self.follow_design_token();
+        self.issued_ids = self.issued_ids.max(issued_ids);
+        self.config_baseline = config_baseline;
+        self.study_model_baseline = study_model_baseline;
+        self.row_models = row_models;
+        self.row_failures = row_failures;
+        self.sketching_view = owner;
+        self.active_sketch = active_sketch;
+        self.sketch_entry = sketch_entry.filter(|entry| Some(entry.sketch) == self.active_sketch);
+        self.mode = mode;
+        self.active_sheet_sketch = active_sheet_sketch;
+        self.open_drawing = open_drawing;
+        self.callout_edits = callout_edits;
+        self.body_name_change = body_name_change;
+        self.split_picks_asked = split_picks_asked;
+        self.active_component = active_component;
+        self.active_occurrence_path = active_occurrence_path;
+        self.pending_moves = pending_moves;
+        self.exploded = exploded;
+        self.pending_move_records = pending_move_records;
+        self.pending_joint_bases = pending_joint_bases;
+        self.last_capture_state = last_capture_state;
+        self.visibility = visibility;
+        self.bodies_hidden_together = bodies_hidden_together;
+        self.undo = undo;
+        self.redo = redo;
+        self.redo_watch = redo_watch;
+        self.checkpoints = checkpoints;
+        self.section = section;
+        self.section_hidden = section_hidden;
+        self.section_hatch = section_hatch;
+        self.section_folder = section_folder;
+        self.section_slices = section_slices;
+        self.section_sources = section_sources;
+        self.status_order = status_order;
+        self.status_activation = status_activation;
+        self.latest_analysis = latest_analysis;
+        self.analysis = analysis;
+        self.selection = selection;
+        self.selection_all_bodies = selection_all_bodies;
+        self.control_nets = control_nets;
+        self.comb = comb;
+        self.model = model;
+        if recheck.is_some() && self.recheck.is_none() {
+            self.recheck =
+                self.rebuilding_within(|| cmd::open_saved_model::Recheck::start(self.doc.clone(), None, self.model.state(), self.validation()));
+        }
+        let prev_world_cache = std::mem::replace(&mut self.world_cache, world_cache);
+        self.joints_settled = joints_settled;
+        self.joint_issues = joint_issues;
+        self.hold_after_body_move = hold_after_body_move;
+        // As the restore left them on the copy, which started with this session's.
+        self.weld_on_held = weld_on_held;
+        self.late_ties = late_ties;
+        self.copies_made = copies_made;
+        self.noted_patterns = noted_patterns;
+        self.kept_watch.restored(kept_watch);
+        self.sketch_finish_pending = sketch_finish_pending;
+        self.sketch_finish_failed = sketch_finish_failed;
+        self.deferred_dirty = false;
+        self.deferred_edits.clear();
+        self.live_links = None;
+        self.live_drag = false;
+        self.browser_stamp = browser_stamp;
+        let previous_revision = self.revision;
+        let previous_visibility_revision = self.visibility_revision;
+        self.revision = revision;
+        self.visibility_revision = visibility_revision;
+        if self.revision <= previous_revision || self.visibility_revision < previous_visibility_revision {
+            self.invalidate_view(previous_revision);
+            if self.visibility_revision < previous_visibility_revision {
+                let bump = previous_visibility_revision - self.visibility_revision;
+                self.revision = self.revision.saturating_add(bump);
+                self.visibility_revision = previous_visibility_revision;
+            }
+        }
+        self.motion_traces.clear();
+        self.prune_sheet_sketch_edit();
+        drawing_scene::forget_closed(self);
+        self.prune_drawing_selection();
+        self.plugin_state.prune_link_changes(&self.doc);
+        self.release_left();
+        if !self.is_copy
+            && let Ok(Some(prev)) = prev_world_cache.into_inner()
+        {
+            let mut keep_ids = self.model.held_solid_ids();
+            if let Ok(current) = self.world_cache.lock()
+                && let Some(active) = current.as_ref()
+                && let Ok(world) = &active.world
+            {
+                for b in &world.bodies {
+                    keep_ids.insert(b.body.solid_id());
+                }
+            }
+            if let Ok(world) = &prev.world {
+                for b in &world.bodies {
+                    if !keep_ids.contains(&b.body.solid_id()) {
+                        b.body.release_kernel_form();
+                    }
+                }
+            }
+            if let Ok(placed) = prev.placed.lock() {
+                placed.release_superseded(&keep_ids);
+            }
+        }
+        for message in log {
             self.echo(message);
         }
         Ok(())

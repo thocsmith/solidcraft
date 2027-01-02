@@ -72,7 +72,7 @@ pub struct DocSlot {
     /// Which tab it is ([`next_tab`]): the same for as long as the tab is open.
     pub(crate) tab: u64,
     /// The views of the design (its sub-tabs), kept while another design is shown.
-    views: ViewSet,
+    pub(crate) views: ViewSet,
     /// What each of its views shows besides the camera ([`ViewInspect`]), kept while another design is shown.
     inspect: ViewInspect,
     navigation: ViewNavigation,

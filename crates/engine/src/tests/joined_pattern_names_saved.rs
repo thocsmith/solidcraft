@@ -168,6 +168,41 @@ fn explicit_names_replace_the_suppressed_patterns_pieces() {
     }
 }
 
+/// A checkpoint with the Pattern suppressed, restored on a copy: switched on again, its pieces have
+/// the names they have after a restore in the session. In between, its angles (each `L`) stood in
+/// each other's corners with two of them touching, where no one can say which piece is which.
+#[test]
+fn a_suppressed_pattern_restored_beside_the_window_keeps_its_names() {
+    let restored = |beside: bool| {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 5, "corner": [0, 0, 0], "body_name": "Angle"}));
+        run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 5, "corner": [4, 4, 0], "operation": "cut"}));
+        let row = |spacing: [u32; 3]| {
+            json!({
+                "bodies": ["Angle"], "dir1": [1, 1, 0], "distance1": "count_list", "count1": 4, "spacing_list1": spacing, "join": true, "name": "Row"
+            })
+        };
+        run(&mut s, "solid.pattern.rectangular", row([60, 60, 60]));
+        let apart = pieces(&mut s);
+        suppress_row(&mut s);
+        let params = json!({"checkpoint": run(&mut s, "edit.checkpoint", json!({}))["checkpoint"]});
+        run(&mut s, "timeline.suppress", json!({"feature": "Row", "suppressed": false}));
+        run(&mut s, "timeline.redefine", json!({"feature": "Row", "command": "solid.pattern.rectangular", "params": row([60, 4, 9])}));
+        assert_eq!(pieces(&mut s).len(), 3, "two of the four touch");
+        if beside {
+            let mut copy = s.scratch_for_restore_checkpoint();
+            let reply = run(&mut copy, "edit.restore_checkpoint", params.clone());
+            s.accept_restore_checkpoint(copy, &params, &reply).unwrap();
+        } else {
+            run(&mut s, "edit.restore_checkpoint", params);
+        }
+        run(&mut s, "timeline.suppress", json!({"feature": "Row", "suppressed": false}));
+        assert_eq!(pieces(&mut s), apart, "beside the window: {beside}");
+    };
+    restored(false);
+    restored(true);
+}
+
 #[test]
 fn leaving_and_returning_to_a_single_joined_source_discards_the_old_pieces() {
     for redefine in [false, true] {

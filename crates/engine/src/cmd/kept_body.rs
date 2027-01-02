@@ -252,6 +252,13 @@ impl Watch {
             }
         }
     }
+
+    /// Take over what the copy a checkpoint was restored on sees behind the kept bodies. The edits
+    /// still to be said are this session's: it may have said some since the copy was made.
+    pub(crate) fn restored(&mut self, copy: Watch) {
+        let ignored = std::mem::take(&mut self.ignored);
+        *self = Watch { ignored, ..copy };
+    }
 }
 
 impl Session {
