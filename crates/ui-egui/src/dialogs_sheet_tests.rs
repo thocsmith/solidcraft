@@ -4023,6 +4023,40 @@ fn press_in_hardware_dialog_takes_sketch_points_and_edits_them() {
     assert_eq!((h.kind.name(), h.thread.as_str()), ("standoff", "M3"), "the hardware is kept by the edit");
 }
 
+/// #44846: hardware the design's root puts over an opening in a sheet of a part moved since stays
+/// there when it is edited.
+#[test]
+fn editing_press_in_hardware_over_an_opening_leaves_it_in_a_moved_sheet() {
+    let mut app = SolveApp::new(solidcraft_engine_app::session(), Default::default());
+    let panel = app.run("component.create", json!({"name": "Panel", "grounded": false})).unwrap()["occurrence"].clone();
+    app.run("sketch.create", json!({"plane": "XY", "name": "Outline"})).unwrap();
+    app.run("sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [100, 60]})).unwrap();
+    app.run("sketch.finish", json!({})).unwrap();
+    app.run("sheet.flange", json!({"sketch": "Outline"})).unwrap();
+    let (sheet, top) = app.session.model.state().bodies.last().map(|b| (b.name.clone(), b.mesh_bounds().max.z)).unwrap();
+    app.run("component.activate", json!({"component": "root"})).unwrap();
+    let nut = json!({"kind": "nut", "thread": "M3", "position": [50, 30, top], "targets": [sheet], "name": "Nut"});
+    app.run("sheet.hardware", nut).unwrap();
+    let id = app.session.doc.find_feature("Nut").unwrap().id;
+    app.run("component.activate", json!({"component": "Panel"})).unwrap();
+    app.run("solid.hole", json!({"position": [50, 30, 0], "diameter": 2, "name": "Pilot"})).unwrap();
+    app.run("timeline.reorder", json!({"feature": "Pilot", "before": "Nut"})).unwrap();
+    app.run("component.activate", json!({"component": "root"})).unwrap();
+    app.run("occurrence.move", json!({"occurrence": panel, "translate": [7, 3, 0]})).unwrap();
+    let saved = |app: &SolveApp| {
+        let f = app.session.doc.feature(id).unwrap();
+        let FeatureKind::Hole { position, .. } = &f.kind else { panic!("a hardware hole") };
+        (position.0, f.participants.clone())
+    };
+    let before = saved(&app);
+    let d = edit_dialog(&app, id, None).expect("the Hardware window");
+    let commands = apply_commands(&app, &d).unwrap();
+    run_all(&mut app, commands);
+    let after = saved(&app);
+    assert!(after.0.dist(before.0) < 1e-6, "OK keeps it at {:?}, not at {:?}", before.0, after.0);
+    assert_eq!(after.1, before.1, "the sheet it is in");
+}
+
 /// The form: a nut has no length row and a stud has one; its thread is one the table has for the
 /// kind (a thread the new kind lacks falls back to its first); the table's numbers show.
 #[test]
@@ -4532,4 +4566,142 @@ fn convert_edit_window_keeps_a_skipped_face_an_earlier_change_moved() {
     h.frames(5);
     assert!(h.app.dialog.is_none(), "OK closes the window, {:?}", h.app.status);
     assert_eq!(volume(&mut h), before);
+}
+
+/// A bare gap in an inch design is in inches where the hem's handle starts, as at OK.
+#[test]
+fn hem_handle_reads_a_bare_gap_in_the_designs_unit() {
+    let mut app = plate(crate::ui_kit::LayoutMode::Floating);
+    app.run("sheet.flange", json!({"sketch": "Base"})).unwrap();
+    std::sync::Arc::make_mut(&mut app.session.doc).units = "in".into();
+    app.session.selection = vec![edge_sel(&app.session, Vec3::new(50.0, 0.0, 2.5)).unwrap()];
+    app.start("sheet.hem");
+    let at = |gap_text: &str| {
+        let mut d = app.dialog.clone().unwrap();
+        let Kind::Sheet(Sm::Hem { gap, .. }) = &mut d.kind else { panic!("hem dialog") };
+        *gap = gap_text.into();
+        crate::canvas::anchor(&app, &d).unwrap().0
+    };
+    let (bare, written, mm) = (at("0.1"), at("0.1 in"), at("0.1 mm"));
+    assert!(bare.dist(written) < 1e-6, "{bare:?} vs {written:?}");
+    assert!(bare.dist(mm) > 0.5, "{bare:?} vs {mm:?}");
+}
+
+/// Press-in hardware in a sheet whose part was turned: OK without a change keeps its place, its
+/// direction and its sketch point, and a place picked on the other side goes square into that side.
+#[test]
+fn editing_press_in_hardware_of_a_turned_sheet_keeps_its_direction() {
+    for (axis, degrees) in [(Vec3::X, 30.0_f64), (Vec3::X, 90.0), (Vec3::X, 180.0), (Vec3::Z, 90.0)] {
+        for at_point in [true, false] {
+            let case = format!("turned {degrees} degrees about {axis:?}, at a sketch point: {at_point}");
+            let mut app = SolveApp::new(solidcraft_engine_app::session(), Default::default());
+            let panel = app.run("component.create", json!({"name": "Panel", "grounded": false})).unwrap()["occurrence"].clone();
+            app.run("sketch.create", json!({"plane": "XY", "name": "Outline"})).unwrap();
+            app.run("sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [100, 60]})).unwrap();
+            app.run("sketch.finish", json!({})).unwrap();
+            app.run("sheet.flange", json!({"sketch": "Outline"})).unwrap();
+            let top = app.session.model.state().bodies.last().map(|b| b.mesh_bounds().max.z).unwrap();
+            let mut nut = json!({"kind": "nut", "thread": "M3", "name": "Nut"});
+            if at_point {
+                app.run("sketch.create", json!({"plane": "XY", "offset": top, "name": "Pins"})).unwrap();
+                app.run("sketch.point", json!({"point": [50, 30], "id": "a"})).unwrap();
+                app.run("sketch.finish", json!({})).unwrap();
+                nut["sketch"] = json!("Pins");
+                nut["points"] = json!(["a"]);
+                nut["single"] = json!(true);
+            } else {
+                nut["position"] = json!([50, 30, top]);
+            }
+            app.run("sheet.hardware", nut).unwrap();
+            let id = app.session.doc.find_feature("Nut").unwrap().id;
+            app.run("component.activate", json!({"component": "root"})).unwrap();
+            let turn = json!({"occurrence": panel, "translate": [50, 20, 0], "axis": [axis.x, axis.y, axis.z], "angle": format!("{degrees} deg")});
+            app.run("occurrence.move", turn).unwrap();
+            let saved = |app: &SolveApp| {
+                let FeatureKind::Hole { position, direction, points, .. } = &app.session.doc.feature(id).unwrap().kind else { panic!("a hole") };
+                let [x, y, z] = direction.each_ref().map(|d| d.parse::<f64>().unwrap());
+                (position.0, Vec3::new(x, y, z), format!("{points:?}"))
+            };
+            let before = saved(&app);
+            assert!(before.1.dist(-Vec3::Z) < 1e-9, "{case}: made {:?}", before.1);
+            // Twice: a second OK starts from what the first one saved.
+            for _ in 0..2 {
+                let d = edit_dialog(&app, id, None).expect("the Hardware window");
+                let commands = apply_commands(&app, &d).unwrap();
+                run_all(&mut app, commands);
+                let after = saved(&app);
+                assert!(after.0.dist(before.0) < 1e-6, "{case}: OK keeps it at {:?}, not at {:?}", before.0, after.0);
+                assert!(after.1.dist(before.1) < 1e-9, "{case}: OK turns it from {:?} to {:?}", before.1, after.1);
+                assert_eq!(after.2, before.2, "{case}: the sketch point");
+            }
+
+            let (sin, cos) = degrees.to_radians().det_sin_cos();
+            let other_side = if axis == Vec3::X {
+                Vec3::new(30.0 + 50.0, 20.0 * cos + 20.0, 20.0 * sin)
+            } else {
+                Vec3::new(30.0 * cos - 20.0 * sin + 50.0, 30.0 * sin + 20.0 * cos + 20.0, 0.0)
+            };
+            let mut d = edit_dialog(&app, id, None).expect("the Hardware window");
+            d.inputs[0].items = vec![crate::dialogs::face_sel_shown(&app.session, other_side).expect("the other side")];
+            let commands = apply_commands(&app, &d).unwrap();
+            run_all(&mut app, commands);
+            let moved = saved(&app);
+            assert!(moved.0.dist(Vec3::new(30.0, 20.0, 0.0)) < 1e-6, "{case}: picked at {:?}", moved.0);
+            assert!(moved.1.dist(Vec3::Z) < 1e-9, "{case}: into the other side along {:?}", moved.1);
+        }
+    }
+}
+
+/// In the window itself, press-in hardware in a turned sheet: opened and cancelled, the design is as
+/// it was. A click on another place of its side, and one on the other side, which the turn has
+/// brought up, put the hole there, square into the face clicked.
+#[test]
+fn clicking_another_place_for_press_in_hardware_of_a_turned_sheet_goes_square_into_it() {
+    // The place clicked and the way in, both as the sheet has them before the turn.
+    for (degrees, other_side) in [(30.0_f64, false), (180.0, true)] {
+        let mut h = crate::scenario::Harness::new();
+        let panel = h.app.run("component.create", json!({"name": "Panel", "grounded": false})).unwrap()["occurrence"].clone();
+        h.app.run("sketch.create", json!({"plane": "XY", "name": "Outline"})).unwrap();
+        h.app.run("sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [100, 60]})).unwrap();
+        h.app.run("sketch.finish", json!({})).unwrap();
+        h.app.run("sheet.flange", json!({"sketch": "Outline"})).unwrap();
+        let top = h.app.session.model.state().bodies.last().map(|b| b.mesh_bounds().max.z).unwrap();
+        h.app.run("sheet.hardware", json!({"kind": "nut", "thread": "M3", "position": [50, 30, top], "name": "Nut"})).unwrap();
+        let id = h.app.session.doc.find_feature("Nut").unwrap().id;
+        h.app.run("component.activate", json!({"component": "root"})).unwrap();
+        let turn = json!({"occurrence": panel, "translate": [50, 20, 0], "axis": [1, 0, 0], "angle": format!("{degrees} deg")});
+        h.app.run("occurrence.move", turn).unwrap();
+        h.app.run("view.fit", json!({})).unwrap();
+        h.settle();
+
+        let design = h.app.session.doc.to_json();
+        h.step(&json!({"call": "ui.editFeature", "params": {"feature": id}})).unwrap();
+        h.frames(4);
+        assert!(h.app.dialog.is_some(), "{degrees} degrees: the Hardware window");
+        for _ in 0..3 {
+            if h.app.dialog.is_some() {
+                h.step(&json!({"key": "Escape"})).unwrap();
+                h.settle();
+            }
+        }
+        assert!(h.app.dialog.is_none(), "{degrees} degrees: cancelled");
+        assert_eq!(h.app.session.doc.to_json(), design, "{degrees} degrees: cancelled");
+
+        let (z, into) = if other_side { (0.0, Vec3::Z) } else { (top, -Vec3::Z) };
+        let (sin, cos) = degrees.to_radians().det_sin_cos();
+        let shown = [30.0 + 50.0, 20.0 * cos - z * sin + 20.0, 20.0 * sin + z * cos];
+        h.step(&json!({"call": "ui.editFeature", "params": {"feature": id}})).unwrap();
+        h.frames(4);
+        h.step(&json!({"click": {"world": shown}})).unwrap();
+        h.frames(4);
+        h.step(&json!({"key": "Enter"})).unwrap();
+        h.settle();
+        assert!(h.app.dialog.is_none(), "{degrees} degrees: {:?}", h.app.dialog.as_ref().map(|d| &d.error));
+        let FeatureKind::Hole { position, direction, .. } = &h.app.session.doc.feature(id).unwrap().kind else { panic!("a hole") };
+        let [x, y, w] = direction.each_ref().map(|d| d.parse::<f64>().unwrap());
+        // A click lands within a pixel of the place aimed at.
+        assert!(position.0.dist(Vec3::new(30.0, 20.0, z)) < 1.0, "{degrees} degrees: clicked at {:?}", position.0);
+        assert!((position.0.z - z).abs() < 1e-6, "{degrees} degrees: on the face clicked, {:?}", position.0);
+        assert!(Vec3::new(x, y, w).dist(into) < 1e-9, "{degrees} degrees: into it along {direction:?}");
+    }
 }

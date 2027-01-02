@@ -217,6 +217,11 @@ pub struct Member {
     /// Whether the Corner Overrides rows show (the arrow on its line folds them; a new pick
     /// opens them). For this dialog only: not saved.
     pub overrides_open: bool,
+    /// The material every tube has, unless it has its own.
+    pub material: crate::material_picker::Setting,
+    /// Editing: the frame's bodies with a material of their own, and whether OK takes it off them.
+    pub own_material: Vec<String>,
+    pub put_back: bool,
     /// The last pick that completed a tube, until the live preview of the path it made is in ([`settle_pick`]).
     pub pending: Option<Box<Pending>>,
 }
@@ -393,11 +398,12 @@ pub(crate) fn hash_picks(app: &SolveApp, h: &mut impl std::hash::Hasher) {
     }
 }
 
-/// The nearest centreline within [`TUBE_PX`] of `pos`.
+/// The nearest centreline within [`TUBE_PX`] of `pos`, at the usual selection distance.
 pub(crate) fn tube_near(app: &SolveApp, proj: &crate::viewport::Proj, pos: egui::Pos2) -> Option<Hit> {
+    let scale = crate::viewport::pick_scale(app);
     tubes(app)
         .iter()
-        .filter_map(|c| Some((crate::viewport::seg_dist(pos, proj.to_screen(c.a)?, proj.to_screen(c.b)?), c)))
+        .filter_map(|c| Some((crate::viewport::seg_dist(pos, proj.to_screen(c.a)?, proj.to_screen(c.b)?) / scale, c)))
         .filter(|(d, _)| *d < TUBE_PX)
         .min_by(|x, y| x.0.total_cmp(&y.0))
         .map(|(_, c)| Hit::Centreline { line: c.id.clone() })
@@ -712,6 +718,9 @@ impl Member {
             next_pair: 0,
             turns: BTreeMap::new(),
             overrides_open: true,
+            material: Default::default(),
+            own_material: Vec::new(),
+            put_back: false,
             pending: None,
         }
     }
@@ -883,7 +892,7 @@ const NEEDS_PARTNER: &str = "A point needs another point after it";
 const PICK_SECOND: &str = "Pick the second point";
 
 /// The dialog for Frame Member or Trim/Extend.
-pub fn start(_app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
+pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
     if id == "frame.trim" {
         return Some((
             Kind::FrameTrim(Trim::default()),
@@ -899,7 +908,8 @@ pub fn start(_app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
             // sketch's instead).
             SelInput::new("Corner Overrides", EXTERNAL_POINTS, true),
         ];
-        (Kind::Frame(Member::new()), inputs)
+        let material = crate::material_picker::Setting::new_frame(&app.session.doc);
+        (Kind::Frame(Member { material, ..Member::new() }), inputs)
     })
 }
 
@@ -1681,6 +1691,20 @@ pub(super) fn group_rows(host: &mut impl ToolBody, dialog: &mut Dialog) {
     }
 }
 
+/// The frame's Material, and the tubes that have their own.
+fn material_rows(app: &SolveApp, host: &mut impl ToolBody, m: &mut Member) {
+    crate::material_picker::row(&app.session, host, "frame_material", &mut m.material, None);
+    if m.own_material.is_empty() {
+        return;
+    }
+    let count = m.own_material.len();
+    let note = if count == 1 { tr!("ui.material.own_one").to_string() } else { tr!("ui.material.own_many", number = &count.to_string()).to_string() };
+    host.show([
+        Field::hint("frame_own_material", &note),
+        Field::toggle("frame_put_back", tr!("ui.material.put_back"), &mut m.put_back).target("dialog:frame_put_back"),
+    ]);
+}
+
 /// The Frame Member rows proper: the section, its placement and the name.
 fn member_rows(app: &SolveApp, host: &mut impl ToolBody, m: &mut Member, inputs: &mut [SelInput], extra: &Map<String, Value>) -> bool {
     let mut enter = false;
@@ -1874,6 +1898,7 @@ fn member_rows(app: &SolveApp, host: &mut impl ToolBody, m: &mut Member, inputs:
             }
         }
     }
+    material_rows(app, host, m);
     let anchors: Vec<&str> = ANCHORS.iter().map(|a| a.1).collect();
     let [a, b] = &mut m.offset;
     if let Some(group) = m.groups.get(m.current) {
@@ -2063,6 +2088,14 @@ fn applied_locate(app: &SolveApp, m: &Member, inputs: &[SelInput], extra: &Map<S
 /// the corners and finishing are read once over every group's lines, since a corner override can
 /// name a line of each of two groups.
 pub fn commands(app: &SolveApp, m: &Member, inputs: &[SelInput], extra: &Map<String, Value>) -> Result<Vec<(String, Value)>, String> {
+    let mut cmds = placed_commands(app, m, inputs, extra)?;
+    if let Some((_, params)) = cmds.first_mut() {
+        m.material.send(params);
+    }
+    Ok(cmds)
+}
+
+fn placed_commands(app: &SolveApp, m: &Member, inputs: &[SelInput], extra: &Map<String, Value>) -> Result<Vec<(String, Value)>, String> {
     // Offset A and B typed for the group shown are applied as the values are now.
     let applied;
     let m = match offset_mm(app, m)? {
@@ -2465,6 +2498,10 @@ pub fn for_feature(app: &SolveApp, feature: &solidcraft_engine::doc::Feature) ->
     let (_, mut inputs) = start(app, "frame.member")?;
     let st = app.session.model.state();
     let mut m = Member::new();
+    m.material = crate::material_picker::Setting::saved(crate::material_picker::Choice::of(feature));
+    // The editor has rolled the design back to before the frame: its tubes are in the one it keeps.
+    let whole = app.editing_state.as_ref().map_or(&app.session, |e| &e.original);
+    m.own_material = crate::material_picker::own(&whole.doc, feature.id);
     m.all = lines.is_empty() && path_sketch.is_some();
     m.continuous = *continuous;
     // The sketch's lines (without the pairs' ids, which come after them, or an Auto frame's later pieces).

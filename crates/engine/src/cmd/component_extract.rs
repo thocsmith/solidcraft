@@ -17,7 +17,7 @@
 //! subcomponents) is refused.
 
 use solidcraft_geom::prelude::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use cad_values::Vec3;
@@ -31,6 +31,7 @@ use super::{
     absolute, component_key, file_sha256, inherit_properties, link_mesh_feature, link_refused, link_target, reply, resolve, same_file,
     same_link_target, session_bodies, stored,
 };
+use crate::bodies_apart::BodiesApart;
 use crate::cmd::markups;
 use crate::cmd::measured_body::Timeline;
 use crate::cmd::measurements;
@@ -739,6 +740,17 @@ fn follow_drawings(
 /// name (`Feature::name_kept_by`) names the body's feature and its faces as the history that now builds
 /// the body does. `s` is the design before. One at a time: a later one may be on a piece of an earlier.
 fn rename_kept_pieces(next: &mut Session, s: &Session, ids: &BTreeSet<u64>) {
+    // An Unstitch names its pieces by the faces' names of before: it counts them, as they are all there
+    // under the names stored in their order, until the edit ends and stores today's (#46046).
+    let unstitched: Vec<u64> = next.doc.features.iter().filter(|f| !ids.contains(&f.id) && !f.pieces_by_face.is_empty()).map(|f| f.id).collect();
+    for id in &unstitched {
+        if let Some(f) = next.doc_mut().feature_mut(*id) {
+            f.pieces_by_face.clear();
+        }
+    }
+    if !unstitched.is_empty() {
+        next.refresh();
+    }
     let recorded = |f: &&solidcraft_doc::Feature| !ids.contains(&f.id) && f.name_kept_by.as_ref().is_some_and(|record| !record.is_empty());
     let features: Vec<u64> = next.doc.features.iter().filter(recorded).map(|f| f.id).collect();
     for id in features {
@@ -1007,11 +1019,11 @@ struct Scope {
     own: BTreeSet<u64>,
     /// The placements of its subcomponents.
     inner: BTreeSet<u64>,
-    /// Its features and its subcomponents', and the features outside that built its bodies: they
-    /// all leave this design.
+    /// Its features and its subcomponents', and the features outside that built its bodies, with the
+    /// sketches drawn on those bodies: they all leave this design.
     inside: BTreeSet<u64>,
-    /// Sketches outside that those features use, and the Import features of the linked parts that
-    /// go along ([`Scope::along`]): copied to the new design, kept here.
+    /// The other sketches outside that those features use, and the Import features of the linked
+    /// parts that go along ([`Scope::along`]): copied to the new design, kept here.
     carried: BTreeSet<u64>,
     /// The features outside that built its bodies.
     pulled: BTreeSet<u64>,
@@ -1056,25 +1068,34 @@ fn shareable(s: &Session, c: u64) -> bool {
 /// The bodies `after` has that `before` did not have the same, and those it lost: what a feature
 /// built, changed, moved to another component or used up.
 pub(in crate::cmd) fn touched(doc: &Document, before: &ModelState, after: &ModelState) -> BTreeSet<String> {
+    touched_among(before.bodies.iter(), after.bodies.iter(), |b| doc.model_body_component(b))
+}
+
+/// [`touched`] of the bodies given, each in the component `home` says.
+fn touched_among<'a>(
+    before: impl Iterator<Item = &'a ModelBody>,
+    after: impl Iterator<Item = &'a ModelBody>,
+    home: impl Fn(&ModelBody) -> u64,
+) -> BTreeSet<String> {
     // Each state's bodies by name, the first of a name kept, as `ModelState::body` finds it: a
     // search along the state for every body made each call cost the square of the bodies.
-    fn by_name(state: &ModelState) -> std::collections::HashMap<&str, &ModelBody> {
-        let mut named = std::collections::HashMap::new();
-        for b in &state.bodies {
-            named.entry(b.name.as_str()).or_insert(b);
-        }
-        named
+    let mut was: HashMap<&str, &ModelBody> = HashMap::new();
+    for b in before {
+        #[cfg(test)]
+        tests::BODIES_INDEXED.with(|n| n.set(n.get() + 1));
+        was.entry(b.name.as_str()).or_insert(b);
     }
-    #[cfg(test)]
-    tests::BODIES_INDEXED.with(|n| n.set(n.get() + before.bodies.len() + after.bodies.len()));
-    let (was, now) = (by_name(before), by_name(after));
-    let mut out: BTreeSet<String> = before.bodies.iter().filter(|b| !now.contains_key(b.name.as_str())).map(|b| b.name.clone()).collect();
-    for b in &after.bodies {
-        let same = was.get(b.name.as_str()).is_some_and(|old| old.body.same(&b.body) && doc.model_body_component(old) == doc.model_body_component(b));
-        if !same {
+    let mut lost: BTreeSet<&str> = was.keys().copied().collect();
+    let mut out = BTreeSet::new();
+    for b in after {
+        #[cfg(test)]
+        tests::BODIES_INDEXED.with(|n| n.set(n.get() + 1));
+        lost.remove(b.name.as_str());
+        if !was.get(b.name.as_str()).is_some_and(|old| old.body.same(&b.body) && home(old) == home(b)) {
             out.insert(b.name.clone());
         }
     }
+    out.extend(lost.into_iter().map(str::to_string));
     out
 }
 
@@ -1091,10 +1112,15 @@ fn history_from_outside(
 ) -> Result<BTreeSet<u64>> {
     let empty = ModelState::default();
     let mut steps: Vec<(&solidcraft_doc::Feature, BTreeSet<String>)> = Vec::new();
+    // The component of each feature, which a body no one moved is in.
+    let homes: HashMap<u64, u64> = s.doc.features.iter().map(|f| (f.id, f.component)).collect();
+    let home = |b: &ModelBody| s.doc.model_body_component_with(b, |id| homes.get(&id).copied());
+    let mut apart = BodiesApart::default();
     let mut before: &ModelState = &empty;
     for f in &s.doc.features {
         let Some(r) = s.model.result(f.id) else { continue };
-        steps.push((f, touched(&s.doc, before, &r.state)));
+        let (was, now) = apart.step(before, &r.state);
+        steps.push((f, touched_among(was.into_iter(), now.into_iter(), home)));
         before = &r.state;
     }
     let state = s.model.state();
@@ -1116,6 +1142,53 @@ fn history_from_outside(
         wanted.extend(t.iter().cloned());
     }
     Ok(pulled)
+}
+
+/// Of `sketches`, the sketches outside that the features `leaving` use, those that read a body they
+/// built: drawn on a face, or projecting from a body that `leaves`, or from another such sketch. One
+/// that a feature staying here uses too, or a picture that is not in `subtree` follows, is not among
+/// them.
+fn sketches_on_bodies(
+    doc: &Document,
+    subtree: &BTreeSet<u64>,
+    leaving: &BTreeSet<u64>,
+    sketches: &BTreeSet<u64>,
+    leaves: &dyn Fn(&str) -> bool,
+) -> BTreeSet<u64> {
+    use solidcraft_sketch::LinkSource;
+    let projected = |f: &solidcraft_doc::Feature| -> Vec<LinkSource> {
+        match &f.kind {
+            FeatureKind::Sketch { sketch, .. } => sketch.links.iter().filter(|link| !link.frozen).map(|link| link.source.clone()).collect(),
+            _ => Vec::new(),
+        }
+    };
+    // The sketches a feature uses, or projects from
+    let used_by = |f: &solidcraft_doc::Feature| -> BTreeSet<u64> {
+        let from = projected(f).iter().filter_map(|source| solidcraft_doc::project::source_sketches(source).ok()).flatten().collect::<Vec<_>>();
+        f.kind.input_sketches().into_iter().chain(from).collect()
+    };
+    let reads_body = |source: &LinkSource| {
+        source.bodies().into_iter().any(leaves) || matches!(source, LinkSource::FeatureBodies { feature } if leaving.contains(feature))
+    };
+    let mut found: BTreeSet<u64> = BTreeSet::new();
+    // In timeline order, so a sketch comes after the ones it projects from
+    for f in doc.features.iter().filter(|f| sketches.contains(&f.id)) {
+        if !face_anchors(f).is_empty() || projected(f).iter().any(reads_body) || !used_by(f).is_disjoint(&found) {
+            found.insert(f.id);
+        }
+    }
+    let pictures = doc.canvases.iter().filter(|c| !subtree.contains(&c.component));
+    let followed: BTreeSet<u64> = pictures.filter_map(|c| c.anchor.as_ref()).map(|anchor| anchor.sketch).collect();
+    found.retain(|id| !followed.contains(id));
+    while !found.is_empty() {
+        let staying = doc.features.iter().filter(|f| !leaving.contains(&f.id) && !found.contains(&f.id));
+        let used: BTreeSet<u64> = staying.flat_map(used_by).filter(|id| found.contains(id)).collect();
+        if used.is_empty() {
+            break;
+        }
+        found.retain(|id| !used.contains(id));
+    }
+    found
 }
 
 /// The last feature that put body `body` in another component.
@@ -1299,6 +1372,12 @@ fn scope(s: &Session, comp: u64, cmd: &str) -> Result<Scope> {
             todo.extend(source.feature(id).map(|f| f.kind.input_sketches()).unwrap_or_default());
         }
     }
+    // A sketch drawn on a body that was moved in, or projecting from it, leaves with that body's
+    // history, unless something that stays uses it.
+    for id in sketches_on_bodies(source, &subtree, &inside, &carried, &|b| !owners.contains_key(b) || owned(b)) {
+        carried.remove(&id);
+        inside.insert(id);
+    }
     // The Import features of the linked parts that go along are copied too, and kept here
     carried.extend(along_features.iter().copied());
     if let Some(f) = source.features.iter().find(|f| inside.contains(&f.id) && s.model.result(f.id).is_some_and(|r| r.error.is_some())) {
@@ -1413,12 +1492,21 @@ fn part_design(s: &Session, sc: &Scope, stem: &str, cmd: &str) -> Result<(Sessio
     // parts placed inside it and elsewhere come along as they are
     let goes = |c: &u64| sc.subtree.contains(c) || sc.along.contains(c);
     let to_root = |c: u64| if c == comp || !goes(&c) { 0 } else { c };
+    // A placement in the new design. What was built in a component that stays here, for a body moved
+    // in from it, is at the new design's root, which has no placement.
+    let outside: BTreeSet<u64> = source.occurrences.iter().filter(|o| !goes(&o.component)).map(|o| o.id).collect();
+    let rebase_path = |path: &mut Vec<u64>| {
+        local_path(path, &sc.own);
+        if path.last().is_some_and(|o| outside.contains(o)) {
+            path.clear();
+        }
+    };
     // A plane on a face of the component is on that face in the new design.
     let rebase = |plane: &mut PlaneRef| {
         if let Some(anchor) = crate::cmd::sketch::face::anchor_mut(plane) {
             anchor.component = to_root(anchor.component);
-            local_path(&mut anchor.path, &sc.own);
-            local_path(&mut anchor.author_path, &sc.own);
+            rebase_path(&mut anchor.path);
+            rebase_path(&mut anchor.author_path);
         }
     };
     let mut part = (**source).clone();
@@ -1467,14 +1555,10 @@ fn part_design(s: &Session, sc: &Scope, stem: &str, cmd: &str) -> Result<(Sessio
                 *to = to_root(*to);
             }
             FeatureKind::Mirror { placements, .. } => {
-                for path in placements {
-                    local_path(path, &sc.own);
-                }
+                placements.iter_mut().for_each(rebase_path);
             }
             FeatureKind::Pattern { pattern, placements, .. } => {
-                for path in placements {
-                    local_path(path, &sc.own);
-                }
+                placements.iter_mut().for_each(rebase_path);
                 let members = match pattern {
                     solidcraft_doc::PatternKind::Rectangular { skip_members, .. }
                     | solidcraft_doc::PatternKind::Circular { skip_members, .. }
@@ -1484,13 +1568,13 @@ fn part_design(s: &Session, sc: &Scope, stem: &str, cmd: &str) -> Result<(Sessio
                 // Rebase dormant identities too, so they can match when the copy returns.
                 for member in members {
                     if let solidcraft_doc::PatternMemberKey::Stable(solidcraft_doc::PatternMemberIdentity::Body { path, .. }) = &mut member.2 {
-                        local_path(path, &sc.own);
+                        rebase_path(path);
                     }
                 }
             }
             FeatureKind::Emboss { face: Some(face), .. } => {
-                local_path(&mut face.path, &sc.own);
-                local_path(&mut face.author_path, &sc.own);
+                rebase_path(&mut face.path);
+                rebase_path(&mut face.author_path);
             }
             _ => {}
         }
@@ -2518,14 +2602,14 @@ pub(super) fn break_link(s: &mut Session, comp: u64, link: &DesignLink) -> Resul
     // ordinary components with the bodies the link read; `component.break_link` forgot each
     // flexible occurrence's own joints and pose first, so they show the design as it was saved.
     if link.tree.as_ref().is_some_and(|tree| !tree.components.is_empty() || !tree.occurrences.is_empty()) {
-        s.doc_mut().links.remove(&comp);
+        s.doc_mut().forget_link(comp);
         out.notices.push(format!(
             "{name} kept the linked design's components: they stay as ordinary components with the bodies the link read, since the design's history would add its components a second time. Open the linked design to edit the parts it places; any configuration table of that design also stays in its file"
         ));
         return Ok(out);
     }
     if !link.is_design() {
-        s.doc_mut().links.remove(&comp);
+        s.doc_mut().forget_link(comp);
         out.notices.push(format!(
             "{name} was linked to a file a STEP reader or an importer read, which has no history: it keeps its bodies as imported bodies"
         ));
@@ -2592,7 +2676,7 @@ pub(super) fn break_link(s: &mut Session, comp: u64, link: &DesignLink) -> Resul
             out.history = true;
         }
         Err(why) => {
-            s.doc_mut().links.remove(&comp);
+            s.doc_mut().forget_link(comp);
             let warning = format!("the history of {name} couldn't be brought in, so it keeps its bodies as they are, without history: {why}");
             out.missed.push(warning.clone());
             out.warnings.push(warning);
@@ -2727,7 +2811,7 @@ fn open_linked(
         let name = part.doc.components.iter().find(|x| x.id == c).map(|x| x.name.clone()).unwrap_or_default();
         let inner_file = resolve(part.design_path(), &inner.path).display().to_string();
         if !inner.is_design() {
-            part.doc_mut().links.remove(&c);
+            part.doc_mut().forget_link(c);
             out.notices.push(format!("{name} in {shown} was linked to {inner_file}, which has no history: it comes in as imported bodies"));
             continue;
         }
@@ -2742,7 +2826,7 @@ fn open_linked(
                 out.nested_links.push(inner_file);
             }
             Err(why) => {
-                part.doc_mut().links.remove(&c);
+                part.doc_mut().forget_link(c);
                 let warning =
                     format!("the history of {name} in {shown} couldn't be brought in, so it comes in as its bodies, without history: {why}");
                 out.missed.push(warning.clone());
@@ -3012,7 +3096,7 @@ fn history_brought_in(
     for old in old_bodies.iter().filter(|b| from_link(b)) {
         t.doc_mut().materials.remove(&old.name);
     }
-    t.doc_mut().links.remove(&comp);
+    t.doc_mut().forget_link(comp);
     let at = t.doc.feature_index(link.feature).unwrap_or(t.doc.features.len());
     for id in [Some(link.feature), mesh].into_iter().flatten() {
         t.doc_mut().delete_feature(id).map_err(|e| e.to_string())?;
@@ -4631,6 +4715,99 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A part with a pipe, a sweep, a surface sweep or a pattern along the top front edge of its own
+    /// block comes in with its history (#46525): the edge was taken for a sketch outside the part. The
+    /// part stands turned by 90 degrees about Z at x = 100 mm, beside another `Block` where its own was
+    /// drawn, so its edge runs along Y at x = 100, z = 10. What follows the edge follows it still once
+    /// the part's block is made 60 mm long, and the other block stays 40.
+    #[test]
+    fn break_link_keeps_the_history_of_a_path_along_the_parts_own_edge() {
+        let edge = |more: Value| {
+            let mut params = json!({"name": "Along", "path_body": "Block", "path_edges": [[5, 0, 10]]});
+            params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            params
+        };
+        let profile = ("sketch.create", json!({"plane": "YZ", "name": "Prof"}));
+        let finish = ("sketch.finish", json!({}));
+        // What it makes lies between these corners, for a block of the length `l`.
+        type Span = fn(f64) -> [[f64; 3]; 2];
+        let cases: [(&str, Vec<(&str, Value)>, Span); 4] = [
+            ("pipe", vec![("solid.pipe", edge(json!({"diameter": 3, "operation": "new", "body_name": "Made"})))], |l| {
+                [[98.5, 0.0, 8.5], [101.5, l, 11.5]]
+            }),
+            (
+                "sweep",
+                vec![
+                    profile.clone(),
+                    ("sketch.circle.center", json!({"center": [0, 10], "radius": 2})),
+                    finish.clone(),
+                    ("solid.sweep", edge(json!({"sketch": "Prof", "operation": "new", "body_name": "Made"}))),
+                ],
+                |l| [[98.0, 0.0, 8.0], [102.0, l, 12.0]],
+            ),
+            (
+                "surface-sweep",
+                vec![
+                    profile,
+                    ("sketch.line", json!({"points": [[0, 10], [-5, 15]], "ids": ["wall"]})),
+                    finish,
+                    ("surface.sweep", edge(json!({"sketch": "Prof", "curves": ["wall"], "body_name": "Made"}))),
+                ],
+                |l| [[100.0, 0.0, 10.0], [105.0, l, 15.0]],
+            ),
+            (
+                "pattern",
+                vec![
+                    ("solid.box", json!({"corner": [0, -2, 10], "length": 2, "width": 2, "height": 2, "body_name": "Pin"})),
+                    ("solid.pattern.path", edge(json!({"bodies": ["Pin"], "count": 2, "spacing": "L / 2"}))),
+                ],
+                |l| [[100.0, l / 2.0, 10.0], [102.0, l / 2.0 + 2.0, 12.0]],
+            ),
+        ];
+        for (case, steps, span) in cases {
+            let dir = folder(&format!("break-edge-path-{case}"));
+            let file = dir.join("part.sc");
+            let mut part = Session::default();
+            run(&mut part, "parameters.add", json!({"name": "L", "expression": "40 mm"}));
+            run(&mut part, "solid.box", json!({"length": "L", "width": 30, "height": 10, "body_name": "Block"}));
+            for (command, params) in steps {
+                run(&mut part, command, params);
+            }
+            run(&mut part, "file.save", json!({"path": file}));
+
+            let mut s = Session::default();
+            run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 10, "body_name": "Block"}));
+            let inserted = run(&mut s, "component.insert_design", json!({"path": file}));
+            let (comp, occurrence) = (inserted["component"].as_u64().unwrap(), inserted["occurrence"].clone());
+            run(&mut s, "occurrence.ground", json!({"occurrence": occurrence, "grounded": false}));
+            run(
+                &mut s,
+                "occurrence.move",
+                json!({"occurrence": occurrence, "translate": [100, 0, 0], "angle": "90 deg", "axis": [0, 0, 1], "capture": true}),
+            );
+            let out = run(&mut s, "component.break_link", json!({"component": comp}));
+            assert_eq!(out["history"], true, "{case}: {out}");
+            assert_eq!(out["warnings"], json!([]), "{case}: {out}");
+            let along = s.doc.features.iter().find(|f| f.component == comp && f.name == "Along").unwrap().id;
+            for (length, longer) in [(40.0, None), (60.0, Some("60 mm"))] {
+                if let Some(longer) = longer {
+                    run(&mut s, "parameters.change", json!({"name": "L", "expression": longer}));
+                }
+                assert!(s.model.results.iter().all(|r| r.error.is_none()), "{case}");
+                let state = s.world_state().unwrap();
+                let made: Vec<_> = state.bodies.iter().filter(|b| b.feature == along).collect();
+                assert_eq!(made.len(), 1, "{case}");
+                let bounds = made[0].body.exact_bounds().unwrap();
+                let [min, max] = span(length);
+                for (found, wanted) in [(bounds.min, min), (bounds.max, max)] {
+                    let off = [found.x - wanted[0], found.y - wanted[1], found.z - wanted[2]];
+                    assert!(off.iter().all(|d| d.abs() < 1e-6), "{case}, {length} mm long: {found:?}, not {wanted:?}");
+                }
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
     /// A design that mirrors the box of a component in it together with a box of its own, across the
     /// first box's side, comes in with its history (#44259): the mirror names both by where they stood
     /// in the linked design. 10 x 20 x 5 and 10 x 10 x 5, each twice, are 3,000 mm3; the first made 30
@@ -5770,8 +5947,9 @@ mod tests {
         run(s, "frame.member", json!({"sketch": sketch, "profile": {"size": "SHS 100x100x5"}, "body_name": name}));
     }
 
-    /// Extract `Part` of `s`: its bodies are the same in the design it was in and in its own.
-    fn extracts_unchanged(mut s: Session, what: &str, bodies: usize) {
+    /// Extract `Part` of `s`: its bodies are the same in the design it was in, which is returned, and
+    /// in its own.
+    fn extracts_unchanged(mut s: Session, what: &str, bodies: usize) -> Session {
         let dir = folder(&format!("frame-part-{}", what.replace(' ', "-")));
         run(&mut s, "component.activate", json!({"component": 0}));
         let before = (volumes(&s), shapes(&s));
@@ -5784,6 +5962,7 @@ mod tests {
         assert!(part.model.results.iter().all(|r| r.error.is_none()), "{what}");
         assert_eq!((volumes(&part), shapes(&part)), before, "{what}: extracted");
         let _ = std::fs::remove_dir_all(&dir);
+        s
     }
 
     /// An end plate or cap on a tube of the extracted component goes with it (#43330).
@@ -5824,6 +6003,152 @@ mod tests {
         run(&mut s, "sketch.finish", json!({}));
         run(&mut s, "solid.revolve", json!({"sketch": "Ring", "axis": "Z", "operation": "new", "to": {"face": [0, 11, 0]}, "body_name": "Bend"}));
         extracts_unchanged(s, "revolve to a face", 2);
+    }
+
+    /// A body built in one component and moved into another takes the features on its own faces
+    /// along when that one is extracted (#45154).
+    #[test]
+    fn a_body_moved_in_goes_with_the_features_on_its_own_faces() {
+        let circle = |s: &mut Session, plane: Value| {
+            run(s, "sketch.create", json!({"plane": plane, "name": "Circle"}));
+            run(s, "sketch.circle.center", json!({"center": [10, 10], "radius": 5}));
+            run(s, "sketch.finish", json!({}));
+        };
+        let boss = |s: &mut Session| {
+            circle(s, json!({"face": [20, 15, 10]}));
+            run(s, "solid.extrude", json!({"sketch": "Circle", "distance": 4, "operation": "join"}));
+        };
+        let mirror = |s: &mut Session| drop(run(s, "solid.mirror", json!({"bodies": ["Plate"], "plane": {"face": [40, 15, 5]}})));
+        let emboss = |s: &mut Session| {
+            circle(s, json!("XY"));
+            run(s, "solid.emboss", json!({"sketch": "Circle", "face": [20, 15, 10], "depth": 1}));
+        };
+        // A ring's quarter, turned about z from the xz plane to the plate's near end.
+        let turn = |s: &mut Session| {
+            run(s, "sketch.create", json!({"plane": "XZ", "name": "Ring"}));
+            run(s, "sketch.rectangle.two_point", json!({"p0": [50, 0], "p1": [55, 4]}));
+            run(s, "sketch.finish", json!({}));
+            let to = json!({"face": [0, 15, 5]});
+            run(s, "solid.revolve", json!({"sketch": "Ring", "axis": "Z", "operation": "new", "to": to, "body_name": "Bend"}));
+        };
+        // Drawn below the plate, from the outline of its top.
+        let outline = |s: &mut Session| {
+            run(s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));
+            run(s, "sketch.project", json!({"refs": [{"face": [20, 15, 10]}]}));
+            run(s, "sketch.finish", json!({}));
+            run(s, "solid.extrude", json!({"sketch": "Outline", "distance": -3, "operation": "join"}));
+        };
+        let mirror_from_the_top = |s: &mut Session| {
+            run(s, "component.activate", json!({"component": 0}));
+            mirror(s);
+        };
+        // Each with its bodies, and the sketches that stay: the ones that read no body.
+        type Kind<'a> = (&'a str, &'a dyn Fn(&mut Session), usize, &'a [&'a str]);
+        let kinds: [Kind; 6] = [
+            ("boss", &boss, 1, &[]),
+            ("mirror", &mirror, 2, &[]),
+            ("mirror from the top", &mirror_from_the_top, 2, &[]),
+            ("emboss", &emboss, 1, &["Circle"]),
+            ("turn", &turn, 2, &["Ring"]),
+            ("outline", &outline, 1, &[]),
+        ];
+        for (kind, build, bodies, stays) in kinds {
+            for nested in [false, true] {
+                let mut s = Session::default();
+                if nested {
+                    run(&mut s, "component.create", json!({"name": "Bench"}));
+                }
+                run(&mut s, "component.create", json!({"name": "Maker"}));
+                run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 10, "body_name": "Plate"}));
+                build(&mut s);
+                run(&mut s, "component.activate", json!({"component": 0}));
+                run(&mut s, "component.create", json!({"name": "Part", "activate": false}));
+                let names: Vec<String> = volumes(&s).into_keys().collect();
+                run(&mut s, "component.move_bodies", json!({"bodies": names, "component": "Part"}));
+                let s = extracts_unchanged(s, &format!("moved in {kind} {nested}"), bodies);
+                let sketches = s.doc.features.iter().filter(|f| matches!(f.kind, FeatureKind::Sketch { .. }));
+                assert_eq!(sketches.map(|f| f.name.as_str()).collect::<Vec<_>>(), stays, "{kind} {nested}");
+                assert!(s.model.results.iter().all(|r| r.error.is_none()), "{kind} {nested}");
+            }
+        }
+    }
+
+    /// A sketch on the moved body's face that also shapes a body staying behind can't leave, so the
+    /// extraction is refused by its name and the design stays as it was.
+    #[test]
+    fn a_moved_bodys_sketch_that_a_staying_body_uses_is_refused_by_name() {
+        let dir = folder("shared-face-sketch");
+        let mut s = Session::default();
+        run(&mut s, "component.create", json!({"name": "Maker"}));
+        run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 10, "body_name": "Plate"}));
+        run(&mut s, "sketch.create", json!({"plane": {"face": [20, 15, 10]}, "name": "Circle"}));
+        run(&mut s, "sketch.circle.center", json!({"center": [10, 10], "radius": 5}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "solid.extrude", json!({"sketch": "Circle", "distance": 4, "operation": "join"}));
+        run(&mut s, "solid.extrude", json!({"sketch": "Circle", "distance": 20, "operation": "new", "body_name": "Peg"}));
+        run(&mut s, "component.activate", json!({"component": 0}));
+        run(&mut s, "component.create", json!({"name": "Part", "activate": false}));
+        run(&mut s, "component.move_bodies", json!({"bodies": ["Plate"], "component": "Part"}));
+        let before = s.doc.clone();
+        let file = dir.join("part.sc");
+        let err = s.execute("component.extract", &json!({"component": "Part", "path": file})).unwrap_err().to_string();
+        assert!(err.contains("Circle") && err.contains("on the history of Part"), "{err}");
+        assert!(s.doc == before && !file.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A picture that stays and follows a sketch of the moved body keeps that sketch here. One that
+    /// projects the body's outline keeps its last shape, so the picture stays in its place. One on a
+    /// face can't stand without the body, so the extraction is refused by the sketch's name.
+    #[test]
+    fn a_picture_that_follows_a_moved_bodys_sketch_keeps_its_place_or_is_refused() {
+        for on_face in [false, true] {
+            let dir = folder(&format!("picture-follows-sketch-{on_face}"));
+            let picture = dir.join("dot.png");
+            image::RgbImage::from_pixel(4, 4, image::Rgb([200, 0, 0])).save(&picture).unwrap();
+            let mut s = Session::default();
+            run(&mut s, "component.create", json!({"name": "Maker"}));
+            run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 10, "body_name": "Plate"}));
+            let plane = if on_face { json!({"face": [20, 15, 10]}) } else { json!("XY") };
+            let sketch = run(&mut s, "sketch.create", json!({"plane": plane, "name": "Pad"}))["sketch"].clone();
+            let (left, right) = if on_face {
+                let corners = run(&mut s, "sketch.rectangle.two_point", json!({"p0": [5, 5], "p1": [15, 15]}))["corners"].clone();
+                (corners["bottom_left"].clone(), corners["bottom_right"].clone())
+            } else {
+                let points = run(&mut s, "sketch.project", json!({"refs": [{"body": "Plate"}]}))["links"][0]["points"].clone();
+                (points[0].clone(), points[1].clone())
+            };
+            run(&mut s, "sketch.finish", json!({}));
+            run(&mut s, "solid.extrude", json!({"sketch": "Pad", "distance": if on_face { 4 } else { -3 }, "operation": "join"}));
+            run(&mut s, "component.activate", json!({"component": 0}));
+            run(&mut s, "canvas.insert", json!({"path": picture, "plane": "XZ", "width": 3, "name": "Label"}));
+            let anchor = json!({"sketch": sketch, "bottom_left": left, "bottom_right": right});
+            run(&mut s, "canvas.edit", json!({"canvas": "Label", "anchor": anchor}));
+            run(&mut s, "component.create", json!({"name": "Part", "activate": false}));
+            run(&mut s, "component.move_bodies", json!({"bodies": ["Plate"], "component": "Part"}));
+            // By the sketch itself: its own place would answer for a sketch that is gone.
+            let place = |s: &Session| {
+                let label = &s.doc.canvases[0];
+                s.doc.canvas_anchor_corners(label, label.anchor.as_ref().unwrap(), &s.model.state()).unwrap()
+            };
+            let (doc, before) = (s.doc.clone(), place(&s));
+            let file = dir.join("part.sc");
+            let extract = json!({"component": "Part", "path": file});
+            if on_face {
+                let err = s.execute("component.extract", &extract).unwrap_err().to_string();
+                assert!(err.contains("Pad depends on the history of Part"), "{err}");
+                assert!(s.doc == doc && !file.exists());
+                // Placed by itself, it is no hindrance.
+                run(&mut s, "canvas.edit", json!({"canvas": "Label", "anchor": null}));
+                run(&mut s, "component.extract", extract);
+            } else {
+                run(&mut s, "component.extract", extract);
+                let after = place(&s);
+                assert!(before.iter().zip(&after).all(|(a, b)| (*a - *b).length() < 1e-9), "{before:?} {after:?}");
+            }
+            assert!(file.exists());
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     /// A picture on a face of the component is on that face in the new design.
@@ -7556,6 +7881,113 @@ mod tests {
         // Every part can go, as before.
         for c in s.doc.components.iter().filter(|c| c.id != 0) {
             assert_eq!(s.extract_refusal(c.id), None, "{}", c.name);
+        }
+    }
+
+    /// Checks that the bodies found along `states` are those [`touched`] finds from one to the next,
+    /// and returns how many it found.
+    fn same_along(doc: &Document, states: &[&ModelState], what: &str) -> usize {
+        let empty = ModelState::default();
+        let mut apart = BodiesApart::default();
+        let mut before = &empty;
+        let mut found = 0;
+        for (k, after) in states.iter().enumerate() {
+            let (was, now) = apart.step(before, after);
+            let t = touched_among(was.into_iter(), now.into_iter(), |b| doc.model_body_component(b));
+            assert_eq!(t, touched(doc, before, after), "{what}, state {k}");
+            found += t.len();
+            before = after;
+        }
+        found
+    }
+
+    /// Checking one component reads the bodies each feature made or moved, not every body of the
+    /// design for every feature: a right-click on it held the window for seconds (#46639).
+    #[test]
+    fn a_check_reads_only_the_bodies_each_feature_changed() {
+        for n in [20, 60] {
+            let s = parts_from_bodies(n);
+            let c = s.doc.components.iter().map(|c| c.id).max().unwrap();
+            BODIES_INDEXED.with(|read| read.set(0));
+            assert_eq!(s.extract_refusal(c), None);
+            let read = BODIES_INDEXED.with(std::cell::Cell::get);
+            assert!((n..=8 * n).contains(&read), "{read} bodies read for {n} parts");
+        }
+    }
+
+    /// The bodies found along the timeline are those the comparison of every body finds: in designs
+    /// that make, join, cut, move, rename, remove and suppress, after undo, in a design opened from
+    /// its file (whose states may share nothing), and where two bodies have one name.
+    #[test]
+    fn bodies_touched_along_the_timeline_are_those_of_a_full_comparison() {
+        for seed in 1..=12_u64 {
+            let mut dice = seed;
+            let mut roll = |n: usize| {
+                dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                (dice >> 33) as usize % n
+            };
+            let mut s = Session::default();
+            for name in ["A", "B"] {
+                run(&mut s, "component.activate", json!({"component": 0}));
+                run(&mut s, "component.create", json!({"name": name}));
+            }
+            let mut ran = 0;
+            for k in 0..30 {
+                let names: Vec<String> = s.model.state().bodies.iter().map(|b| b.name.clone()).collect();
+                let pick = |at: usize| names.get(at % names.len().max(1)).cloned().unwrap_or_default();
+                let (one, other, choice) = (pick(roll(97)), pick(roll(89)), roll(12));
+                let component = [0, 1, 2].map(|i| s.doc.components.get(i).map_or(0, |c| c.id))[roll(3)];
+                let features: Vec<u64> = s.doc.features.iter().map(|f| f.id).collect();
+                let feature = features.get(roll(83) % features.len().max(1)).copied().unwrap_or_default();
+                let at = [roll(6) * 7, roll(6) * 7, 0];
+                let (id, p) = match choice {
+                    0..=3 => (
+                        "solid.box",
+                        json!({"length": 10, "width": 10, "height": 10, "corner": at, "operation": "new", "body_name": format!("B{k}")}),
+                    ),
+                    4 => ("solid.combine", json!({"target": one, "tools": [other], "operation": "join"})),
+                    5 => ("solid.combine", json!({"target": one, "tools": [other], "operation": "cut", "keep_tools": true})),
+                    6 => ("component.move_bodies", json!({"bodies": [one], "component": component})),
+                    7 => ("body.rename", json!({"body": one, "name": format!("N{k}")})),
+                    8 => ("solid.move", json!({"bodies": [one], "translate": [3, 0, 0]})),
+                    9 => ("timeline.suppress", json!({"feature": feature, "suppressed": true})),
+                    10 => ("edit.undo", json!({})),
+                    _ => ("component.activate", json!({"component": component})),
+                };
+                // Some are refused, as a join of a body with itself.
+                ran += usize::from(s.execute(id, &p).is_ok());
+                let states: Vec<&ModelState> = s.model.results.iter().map(|r| &*r.state).collect();
+                same_along(&s.doc, &states, &format!("seed {seed}, command {k} {id}"));
+            }
+            assert!(ran >= 15, "seed {seed}: {ran} commands ran");
+            // States that share nothing.
+            let apart: Vec<ModelState> = s
+                .model
+                .results
+                .iter()
+                .map(|r| {
+                    let mut st = (*r.state).clone();
+                    st.bodies = st.bodies.to_vec().into_iter().collect();
+                    st
+                })
+                .collect();
+            assert!(same_along(&s.doc, &apart.iter().collect::<Vec<_>>(), "nothing shared") > 0);
+        }
+
+        // Two bodies of one name, among the shared ones, coming and going.
+        let s = parts_from_bodies(8);
+        let states: Vec<&ModelState> = s.model.results.iter().map(|r| &*r.state).collect();
+        let last = *states.last().unwrap();
+        for (named, by) in [(1, 0), (0, 7), (6, 3)] {
+            let mut twice = last.clone();
+            twice.bodies.get_mut(named).unwrap().name = format!("B{by}");
+            let mut fewer = twice.clone();
+            fewer.bodies.remove(by);
+            let mut more = twice.clone();
+            more.bodies.push(states[0].bodies[0].clone());
+            let mut along = states.clone();
+            along.extend([&twice, &twice, &fewer, &twice, &more, &twice, last, &fewer, last]);
+            assert!(same_along(&s.doc, &along, &format!("body {named} named as {by}")) > 0);
         }
     }
 

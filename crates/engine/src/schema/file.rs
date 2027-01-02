@@ -157,10 +157,11 @@ pub struct ExportStepParams {
     /// Per-export names by placed body and persistent face reference. Each name can appear on several faces.
     #[serde(default)]
     pub face_names: solidcraft_io::StepFaceNames,
-    /// Use the names of saved face-only selections as STEP face names in a flat export.
-    /// Default: false. A face cannot have two different names.
+    /// Use the names of saved face-only selections as STEP face names in a flat export: true for
+    /// every saved face-only selection on the exported bodies, false for none, or a non-empty list
+    /// of selection names. Default: false. A face cannot have two different names.
     #[serde(default)]
-    pub named_selections: Option<bool>,
+    pub named_selections: Option<NamedSelectionsParam>,
     /// The file to write. Required, but with `dry_run`, which writes none.
     #[serde(default)]
     pub path: Option<String>,
@@ -459,6 +460,11 @@ pub struct ExportMeshParams {
     /// `triSurfaceMesh` and `featureEdgeMesh`. Default: false.
     #[serde(default)]
     pub feature_edges: Option<bool>,
+    /// True refuses the export before writing if any exported body has open, non-manifold, or
+    /// inverted-winding edges, and returns per-body `mesh_topology` counts. False returns
+    /// `mesh_topology` without refusing. Default: omitted (no `mesh_topology` field).
+    #[serde(default)]
+    pub require_watertight: Option<bool>,
     /// Add the design's provenance stamp as leading `# solidcraft:<key>=<value>` comments, for
     /// `file.verify_export`. Default: false.
     #[serde(default)]
@@ -537,6 +543,11 @@ pub struct ExportStlParams {
     /// Default: false.
     #[serde(default)]
     pub require_named_faces: Option<bool>,
+    /// True refuses the export before writing if any exported body has open, non-manifold, or
+    /// inverted-winding edges at the file's precision, and returns per-body `mesh_topology` counts.
+    /// False returns `mesh_topology` without refusing. Default: omitted.
+    #[serde(default)]
+    pub require_watertight: Option<bool>,
 }
 
 /// What `solids` splits an ASCII STL or OBJ export into.
@@ -735,6 +746,20 @@ pub(crate) fn export_feature_edges(value: Option<&Value>, format: Format) -> Res
     }
 }
 
+/// `require_watertight` as `file.export` reads it.
+pub(crate) fn export_require_watertight(value: Option<&Value>, format: Format) -> Result<Option<bool>, String> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(b)) => {
+            if !format.takes("require_watertight") {
+                return Err("`require_watertight` is for STL, OBJ and 3MF exports".into());
+            }
+            Ok(Some(*b))
+        }
+        Some(_) => Err("`require_watertight` must be true or false".into()),
+    }
+}
+
 /// Export bodies as a 3MF file, whatever the path's extension.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
@@ -778,6 +803,11 @@ pub struct Export3mfParams {
     /// (`objects: component`) is laid out as one. Default: false.
     #[serde(default)]
     pub side_by_side: Option<bool>,
+    /// True refuses the export before writing if any exported body has open, non-manifold, or
+    /// inverted-winding edges, and returns per-body `mesh_topology` counts. False returns
+    /// `mesh_topology` without refusing. Default: omitted.
+    #[serde(default)]
+    pub require_watertight: Option<bool>,
 }
 
 /// Export the whole assembly as a robot description (URDF), with an STL mesh for each link
@@ -1179,6 +1209,11 @@ pub struct ExportParams {
     /// 1-based `v` table. Refused for the other formats. Default: false.
     #[serde(default)]
     pub feature_edges: Option<bool>,
+    /// STL, OBJ and 3MF only: true refuses the export before writing if any exported body has open,
+    /// non-manifold, or inverted-winding edges at the file's precision, and returns per-body
+    /// `mesh_topology` counts; false returns `mesh_topology` without refusing. Default: omitted.
+    #[serde(default)]
+    pub require_watertight: Option<bool>,
     /// OpenUSD only: also write the joints, the grounded placements and each component's mass as
     /// OpenUSD physics, for a simulator. Default: false.
     #[serde(default)]
@@ -1306,9 +1341,16 @@ pub struct ExportParams {
     #[serde(default)]
     #[schemars(schema_with = "model_threads_schema")]
     pub model_threads: Option<ModelThreads>,
+    /// With `model_threads`: how far each thread modelled in the file moves away from its material,
+    /// in mm per side, 0 or more, so a printed bolt and nut fit (#4087). A taper pipe thread, a
+    /// thread too shallow for it and a tapped hole are written at their own size, with a warning.
+    /// Default: 0.
+    #[serde(default)]
+    #[schemars(schema_with = "thread_clearance_schema")]
+    pub thread_clearance: Option<f64>,
 }
 
-/// Which cosmetic threads `file.export` writes modelled ([`ExportParams::model_threads`]).
+/// Which cosmetic threads a command writes modelled in the file ([`ExportParams::model_threads`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModelThreads {
     /// Every cosmetic thread and tapped hole.
@@ -1317,11 +1359,62 @@ pub enum ModelThreads {
     Named(Vec<String>),
 }
 
-fn model_threads_schema(_: &mut SchemaGenerator) -> Schema {
+pub(crate) fn model_threads_schema(_: &mut SchemaGenerator) -> Schema {
     json_schema!({"anyOf": [{"type": "null"}, {"enum": ["none", "all"]}, {"type": "array", "items": {"type": "string", "minLength": 1}}]})
 }
 
-/// `model_threads` as `file.export` reads it: `null` and `none` are left out.
+pub(crate) fn thread_clearance_schema(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({"type": ["number", "null"], "minimum": 0})
+}
+
+/// The threads a command writes modelled in the file it makes (#24613): which ones, and the
+/// clearance they get there. The one reading of `model_threads` and `thread_clearance`, for every
+/// command that takes them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThreadsInFile {
+    pub which: ModelThreads,
+    /// Millimetres per side, 0 or more.
+    pub clearance: f64,
+}
+
+impl ThreadsInFile {
+    /// `None` when the file takes its threads as the design has them. A clearance on its own is
+    /// refused: no thread would get it.
+    pub(crate) fn read(which: Option<&Value>, clearance: Option<&Value>, format: Option<Format>) -> Result<Option<Self>, String> {
+        let which = model_threads(which, format)?;
+        let clearance = thread_clearance(clearance)?.unwrap_or(0.0);
+        match which {
+            Some(which) => Ok(Some(ThreadsInFile { which, clearance })),
+            None if clearance > 0.0 => {
+                Err("`thread_clearance` is for the threads modelled in the file: say which in `model_threads` (all, or a list of names)".into())
+            }
+            None => Ok(None),
+        }
+    }
+}
+
+/// `thread_clearance` as the commands read it: `null` is left out.
+fn thread_clearance(value: Option<&Value>) -> Result<Option<f64>, String> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => match v.as_f64().filter(|c| c.is_finite() && *c >= 0.0) {
+            Some(clearance) => Ok(Some(clearance)),
+            None => Err(format!("`thread_clearance` must be a number of millimetres, 0 or more, not {v}")),
+        },
+    }
+}
+
+/// `model_threads` in a contract that reads its other keys by their types.
+pub(crate) fn model_threads_key<'de, D: Deserializer<'de>>(d: D) -> Result<Option<ModelThreads>, D::Error> {
+    model_threads(Some(&Value::deserialize(d)?), None).map_err(refuse)
+}
+
+/// `thread_clearance` in a contract that reads its other keys by their types.
+pub(crate) fn thread_clearance_key<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
+    thread_clearance(Some(&Value::deserialize(d)?)).map_err(refuse)
+}
+
+/// `model_threads` as the commands read it: `null` and `none` are left out.
 pub(crate) fn model_threads(value: Option<&Value>, format: Option<Format>) -> Result<Option<ModelThreads>, String> {
     let which = match value {
         None | Some(Value::Null) => return Ok(None),
@@ -1340,7 +1433,9 @@ pub(crate) fn model_threads(value: Option<&Value>, format: Option<Format>) -> Re
         Some(v) => return Err(format!("`model_threads` must be none, all or a list of thread feature names, not {v}")),
     };
     if format == Some(Format::DESIGN) {
-        return Err("`model_threads` writes threads into a mesh or shape file; design JSON keeps the design as it is".into());
+        return Err(
+            "`model_threads` writes threads into a mesh or shape file; design JSON (and a copy of the design file) keeps the design as it is".into(),
+        );
     }
     Ok(Some(which))
 }
@@ -1508,6 +1603,7 @@ impl<'de> Deserialize<'de> for ExportParams {
             unnamed_solid: None,
             require_named_faces: None,
             feature_edges: None,
+            require_watertight: None,
             physics: None,
             render_setup: None,
             purpose: None,
@@ -1537,6 +1633,7 @@ impl<'de> Deserialize<'de> for ExportParams {
             sketch_curves: None,
             sketch_curves_only: None,
             model_threads: None,
+            thread_clearance: None,
         };
         // The handler reads `path` first and refuses anything but a name it can write to; the
         // other keys are read only once it has one, and the format is known.
@@ -1569,7 +1666,11 @@ impl<'de> Deserialize<'de> for ExportParams {
         // a dotted `format` may name an installed exporter (`smp.json`), which the handler resolves
         // first; only it can tell that from a design JSON, so the restriction is left to it
         let dotted = out.format.as_deref().is_some_and(|f| f.contains('.'));
-        out.model_threads = model_threads(m.get("model_threads"), (!dotted).then_some(format)).map_err(refuse::<D::Error>)?;
+        if let Some(threads) =
+            ThreadsInFile::read(m.get("model_threads"), m.get("thread_clearance"), (!dotted).then_some(format)).map_err(refuse::<D::Error>)?
+        {
+            (out.model_threads, out.thread_clearance) = (Some(threads.which), Some(threads.clearance));
+        }
         // `solids`, `units` and face-grouping options are checked for every format, so URDF, SDF
         // and binary STL refuse unsupported options rather than dropping them.
         out.solids = export_solids(m.get("solids"), format).map_err(refuse::<D::Error>)?;
@@ -1579,6 +1680,7 @@ impl<'de> Deserialize<'de> for ExportParams {
         out.unnamed_solid = export_unnamed_solid(m.get("unnamed_solid"), format).map_err(refuse::<D::Error>)?;
         out.require_named_faces = export_require_named_faces(m.get("require_named_faces"), format).map_err(refuse::<D::Error>)?;
         out.feature_edges = export_feature_edges(m.get("feature_edges"), format).map_err(refuse::<D::Error>)?;
+        out.require_watertight = export_require_watertight(m.get("require_watertight"), format).map_err(refuse::<D::Error>)?;
         // Read before URDF and SDF read their own keys, as the handler reads it.
         out.physics = match m.get("physics") {
             None | Some(Value::Null) => None,
@@ -1792,6 +1894,22 @@ pub(crate) fn for_print_flag(given: Option<&Value>, key: &str, format: Format) -
     }
 }
 
+/// Per-body mesh closure counts at an export format's coordinate precision.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MeshTopologyReport {
+    /// Name of the exported body.
+    pub body: String,
+    /// True when the welded mesh has at least one surviving triangle and zero open, non-manifold,
+    /// or inverted-winding edges.
+    pub watertight: bool,
+    /// Edges used by a single triangle (holes or unsealed sheet boundaries).
+    pub open_edges: usize,
+    /// Edges shared by more than two triangles (non-manifold).
+    pub non_manifold_edges: usize,
+    /// Edges shared by two triangles facing opposite ways (inverted winding).
+    pub inverted_edges: usize,
+}
+
 /// What `file.export_step`, `file.export_stl`, `file.export_3mf` and `file.export_obj` return.
 #[derive(Debug, Default, Serialize, JsonSchema)]
 pub struct ExportResult {
@@ -1815,6 +1933,9 @@ pub struct ExportResult {
     /// OBJ with `feature_edges: true`: count of Wavefront OBJ `l` feature-edge segments written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feature_edges: Option<usize>,
+    /// STL, OBJ and 3MF when `require_watertight` is given: per-body watertightness and edge-defect counts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mesh_topology: Vec<MeshTopologyReport>,
     /// With `lay_on_print_faces` or `side_by_side` only: the bodies that were written laid on their
     /// print face.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

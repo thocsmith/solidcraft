@@ -3027,6 +3027,35 @@ fn a_changed_seed_list_takes_a_copys_round_with_the_old_copy() {
     }
 }
 
+/// A copy added to a pattern whose original was rounded takes its shape from an earlier copy, but
+/// its line types from the original as it is now (#46556): a centerline made a plain line and a
+/// point made construction since the first copy are so in the new one.
+#[test]
+fn a_new_copy_of_a_rounded_original_takes_the_originals_line_types() {
+    let mut s = new_sketch();
+    run(&mut s, "sketch.line", json!({"points":[[60,-8],[90,0],[60,8],[60,-8]],"ids":["al0","al1","al2"]}));
+    run(&mut s, "sketch.line", json!({"points":[[70,-20],[70,20]],"ids":["mid"],"connect":false,"infer":false}));
+    run(&mut s, "sketch.point", json!({"point":[65,0],"id":"dot"}));
+    run(&mut s, "sketch.centerline", json!({"curves":["mid"],"value":true}));
+    let entities = json!(["al0", "al1", "al2", "mid", "dot"]);
+    let made = run(&mut s, "sketch.pattern.rectangular", json!({"entities":entities,"count":2,"spacing":"100 mm","dir":[1,0]}));
+    run(&mut s, "sketch.centerline", json!({"curves":["mid"],"value":false}));
+    run(&mut s, "sketch.construction", json!({"points":["dot"],"value":true}));
+    run(&mut s, "sketch.fillet", json!({"points":["al0.end"],"radius":2}));
+    run(&mut s, "sketch.pattern.rectangular", json!({"pattern":made["pattern"],"count":3}));
+    assert!(solved(&s));
+    let sketch = sk(&s);
+    let types: Vec<(bool, bool)> = [170.0, 270.0]
+        .into_iter()
+        .map(|x| {
+            let line = sketch.curves.iter().enumerate().find(|(i, _)| sketch.shape(*i).is_some_and(|sh| sh.dist(Vec2::new(x, 20.0)) < 1e-6));
+            let dot = sketch.points.iter().find(|p| p.pos.dist(Vec2::new(x - 5.0, 0.0)) < 1e-6);
+            (line.unwrap().1.centerline, dot.unwrap().construction)
+        })
+        .collect();
+    assert_eq!(types, [(true, false), (false, true)], "the first copy stays, the new one is as the original is now");
+}
+
 /// A closed group keeps the shape of a pattern in it, the round of a copy included: it moves and
 /// scales with everything else in the group, and the pattern stays.
 #[test]
@@ -3066,4 +3095,40 @@ fn the_lead_in_a_refusal_names_leaves_a_length_that_is_one() {
     let fits = error.split("`lead_in` ").nth(1).and_then(|rest| rest.split([' ', ')']).next()).unwrap().to_string();
     assert_eq!(fits, "0.79");
     run(&mut s, "sketch.fillet", fillet(json!(fits)));
+}
+
+/// A chamfer changed to more than the line beside it is long was accepted: its end lay past the
+/// line's other end and the outline crossed itself (a 20 x 10 mm rectangle at 12 mm made profiles
+/// of 130 and 2 mm2). It is refused, as the Chamfer tool refuses to draw it, and nothing changes.
+#[test]
+fn a_chamfer_changed_to_more_than_its_line_has_room_for_is_refused() {
+    let one = json!({"point": "l1.end", "distance": 3});
+    let two = json!({"point": "l1.end", "distance": 3, "distance2": 4});
+    let angled = json!({"point": "l1.end", "distance": 3, "angle": 60});
+    let all = json!({"points": ["l1.start", "l2.start", "l3.start", "l4.start"], "distance": 3});
+    // The command, the parameter, a value with room and the area it leaves, and values without.
+    let cases = [
+        ("sketch.chamfer.equal_distance", &one, "chamfer_distance", "9", 200.0 - 40.5, vec!["10", "12"]),
+        ("sketch.chamfer.equal_distance", &one, "chamfer_distance", "9.9995", 200.0 - 9.9995 * 9.9995 / 2.0, vec!["12"]),
+        ("sketch.chamfer.equal_distance", &one, "d2", "4", 80.0 - 4.5, vec!["3", "2"]),
+        ("sketch.chamfer.two_distance", &two, "chamfer_second_distance", "9", 200.0 - 13.5, vec!["12"]),
+        ("sketch.chamfer.distance_angle", &angled, "chamfer_distance", "5", 200.0 - 12.5 * 3f64.sqrt(), vec!["8"]),
+        ("sketch.chamfer.equal_distance", &all, "chamfer_distance", "4.5", 200.0 - 40.5, vec!["5", "5.5"]),
+    ];
+    for (cmd, params, name, fits, left, too_large) in cases {
+        let mut s = new_sketch();
+        run(&mut s, "sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [20, 10]}));
+        run(&mut s, "sketch.dimension", json!({"entities": ["l1"], "value": 20}));
+        run(&mut s, "sketch.dimension", json!({"entities": ["l2"], "value": 10}));
+        run(&mut s, cmd, params.clone());
+        run(&mut s, "parameters.change", json!({"name": name, "expression": fits}));
+        assert!((area(&s) - left).abs() < 1e-6, "{cmd} {name} = {fits}: {} is not {left}", area(&s));
+        let before = s.doc.to_json();
+        for value in too_large {
+            let e = s.execute("parameters.change", &json!({"name": name, "expression": value})).unwrap_err().to_string();
+            assert!(e.contains("has no room: it would use up l"), "{cmd} {name} = {value}: {e}");
+            assert!(e.contains("the values were not changed"), "{cmd} {name} = {value}: {e}");
+            assert_eq!(s.doc.to_json(), before, "{cmd} {name} = {value}");
+        }
+    }
 }

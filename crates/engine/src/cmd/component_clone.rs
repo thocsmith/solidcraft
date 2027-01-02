@@ -1688,6 +1688,8 @@ fn build_to(
             };
             record.iter().flat_map(copied).collect()
         });
+        // The list names the original's faces: the copy's pieces get one of their own.
+        f.pieces_by_face.clear();
         if let Some(names) = shown.get(&old.id) {
             // Stored as `X`, `X`, `X` and built as `X`, `X (2)`, `X (3)`: the copy is stored under the
             // names of the bodies, so that it builds the names the copied features after it use.
@@ -1739,17 +1741,21 @@ fn build_to(
         };
         // One brought from outside reads nothing at a further placement.
         let linked = if brought.contains_key(&old.id) { None } else { tree.linked_bodies(old) };
-        f.remap_clone_with_frozen(
-            &features,
-            &names,
-            linked.as_ref().map_or(&bodies, |(all, _)| all),
-            &parameters,
-            Some(&placements),
-            &frozen_body_imports,
-            picked,
-        )
-        .map_err(|e| bad(CMD, format!("{}: {e}", old.name)))?;
+        let read = linked.as_ref().map_or(&bodies, |(all, _)| all);
+        // A curve on a face of a body outside the copy stays there: that face keeps its name, whatever was copied.
+        let mut outside_faces = Vec::new();
         if let FeatureKind::Sketch { sketch, .. } = &mut f.kind {
+            for link in &mut sketch.links {
+                let outside = link.source.on_one_face().is_some_and(|(body, _)| !read.contains_key(body));
+                outside_faces.push(if outside { link.face_name.take() } else { None });
+            }
+        }
+        f.remap_clone_with_frozen(&features, &names, read, &parameters, Some(&placements), &frozen_body_imports, picked)
+            .map_err(|e| bad(CMD, format!("{}: {e}", old.name)))?;
+        if let FeatureKind::Sketch { sketch, .. } = &mut f.kind {
+            for (link, name) in sketch.links.iter_mut().zip(outside_faces).filter(|(_, name)| name.is_some()) {
+                link.face_name = name;
+            }
             for placement in sketch.links.iter_mut().filter_map(|link| link.placement.as_mut()) {
                 tree.place_link(placement);
             }
@@ -2472,6 +2478,16 @@ fn build_to(
         for id in feature.kind.input_sketches() {
             if !features.contains_key(&id) {
                 notices.push(format!("{} retains an external sketch reference to {id}", feature.name));
+            }
+        }
+        // A path or a loft section along the edges of a body the copy does not take stays on that body.
+        let followed: Vec<&BodyName> = match &feature.kind {
+            FeatureKind::SurfaceLoft { sections, .. } => sections.iter().filter_map(|section| section.body.as_ref()).collect(),
+            kind => kind.edge_path().map(|(body, _)| body).into_iter().collect(),
+        };
+        for body in followed {
+            if !bodies.contains_key(body.as_ref()) {
+                notices.push(format!("{} retains external body {body}", feature.name));
             }
         }
         if let FeatureKind::Pattern { features: references, .. } | FeatureKind::Mirror { features: references, .. } = &feature.kind {

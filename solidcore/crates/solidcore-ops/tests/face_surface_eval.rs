@@ -32,7 +32,7 @@ mod common;
 use common::{all_fixes, edge_at, vertex_at};
 use solidcore_ops::blend::{blend, fillet_variable, Blend, Corners};
 use solidcore_ops::boolean::boolean;
-use solidcore_ops::face_surface::{Exact, FaceSurface};
+use solidcore_ops::face_surface::{support_plane, Analytic, Exact, FaceSurface};
 use solidcore_ops::session::certifying;
 use solidcore_ops::{make_box, make_cylinder, Body, BooleanOp, Error};
 use solidcore_record::brep::blend::{
@@ -41,6 +41,85 @@ use solidcore_record::brep::blend::{
 use solidcore_record::brep::{Brep as Record, Surface};
 
 const TOL: f64 = 1e-12;
+
+/// A sheet in y = -2.5 whose x runs 0, 9, 3 (Bezier controls) turns at u = 9/15 and runs back:
+/// its x covers 0 to 5.4 and then 5.4 to 3, so 30 mm of height gives (5.4 + 2.4) 30 = 234 mm2
+/// where its outline encloses 3 x 30 = 90. It lies in a plane but is no flat side of a part.
+/// The same net with the turn taken out (0, 1, 3) is one, its area those 90 mm2.
+#[test]
+fn a_flat_sheet_folded_over_itself_is_no_plane() {
+    use solidcore_ops::face_surface::spline_plane;
+    let (mut record, _) = make_box([0.0; 3], [1.0; 3]).unwrap().to_record().unwrap();
+    for (middle, flat) in [(9.0, false), (1.0, true)] {
+        record.faces[0].surface = Surface::Spline {
+            u_knots: vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+            v_knots: vec![0.0, 0.0, 1.0, 1.0],
+            points: [0.0, middle, 3.0]
+                .map(|x| vec![[x, -2.5, 0.0], [x, -2.5, -30.0]])
+                .to_vec(),
+        };
+        record.faces[0].nurbs = None;
+        record.faces[0].domain = [[0.0, 1.0]; 2];
+        for forward in [false, true] {
+            let plane = spline_plane(&record, 0, forward).unwrap();
+            assert_eq!(plane.is_some(), flat, "middle control {middle}");
+        }
+    }
+}
+
+/// A first-leg side of the reported sweep is 8 by 30 mm on y = -2.5.
+/// Rational weights change its parameters, but not that supporting plane.
+/// A warped corner, even 0.001 mm away, must keep its spline classification.
+#[test]
+fn a_spline_plane_is_proved_from_its_whole_hull_with_its_shell_sense() {
+    use solidcore_ops::face_surface::spline_plane;
+    let (mut record, _) = make_box([0.0; 3], [1.0; 3]).unwrap().to_record().unwrap();
+    let knots = vec![0.0, 0.0, 1.0, 1.0];
+    for rational in [false, true] {
+        for warp in [0.0, 0.001] {
+            let points = vec![
+                vec![[-4.0, -2.5, 0.0], [-4.0, -2.5, -30.0]],
+                vec![[4.0, -2.5, 0.0], [4.0, -2.5 + warp, -30.0]],
+            ];
+            record.faces[0].surface = if rational {
+                Surface::RationalSpline {
+                    u_knots: knots.clone(),
+                    v_knots: knots.clone(),
+                    homogeneous: points
+                        .iter()
+                        .map(|row| {
+                            row.iter()
+                                .zip([1.0, 2.0])
+                                .map(|(&[x, y, z], w)| [x * w, y * w, z * w, w])
+                                .collect()
+                        })
+                        .collect(),
+                }
+            } else {
+                Surface::Spline {
+                    u_knots: knots.clone(),
+                    v_knots: knots.clone(),
+                    points,
+                }
+            };
+            record.faces[0].nurbs = None;
+            record.faces[0].domain = [[0.0, 1.0]; 2];
+            let before = record.clone();
+            for forward in [false, true] {
+                let plane = spline_plane(&record, 0, forward).unwrap();
+                if warp > 0.0 {
+                    assert!(plane.is_none());
+                } else {
+                    let plane = plane.unwrap();
+                    assert!((plane.origin[1] + 2.5).abs() < TOL);
+                    let normal = [0.0, if forward { 1.0 } else { -1.0 }, 0.0];
+                    assert!(length(sub(plane.normal, normal)) < TOL);
+                }
+            }
+            assert_eq!(record, before, "a plane query must not rewrite the body");
+        }
+    }
+}
 
 fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -437,6 +516,99 @@ fn a_point_on_a_cylinders_seam_is_its_own_nearest_from_the_middle() {
         assert!(
             (near.distance - (rho - 10.0_f64).abs()).abs() <= bound,
             "{q:?}: {near:?}"
+        );
+    }
+}
+
+/// The bilinear net over [0, 40] x [0, 30] in the plane through `o` along `u` and `v` (unit and
+/// square), its middle row and column in, and its middle point `bow` off the plane.
+fn flat_net(o: [f64; 3], u: [f64; 3], v: [f64; 3], bow: f64) -> Vec<Vec<[f64; 3]>> {
+    let n = [
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ];
+    let point = |i: usize, j: usize| {
+        let flat = add(o, add(scale(u, 20.0 * i as f64), scale(v, 15.0 * j as f64)));
+        add(flat, scale(n, if (i, j) == (1, 1) { bow } else { 0.0 }))
+    };
+    (0..3)
+        .map(|i| (0..3).map(|j| point(i, j)).collect())
+        .collect()
+}
+
+fn quadratic(points: Vec<Vec<[f64; 3]>>) -> Surface {
+    let knots = vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+    Surface::Spline {
+        u_knots: knots.clone(),
+        v_knots: knots,
+        points,
+    }
+}
+
+fn weighted(points: &[Vec<[f64; 3]>], middle: f64) -> Surface {
+    let knots = vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+    let homogeneous = points.iter().enumerate().map(|(i, row)| {
+        let weigh = |(j, p): (usize, &[f64; 3])| {
+            let w = if (i, j) == (1, 1) { middle } else { 1.0 };
+            [p[0] * w, p[1] * w, p[2] * w, w]
+        };
+        row.iter().enumerate().map(weigh).collect()
+    });
+    Surface::RationalSpline {
+        u_knots: knots.clone(),
+        v_knots: knots,
+        homogeneous: homogeneous.collect(),
+    }
+}
+
+/// #44226: a spline whose control net lies in a plane is that plane; one bowed off it is not,
+/// however little past the rounding of its points.
+#[test]
+fn a_flat_spline_lies_in_the_plane_of_its_net() {
+    // square to the axes, and in the orthonormal frame of thirds away from the origin
+    let square = ([0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+    let third = 1.0 / 3.0;
+    let askew = (
+        [158.8686, -121.3644, 83.927],
+        [third, 2.0 * third, 2.0 * third],
+        [2.0 * third, third, -2.0 * third],
+    );
+    for (o, u, v) in [square, askew] {
+        let flat = flat_net(o, u, v, 0.0);
+        for surface in [quadratic(flat.clone()), weighted(&flat, 3.0)] {
+            let Some(Analytic::Plane { point, normal }) = support_plane(&surface) else {
+                panic!("not a plane: {surface:?}");
+            };
+            let long = length(normal);
+            assert!((long - 1.0).abs() < TOL, "{normal:?}");
+            assert!(dot(normal, u).abs() < TOL && dot(normal, v).abs() < TOL);
+            assert!(dot(normal, sub(point, o)).abs() < 1e-10, "{point:?}");
+        }
+        for bow in [1e-9, 1e-3, -5.0] {
+            let bowed = flat_net(o, u, v, bow);
+            assert_eq!(support_plane(&quadratic(bowed.clone())), None, "{bow}");
+            assert_eq!(support_plane(&weighted(&bowed, 3.0)), None, "{bow}");
+        }
+        // a weight that is not positive, a net on one line, and no net
+        assert_eq!(support_plane(&weighted(&flat, -0.5)), None);
+        assert_eq!(support_plane(&weighted(&flat, 0.0)), None);
+        assert_eq!(support_plane(&weighted(&flat, f64::NAN)), None);
+        assert_eq!(support_plane(&quadratic(flat_net(o, u, u, 0.0))), None);
+        assert_eq!(support_plane(&quadratic(Vec::new())), None);
+        assert!(support_plane(&Surface::Plane {
+            origin: o,
+            u_axis: u,
+            v_axis: v
+        })
+        .is_some());
+        assert_eq!(
+            support_plane(&Surface::Plane {
+                origin: o,
+                u_axis: u,
+                v_axis: u
+            }),
+            None
         );
     }
 }

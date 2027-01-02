@@ -1038,7 +1038,8 @@ fn a_hovered_joint_lights_the_edges_it_was_picked_on() {
     let doc = std::sync::Arc::make_mut(&mut h.app.session.doc);
     let joint = doc.assembly.joints.iter_mut().find(|j| j.id == hinge).unwrap();
     for (side, edge) in [(&mut joint.a, edge_a), (&mut joint.b, edge_b)] {
-        side.snap = Snap::Edge { pick: cad_values::Vec3::new(0.0, 0.0, 0.0), edge: Some(edge), face: None, corner: None, axis: None };
+        side.snap =
+            Snap::Edge { pick: cad_values::Vec3::new(0.0, 0.0, 0.0), edge: Some(edge), face: None, corner: None, axis: None, exact_tangent: true };
     }
     let lit = crate::joint_references::references(&h.app, hinge);
     assert!(lit.len() == 2 && lit.iter().all(|x| matches!(x, solidcraft_engine::Sel::Edge { .. })), "one edge for each side: {lit:?}");
@@ -3225,6 +3226,78 @@ fn a_welds_symbol_is_drawn_at_its_joint_and_its_eye_hides_it() {
     assert_eq!(h.app.session.undo.len(), steps + 1);
 }
 
+/// #46200: a weld's bead and symbol are hidden with its parts, by an Isolate as by their eyes, and come back with
+/// one of them. The beads that exports read stay, and isolating the weld itself shows its bead without its parts.
+#[test]
+fn a_weld_is_hidden_with_all_its_parts_and_not_with_one() {
+    let mut h = Harness::new();
+    let ids = plated_base(&mut h, 2, 20.0, false);
+    let corner = json!({"length": 10, "width": 10, "height": 10, "corner": [80, 0, 0], "operation": "new", "body_name": "Third"});
+    h.app.run("solid.box", corner).unwrap();
+    let shown = |h: &mut Harness| {
+        h.frames(3);
+        let world = crate::open_meshing::shown_world(&h.app);
+        ids.iter()
+            .map(|id| {
+                let names = h.app.session.weld_bead_names(&[*id]);
+                let bead = !names.is_empty() && names.iter().all(|name| world.body(name).is_some());
+                (bead, crate::model_weld_symbols::drawn_rect(*id).is_some())
+            })
+            .collect::<Vec<_>>()
+    };
+    let (on, off) = ((true, true), (false, false));
+    assert_eq!(shown(&mut h), [on, on]);
+    let beads = h.app.session.weld_beads().len();
+    h.app.run("browser.visibility", json!({"items": ["P0"], "visible": false})).unwrap();
+    assert_eq!(shown(&mut h), [on, on], "the base is still shown");
+    h.app.run("browser.visibility", json!({"items": ["Base"], "visible": false})).unwrap();
+    assert_eq!(shown(&mut h), [off, on], "P1 is still shown");
+    h.app.run("browser.visibility", json!({"items": ["Base", "P0"], "visible": true})).unwrap();
+    assert_eq!(shown(&mut h), [on, on]);
+    h.app.run("browser.visibility", json!({"items": ["Third"], "visible": true, "isolate": true})).unwrap();
+    assert_eq!(shown(&mut h), [off, off], "isolated without them");
+    assert_eq!(h.app.session.weld_beads().len(), beads, "what exports read is as before");
+    h.app.run("browser.visibility", json!({"visible": true, "unisolate": true})).unwrap();
+    assert_eq!(shown(&mut h), [on, on]);
+    h.app.run("browser.visibility", json!({"items": ["Base", "P0", "P1"], "visible": false})).unwrap();
+    assert_eq!(shown(&mut h), [off, off]);
+    let key = solidcraft_engine::Session::weld_bead_key(ids[0]);
+    h.app.run("browser.visibility", json!({"tree_folders": [key], "visible": true, "isolate": true})).unwrap();
+    assert!(shown(&mut h)[0].0, "the weld isolated shows its bead");
+    h.app.run("browser.visibility", json!({"visible": true, "unisolate": true})).unwrap();
+
+    // one weld isolated while a part is: its bead shows, until a part is isolated again
+    h.app.run("browser.visibility", json!({"items": ["Base", "P0", "P1"], "visible": true})).unwrap();
+    for _ in 0..2 {
+        h.app.run("browser.visibility", json!({"items": ["Third"], "visible": true, "isolate": true})).unwrap();
+        assert_eq!(shown(&mut h), [off, off]);
+        h.app.run("browser.visibility", json!({"tree_folders": [key], "visible": true, "isolate": true})).unwrap();
+        let world = shown(&mut h);
+        assert!(world[0].0 && !world[1].0, "{world:?}");
+    }
+    h.app.run("browser.visibility", json!({"visible": true, "unisolate": true})).unwrap();
+    assert_eq!(shown(&mut h), [on, on], "Unisolate brings back all of it");
+}
+
+/// #46200: a weld put at a fixed point has no body in its picks but the part its point goes with: it is hidden with
+/// that part. One at a point on no part stays.
+#[test]
+fn a_weld_at_a_fixed_point_is_hidden_with_the_part_it_goes_with() {
+    let mut h = Harness::new();
+    let ids = plated_base(&mut h, 2, 20.0, false);
+    for (id, part) in ids.iter().zip([Some("P0"), None]) {
+        let weld = h.app.session.doc_mut().welds.iter_mut().find(|w| w.id == *id).unwrap();
+        for pick in weld.settings.picks.values_mut().flatten() {
+            pick.body = None;
+            pick.from_edges = part.map(|part| solidcraft_engine::doc::weld::FromEdges { part: Some(part.into()), ..Default::default() });
+        }
+    }
+    let gone = |h: &Harness| crate::hidden_welds::with_their_parts(&h.app.session).iter().copied().collect::<Vec<_>>();
+    assert!(gone(&h).is_empty());
+    h.app.run("browser.visibility", json!({"items": ["P0", "P1", "Base"], "visible": false})).unwrap();
+    assert_eq!(gone(&h), [ids[0]]);
+}
+
 /// W927b: a click on the Welds folder's eye hides the beads of every weld and dims the folder, one undo step, and leaves each
 /// weld's own eye; the next click brings back those that were shown.
 #[test]
@@ -3474,10 +3547,9 @@ fn a_right_click_on_a_weld_symbol_opens_its_menu_and_v_hides_it() {
     assert!(crate::model_weld_symbols::drawn_rect(id).is_some(), "undone");
 }
 
-/// W17 (#28080): dragging a weld symbol's arrowhead slides it along its joint
-/// (`weld.symbol.place {along}`), one undo step, and the symbol stays where it was.
-#[test]
-fn dragging_a_weld_symbols_arrow_slides_it_along_the_joint_in_one_step() {
+/// A plate standing on another, a fillet weld along its foot, seen at an angle: the harness and the
+/// weld's id.
+fn fillet_weld() -> (Harness, u64) {
     use solidcraft_engine::geom::prelude::*;
     let mut h = Harness::new();
     h.app.home.open = false;
@@ -3496,6 +3568,14 @@ fn dragging_a_weld_symbols_arrow_slides_it_along_the_joint_in_one_step() {
     let id = h.app.run("weld.create", json!({"weld_type": "fillet", "size": {"a": "4"}, "picks": picks})).unwrap()["id"].as_u64().unwrap();
     h.step(&json!({"camera": {"yaw": -0.785, "pitch": 0.615}})).unwrap();
     h.frames(3);
+    (h, id)
+}
+
+/// W17 (#28080): dragging a weld symbol's arrowhead slides it along its joint
+/// (`weld.symbol.place {along}`), one undo step, and the symbol stays where it was.
+#[test]
+fn dragging_a_weld_symbols_arrow_slides_it_along_the_joint_in_one_step() {
+    let (mut h, id) = fillet_weld();
     let arrow = crate::model_weld_symbols::drawn_arrow(id).expect("the symbol is drawn at its joint");
     let steps = h.app.session.undo.len();
     let to = arrow + egui::vec2(40.0, -25.0);
@@ -4459,4 +4539,48 @@ fn delete_after_picking_a_joint_leaves_the_note_that_was_selected() {
     h.app.tree.picked_timeline_groups = vec![solidcraft_engine::doc::ids::ObjectId::numbered(1)];
     crate::model_notes::select(&mut h.app, Some(note));
     assert!(h.app.tree.picked_timeline_groups.is_empty());
+}
+
+/// #41133: with two Model tiles side by side a weld's symbol is clicked and dragged, and its
+/// arrowhead slides, in either tile, though the other tile drew its own symbols last.
+#[test]
+fn a_weld_symbol_is_picked_and_dragged_in_each_of_two_tiles() {
+    let (mut h, id) = fillet_weld();
+    assert_eq!(crate::documents::view_layout(&mut h.app, solidcraft_views::Preset::SideBySide), 2);
+    h.frames(6);
+    let tiles: Vec<u64> = h.app.docs.views.views().iter().map(|view| view.id).collect();
+    let uncovered =
+        |h: &Harness, at: egui::Pos2, tile: u64| assert!(!crate::shell::covered(&h.app, at), "no panel lies there in tile {tile}: {at:?}");
+    for tile in tiles {
+        h.app.tree.selected_weld = None;
+        crate::documents::focus_view(&mut h.app, tile);
+        h.frames(6);
+        // A tile is half as wide as the window the camera was set for: further back, the symbol fits.
+        h.app.cam.distance *= 2.0;
+        h.frames(6);
+        // The shown tile is drawn last, so the lists between frames are its own.
+        let at = crate::model_weld_symbols::drawn_rect(id).expect("the symbol is drawn").center();
+        uncovered(&h, at, tile);
+        let shown = h.app.viewport.rect.expect("the tile is drawn");
+        assert!(shown.shrink(40.0).contains(at), "the symbol lies inside tile {tile}: {at:?} in {shown:?}");
+        h.step(&json!({"click": [at.x, at.y]})).unwrap();
+        h.frames(2);
+        assert_eq!(h.app.tree.selected_weld, Some(id), "tile {tile}: the click selects the weld at {at:?}");
+
+        h.step(&json!({"drag": [[at.x, at.y], [at.x + 30.0, at.y - 30.0]], "steps": 6})).unwrap();
+        h.frames(2);
+        let place = h.app.session.doc.welds[0].symbol_place.expect("the symbol moved");
+        assert!(place.offset.is_some() && place.along.is_none(), "tile {tile}: {place:?}");
+        h.app.run("edit.undo", json!({})).unwrap();
+        h.frames(4);
+
+        let arrow = crate::model_weld_symbols::drawn_arrow(id).expect("its arrowhead is drawn");
+        uncovered(&h, arrow, tile);
+        h.step(&json!({"drag": [[arrow.x, arrow.y], [arrow.x + 40.0, arrow.y - 25.0]], "steps": 6})).unwrap();
+        h.frames(2);
+        let place = h.app.session.doc.welds[0].symbol_place.expect("the arrowhead slid");
+        assert!(place.along.is_some() && place.offset.is_none(), "tile {tile}: {place:?}");
+        h.app.run("edit.undo", json!({})).unwrap();
+        h.frames(4);
+    }
 }

@@ -299,11 +299,15 @@ fn stretched_walls_that_cross_are_refused_by_the_names_of_their_sections() {
         turned: turned.map(String::from),
     };
     let crossed = || Err(KernelError::Failed(format!("loft: skin: {}", solidcore_ops::sweep::WALLS_CROSS)));
+    // With a smooth end, which a railed loft takes.
+    let crossed_at_end = || Err(KernelError::Failed(format!("loft: skin: {}", solidcore_ops::sweep::WALLS_CROSS_AT_END)));
     let turned = rows(Some("section 1 and section 2"));
     for sheet in [false, true] {
-        match turned.refuse_crossed(crossed(), sheet) {
-            Err(KernelError::Invalid(m)) => assert!(m.contains("between section 1 and section 2 that its walls run through each other"), "{m}"),
-            other => panic!("{other:?}"),
+        for crossed in [crossed(), crossed_at_end()] {
+            match turned.refuse_crossed(crossed, sheet) {
+                Err(KernelError::Invalid(m)) => assert!(m.contains("between section 1 and section 2 that its walls run through each other"), "{m}"),
+                other => panic!("{other:?}"),
+            }
         }
         match turned.refuse_crossed(Err(KernelError::Failed("loft: another reason".into())), sheet) {
             Err(KernelError::Failed(m)) => assert_eq!(m, "loft: another reason"),
@@ -775,6 +779,29 @@ fn scale_rails_that_cross_at_one_point_keep_the_prism() {
         Err(KernelError::Invalid(m)) => assert!(m.contains("guide rails pass each other round the sections"), "{m}"),
         other => panic!("{other:?}"),
     }
+}
+
+/// As [`scale_rails_that_cross_at_one_point_keep_the_prism`], but the second rail crosses the
+/// first halfway up, where a station of the loft falls (#42908): it is still the plain prism. A
+/// second rail that only touches the first there passes round the sections and is refused.
+#[test]
+fn scale_rails_that_cross_halfway_keep_the_prism() {
+    let sections = [(at(0.0), square(10.0)), (at(40.0), square(10.0))];
+    let along = vec![Vec3::new(-10.0, -10.0, 0.0), Vec3::new(10.0, -10.0, 40.0)];
+    let across = vec![Vec3::new(5.0, -10.0, 0.0), Vec3::new(-5.0, -10.0, 40.0)];
+    for fit in [RailFit::Scale, RailFit::Stretch] {
+        for rails in [[along.clone(), across.clone()], [across.clone(), along.clone()]] {
+            let v = volume(&loft_with_rails(&sections, &rails, fit).unwrap());
+            assert!(close(v, 16_000.0, 1e-7), "{fit:?}: volume {v} vs 16000");
+        }
+    }
+    let sheet: Vec<_> = sections.iter().map(|(plane, shape)| (*plane, shape.segs.clone())).collect();
+    let area = measure(&loft_sheet_with_rails(&sheet, &[along.clone(), across], RailFit::Scale).unwrap()).unwrap().area;
+    assert!(close(area, 3200.0, 1e-7), "area {area} vs 3200");
+
+    let touching = vec![Vec3::new(5.0, -10.0, 0.0), Vec3::new(0.0, -10.0, 20.0), Vec3::new(5.0, -10.0, 40.0)];
+    let made = loft_with_rails(&sections, &[along, touching], RailFit::Scale);
+    assert!(matches!(made, Err(KernelError::Invalid(_))), "{made:?}");
 }
 
 /// Three squares going down are lofted last first; the rails pass each other between the first two

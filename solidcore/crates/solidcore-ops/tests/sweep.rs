@@ -3503,6 +3503,151 @@ fn a_loft_sheet_s_columns_share_their_seams() {
     }
 }
 
+/// A surface's outline may cross itself as it is drawn (tangency-labs/solidcraft#46903): a
+/// five-pointed star in one stroke, a bow tie, and a loop with a smaller loop inside it, each on
+/// three planes and lofted as one sheet. The walls cross where the outline does and are
+/// built as drawn, a prism: a face for each side, the outline's length by the height in all. The
+/// look for walls that run through each other took the outline's own crossings for the wall's and
+/// refused it. A square, which crosses nothing, is built too. Through four planes the three are still
+/// refused, as they were before: a crossing of the wall's own could not be told from the outline's.
+#[test]
+fn a_loft_sheet_through_outlines_drawn_across_themselves_is_built() {
+    let round = |n: u32, at: &dyn Fn(f64) -> [f64; 2]| -> Vec<[f64; 2]> {
+        (0..n).map(|k| at(f64::from(k) / f64::from(n))).collect()
+    };
+    let star = round(5, &|t| {
+        let a = 2.0 * TAU * t;
+        [20.0 * det::cos(a), 20.0 * det::sin(a)]
+    });
+    let looped = round(24, &|t| {
+        let a = TAU * (t + 1.0 / 48.0);
+        let r = 20.0 * (0.5 + det::cos(a));
+        [r * det::cos(a), r * det::sin(a)]
+    });
+    let bow = vec![[-20.0, -20.0], [20.0, 10.0], [20.0, -10.0], [-20.0, 20.0]];
+    let plain = vec![[-20.0, -20.0], [20.0, -20.0], [20.0, 20.0], [-20.0, 20.0]];
+    for (what, outline) in [
+        ("star", star),
+        ("loop", looped),
+        ("bow tie", bow),
+        ("square", plain),
+    ] {
+        let n = outline.len();
+        let length: f64 = outline
+            .iter()
+            .zip(outline.iter().cycle().skip(1))
+            .map(|(a, b)| (b[0] - a[0]).hypot(b[1] - a[1]))
+            .sum();
+        for (heights, degree) in [(&[0.0, 4.0, 10.0][..], 2), (&[0.0, 3.0, 6.0, 10.0], 3)] {
+            let sections: Vec<Vec<Curve>> = heights
+                .iter()
+                .map(|&z| polygon(&outline.iter().map(|p| [p[0], p[1], z]).collect::<Vec<_>>()))
+                .collect();
+            let made = loft_sheet(&sections, degree);
+            if heights.len() == 4 && what != "square" {
+                let said = made.err().map(|e| e.to_string()).unwrap_or_default();
+                assert!(
+                    said.contains(solidcore_ops::sweep::WALLS_CROSS),
+                    "{what}: {said}"
+                );
+                continue;
+            }
+            let (b, _) = made.unwrap_or_else(|e| panic!("{what} through {}: {e}", heights.len()));
+            assert_eq!(b.counts().unwrap(), [n, 3 * n, 2 * n], "{what}");
+            let (area, want) = (b.area(1e-9).unwrap(), length * 10.0);
+            assert!(rel(area, want) < 1e-9, "{what}: {area} against {want}");
+        }
+    }
+}
+
+/// The height of the lowest and the highest place on the walls of `b`, in steps of a 200th.
+fn lowest_and_highest(b: &Body) -> [f64; 2] {
+    let (record, _) = b.to_record().unwrap();
+    let mut found = [f64::INFINITY, f64::NEG_INFINITY];
+    for face in 0..faces(b) {
+        let wall = solidcore_ops::face_surface::FaceSurface::of(&record, face).unwrap();
+        let [[u0, u1], [v0, v1]] = wall.domain();
+        for i in 0..=200 {
+            for j in 0..=200 {
+                let (s, t) = (f64::from(i) / 200.0, f64::from(j) / 200.0);
+                let z = wall
+                    .point([u0 + s * (u1 - u0), v0 + t * (v1 - v0)])
+                    .unwrap()[2];
+                found = [found[0].min(z), found[1].max(z)];
+            }
+        }
+    }
+    found
+}
+
+/// A star's own crossings are no fault of a wall, but the wall is still looked at for the others.
+/// The tips of these stars stand where the corners of the three close squares of
+/// tangency-labs/solidcraft#46555 do, as far from the axis and as high, so the wall did as theirs
+/// did: it ran 1.67 mm below the first section, as 0.80.0 builds it. It is made again between the
+/// first and the last.
+#[test]
+fn a_loft_sheet_through_close_stars_stays_between_them() {
+    use solidcore_ops::sweep::{loft_with, LoftOptions, LoftWalls};
+    let sections: Vec<Vec<Curve>> = [(0.0, 30.0), (1.0, 3.0), (40.0, 10.0)]
+        .iter()
+        .map(|&(z, h)| {
+            let tip = |k: u32| {
+                let (s, c) = det::sin_cos(2.0 * TAU * f64::from(k) / 5.0);
+                [h * 2f64.sqrt() * c, h * 2f64.sqrt() * s, z]
+            };
+            polygon(&[tip(0), tip(1), tip(2), tip(3), tip(4)])
+        })
+        .collect();
+    let as_it_was = LoftOptions {
+        walls: LoftWalls::AsTheyAre,
+        ..LoftOptions::default()
+    };
+    let past = loft_with(&sections, 2, false, as_it_was).unwrap();
+    let [low, _] = lowest_and_highest(&past);
+    assert!((low + 1.67).abs() < 0.01, "{low}");
+    let (b, _) = loft_sheet(&sections, 2).unwrap();
+    assert_eq!(b.counts().unwrap()[0], 5);
+    let [low, high] = lowest_and_highest(&b);
+    assert!(low > -1e-9 && high < 40.0 + 1e-9, "{low} to {high}");
+}
+
+/// One section drawn across itself is enough, and an open outline is not taken for a closed one: a
+/// star whose corners go to a pentagon's in the same order is built, a face for each side, and so
+/// is an open S through three planes, whose ends joined would cross it, as the strips it was, its
+/// length by the height.
+#[test]
+fn a_loft_sheet_from_a_star_to_a_pentagon_and_one_through_open_outlines_are_built() {
+    let corners = |z: f64, steps: f64| {
+        let at = |k: u32| {
+            let (s, c) = det::sin_cos(steps * TAU * f64::from(k) / 5.0);
+            [10.0 * c, 10.0 * s, z]
+        };
+        polygon(&[at(0), at(1), at(2), at(3), at(4)])
+    };
+    let sections = [corners(0.0, 2.0), corners(10.0, 1.0), corners(20.0, 1.0)];
+    let (b, _) = loft_sheet(&sections, 2).unwrap();
+    assert_eq!(b.counts().unwrap(), [5, 15, 10]);
+    let [low, high] = lowest_and_highest(&b);
+    assert!(low > -1e-9 && high < 20.0 + 1e-9, "{low} to {high}");
+
+    let s = [
+        [10.0, 20.0],
+        [0.0, 20.0],
+        [0.0, 10.0],
+        [10.0, 10.0],
+        [10.0, 0.0],
+        [0.0, 0.0],
+    ];
+    let open = |z: f64| -> Vec<Curve> {
+        s.windows(2)
+            .map(|p| line([p[0][0], p[0][1], z], [p[1][0], p[1][1], z]))
+            .collect()
+    };
+    let (b, _) = loft_sheet(&[open(0.0), open(4.0), open(10.0)], 2).unwrap();
+    assert_eq!(b.counts().unwrap(), [5, 16, 12]);
+    assert!(rel(b.area(1e-9).unwrap(), 50.0 * 10.0) < 1e-9);
+}
+
 /// Two sections, each a line drawn as two halves of equal length, lofted as one sheet: each
 /// section's halves continue each other at the same speed, so the skin has no corner there and
 /// the flat strip is one face, traced to all four curves.
@@ -5827,14 +5972,19 @@ fn stacked_circles(z: &[f64], r: &[f64]) -> (Body, f64) {
 }
 
 /// The volume of the solid of revolution whose rim passes radius `r[i]` at height `z[i]`, and
-/// between two heights runs as a cubic in both, with the derivatives there `s` times 1 in the
-/// height and `m` in the radius (over the height's own parameter). `m` is at an inner height
+/// between two heights runs as a cubic in both, with the derivatives [`rim_slopes`] there.
+fn hermite_revolution(z: &[f64], r: &[f64]) -> f64 {
+    rim_volume(z, r, &rim_slopes(z, r))
+}
+
+/// The derivatives of a rim at the heights `z`, `s` times `m` in the radius and `s` times 1 in the
+/// height (over the height's own parameter), as `[s m, s]`. `m` is at an inner height
 /// the harmonic mean of the slopes `d` of the straight lines on either side, or 0 where one rises
 /// and the other falls, and at an end `(3 d - m) / 2`, `m` the slope at the next height. `s` is
 /// 1 at the ends and, at an inner height, the root of the steeper slope there (of the corners of
 /// the circles' squares, which move sqrt 2 times as far), from 1 to 2.4 and to 3 times the flatter
-/// slope over `m`. Simpson's rule in 2000 steps a piece.
-fn hermite_revolution(z: &[f64], r: &[f64]) -> f64 {
+/// slope over `m`.
+fn rim_slopes(z: &[f64], r: &[f64]) -> Vec<[f64; 2]> {
     let n = z.len();
     let d: Vec<f64> = (1..n)
         .map(|i| (r[i] - r[i - 1]) / (z[i] - z[i - 1]))
@@ -5853,17 +6003,24 @@ fn hermite_revolution(z: &[f64], r: &[f64]) -> f64 {
     }
     m[0] = (3.0 * d[0] - m[1]) / 2.0;
     m[n - 1] = (3.0 * d[n - 2] - m[n - 2]) / 2.0;
+    m.iter().zip(&s).map(|(m, s)| [m * s, *s]).collect()
+}
+
+/// The volume within the rim of cubics through `r` at `z` with the derivatives `slopes`, Simpson's
+/// rule in 2000 steps a piece.
+fn rim_volume(z: &[f64], r: &[f64], slopes: &[[f64; 2]]) -> f64 {
+    let n = z.len();
     let mut volume = 0.0;
     for i in 1..n {
         let h = z[i] - z[i - 1];
-        let (r0, r1, a, b) = (r[i - 1], r[i], s[i - 1] * h, s[i] * h);
+        let (r0, r1) = (r[i - 1], r[i]);
+        let ([out0, up0], [out1, up1]) = (slopes[i - 1].map(|s| s * h), slopes[i].map(|s| s * h));
         let ring = |t: f64| {
             let u = 1.0 - t;
-            let radius = r0 * (1.0 + 2.0 * t) * u * u
-                + m[i - 1] * a * t * u * u
-                + r1 * t * t * (3.0 - 2.0 * t)
-                - m[i] * b * t * t * u;
-            let rise = 6.0 * h * t * u + a * u * (1.0 - 3.0 * t) - b * t * (2.0 - 3.0 * t);
+            let radius =
+                r0 * (1.0 + 2.0 * t) * u * u + out0 * t * u * u + r1 * t * t * (3.0 - 2.0 * t)
+                    - out1 * t * t * u;
+            let rise = 6.0 * h * t * u + up0 * u * (1.0 - 3.0 * t) - up1 * t * (2.0 - 3.0 * t);
             radius * radius * rise
         };
         let steps = 2000;
@@ -5900,6 +6057,367 @@ fn a_loft_between_close_circles_of_very_different_size_does_not_fold_back() {
             );
         }
     }
+}
+
+/// tangency-labs/solidcraft#46555: the app lofts through three sections by degree 2, and only cubic
+/// skins were looked at. The wall through these squares and circles left the first section toward
+/// the second and turned back below it, through the end face. The wall made again keeps between
+/// the end planes, and its volume is that of [`hermite_revolution`], with `4 h^2` for a square's
+/// area in place of `PI r^2` (every slice is a square, its half side the same cubic).
+#[test]
+fn a_loft_through_three_close_sections_by_degree_2_does_not_fold_back() {
+    rig_fixes();
+    for (z, r) in [
+        ([0.0, 1.0, 40.0], [30.0, 3.0, 10.0]),
+        ([0.0, 1.5, 36.0], [25.0, 4.0, 12.0]),
+        ([0.0, 39.0, 40.0], [10.0, 3.0, 30.0]),
+    ] {
+        for round in [false, true] {
+            let sections: Vec<Vec<Curve>> = z
+                .iter()
+                .zip(r)
+                .map(|(&z, r)| {
+                    if round {
+                        vec![circle([0.0, 0.0, z], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], r)]
+                    } else {
+                        square(-r, -r, 2.0 * r, z)
+                    }
+                })
+                .collect();
+            let b = loft(&sections, 2, true).unwrap();
+            let report = b.check(CheckLevel::All).unwrap();
+            assert!(report.is_valid(), "{}", report.text);
+            let truth = hermite_revolution(&z, &r) * if round { 1.0 } else { 4.0 / PI };
+            let v = b.volume(1e-9).unwrap();
+            assert!(
+                (v - truth).abs() < 1e-6 * truth,
+                "{z:?} {r:?} round {round}: {v} against {truth}"
+            );
+            for at in [-0.01, z[2] + 0.01] {
+                for i in 0..20 {
+                    let x = 1.5 * f64::from(i);
+                    let class = b.classify_point([x, 0.0, at]).unwrap();
+                    assert_eq!(
+                        class,
+                        solidcore_ops::PointClass::Outside,
+                        "{z:?} at {x}, {at}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Three squares whose plain skin dips past the first plane, and whose skin that leaves the first
+/// section straight toward the second neither folds nor passes a plane, keep that one. It is a
+/// quadratic over the sections' chord parameters with one knot half way between the first two;
+/// the volume is the integral of `4 h(t)^2 z'(t)` over it, solved apart from the kernel.
+#[test]
+fn a_loft_through_three_squares_that_stays_between_them_is_as_it_was() {
+    rig_fixes();
+    let sections: Vec<Vec<Curve>> = [(0.0, 5.0), (2.0, 20.0), (40.0, 5.0)]
+        .iter()
+        .map(|&(z, h)| square(-h, -h, 2.0 * h, z))
+        .collect();
+    let b = loft(&sections, 2, true).unwrap();
+    assert!(b.check(CheckLevel::All).unwrap().is_valid());
+    let (v, truth) = (b.volume(1e-9).unwrap(), 48346.8089);
+    assert!((v - truth).abs() < 1e-3, "{v} against {truth}");
+}
+
+/// The lean of the wall of `b` at its end section at height `z`, in the middle of a side: how far it
+/// runs outward for 1 upward. `b` stands about the z axis.
+fn lean_at(b: &Body, z: f64) -> f64 {
+    let (record, _) = b.to_record().unwrap();
+    for face in 0..faces(b) {
+        let wall = solidcore_ops::face_surface::FaceSurface::of(&record, face).unwrap();
+        let [[u0, u1], [v0, v1]] = wall.domain();
+        let (u, v) = (0.5 * (u0 + u1), 0.5 * (v0 + v1));
+        for uv in [[u0, v], [u1, v], [u, v0], [u, v1]] {
+            let (p, n) = (wall.point(uv).unwrap(), wall.normal(uv).unwrap());
+            let out = (n[0] * p[0] + n[1] * p[1]) / p[0].hypot(p[1]);
+            if (p[2] - z).abs() < 1e-9 && n[2].abs() < 1.0 - 1e-7 {
+                return -n[2] / out;
+            }
+        }
+    }
+    panic!("no wall ends at {z}")
+}
+
+/// An end asked to lean, to be stronger or to leave square to its section
+/// (tangency-labs/solidcraft#46680): the three close sections of #46555, whose wall ran past an end
+/// section or through itself with every one of these. The wall is made again as without them, and
+/// the end leaves as asked. Worked out apart from the kernel: between two sections it is a cubic by
+/// the derivatives at both, and only the end's changes. An angle turns it from the way the loft
+/// leaves without one and a strength makes it longer. A square end leaves straight up, as fast as
+/// the straight way to the next section is long (a square's corner moves sqrt 2 times as far as its
+/// side), but at 2.4 times an even rise at most.
+#[test]
+fn a_loft_through_three_close_sections_leaves_its_ends_as_asked() {
+    rig_fixes();
+    let (z, r) = ([0.0, 1.0, 40.0], [30.0, 3.0, 10.0]);
+    let free = rim_slopes(&z, &r);
+    // The end's derivative turned outward by `deg`, seen on the way into the loft.
+    let turned = |end: usize, deg: f64| {
+        let [out, up] = free[end];
+        let (s, c) = deg.to_radians().sin_cos();
+        let side = if end == 0 { 1.0 } else { -1.0 };
+        [out * c + side * up * s, up * c - side * out * s]
+    };
+    let leaves = |end: usize, angle: f64, strength: f64| {
+        let mut both = [LoftLeave::default(); 2];
+        both[end / 2] = LoftLeave {
+            angle: angle.to_radians(),
+            strength,
+        };
+        both
+    };
+    for round in [false, true] {
+        let sections: Vec<Vec<Curve>> = z
+            .iter()
+            .zip(r)
+            .map(|(&z, r)| {
+                if round {
+                    vec![circle([0.0, 0.0, z], Z, [1.0, 0.0, 0.0], r)]
+                } else {
+                    square(-r, -r, 2.0 * r, z)
+                }
+            })
+            .collect();
+        let whole = if round { 1.0 } else { 4.0 / PI };
+        let made = |b: Body, slopes: &[[f64; 2]], end: usize, what: &str| {
+            let report = b.check(CheckLevel::All).unwrap();
+            assert!(report.is_valid(), "{what} round {round}: {}", report.text);
+            let (v, truth) = (b.volume(1e-9).unwrap(), rim_volume(&z, &r, slopes) * whole);
+            assert!(
+                (v - truth).abs() < 1e-6 * truth,
+                "{what} round {round}: {v} against {truth}"
+            );
+            let (lean, asked) = (lean_at(&b, z[end]), slopes[end][0] / slopes[end][1]);
+            assert!(
+                (lean.atan() - asked.atan()).abs() < 1e-6,
+                "{what} round {round}: leans {lean}, asked {asked}"
+            );
+        };
+        for (end, angle, strength) in [
+            (0, 20.0, 1.0),
+            (2, 20.0, 1.0),
+            (2, -20.0, 1.0),
+            (2, 30.0, 1.0),
+            (0, 0.0, 2.0),
+            (0, 10.0, 0.8),
+            (2, 0.0, 0.8),
+            (2, 0.0, 2.0),
+        ] {
+            let mut slopes = free.clone();
+            slopes[end] = turned(end, angle).map(|s| s * strength);
+            let b = loft_leaving(&sections, 2, true, leaves(end, angle, strength), false)
+                .unwrap_or_else(|e| panic!("{end} {angle} {strength} round {round}: {e}"));
+            made(
+                b,
+                &slopes,
+                end,
+                &format!("end {end} by {angle} times {strength}"),
+            );
+        }
+        let square_end = LoftEnd::Square {
+            weight: 1.0,
+            order: 1,
+            by_control_points: false,
+        };
+        for (end, ends) in [
+            (0, [square_end, LoftEnd::Free]),
+            (2, [LoftEnd::Free, square_end]),
+        ] {
+            let (h, out) = if end == 0 { (1.0, 27.0) } else { (39.0, 7.0) };
+            let side = if round { out } else { 2.0_f64.sqrt() * out };
+            let mut slopes = free.clone();
+            slopes[end] = [0.0, (side.hypot(h) / h).min(2.4)];
+            let b = loft_with_ends(&sections, true, ends, false)
+                .unwrap_or_else(|e| panic!("square at {end} round {round}: {e}"));
+            made(b, &slopes, end, &format!("square at {end}"));
+        }
+    }
+}
+
+/// An end slowed down keeps its wall smooth: circles of radius 30, 3 and 10 at z = 0, 1 and 40, the
+/// middle one 27 to the side, leave the first square to it. The wall runs 54 mm sideways in the
+/// first 1 mm on one side and not at all on the other, so the speed is too much on one side only.
+/// Made slower for each point alone, the wall had a crease where the circle's arcs meet, which also
+/// parts it into faces there. Looked at inside each face and across the edges between them.
+#[test]
+fn a_loft_end_made_slower_leaves_no_crease_where_arcs_meet() {
+    use solidcore::Vec3;
+    rig_fixes();
+    let aside = 27.0 * 0.5_f64.sqrt();
+    let sections: Vec<Vec<Curve>> = [(0.0, 0.0, 30.0), (1.0, aside, 3.0), (40.0, 0.0, 10.0)]
+        .iter()
+        .map(|&(z, c, r)| vec![circle([c, c, z], Z, [1.0, 0.0, 0.0], r)])
+        .collect();
+    let square_end = LoftEnd::Square {
+        weight: 1.0,
+        order: 1,
+        by_control_points: false,
+    };
+    let (b, _) = loft_sheet_with_ends(&sections, [square_end, LoftEnd::Free], false).unwrap();
+    let (record, _) = b.to_record().unwrap();
+    let heights = [0.001, 0.003, 0.01, 0.02, 0.05, 0.1, 0.3, 0.6];
+    let mut most: f64 = 0.0;
+    // Each place on a face's border, with its face and the normal there.
+    let mut borders: Vec<(usize, Vec3, Vec3)> = vec![];
+    for face in 0..faces(&b) {
+        let wall = solidcore_ops::face_surface::FaceSurface::of(&record, face).unwrap();
+        let domain = wall.domain();
+        let at = |along: usize, s: f64, t: f64| {
+            let place =
+                |axis: usize, s: f64| domain[axis][0] + s * (domain[axis][1] - domain[axis][0]);
+            let mut uv = [place(0, t), place(1, t)];
+            uv[along] = place(along, s);
+            (
+                Vec3::from(wall.point(uv).unwrap()),
+                Vec3::from(wall.normal(uv).unwrap()),
+            )
+        };
+        for along in 0..2 {
+            for t in heights {
+                // (the arcs of a circle are quarters, thirds or halves)
+                for i in 1..24 {
+                    let s = f64::from(i) / 24.0;
+                    let (m, n) = (at(along, s - 1e-7, t).1, at(along, s + 1e-7, t).1);
+                    most = most.max(m.cross(n).length());
+                }
+                borders.extend(
+                    [0.0, 1.0]
+                        .map(|s| at(along, s, t))
+                        .map(|(p, n)| (face, p, n)),
+                );
+            }
+        }
+    }
+    let mut across = 0;
+    for (i, (face, p, m)) in borders.iter().enumerate() {
+        for (other, q, n) in &borders[i + 1..] {
+            if face != other && (*p - *q).length() < 1e-7 {
+                across += 1;
+                most = most.max(m.cross(*n).length());
+            }
+        }
+    }
+    let several = faces(&b) > 1;
+    assert!(
+        !several || across >= heights.len(),
+        "no place is seen from two faces"
+    );
+    assert!(
+        most < 1e-4,
+        "the wall turns by {most} rad at once, in {} faces",
+        faces(&b)
+    );
+}
+
+/// A star in one stroke lofted as a surface with an end square to it: its own crossings are no fault
+/// of the loft with an end condition either (#46903), through three sections or four. Equal stars
+/// give a prism, five sides of 2 * 20 * sin(72 degrees) by 10.
+#[test]
+fn a_closed_surface_loft_through_stars_leaves_an_end_square() {
+    let star = |z: f64| {
+        let tip = |k: u32| {
+            let (s, c) = det::sin_cos(2.0 * TAU * f64::from(k) / 5.0);
+            [20.0 * c, 20.0 * s, z]
+        };
+        polygon(&[tip(0), tip(1), tip(2), tip(3), tip(4)])
+    };
+    let end = LoftEnd::Square {
+        weight: 1.0,
+        order: 1,
+        by_control_points: false,
+    };
+    let want = 5.0 * 40.0 * det::sin(TAU / 5.0) * 10.0;
+    for heights in [&[0.0, 4.0, 10.0][..], &[0.0, 3.0, 6.0, 10.0]] {
+        let sections: Vec<Vec<Curve>> = heights.iter().map(|&z| star(z)).collect();
+        let (b, _) = loft_sheet_with_ends(&sections, [end, LoftEnd::Free], false).unwrap();
+        assert!(rel(b.area(1e-9).unwrap(), want) < 1e-9);
+    }
+}
+
+/// A closed surface loft with an end that keeps the speeds it was made with (`by_control_points`, a
+/// loft of an older design) keeps its wall as well, as a solid's does: between squares
+/// 48.2, 63.8 and 15 wide at 0, 4 and 40, whose wall runs past an end plane, it is the wall
+/// [`loft_with_ends`] leaves open at both ends, not the one made again for an end that is measured.
+#[test]
+fn a_closed_surface_loft_of_an_older_design_keeps_its_wall() {
+    rig_fixes();
+    let sections: Vec<Vec<Curve>> = [(0.0, 24.1), (4.0, 31.9), (40.0, 7.5)]
+        .iter()
+        .map(|&(z, h)| square(-h, -h, 2.0 * h, z))
+        .collect();
+    let area = |by_control_points: bool, sheet: bool| {
+        let end = LoftEnd::Square {
+            weight: 1.0,
+            order: 1,
+            by_control_points,
+        };
+        let ends = [end, LoftEnd::Free];
+        let b = if sheet {
+            loft_sheet_with_ends(&sections, ends, false).unwrap().0
+        } else {
+            loft_with_ends(&sections, false, ends, false).unwrap()
+        };
+        b.area(1e-9).unwrap()
+    };
+    let (kept, solid_s, again) = (area(true, true), area(true, false), area(false, true));
+    assert!(rel(kept, solid_s) < 1e-7, "{kept} against {solid_s}");
+    assert!(rel(kept, again) > 1e-3, "{kept}, made again {again}");
+}
+
+/// The same sections with an end that also holds its curvature (G2), which no wall is made again
+/// for yet: the loft ran past its end section without a word. It is refused, and says what to do; done
+/// so, as two lofts that meet at the middle section, both build. An angle that turns the wall past
+/// the first section's plane is refused for that. Farther apart, where the wall stays between the
+/// sections, the G2 end builds as it did.
+#[test]
+fn a_loft_that_cannot_leave_an_end_as_asked_is_refused_with_a_way_round() {
+    rig_fixes();
+    let squares = |sizes: &[(f64, f64)]| -> Vec<Vec<Curve>> {
+        sizes
+            .iter()
+            .map(|&(z, h)| square(-h, -h, 2.0 * h, z))
+            .collect()
+    };
+    let g2 = LoftEnd::Square {
+        weight: 1.0,
+        order: 2,
+        by_control_points: false,
+    };
+    let near = squares(&[(0.0, 30.0), (1.0, 3.0), (40.0, 10.0)]);
+    let said = loft_with_ends(&near, true, [LoftEnd::Free, g2], false).expect_err("the wall folds");
+    assert!(solidcore_ops::sweep::is_walls_cross(&said), "{said}");
+    assert!(
+        said.to_string()
+            .contains("make one loft between each two neighbouring sections"),
+        "{said}"
+    );
+    for two in [
+        loft(&near[..2], 2, true).unwrap(),
+        loft_with_ends(&near[1..], true, [LoftEnd::Free, g2], false).unwrap(),
+    ] {
+        assert!(two.check(CheckLevel::All).unwrap().is_valid());
+    }
+    let inward = LoftLeave {
+        angle: -20.0_f64.to_radians(),
+        strength: 1.0,
+    };
+    let said = loft_leaving(&near, 2, true, [inward, LoftLeave::default()], false)
+        .expect_err("the wall leaves below the first section");
+    assert!(
+        said.to_string()
+            .contains("turns the loft into the section's plane"),
+        "{said}"
+    );
+    let apart = squares(&[(0.0, 20.0), (20.0, 12.0), (40.0, 16.0)]);
+    let b = loft_with_ends(&apart, true, [LoftEnd::Free, g2], false).unwrap();
+    assert!(b.check(CheckLevel::All).unwrap().is_valid());
+    assert!(lean_at(&b, 40.0).abs() < 1e-7);
 }
 
 /// Between the second and third of these circles the radius of the skin spaced by the sections'

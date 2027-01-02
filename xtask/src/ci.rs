@@ -56,6 +56,7 @@ pub const PATH_GATES: &[Gate] = &[
             "crates/doc/src/drawing/format/**",
             "crates/doc/build.rs",
             "scripts/fold-format-pending.sh",
+            "scripts/format-names-in-tests.py",
             "scripts/test-format-pending.sh",
         ],
         what: "design-format change files",
@@ -253,12 +254,37 @@ impl Progress {
         }
     }
 
+    /// Passes on what was found out before the first step. A failure goes to the status file as step 0,
+    /// so that a file left by an earlier run does not still say that run's `ok`.
+    fn before_steps<T>(&self, name: &str, found: Result<T, String>) -> Result<T, String> {
+        found.inspect_err(|_| self.status(name, "failed", 0))
+    }
+
     /// Rewrites the status file. A file that cannot be written never fails the run.
     fn status(&self, name: &str, state: &str, secs: u64) {
         if let Some(path) = &self.status_file {
             std::fs::write(path, status_line(self.done, self.total, name, state, secs)).ok();
         }
     }
+}
+
+/// `cargo clippy --workspace --all-targets --profile ci -- -D warnings`, reusing the workspace's
+/// shared target directory instead of maintaining a separate `<target>/clippy` tree (~15–20 GiB).
+/// Commit `b2484e0a4c` fixed the root cause of `ring`/`rustls` cache thrashing by stripping xtask's
+/// `CARGO_PKG_*` / `CARGO_MANIFEST_*` env vars in `crate::cargo()`; stripping `OUT_DIR` too keeps
+/// `clippy` and `test` 100% cache-compatible in the same target directory (#25666).
+pub(crate) fn shared_clippy_workspace() -> (Command, &'static str) {
+    let (mut c, what) = crate::clippy_workspace();
+    match std::env::var_os("CARGO_TARGET_DIR") {
+        Some(dir) => {
+            c.env("CARGO_TARGET_DIR", dir);
+        }
+        None => {
+            c.env_remove("CARGO_TARGET_DIR");
+        }
+    }
+    c.env_remove("OUT_DIR");
+    (c, what)
 }
 
 /// The quick gates first, so they fail fast; the wasm check (and doc tests) run while the test
@@ -288,6 +314,8 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
         if on(name) { p.step(name, || runner(name).map_or_else(|| Err(format!("no check named `{name}`")), |f| f(root))) } else { Ok(()) }
     };
 
+    // The wasm check comes near the end: say now, not then, that its compiler is missing.
+    p.before_steps("the wasm check's compiler", crate::wasm_compiler::find())?;
     p.step("fmt --check", || crate::rustfmt::run(root, true))?;
     p.step("assets", || crate::assets::run(root))?;
     p.step("icons", || crate::icons::run(root))?;
@@ -312,7 +340,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     p.step("raw-files", || crate::raw_files::run(root, &[]))?;
     p.step("step-records", || crate::step_records::run(root, &base))?;
     p.step("ui-text-ids", || crate::ui_text_ids::run(root, &base))?;
-    let (c, what) = crate::clippy_workspace();
+    let (c, what) = shared_clippy_workspace();
     p.step("clippy -D warnings", || crate::run(c, what))?;
     p.step("tests with the wasm check", || {
         let (wasm, n) = crate::wasm_check()?;
@@ -405,6 +433,20 @@ mod tests {
         assert_eq!(source.matches("    p.step(\"").count(), ALWAYS_STEPS, "ALWAYS_STEPS must count the p.step calls in run");
     }
 
+    /// A failure before the first step replaces what an earlier run left in the status file.
+    #[test]
+    fn a_failure_before_the_steps_reaches_the_status_file() {
+        let file = std::env::temp_dir().join(format!("solidcraft-ci-status-before-{}.json", std::process::id()));
+        let left = status_line(3, 3, "last", "ok", 9);
+        std::fs::write(&file, &left).unwrap();
+        let p = Progress { total: 3, done: 0, status_file: Some(file.clone()) };
+        assert_eq!(p.before_steps("compiler", Ok::<_, String>(7)), Ok(7));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), left, "nothing to say yet");
+        assert_eq!(p.before_steps("compiler", Err::<(), _>("missing".to_string())), Err("missing".to_string()));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), status_line(0, 3, "compiler", "failed", 0));
+        std::fs::remove_file(&file).ok();
+    }
+
     /// A step takes the next number, passes its value on, and a failure names the step.
     #[test]
     fn a_step_is_numbered_and_a_failure_names_it() {
@@ -419,6 +461,17 @@ mod tests {
         // A status file that cannot be written does not fail the step.
         let mut p = Progress { total: 1, done: 0, status_file: Some(std::env::temp_dir().join("solidcraft-no-such-folder").join("ci.json")) };
         assert_eq!(p.step("only", || Ok::<_, String>(())), Ok(()));
+    }
+
+    #[test]
+    fn shared_clippy_workspace_reuses_the_workspace_target_dir() {
+        let (c, _) = shared_clippy_workspace();
+        let target_dir = c.get_envs().find(|(k, _)| *k == std::ffi::OsStr::new("CARGO_TARGET_DIR"));
+        match std::env::var_os("CARGO_TARGET_DIR") {
+            Some(expected) => assert_eq!(target_dir.and_then(|(_, v)| v), Some(expected.as_os_str())),
+            None => assert_eq!(target_dir, Some((std::ffi::OsStr::new("CARGO_TARGET_DIR"), None))),
+        }
+        assert!(c.get_envs().any(|(k, v)| k == std::ffi::OsStr::new("OUT_DIR") && v.is_none()));
     }
 
     #[test]

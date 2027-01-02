@@ -25,6 +25,7 @@ pub mod crossing;
 pub mod slices;
 pub(crate) use assert_valid::standalone_curve_assert_valid;
 mod pointers;
+pub(crate) use pointers::surface_cell_hull;
 mod soundness;
 pub(crate) mod spatial;
 mod wide_vertices;
@@ -43,7 +44,9 @@ pub use pointers::{
     vertex_ball_reaches, PointerCheck,
 };
 pub(crate) use pointers::{validate_pointers_excluding, validate_pointers_traced};
-pub use soundness::{cover_rounding_gaps, empty_parameters, lost_manifold};
+pub use soundness::{
+    cover_ends_inside_vertices, cover_rounding_gaps, empty_parameters, lost_manifold,
+};
 pub use soundness::{soundness, standing, volume_sign, Soundness, Standing};
 pub use wide_vertices::update_tolerances_after_boolean;
 

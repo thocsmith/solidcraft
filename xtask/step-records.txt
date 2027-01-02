@@ -791,11 +791,11 @@ draughting_subfigure_representation helper 1-4 drawing sheets
 draughting_symbol_representation helper 1-4 drawing sheets
 draughting_text_literal_with_delineation helper 1-4 drawn annotations
 draughting_title helper 1-4 drawing sheets
-drawing_definition silent 1-4 drawing sheets
-drawing_revision silent 1-4 drawing sheets
+drawing_definition named 1-4 drawing sheets
+drawing_revision named 1-4 drawing sheets
 drawing_revision_sequence helper 1-4 drawing sheets
 drawing_sheet_layout helper 1-4 drawing sheets
-drawing_sheet_revision silent 1-4 drawing sheets
+drawing_sheet_revision named 1-4 drawing sheets
 drawing_sheet_revision_sequence helper 1-4 drawing sheets
 drawing_sheet_revision_usage helper 1-4 drawing sheets
 dupin_cyclide_surface named 2-4 curves and surfaces

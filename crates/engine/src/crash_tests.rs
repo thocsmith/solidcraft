@@ -245,6 +245,35 @@ fn child() {
             assert_eq!(crate::recovery::capture_bytes(&replay).unwrap(), crate::recovery::capture_bytes(&s).unwrap());
             println!("FORM_JOURNAL_OK");
         }
+        "restore_checkpoint_replay" => {
+            let cp = s.execute("edit.checkpoint", &json!({})).unwrap()["checkpoint"].as_u64().unwrap();
+            s.execute("solid.box", &json!({"length": 5, "width": 5, "height": 5, "corner": [20, 0, 0], "operation": "new_body"})).unwrap();
+            let params = json!({"checkpoint": cp});
+            // A worker restore stopped or refused before acceptance writes nothing to the journal.
+            let mut stopped = s.scratch_for_restore_checkpoint();
+            let _ = stopped.execute("edit.restore_checkpoint", &params).unwrap();
+            drop(stopped);
+            let before_accept = read_live_journal(STATE.get().unwrap());
+            assert_eq!(before_accept.base, json!("new"));
+            assert!(
+                !before_accept.replay.iter().any(|c| c["command"] == "edit.restore_checkpoint"),
+                "stopped restore must not be journaled: {:?}",
+                before_accept.replay
+            );
+
+            // Accepting the worker restore records it once, and what follows is recorded after it.
+            let mut scratch = s.scratch_for_restore_checkpoint();
+            let out = scratch.execute("edit.restore_checkpoint", &params).unwrap();
+            s.accept_restore_checkpoint(scratch, &params, &out).unwrap();
+            s.execute("solid.box", &json!({"length": 6, "width": 6, "height": 6, "corner": [30, 0, 0], "operation": "new_body"})).unwrap();
+
+            let journal = read_live_journal(STATE.get().unwrap());
+            assert_eq!(journal.base, json!("new"));
+            let ids: Vec<_> = journal.replay.iter().filter_map(|c| c["command"].as_str()).collect();
+            assert_eq!(ids, ["solid.box", "solid.box", "edit.restore_checkpoint", "solid.box"]);
+            assert_eq!(journal.replay[2]["params"], params);
+            println!("RESTORE_CHECKPOINT_JOURNAL_OK");
+        }
         "render" => {
             s.execute("render.settings.set", &json!({"name":"Studio","set":{"exposure_ev":2}})).unwrap();
             s.execute("render.settings.get", &json!({"name":"Studio"})).unwrap();
@@ -589,6 +618,14 @@ fn a_worker_panic_outside_the_kernel_guard_is_a_command_panic() {
     assert_eq!(v["thread"], "solidcraft-kernel-0");
     assert!(v["message"].as_str().unwrap().contains("a worker panic in a command"), "{v}");
     assert_eq!(v["base"], "the design as it was when the command started");
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn accepted_restore_checkpoint_is_recorded_in_crash_journal_and_stopped_one_is_not() {
+    let d = fresh_dir("restore-checkpoint-replay");
+    let (out, ok) = run_child(&d, "restore_checkpoint_replay");
+    assert!(ok && out.contains("RESTORE_CHECKPOINT_JOURNAL_OK"), "{out}");
     let _ = fs::remove_dir_all(&d);
 }
 
@@ -1135,6 +1172,58 @@ fn a_crash_signal_is_reported_with_its_thread_and_its_walk_up_the_stack() {
     assert_eq!(bt.len(), 3 + MAX_FRAMES, "{bt:?}");
     assert!(v.get("minidump_path").is_none(), "{v}");
     let _ = fs::remove_dir_all(&d);
+}
+
+/// The next start names the app's own frames of a native crash from the package's symbol index, when
+/// it is the build that crashed; else, and without a readable index, they stay numbers (#46727).
+#[test]
+fn a_native_crash_names_the_apps_own_functions_when_the_same_build_starts_next_46727() {
+    use crate::crash_symbols::tests::{INDEX, gzipped};
+    let exe = std::env::current_exe().unwrap().file_name().unwrap().to_str().unwrap().to_owned();
+    let walk = ["libsystem_kernel.dylib+0x1000".to_string(), format!("{exe}+0x1234"), format!("{exe}+0x2000 _mh_execute_header+0x2000")];
+    let report = |name: &str, build: Build, index: &[u8]| {
+        let d = fresh_dir(name);
+        let (_, ok) = run_child(&d, "signal");
+        assert!(!ok, "the child aborted");
+        let journal = dead_journals(&d).pop().unwrap();
+        fs::write(
+            native_paths_for(&journal).0,
+            json!({"signal": "SIGABRT", "number": 6, "code": "SIGABRT", "name": "abort", "frames": walk}).to_string(),
+        )
+        .unwrap();
+        let path = d.join("index.sym.gz");
+        fs::write(&path, index).unwrap();
+        INDEX.set(Some(path));
+        unclean_exit(&d, &build, &journal);
+        INDEX.set(None);
+        let (_, v) = only_report(&d);
+        assert_eq!(v["native"]["frames"], json!(walk), "what the handler wrote is kept");
+        let bt: Vec<String> = v["backtrace"].as_array().unwrap().iter().map(|f| f.as_str().unwrap().to_owned()).collect();
+        let _ = fs::remove_dir_all(&d);
+        bt[bt.len() - walk.len()..].to_vec()
+    };
+    let index = gzipped(&format!(
+        "solidcraft-symbols 1\narch {}\nanchor 0x100001000\ntext 0x100003000\n0000000100001000 first\n0000000100002000 second\n",
+        std::env::consts::ARCH
+    ));
+    assert_eq!(report("named", build(), &index), [walk[0].clone(), format!("{exe}+0x1234 first"), format!("{exe}+0x2000 first")]);
+    assert_eq!(report("named-version", Build { version: "0.0.0-other", ..build() }, &index), walk);
+    assert_eq!(report("named-commit", Build { commit: "other", ..build() }, &index), walk);
+    assert_eq!(report("named-damaged", build(), &index[..index.len() / 2]), walk);
+    assert_eq!(report("named-not-an-index", build(), b"not gzip"), walk);
+}
+
+/// A run is this build only when its journal says so in version, commit and architecture.
+#[test]
+fn a_run_of_another_build_or_architecture_is_not_this_build() {
+    let b = build();
+    let header = json!({"version": b.version, "commit": b.commit, "arch": std::env::consts::ARCH});
+    assert!(same_build(&header, &b));
+    for (key, other) in [("version", json!("0.0.0-other")), ("commit", json!("other")), ("arch", json!("other")), ("arch", Value::Null)] {
+        let mut header = header.clone();
+        header[key] = other;
+        assert!(!same_build(&header, &b), "{header}");
+    }
 }
 
 /// A lost graphics device leaves a report the next start offers (#4172): with the run's renderer

@@ -49,7 +49,7 @@ use solidcore::Vec3;
 
 use super::{
     blend_expect, blend_impl_in, done, Blend, BlendOptions, Blended, ChamferCorner, Contract,
-    Corners, EdgeOverflow, Expect, InTurn, LeftWithout, SplitEnds,
+    Corners, EdgeOverflow, Expect, InTurn, LeftWithout, StepsMade,
 };
 use crate::session::{read_body, with_body};
 use crate::{Body, BooleanOp, Error, Result};
@@ -290,6 +290,42 @@ fn apart(
     let Some(expect) = planned else {
         return Ok(None);
     };
+    let sets: Vec<Vec<usize>> = edges.iter().map(|&i| vec![i]).collect();
+    let made = each_alone(
+        &snapshot,
+        copied_order.as_ref(),
+        kind,
+        &sets,
+        size,
+        options,
+        InTurn::Yes,
+        expect,
+    )?;
+    let Some((out, made)) = made else {
+        return Ok(None);
+    };
+    if !body.take_from_unchanged(&out, seen) {
+        return Err(Error::ChangedMeanwhile);
+    }
+    Ok(Some(made.faces))
+}
+
+/// The blends of `size` on the `sets` of edges of `snapshot` (through `order`), each set blended alone
+/// on a copy and the copies intersected: the body, `expect` of it, and what the blends made, its faces
+/// by index in its face list. `None` where one alone is refused or an intersection gives nothing.
+///
+/// # Errors
+/// As [`at_limit_apart`].
+fn each_alone(
+    snapshot: &Body,
+    order: Option<&crate::Order>,
+    kind: Blend,
+    sets: &[Vec<usize>],
+    size: f64,
+    options: BlendOptions,
+    in_turn: InTurn,
+    expect: Expect,
+) -> Result<Option<(Body, StepsMade)>> {
     // the caller's judge is asked of the body it keeps ([`done`] below)
     let inner = BlendOptions {
         judge: None,
@@ -299,8 +335,9 @@ fn apart(
         ..options
     };
     let mut out: Option<Body> = None;
-    for &i in edges {
-        let (alone, mapped) = match copied_order.as_ref() {
+    let mut mitred = None;
+    for set in sets {
+        let (alone, mapped) = match order {
             Some(o) => {
                 let (copy, mapped) = snapshot.copy_with_order(o)?;
                 (copy, Some(mapped))
@@ -312,18 +349,20 @@ fn apart(
                 &alone,
                 mapped.as_ref(),
                 kind,
-                &[i],
-                &[size],
+                set,
+                &vec![size; set.len()],
                 &[],
                 &[],
                 Corners::Filled,
                 inner,
-                InTurn::Yes,
-                SplitEnds::No,
+                in_turn,
             )
         });
         let made = match alone_made {
-            Ok(made) => made.made,
+            Ok(made) => {
+                mitred = mitred.or(made.mitred);
+                made.made
+            }
             Err(e @ (Error::Cancelled | Error::OutOfFuel { .. })) => return Err(e),
             Err(_) => return Ok(None),
         };
@@ -339,14 +378,39 @@ fn apart(
     let Some(out) = out else {
         return Ok(None);
     };
-    let made = finished(&out, expect, options.contract)?;
-    let Some(made) = made else {
-        return Ok(None);
-    };
-    if !body.take_from_unchanged(&out, seen) {
-        return Err(Error::ChangedMeanwhile);
-    }
-    Ok(Some(made))
+    Ok(finished(&out, expect, options.contract)?.map(|faces| (out, StepsMade { faces, mitred })))
+}
+
+/// The blends of `size` on the convex edges of `sets`, no two sets meeting but at a mitre, or sharing
+/// edges whose corners are each whole in one of them, each set blended alone on `snapshot` with the
+/// walls that stand at it, and the bodies intersected (tangency-labs/solidcraft#46312): a convex
+/// blend only takes material off, so that is the part less what each set takes. `None` where a set
+/// alone is refused.
+///
+/// # Errors
+/// As [`at_limit_apart`].
+pub(super) fn sets_apart(
+    snapshot: &Body,
+    order: Option<&crate::Order>,
+    kind: Blend,
+    sets: &[Vec<usize>],
+    size: f64,
+    options: BlendOptions,
+) -> Result<Option<(Body, StepsMade)>> {
+    let expect = with_body("blend_sets_apart", snapshot, |k, b| {
+        let expect = blend_expect(k, b, options.contract)?.judged_by(options.judge);
+        Ok(Ok::<_, Error>(expect))
+    })??;
+    each_alone(
+        snapshot,
+        order,
+        kind,
+        sets,
+        size,
+        options,
+        InTurn::No,
+        expect,
+    )
 }
 
 /// The blends of `left`'s edges added to `body`, on which a larger blend of the same call, going
@@ -398,7 +462,6 @@ pub(super) fn with_taken_edges(
                 Corners::Filled,
                 inner,
                 InTurn::Yes,
-                SplitEnds::No,
             )
         })?;
         Ok((alone, blended))

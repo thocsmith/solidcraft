@@ -100,8 +100,8 @@ use crate::sweep::skin_ends::{
     SkinStarts,
 };
 use crate::sweep::skin_through_stack::{
-    skinned_surfaces_through_stack, stack_skin_is_wrong, stack_skins_cross, LoftWalls, MappedSkin,
-    Stack, WALLS_CROSS,
+    is_drawn_across_itself, skinned_surfaces_through_stack, stack_skin_is_wrong, stack_skins_cross,
+    Crossings, Folds, LoftWalls, MappedSkin, Stack, StackEnds, WALLS_CROSS, WALLS_CROSS_AT_END,
 };
 use crate::sweep::topology_sweep::access::{FaceRef, RegionRef};
 use crate::topology::{Brep, BrepId, EdgeuseId, FaceId};
@@ -666,6 +666,14 @@ impl SectionPlanes {
         }))
     }
 
+    /// Whether every two neighbouring planes are more than `tol` apart.
+    fn are_apart(&self, tol: f64) -> bool {
+        self.params
+            .iter()
+            .zip(self.params.iter().skip(1))
+            .all(|(below, above)| (above - below) * self.last.abs() > tol)
+    }
+
     /// Whether a control point of `surface` lies farther than `tol` outside the slab
     /// between the first and last planes. A non-rational skin lies in its control points'
     /// convex hull, so with none outside it stays in the slab (within `tol`); a rational
@@ -833,6 +841,47 @@ impl SectionPlanes {
     }
 }
 
+/// The skins a loft with a [`Leave`] has without it: `surfaces`, its free ones, or, where an end cap
+/// has one of their control rows behind it, those that leave such an end straight toward its
+/// neighbour (as a loft with free ends is made: `SkinPlan::ChordEnds`).
+fn free_skins(
+    planes: Option<&SectionPlanes>,
+    surfaces: &[MappedSkin],
+    layer_curves: &[Vec<BSplineCurve>],
+    (degree, approx_tol, tol): (usize, f64, f64),
+    homogeneous_spacing: bool,
+) -> Result<Vec<MappedSkin>> {
+    let mut behind = [false, false];
+    if let Some(planes) = planes {
+        let mut leaves = false;
+        for (s, _) in surfaces {
+            leaves = leaves || planes.leaves(s, tol)?;
+            let [first, last] = planes.behind(s)?;
+            behind = [behind[0] || first, behind[1] || last];
+        }
+        if !leaves {
+            behind = [false, false];
+        }
+    }
+    if behind == [false, false] {
+        return Ok(surfaces.to_vec());
+    }
+    layer_curves
+        .iter()
+        .map(|curves| {
+            skinned_surface_with_chord_ends(
+                curves,
+                behind,
+                degree,
+                approx_tol,
+                None,
+                homogeneous_spacing,
+                false,
+            )
+        })
+        .collect()
+}
+
 /// What [`through_stack`] finds of the skins it is given.
 enum ThroughStack {
     /// None is shown wrong, or the sections are no stack of planes in order.
@@ -841,12 +890,18 @@ enum ThroughStack {
     Again(Vec<MappedSkin>),
     /// One is, and so is every other try, or none is asked for ([`LoftWalls::Refused`]).
     AllWrong,
+    /// One is, and no other can be made with the end asked for: why.
+    NoOther(SolidError),
 }
 
 /// The skins through sections on parallel planes in order, made so that they neither fold back
 /// nor turn inside out ([`skinned_surfaces_through_stack`]), where one of `surfaces`, the skins
 /// as they are, is shown to ([`stack_skin_is_wrong`]) and none of the new ones is. The walls lean at
 /// the sections as their neighbours have them, or, where that is wrong too, stand square there.
+/// Sections no more than `tol` apart are no stack. Where a surface's section is drawn across itself
+/// no crossing of its skins counts ([`LoftWalls::OfASurface`]).
+/// `folded` says that one is known to be wrong already.
+#[allow(clippy::too_many_arguments)] // one loft, as its builder holds it
 fn through_stack(
     a: &impl PrimitiveAccess,
     k: &crate::kernel::Kernel,
@@ -854,34 +909,80 @@ fn through_stack(
     surfaces: &[MappedSkin],
     layer_curves: &[Vec<BSplineCurve>],
     want_maps: bool,
-    walls: LoftWalls,
+    (walls, tol): (LoftWalls, f64),
+    ends: StackEnds<'_>,
+    folded: bool,
 ) -> Result<ThroughStack> {
     let Some(planes) = SectionPlanes::of(a, faces)? else {
         return Ok(ThroughStack::AsTheyAre);
     };
+    // Sections in one plane (a ring's) come out in an order too, by the rounding of their heights.
+    if !planes.are_apart(tol) {
+        return Ok(ThroughStack::AsTheyAre);
+    }
     let stack = Stack {
         origin: planes.origin,
         unit: planes.unit,
         last: planes.last,
         heights: planes.params(),
     };
-    let wrong = |skins: &[MappedSkin]| -> Result<bool> {
+    let folds = match ends {
+        StackEnds::Free => Folds::Count,
+        StackEnds::Tangents(_) | StackEnds::Leaves { .. } => Folds::WhereTheyCross,
+    };
+    let mut crossings = Crossings::Count;
+    // (through four sections or more such a loft without an end condition was refused before, and
+    // is: a crossing of the wall's own cannot be told from the outline's)
+    let built_before = stack.heights.len() == 3 || !matches!(ends, StackEnds::Free);
+    if walls == LoftWalls::OfASurface && built_before {
+        for section in layer_curves.iter().flatten() {
+            if is_drawn_across_itself(section, &stack)? {
+                crossings = Crossings::AsDrawn;
+            }
+        }
+    }
+    let wrong = |skins: &[MappedSkin], folds: Folds| -> Result<bool> {
         for (s, _) in skins {
-            if stack_skin_is_wrong(k, s, &stack)? {
+            if stack_skin_is_wrong(k, s, &stack, folds, crossings)? {
                 return Ok(true);
             }
         }
+        if crossings == Crossings::AsDrawn {
+            return Ok(false);
+        }
         stack_skins_cross(k, &skins.iter().map(|(s, _)| s).collect::<Vec<_>>(), &stack)
     };
-    if !wrong(surfaces)? {
+    if !folded && !wrong(surfaces, folds)? {
         return Ok(ThroughStack::AsTheyAre);
     }
-    if walls == LoftWalls::Refused {
+    // (the wall made again holds the first derivative at an end, not those after it)
+    let held = match ends {
+        StackEnds::Tangents(ends) => ends.iter().flatten().all(|e| e.order <= 1),
+        StackEnds::Free | StackEnds::Leaves { .. } => true,
+    };
+    if walls == LoftWalls::Refused || !held {
         return Ok(ThroughStack::AllWrong);
     }
+    // An angle is turned from the wall the loft has without it: where that one is made again
+    // too, from the new one.
+    let ends = match ends {
+        StackEnds::Leaves {
+            leaves,
+            free: Some(free),
+        } if wrong(free, Folds::Count)? => StackEnds::Leaves { leaves, free: None },
+        ends => ends,
+    };
     for ease in [1.0, 0.0] {
-        let again = skinned_surfaces_through_stack(layer_curves, &stack, ease, want_maps)?;
-        if !wrong(&again)? {
+        let again =
+            match skinned_surfaces_through_stack(layer_curves, &stack, ease, want_maps, ends) {
+                Ok(again) => again,
+                // (without an end condition a wall that cannot be made again leaves the one there is)
+                Err(e) if matches!(ends, StackEnds::Free) || e.is_unported_or_cancelled() => {
+                    return Err(e)
+                }
+                Err(e) => return Ok(ThroughStack::NoOther(e)),
+            };
+        if !wrong(&again, folds)? {
             return Ok(ThroughStack::Again(again));
         }
     }
@@ -1538,7 +1639,9 @@ impl PrimitiveCreation {
         // the way there keeps the skins as they are.
         // The caller may ask for the skins as they are, or for the refusal at once.
         let walls = a.kernel(brep)?.caches.loft_walls.get();
-        if free_ends && degree >= 3 && walls != LoftWalls::AsTheyAre {
+        // (a ruled skin has its own look at its walls; the app asks for degree 2 through three sections)
+        if free_ends && degree >= 2 && walls != LoftWalls::AsTheyAre {
+            let tol = a.brep(brep)?.tolerance();
             match through_stack(
                 &*a,
                 a.kernel(brep)?,
@@ -1546,7 +1649,9 @@ impl PrimitiveCreation {
                 &surfaces,
                 &layer_curves,
                 want_maps,
-                walls,
+                (walls, tol),
+                StackEnds::Free,
+                false,
             ) {
                 Ok(ThroughStack::Again(again)) => {
                     surfaces = again;
@@ -1555,12 +1660,35 @@ impl PrimitiveCreation {
                 Ok(ThroughStack::AllWrong) => {
                     return Err(SolidError::invalid_input(OP, WALLS_CROSS));
                 }
+                Ok(ThroughStack::NoOther(e)) => return Err(e),
                 Err(e) if e.is_unported_or_cancelled() => return Err(e),
                 Ok(ThroughStack::AsTheyAre) | Err(_) => {}
             }
         }
         // Not upstream: both ends conditioned against each layer's free skin as built, at the
         // same parameters, when an end asks for an angle or a strength.
+        let free = match leaves {
+            Some(_) if made_at.is_some() => Some(surfaces.clone()),
+            Some(_) => {
+                let tol = a.brep(brep)?.tolerance();
+                let planes = SectionPlanes::of(&*a, faces)?;
+                // (only a wall that has to be made again is turned from these: without them it is
+                // turned from that wall's own direction)
+                match free_skins(
+                    planes.as_ref(),
+                    &surfaces,
+                    &layer_curves,
+                    (degree, approx_tol, tol),
+                    starts.homogeneous_spacing,
+                ) {
+                    Ok(free) => Some(free),
+                    Err(e) if e.is_unported_or_cancelled() => return Err(e),
+                    Err(_) => None,
+                }
+            }
+            None => None,
+        };
+        let mut folds: Option<SolidError> = None;
         if let Some(leaves) = leaves {
             // The conditioned skin is cubic: today's must be the cubic one too, or the default
             // would not be today's loft.
@@ -1582,8 +1710,58 @@ impl PrimitiveCreation {
                     starts.homogeneous_spacing,
                     want_maps,
                 )?;
-                // Not upstream: a conditioned wall that folds is refused in every mode.
-                leave_regular(a.kernel(brep)?, surface, leaves)?;
+                // Not upstream: a conditioned wall that folds is never kept: it is refused, or made
+                // again below.
+                match leave_regular(a.kernel(brep)?, surface, leaves) {
+                    Err(e) if e.is_unported_or_cancelled() || walls == LoftWalls::AsTheyAre => {
+                        return Err(e)
+                    }
+                    Err(_) if walls == LoftWalls::Refused => {
+                        return Err(SolidError::invalid_input(OP, WALLS_CROSS_AT_END))
+                    }
+                    Err(e) => folds = Some(e),
+                    Ok(()) => {}
+                }
+            }
+        }
+        // Not upstream: with an end condition it is the finished wall that is looked at, and made
+        // again with that condition (tangency-labs/solidcraft#38194's wall, its end row moved).
+        if !free_ends && (degree >= 2 || folds.is_some()) && walls != LoftWalls::AsTheyAre {
+            let ends = match leaves {
+                Some(leaves) => StackEnds::Leaves {
+                    leaves,
+                    free: free.as_deref(),
+                },
+                None => StackEnds::Tangents(end_tangents),
+            };
+            let tol = a.brep(brep)?.tolerance();
+            match through_stack(
+                &*a,
+                a.kernel(brep)?,
+                faces,
+                &surfaces,
+                &layer_curves,
+                want_maps,
+                (walls, tol),
+                ends,
+                folds.is_some(),
+            ) {
+                Ok(ThroughStack::Again(again)) => {
+                    surfaces = again;
+                    a.kernel(brep)?.note_loft_walls_remade();
+                }
+                Ok(ThroughStack::AllWrong) => {
+                    return Err(
+                        folds.unwrap_or_else(|| SolidError::invalid_input(OP, WALLS_CROSS_AT_END))
+                    );
+                }
+                Ok(ThroughStack::NoOther(e)) => return Err(folds.unwrap_or(e)),
+                Err(e) if e.is_unported_or_cancelled() => return Err(e),
+                Ok(ThroughStack::AsTheyAre) | Err(_) => {
+                    if let Some(e) = folds {
+                        return Err(e);
+                    }
+                }
             }
         }
         // Not upstream: a skin whose net turns back across the sections is refined there

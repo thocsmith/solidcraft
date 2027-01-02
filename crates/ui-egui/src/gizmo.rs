@@ -100,7 +100,7 @@ impl Triad {
 }
 
 /// Where an arrow pointing (nearly) at the viewer is drawn: up and to the left.
-const HEAD_ON: egui::Vec2 = egui::Vec2::new(-std::f32::consts::FRAC_1_SQRT_2, -std::f32::consts::FRAC_1_SQRT_2);
+pub(crate) const HEAD_ON: egui::Vec2 = egui::Vec2::new(-std::f32::consts::FRAC_1_SQRT_2, -std::f32::consts::FRAC_1_SQRT_2);
 
 #[derive(Clone, Copy, Debug)]
 struct State {
@@ -368,6 +368,13 @@ pub(crate) fn paint_preview(painter: &egui::Painter, proj: &Proj, t: &Triad) {
 /// Hit-test before registering the dynamic egui drag widget or changing the camera.
 pub(crate) fn contains_pointer(proj: &Proj, t: &Triad, p: Pos2) -> bool {
     mm_per_px(proj, t.center).and_then(|scale| shapes(proj, t, scale * LEN_PX)).is_some_and(|sh| hit(&sh, p).is_some())
+}
+
+/// The arrow a press at `p` takes, if any: its two ends on screen.
+pub(crate) fn arrow_at(proj: &Proj, t: &Triad, p: Pos2) -> Option<[Pos2; 2]> {
+    let sh = mm_per_px(proj, t.center).and_then(|scale| shapes(proj, t, scale * LEN_PX))?;
+    let Some(Handle::Axis(i)) = hit(&sh, p) else { return None };
+    sh.arrows.iter().find(|a| a.0 == i).map(|(_, a, b, _)| [*a, *b])
 }
 
 /// How far the triad's handles go to be in reach: nowhere while `centre` shows in the view, else

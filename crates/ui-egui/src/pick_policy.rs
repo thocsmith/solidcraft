@@ -37,6 +37,7 @@ pub(crate) const EVERYTHING: Accept = selection::PROFILES
     | selection::CONSTRUCTION_POINTS
     | selection::CLOUD_POINTS
     | selection::CUT_FACES
+    | selection::JOINT_ORIGINS
     | selection::CUT_EDGES
     | selection::CUT_VERTICES
     | HANDLES;
@@ -58,6 +59,7 @@ pub(crate) fn kind_of(hit: &Hit) -> Accept {
         Hit::Axis { .. } => selection::AXES,
         Hit::ConstructionPoint { .. } => selection::CONSTRUCTION_POINTS,
         Hit::PointCloudPoint { .. } => selection::CLOUD_POINTS,
+        Hit::JointOrigin { .. } => selection::JOINT_ORIGINS,
         Hit::MemberEnd { .. } | Hit::Centreline { .. } | Hit::PatternOpening { .. } | Hit::TsplineMarker { .. } => HANDLES,
     }
 }
@@ -67,6 +69,8 @@ fn tool_kinds(cmd: &str) -> Accept {
     match cmd {
         // It measures seams: a face it ignores lights nothing over the seam colours it draws.
         "inspect.continuity" => selection::EDGES,
+        // It takes the body a face is on.
+        "sketch.repair_link" if crate::sketch_tools::repairs_body() => selection::FACES,
         _ => EVERYTHING,
     }
 }

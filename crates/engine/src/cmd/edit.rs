@@ -25,6 +25,7 @@ use crate::schema::edit::{
     TimelineSuppressResult, TimelineUngroupParams, TimelineUngrouped,
 };
 use crate::schema::edit::{DimensionsOnClick, DimensionsOnClickParams};
+use crate::schema::parameters::WarnedFeature;
 use crate::schema::select::{
     EdgeConvexity, EdgeLoopParams, EdgeLoopResult, ParallelEdgesParams, PartialPick, SameLookParams, SameSurfaceParams, SelectAllParams,
     SelectClearParams, SelectClearResult, SelectFilterParams, SelectFilterResult, SelectInvertParams, SelectItem, SelectMode, SelectSetParams,
@@ -100,7 +101,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .output(crate::schema::output_schema_for::<crate::schema::edit::UndoResult>)
         .params(
             "no parameters → undone: the undo history's label of the step taken back; undone_steps?: how many commands that one step took back, \
-             when it grouped more than one. Takes back the latest step of the drawing open when it has focus, otherwise of the model; with a sketch \
+             when it grouped more than one; failing?: [{feature, error}] (the features that fail now and did not before). Takes back the latest step of the drawing open when it has focus, otherwise of the model; with a sketch \
              of the model open and nothing done in it, closes the sketch instead (undone: Edit Sketch). Refused with nothing to undo",
         ),
     CommandSpec::new("edit.redo", "Redo", crate::checked!("edit.redo", redo))
@@ -113,7 +114,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .output(crate::schema::output_schema_for::<crate::schema::edit::RedoResult>)
         .params(
             "no parameters → redone: the undo history's label of the step done again; redone_steps?: how many commands that one step did again, \
-             when it grouped more than one. Does again the latest step undone in the drawing open when it has focus, otherwise in the model. Refused with nothing to redo",
+             when it grouped more than one; failing?: [{feature, error}] (the features that fail now and did not before). Does again the latest step undone in the drawing open when it has focus, otherwise in the model. Refused with nothing to redo",
         ),
     CommandSpec::new("edit.repeat", "Repeat Last Command", crate::checked!("edit.repeat", repeat))
         .icon("redo")
@@ -200,12 +201,12 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("rollback")
         .contract(&ROLLBACK_CONTRACT)
         .output(crate::schema::output_schema_for::<TimelineMarkerResult>)
-        .params("position: number of features to keep active, or \"end\" (omit = end) | feature: id|name (the marker goes right after it); give one of them, not both (a null position is not given)"),
+        .params("position: number of features to keep active, or \"end\" (omit = end) | feature: id|name (the marker goes right after it); give one of them, not both (a null position is not given) → marker, features; failing?: [{feature, error}] (the features that fail now and did not before; one that was after the marker counts as one that did not)"),
     CommandSpec::new("timeline.roll_to", "Roll History Marker", crate::checked!("timeline.roll_to", roll_to))
         .icon("rollback")
         .contract(&ROLL_TO_CONTRACT)
         .output(crate::schema::output_schema_for::<TimelineMarkerResult>)
-        .params("position: number of features to keep active, or \"end\" (omit = end) | feature: id|name (the marker goes right after it); give one of them, not both (a null position is not given)"),
+        .params("position: number of features to keep active, or \"end\" (omit = end) | feature: id|name (the marker goes right after it); give one of them, not both (a null position is not given) → marker, features; failing?: [{feature, error}] (the features that fail now and did not before; one that was after the marker counts as one that did not)"),
     CommandSpec::new("timeline.step_back", "Step History Back", crate::checked!("timeline.step_back", step_back))
         .icon("rollback")
         .contract(&STEP_BACK_CONTRACT)
@@ -215,7 +216,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("rollback")
         .contract(&STEP_FORWARD_CONTRACT)
         .output(crate::schema::output_schema_for::<TimelineMarkerResult>)
-        .params("→ marker: one step forward, the marker rolling one feature forward; at the end of the history the marker stays"),
+        .params("→ marker: one step forward, the marker rolling one feature forward; at the end of the history the marker stays; failing?: [{feature, error}] (the features that fail now and did not before)"),
     CommandSpec::new("timeline.roll_to_start", "Roll History to Start", crate::checked!("timeline.roll_to_start", roll_to_start))
         .icon("rollback")
         .contract(&ROLL_TO_START_CONTRACT)
@@ -225,7 +226,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("rollback")
         .contract(&ROLL_TO_END_CONTRACT)
         .output(crate::schema::output_schema_for::<TimelineMarkerResult>)
-        .params("→ marker: the marker to the end of the history, every feature built; at the end of the history the marker stays"),
+        .params("→ marker: the marker to the end of the history, every feature built; at the end of the history the marker stays; failing?: [{feature, error}] (the features that fail now and did not before)"),
     CommandSpec::new("timeline.reorder", "Reorder Feature", crate::checked!("timeline.reorder", reorder))
         .icon("reorder")
         .contract(&REORDER_CONTRACT)
@@ -268,7 +269,8 @@ pub static COMMANDS: &[CommandSpec] = &[
          e.g. {\"extent\": {\"distance\": \"30\"}} (extrude), {\"angle\": \"90 deg\"} (revolve); \
          a dotted key names a nested field ({\"plane.distance\": \"8 mm\"} = {\"plane\": {\"distance\": \"8 mm\"}}); \
          expressions are text, or a number in mm or degrees; a hole's `direction: null` clears its direction: it drills along the normal of the face its position lies on again, as a hole made without `direction`; a hole's `clearance: null` (or a `thread` given) drops its bolt record: a hole that followed a bolt parameter keeps the size it has now, and a recess its screw head sized is cut at its field's size, without the allowance, as taking the head off in Edit Hole does; a size given (`diameter`, `hole.cb_diameter`, `far.cb_diameter`) is the hole's own, even at the text it had; a change to `name`, `suppressed` or `component` is refused: timeline.rename, timeline.suppress and component.move_features make it} → recomputed: features rebuilt, restored: features whose earlier result for the same inputs was reused, \
-         failing?: [{feature, error}] lists features that worked before the change and now fail, failing_joints?: [{joint, name, why}] lists the joints and mates that solved before and cannot now, as joint.solve lists them in errors, \
+         failing?: [{feature, error}] lists features that worked before the change and now fail, failing_joints?: [{joint, name, why}] lists the joints and mates that solved before and cannot now, as joint.solve lists them in errors, warnings?: [{feature, warning}] (the \
+         features whose warning the edit gave, changed or ended: the warning now, null when it ended), note?: says which cuts now split a body, or split it into more pieces, and the pieces with their volumes, \
          notice?: {message, contact, action} (a join kept pieces that only touch as separate bodies: why, and the command that makes them one body)",
     ),
     CommandSpec::new("solid.convert_blend", "Convert Fillet / Chamfer", crate::checked!("solid.convert_blend", convert_blend))
@@ -503,7 +505,10 @@ fn undo(s: &mut Session, _p: &Value) -> Result<Value> {
         let spec = super::find_command("sketch.cancel").ok_or_else(|| EngineError::UnknownCommand("sketch.cancel".into()))?;
         spec.run_nested(s, &json!({}))?;
         s.refresh();
-        return reply("edit.undo", crate::schema::edit::UndoResult { undone: "Edit Sketch".into(), undone_steps: None, param_warnings: Vec::new() });
+        return reply(
+            "edit.undo",
+            crate::schema::edit::UndoResult { undone: "Edit Sketch".into(), undone_steps: None, failing: Vec::new(), param_warnings: Vec::new() },
+        );
     }
     let at = latest(&s.undo, s.history_part()).ok_or_else(|| nothing(s, "undo"))?;
     let prev = s.undo.get(at).cloned().ok_or_else(|| nothing(s, "undo"))?;
@@ -513,7 +518,15 @@ fn undo(s: &mut Session, _p: &Value) -> Result<Value> {
     let label = now.label.clone();
     s.redo.push(now);
     s.trim_step_evaluations();
-    reply("edit.undo", crate::schema::edit::UndoResult { undone: label, undone_steps: (steps > 1).then_some(steps), param_warnings: Vec::new() })
+    reply(
+        "edit.undo",
+        crate::schema::edit::UndoResult {
+            undone: label,
+            undone_steps: (steps > 1).then_some(steps),
+            failing: Vec::new(),
+            param_warnings: Vec::new(),
+        },
+    )
 }
 
 fn redo(s: &mut Session, _p: &Value) -> Result<Value> {
@@ -526,7 +539,15 @@ fn redo(s: &mut Session, _p: &Value) -> Result<Value> {
     s.undo.push(now);
     s.trim_undo_history();
     s.trim_step_evaluations();
-    reply("edit.redo", crate::schema::edit::RedoResult { redone: label, redone_steps: (steps > 1).then_some(steps), param_warnings: Vec::new() })
+    reply(
+        "edit.redo",
+        crate::schema::edit::RedoResult {
+            redone: label,
+            redone_steps: (steps > 1).then_some(steps),
+            failing: Vec::new(),
+            param_warnings: Vec::new(),
+        },
+    )
 }
 
 const ASSISTANT_CONTRACT: crate::schema::TypedContract<crate::schema::edit::AssistantParams> = crate::schema::TypedContract::new();
@@ -997,6 +1018,7 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
     // pending deferred edits before pinning surviving body names.
     if s.doc.marker.is_some() || s.deferred_dirty() {
         s.flush_deferred_edits_checked()?;
+        s.number_pieces_past_later_bodies();
     }
     let defer = s.defers_change_refresh() && s.doc.marker.is_none();
     // Features that work now; any of them failing after the delete is reported (a later
@@ -1759,7 +1781,7 @@ fn step_marker(s: &mut Session, cmd: &str, direction: i32) -> Result<Value> {
         },
     );
     s.clear_selection();
-    reply(cmd, TimelineMarkerResult { marker: s.doc.marker.unwrap_or(n), features: n, param_warnings: Vec::new() })
+    reply(cmd, TimelineMarkerResult { marker: s.doc.marker.unwrap_or(n), features: n, failing: Vec::new(), param_warnings: Vec::new() })
 }
 
 /// To the start of the history: `timeline.roll_to` with `position: 0`, as a command of its own
@@ -1823,7 +1845,7 @@ fn move_marker(s: &mut Session, p: &Value, cmd: &str) -> Result<Value> {
         },
     );
     s.clear_selection();
-    reply(cmd, TimelineMarkerResult { marker: s.doc.marker.unwrap_or(n), features: n, param_warnings: Vec::new() })
+    reply(cmd, TimelineMarkerResult { marker: s.doc.marker.unwrap_or(n), features: n, failing: Vec::new(), param_warnings: Vec::new() })
 }
 
 /// The features named by `feature: id|name` and/or `features: [id|name]` (or one id|name), in
@@ -3070,6 +3092,19 @@ pub(crate) fn built_to(s: &Session, id: u64) -> Option<Session> {
     Some(built)
 }
 
+/// How many pieces each cut that split a body made, by feature id.
+fn split_pieces(s: &Session) -> BTreeMap<u64, usize> {
+    s.model.results.iter().filter_map(|r| Some((r.id, r.cut_split_pieces()?))).collect()
+}
+
+/// What the cuts say that split a body, or split one into more pieces than `before`
+/// ([`split_pieces`]), each after its feature's name (#36378). `None` when there are none.
+fn new_splits_note(s: &Session, before: &BTreeMap<u64, usize>) -> Option<String> {
+    let more = |r: &&solidcraft_doc::FeatureResult| r.cut_split_pieces().is_some_and(|n| before.get(&r.id).is_none_or(|had| n > *had));
+    let notes: Vec<String> = s.model.results.iter().filter(more).filter_map(|r| Some(format!("{}: {}", r.name, r.cut_split_note()?))).collect();
+    (!notes.is_empty()).then(|| notes.join("; "))
+}
+
 fn is_construction(kind: &FeatureKind) -> bool {
     matches!(kind, FeatureKind::ConstructionPlane { .. } | FeatureKind::ConstructionAxis { .. } | FeatureKind::ConstructionPoint { .. })
 }
@@ -3201,6 +3236,9 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
         )
     };
     let defer = s.defers_edit_refresh() && !reads_model_throughout;
+    // Before the edits this one evaluates first, so their warnings and splits are told too.
+    let warned = WarnedFeature::before(&s.model.results);
+    let split = split_pieces(s);
     if reads_model_throughout {
         s.flush_deferred_edits_checked()?;
     }
@@ -3684,7 +3722,7 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
             }
             s.flush_deferred_edits_checked()?;
             let before = s.model.state_before(id);
-            let mut names = solidcraft_doc::sheet::sheet_edge_names_for(&s.doc, &before, body, nf.component, &solidcraft_doc::plain(&points(a)));
+            let mut names = solidcraft_doc::sheet::flange_edge_names_for(&s.doc, &before, body, nf.component, &solidcraft_doc::plain(&points(a)));
             // A point sent as it was saved means the pick's own edge while that edge is there, as
             // for the window (#31498): another edge may lie at the point by now.
             if let FeatureKind::SheetFlange { body: was, .. } = &f.kind
@@ -3712,8 +3750,10 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
         let st = s.model.state_before(id);
         let old = super::features::flange_stays_on_sheet(s, &st, &f, &nf).then_some(&f);
         let open = super::features::flange_open_picks(&st, old, a, &nf.edge_names);
-        if let FeatureKind::SheetFlange { open_picks, .. } = &mut nf.kind {
+        let from = super::features::flange_setback_from(&st, old, a, &nf.edge_names);
+        if let FeatureKind::SheetFlange { open_picks, setback_from, .. } = &mut nf.kind {
             *open_picks = open;
+            *setback_from = from;
         }
     }
     // A hem's or a path flange's edges picked anew: their names now, or the old edge's name would
@@ -3869,6 +3909,12 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
     }
+    if matches!(nf.kind, FeatureKind::Patch { .. }) {
+        if !solidcraft_doc::same_patch_picks(&f.kind, &nf.kind) {
+            s.flush_deferred_edits();
+        }
+        super::features::keep_patch_facets(s, Some(&f.kind), &mut nf.kind);
+    }
     if !nf.kind.same_frame_inputs(&f.kind) {
         s.flush_deferred_edits_checked()?;
         let st = s.model.state_before(id);
@@ -3889,6 +3935,10 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
         && nf.body_names.len() == old.len()
     {
         nf.keep_pattern_names_with_sources(old);
+    }
+    // An Unstitch given names, or of another body, names its pieces anew.
+    if set.get("body_names").is_some() || nf.kind != f.kind {
+        nf.pieces_by_face.clear();
     }
     // Names the edit gives are those of the picks it gives.
     if f.names_by_pick && set.get("body_names").is_none() && !nf.keeps_places_of_picks(&f) {
@@ -3920,6 +3970,8 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
             s.flush_deferred_edits_checked()?;
             let before = s.model.state_before(id);
             nf.face_names = solidcraft_doc::face_point_names(&s.doc, &before, &nf.kind, nf.component)?;
+            super::face::keep_names_sent_again(&before, &f, &mut nf);
+            super::face::name_on_picked_bodies(&before, &nf.kind, None, &mut nf.face_names);
             nf.sheet_walls = solidcraft_doc::sheet_walls(&s.doc, &before, &nf.kind, &nf.face_names, nf.component);
             nf.plain_face_names = false;
             nf.piece_face_names = solidcraft_doc::offset_face_names_one_piece(&before, &nf.kind, &nf.face_names);
@@ -4112,6 +4164,8 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
     }
+    // An edit never changes how a Patch names its edges, but one given body edges numbers them (#37049).
+    nf.edges_along = f.edges_along && solidcraft_doc::names_edges_along(&nf.kind);
     refuse_construction_loop(&s.doc, &f, &nf.kind, cmd)?;
     refuse_later_face_plane(&s.doc, &f, &nf.kind, cmd)?;
     let worked = super::working_features(s);
@@ -4152,6 +4206,7 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
                 recomputed: 0,
                 restored: 0,
                 failing: Vec::new(),
+                warnings: Vec::new(),
                 note,
                 notice: None,
                 failing_joints: Vec::new(),
@@ -4159,7 +4214,12 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
             },
         );
     }
-    s.finish_deferred_edits(None)?;
+    s.refresh();
+    s.number_pieces_past_later_bodies();
+    // The edits of its run before it are evaluated with it: one of them failing fails the run.
+    if let Some(e) = s.take_deferred_edit_error() {
+        return Err(EngineError::Other(e));
+    }
     if let Some(e) = s.model.result(id).and_then(|r| r.error.clone()) {
         return Err(EngineError::Other(e));
     }
@@ -4177,7 +4237,11 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
             recomputed: s.model.last_recomputed,
             restored: s.model.last_restored,
             failing: super::newly_failing_features(s, &worked),
-            note: note(s),
+            warnings: WarnedFeature::changed(&warned, &s.model.results),
+            note: {
+                let said = [note(s), new_splits_note(s, &split)].into_iter().flatten().reduce(|a, b| format!("{a} {b}"));
+                said.into_iter().chain(super::features::grown_note(s, id)).reduce(|a, b| format!("{a}. {b}"))
+            },
             failing_joints: Vec::new(),
             notice: super::features::kept_separate_notice(s, id),
             param_warnings: Vec::new(),
@@ -6253,7 +6317,7 @@ pub(super) fn matching_input_names(s: &Session, old: &Feature, new: &Feature) ->
         let mut resolved = match &f.kind {
             FeatureKind::SheetFlange { edges, body, .. } if f.edge_names.is_empty() => {
                 let points: Vec<_> = edges.iter().map(|e| e.point.0).collect();
-                return solidcraft_doc::sheet::sheet_edge_names_for(&s.doc, &s.model.state_before(old.id), body, f.component, &points);
+                return solidcraft_doc::sheet::flange_edge_names_for(&s.doc, &s.model.state_before(old.id), body, f.component, &points);
             }
             FeatureKind::Hole { references, position, .. } if missing(references) => {
                 let points: Vec<_> = references.iter().map(|reference| reference.edge.0).collect();
@@ -8653,6 +8717,9 @@ fn redefine(s: &mut Session, p: &Value, named: Option<&Feature>) -> Result<Value
         {
             slot.keep_pattern_names_with_sources(old_bodies);
         }
+        if names_given || old.kind != slot.kind {
+            slot.pieces_by_face.clear();
+        }
         if matches!(by_profile, NamesByProfile::Move { .. }) {
             // The names are those of the bodies there are, one after another.
             slot.names_by_pick = false;
@@ -8670,6 +8737,8 @@ fn redefine(s: &mut Session, p: &Value, named: Option<&Feature>) -> Result<Value
         slot.sheet_by_order = new.sheet_by_order;
         // Every edit made this way sends the picks: the same ones keep a saved feature on its body.
         slot.exact_box_pick = old.exact_box_pick && old.kind.finds_body_as(&slot.kind);
+        // An edit never changes how a Patch names its edges, but one given body edges numbers them (#37049).
+        slot.edges_along = old.edges_along && solidcraft_doc::names_edges_along(&slot.kind);
         if slot.exact_box_pick {
             let before = s.model.state_before(id);
             let (refs, names) = solidcraft_doc::surface_edge_picks(&s.doc, &before, slot.component, &slot.kind, true, Some(&old));
@@ -8727,6 +8796,14 @@ fn redefine(s: &mut Session, p: &Value, named: Option<&Feature>) -> Result<Value
     // New optional inputs need model parameter names, while existing dimensions keep theirs.
     trial.doc_mut().name_feature_inputs(id);
     super::extrude_component::apply(&mut trial, id, &ownership, left_frame, cmd)?;
+    // An edit that changes nothing keeps the feature to the bit: a saved direction can come back
+    // from a form with a zero of the other sign, which is equal but saved and fingerprinted as
+    // another number (#27041).
+    if let Some(slot) = trial.doc_mut().feature_mut(id)
+        && *slot == old
+    {
+        slot.clone_from(&old);
+    }
     // What the blend's own build alone computed, reported with the rest (#5694).
     let mut built_alone = 0;
     let mut blend_warning = None;
@@ -8790,8 +8867,9 @@ fn redefine(s: &mut Session, p: &Value, named: Option<&Feature>) -> Result<Value
         && !s.keep_failed_features
     {
         // A blend's only build is this one: its failure is the constructor's, with its code.
-        // Preserve `unretried` for any feature so a live preview can retry certified (#29568).
-        return Err(if blend || res.unretried { EngineError::of_feature(res, e) } else { EngineError::Other(e) });
+        // Preserve `unretried` for any feature so a live preview can retry certified (#29568), and
+        // `size_unsearched` so that it can search at rest.
+        return Err(if blend || res.unretried || res.size_unsearched { EngineError::of_feature(res, e) } else { EngineError::Other(e) });
     }
     // The pieces of a joined Pattern keep their names, for the checks below. The names given with the
     // edit are kept as they are.
@@ -8932,6 +9010,7 @@ fn redefine(s: &mut Session, p: &Value, named: Option<&Feature>) -> Result<Value
     }
     s.model.keep(Some(shared));
     s.refresh();
+    s.number_pieces_past_later_bodies();
     s.model.keep(kept);
     let failure = s.model.result(id).and_then(|r| r.error.clone());
     if let Some(e) = failure.clone().filter(|_| !s.keep_failed_features) {
@@ -8974,7 +9053,8 @@ fn redefine(s: &mut Session, p: &Value, named: Option<&Feature>) -> Result<Value
         NamesByProfile::Unknown(left) => Some(stays_with_the_names(left)),
         _ => None,
     });
-    let note = [unbuilt, resized, moved, table, untold].into_iter().flatten().reduce(|a, b| format!("{a}. {b}"));
+    let grown = if rolled_back { None } else { super::features::grown_note(s, id) };
+    let note = [unbuilt, resized, moved, table, untold, grown].into_iter().flatten().reduce(|a, b| format!("{a}. {b}"));
     let out = TimelineRedefined {
         feature: id,
         recomputed: rebuilt + s.model.last_recomputed,

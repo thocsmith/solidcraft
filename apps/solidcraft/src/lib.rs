@@ -782,7 +782,17 @@ fn graphics_restart_command(program: &std::path::Path, args: &[String], designs:
     ] {
         command.env_remove(variable);
     }
+    clear_software_gl(&mut command, startup::env_on(std::env::var(startup::SOFTWARE_GL_ENV).ok().as_deref()));
     command
+}
+
+/// A watchdog-owned Mesa retry does not follow a Graphics restart; a user's own override does.
+fn clear_software_gl(command: &mut std::process::Command, watchdog_owned: bool) {
+    if watchdog_owned {
+        for variable in [startup::SOFTWARE_GL_ENV, startup::WGPU_BACKEND_ENV, "LIBGL_ALWAYS_SOFTWARE", "__EGL_VENDOR_LIBRARY_FILENAMES"] {
+            command.env_remove(variable);
+        }
+    }
 }
 
 /// Re-enter an AppImage through its outer executable only when this process actually lives
@@ -1499,7 +1509,7 @@ fn services(cc: &eframe::CreationContext<'_>, native_window: Option<&winit::wind
         graphics_adapters: Vec::new(),
         graphics_adapter_at_start: None,
         graphics_backend: None,
-        graphics_backend_override: std::env::var(startup::WGPU_BACKEND_ENV).is_ok_and(|v| !v.trim().is_empty()),
+        graphics_backend_override: startup::user_backend_override(),
         graphics_restart: graphics_restart_program(
             std::env::current_exe().ok().as_deref(),
             std::env::var_os("APPIMAGE").as_deref(),
@@ -2274,6 +2284,20 @@ pub fn run() -> eframe::Result {
             return Err(eframe::Error::AppCreation(std::io::Error::other(error).into()));
         }
     }
+    // winit panics without this library, which reads as a crash. Said here, before anything counts
+    // this as a launch that failed and blames the graphics for it (#45608).
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let set = |name| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+        // Forced onto XWayland, or winit's own choice: Wayland when there is a socket, else X11.
+        let on_x11 = x11_preferred() || (set("DISPLAY") && !set("WAYLAND_DISPLAY") && !set("WAYLAND_SOCKET"));
+        if let Some(message) = startup::missing_x11_keyboard_message(on_x11, || xkbcommon_dl::x11::xkbcommon_x11_option().is_some()) {
+            log::error!("{message}");
+            solidcraft_engine::note!("{message}");
+            show_cannot_start(message.into());
+            return Err(eframe::Error::AppCreation(message.into()));
+        }
+    }
     // Settings that don't read are moved aside; launches that never got a window are counted,
     // and after a few in a row this one starts in safe mode (docs/book/src/guide/troubleshooting.md).
     let mut notes: Vec<String> = Vec::new();
@@ -2580,17 +2604,8 @@ pub fn run() -> eframe::Result {
     };
     #[cfg(all(unix, not(target_os = "macos")))]
     let x11 = {
-        // SOLIDCRAFT_WAYLAND wins over Preferences › Graphics › Window system (#3083).
-        let environment = solidcraft_engine::geom::env::var("WAYLAND");
-        let preference = window_system_preference();
-        let wayland_override = environment.as_deref().or(window_system_override(preference.as_deref()));
         let wayland_display = std::env::var_os("WAYLAND_DISPLAY").is_some();
-        let x11 = prefer_x11(
-            std::env::var_os("DISPLAY").is_some(),
-            wayland_display,
-            std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref(),
-            wayland_override,
-        );
+        let x11 = x11_preferred();
         // Without a Wayland socket winit opens on X11 anyway.
         let _ = WINDOW_SYSTEM.set(if x11 || !wayland_display { "x11" } else { "wayland" });
         x11
@@ -3263,7 +3278,7 @@ fn no_window(
             Err(reason) => log::warn!("could not restore the previous graphics API: {reason}"),
         }
     }
-    let explicit = std::env::var(startup::WGPU_BACKEND_ENV).is_ok_and(|v| !v.trim().is_empty());
+    let explicit = startup::user_backend_override();
     if !explicit
         && !tried_cpu
         && let Ok(exe) = std::env::current_exe()
@@ -3293,13 +3308,18 @@ fn no_window(
     } else {
         startup::no_window_message(&error.to_string(), settings)
     };
+    show_cannot_start(message);
+    Err(error)
+}
+
+/// The dialog of a launch that ends without a window.
+fn show_cannot_start(message: String) {
     let _ = rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Error)
         .set_title("SolidCraft could not start")
         .set_description(message)
         .set_buttons(rfd::MessageButtons::Ok)
         .show();
-    Err(error)
 }
 
 /// Linux: the window system this run opened with (`wayland` or `x11`), for Preferences (#3083).
@@ -3330,6 +3350,21 @@ fn window_system_override(preference: Option<&str>) -> Option<&'static str> {
         Some("x11") => Some("0"),
         _ => None,
     }
+}
+
+/// [`prefer_x11`] for this launch's environment and preference.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn x11_preferred() -> bool {
+    // SOLIDCRAFT_WAYLAND wins over Preferences › Graphics › Window system (#3083).
+    let environment = solidcraft_engine::geom::env::var("WAYLAND");
+    let preference = window_system_preference();
+    let wayland_override = environment.as_deref().or(window_system_override(preference.as_deref()));
+    prefer_x11(
+        std::env::var_os("DISPLAY").is_some(),
+        std::env::var_os("WAYLAND_DISPLAY").is_some(),
+        std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref(),
+        wayland_override,
+    )
 }
 
 /// Whether to run through XWayland rather than native Wayland. winit has no file drag-and-drop

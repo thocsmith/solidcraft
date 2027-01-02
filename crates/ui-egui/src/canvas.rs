@@ -9,6 +9,7 @@ mod rib;
 
 use crate::ui_kit::BackingTooltipExt as _;
 use crate::ui_kit::{Container, Surface};
+use cad_geom::axis_drag::{AxisDrag, Screen};
 use cad_geom::det::DetMath;
 use cad_values::Vec3;
 use egui::{Color32, Pos2, Stroke, vec2};
@@ -176,7 +177,7 @@ pub fn anchor(app: &SolveApp, d: &Dialog) -> Option<(Vec3, Option<Vec3>)> {
         // A corner picked into a sketch window ("<sketch id>:<point id>", or a bare id when it
         // was selected outside one): the value box sits on the corner itself.
         Sel::SketchPoint { id } => (sketch_point_at(app, &st, id)?, None),
-        Sel::Body { name } => (st.body(name)?.mesh().bounds().center(), None),
+        Sel::Body { name } => (st.body(name)?.mesh_bounds().center(), None),
         // A feature picked as a whole (a pattern or mirror of features): the middle of what it
         // made, as a body sits at the middle of its box.
         Sel::Feature { id } => (crate::viewport::feature_bounds(app, *id)?.center(), None),
@@ -744,18 +745,36 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj
     }
     // While OK computes, the inputs hold what it computes: no arrow to drag, no box to type in.
     let sketch_move_id = egui::Id::unique(crate::sketch_move_ui::TRIAD_ID);
+    let cancel_triads = |ctx: &egui::Context| {
+        crate::gizmo::cancel(ctx, sketch_move_id);
+        for id in ["sc_move_triad", crate::dialogs_capture::TRIAD_ID] {
+            crate::gizmo::cancel(ctx, egui::Id::unique(id));
+        }
+    };
     if app.applying.is_some() {
-        crate::gizmo::cancel(ui.ctx(), sketch_move_id);
+        cancel_triads(ui.ctx());
+        // The dialog comes back when OK fails: a drag that was under way must not go on then.
+        if let Some(d) = app.dialog.as_mut() {
+            if matches!(d.kind, Kind::Move { .. }) {
+                crate::dialogs_move::end_drag(d);
+            }
+            crate::dialogs_capture::end_drag(d);
+        }
         return;
     }
     quick_measure_paths(app, ui, painter, proj);
     let Some(mut d) = app.dialog.take() else {
-        crate::gizmo::cancel(ui.ctx(), sketch_move_id);
+        cancel_triads(ui.ctx());
         return;
     };
     own_box_drag(ui.ctx(), d.opened);
     if matches!(d.kind, Kind::Assembly(_)) {
         crate::dialogs_assembly::overlay(app, painter, proj, &mut d);
+        app.dialog = Some(d);
+        return;
+    }
+    if let Kind::CheckBody(k) = &d.kind {
+        crate::dialogs_check_body::overlay(app, painter, proj, k);
         app.dialog = Some(d);
         return;
     }
@@ -814,17 +833,14 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj
     }
     // Capture Position: Move/Copy's triad on the part, where the feature puts it.
     if matches!(d.kind, Kind::CapturePosition(_)) {
-        if let Some(t) = crate::dialogs_capture::triad(app, &d)
-            && let Some(g) = crate::gizmo::show(
-                ui,
-                painter,
-                proj,
-                egui::Id::unique(crate::dialogs_capture::TRIAD_ID),
-                &t,
-                snap_step(app.cam.half_height(), grid_ctx),
-            )
-        {
-            crate::dialogs_capture::drag(app, &mut d, g, grid_ctx);
+        let id = egui::Id::unique(crate::dialogs_capture::TRIAD_ID);
+        if let Some(t) = crate::dialogs_capture::triad(app, &d) {
+            if let Some(g) = crate::gizmo::show(ui, painter, proj, id, &t, snap_step(app.cam.half_height(), grid_ctx)) {
+                crate::dialogs_capture::drag(app, &mut d, g, grid_ctx);
+            }
+        } else {
+            crate::gizmo::cancel(ui.ctx(), id);
+            crate::dialogs_capture::end_drag(&mut d);
         }
         app.dialog = Some(d);
         return;
@@ -853,6 +869,9 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj
                 // A click on a handle, with no drag, still shows the value it drives.
                 released = crate::dialogs_move::show_handle_value(app, &mut d, handle);
             }
+        } else {
+            crate::gizmo::cancel(ui.ctx(), triad_id);
+            crate::dialogs_move::end_drag(&mut d);
         }
         // Read the triad again after the drag, so the box follows it in the same frame. Move
         // types with no triad put the box on the picked bodies, or beside Rotate's handle
@@ -925,10 +944,14 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj
                 if spatial { crate::sketch_move_ui::triad(app, d) } else { sketch_move_triad(app, d, pivot?) }
             };
             let (mut dragged, mut released) = (false, false);
-            // An entity pick comes first, except when the anchor is being placed.
+            // An entity pick comes first, except when the anchor is being placed, and except on an
+            // arrow the curve runs along: a line under the whole arrow would leave no place to drag it by.
             let picked = d.inputs.first().map(|i| i.items.as_slice()).unwrap_or_default();
             let unpicked = match &app.viewport.hover {
-                Some(crate::viewport::Hit::SketchCurve { id, .. }) => !picked.iter().any(|s| matches!(s, Sel::SketchCurve { id: p, .. } if p == id)),
+                Some(crate::viewport::Hit::SketchCurve { sketch, id, .. }) => {
+                    !picked.iter().any(|s| matches!(s, Sel::SketchCurve { id: p, .. } if p == id))
+                        && !triad(&d).is_some_and(|t| covers_arrow(app, ui, proj, &t, *sketch, id))
+                }
                 Some(crate::viewport::Hit::SketchPoint { id, .. }) => !picked.iter().any(|s| matches!(s, Sel::SketchPoint { id: p } if p == id)),
                 _ => false,
             };
@@ -938,7 +961,7 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj
                     let step = crate::sketch_move_ui::grid_step(app, grid_ctx);
                     crate::gizmo::show_with_snap(ui, painter, proj, sketch_move_id, &t, (step > 0.0).then_some(step))
                 } else {
-                    crate::gizmo::show(ui, painter, proj, sketch_move_id, &t, snap_step(app.cam.half_height(), grid_ctx))
+                    crate::gizmo::show(ui, painter, proj, sketch_move_id, &t, crate::sketch_move_ui::arrow_step(app, grid_ctx))
                 };
                 if let Some(g) = drag {
                     dragged = !anchor_mode && crate::dialogs_move::show_handle_value(app, &mut d, g.handle);
@@ -1183,6 +1206,39 @@ pub(crate) fn sketch_move_triad(app: &SolveApp, d: &Dialog, pivot: Vec3) -> Opti
     })
 }
 
+/// How near a curve of the sketch being edited the pointer picks it (screen points).
+const SKETCH_CURVE_REACH: f32 = 8.0;
+
+/// Whether the curve `id` under the pointer runs along the arrow there, however long it is: so near
+/// the arrow's direction that, going on, its picks would take the arrow from end to end. A curve
+/// that crosses the arrow takes only a part of it.
+fn covers_arrow(app: &SolveApp, ui: &egui::Ui, proj: &Proj, t: &crate::gizmo::Triad, sketch: u64, id: &str) -> bool {
+    use solidcraft_kernel::form_maths::{pixel_component, pixel_distance};
+    // Where the handles take a press: where it began, else under the pointer.
+    let at = ui.input(|i| i.pointer.primary_down().then(|| i.pointer.press_origin()).flatten().or_else(|| i.pointer.hover_pos()));
+    let Some((p, [base, tip])) = at.and_then(|p| Some((p, crate::gizmo::arrow_at(proj, t, p)?))) else { return false };
+    let st = crate::open_meshing::session_world(&app.session);
+    let Some(ss) = st.sketch(sketch) else { return false };
+    let parts = if let Some(i) = ss.sketch.curve_index(id) {
+        crate::sketch_display::curve_sample(app, sketch, i, &ss.plane, proj).parts.clone()
+    } else if let Some(w) = ss.sketch.wire_index(id).and_then(|i| ss.sketch.wires.get(i)) {
+        vec![w.pts.clone()]
+    } else {
+        return false;
+    };
+    let nearest = parts
+        .iter()
+        .flat_map(|part| part.windows(2))
+        .filter_map(|w| proj.to_screen(w[0]).zip(proj.to_screen(w[1])))
+        .filter(|(a, b)| a != b)
+        .min_by(|(a, b), (c, d)| to_segment(p, *a, *b).total_cmp(&to_segment(p, *c, *d)));
+    // At an angle v to the arrow the curve takes 2 * reach / sin v of it.
+    nearest.is_some_and(|(a, b)| {
+        let across = pixel_component((b - a).into(), (tip - base).rot90().into()).abs();
+        across <= 2.0 * SKETCH_CURVE_REACH * pixel_distance(a.into(), b.into())
+    })
+}
+
 /// A Move/Copy Sketch Entities distance field in mm, read as the command reads it (design units).
 fn sketch_move_len(app: &SolveApp, text: &str) -> f64 {
     crate::length_input::eval(&app.session.doc, text, ValueKind::Length).ok().filter(|v| v.is_finite()).unwrap_or(0.0)
@@ -1199,7 +1255,7 @@ pub(crate) fn handle_moves_axis(handle: crate::gizmo::Handle, axis: usize) -> bo
 }
 
 /// A triad drag on Move/Copy Sketch Entities, added to the values it had when the drag began.
-fn sketch_move_drag(
+pub(crate) fn sketch_move_drag(
     app: &SolveApp,
     d: &mut Dialog,
     t: &crate::gizmo::Triad,
@@ -1224,7 +1280,7 @@ fn sketch_move_drag(
         if crate::tool_modifiers::manipulator_free() {
             return format_len(&app.session.doc, mm);
         }
-        let step = snap_step(app.cam.half_height(), grid_ctx);
+        let step = crate::sketch_move_ui::arrow_step(app, grid_ctx);
         match arrow_from {
             Some(from) => format_len_arrow_drag(&app.session.doc, from, mm, step, app.preferences.length_decimals),
             None => format_len_triad_drag(&app.session.doc, mm, step, app.preferences.length_decimals),
@@ -1742,52 +1798,10 @@ fn draw(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj: &Proj,
     // thickness; both walls move, the slab staying centred on the plane.
     if let Some(t_mm) = slice
         && let Some((centre, n)) = crate::dialogs::section_shown(app, d)
-        && let (Some(cs), Some(cn)) = (proj.to_screen(centre), proj.to_screen(centre + n))
-        && (cn - cs).length() > 1e-3
+        && let Kind::Section { thickness, .. } = &mut d.kind
+        && let Some(area) = thickness_arrow(app, ui, painter, proj, (centre, n), t_mm, (half_height, snap_step(half_height, grid_ctx)), thickness)
     {
-        // Just above the Distance arrow: shifted square to it on screen, upwards.
-        let along_n = (cn - cs) / (cn - cs).length();
-        let side = vec2(-along_n.y, along_n.x);
-        let side = (if side.y > 0.0 { -side } else { side }) * 22.0;
-        // At least 20 points either side, so a thin slice's arrow can still be grabbed.
-        let min = 20.0 * 2.0 * half_height / f64::from(proj.rect.height().max(1.0));
-        let half = (t_mm / 2.0).max(min);
-        if let (Some(a), Some(b)) = (proj.to_screen(centre + n * half), proj.to_screen(centre - n * half)) {
-            let (a, b) = (a + side, b + side);
-            let id = egui::Id::unique("sc_slice_thickness");
-            let area = egui::Rect::from_two_pos(a, b).expand(8.0);
-            let on_handle = ui.input(|i| i.pointer.hover_pos()).is_some_and(crate::place_gizmo::drawn_at);
-            let r = crate::motion::handle(ui, if on_handle { egui::Rect::NOTHING } else { area }, id, egui::Sense::DRAG);
-            if r.dragged()
-                && let Some(p) = r.interact_pointer_pos()
-                && let Some(v) = along(proj, p - side, centre, n)
-            {
-                crate::tool_modifiers::set_manipulator_dragging(true);
-                let step = snap_step(half_height, grid_ctx);
-                let thick = 2.0 * v.abs();
-                let thick = if crate::tool_modifiers::manipulator_free() { thick } else { (thick / step).round() * step };
-                if let Kind::Section { thickness, .. } = &mut d.kind {
-                    // In the design's unit, as the Distance arrow beside it writes.
-                    let thick = thick.max(0.0);
-                    *thickness = if crate::tool_modifiers::manipulator_free() {
-                        crate::length_input::model(&app.session.doc, (thick * 1e4).round() / 1e4)
-                    } else {
-                        format_len_triad_drag(&app.session.doc, thick, step, app.preferences.length_decimals)
-                    };
-                }
-            }
-            let ink = if r.hovered() || r.dragged() { t.accent } else { t.manipulator };
-            painter.line_segment([a, b], Stroke::new(2.0, ink));
-            for (tip, from) in [(a, b), (b, a)] {
-                let dir = tip - from;
-                if dir.length() > 1e-3 {
-                    let dir = dir / dir.length();
-                    let across = vec2(-dir.y, dir.x) * 5.0;
-                    painter.add(egui::Shape::convex_polygon(vec![tip, tip - dir * 10.0 + across, tip - dir * 10.0 - across], ink, Stroke::NONE));
-                }
-            }
-            handles.push(area);
-        }
+        handles.push(area);
     }
     // Holes: the depth arrow points into the material (empty depth: through all); the
     // diameter is typed in the box.
@@ -1899,7 +1913,7 @@ fn draw(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj: &Proj,
         let before = distance2.clone();
         // While its text does not evaluate (cleared, or a `-` typed first) there is no arrow,
         // but the box stays below the base so the typing can be finished there.
-        let ts = app.session.doc.eval(distance2, ValueKind::Length).ok().filter(|v| v.is_finite()).and_then(|l2| {
+        let ts = crate::length_input::eval(&app.session.doc, distance2, ValueKind::Length).ok().filter(|v| v.is_finite()).and_then(|l2| {
             drag_arrow(
                 &app.session.doc,
                 ui,
@@ -2006,8 +2020,8 @@ fn draw(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj: &Proj,
     let left_by_drag = arrow_id.with(("left by drag", d.opened));
     // Read before `primary` borrows the dialog. Extrude, and Section which already did this, put
     // the box past the arrow. Other tools keep the old step up and to the right (#25902).
-    let along_arrow =
-        main_arrow || matches!(d.kind, Kind::Extrude { .. } | Kind::Surface(crate::dialogs_surface::Surf::Extrude { .. }) | Kind::Section { .. });
+    let section = matches!(d.kind, Kind::Section { .. });
+    let along_arrow = main_arrow || section || matches!(d.kind, Kind::Extrude { .. } | Kind::Surface(crate::dialogs_surface::Surf::Extrude { .. }));
     let rests = main_arrow && d.drag_undo.rests();
     // The taper handle grabbed after the distance arrow: the box shows and edits Taper Angle (a
     // copy, written back below) until the arrow is grabbed again (#31135).
@@ -2076,6 +2090,7 @@ fn draw(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj: &Proj,
                 base_dot: base_dot && clear == 0.0 && !dot_under,
                 rests,
                 wall,
+                by_travel: section,
             },
             arrow_id,
             half_height,
@@ -3290,6 +3305,7 @@ fn extent_arrow(
         base_dot: false,
         rests: false,
         wall: None,
+        by_travel: false,
     };
     let ts = if scale != 1.0 || behind > 0.0 {
         let mut shown = format_len(doc, l * scale);
@@ -3342,6 +3358,7 @@ fn drag_arrow_looked(
         base_dot: false,
         rests: false,
         wall: None,
+        by_travel: false,
     };
     let t = Tokens::get();
     drag_arrow_to(doc, ui, painter, proj, line, id, half_height, grid_ctx, &[], decimals, value, [t.manipulator, t.accent]).map(|(ts, _, _)| ts)
@@ -3413,6 +3430,7 @@ fn weld_extent_arrows(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter
             base_dot: false,
             rests: false,
             wall: None,
+            by_travel: false,
         };
         let id = egui::Id::unique("sc_weld_extent_length");
         let drawn = drag_arrow_to(doc, ui, painter, proj, line, id, half_height, grid_ctx, &[], decimals, &mut p.extent_length, second_inks());
@@ -3767,6 +3785,7 @@ fn weld_sections_view(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter
         base_dot: false,
         rests: false,
         wall: None,
+        by_travel: false,
     };
     drag_arrow_to(
         doc,
@@ -3817,6 +3836,10 @@ struct ArrowLine {
     /// The arrow stands on the wall its value moves (a base shape's size, #41195), always at its
     /// shortest length, instead of running from the base to the value's point.
     wall: Option<Wall>,
+    /// The drag goes by the pointer's travel since the press ([`HeldArrow`]), and an arrow that
+    /// points almost at the viewer is drawn up and to the left and dragged that way (a section's
+    /// Distance). Otherwise the arrow's end goes to the pointer.
+    by_travel: bool,
 }
 
 /// The wall a size arrow stands on: `share` of the value from the arrow's base. The wall follows
@@ -3836,6 +3859,152 @@ struct Wall {
 /// `px` screen points at the model's depth, in model space.
 fn px_length(proj: &Proj, half_height: f64, px: f32) -> f64 {
     f64::from(px) * 2.0 * half_height / f64::from(proj.rect.height().max(1.0))
+}
+
+/// The sine of the angle from the view direction within which an arrow counts as pointing at the
+/// viewer: 10 degrees. One pixel of a drag is then never worth more than 5.8 across the view.
+const FACING: f64 = 0.173_648_177_666_930_36;
+
+/// Where an arrow that points at the viewer starts and ends, in screen points from its base. The
+/// gap leaves the base to the marker or handle there.
+const FACING_SPAN: [f32; 2] = [14.0, 64.0];
+
+/// How a drag takes the point `at` along `n` in this view. An arrow that points almost at the
+/// viewer is dragged up and to the left, as Move's are ([`crate::gizmo::HEAD_ON`]).
+fn axis_drag(proj: &Proj, at: Vec3, n: Vec3) -> Option<AxisDrag> {
+    let screen = Screen { matrix: proj.vp.0, size: [proj.rect.width().into(), proj.rect.height().into()] };
+    let [x, y]: [f32; 2] = crate::gizmo::HEAD_ON.into();
+    AxisDrag::new(&screen, at, n, FACING, [x.into(), y.into()])
+}
+
+/// An arrow held by the pointer that goes by the pointer's travel. All a drag does is settled at
+/// the press: a press beside the tip adds nothing, nothing changes on the way, and back at the
+/// press the value is the one from before it, as it was written.
+#[derive(Clone, Debug)]
+struct HeldArrow {
+    drag: AxisDrag,
+    /// Where the dragged point and the pointer were on screen at the press.
+    origin: Pos2,
+    from: Pos2,
+    /// How much the value grows for a length along the axis.
+    gain: f64,
+    value: f64,
+    text: String,
+}
+
+impl HeldArrow {
+    /// The arrow held under `id`, forgotten once the drag is over.
+    fn get(ui: &egui::Ui, id: egui::Id) -> Option<HeldArrow> {
+        let key = id.with("held");
+        if !ui.ctx().is_being_dragged(id) {
+            ui.data_mut(|d| d.remove::<HeldArrow>(key));
+        }
+        ui.data(|d| d.get_temp(key))
+    }
+
+    fn hold(self, ui: &egui::Ui, id: egui::Id) {
+        ui.data_mut(|d| d.insert_temp(id.with("held"), self));
+    }
+
+    /// The value with the pointer at `p`, not snapped.
+    fn at(&self, p: Pos2) -> Option<f64> {
+        let along = |p: Pos2| {
+            let travel = p - self.origin;
+            self.drag.along([travel.x.into(), travel.y.into()])
+        };
+        let v = self.value + self.gain * (along(p) - along(self.from));
+        v.is_finite().then_some(v)
+    }
+
+    /// Whether `v` is less than half a `step` from the value at the press (without a step, that
+    /// very value), so the value from before the press stands.
+    fn back_at_start(&self, v: f64, step: Option<f64>) -> bool {
+        v == self.value || step.is_some_and(|step| (v - self.value).abs() < step * 0.5)
+    }
+}
+
+/// A slice's thickness arrow, from wall to wall of the slab `t_mm` thick about `centre` along `n`,
+/// just above the Distance arrow. Dragging an end takes that wall with the pointer and the other
+/// one the other way, the slab staying centred on the plane; it goes by the pointer's travel, as
+/// the Distance arrow does ([`HeldArrow`]). Returns where a press takes it.
+fn thickness_arrow(
+    app: &SolveApp,
+    ui: &egui::Ui,
+    painter: &egui::Painter,
+    proj: &Proj,
+    (centre, n): (Vec3, Vec3),
+    t_mm: f64,
+    (half_height, step): (f64, f64),
+    value: &mut String,
+) -> Option<egui::Rect> {
+    /// The shortest half of the arrow (screen points), so a thin slice's can still be grabbed.
+    const HALF: f32 = 20.0;
+    /// How far from the arrow a press still takes it.
+    const REACH: f32 = 8.0;
+    let id = egui::Id::unique("sc_slice_thickness");
+    let held = HeldArrow::get(ui, id);
+    let drag = held.as_ref().map(|h| h.drag).or_else(|| axis_drag(proj, centre, n))?;
+    let cs = proj.to_screen(centre)?;
+    let [x, y] = drag.toward();
+    let toward = vec2(x as f32, y as f32);
+    // Shifted square to the Distance arrow on screen, upwards.
+    let side = vec2(-toward.y, toward.x);
+    let side = (if side.y > 0.0 { -side } else { side }) * 22.0;
+    let (a, b) = if drag.facing() {
+        (cs + toward * HALF, cs - toward * HALF)
+    } else {
+        let min = f64::from(HALF) * 2.0 * half_height / f64::from(proj.rect.height().max(1.0));
+        let half = (t_mm / 2.0).max(min);
+        (proj.to_screen(centre + n * half)?, proj.to_screen(centre - n * half)?)
+    };
+    let (a, b) = (a + side, b + side);
+    let area = egui::Rect::from_two_pos(a, b).expand(REACH);
+    // Aslant beside the rings' centre, a square around the arrow would cover that centre. As a drag
+    // arrow's stem, it answers where the pointer is on it, and takes a press that comes with the move.
+    let on = |p: Pos2| !crate::place_gizmo::drawn_at(p) && to_segment(p, a, b) <= REACH;
+    let (hover, press) = ui.input(|i| (i.pointer.hover_pos(), i.pointer.press_origin()));
+    let under = hover.filter(|p| on(*p)).map(|p| egui::Rect::from_center_size(p, egui::Vec2::splat(REACH)));
+    let response = crate::motion::handle(ui, under.unwrap_or(egui::Rect::NOTHING), id, egui::Sense::DRAG);
+    let r = crate::motion::primary_only(take_press(ui, response, under.is_some() && press.is_some_and(on)));
+    if r.drag_started()
+        && let Some(from) = ui.input(|i| i.pointer.press_origin()).or(r.interact_pointer_pos())
+    {
+        // The wall on the pressed side of the middle goes with the pointer: outwards is thicker.
+        let gain = if from.distance_sq(a) <= from.distance_sq(b) { 2.0 } else { -2.0 };
+        HeldArrow { drag, origin: cs + side, from, gain, value: t_mm, text: value.clone() }.hold(ui, id);
+    }
+    if r.dragged()
+        && let Some(held) = HeldArrow::get(ui, id)
+        && let Some(thick) = r.interact_pointer_pos().and_then(|p| held.at(p))
+    {
+        crate::tool_modifiers::set_manipulator_dragging(true);
+        let free = crate::tool_modifiers::manipulator_free();
+        *value = if held.back_at_start(thick, (!free).then_some(step)) {
+            held.text
+        } else {
+            let thick = if free { thick } else { (thick / step).round() * step };
+            // In the design's unit, as the Distance arrow beside it writes.
+            let thick = thick.max(0.0);
+            if free {
+                crate::length_input::model(&app.session.doc, (thick * 1e4).round() / 1e4)
+            } else {
+                format_len_triad_drag(&app.session.doc, thick, step, app.preferences.length_decimals)
+            }
+        };
+    }
+    crate::scenario::publish_handle("arrow_thickness", a);
+    let t = Tokens::get();
+    let ink = if r.hovered() || r.dragged() { t.accent } else { t.manipulator };
+    painter.line_segment([a, b], Stroke::new(2.0, ink));
+    for (tip, from) in [(a, b), (b, a)] {
+        let dir = tip - from;
+        if dir.length() > 1e-3 {
+            let dir = dir / dir.length();
+            let across = vec2(-dir.y, dir.x) * 5.0;
+            painter.add(egui::Shape::convex_polygon(vec![tip, tip - dir * 10.0 + across, tip - dir * 10.0 - across], ink, Stroke::NONE));
+        }
+    }
+    Some(area)
 }
 
 /// Where a drag arrow from `base` along `n` showing `l` stands, as (tail, head) in model space,
@@ -3922,9 +4091,17 @@ fn drag_arrow_to(
     value: &mut String,
     ink: [Color32; 2],
 ) -> Option<(Pos2, Option<crate::extrude_face_snap::Stop>, bool)> {
-    let ArrowLine { base, bs, n, l, signed, clear_px, keep_clear, look, max, head_on_value, give_way, base_dot, rests, wall } = line;
+    let ArrowLine { base, bs, n, l, signed, clear_px, keep_clear, look, max, head_on_value, give_way, base_dot, rests, wall, by_travel } = line;
     let scale = arrow_scale(ui.ctx());
     let mut stopped = None;
+    // By travel: what the drag under way does, or what one from here would. From the value's
+    // point, or from the base while that point is behind the viewer.
+    let travel = if by_travel {
+        let held = HeldArrow::get(ui, id).map(|h| h.drag);
+        Some(held.or_else(|| axis_drag(proj, base + n * l, n)).or_else(|| axis_drag(proj, base, n))?)
+    } else {
+        None
+    };
     // The shortest arrow, longer when the arrows are drawn larger, so that its head fits on it.
     let shortest = ARROW_SHORTEST * scale + clear_px;
     let mut min = px_length(proj, half_height, shortest);
@@ -3940,6 +4117,9 @@ fn drag_arrow_to(
     let share = wall.map_or(1.0, |w| w.share);
     // The arrow's tail and head on screen for a value.
     let ends = |length: f64| {
+        if travel.is_some_and(|drag| drag.facing()) {
+            return Some(FACING_SPAN.map(|along| bs + crate::gizmo::HEAD_ON * (along * scale)).into());
+        }
         if wall.is_some_and(|w| !w.runs) {
             let tail = base + n * (length * share);
             return Some((proj.to_screen(tail)?, proj.to_screen(tail + n * min)?));
@@ -3990,7 +4170,11 @@ fn drag_arrow_to(
     let moved = id.with("stem moved");
     if r.drag_started() {
         let press = ui.input(|i| i.pointer.press_origin()).or(r.interact_pointer_pos());
-        let gap = press.filter(|p| wall.is_some() || !at_tip.contains(*p)).and_then(|p| along(proj, p, base, n)).map(|v| v / share - l);
+        if let Some((drag, from)) = travel.zip(press) {
+            HeldArrow { drag, origin: from, from, gain: 1.0, value: l, text: value.clone() }.hold(ui, id);
+        }
+        let gap =
+            press.filter(|p| !by_travel && (wall.is_some() || !at_tip.contains(*p))).and_then(|p| along(proj, p, base, n)).map(|v| v / share - l);
         ui.data_mut(|d| {
             d.insert_temp(moved, false);
             if let Some(g) = gap.filter(|g| g.is_finite()) {
@@ -4000,6 +4184,7 @@ fn drag_arrow_to(
             }
         });
     }
+    let pressed = by_travel.then(|| HeldArrow::get(ui, id)).flatten();
     // A pull Esc took back stays the arrow's until the button comes up, so the press does nothing
     // else either.
     if rests && r.dragged() {
@@ -4010,7 +4195,7 @@ fn drag_arrow_to(
         && let Some(p) = r.interact_pointer_pos()
         && (ui.input(|i| i.pointer.press_origin() != Some(p) && (wall.is_none() || i.pointer.is_decidedly_dragging()))
             || ui.data(|d| d.get_temp::<bool>(moved)).unwrap_or(false))
-        && let Some(v) = along(proj, p, base, n)
+        && let Some(v) = if by_travel { pressed.as_ref().and_then(|h| h.at(p)) } else { along(proj, p, base, n) }
     {
         ui.data_mut(|d| d.insert_temp(moved, true));
         crate::tool_modifiers::set_manipulator_dragging(true);
@@ -4019,10 +4204,12 @@ fn drag_arrow_to(
         // A wall that goes further than its value (a coil's top, by its pitch) snaps as finely.
         let step = snap_step(half_height / share.abs().max(1.0), grid_ctx);
         stopped = if free { None } else { crate::extrude_face_snap::nearest(proj, base, n, v, stops).cloned() };
-        let mut v = match &stopped {
-            Some(stop) => stop.distance,
-            None if free => v,
-            None => (v / step).round() * step,
+        let start = pressed.as_ref().filter(|h| stopped.is_none() && h.back_at_start(v, (!free).then_some(step)));
+        let mut v = match (start, &stopped) {
+            (Some(h), _) => h.value,
+            (None, Some(stop)) => stop.distance,
+            (None, None) if free => v,
+            (None, None) => (v / step).round() * step,
         };
         let least = if free { 1e-3 } else { step };
         let mut held = false;
@@ -4038,7 +4225,11 @@ fn drag_arrow_to(
             v = m;
         }
         // A stop on a face keeps its exact depth, not a rounded one.
-        *value = if free || held || stopped.is_some() || capped.is_some() { format_len(doc, v) } else { format_len_drag(doc, v, step, decimals) };
+        *value = match start {
+            Some(h) => h.text.clone(),
+            None if free || held || stopped.is_some() || capped.is_some() => format_len(doc, v),
+            None => format_len_drag(doc, v, step, decimals),
+        };
         (tail, ts) = ends(v)?;
     }
     // Paint the value just read from this frame's pointer, including the value box anchor.
@@ -4214,7 +4405,8 @@ fn radius_spline_handles(
     });
     if let Some((p, u)) = near {
         crate::scenario::publish_handle("fillet_curve", p);
-        if ui.interact(egui::Rect::from_center_size(p, vec2(12.0, 12.0)), egui::Id::unique("sc_fillet_curve"), egui::Sense::click()).double_clicked()
+        if crate::motion::over_views(ui, egui::Rect::from_center_size(p, vec2(12.0, 12.0)), egui::Id::unique("sc_fillet_curve"), egui::Sense::click())
+            .double_clicked()
         {
             edit = Some(Edit::Insert(u));
         }

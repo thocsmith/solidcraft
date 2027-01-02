@@ -12,6 +12,8 @@ use crate::scenario::Harness;
 
 /// A 60 × 20 × 10 block, a 10 × 10 × 5 boss on it, and a 4 mm hole through the boss, the
 /// marker at the end. Every command computes off the window thread (no wait at all).
+/// The checks of these features have ended: an agent's request that comes while they run waits
+/// held, so on a busy machine it would not have started when the test looks.
 fn block_boss_hole() -> Harness {
     let mut h = Harness::new();
     h.app.home.open = false;
@@ -22,6 +24,7 @@ fn block_boss_hole() -> Harness {
     ] {
         h.app.run(id, p).unwrap();
     }
+    h.app.session.settle_feature_checks(true);
     h.app.apply_off_thread = Some(Duration::ZERO);
     h
 }
@@ -2042,6 +2045,7 @@ fn an_agent_continuous_frame_member_reuses_the_worker_result() {
         lines.extend(result["created"]["curves"].as_array().unwrap().iter().cloned());
     }
     h.app.run("sketch.finish", json!({})).unwrap();
+    h.app.session.settle_feature_checks(true);
     h.app.apply_off_thread = Some(Duration::ZERO);
     h.app.preferences.agent_off_thread = true;
     let (tx, rx) = std::sync::mpsc::channel();
@@ -2415,6 +2419,7 @@ fn an_agent_cope_computes_ahead_and_its_template_export_reads_a_copy() {
             h.app.run(command, params).unwrap();
         }
     }
+    h.app.session.settle_feature_checks(true);
     h.app.apply_off_thread = Some(Duration::ZERO);
     h.app.preferences.agent_off_thread = true;
     let (tx, rx) = std::sync::mpsc::channel();
@@ -2435,6 +2440,7 @@ fn an_agent_cope_computes_ahead_and_its_template_export_reads_a_copy() {
     assert_eq!(h.app.session.undo.len(), undo + 1);
     assert_eq!(h.app.session.model.last_recomputed, 0, "the window reuses the computed cut");
 
+    h.app.session.settle_feature_checks(true);
     let treated = h.app.session.doc.clone();
     let undo = h.app.session.undo.len();
     let path = h.dir.join("rail-start.dxf");
@@ -2471,6 +2477,7 @@ fn an_agent_part_insert_computes_ahead() {
     let params = json!({"family": "socket_head_cap_screw", "size": "M6", "length": 20, "at": [[18.2, 15, 10], [48.2, 15, 10]]});
     let mut here = h.app.session.scratch();
     let expected = here.execute("parts.insert", &params).unwrap();
+    h.app.session.settle_feature_checks(true);
     h.app.apply_off_thread = Some(Duration::ZERO);
     h.app.preferences.agent_off_thread = true;
     let (tx, rx) = std::sync::mpsc::channel();
@@ -2531,6 +2538,7 @@ fn an_inspection_on_a_copy_reports_the_history_and_the_file() {
     let (tx, rx) = std::sync::mpsc::channel();
     h.app.control_rx = Some(rx);
     let inspect = |h: &mut Harness| {
+        h.app.session.settle_feature_checks(true);
         let reply = ask(&tx, "document.inspect", json!({}));
         h.frames(1);
         assert_eq!(h.app.control_answering.len(), 1, "read a copy");
@@ -2633,6 +2641,7 @@ fn a_parameter_sweep_and_a_machinability_check_read_a_copy_off_the_window_thread
     h.app
         .run("solid.box", json!({"corner": [100, 0, 0], "length": 10, "width": 10, "height": "tall", "operation": "new", "body_name": "Tall"}))
         .unwrap();
+    h.app.session.settle_feature_checks(true);
     // The answers but their timing.
     fn untimed(v: &mut serde_json::Value) {
         match v {
@@ -2868,12 +2877,14 @@ fn a_checkpoint_restored_by_an_agent_is_computed_ahead() {
             let (mut h, tx) = len_driven();
             let checkpoint = h.app.run("edit.checkpoint", json!({})).unwrap()["checkpoint"].as_u64().unwrap();
             h.app.run("parameters.change", json!({"name": "len", "expression": "70 mm"})).unwrap();
+            h.app.session.settle_feature_checks(true);
             // The same request run at once on the window thread.
             h.app.preferences.agent_off_thread = ahead;
             // Nothing of the design it goes back to is left in the cache.
             *h.app.session.model.cache.lock().unwrap() = Default::default();
             let doc = h.app.session.doc.clone();
             let recomputed = h.app.session.model.recomputed;
+            let evaluations = h.app.session.eval_count();
             let (method, params) = request(checkpoint);
             let reply = ask(&tx, method, params);
             let mut r = if ahead {
@@ -2892,7 +2903,11 @@ fn a_checkpoint_restored_by_an_agent_is_computed_ahead() {
                     std::thread::sleep(Duration::from_millis(10));
                 }
                 let r = answered.expect("answered");
-                assert_eq!(h.app.session.model.recomputed, recomputed, "batch {batch}: nothing computed again on the window thread");
+                if batch {
+                    assert_eq!(h.app.session.model.recomputed, recomputed, "batch {batch}: nothing computed again on the window thread");
+                } else {
+                    assert_eq!(h.app.session.eval_count(), evaluations, "batch {batch}: nothing evaluated on the window thread");
+                }
                 r
             } else {
                 reply_to(&mut h, &reply)
@@ -3861,6 +3876,7 @@ fn a_plugin_result_is_discarded_after_design_or_selection_changes() {
         h.app.preferences.language = if context == "selection" { "ja" } else { "en" }.into();
         h.app.run("solid.box", json!({"length":1,"width":1,"height":1,"corner":[200,200,200]})).unwrap();
         h.app.run("edit.undo", json!({})).unwrap();
+        h.app.session.settle_feature_checks(true);
         assert!(!h.app.session.redo.is_empty());
         let root = plugin_package_for_worker_test(&format!("stale-{context}"));
         if context == "expected_design" {
@@ -5024,6 +5040,7 @@ fn an_interference_check_of_a_motion_study_is_read_on_a_copy() {
     h.app.run("joint.create", json!({"type": "slider", "a": {"face": [10, 5, 5]}, "b": {"face": [20, 5, 5]}, "name": "Rail"})).unwrap();
     h.app.run("joint.drive", json!({"joint": "Rail", "value": 10})).unwrap();
     h.app.run("motion.study", json!({"name": "Push", "steps": 15, "keys": [{"joint": "Rail", "points": [[0, 10], [15, -5]]}]})).unwrap();
+    h.app.session.settle_feature_checks(true);
     h.app.apply_off_thread = Some(Duration::ZERO);
     h.app.preferences.agent_off_thread = true;
     let (tx, rx) = std::sync::mpsc::channel();
@@ -5971,6 +5988,42 @@ fn bodies_of_another_design_paste_off_the_window_thread_into_a_group() {
     assert!(said.0.starts_with("Pasted Alpha as imported bodies (without their history)") && !said.1, "{said:?}");
     let groups = &h.app.session.doc.browser_groups;
     assert!(groups.len() == 1 && groups.iter().all(|group| group.has_item("Alpha")), "{groups:?}");
+}
+
+/// A checkpoint taken in saved design A, after opening saved design B in the same tab, stays on
+/// the window thread so restoring it through the control channel gives A back its own file path
+/// instead of keeping B's path (#35941).
+#[test]
+fn cross_document_restore_checkpoint_preserves_design_file_path() {
+    let (mut h, tx) = agent_harness();
+    h.app.preferences.agent_off_thread = true;
+    h.app.apply_off_thread = Some(Duration::ZERO);
+    let path_a = h.dir.join("design_a.sc");
+    let path_b = h.dir.join("design_b.sc");
+
+    // Prepare saved design B on disk so `doc.open` can load it into the same tab.
+    let mut b = solidcraft_engine_app::session();
+    b.execute("solid.box", &json!({"length": 12, "width": 12, "height": 12, "body_name": "BodyB"})).unwrap();
+    b.execute("file.save_as", &json!({"path": path_b})).unwrap();
+
+    // Save design A in the current tab and take a checkpoint.
+    h.app.run("solid.box", json!({"length": 20, "width": 20, "height": 5, "operation": "new", "body_name": "BodyA"})).unwrap();
+    h.app.run("file.save_as", json!({"path": path_a})).unwrap();
+    let path_a_str = h.app.session.path.clone().expect("design A has a saved path");
+    let checkpoint = h.app.run("edit.checkpoint", json!({})).unwrap()["checkpoint"].as_u64().unwrap();
+
+    // Open design B in the same tab: the tab now holds B's document_id and path.
+    h.app.run("doc.open", json!({"path": path_b})).unwrap();
+    assert_eq!(h.app.session.path.as_deref(), path_b.to_str());
+    assert!(!h.app.session.can_restore_checkpoint_off_thread(checkpoint), "cross-document checkpoint must stay on window thread");
+
+    // Restore the checkpoint through the control channel: design A and its path come back intact.
+    let reply = ask(&tx, "engine.execute", json!({"command": "edit.restore_checkpoint", "params": {"checkpoint": checkpoint}}));
+    let got = reply_to(&mut h, &reply);
+    assert_eq!(got["ok"], true, "{got}");
+    assert_eq!(h.app.session.path.as_deref(), Some(path_a_str.as_str()), "restoring design A must restore A's file path, not keep B's");
+    let bodies: Vec<String> = h.app.session.model.state().bodies.iter().map(|body| body.name.to_string()).collect();
+    assert!(bodies.iter().any(|name| name == "BodyA") && !bodies.iter().any(|name| name == "BodyB"), "{bodies:?}");
 }
 
 /// A waiting timer costs no frame: the window looks again when the earliest one is due.

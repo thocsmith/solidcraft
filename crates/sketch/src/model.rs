@@ -88,6 +88,13 @@ impl SketchBatch<'_> {
         Ok(i)
     }
 
+    /// [`Sketch::add_point_copy`].
+    pub fn add_point_copy(&mut self, p: Vec2, of: usize) -> Result<usize> {
+        let i = self.add_point(p, None)?;
+        self.sketch.copy_construction(i, of);
+        Ok(i)
+    }
+
     /// [`Sketch::add_curve`].
     pub fn add_curve(&mut self, kind: CurveKind, id: Option<&str>) -> Result<usize> {
         let i = self.sketch.add_curve_with(kind, id, Some(&self.taken))?;
@@ -1229,6 +1236,11 @@ pub struct Sketch {
     /// from their sources when the distance that drives them changes (#12294).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub freeform_chain_offsets: Vec<crate::freeform_offset::FreeformChainOffset>,
+    /// The open free-form offsets kept no nearer to their whole source than their distance
+    /// (#36504), each by the id of its first curve. One saved before that was looked at is not
+    /// here, and rebuilds as it was until its distance is edited.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clear_offsets: Vec<String>,
     /// 3D curves (world coordinates) carried by the sketch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wires: Vec<crate::wire::Wire>,
@@ -1290,6 +1302,7 @@ impl Sketch {
             offsets,
             freeform_offsets,
             freeform_chain_offsets,
+            clear_offsets,
             wires,
             wire_constraints,
             wires_joined,
@@ -1303,7 +1316,7 @@ impl Sketch {
             frame,
         } = self;
         format!(
-            "{points:?}{curves:?}{patterns:?}{groups:?}{links:?}{offsets:?}{freeform_offsets:?}{freeform_chain_offsets:?}{wires:?}{wire_constraints:?}{wires_joined:?}{equations:?}{frame:?}"
+            "{points:?}{curves:?}{patterns:?}{groups:?}{links:?}{offsets:?}{freeform_offsets:?}{freeform_chain_offsets:?}{clear_offsets:?}{wires:?}{wire_constraints:?}{wires_joined:?}{equations:?}{frame:?}"
         )
     }
 }
@@ -1350,6 +1363,7 @@ impl Sketch {
             offsets: Vec::new(),
             freeform_offsets: Vec::new(),
             freeform_chain_offsets: Vec::new(),
+            clear_offsets: Vec::new(),
             wires: Vec::new(),
             wire_constraints: Vec::new(),
             wires_joined: false,
@@ -1534,6 +1548,22 @@ impl Sketch {
     /// Add a free point (or reuse an existing one within `merge_tol` of `p` when `merge_tol > 0`).
     pub fn add_point(&mut self, p: Vec2, id: Option<&str>) -> Result<usize> {
         self.add_point_with(p, id, None)
+    }
+
+    /// Add the copy of point `of` at `p` (a mirrored or patterned one, for example). The copy of a
+    /// construction point is construction too, as a copied curve's is (#46556).
+    pub fn add_point_copy(&mut self, p: Vec2, of: usize) -> Result<usize> {
+        let i = self.add_point(p, None)?;
+        self.copy_construction(i, of);
+        Ok(i)
+    }
+
+    /// Make point `copy` construction when point `of` is, and an ordinary point when it is not.
+    pub(crate) fn copy_construction(&mut self, copy: usize, of: usize) {
+        let construction = self.points.get(of).is_some_and(|p| p.construction);
+        if let Some(p) = self.points.get_mut(copy) {
+            p.construction = construction;
+        }
     }
 
     /// [`Sketch::add_point`], with the ids a [`SketchBatch`] keeps when given.

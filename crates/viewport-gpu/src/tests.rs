@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use cad_values::Vec3;
 
 use super::*;
@@ -154,14 +156,14 @@ fn the_hlsl_for_fxc_has_no_arrays_fxc_must_unroll_loops_for() {
 /// A display plan as a kernel other than solidcore could give one: owned surfaces read through
 /// [`DisplayPlan`], so these tests need no kernel crate.
 #[derive(Clone, Debug, Default)]
-struct Plan {
-    surfaces: Vec<Surface>,
-    faces: Vec<FacePlan>,
+pub(crate) struct Plan {
+    pub(crate) surfaces: Vec<Surface>,
+    pub(crate) faces: Vec<FacePlan>,
 }
 
 /// An owned surface of a [`Plan`].
 #[derive(Clone, Debug)]
-enum Surface {
+pub(crate) enum Surface {
     Plane { origin: Vec3, du: Vec3, dv: Vec3 },
     Nurbs { degree: [usize; 2], knots: [Vec<f64>; 2], count: [usize; 2], ctrl: Vec<[f64; 4]> },
 }
@@ -228,6 +230,50 @@ fn tessellation_without_vertices_does_not_dispatch() {
 fn tessellation_without_surfaces_does_not_dispatch() {
     let Some(gpu) = gpu() else { return };
     check_empty_tessellation(&gpu, &Plan::default());
+}
+
+/// A design with more groups of bodies than Metal has room for passes (#45546): they are evaluated
+/// in one compute pass, and each group gets its own points.
+#[test]
+fn thousands_of_body_groups_are_evaluated_in_one_pass() {
+    const BODIES: usize = 2100;
+    let Some(gpu) = gpu() else { return };
+    let bodies: Vec<view::PlannedBody> = (0..BODIES)
+        .map(|i| {
+            let origin = Vec3::new(i as f64, 0.0, 0.0);
+            let surfaces = vec![Surface::Plane { origin, du: Vec3::X, dv: Vec3::Y }];
+            let uv = vec![[0.0, 0.0], [0.5, 0.0], [0.0, 0.5]];
+            let plan = Plan { surfaces, faces: vec![FacePlan { surface: Some(0), uv, triangles: vec![[0, 1, 2]], ..Default::default() }] };
+            // Solids and open bodies in turn, which never share a group.
+            view::PlannedBody { plan: Arc::new(plan), face_colors: vec![view::PaletteIndex(0)], class: view::TriClass::Opaque, closed: i % 2 == 0 }
+        })
+        .collect();
+    let scope = gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let before = PASSES.get();
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    let meshes = view::evaluated_for_tests(&gpu, &mut encoder, &bodies);
+    assert_eq!(meshes.len(), BODIES, "a group for each body");
+    assert_eq!(PASSES.get() - before, 1, "compute passes");
+    let read = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("test read"),
+        size: BODIES as u64 * VERTEX_STRIDE,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    for (i, mesh) in meshes.iter().enumerate() {
+        encoder.copy_buffer_to_buffer(&mesh.vertices, 0, &read, i as u64 * VERTEX_STRIDE, VERTEX_STRIDE);
+    }
+    gpu.queue.submit([encoder.finish()]);
+    let slice = read.slice(..);
+    slice.map_async(wgpu::MapMode::Read, |_| {});
+    ok(gpu.device.poll(wgpu::PollType::wait_indefinitely()));
+    let bytes = ok(slice.get_mapped_range());
+    let words: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    for (i, vertex) in words.chunks(VERTEX_WORDS).enumerate() {
+        assert_eq!(vertex[..3], [i as f32, 0.0, 0.0], "the first point of body {i}");
+    }
+    let error = pollster::block_on(scope.pop());
+    assert!(error.is_none(), "{error:?}");
 }
 
 #[test]

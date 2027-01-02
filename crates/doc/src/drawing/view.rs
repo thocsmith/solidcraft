@@ -701,6 +701,8 @@ pub struct ResolvedView {
     pub hide_bodies: Setting<Option<HiddenBodies>>,
     /// Which bodies it draws: every one, or only those the design shows (#22107).
     pub shows: Setting<Shows>,
+    /// Whether it leaves out the lines of the bodies whose edge lines the design hides (#37057).
+    pub follow_edge_lines: Setting<bool>,
     /// The line group its lines are drawn in: the chain's, else its sheet's, else the drawing's.
     pub line_group: Setting<LineGroup>,
     /// The line weights its lines are drawn with (#25625): its sheet's over the drawing's.
@@ -1121,8 +1123,8 @@ impl Drawing {
         any
     }
 
-    /// Moves the notes, balloons, feature control frames, datum features, weld annotations and placed
-    /// symbols on view `id` by `to`, and says whether there are any: their places, a balloon's tip and a face's leader end are
+    /// Moves the notes, balloons, feature control frames, datum features, weld annotations, edge
+    /// indications and placed symbols on view `id` by `to`, and says whether there are any: their places, a balloon's tip and a face's leader end are
     /// paper offsets from the view's centre. The one list of what has such a place, for a view turned on its
     /// sheet, one shown from behind and one whose picture slides on its centre
     /// ([`Drawing::slide_placed_on`]). A note or a symbol on the sheet stays; a symbol keeps its own angle.
@@ -1162,6 +1164,11 @@ impl Drawing {
             let weld = Arc::make_mut(weld);
             weld.at = to(weld.at);
             move_end(&mut weld.controls);
+        }
+        for edge in self.edge_indications.iter_mut().filter(|edge| edge.view == id) {
+            any = true;
+            let edge = Arc::make_mut(edge);
+            edge.at = to(edge.at);
         }
         for placed in self.placed_symbols.iter_mut().filter(|placed| placed.anchor.view() == Some(id)) {
             any = true;
@@ -1567,6 +1574,7 @@ impl Drawing {
             hide: or_default(&chain, |s| s.hide.clone().map(Some), None),
             hide_bodies: or_default(&chain, |s| s.hide_bodies.clone().map(Some), None),
             shows: or_default(&chain, |s| s.shows, Shows::All),
+            follow_edge_lines: or_default(&chain, |s| s.follow_edge_lines, false),
             line_group,
             line_weights: sheet.map_or(self.line_weights, |sheet| sheet.line_weights.over(self.line_weights)),
             reference_shown_percent: chain.first().map_or(0.0, |view| view.reference_shown_percent),
@@ -1641,8 +1649,8 @@ impl Drawing {
 
     /// The view `object` sits on, which a move of the view takes it along with: a dimension's, a
     /// balloon's, a centre mark's, line's or circle's, a GD&T frame's or datum feature's, a weld
-    /// symbol's, a note's or placed symbol's anchored to a view, and a view's sketch. None for a view and for what is placed
-    /// on the sheet.
+    /// symbol's, an edge indication's, a note's or placed symbol's anchored to a view, and a view's
+    /// sketch. None for a view and for what is placed on the sheet.
     pub fn view_under(&self, object: u64) -> Option<u64> {
         self.dimension(object)
             .map(|d| d.view)
@@ -1653,6 +1661,7 @@ impl Drawing {
             .or_else(|| self.feature_frame(object).map(|f| f.view))
             .or_else(|| self.datum_feature(object).map(|f| f.view))
             .or_else(|| self.weld_annotation(object).map(|w| w.view))
+            .or_else(|| self.edge_indication(object).map(|e| e.view))
             .or_else(|| self.notes.by_id(object).and_then(|n| n.anchor.view()))
             .or_else(|| self.placed_symbols.by_id(object).and_then(|p| p.anchor.view()))
             .or_else(|| self.sketches.iter().find(|sketch| sketch.id == object).and_then(|sketch| sketch.owner.view()))

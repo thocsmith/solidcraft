@@ -13,8 +13,7 @@ use solidcore::EntityRef;
 use solidcore_record::brep as rec;
 
 use super::{
-    blend_expect, blend_impl_in, done, edge_point, Blend, BlendOptions, Corners, InTurn, SplitEnds,
-    StepsMade,
+    blend_expect, blend_impl_in, done, edge_point, Blend, BlendOptions, Corners, InTurn, StepsMade,
 };
 use crate::body::attribute_copies;
 use crate::session::with_body;
@@ -417,7 +416,6 @@ pub(super) fn blend_past_voids(
         Corners::Filled,
         inner,
         InTurn::Yes,
-        SplitEnds::No,
     ) {
         Ok(made) => (made.made, made.mitred),
         Err(e @ (Error::Cancelled | Error::OutOfFuel { .. } | Error::ChangedMeanwhile)) => {

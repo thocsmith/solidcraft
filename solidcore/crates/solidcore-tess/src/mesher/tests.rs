@@ -733,11 +733,14 @@ fn a_box_is_two_triangles_a_face() {
 /// (#33085) Its long boundaries go in in a randomized order: where four nodes lie on one
 /// circle the Delaunay triangulation is not unique, and the export plan now ends 6 triangles
 /// lower (30 672 against 30 678), every face within its tolerance.
+/// The 22 and 28 triangles over 15 392 and 30 672 are the edge where the plane cuts the coil: it bends
+/// in the spline's (u, v), and at the display tolerance the coil was drawn up to 0.018 mm past it
+/// (now 0.005 mm, see `a_face_ends_at_a_straight_edge_that_bends_in_its_parameters`).
 #[test]
 fn the_spline_coil_keeps_its_triangles() {
     let name = "smlib_coil_lower_half";
     let (b, size) = (crate::fixtures::fixture(name), crate::fixtures::size_of(name));
-    for (t, want) in [(crate::MeshTolerance::display_of(size), 15_392), (crate::MeshTolerance::export_of(size), 30_672)] {
+    for (t, want) in [(crate::MeshTolerance::display_of(size), 15_414), (crate::MeshTolerance::export_of(size), 30_700)] {
         let Ok((p, stats)) = plan(&b, &t, size) else { panic!("plans") };
         assert_eq!(p.evaluate().0.triangles.len(), want);
         assert!(stats.over_tolerance.is_empty(), "{:?}", stats.over_tolerance);
@@ -2000,6 +2003,144 @@ fn twisted_tip(to_pole: bool) -> brep::Brep {
     }
 }
 
+/// A piece of z = xy / 20 over 0 <= x <= 10 from the straight line y = 0 up, on a spline whose u
+/// lines bend: y = 2v + g(u), g the cubic with the Bezier coefficients 0, `g1`, `g2`, 0. Its side on
+/// y = 0 is straight in space, a line or a spline, and v = -g(u) / 2 in (u, v).
+fn ruled_beside_a_line([g1, g2]: [f64; 2], spline: bool) -> brep::Brep {
+    // g and u g, both of degree 4.
+    let bent = [0.0, 0.75 * g1, 0.5 * (g1 + g2), 0.75 * g2, 0.0];
+    let along = [0.0, 0.0, 0.5 * g1, 0.75 * g2, 0.0];
+    let column = |k: usize, v: f64| {
+        let u = k as f64 / 4.0;
+        [10.0 * u, 2.0 * v + bent[k], 0.5 * (2.0 * v * u + along[k])]
+    };
+    let quartic = || [vec![0.0; 5], vec![1.0; 5]].concat();
+    let points: Vec<Vec<[f64; 3]>> = (0..5).map(|k| vec![column(k, -1.0), column(k, 1.0)]).collect();
+    let cubic = || vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+    let straight = |a: [f64; 2], b: [f64; 2]| brep::Curve2::Spline { knots: vec![0.0, 0.0, 1.0, 1.0], points: vec![a, b] };
+    let corners = [[0.0; 3], [10.0, 0.0, 0.0], [10.0, 2.0, 1.0], [0.0, 2.0, 0.0]];
+    let side = |a: usize, b: usize| Curve::Line { start: corners[a], end: corners[b] };
+    let low = if spline {
+        Curve::Spline { knots: cubic(), points: (0..4).map(|k| [10.0 * k as f64 / 3.0, 0.0, 0.0]).collect() }
+    } else {
+        side(0, 1)
+    };
+    let bent = brep::Curve2::Spline { knots: cubic(), points: vec![[0.0, 0.0], [1.0 / 3.0, -0.5 * g1], [2.0 / 3.0, -0.5 * g2], [1.0, 0.0]] };
+    let high = Curve::Spline { knots: quartic(), points: (0..5).map(|k| column(k, 1.0)).collect() };
+    let sides = [
+        (low, bent, [0, 1], true),
+        (side(1, 2), straight([1.0, 0.0], [1.0, 1.0]), [1, 2], true),
+        (high, straight([0.0, 1.0], [1.0, 1.0]), [3, 2], false),
+        (side(0, 3), straight([0.0, 0.0], [0.0, 1.0]), [0, 3], false),
+    ];
+    let (mut edges, mut lp) = (Vec::new(), Vec::new());
+    for (k, (curve, pcurve, vertices, forward)) in sides.into_iter().enumerate() {
+        let k = k as u32;
+        edges.push(brep::Edge {
+            curve,
+            nurbs: None,
+            interval: [0.0, 1.0],
+            vertices,
+            tolerance: 1e-7,
+            uses: vec![brep::EdgeUseRef { face: 0, r#loop: 0, position: k, upper: !forward }],
+        });
+        lp.push(brep::OrientedEdge { edge: k, forward, pcurve: pcurve.into() });
+    }
+    brep::Brep {
+        version: 4,
+        tolerance: 1e-6,
+        regions: vec![brep::Region { shells: vec![0], void: false }],
+        shells: vec![Shell::Faces { faces: vec![brep::OrientedFace { face: 0, forward: true }], wires: Vec::new() }],
+        faces: vec![brep::Face {
+            surface: brep::Surface::Spline { u_knots: quartic(), v_knots: vec![-1.0, -1.0, 1.0, 1.0], points },
+            nurbs: None,
+            domain: [[0.0, 1.0], [-1.0, 1.0]],
+            loops: vec![Loop::Edges { edges: lp }],
+        }],
+        edges,
+        vertices: corners.map(|point| brep::Vertex { point, tolerance: 1e-7 }).to_vec(),
+    }
+}
+
+/// A face ends at its straight edge though the edge bends in the face's (u, v), as a chamfer's
+/// face does where a second chamfer runs it on: joined there by whole straight steps, the face
+/// was drawn past the edge. No step leaves the edge by more than 5 microns, or the chord where that
+/// is finer, also where the edge bends both ways there: the step across the middle of the S meets
+/// it at its own middle. An edge that is straight there too is not divided for it.
+#[test]
+fn a_face_ends_at_a_straight_edge_that_bends_in_its_parameters() {
+    use solidcore_record::Vec3 as P;
+    for spline in [false, true] {
+        let bows = [0.0, 0.3, -0.02, -0.1, -0.3, -0.9].map(|bow| ([4.0 * bow / 3.0; 2], 60));
+        for ([g1, g2], most) in bows.into_iter().chain([([4.0, -4.0], 200), ([-4.0, 4.0], 200)]) {
+            let b = ruled_beside_a_line([g1, g2], spline);
+            let g = |u: f64| 3.0 * u * (1.0 - u) * (g1 * (1.0 - u) + g2 * u);
+            b.validate().unwrap();
+            for tol in [0.1, 0.02, 0.001] {
+                let what = format!("bends {g1} {g2}, spline {spline}, chord {tol}");
+                let (p, stats) = plan(&b, &crate::MeshTolerance::chord(tol), 10.3).unwrap();
+                assert!(stats.unmeshed.is_empty() && stats.lenient.is_empty(), "{what}: {stats:?}");
+                let (m, refused) = p.evaluate();
+                assert!(refused.is_empty(), "{what}: {refused:?}");
+                // Between the places a step is looked at, a cubic leaves it by up to 2.7 % more.
+                let limit = 1.03 * f64::min(tol, 0.005);
+                let past = m.positions.iter().map(|q| -q.y).fold(0.0, f64::max);
+                assert!(past <= limit, "{what}: drawn {past} mm past the edge");
+                let xs: Vec<f64> = p.edges[0].iter().map(|q| q.x).collect();
+                let leaves = xs.windows(2).flat_map(|w| {
+                    let [a, b] = [w[0] / 10.0, w[1] / 10.0];
+                    (1..40).map(move |k| {
+                        let t = f64::from(k) / 40.0;
+                        (g(a + (b - a) * t) - g(a) - (g(b) - g(a)) * t).abs()
+                    })
+                });
+                let leaves = leaves.fold(0.0, f64::max);
+                assert!(leaves <= limit, "{what}: a step leaves the edge by {leaves} mm");
+                assert!(xs.len() <= most, "{what}: {} nodes", xs.len());
+                // The surface itself, whatever its parameters: no point of a triangle leaves it by
+                // more than the chord, and few triangles do.
+                let off = |q: P| (q.z - q.x * q.y / 20.0).abs() / (1.0 + (q.x * q.x + q.y * q.y) / 400.0).sqrt();
+                let mean = |t: &[P]| t.iter().fold(P::ZERO, |a, &q| a + q) * (1.0 / t.len() as f64);
+                let far = m.triangles.iter().flat_map(|t| {
+                    let [a, b, c] = t.map(|i| m.positions[i as usize]);
+                    [mean(&[a, b, c]), mean(&[a, b]), mean(&[b, c]), mean(&[c, a])]
+                });
+                let far = far.map(off).fold(0.0, f64::max);
+                assert!(far <= 1.05 * tol, "{what}: {far} mm off the surface");
+            }
+        }
+    }
+}
+
+/// A 30 x 30 x 10 block with a notch between a flat wall and a hollow cone wall, the corner between
+/// them chamfered by 1 mm, then the flat wall's top edge by 0.3 mm, as SolidCraft builds it. The
+/// second chamfer runs the first one's face on, and its top edge, straight in space, bends there in
+/// (u, v). The display ends the face at that edge, at the block's top (it stood 0.036 mm above it),
+/// and divides it by how far its triangles leave the surface, not by how the parameters slip along
+/// it: under 100 triangles, where that took 11 000 at a chord of 0.05 mm and stopped at the most points a
+/// face may take at 0.005 mm.
+#[test]
+fn a_chamfer_face_run_on_to_a_second_chamfer_ends_at_its_edge_with_few_triangles() {
+    let b = crate::fixtures::fixture("chamfer_run_on_to_a_second_chamfer");
+    let face = b.faces.iter().position(|f| matches!(f.surface, brep::Surface::RationalSpline { .. })).expect("the first chamfer's face");
+    for tol in [0.05, 0.02, 0.005] {
+        let (p, stats) = plan(&b, &crate::MeshTolerance::chord(tol), 44.0).unwrap();
+        assert!(stats.unmeshed.is_empty() && stats.lenient.is_empty() && stats.over_tolerance.is_empty(), "chord {tol}: {stats:?}");
+        let (m, refused) = p.evaluate();
+        assert!(refused.is_empty(), "chord {tol}: {refused:?}");
+        let top = m.positions.iter().map(|q| q.z).fold(f64::NEG_INFINITY, f64::max);
+        assert!(top <= 1e-6, "chord {tol}: drawn {top} mm above the top");
+        let count = m.tri_face.iter().filter(|&&f| f as usize == face).count();
+        assert!(count <= 100, "chord {tol}: {count} triangles");
+        let volume = m.triangles.iter().map(|t| {
+            let [a, b, c] = t.map(|i| m.positions[i as usize]);
+            a.dot(b.cross(c)) / 6.0
+        });
+        let volume: f64 = volume.sum();
+        assert!((volume - 6_897.934_06).abs() <= 250.0 * tol, "chord {tol}: {volume} mm3");
+    }
+}
+
 /// A small three-sided face of a large body, its edges whole and its inside divided along u by
 /// the facet angle, meshes whichever end of u its pole is at. With the pole at the start both
 /// sides that leave it were joined to every inner node from the pole itself: the two copies of
@@ -2087,5 +2228,57 @@ fn edge_gaps_of_long_edges_are_those_of_every_chord() {
             }
             assert_eq!(gap.to_bits(), direct.to_bits(), "{name}, edge {e}: {gap}, directly {direct}");
         }
+    }
+}
+
+/// The triangles of a ball's face that face its centre `at`, of a body meshed for display with
+/// `t`: corners on the ball (radius `r`), and not on one flat face of the body, whose rim lies on
+/// the ball too.
+fn inward_on_a_ball(body: &solidcore_ops::Body, at: [f64; 3], r: f64, t: &crate::MeshTolerance) -> (usize, usize) {
+    let b = body.to_record().expect("the record").0;
+    let ball = b.faces.iter().position(|f| !matches!(f.surface, brep::Surface::Plane { .. })).expect("the ball's face");
+    let (p, stats) = plan(&b, t, 2.0 * r).expect("planned");
+    assert!(stats.unmeshed.is_empty() && stats.lenient.is_empty(), "{:?} {:?}", stats.unmeshed, stats.lenient);
+    let (m, refused) = p.evaluate();
+    assert!(refused.is_empty(), "{refused:?}");
+    let at = Vec3::new(at[0], at[1], at[2]);
+    let mut on = 0;
+    let mut inward = 0;
+    for (tri, _) in m.triangles.iter().zip(&m.tri_face).filter(|(_, f)| **f as usize == ball) {
+        let [a, b, c] = tri.map(|i| Vec3::from(m.positions[i as usize]) - at);
+        assert!([a, b, c].iter().all(|p| (p.dist(Vec3::ZERO) - r).abs() < 1e-9 * r), "{a:?} {b:?} {c:?}");
+        on += 1;
+        // A ball holds its centre, so a facet facing out has it behind: a · (b × c) > 0.
+        if a.dot(b.cross(c)) <= 0.0 {
+            inward += 1;
+        }
+    }
+    (on, inward)
+}
+
+/// tangency-labs/solidcraft#41336: a ball clipped by a block beside its pole. Its display
+/// triangles all face out. The first two are the report's: the row of nodes nearest the pole had
+/// two nodes, so one triangle at the pole turned 300 degrees round it and faced in. In the others
+/// a node lay between a side into the pole as (u, v) has it and as it runs in space.
+#[test]
+fn a_ball_clipped_beside_its_pole_faces_out_at_the_pole() {
+    use solidcore_ops::boolean::boolean;
+    use solidcore_ops::{BooleanOp, make_box, make_sphere};
+    let x = -1.555_610_05;
+    let ten = Some(10f64.to_radians());
+    let cases = [
+        ([-2.0; 3], [2.0; 3], [x, 0.0, 0.0], 2.0, 0.03, ten),
+        ([-2.0; 3], [2.0; 3], [x, 0.0, 0.0], 1.8, 0.03, ten),
+        ([-0.6, -2.0, -2.0], [2.0, 2.0, 0.9], [0.0; 3], 1.0, 0.02, None),
+        ([-0.6, -2.0, -2.0], [2.0, 2.0, 0.9], [0.0; 3], 1.0, 0.03, Some(30f64.to_radians())),
+        ([-0.8, -2.0, -2.0], [2.0, 2.0, 0.8], [0.0; 3], 1.0, 0.02, None),
+    ];
+    for (lo, hi, at, r, chord, angle) in cases {
+        let block = make_box(lo, [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]).expect("block");
+        let ball = make_sphere(at, r).expect("ball");
+        let part = boolean(block, ball, BooleanOp::Intersect).expect("combined").expect("a body");
+        let (on, inward) = inward_on_a_ball(&part, at, r, &crate::MeshTolerance { chord, angle });
+        assert!(on > 100, "{on} triangles on the ball");
+        assert_eq!(inward, 0, "{lo:?} {hi:?} r {r} chord {chord}: of {on} triangles");
     }
 }

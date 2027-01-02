@@ -3473,6 +3473,87 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The texts the report window paints after a send in Polish has failed, and the app.
+    fn painted_after_a_failed_send(http: Option<tickets::Http>, queue_dir: Option<std::path::PathBuf>) -> (Vec<String>, SolveApp) {
+        fn texts(shape: &egui::Shape, out: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Text(text) => out.push(text.galley.job.text.clone()),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| texts(shape, out)),
+                _ => {}
+            }
+        }
+        let (mut app, _, _, _) = ticket_app(false, None);
+        if http.is_some() {
+            app.services.tickets_http = http;
+        }
+        app.tickets.queue_dir = queue_dir;
+        app.preferences.language = "pl".into();
+        let _polish = solidcraft_ui_text::scope("pl");
+        let ctx = crate::fonts::test_context();
+        let mut draft = draft_for(&app, None, None);
+        let mut t = ticket::new_ticket(&mut app, &draft, None);
+        t.form.title = "Fillet fails".into();
+        t.form.description = "It refused".into();
+        let id = t.id;
+        let report = ticket::outgoing(&draft, &t);
+        draft.ticket = Some(Box::new(t));
+        app.issue_report.draft = Some(draft);
+        tickets::send_for(&mut app, report, id);
+        frames_until(&mut app, &ctx, |a| a.tickets.sending.is_none());
+
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
+        let mut painted = Vec::new();
+        for _ in 0..3 {
+            let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| show(&mut app, ui.ctx()));
+            out.textures_delta.clear();
+            painted.clear();
+            out.shapes.iter().for_each(|s| texts(&s.shape, &mut painted));
+        }
+        (painted, app)
+    }
+
+    const UNREACHABLE_PL: &str = "Nie można połączyć się z serwerem.";
+    const BUSY_PL: &str = "Serwer nie może teraz przyjmować zgłoszeń.";
+
+    #[test]
+    fn an_unreachable_server_is_said_in_the_chosen_language_before_the_systems_own_words() {
+        // #45718: the window showed only the network's own text, in the system's language.
+        let (painted, _) = painted_after_a_failed_send(None, None);
+        let at = |needle: &str| painted.iter().position(|t| t.contains(needle));
+        let ours = at(UNREACHABLE_PL);
+        let theirs = at("network unreachable");
+        assert!(ours.is_some() && theirs.is_some() && ours < theirs, "{painted:?}");
+    }
+
+    #[test]
+    fn a_server_that_answers_503_is_not_called_unreachable_and_the_report_is_kept() {
+        let http: tickets::Http = Arc::new(|_, done: std::sync::mpsc::Sender<tickets::Reply>| {
+            let _ = done.send(Ok((503, b"{}".to_vec())));
+        });
+        let (painted, app) = painted_after_a_failed_send(Some(http), None);
+        let has = |needle: &str| painted.iter().any(|t| t.contains(needle));
+        assert!(has(BUSY_PL) && has("the server answered 503"), "{painted:?}");
+        assert!(!has(UNREACHABLE_PL), "{painted:?}");
+        assert!(matches!(app.tickets.outcome, Some(tickets::Outcome::Queued(_))), "{:?}", app.tickets.outcome);
+        assert_eq!(tickets::queued(&app), 1);
+    }
+
+    #[test]
+    fn an_unreachable_server_is_still_said_when_the_report_cannot_be_kept() {
+        // A file where the queue folder should be: nothing can be written there.
+        let dir = temp_dir("unkept");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("queue");
+        std::fs::write(&file, b"").unwrap();
+        let (painted, app) = painted_after_a_failed_send(None, Some(file));
+        assert!(matches!(app.tickets.outcome, Some(tickets::Outcome::Failed(_))), "{:?}", app.tickets.outcome);
+        let has = |needle: &str| painted.iter().any(|t| t.contains(needle));
+        assert!(has(UNREACHABLE_PL) && has("could not be kept"), "{painted:?}");
+        let _polish = solidcraft_ui_text::scope("pl");
+        assert!(!has(tr!("report.kept")), "{painted:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn ticket_report_that_could_not_be_sent_goes_back_to_its_form_with_what_was_typed() {
         // #26540: after a failed send the window offered only Retry and Copy details. Back to the
@@ -4289,7 +4370,7 @@ mod tests {
 
         // Only a refusal of the report itself is final; a busy or broken server is tried again.
         for status in [408, 429, 500, 502, 503] {
-            assert!(matches!(answer(Ok((status, b"{}".to_vec()))), Err(tickets::api::Failure::Offline(_))), "{status}");
+            assert!(matches!(answer(Ok((status, b"{}".to_vec()))), Err(tickets::api::Failure::Busy(_))), "{status}");
         }
         assert!(matches!(answer(Ok((400, b"{}".to_vec()))), Err(tickets::api::Failure::Refused(_))));
 

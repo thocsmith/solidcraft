@@ -103,6 +103,7 @@ impl FeatureKind {
             | FeatureKind::SurfaceRebuild { .. }
             | FeatureKind::SurfaceConvertToNurbs { .. }
             | FeatureKind::Pattern { .. } => &["faces"],
+            FeatureKind::SurfaceInsertKnot { .. } | FeatureKind::SurfaceRemoveKnots { .. } => &["face"],
             FeatureKind::SurfaceMorph { .. } => &["faces", "base_face", "control_face"],
             FeatureKind::PartingDraft { .. } => &["exclude"],
             FeatureKind::SplitFace { .. } => &["faces", "face_bodies", "tool"],
@@ -113,9 +114,8 @@ impl FeatureKind {
             FeatureKind::Boss { .. } | FeatureKind::SnapFit { .. } | FeatureKind::Rest { .. } => &["position"],
             FeatureKind::Thread { .. } => &["face", "up_to"],
             FeatureKind::ShaftSpline { .. } => &["shaft", "shaft_start", "bore", "bore_start"],
-            FeatureKind::SheetConvert { .. } | FeatureKind::Lip { .. } | FeatureKind::SurfaceUntrim { .. } | FeatureKind::SurfaceRuled { .. } => {
-                &["face"]
-            }
+            FeatureKind::SheetConvert { .. } | FeatureKind::Lip { .. } | FeatureKind::SurfaceRuled { .. } => &["face"],
+            FeatureKind::SurfaceUntrim { .. } => &["face", "additional_faces"],
             FeatureKind::Emboss { .. } | FeatureKind::Dome { .. } | FeatureKind::TransformFace { .. } => &["face"],
             FeatureKind::EditFace { .. } => &["face"],
             FeatureKind::Revolve { .. } => &["to"],
@@ -165,12 +165,22 @@ impl FeatureKind {
             | FeatureKind::SurfaceExtend { body, .. }
             | FeatureKind::SurfaceMatch { body, .. }
             | FeatureKind::SurfaceRebuild { body, .. }
+            | FeatureKind::SurfaceInsertKnot { body, .. }
+            | FeatureKind::SurfaceRemoveKnots { body, .. }
             | FeatureKind::SurfaceConvertToNurbs { body, .. }
             | FeatureKind::EditFace { body, .. } => Some(body.as_ref()),
             FeatureKind::SurfaceUntrim { face, .. } | FeatureKind::Split { tool: Some(face), .. } => Some(face.body.as_ref()),
             FeatureKind::Pattern { faces, faces_body, .. } if !faces.is_empty() => faces_body.as_deref(),
             _ => None,
         }
+    }
+
+    /// The faces an Untrim restores, in pick order: its `face`, then its `additional_faces`. Empty
+    /// for every other kind.
+    pub fn untrim_faces(&self) -> Vec<crate::UntrimFace> {
+        let FeatureKind::SurfaceUntrim { face, additional_faces, shown_pick, picks_on_bodies, .. } = self else { return Vec::new() };
+        let first = crate::UntrimFace { body: face.body.clone(), point: face.point, shown_pick: *shown_pick, picks_on_bodies: *picks_on_bodies };
+        std::iter::once(first).chain(additional_faces.iter().cloned()).collect()
     }
 
     /// Whether face point `slot` of a Shaft Spline, in the order the geometry walk gives its points, is a face
@@ -212,10 +222,15 @@ impl FeatureKind {
     /// The body a face point slot picks a face of, when each slot names its own body: a Thread's
     /// target faces, Split Face across bodies, the `a` and `b` faces of Surface Fillet and Surface Chamfer, the faces a
     /// sweep is square to, the tool face of Split Face, Surface Trim and Surface Extend, a Surface Extend's reference
-    /// face, which comes before its tool face, and the reference faces of Morph. The point is named, and found again, on
-    /// that body only.
+    /// face, which comes before its tool face, the reference faces of Morph, and an Untrim's faces. The point is named,
+    /// and found again, on that body only.
     pub fn face_slot_body(&self, slot: usize) -> Option<&str> {
         match self {
+            // Only with several faces: a one-face Untrim finds its face again as before.
+            FeatureKind::SurfaceUntrim { face, additional_faces, .. } if !additional_faces.is_empty() => match slot.checked_sub(1) {
+                None => Some(face.body.as_ref()),
+                Some(k) => additional_faces.get(k).map(|f| f.body.as_ref()),
+            },
             FeatureKind::SurfaceFillet { a, b, .. } | FeatureKind::SurfaceChamfer { a, b, .. } => match slot {
                 0 => Some(a.body.0.as_str()),
                 1 => Some(b.body.0.as_str()),
