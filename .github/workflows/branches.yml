@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"wu50c","sha":"e729b29b5078d8c9cebde2ebb58f8503106b446d","rows":["gate-ui","clip","x-fetch","x-base","fmt","uimod","uitext","i18n","lists","icons","assets","geo","layers","ui","mod","scen","intent","eng","new"]},{"run":"wu51c","sha":"f5beff22fb633ced77603a227711eb607719dbf2","rows":["gate-ui","clip","x-fetch","x-base","fmt","uimod","uitext","i18n","lists","icons","assets","geo","layers","ui","surf","text","new"]},{"run":"wu51k","sha":"f5beff22fb633ced77603a227711eb607719dbf2","rows":["gate-k","clip-k","gate-sc","clip-sc","fmt-sc","eng","ksc","doc","ops"]}]
+        include: [{"run":"cl1","sha":"ccfb785fc1baf6bb6cb53b102e522ce01871f6c6","rows":["gate-chk-sc","gate-chk","knots-new","names-new","ksc","sc-kern","sc-sweep","fmt","sc-fmt","sc-clip","panic","red-knots","red-names"]},{"run":"cl2","sha":"ccfb785fc1baf6bb6cb53b102e522ce01871f6c6","rows":["gate-chk-sc","gate-chk","doc","weld","eng","integ","ui","clip","stub","stub-chk","fetch","x-app-geometry","x-layers","x-maths-copies","x-lists","x-format-pending"]},{"run":"cl3","sha":"ccfb785fc1baf6bb6cb53b102e522ce01871f6c6","rows":["gate-chk-sc","sc-ops"]},{"run":"cl2v","sha":"ccfb785fc1baf6bb6cb53b102e522ce01871f6c6","rows":["cli","cli-old","new","compare"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -113,18 +113,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[15] }}
         working-directory: src
         run: $ROW 15
-      - name: ${{ matrix.rows[16] }}
-        if: ${{ !cancelled() && matrix.rows[16] }}
-        working-directory: src
-        run: $ROW 16
-      - name: ${{ matrix.rows[17] }}
-        if: ${{ !cancelled() && matrix.rows[17] }}
-        working-directory: src
-        run: $ROW 17
-      - name: ${{ matrix.rows[18] }}
-        if: ${{ !cancelled() && matrix.rows[18] }}
-        working-directory: src
-        run: $ROW 18
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
