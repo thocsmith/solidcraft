@@ -8,7 +8,7 @@ KINDS = ("order", "small", "large", "turn", "far", "undo", "saved")
 SMALL, LARGE, TURN, FAR = 0.01, 100.0, (37.0, (1.0, 2.0, 3.0)), (10000.0, -7000.0, 3000.0)
 LENGTH = set("""distance distance2 radius radius2 diameter length width height depth offset tolerance tolerance_mm thickness thickness2
  spacing gap start_offset level top_radius max_thickness major minor size start end chord to_offset""".split())
-PLAIN = set("""min_aspect angle angle2 sweep taper taper2 degree count index profiles crown weights knots samples spans rows columns u v feature
+PLAIN = set("""min_aspect angle angle2 sweep taper degree count index profiles crown weights knots samples spans rows columns u v feature
  profile faces edges face edge order points_per_edge sketch""".split())
 POINT = set("""keep keep_with point points origin corner base center position edges faces face edge control_points from to through start end at
  p0 p1 path vertex circle""".split())
