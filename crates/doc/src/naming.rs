@@ -1790,15 +1790,14 @@ pub(crate) fn ordered_along(cs: Vec<(usize, Vec3)>, axes: [[f64; 3]; 3]) -> Vec<
 }
 
 /// The edges of the sides that the numbered edge name `name` (`…~k`) can mean where the edges that share
-/// it are counted side by side, edges that run on smoothly into each other being one side. Sides that lie
-/// level along the axis they are counted on, within a tenth of how far apart all of them lie, could each
-/// have come before the other: each answers to either number. Empty for a name without a number, for a
-/// mesh body, and where every side is one edge, which the name itself counts.
-pub(crate) fn edges_numbered_by_side(b: &ModelBody, name: &str) -> Vec<usize> {
-    if b.body.is_mesh() {
-        return Vec::new();
-    }
-    let Some((stem, k)) = name.rsplit_once('~').and_then(|(stem, k)| Some((stem, k.parse::<usize>().ok()?))) else { return Vec::new() };
+/// it are counted side by side, edges that run on smoothly into each other being one side, along each axis
+/// in turn (as in [`edges_numbered_along_any_axis`]), and whether any side is in several edges. Sides that
+/// lie level along the axis they are counted on, within a tenth of how far apart all of them lie, could
+/// each have come before the other: each answers to either number. Empty for a name without a number and
+/// for a mesh body.
+pub(crate) fn edges_numbered_by_side(b: &ModelBody, name: &str) -> (Vec<usize>, bool) {
+    let numbered = name.rsplit_once('~').and_then(|(stem, k)| Some((stem, k.parse::<usize>().ok()?)));
+    let Some((stem, k)) = numbered.filter(|_| !b.body.is_mesh()) else { return (Vec::new(), false) };
     let names = edge_name_index(b);
     let edges = b.body.edge_faces_and_points();
     let named = names.names.iter().zip(&edges).enumerate();
@@ -1824,9 +1823,6 @@ pub(crate) fn edges_numbered_by_side(b: &ModelBody, name: &str) -> Vec<usize> {
         apart.push(joined.into_iter().flatten().chain([i]).collect());
         sides = apart;
     }
-    if sides.len() == pieces.len() {
-        return Vec::new();
-    }
     let middle = |side: &Vec<usize>| {
         let points = side.iter().filter_map(|&i| pieces.get(i)).flat_map(|(_, points)| points.iter().copied());
         points.collect::<Aabb3>().center()
@@ -1834,15 +1830,18 @@ pub(crate) fn edges_numbered_by_side(b: &ModelBody, name: &str) -> Vec<usize> {
     let middles: Vec<(usize, Vec3)> = sides.iter().map(middle).enumerate().collect();
     let size = middles.iter().map(|(_, c)| *c).collect::<Aabb3>().size();
     let level = 0.1 * size.x.max(size.y).max(size.z);
-    let [[x, y, z], ..] = spread_axes(&middles);
-    let along = |c: Vec3| c.dot(Vec3::new(x, y, z));
-    let can_be_it = |c: Vec3| {
-        let before = middles.iter().filter(|(_, other)| along(*other) < along(c) - level).count();
-        let to_here = middles.iter().filter(|(_, other)| along(*other) <= along(c) + level).count();
-        before < k && k <= to_here
-    };
-    let meant = sides.iter().zip(&middles).filter(|(_, (_, c))| can_be_it(*c)).flat_map(|(side, _)| side);
-    meant.filter_map(|&i| pieces.get(i).map(|(edge, _)| *edge)).collect()
+    let mut out = BTreeSet::new();
+    for [[x, y, z], ..] in WORLD_AXES {
+        let along = |c: Vec3| c.dot(Vec3::new(x, y, z));
+        for (side, (_, c)) in sides.iter().zip(&middles) {
+            let before = middles.iter().filter(|(_, other)| along(*other) < along(*c) - level).count();
+            let to_here = middles.iter().filter(|(_, other)| along(*other) <= along(*c) + level).count();
+            if before < k && k <= to_here {
+                out.extend(side.iter().filter_map(|&i| pieces.get(i).map(|(edge, _)| *edge)));
+            }
+        }
+    }
+    (out.into_iter().collect(), sides.len() < pieces.len())
 }
 
 /// How far back an edge's first way runs along the last one's (the cosine) where the two are one side:

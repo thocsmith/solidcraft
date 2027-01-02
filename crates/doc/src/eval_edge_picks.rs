@@ -223,23 +223,28 @@ impl<'a> PickBody<'a> {
         shared.len() != numbered.len() && !nearer && (widest(held.max - held.min) == widest(now.size()) || counted().all(like))
     }
 
-    /// The edge that the number in `name` gives where whole sides of the face are counted, and not each
-    /// of the edges a side is in ([`edges_numbered_by_side`]), if it is by its place the one picked at
-    /// `p`. The same extension can leave a side in one edge in one version and in two in another: each
-    /// edge after it then has another number, and the picked one's is that of an edge of another side
-    /// (#47172). None where the place tells of no such edge, or of several.
+    /// The edge that the number in `name` gives where whole sides of the face are counted, along any axis,
+    /// and not each of the edges a side is in ([`edges_numbered_by_side`]), if it is by its place the one
+    /// picked at `p`. The same extensions can leave a side in one edge in one version and in two in another,
+    /// or a side less: the picked one's number is then that of an edge of another side (#47172). Where no
+    /// side is in several edges now, the body must lie as it did and the pick on the edge. None where
+    /// the place tells of no such edge, or of several.
     fn by_whole_sides(&self, name: &str, p: Vec3, held: Option<&EdgeRef>) -> Option<EdgeHit> {
-        held.filter(|r| r.is_kept() && in_ref_box(r, p))?;
+        let held = held.filter(|r| r.is_kept() && in_ref_box(r, p))?;
+        let (counted, in_pieces) = edges_numbered_by_side(self.b, name);
         let there = edge_through(self.b, p);
-        let hit = |edge: usize| {
+        let picked = |edge: usize| {
             let on_point = there == Some(edge);
             let point = if on_point { p } else { kernel::edge_middle(&self.b.body, edge).ok().flatten()? };
-            Some(EdgeHit { edge, point, verified: false, on_point })
+            let hit = EdgeHit { edge, point, verified: false, on_point };
+            self.is_the_picked(name, &hit, p, Some(held)).then_some(hit)
         };
-        let counted = edges_numbered_by_side(self.b, name).into_iter().filter_map(hit);
-        let mut the_picked = counted.filter(|hit| self.is_the_picked(name, hit, p, held));
-        let found = the_picked.next()?;
-        the_picked.next().is_none().then_some(found)
+        if let Some(edge) = there.filter(|edge| counted.contains(edge) && (in_pieces || self.in_its_box(held))) {
+            return picked(edge);
+        }
+        let mut found = counted.into_iter().filter(|_| in_pieces).filter_map(picked);
+        let first = found.next()?;
+        found.next().is_none().then_some(first)
     }
 
     /// Whether the body's box is the one it had when an edge was picked, as `held` says.

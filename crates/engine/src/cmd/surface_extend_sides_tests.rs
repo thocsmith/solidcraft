@@ -245,6 +245,51 @@ fn a_saved_extension_of_two_sides_builds_again() {
     }
 }
 
+/// #47172: a third feature, 1 mm, on a side after two others (12 mm, then 3 mm), with the name and the box
+/// that 0.81.0 saved for it (`solidcraft-cli run --save`). That version left a piece of the second side
+/// behind, so the sides had other numbers there: after x = 0 and then y = 120, the side x = 100 was `~2`, which is
+/// the side y = 0 now. Each stays on the side picked, without a doubt told.
+#[test]
+fn a_third_side_picked_in_0_81_0_stays_the_side_picked() {
+    let z12 = [-8.134_117_196_143_594, 12.618_342_056_778_012];
+    let far12 = [-13.667_809_674_956_871, 19.663_742_348_505_44];
+    let near12 = [-8.034_510_618_431_64, 10.527_983_218_263_968];
+    let (x, y, still) = ([-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0; 3]);
+    let rows = [
+        ([LEFT, FAR, NEAR], 1, x, [-12.0, 0.0, 100.0, 123.0], z12),
+        ([LEFT, FAR, RIGHT], 2, still, [-12.0, 0.0, 100.0, 123.0], z12),
+        ([RIGHT, FAR, NEAR], 1, x, [0.0, 0.0, 112.0, 123.0], z12),
+        ([RIGHT, FAR, LEFT], 2, still, [0.0, 0.0, 112.0, 123.0], z12),
+        ([NEAR, RIGHT, LEFT], 3, y, [0.0, -12.0, 103.000_134, 120.0], near12),
+        ([FAR, RIGHT, LEFT], 2, y, [0.0, 0.0, 103.000_134, 132.0], far12),
+        ([FAR, LEFT, RIGHT], 2, still, [-3.0, 0.0, 100.0, 132.0], far12),
+        ([NEAR, LEFT, RIGHT], 3, still, [-3.0, -12.0, 100.0, 120.0], near12),
+    ];
+    for (sides, number, dir, [x0, y0, x1, y1], [z0, z1]) in rows {
+        let mut s = lofted(PLAIN);
+        for (side, d) in sides.iter().zip([12.0, 3.0, 1.0]) {
+            extend(&mut s, PLAIN, &[*side], "tangent", d);
+        }
+        let mut saved: Value = serde_json::from_str(&s.doc.to_json()).unwrap();
+        let third = saved["features"].as_array_mut().unwrap().iter_mut().find(|f| f["name"] == "Extend3").unwrap();
+        third["edge_names"] = json!([format!("F6:face:0~{number}")]);
+        third["edge_refs"] = json!([{"dir": dir, "min": [x0, y0, z0], "max": [x1, y1, z1]}]);
+        let mut s = Session::new(solidcraft_doc::Document::from_json(&saved.to_string()).unwrap());
+        let (_, now) = measured(&mut s);
+        let [_, _, picked] = sides;
+        let mut want = [x0, y0, x1, y1];
+        for (side, i, out) in [(LEFT, 0, -1.0), (NEAR, 1, -1.0), (RIGHT, 2, 1.0), (FAR, 3, 1.0)] {
+            if picked == side {
+                want[i] += out;
+            }
+        }
+        let got = [now[0], now[1], now[3], now[4]];
+        assert!(got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.05), "{sides:?}: {got:?}, not {want:?}");
+        let doubt = said(&mut s, "Extend3");
+        assert!(!doubt.contains("different edge"), "{sides:?}: {doubt}");
+    }
+}
+
 /// The issue's torus sheet (#47173): radii 20 and 10, 90 degrees round its tube and a quarter turn.
 fn torus(size: f64, turn: bool) -> Session {
     let mut s = Session::default();
