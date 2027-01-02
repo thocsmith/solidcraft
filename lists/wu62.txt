@@ -1,4 +1,0 @@
-ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- split_at_knot a_click_close_to_a_knot face_knots edit_surface_picks_in_a_moved_component new_surface_and_web_history_icons command_registry ui_kit_guard command_help i18n text_ids
-scen|root|cargo test -p solidcraft-ui-egui --no-fail-fast -- surface_split_at_knot_window
-doc|root|cargo test -p solidcraft-doc --no-fail-fast -- a_pick_on_a_shared_edge net_edit
-text|root|cargo test -p solidcraft-ui-text
