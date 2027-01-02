@@ -1,0 +1,2 @@
+ui-5astitchdi|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- stitch preselect_tests command_registry
+text-5astitchdi|root|cargo test -p solidcraft-ui-text -p solidcraft-ui-kit --no-fail-fast
