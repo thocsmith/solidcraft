@@ -1268,7 +1268,8 @@ fn opens_to(normal: Vec3, left: bool, arriving: Vec3, leaving: Vec3, dir: Vec3) 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Leaves {
     /// With the region past the moved edge beside it: the two meet at this parameter of it, the
-    /// corner's or, where it first runs back along the moved edge, the one it leaves it at.
+    /// corner's (also where it bends away from there) or, where it first runs back along the moved
+    /// edge for a stretch, the one it leaves it at.
     Kept(f64),
     /// Into the side the moved edge has passed, at this parameter of it (as for `Kept`): it may meet
     /// it farther on.
@@ -1285,6 +1286,10 @@ enum Leaves {
 const NOT_ALONG: &str =
     "the edge next to it runs along the moved edge, but not all the way: it leaves it and comes back";
 
+/// The refusal of one that wavers about the tolerance off the moved edge.
+const NOT_TOLD: &str =
+    "the edge next to it runs along the moved edge at about the tolerance, and where it leaves it is not told";
+
 /// How the edge `u` leaves the corner `w`, which lies on the moved edge (`foot`, its foot there),
 /// walking round the loop from the edge `last` away from the run's end `at`. The moved edge comes
 /// to the corner from the run: where the region it moves through lies that way (a corner turned
@@ -1299,7 +1304,8 @@ const NOT_ALONG: &str =
 /// # Errors
 ///
 /// `Unsupported` where a curved moved edge has `u` off it only between the points read, first on the
-/// side passed; those of [`first_off`] and [`rises_past`].
+/// side passed, and where one that goes past it wavers about the tolerance off it before; those of
+/// [`first_off`] and [`rises_past`].
 fn leaves_from(
     k: &Kernel,
     g: &Ground,
@@ -1319,9 +1325,10 @@ fn leaves_from(
     if away.dot(foot.back) > 0.0 && away.dot(g.inward(k, w, run(foot))?).abs() <= SMOOTH {
         let from = shared_end(u, before);
         let to = shared_end(u, !before);
+        let point = |t: f64| u.curve.evaluate_point(k, t);
         // whether the point of `u` at `t` lies past the moved edge, `None` within `reach` of it
         let side = |t: f64, reach: f64| -> Result<Option<bool>> {
-            let p = u.curve.evaluate_point(k, t)?;
+            let p = point(t)?;
             let Some(near) = nearest_on(k, m, at, carried, p, g.tol)? else {
                 return Ok(None);
             };
@@ -1378,22 +1385,40 @@ fn leaves_from(
             (Some((t, false)), Some(_)) | (None, Some((_, t, false))) => Ok(Leaves::Passed(t)),
             (Some((t, true)), Some(_)) | (None, Some((_, t, true))) => {
                 // (it leaves it only at its far end: no edge of it is left, and the next one meets it)
-                let rest = u.curve.evaluate_point(k, to)? - u.curve.evaluate_point(k, t)?;
-                if rest.length() <= 10.0 * g.tol {
+                if (point(to)? - point(t)?).length() <= 10.0 * g.tol {
                     return Ok(Leaves::Along);
                 }
-                // the corner they share is a point of both well within the tolerance, before that
-                let reach = 0.5 * (foot.to.length() + g.tol);
-                let (mut near, mut far) = (from, t);
-                for _ in 0..MAX_HALVINGS {
-                    let mid = 0.5 * (near + far);
-                    if side(mid, reach)?.is_some() {
-                        far = mid;
-                    } else {
-                        near = mid;
-                    }
+                let far = |t: f64| -> Result<f64> {
+                    let p = point(t)?;
+                    let near = nearest_on(k, m, at, carried, p, g.tol)?;
+                    Ok(near.map_or(f64::INFINITY, |near| near.to.length()))
+                };
+                // twice as far on (or at its end): one that bends away from the corner itself, as a
+                // round does, is farther off by the square of how much farther on it is, or so; one
+                // that leaves after a stretch along is off by far more
+                let twice = if (t - from).abs() < 0.5 * (to - from).abs() {
+                    from + 2.0 * (t - from)
+                } else {
+                    to
+                };
+                let (here, there) = (far(t)?, far(twice)?);
+                let on = (point(twice)? - w).length() / (point(t)? - w).length();
+                if there < here {
+                    // gone out and on its way back
+                    return Ok(Leaves::Closed);
                 }
-                Ok(Leaves::Kept(near))
+                if there <= here * on * on * on * on {
+                    return Ok(Leaves::Kept(from));
+                }
+                // the corner they share lies within the tolerance of both, just before that
+                let mut step = f64::EPSILON * (t - from);
+                while step.abs() <= 0.125 * (t - from).abs() && step != 0.0 {
+                    if side(t - step, 0.9 * g.tol)?.is_none() {
+                        return Ok(Leaves::Kept(t - step));
+                    }
+                    step *= 2.0;
+                }
+                Err(unsupported(NOT_TOLD))
             }
             (None, None) if off.is_none() => Ok(Leaves::Along),
             _ => Err(unsupported(NOT_ALONG)),

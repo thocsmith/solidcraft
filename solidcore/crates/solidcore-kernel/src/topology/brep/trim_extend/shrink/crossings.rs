@@ -220,7 +220,8 @@ pub(super) fn crosses(
             if !(on.success && on.distance <= tol) {
                 continue;
             }
-            // (not told for a curve without a hull: read midway alone)
+            // (not told for a curve without a hull, or one that takes too many pieces: read midway
+            // alone. A pocket lower than ten of the tolerance passes)
             let parts = ignored(first_off(k, a, [from, t], &[b], 10.0 * tol))?.flatten();
             if parts.is_none() {
                 at_corner = true;

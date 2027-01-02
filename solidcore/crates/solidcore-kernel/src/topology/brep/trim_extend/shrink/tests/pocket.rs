@@ -169,16 +169,20 @@ fn a_pocket_before_the_first_point_off_the_line_is_not_lost() {
 
 /// The side runs back along y = 10 to t = 0.46, x = 15.4, and rises from there to (10, 12),
 /// 2 ((t - 0.46) / 0.54)^3 over the line: 2 (5.4) / 4 = 2.7 lies under it. Pulled back 10, y = 0 meets it
-/// where it leaves the line by half the tolerance, 5e-6, at x = 15.4 - 5.4 (2.5e-6)^(1/3) = 15.3267, not
-/// at (20, 10) with the side run back over it: the column and that, 102.7. Whichever way the side's
-/// curve runs.
+/// just before it is off the line by the tolerance: from x = 15.4 - 5.4 (4.5e-6)^(1/3) = 15.3108 (0.9 of
+/// it) to 0.0103 more, not at (20, 10) with the side run back over it: the column and that, 102.7.
+/// Whichever way the side's curve runs; and with a bump on the way 0.8 of the tolerance high, from
+/// x = 17.9 to 17.5.
 #[test]
 fn a_side_that_leaves_the_moved_edge_is_met_where_it_does() {
     let mut k = Kernel::default();
-    let knots = [0.0, 0.0, 0.0, 0.0, 0.46, 1.0, 1.0, 1.0, 1.0];
-    for side in [1.0, -1.0] {
-        for run_back in [false, true] {
-            let mut top = back(&knots, &[(4, 2.0)], side);
+    let plain = vec![0.0, 0.0, 0.0, 0.0, 0.46, 1.0, 1.0, 1.0, 1.0];
+    let bump = vec![
+        0.0, 0.0, 0.0, 0.0, 0.21, 0.22, 0.23, 0.24, 0.25, 0.46, 1.0, 1.0, 1.0, 1.0,
+    ];
+    for (knots, up) in [(plain, vec![(4, 2.0)]), (bump, vec![(4, 1.2e-5), (9, 2.0)])] {
+        for (side, run_back) in [(1.0, false), (1.0, true), (-1.0, false), (-1.0, true)] {
+            let mut top = back(&knots, &up, side);
             if run_back {
                 top = turned(&k, top);
             }
@@ -186,12 +190,53 @@ fn a_side_that_leaves_the_moved_edge_is_met_where_it_does() {
             let e = edge_at(&k, &b, [side * 5.0, 0.0, 0.0]);
             let mut out = shrink_trim(&mut k, &b, f, &[e], 10.0).unwrap();
             let a = area(&k, &mut out.brep, out.face);
-            assert!((a - 102.7).abs() < 1e-5, "{side} {run_back}: {a}");
+            assert!((a - 102.7).abs() < 1e-5, "{up:?} {side} {run_back}: {a}");
             let r = bounds(&out.brep);
             let far = if side > 0.0 { r[2] } else { -r[0] };
-            assert!((far - 15.3267).abs() < 0.001, "{side} {run_back}: {r:?}");
+            assert!(
+                far > 15.31 && far < 15.322,
+                "{up:?} {side} {run_back}: {r:?}"
+            );
             assert_eq!(out.brep.edge_list().len(), 5, "{side} {run_back}");
             assert!(out.added.is_empty());
+        }
+    }
+}
+
+/// The L's inner corner filleted by radius r, its column 10 wide and 10 higher than the fillet: y = 0
+/// pulled back 10 lies on the inner side and meets the fillet where that starts, at x = 10 + r, tangent to
+/// it. The fillet is within the tolerance of the line for sqrt(2e-5 r) from there, 0.14 for r = 1000,
+/// and no stretch along it: 10 (r + 10) + r^2 (1 - pi/4) is left, out to that corner.
+#[test]
+fn a_fillet_that_starts_on_the_moved_edge_is_met_at_its_start() {
+    let mut k = Kernel::default();
+    for r in [1.0, 1000.0] {
+        for (side, run_back) in [(1.0, false), (1.0, true), (-1.0, false), (-1.0, true)] {
+            let (x, y) = (10.0 + r, 20.0 + r);
+            let line = |p: [f64; 2], q: [f64; 2]| flat([side * p[0], p[1]], [side * q[0], q[1]]);
+            let from = if side > 0.0 { 180.0 } else { 270.0 };
+            let mut round = arc(side * x, x, r, from, from + 90.0);
+            if run_back {
+                round = turned(&k, round);
+            }
+            let outline = vec![
+                line([0.0, 0.0], [x + 9.0, 0.0]),
+                line([x + 9.0, 0.0], [x + 9.0, 10.0]),
+                line([x + 9.0, 10.0], [x, 10.0]),
+                round,
+                line([10.0, x], [10.0, y]),
+                line([10.0, y], [0.0, y]),
+                line([0.0, y], [0.0, 0.0]),
+            ];
+            let (b, f) = holed(&mut k, outline, vec![]);
+            let e = edge_at(&k, &b, [side * 5.0, 0.0, 0.0]);
+            let mut out = shrink_trim(&mut k, &b, f, &[e], 10.0).unwrap();
+            let at = bounds(&out.brep);
+            let far = if side > 0.0 { at[2] } else { -at[0] };
+            assert!((far - x).abs() < 1e-9, "{r} {side} {run_back}: {far}");
+            let want = 10.0 * x + r * r * (1.0 - PI / 4.0);
+            let a = area(&k, &mut out.brep, out.face);
+            assert!((a - want).abs() < 1e-8 * want, "{r} {side} {run_back}: {a}");
         }
     }
 }
