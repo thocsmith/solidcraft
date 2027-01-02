@@ -4604,9 +4604,10 @@ fn knot_windows_reopen_in_a_part_whose_move_is_not_captured() {
     }
 }
 
-/// [`wavy_sheet`] with one more knot, at U 1/3, which the window shows as 0.333333, and a point of
-/// the face on it.
-fn wave_with_a_knot_at_a_third() -> (SolveApp, Vec3) {
+/// [`wavy_sheet`] with one more knot, at U 1/3, which the window shows as 0.333333, and the face
+/// picked on it. The pick is exact: `face_sel` measures to the drawn triangles, which a curved face
+/// leaves by more than it allows for a spline.
+fn wave_with_a_knot_at_a_third() -> (SolveApp, Sel) {
     let mut app = wavy_sheet();
     let params = json!({"body": "Sheet", "face": [30, 5, 20], "direction": "u", "value": 1.0 / 3.0});
     app.session.execute("surface.insert_knot", &params).unwrap();
@@ -4615,7 +4616,7 @@ fn wave_with_a_knot_at_a_third() -> (SolveApp, Vec3) {
         let state = crate::open_meshing::session_world(&app.session);
         solidcraft_engine::kernel::query::Query::of(&state.body(&body).unwrap().body).face_point(index, [1.0 / 3.0, 20.0]).unwrap()
     };
-    (app, on)
+    (app, Sel::Face { body, index, point: on })
 }
 
 /// A knot whose digits the window rounds is raised by typing what it reads, or by a click on it,
@@ -4625,15 +4626,14 @@ fn insert_knot_raises_a_knot_shown_rounded() {
     use crate::dialogs_surface::Surf;
     let third = 1.0 / 3.0;
     for (typed, v, value) in [("", 0, third), ("0.333333", 0, third), ("0,333333", 0, third), ("0.3333", 0, 0.3333), ("0.333333", 1, 0.333_333)] {
-        let (mut app, on) = wave_with_a_knot_at_a_third();
-        let face = crate::dialogs::face_sel(&app.session, on).unwrap();
-        let mut d = start(&mut app, vec![face.clone()], "surface.insert_knot");
+        let (mut app, face) = wave_with_a_knot_at_a_third();
+        let mut d = start(&mut app, vec![face], "surface.insert_knot");
         let Kind::Surface(Surf::InsertKnot { direction, position, .. }) = &mut d.kind else { panic!("expected the Insert Knot dialog") };
         (*direction, *position) = (v, typed.into());
         assert_eq!(apply_commands(&app, &d).unwrap()[0].1["value"], json!(value), "{typed:?} along {v}");
         if v == 0 && typed != "0.3333" {
             crate::dialogs::run_dialog(&mut app, &d).unwrap();
-            let face = crate::dialogs::face_sel(&app.session, on).unwrap();
+            let face = crate::dialogs::face_sel(&app.session, Vec3::new(30.0, 5.0, 20.0)).unwrap();
             let knots = crate::face_knots::read(&app.session, Some(&face)).unwrap().unwrap();
             assert_eq!(knots.inside[0], [(third, 2), (1.0, 3), (2.0, 3)], "{typed:?}: the same knot twice");
         }
