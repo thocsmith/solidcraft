@@ -252,6 +252,7 @@ pub use features::head_counterbore;
 pub use features::head_countersink;
 pub use features::joinable_body;
 pub(crate) use features::loft_centerline_curves;
+pub(crate) use features::loft_closes;
 pub(crate) use features::loft_connectors_form;
 pub(crate) use features::loft_face_form;
 pub(crate) use features::loft_handles;

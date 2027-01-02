@@ -241,3 +241,32 @@ fn closing_a_surface_loft_leaves_its_connectors_and_end_angles_out() {
         assert!(closed && connectors.is_empty() && leave.iter().all(Option::is_none), "{name}");
     }
 }
+
+/// A closed solid loft, made by a script, has no outlines on the canvas while it is edited: the Loft
+/// window has no Closed switch and does not say `closed`, so the loft stays closed, and a right-click
+/// offers no Add Connector, which it would refuse. An open one has them.
+#[test]
+fn editing_a_closed_solid_loft_offers_no_connector_on_its_sections() {
+    for closed in [false, true] {
+        let mut h = Harness::new();
+        h.app.preferences.right_click_confirms = false;
+        ring(&mut h);
+        let sections: Vec<Value> = ["C0", "C1", "C2", "C3"].map(|name| json!({"sketch": name, "profiles": "all"})).into();
+        h.app.run("solid.loft", json!({"sections": sections, "closed": closed, "name": "Ring"})).unwrap();
+        h.frames(4);
+        let before = saved(&h, "Ring");
+        assert!(matches!(before, FeatureKind::Loft { closed: kept, .. } if kept == closed), "{before:?}");
+        h.step(&json!({"call":"ui.view","params":{"view":"iso"}})).unwrap();
+        h.frames(30);
+        edit(&mut h, "Ring");
+        ok(&mut h);
+        assert_eq!(saved(&h, "Ring"), before, "an edit that changes nothing keeps it as it was");
+        edit(&mut h, "Ring");
+        h.frames_after_preview(2);
+        assert_eq!(handle_at("loft.outline.0").is_none(), closed, "closed: {closed}");
+        // The middle of the first circle's outline, where the open loft's handle is.
+        let place = if closed { json!({"world": [45, 0, 0]}) } else { json!({"handle": "loft.outline.0"}) };
+        h.step(&json!({"click": place, "button": "right"})).unwrap();
+        assert_eq!(h.app.menu.target == crate::context_menu::Target::LoftOutline, !closed, "closed: {closed}");
+    }
+}

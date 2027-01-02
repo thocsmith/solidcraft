@@ -10852,6 +10852,13 @@ impl Session {
         cmd::loft_handles(self, command, params, edited, at)
     }
 
+    /// Whether the loft [`Session::loft_handles_editing`] is asked about closes back onto its first
+    /// section (#34056): as `params` say, or as `edited` is stored where they leave `closed` out.
+    #[must_use]
+    pub fn loft_closes(&self, edited: Option<&str>, command: &str, params: &serde_json::Value) -> bool {
+        cmd::loft_closes(self, command, params, edited)
+    }
+
     /// [`Session::loft_handles`] of the existing loft or surface loft named `feature`, as it is
     /// stored, read against the model after it is built.
     pub fn loft_handles_of(&self, feature: &str) -> Result<doc::LoftHandles> {

@@ -11994,6 +11994,19 @@ pub(crate) fn loft_shape_params(p: &Value, cmd: &str, count: usize) -> Result<(V
     Ok((connectors, leave))
 }
 
+/// The loft `edited` names, as an edit finds it: of the active component first (`timeline.redefine`).
+fn edited_loft<'a>(s: &'a Session, edited: Option<&str>) -> Option<&'a solidcraft_doc::Feature> {
+    edited.and_then(|name| s.doc.resolve_feature_name_in(name, s.active_component).ok())
+}
+
+/// Whether the loft `command` would make with `params` closes back onto its first section (#34056),
+/// where they redefine `edited`: as they say, or, where they do not, as that loft is stored
+/// ([`super::edit::stays_closed`]).
+pub(crate) fn loft_closes(s: &Session, command: &str, params: &Value, edited: Option<&str>) -> bool {
+    params.get("closed").and_then(Value::as_bool).unwrap_or(false)
+        || edited_loft(s, edited).is_some_and(|old| super::edit::stays_closed(&old.kind, command, params))
+}
+
 /// What the app draws to edit a loft's shape (#16528, [`solidcraft_doc::loft_handles`]): for the
 /// loft `command` (`solid.loft` or `surface.loft`) would make with `params`, worked out on a
 /// scratch copy of the session, so a dialog's preview and an existing feature's parameters both
@@ -12009,8 +12022,7 @@ pub(crate) fn loft_handles(
     edited: Option<&str>,
     at: Option<&solidcraft_doc::LoftHandleAt>,
 ) -> Result<solidcraft_doc::LoftHandles> {
-    // (the feature the edit itself finds, of the active component first: `timeline.redefine`)
-    let old = edited.and_then(|name| s.doc.resolve_feature_name_in(name, s.active_component).ok());
+    let old = edited_loft(s, edited);
     let mut given = params.clone();
     if old.is_some_and(|old| super::edit::stays_closed(&old.kind, command, params))
         && let Some(given) = given.as_object_mut()

@@ -716,8 +716,10 @@ pub(crate) fn show(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, p
     };
     // A loft along a centerline or a closed one has no handles: the ones drawn for the loft before
     // the type was set to Centerline or Closed was turned on go, so none is left on the canvas that
-    // the loft would not take.
-    if asked.params.get("centerline").is_some_and(|c| !c.is_null()) || asked.params.get("closed").and_then(Value::as_bool).unwrap_or(false) {
+    // the loft would not take. (The Loft dialog has no switch for it: an edit there keeps a closed
+    // loft closed without saying so.)
+    let along_centerline = asked.params.get("centerline").is_some_and(|c| !c.is_null());
+    if along_centerline || app.session.loft_closes(asked.edited.as_deref(), &asked.command, &asked.params) {
         d.loft_shape.drag = None;
         d.loft_shape.shown = None;
         d.loft_shape.asked = None;
