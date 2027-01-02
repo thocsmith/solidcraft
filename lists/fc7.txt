@@ -1,4 +1,0 @@
-ops-corner|sc|cargo test -p solidcore-ops --test ops -- blend_crossing::rounds_built_in_turns blend::auto_turns blend::mitre_first_turns
-eng-32435|root|cargo test -p solidcraft-engine --lib -- surface_fillet a_surface_fillet_saved tests::blend_fit::a_sheet tests::blend_fit::a_mitred_corner
-clip-sc|sc|cargo clippy -p solidcore-blend -p solidcore-ops --all-targets -- -D warnings
-fmt-sc|sc|cargo fmt --all --check
