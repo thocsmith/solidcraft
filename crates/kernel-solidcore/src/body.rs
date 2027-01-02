@@ -1346,6 +1346,37 @@ fn read_centroid(found: solidcore_ops::Result<solidcore_ops::FaceCentroid>) -> R
 /// Most pairs of pieces [`Body::apart_by`] splits before it gives the question up.
 const APART_SPLITS: usize = 1 << 13;
 
+/// What a blend built in several steps, each on the body the one before it made, hands on from one
+/// step to the next, so the body the last step made is given as what all of them made.
+#[derive(Default)]
+pub(crate) struct StepsTaken {
+    any: bool,
+    /// The steps' histories composed, over the body the first was given.
+    history: Option<crate::history::History>,
+    /// The first corner a step mitred ([`Body::mitred_turn`]).
+    mitred: Option<crate::MitredTurn>,
+}
+
+impl StepsTaken {
+    /// The next step, which made `step`.
+    pub(crate) fn add(&mut self, step: &Body) {
+        self.history = match (self.any, step.history(), self.history.take()) {
+            (false, Some(h), _) => Some(h.clone()),
+            (true, Some(outer), Some(inner)) => outer.clone().substituted(0, &inner).ok(),
+            _ => None,
+        };
+        self.any = true;
+        if self.mitred.is_none() {
+            self.mitred = step.mitred_turn().cloned();
+        }
+    }
+
+    /// `last`, the body the last step made, as what the steps made of `body`.
+    pub(crate) fn made(self, last: Body, body: &Body) -> Body {
+        last.with_checked_history(self.history, &crate::record::counts(&[body])).with_mitred_turn(self.mitred)
+    }
+}
+
 impl Body {
     /// Whether this body's lazily placed record has been moved: a placement's geometry was
     /// needed exactly ([`crate::ops::transform_matrix`]). Derived from the move's own state, so

@@ -27,7 +27,7 @@ use solidcore::EntityRef;
 
 use super::{
     blend_expect, blend_impl_in, done, picked_on, untagged, Asked, Blend, BlendOptions, Blended,
-    Corners, EdgeTurn, InTurn, Picked, SplitEnds, TurnMade, PICKED_ID, TURN_MADE_ID,
+    Corners, EdgeTurn, InTurn, Picked, SplitEnds, StepsMade, TurnMade, PICKED_ID, TURN_MADE_ID,
 };
 use crate::body::{Body, Expect};
 use crate::boolean::{boolean_with, BooleanOp};
@@ -352,12 +352,7 @@ pub(super) fn blend_ending_under_a_wall(
     if !body.take_from_unchanged(&out, seen) {
         return Err(Error::ChangedMeanwhile);
     }
-    Ok(Some(Blended {
-        dropped: vec![false; edges.len()],
-        holes: Vec::new(),
-        made,
-        mitred: None,
-    }))
+    Ok(Some(made.blended(edges.len())))
 }
 
 /// What [`build`] builds from: the copy of the body, the kernel's plan, the edges to round (by
@@ -385,7 +380,7 @@ fn build(
     options: BlendOptions,
     expect: Expect,
     split: SplitEnds,
-) -> Result<Option<(Body, Vec<usize>)>> {
+) -> Result<Option<(Body, StepsMade)>> {
     let Laid {
         snapshot,
         plan,
@@ -496,6 +491,7 @@ fn build(
         split,
     )?;
     mark_made(&rounded, &made.made)?;
+    let mitred = made.mitred;
     let Some(taken) = bool_op(lowered, rounded, BooleanOp::Subtract, options)? else {
         return Ok(None);
     };
@@ -586,5 +582,11 @@ fn build(
     if !valid || made.is_empty() || after.partial_cmp(&before) != Some(std::cmp::Ordering::Less) {
         return Ok(None);
     }
-    Ok(Some((out, made)))
+    Ok(Some((
+        out,
+        StepsMade {
+            faces: made,
+            mitred,
+        },
+    )))
 }

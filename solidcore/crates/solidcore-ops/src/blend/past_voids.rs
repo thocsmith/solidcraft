@@ -14,6 +14,7 @@ use solidcore_record::brep as rec;
 
 use super::{
     blend_expect, blend_impl_in, done, edge_point, Blend, BlendOptions, Corners, InTurn, SplitEnds,
+    StepsMade,
 };
 use crate::body::attribute_copies;
 use crate::session::with_body;
@@ -309,7 +310,7 @@ pub(super) fn blend_past_voids(
     edges: &[usize],
     each: &[f64],
     options: BlendOptions,
-) -> Result<Option<Vec<usize>>> {
+) -> Result<Option<StepsMade>> {
     if each.len() != 1 && each.len() != edges.len() {
         return Ok(None);
     }
@@ -405,7 +406,7 @@ pub(super) fn blend_past_voids(
         judge: None,
         ..options
     };
-    let made = match blend_impl_in(
+    let (made, mitred) = match blend_impl_in(
         &filled,
         None,
         kind,
@@ -418,7 +419,7 @@ pub(super) fn blend_past_voids(
         InTurn::Yes,
         SplitEnds::No,
     ) {
-        Ok(made) => made.made,
+        Ok(made) => (made.made, made.mitred),
         Err(e @ (Error::Cancelled | Error::OutOfFuel { .. } | Error::ChangedMeanwhile)) => {
             return Err(e)
         }
@@ -474,7 +475,10 @@ pub(super) fn blend_past_voids(
     if !body.take_from_unchanged(&out, seen) {
         return Err(Error::ChangedMeanwhile);
     }
-    Ok(Some(made))
+    Ok(Some(StepsMade {
+        faces: made,
+        mitred,
+    }))
 }
 
 #[cfg(test)]

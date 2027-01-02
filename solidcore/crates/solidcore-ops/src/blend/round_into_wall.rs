@@ -72,7 +72,7 @@
 //! stays clear of, a groove's side.
 
 use solidcore::blend::blend_refusal::chain_continuation;
-use solidcore::blend::fillet_executive::session::BAND_CHAIN_TANGENCY;
+use solidcore::blend::fillet_executive::session::{MitredTurn, BAND_CHAIN_TANGENCY};
 use solidcore::blend::round_into_wall::{
     any_on_an_edge, edge_samples, end_points, join_pieces, on_feet, on_picked, picked_points, plan,
     plan_bores, plan_on_spheres, run_no_further, sphere_faces, turns, SphereWall, WallColumn,
@@ -85,7 +85,7 @@ use solidcore::{EntityRef, Vec3};
 
 use super::{
     blend_expect, blend_impl_in, done, edge_point, left_sharp_before, Blend, BlendOptions, Corners,
-    InTurn, SplitEnds,
+    InTurn, SplitEnds, StepsMade,
 };
 use crate::body::Expect;
 use crate::session::{read_body, with_body};
@@ -98,8 +98,8 @@ const INTO_WALL_MADE_ID: u64 = ids::USER_1 - 9;
 
 /// What [`blend_into_walls`] made of a blend the kernel plans.
 pub(super) enum IntoWalls {
-    /// Built: the faces the blend made, by index in the result's face list.
-    Made(Vec<usize>),
+    /// Built.
+    Made(StepsMade),
     /// (tangency-labs/solidcraft#18424) Not built at this size, where a wall's foot is left
     /// open, and a smaller size is the answer (the step is built from the blend of the
     /// narrowing face on the part without its walls, which builds below some size): one of
@@ -170,8 +170,8 @@ struct Found {
 
 /// What [`blend_through`] made of a blend.
 enum Through {
-    /// Built.
-    Made,
+    /// Built, with the first corner it mitred ([`super::Blended::mitred`]).
+    Made(Option<MitredTurn>),
     /// Refused as too large for the faces beside its edges: the kernel's reason and the
     /// middle of the edge it was found for, where it gives them.
     TooLarge {
@@ -299,10 +299,10 @@ fn blend_through(
     if found.stops && !matches!(steps.pieces, Pieces::All) {
         let first = on.copy()?;
         match blend_edges(&first, &found.at, blend, steps)? {
-            Through::Made => {
+            Through::Made(mitred) => {
                 if !sharp(&first)? {
                     on.take_from(&first);
-                    return Ok(Through::Made);
+                    return Ok(Through::Made(mitred));
                 }
             }
             refused => {
@@ -357,7 +357,7 @@ fn blend_through(
         return Ok(Through::Refused);
     }
     match blend_edges(on, &every, blend, steps)? {
-        Through::Made if sharp(on)? => Ok(Through::Refused),
+        Through::Made(_) if sharp(on)? => Ok(Through::Refused),
         made => Ok(made),
     }
 }
@@ -438,7 +438,7 @@ fn blend_edges(on: &Body, at: &[usize], blend: usize, steps: Steps<'_>) -> Resul
         ..
     } = steps;
     let sizes = vec![size; at.len()];
-    let blended = match blend_impl_in(
+    let (blended, mitred) = match blend_impl_in(
         on,
         None,
         kind,
@@ -451,7 +451,7 @@ fn blend_edges(on: &Body, at: &[usize], blend: usize, steps: Steps<'_>) -> Resul
         in_turn,
         split,
     ) {
-        Ok(made) => made.made,
+        Ok(made) => (made.made, made.mitred),
         Err(e @ (Error::Cancelled | Error::OutOfFuel { .. })) => return Err(e),
         // a blend that failed, whatever size it was given since (#10843): the wall is not why.
         // Pinned by `a_slanted_end_of_a_rounded_slope_rounds_at_every_size`
@@ -491,7 +491,7 @@ fn blend_edges(on: &Body, at: &[usize], blend: usize, steps: Steps<'_>) -> Resul
         }
         Ok(Ok::<_, Error>(()))
     })??;
-    Ok(Through::Made)
+    Ok(Through::Made(mitred))
 }
 
 /// The convex blend `kind` of `each` (one size) on the edges at `edges` of `body` (through
@@ -823,7 +823,7 @@ fn into_planned_walls(
         return Ok(None);
     };
     let ends = ends.as_deref();
-    let take = |out: &Body, made: Vec<usize>| {
+    let take = |out: &Body, made: StepsMade| {
         if body.take_from_unchanged(out, seen) {
             Ok(Some(IntoWalls::Made(made)))
         } else {
@@ -872,7 +872,7 @@ fn into_planned_walls(
         };
         let out = snapshot.copy()?;
         let rim = through(&order.before);
-        let Through::Made =
+        let Through::Made(mitred) =
             blend_through(&out, snapshot, &rim, usize::MAX, tolerance, steps, None)?
         else {
             return Ok(None);
@@ -886,7 +886,7 @@ fn into_planned_walls(
         return match blend_into_walls(
             &out, None, kind, &at, &sizes, options, no_room, split, last, pieces,
         )? {
-            Some(IntoWalls::Made(made)) => take(&out, made),
+            Some(IntoWalls::Made(made)) => take(&out, made.after(mitred)),
             other => Ok(other),
         };
     }
@@ -1187,8 +1187,8 @@ struct Steps<'a> {
 
 /// What [`build`] made of the planned columns.
 enum Built {
-    /// The body built, and the faces the blend made, by index in its face list.
-    Made(Box<Body>, Vec<usize>),
+    /// The body built, and what the blends made of it.
+    Made(Box<Body>, StepsMade),
     /// (tangency-labs/solidcraft#18424) Not built, a wall's foot left open on its cylinder:
     /// one of the blends is refused as too large (the kernel's reason, where it gives one),
     /// or the walls carried on take back all that one of the blends on the part without them
@@ -1490,6 +1490,7 @@ fn build(
         },
         ..steps
     };
+    let mut mitred = None;
     for (blend, set) in first.iter().enumerate() {
         let Some(&at) = set.mids.first() else {
             return Ok(None);
@@ -1503,7 +1504,7 @@ fn build(
             inner,
             Some(columns),
         )? {
-            Through::Made => {}
+            Through::Made(corner) => mitred = mitred.or(corner),
             // (SolidCraft #18424) too large without the walls, so too large with them: the
             // kernel's reason kept
             Through::TooLarge { why, .. } if open => {
@@ -1573,7 +1574,7 @@ fn build(
             ..inner
         };
         match blend_through(&out, snapshot, second, first.len(), tolerance, after, None)? {
-            Through::Made => {}
+            Through::Made(corner) => mitred = mitred.or(corner),
             // too large on the body with its walls: the kernel's reason kept, and its edge.
             // Beside loops alone, the refusal the blend had with its walls stands
             Through::TooLarge { .. } if !open => return Ok(None),
@@ -1639,7 +1640,7 @@ fn build(
         }
         Ok(Ok(Some(made)))
     })??;
-    Ok(made.map(|made| Built::Made(Box::new(out), made)))
+    Ok(made.map(|faces| Built::Made(Box::new(out), StepsMade { faces, mitred })))
 }
 
 #[cfg(test)]
