@@ -20,7 +20,7 @@ use super::{unsupported, OP};
 /// Most halvings of one knot span.
 pub(super) const MAX_HALVINGS: usize = 50;
 /// Most pieces one edge is taken in (a resource bound).
-pub(super) const MAX_PIECES: usize = 1 << 14;
+const MAX_PIECES: usize = 1 << 14;
 /// The part of the tolerance a piece may reach over and count as level.
 pub(super) const LEVEL: f64 = 0.25;
 
@@ -86,13 +86,13 @@ pub(super) fn spans(c: &Curve, lo: f64, hi: f64) -> Result<Vec<Piece>> {
         .collect())
 }
 
-/// The two halves of a piece, the `taken`-th looked at.
+/// The two halves of a piece, the `taken`-th looked at of `most`.
 ///
 /// # Errors
 ///
 /// `Unsupported` where the pieces run out, and where a span was halved as often as it can be.
-pub(super) fn halves(([a, z], depth): Piece, taken: usize) -> Result<[Piece; 2]> {
-    if taken >= MAX_PIECES {
+pub(super) fn halves(([a, z], depth): Piece, taken: usize, most: usize) -> Result<[Piece; 2]> {
+    if taken >= most {
         return Err(unsupported(
             "an edge next to it is too long, or bends too much, to be followed within the tolerance",
         ));
@@ -133,7 +133,7 @@ pub(super) fn rises_past(
         let [low, high] = heights.over(piece.0)?;
         let clear = high <= tol || high - low <= LEVEL * tol;
         if !clear {
-            pieces.extend(halves(piece, taken)?);
+            pieces.extend(halves(piece, taken, MAX_PIECES)?);
         }
     }
     Ok(false)
@@ -170,7 +170,7 @@ pub(super) fn comes_back(
         let [low, high] = heights.over(piece.0)?;
         let settled = high - low <= LEVEL * tol || heights.one_way(piece.0)?;
         if !settled {
-            let [mut next, mut last] = halves(piece, taken)?;
+            let [mut next, mut last] = halves(piece, taken, MAX_PIECES)?;
             if backward {
                 std::mem::swap(&mut next, &mut last);
             }

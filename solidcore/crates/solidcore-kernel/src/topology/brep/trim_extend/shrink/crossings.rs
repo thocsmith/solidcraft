@@ -23,7 +23,7 @@ use crate::nurbs::certificate::{turns, Turns, MAX_TURN_PIECES};
 use crate::surface::extend::ExtendRefusal;
 use crate::topology::EdgeId;
 
-use super::along::first_off;
+use super::along::stays_near;
 use super::{meetings, too_far, unsupported, NewCurve, Use, OP};
 
 /// The pieces each knot span of an edge is looked at in: for how it bends, for whether it
@@ -177,7 +177,7 @@ fn apart(k: &Kernel, a: &Curve, b: &Curve, tol: f64) -> Result<bool> {
 
 /// Whether `a` and `b` meet anywhere but at the `corners` they share: a meeting at a corner, or
 /// one the two run together to from it, is the corner's: tangent there, within the tolerance of each
-/// other midway, and nowhere on the way found farther apart than ten of it ([`first_off`]; two that
+/// other midway, and nowhere on the way found farther apart than ten of it ([`stays_near`]; two that
 /// part and come back, a pocket between them, do meet again).
 pub(super) fn crosses(
     k: &Kernel,
@@ -222,8 +222,7 @@ pub(super) fn crosses(
             }
             // (not told for a curve without a hull, or one that takes too many pieces: read midway
             // alone. A pocket lower than ten of the tolerance passes)
-            let parts = ignored(first_off(k, a, [from, t], &[b], 10.0 * tol))?.flatten();
-            if parts.is_none() {
+            if ignored(stays_near(k, a, [from, t], b, 10.0 * tol))?.unwrap_or(true) {
                 at_corner = true;
                 break;
             }
