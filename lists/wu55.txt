@@ -1,8 +1,0 @@
-ui-w3ext2|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- extend_ surface_extend pick_values length_input accessory pick_boxes_open_under boundary_curves trim_dialog
-scen-w3ext2|root|cargo test -p solidcraft-ui-egui --test scenarios --no-fail-fast -- surface_extend boundary
-i18n-w3ext2|root|cargo test -p solidcraft-ui-text --no-fail-fast
-clip-w3ext2|root|cargo clippy -p solidcraft-ui-egui --all-targets -- -D warnings
-fmt-w3ext2|root|cargo fmt --all -- --check
-lists-w3ext2|root|cargo xtask lists
-textids-w3ext2|root|cargo xtask ui-text-ids
-i18nx-w3ext2|root|cargo xtask i18n
