@@ -89,13 +89,21 @@ fn sectioned() -> bool {
     return length(u.clip[0].xyz) > 0.5;
 }
 @group(0) @binding(0) var<uniform> u: U;
-// The scene's colours, 2048 entries to a row: an Rg32Uint texture rather than a storage buffer,
+// The scene's colours, 2048 entries to a row: an Rgba32Uint texture rather than a storage buffer,
 // so the viewport draws on WebGL2 (which has no storage buffers) as well. Each entry is the
-// colour's bytes, then 1 + the section hatch of the body it colours (0: the cap's own).
+// colour's bytes, then 1 + the section hatch of the body it colours (0: the cap's own), then
+// the bytes of the colour a section cuts that body in (0: the entry's own).
 @group(0) @binding(1) var pal: texture_2d<u32>;
 
 fn palette_entry(i: u32) -> vec2<u32> {
     return textureLoad(pal, vec2<i32>(i32(i & 2047u), i32(i >> 11u)), 0).xy;
+}
+
+/// The colour a section cuts what entry `i` (`e`) colours in, as `cap_color` reads it: the
+/// colour's three bytes, the top byte clear.
+fn cut_word(i: u32, e: vec2<u32>) -> u32 {
+    let cut = textureLoad(pal, vec2<i32>(i32(i & 2047u), i32(i >> 11u)), 0).z;
+    return select(cut, e.x, cut == 0u) & 0x00ffffffu;
 }
 
 // The rigid motions bodies are drawn moved by (`motions.rs`): three texels a slot, the rows of
@@ -237,6 +245,9 @@ struct TOut {
     // sphere about it; 0 for every vertex shader that gives none), and its direction.
     @location(6) @interpolate(flat) turn_at: vec4<f32>,
     @location(7) @interpolate(flat) turn_along: vec3<f32>,
+    // The colour a section cuts the body in (`cut_word`), with `HOVER_FLAG` over it for a
+    // placement of a hovered body.
+    @location(8) @interpolate(flat) cut: u32,
 };
 
 /// A built triangle's vertex: its value word is an f32's bits, or all ones for none
@@ -270,6 +281,7 @@ fn tri_vertex(local: vec3<f32>, n: vec3<f32>, c: u32) -> TOut {
     let t = turn_of(c);
     o.turn_at = vec4<f32>(placed_by(m, t.at.xyz), t.at.w);
     o.turn_along = turned_by(m, t.along);
+    o.cut = cut_word(c, e);
     return o;
 }
 
@@ -310,6 +322,7 @@ fn vs_tri_inst(
     o.n = turned_by(m, pn);
     o.c = placement_color(word, e);
     o.h = finish_h(c, e.y & 255u);
+    o.cut = cut_word(c, e) | (word & HOVER_FLAG);
     o.wp = wp;
     // shortcut: no turn axis (a copy's brushing picks a world axis), since the palette's axis is
     // in the first copy's frame; move it from the definition's frame if copies of turned metal
@@ -328,6 +341,7 @@ struct FOut {
     @location(0) rp: vec3<f32>,
     @location(1) c: vec4<f32>,
     @location(2) @interpolate(flat) h: u32,
+    @location(3) @interpolate(flat) cut: u32,
 };
 
 @vertex
@@ -348,6 +362,7 @@ fn vs_tri_inst_flat(
     o.rp = wp - u.eye.xyz;
     o.c = placement_color(word, e);
     o.h = finish_h(c, e.y & 255u);
+    o.cut = cut_word(c, e) | (word & HOVER_FLAG);
     return o;
 }
 
@@ -364,6 +379,7 @@ fn flat_fragment(i: FOut, front: bool) -> TOut {
     o.n = n;
     o.c = i.c;
     o.h = i.h;
+    o.cut = i.cut;
     o.wp = i.rp + u.eye.xyz;
     return o;
 }
@@ -572,9 +588,12 @@ fn screen_px(pos: vec4<f32>) -> vec2<f32> {
 /// The cut face in its body's colour ("from component" colouring), tinted toward the cap colour
 /// so it reads as a cut, hatched at the angle of the plane it lies on; by part, toward the body's
 /// own hatch colour, a turned part's stripes a quarter turn round. With the hatch off (`u.cap.a`
-/// 0), plain in the body's own colour.
+/// 0), plain in the body's own colour. The body's, whatever colour the face drawn here has: which
+/// far face that is changes with the view.
 fn cap_color(i: TOut) -> vec4<f32> {
-    if (u.cap.a < 0.5) { return out_color(vec4<f32>(i.c.rgb, 1.0)); }
+    var body_rgb = unpack_color(i.cut).rgb;
+    if ((i.cut & HOVER_FLAG) != 0u) { body_rgb += u.tint.rgb; }
+    if (u.cap.a < 0.5) { return out_color(vec4<f32>(body_rgb, 1.0)); }
     var tint = u.cap.rgb;
     var s = u.plane_hatch[min(kept_span(i.wp).k, 5u)].xy;
     if ((i.h & 255u) > 0u) {
@@ -582,7 +601,7 @@ fn cap_color(i: TOut) -> vec4<f32> {
         tint = u.hatch[min(k >> 1u, 2u)].rgb;
         if ((k & 1u) == 1u) { s = vec2<f32>(-s.y, s.x); }
     }
-    let base = mix(i.c.rgb, tint, 0.35);
+    let base = mix(body_rgb, tint, 0.35);
     let h = fract(dot(screen_px(i.pos), s));
     return out_color(vec4<f32>(select(base, base * 0.6, h < 0.22), 1.0));
 }
@@ -665,9 +684,11 @@ fn solid_shaded(i: TOut, front: bool, k: f32, ndv: f32, fw: f32) -> vec4<f32> {
     // own pass draws it over the analysis); with every shown body selected, every face does.
     if (u.ana.x > 0.5 && length(i.n) > 0.5 && u.sel.w < 0.5) {
         if (u.ana.x > 7.5) {
+            // BEGIN THICKNESS
             if (thickness_shaded(i)) {
                 return analysis(i, k);
             }
+            // END THICKNESS
         } else if (u.ana.x < 6.5 || overhanging(i)) {
             return analysis(i, k);
         }
@@ -934,6 +955,7 @@ fn analysis(i: TOut, k: f32) -> vec4<f32> {
         let c = select(0.08, 0.95, white);
         return out_color(vec4<f32>(vec3<f32>(c), 1.0));
     }
+    // BEGIN THICKNESS
     if (u.ana.x > 7.5) {
         // Thickness Analysis: negated thickness on the curvature ramp from `ana.y` (-thick_end)
         // to `ana.z` (-min), with out-of-range regions clipped and contrast-hatched in every mode.
@@ -952,6 +974,7 @@ fn analysis(i: TOut, k: f32) -> vec4<f32> {
         let t = clamp((i.v - u.ana.y) / max(u.ana.z - u.ana.y, 1e-12), 0.0, 1.0);
         return out_color(vec4<f32>(ramp(t) * lit, 1.0));
     }
+    // END THICKNESS
     if (u.ana.x < 2.5 || u.ana.x > 6.5) {
         var c = u.ana_c[1].rgb;
         // Only over-limit pixels enter this branch for the overhang mode.
@@ -1861,7 +1884,9 @@ fn ink_pixel(i: InkOut) -> InkPixel {
     let t = select(select(0.0, 1.0, closest_b), x / max(i.line.x, 1e-6), i.line.x > 1e-6);
     let radius = mix(i.line.y, i.line.z, t);
     let draw_radius = max(radius, 0.5);
-    let alpha = i.color.a * (radius / draw_radius);
+    // The radius over the drawn radius, without dividing them: a GPU's `x / x` may round to just
+    // under 1, and a solid stroke would then be blended without writing its depth.
+    let alpha = i.color.a * min(radius * 2.0, 1.0);
     if (alpha <= 0.0) { discard; }
     if (length(vec2<f32>(i.xy.x - x, i.xy.y)) > draw_radius) { discard; }
     let depth = mix(i.depth.x, i.depth.y, t);

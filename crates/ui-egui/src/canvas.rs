@@ -176,7 +176,7 @@ pub fn anchor(app: &SolveApp, d: &Dialog) -> Option<(Vec3, Option<Vec3>)> {
         // A corner picked into a sketch window ("<sketch id>:<point id>", or a bare id when it
         // was selected outside one): the value box sits on the corner itself.
         Sel::SketchPoint { id } => (sketch_point_at(app, &st, id)?, None),
-        Sel::Body { name } => (st.body(name)?.mesh().bounds().center(), None),
+        Sel::Body { name } => (st.body(name)?.mesh_bounds().center(), None),
         // A feature picked as a whole (a pattern or mirror of features): the middle of what it
         // made, as a body sits at the middle of its box.
         Sel::Feature { id } => (crate::viewport::feature_bounds(app, *id)?.center(), None),
@@ -744,18 +744,36 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj
     }
     // While OK computes, the inputs hold what it computes: no arrow to drag, no box to type in.
     let sketch_move_id = egui::Id::unique(crate::sketch_move_ui::TRIAD_ID);
+    let cancel_triads = |ctx: &egui::Context| {
+        crate::gizmo::cancel(ctx, sketch_move_id);
+        for id in ["sc_move_triad", crate::dialogs_capture::TRIAD_ID] {
+            crate::gizmo::cancel(ctx, egui::Id::unique(id));
+        }
+    };
     if app.applying.is_some() {
-        crate::gizmo::cancel(ui.ctx(), sketch_move_id);
+        cancel_triads(ui.ctx());
+        // The dialog comes back when OK fails: a drag that was under way must not go on then.
+        if let Some(d) = app.dialog.as_mut() {
+            if matches!(d.kind, Kind::Move { .. }) {
+                crate::dialogs_move::end_drag(d);
+            }
+            crate::dialogs_capture::end_drag(d);
+        }
         return;
     }
     quick_measure_paths(app, ui, painter, proj);
     let Some(mut d) = app.dialog.take() else {
-        crate::gizmo::cancel(ui.ctx(), sketch_move_id);
+        cancel_triads(ui.ctx());
         return;
     };
     own_box_drag(ui.ctx(), d.opened);
     if matches!(d.kind, Kind::Assembly(_)) {
         crate::dialogs_assembly::overlay(app, painter, proj, &mut d);
+        app.dialog = Some(d);
+        return;
+    }
+    if let Kind::CheckBody(k) = &d.kind {
+        crate::dialogs_check_body::overlay(app, painter, proj, k);
         app.dialog = Some(d);
         return;
     }
@@ -814,17 +832,14 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj
     }
     // Capture Position: Move/Copy's triad on the part, where the feature puts it.
     if matches!(d.kind, Kind::CapturePosition(_)) {
-        if let Some(t) = crate::dialogs_capture::triad(app, &d)
-            && let Some(g) = crate::gizmo::show(
-                ui,
-                painter,
-                proj,
-                egui::Id::unique(crate::dialogs_capture::TRIAD_ID),
-                &t,
-                snap_step(app.cam.half_height(), grid_ctx),
-            )
-        {
-            crate::dialogs_capture::drag(app, &mut d, g, grid_ctx);
+        let id = egui::Id::unique(crate::dialogs_capture::TRIAD_ID);
+        if let Some(t) = crate::dialogs_capture::triad(app, &d) {
+            if let Some(g) = crate::gizmo::show(ui, painter, proj, id, &t, snap_step(app.cam.half_height(), grid_ctx)) {
+                crate::dialogs_capture::drag(app, &mut d, g, grid_ctx);
+            }
+        } else {
+            crate::gizmo::cancel(ui.ctx(), id);
+            crate::dialogs_capture::end_drag(&mut d);
         }
         app.dialog = Some(d);
         return;
@@ -853,6 +868,9 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj
                 // A click on a handle, with no drag, still shows the value it drives.
                 released = crate::dialogs_move::show_handle_value(app, &mut d, handle);
             }
+        } else {
+            crate::gizmo::cancel(ui.ctx(), triad_id);
+            crate::dialogs_move::end_drag(&mut d);
         }
         // Read the triad again after the drag, so the box follows it in the same frame. Move
         // types with no triad put the box on the picked bodies, or beside Rotate's handle
@@ -925,10 +943,14 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj
                 if spatial { crate::sketch_move_ui::triad(app, d) } else { sketch_move_triad(app, d, pivot?) }
             };
             let (mut dragged, mut released) = (false, false);
-            // An entity pick comes first, except when the anchor is being placed.
+            // An entity pick comes first, except when the anchor is being placed, and except on an
+            // arrow the curve runs along: a line under the whole arrow would leave no place to drag it by.
             let picked = d.inputs.first().map(|i| i.items.as_slice()).unwrap_or_default();
             let unpicked = match &app.viewport.hover {
-                Some(crate::viewport::Hit::SketchCurve { id, .. }) => !picked.iter().any(|s| matches!(s, Sel::SketchCurve { id: p, .. } if p == id)),
+                Some(crate::viewport::Hit::SketchCurve { sketch, id, .. }) => {
+                    !picked.iter().any(|s| matches!(s, Sel::SketchCurve { id: p, .. } if p == id))
+                        && !triad(&d).is_some_and(|t| covers_arrow(app, ui, proj, &t, *sketch, id))
+                }
                 Some(crate::viewport::Hit::SketchPoint { id, .. }) => !picked.iter().any(|s| matches!(s, Sel::SketchPoint { id: p } if p == id)),
                 _ => false,
             };
@@ -938,7 +960,7 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj
                     let step = crate::sketch_move_ui::grid_step(app, grid_ctx);
                     crate::gizmo::show_with_snap(ui, painter, proj, sketch_move_id, &t, (step > 0.0).then_some(step))
                 } else {
-                    crate::gizmo::show(ui, painter, proj, sketch_move_id, &t, snap_step(app.cam.half_height(), grid_ctx))
+                    crate::gizmo::show(ui, painter, proj, sketch_move_id, &t, crate::sketch_move_ui::arrow_step(app, grid_ctx))
                 };
                 if let Some(g) = drag {
                     dragged = !anchor_mode && crate::dialogs_move::show_handle_value(app, &mut d, g.handle);
@@ -1183,6 +1205,39 @@ pub(crate) fn sketch_move_triad(app: &SolveApp, d: &Dialog, pivot: Vec3) -> Opti
     })
 }
 
+/// How near a curve of the sketch being edited the pointer picks it (screen points).
+const SKETCH_CURVE_REACH: f32 = 8.0;
+
+/// Whether the curve `id` under the pointer runs along the arrow there, however long it is: so near
+/// the arrow's direction that, going on, its picks would take the arrow from end to end. A curve
+/// that crosses the arrow takes only a part of it.
+fn covers_arrow(app: &SolveApp, ui: &egui::Ui, proj: &Proj, t: &crate::gizmo::Triad, sketch: u64, id: &str) -> bool {
+    use solidcraft_kernel::form_maths::{pixel_component, pixel_distance};
+    // Where the handles take a press: where it began, else under the pointer.
+    let at = ui.input(|i| i.pointer.primary_down().then(|| i.pointer.press_origin()).flatten().or_else(|| i.pointer.hover_pos()));
+    let Some((p, [base, tip])) = at.and_then(|p| Some((p, crate::gizmo::arrow_at(proj, t, p)?))) else { return false };
+    let st = crate::open_meshing::session_world(&app.session);
+    let Some(ss) = st.sketch(sketch) else { return false };
+    let parts = if let Some(i) = ss.sketch.curve_index(id) {
+        crate::sketch_display::curve_sample(app, sketch, i, &ss.plane, proj).parts.clone()
+    } else if let Some(w) = ss.sketch.wire_index(id).and_then(|i| ss.sketch.wires.get(i)) {
+        vec![w.pts.clone()]
+    } else {
+        return false;
+    };
+    let nearest = parts
+        .iter()
+        .flat_map(|part| part.windows(2))
+        .filter_map(|w| proj.to_screen(w[0]).zip(proj.to_screen(w[1])))
+        .filter(|(a, b)| a != b)
+        .min_by(|(a, b), (c, d)| to_segment(p, *a, *b).total_cmp(&to_segment(p, *c, *d)));
+    // At an angle v to the arrow the curve takes 2 * reach / sin v of it.
+    nearest.is_some_and(|(a, b)| {
+        let across = pixel_component((b - a).into(), (tip - base).rot90().into()).abs();
+        across <= 2.0 * SKETCH_CURVE_REACH * pixel_distance(a.into(), b.into())
+    })
+}
+
 /// A Move/Copy Sketch Entities distance field in mm, read as the command reads it (design units).
 fn sketch_move_len(app: &SolveApp, text: &str) -> f64 {
     crate::length_input::eval(&app.session.doc, text, ValueKind::Length).ok().filter(|v| v.is_finite()).unwrap_or(0.0)
@@ -1199,7 +1254,7 @@ pub(crate) fn handle_moves_axis(handle: crate::gizmo::Handle, axis: usize) -> bo
 }
 
 /// A triad drag on Move/Copy Sketch Entities, added to the values it had when the drag began.
-fn sketch_move_drag(
+pub(crate) fn sketch_move_drag(
     app: &SolveApp,
     d: &mut Dialog,
     t: &crate::gizmo::Triad,
@@ -1224,7 +1279,7 @@ fn sketch_move_drag(
         if crate::tool_modifiers::manipulator_free() {
             return format_len(&app.session.doc, mm);
         }
-        let step = snap_step(app.cam.half_height(), grid_ctx);
+        let step = crate::sketch_move_ui::arrow_step(app, grid_ctx);
         match arrow_from {
             Some(from) => format_len_arrow_drag(&app.session.doc, from, mm, step, app.preferences.length_decimals),
             None => format_len_triad_drag(&app.session.doc, mm, step, app.preferences.length_decimals),
@@ -1899,7 +1954,7 @@ fn draw(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj: &Proj,
         let before = distance2.clone();
         // While its text does not evaluate (cleared, or a `-` typed first) there is no arrow,
         // but the box stays below the base so the typing can be finished there.
-        let ts = app.session.doc.eval(distance2, ValueKind::Length).ok().filter(|v| v.is_finite()).and_then(|l2| {
+        let ts = crate::length_input::eval(&app.session.doc, distance2, ValueKind::Length).ok().filter(|v| v.is_finite()).and_then(|l2| {
             drag_arrow(
                 &app.session.doc,
                 ui,
@@ -4214,7 +4269,8 @@ fn radius_spline_handles(
     });
     if let Some((p, u)) = near {
         crate::scenario::publish_handle("fillet_curve", p);
-        if ui.interact(egui::Rect::from_center_size(p, vec2(12.0, 12.0)), egui::Id::unique("sc_fillet_curve"), egui::Sense::click()).double_clicked()
+        if crate::motion::over_views(ui, egui::Rect::from_center_size(p, vec2(12.0, 12.0)), egui::Id::unique("sc_fillet_curve"), egui::Sense::click())
+            .double_clicked()
         {
             edit = Some(Edit::Insert(u));
         }

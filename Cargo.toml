@@ -6,7 +6,7 @@ members = ["crates/*", "crates/kernel/services", "apps/*", "xtask"]
 exclude = ["solidcore", "vendor"]
 
 [workspace.package]
-version = "0.80.0"
+version = "0.81.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.100"
@@ -186,6 +186,8 @@ sha2 = "0.10"
 # A container part's CRC-32, to check a part copied on save holds what it is saved for; already in
 # the tree through zip.
 crc32fast = "1.5"
+# A thread's CPU time on Windows through a safe API, for the tests' clock (solidcraft-testkit) only.
+cpu-time = "1"
 # Provenance: the CBOR manifest encoding (RFC 8949), COSE_Sign1 records (RFC 9052) and Ed25519
 # (RFC 8032). All pure Rust and permissive (Apache-2.0; BSD-3-Clause), so the browser build and
 # `cargo xtask licences --check` keep working.
@@ -348,6 +350,9 @@ winit = { version = "0.30", default-features = false }
 winreg = "0.56"
 wit-component = { version = "0.254", default-features = false }
 x11rb = { version = "0.13", default-features = false }
+# Whether libxkbcommon-x11 loads, asked before winit panics without it (apps/solidcraft, #45608);
+# MIT, already in the tree through winit, which makes the same check.
+xkbcommon-dl = { version = "0.4", default-features = false, features = ["x11"] }
 zbus = { version = "5", default-features = false }
 
 [workspace.lints.rust]

@@ -93,6 +93,42 @@ fn a_chamfer_ending_in_a_valley_saved_by_0_79_0_opens_as_saved() {
     holds(&mut s, "rebuilt", &[("L", 6374.0 + 1.0 / 3.0, 10)]);
 }
 
+/// #46616: `chamfer-under-a-rising-end-then-moved-0.80.0.sc`, saved by SolidCraft 0.80.0, is a box
+/// 20 x 20 cut off above the higher of the planes z = 40 + x and z = 40.05 - y / 2. Its edge at
+/// x = y = 0 ends on the second plane, which the first one rises over within 0.1 mm, and has a
+/// 2 mm chamfer. Offset Face then moves the first plane out by 0.4 mm, so that it is the higher one
+/// everywhere.
+///
+/// The box holds `400 (50 + 0.4 sqrt 2)` under it, and the chamfer takes off its triangle of 2 mm²
+/// up to it, `2 (40 + 0.4 sqrt 2) + 4 / 3`. 0.80.0 ended the chamfer on the second plane carried on,
+/// and the move built on that: 3.03 mm³ too many. The design opens with the body it was saved with
+/// and says so; it stays through Compute All, and Undo takes the right one.
+#[test]
+fn a_moved_end_of_a_chamfer_under_a_rising_face_saved_by_0_80_0_opens_as_saved() {
+    let up = 0.4 * std::f64::consts::SQRT_2;
+    let right = 400.0 * (50.0 + up) - 2.0 * (40.0 + up) - 4.0 / 3.0;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/chamfer-under-a-rising-end-then-moved-0.80.0.sc");
+    let open = || {
+        let mut s = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
+        run(&mut s, "doc.open", json!({"path": path}));
+        s
+    };
+    let mut s = open();
+    let saved = [("P", 20_146.840_837, 8)];
+    holds(&mut s, "shown as saved", &saved);
+    let said = s.settle_recheck(true).join(" ");
+    assert!(said.contains("came out differently"), "{said}");
+    holds(&mut s, "kept as saved", &saved);
+    run(&mut s, "timeline.compute_all", json!({}));
+    holds(&mut s, "computed again", &saved);
+
+    let mut s = open();
+    s.settle_recheck(true);
+    run(&mut s, "edit.undo", json!({}));
+    assert!(s.model.results.iter().all(|r| r.error.is_none()), "{:?}", s.model.results);
+    holds(&mut s, "rebuilt", &[("P", right, 7)]);
+}
+
 /// #15082: `chamfer-under-round-wall-refused-0.69.0.sc`, saved by SolidCraft 0.69.0: a plate 4 thick,
 /// x 0 to 30 and y 5 to 40, its corner at (0, 5) rounded 8, and on it a wall 8 high from y = 10, its
 /// corner rounded 5. The plate's top edge is chamfered 1 from x = 30 round the 8 to (0, 15), where
@@ -121,4 +157,28 @@ fn a_chamfer_under_a_round_wall_refused_by_0_69_0_builds_when_opened() {
     run(&mut s, "edit.redo", json!({}));
     assert!(s.model.results.iter().all(|r| r.error.is_none()), "{:?}", s.model.results);
     assert!((volume(&mut s) - rebuilt).abs() < 1e-6, "rebuilt: {} against {rebuilt}", volume(&mut s));
+}
+
+/// #43468: `round-at-a-mitre-of-cylinders-0.76.0.sc`, saved by SolidCraft 0.76.0: a stem 20 x 11 x 11
+/// from (-25, 2, 2) inside the cylinders of radius 18 about the Z and the Y axis, joined to a 19 cube
+/// from (-28, 9, 9), 8006.3558471323 mm³ in all, and a 2 mm round on the cube's edge along X at
+/// y = z = 9, which ends where the two cylinders meet. With y = 9 + u and z = 9 + v in the round's
+/// section, it takes material from x = -28 to the stem, which starts at
+/// `-sqrt(18² - (9 + max(u, v))²)`: 11.0317107497 mm³ over the section. 0.76.0 closed it on one
+/// cylinder run on over the whole end, `-sqrt(18² - (9 + u)²)`: 10.8885437863.
+/// The design opens as saved, the note says P came out differently, and Undo shows the right round.
+#[test]
+fn a_round_at_a_mitre_of_two_cylinders_saved_by_0_76_0_opens_as_saved() {
+    let sharp = 8_006.355_847_132_3;
+    let (saved, rebuilt) = (sharp - 10.888_543_786_3, sharp - 11.031_710_749_7);
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/round-at-a-mitre-of-cylinders-0.76.0.sc");
+    let mut s = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
+    run(&mut s, "doc.open", json!({"path": path}));
+    assert!(rel(volume(&mut s), saved) < 1e-9, "shown as saved: {}", volume(&mut s));
+    let said = s.settle_recheck(true).join(" ");
+    assert!(said.contains("P came out differently"), "{said}");
+    assert!(rel(volume(&mut s), saved) < 1e-9, "kept as saved: {}", volume(&mut s));
+    run(&mut s, "edit.undo", json!({}));
+    assert!(s.model.results.iter().all(|r| r.error.is_none()), "{:?}", s.model.results);
+    assert!((volume(&mut s) - rebuilt).abs() < 1e-3, "rebuilt: {} against {rebuilt}", volume(&mut s));
 }

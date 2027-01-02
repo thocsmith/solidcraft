@@ -126,6 +126,50 @@ fn a_hole_is_placed_by_its_distances_from_two_edges() {
     assert!(!solid_at(&h, Vec3::new(20.0, 30.0, 8.0)) && solid_at(&h, Vec3::new(10.0, 12.0, 8.0)), "the edit moved the hole to (20, 30)");
 }
 
+/// #17612: Center on Edge, offered while one edge is picked, puts the hole opposite the edge's
+/// middle; OK sends it, Edit Feature shows it ticked, and moving the hole along the edge ends it.
+#[test]
+fn a_hole_is_centred_on_its_only_edge() {
+    let mut h = plate();
+    h.step(&json!({"start": "solid.hole"})).unwrap();
+    let at = screen(&mut h, Vec3::new(30.0, 27.0, 10.0));
+    h.step(&json!({"click": at})).unwrap();
+    let toggle = json!({"handle": "dialog:Center on Edge"});
+    assert!(h.at(&toggle).is_err(), "no edge, nothing to centre on");
+    h.step(&json!({"click": {"handle": "dialog:Reference 1"}})).unwrap();
+    let left = screen(&mut h, Vec3::new(0.0, 32.0, 10.0));
+    h.step(&json!({"click": left})).unwrap();
+    h.frames(2);
+    type_into(&mut h, "dialog:Distance 1", "10 mm");
+    assert!((place(&h).y - 27.0).abs() < 0.5, "{:?}", place(&h));
+    h.step(&json!({"click": toggle})).unwrap();
+    h.frames(2);
+    assert!(place(&h).dist(Vec3::new(10.0, 20.0, 10.0)) < 1e-6, "opposite the edge's middle: {:?}", place(&h));
+    h.step(&json!({"widget": "OK"})).unwrap();
+    assert!(h.app.dialog.is_none(), "{:?}", h.app.dialog.as_ref().map(|d| &d.error));
+    let f = h.app.session.doc.features.last().unwrap().clone();
+    let centred = |k: &FeatureKind| match k {
+        FeatureKind::Hole { references, .. } => references.iter().map(|r| r.centred).collect::<Vec<_>>(),
+        other => panic!("the last feature is a hole: {}", other.type_name()),
+    };
+    assert_eq!(centred(&f.kind), [true]);
+    assert!(!solid_at(&h, Vec3::new(10.0, 20.0, 8.0)));
+
+    // Edit Feature: still centred.
+    h.step(&json!({"call": "ui.editFeature", "params": {"feature": f.id}})).unwrap();
+    h.frames(4);
+    assert!(matches!(h.app.dialog.as_ref().map(|d| &d.kind), Some(Kind::Hole { opts, .. }) if opts.refs.centred));
+    assert!(h.at(&toggle).is_ok());
+    // Moved along the edge: no longer centred.
+    let crate::SolveApp { session, dialog, .. } = &mut *h.app;
+    crate::hole_refs::drag_to(session, dialog.as_mut().unwrap(), 0, Vec3::new(10.0, 31.0, 10.0)).ok().unwrap();
+    h.frames(2);
+    assert!(place(&h).dist(Vec3::new(10.0, 31.0, 10.0)) < 1e-6, "{:?}", place(&h));
+    h.step(&json!({"widget": "OK"})).unwrap();
+    assert_eq!(centred(&h.app.session.doc.feature(f.id).unwrap().kind), [false]);
+    assert!(!solid_at(&h, Vec3::new(10.0, 31.0, 8.0)) && solid_at(&h, Vec3::new(10.0, 20.0, 8.0)));
+}
+
 /// #10693: a measured distance reads at the document's precision, while OK still sends the
 /// measured value, not the rounded one.
 #[test]
@@ -643,6 +687,63 @@ fn floating_reference_fields_leave_hole_and_cylinder_placement_markers_clear() {
     }
 }
 
+/// With two Model tiles side by side, the hole's marker takes a drag inside the shown tile. Panned to
+/// where it would lie over the other tile, it is not painted there, and a press there is that tile's.
+#[test]
+fn a_hole_marker_takes_no_press_over_the_other_tile() {
+    let mut h = plate();
+    h.app.home.open = false;
+    h.call("ui.resize", json!({"width": 1600, "height": 1200}));
+    h.app.preferences.placement_handles = true;
+    h.app.preferences.hole_moves = true;
+    // Placed in the single view, where the dialog is clear of the plate.
+    h.step(&json!({"start": "solid.hole"})).unwrap();
+    h.step(&json!({"click": {"world": [20, 15, 10]}})).unwrap();
+    h.frames(4);
+    assert!(place(&h).dist(Vec3::new(20.0, 15.0, 10.0)) < 0.5, "the hole is placed where clicked: {:?}", place(&h));
+    assert_eq!(crate::documents::view_layout(&mut h.app, solidcraft_views::Preset::SideBySide), 2);
+    h.frames(10);
+    let shown = h.app.viewport.rect.unwrap();
+    // The dialog goes to the tile's corner, clear of the marker in its middle.
+    let window = h.app.viewport.dialog_rect.expect("the dialog is open");
+    let title = crate::scenario::handle_at("dialog:title").expect("the dialog's title");
+    let to = title + (shown.min + egui::vec2(20.0, 40.0) - window.min);
+    h.call("ui.drag", json!({"x0": title.x, "y0": title.y, "x1": to.x, "y1": to.y, "steps": 8}));
+    // Past the double-click time.
+    h.frames(40);
+    let (other, card) = h.app.viewport.cards[0];
+    let pressed = |h: &Harness, at: egui::Pos2| h.ctx.widget_hits_at(at).drag.expect("something takes a drag there").rect;
+    let drag = |h: &mut Harness, at: egui::Pos2| {
+        h.step(&json!({"drag": [[at.x, at.y], [at.x + 40.0, at.y]], "steps": 6})).unwrap();
+        h.frames(40);
+    };
+
+    let marker = crate::scenario::handle_at("hole:0")
+        .unwrap_or_else(|| panic!("no marker; the hole is at {:?}, the tile is {shown:?}, the dialog {:?}", place(&h), h.app.viewport.dialog_rect));
+    assert!(shown.shrink(40.0).contains(marker), "the marker lies in the shown tile: {marker:?}, {shown:?}");
+    assert!(!crate::shell::covered(&h.app, marker), "no panel lies over it: {marker:?}");
+    assert_ne!(pressed(&h, marker), shown, "the marker takes the press, not the view behind it");
+    let before = place(&h);
+    drag(&mut h, marker);
+    let moved = place(&h);
+    assert!(moved.x > before.x + 1.0, "the drag moves the hole: {before:?} -> {moved:?}");
+
+    // Pan the shown tile until its marker projects onto the middle of the other one.
+    let marker = crate::scenario::handle_at("hole:0").unwrap();
+    let px = 2.0 * h.app.cam.half_height() / f64::from(shown.height());
+    h.app.cam.target += h.app.cam.basis().0 * (f64::from(marker.x - card.center().x) * px);
+    h.frames(24);
+    let marker = crate::scenario::handle_at("hole:0").unwrap();
+    // The middle of a tile is clear of its header, its compass and its navigation bar.
+    let middle = egui::Rect::from_center_size(card.center(), card.size() * 0.5);
+    assert!(middle.contains(marker), "the marker lies over the other tile: {marker:?}, {card:?}");
+    assert!(!shown.contains(marker) && !crate::shell::covered(&h.app, marker), "{marker:?}, {shown:?}");
+    assert_eq!(pressed(&h, marker), card, "the other tile takes the press");
+    drag(&mut h, marker);
+    assert_eq!(place(&h), moved, "the hidden marker does not move the hole");
+    assert_eq!(h.app.docs.views.active().id, other, "the press went to the other tile");
+}
+
 /// The open Hole dialog's circle offsets.
 fn offsets(h: &Harness) -> [String; 2] {
     match h.app.dialog.as_ref().map(|d| &d.kind) {
@@ -827,4 +928,148 @@ fn a_hole_on_a_circle_in_a_turned_component_reopens_where_it_is() {
     h.step(&json!({"widget": "OK"})).unwrap();
     assert!(h.app.dialog.is_none(), "{:?}", h.app.dialog.as_ref().map(|d| &d.error));
     assert!(drilled_at(&h, there - Vec3::Z * 2.0), "OK without an edit keeps the hole");
+}
+
+/// A hole 22 mm and 13 mm from two edges of a part, over an opening made since by a feature before
+/// it, in the part moved and, for `tipped`, turned by 90° about X. The hole is `named` for the body
+/// it cuts and edited from the design's root, or names none, as one made in the window, and is edited
+/// in its part. Its feature, and where the model shows a point of the part.
+fn hole_over_an_opening(tipped: bool, named: bool) -> (Harness, u64, impl Fn(f64, f64, f64) -> Vec3) {
+    let mut h = Harness::new();
+    h.app.set_origin_shown(false);
+    let part = h.app.run("component.create", json!({"name": "Base", "grounded": false})).unwrap()["occurrence"].clone();
+    h.app.run("solid.box", json!({"length": 50, "width": 40, "height": 10, "corner": [0, 0, 0], "operation": "new", "body_name": "Block"})).unwrap();
+    let references = json!([{"edge": [0, 20, 10], "distance": 22}, {"edge": [25, 0, 10], "distance": 13}]);
+    let mut hole = json!({"position": [22, 13, 10], "diameter": 6, "depth": 4, "references": references, "name": "H"});
+    if named {
+        hole["participants"] = json!(["Block"]);
+    }
+    let id = h.app.run("solid.hole", hole).unwrap()["feature"].as_u64().unwrap();
+    h.app.run("solid.hole", json!({"position": [22, 13, 0], "diameter": 3, "depth": 10, "name": "Bore"})).unwrap();
+    h.app.run("timeline.reorder", json!({"feature": "Bore", "before": "H"})).unwrap();
+    h.app.run("component.activate", json!({"component": "root"})).unwrap();
+    let mut to = json!({"occurrence": part, "translate": [50, 20, 0]});
+    if tipped {
+        to["axis"] = json!([1, 0, 0]);
+        to["angle"] = json!("90 deg");
+    }
+    let placed: solidcraft_engine::doc::Mat = serde_json::from_value(h.app.run("occurrence.move", to).unwrap()["transform"].clone()).unwrap();
+    if !named {
+        h.app.run("component.activate", json!({"component": "Base"})).unwrap();
+    }
+    h.settle();
+    (h, id, move |x, y, z| solidcraft_engine::doc::apply_point(&placed, Vec3::new(x, y, z)))
+}
+
+/// The hole `id` as saved: its place in its part, its diameter and its references' distances.
+fn saved_hole(h: &Harness, id: u64) -> (Vec3, String, Vec<String>) {
+    let f = h.app.session.doc.feature(id).unwrap();
+    assert!(h.app.session.model.result(id).is_some_and(|r| r.error.is_none()), "the hole is made");
+    let FeatureKind::Hole { position, diameter, references, .. } = &f.kind else { panic!("a hole, not {}", f.kind.type_name()) };
+    (position.0, diameter.to_string(), references.iter().map(|r| r.distance.to_string()).collect())
+}
+
+/// What the open window says of reference edges it did not find.
+fn lost_references(h: &Harness) -> Option<String> {
+    let texts = h.shapes.iter().filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some(t.galley.text().to_owned()) } else { None });
+    let said = texts.into_iter().find(|t| t.contains("Reference edges not found"));
+    assert_eq!(said.is_some(), crate::scenario::handle_at("dialog:lost_references").is_some(), "{said:?}");
+    said
+}
+
+/// Edit Hole on the hole `id`.
+fn edit_hole(h: &mut Harness, id: u64) {
+    h.step(&json!({"call": "ui.editFeature", "params": {"feature": id}})).unwrap();
+    h.frames(4);
+}
+
+/// Pick the edge of the block through `p` as the open window's reference `label`.
+fn pick_edge(h: &mut Harness, label: &str, p: Vec3) {
+    let edge = crate::dialogs::edge_sel_shown_on(&h.app.session, "Block", p).expect("an edge of the block");
+    h.app.dialog.as_mut().unwrap().inputs.iter_mut().find(|i| i.label == label).expect("a reference input").items = vec![edge];
+    h.frames(3);
+}
+
+/// OK in the open Hole window.
+fn press_ok(h: &mut Harness) {
+    h.step(&json!({"widget": "OK"})).unwrap();
+    assert!(h.app.dialog.is_none(), "{:?}", h.app.dialog.as_ref().map(|d| &d.error));
+}
+
+/// Edit Hole over an opening in a part that was moved and turned does not find the reference edges
+/// (#46829): OK still works and leaves the hole where it is, and the window says that the edges were
+/// not found, were removed and can be picked again. Cancel keeps them, and after OK they can be
+/// picked again too, each measured where the part stands (#44846).
+#[test]
+fn edit_hole_says_which_reference_edges_it_did_not_find() {
+    let (mut h, id, _) = hole_over_an_opening(true, true);
+    let at = Vec3::new(22.0, 13.0, 10.0);
+    let before = saved_hole(&h, id);
+    assert_eq!(before.2.len(), 2, "{before:?}");
+
+    edit_hole(&mut h, id);
+    assert!(picked_edge(&h, "Reference 1").is_none() && picked_edge(&h, "Reference 2").is_none());
+    let said = lost_references(&h).expect("the window says that the edges were not found");
+    for part in ["Reference 1, Reference 2", "removed from this hole", "Pick them again"] {
+        assert!(said.contains(part), "{part:?} in {said:?}");
+    }
+    h.step(&json!({"widget": "Cancel"})).unwrap();
+    assert_eq!(saved_hole(&h, id), before, "Cancel keeps the hole with its edges");
+
+    edit_hole(&mut h, id);
+    let Some(Kind::Hole { diameter, .. }) = h.app.dialog.as_mut().map(|d| &mut d.kind) else { panic!("the hole dialog") };
+    *diameter = "8".into();
+    h.frames(2);
+    assert!(lost_references(&h).is_some(), "still said after an edit");
+    press_ok(&mut h);
+    let (place, diameter, references) = saved_hole(&h, id);
+    assert!(place.dist(at) < 1e-6, "OK leaves the hole at {at:?}, not at {place:?}");
+    assert!(diameter.starts_with('8') && references.is_empty(), "{diameter}, {references:?}");
+
+    // Nothing is lost any more, so nothing is said.
+    edit_hole(&mut h, id);
+    assert_eq!(lost_references(&h), None);
+}
+
+/// The edges [`edit_hole_says_which_reference_edges_it_did_not_find`] misses, picked again in the
+/// same window and in a later one: each is measured from where the part stands now, the note names
+/// only the edge still missing, and OK keeps the hole on them, whether or not it names its body.
+#[test]
+fn lost_reference_edges_can_be_picked_again() {
+    for (named, later) in [(true, false), (true, true), (false, false), (false, true)] {
+        let case = format!("named: {named}, later: {later}");
+        let (mut h, id, shown) = hole_over_an_opening(true, named);
+        edit_hole(&mut h, id);
+        if later {
+            press_ok(&mut h);
+            assert!(saved_hole(&h, id).2.is_empty());
+            edit_hole(&mut h, id);
+        }
+        // The right edge this time, 28 mm away: not the distance that was saved.
+        pick_edge(&mut h, "Reference 1", shown(50.0, 20.0, 10.0));
+        let said = lost_references(&h);
+        assert_eq!(said.is_some(), !later, "{case}: {said:?}");
+        assert!(said.is_none_or(|said| said.contains("Reference 2") && !said.contains("Reference 1")), "only the edge still missing");
+        pick_edge(&mut h, "Reference 2", shown(25.0, 0.0, 10.0));
+        assert_eq!(lost_references(&h), None, "{case}");
+        assert_eq!(distances(&h), ["28.00 mm", "13.00 mm"], "{case}");
+        assert!(place(&h).dist(shown(22.0, 13.0, 10.0)) < 1e-6, "{case}: {:?}", place(&h));
+        press_ok(&mut h);
+        let (place, _, references) = saved_hole(&h, id);
+        assert!(place.dist(Vec3::new(22.0, 13.0, 10.0)) < 1e-6, "{case}: {place:?}");
+        assert_eq!(references.len(), 2, "{case}");
+    }
+}
+
+/// In a part that is only moved, the same hole's edges are found: nothing is said, and OK keeps them.
+#[test]
+fn edit_hole_says_nothing_of_reference_edges_it_finds() {
+    let (mut h, id, _) = hole_over_an_opening(false, true);
+    let before = saved_hole(&h, id);
+    edit_hole(&mut h, id);
+    assert!(picked_edge(&h, "Reference 1").is_some() && picked_edge(&h, "Reference 2").is_some());
+    assert_eq!(lost_references(&h), None);
+    press_ok(&mut h);
+    let after = saved_hole(&h, id);
+    assert!(after.0.dist(before.0) < 1e-6 && after.2.len() == 2, "{after:?}");
 }
