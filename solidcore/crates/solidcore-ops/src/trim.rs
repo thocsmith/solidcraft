@@ -479,7 +479,7 @@ pub fn split_faces_along_edges(
     let history = history::recorded(&result, &mapped, Made::Plain, || {
         with_body(NAME, &result, |k, b| {
             for (face, curves, tolerance) in &picked {
-                if let Err(e) = merge_on(k, b, *face, curves, *tolerance)? {
+                if let Err(e) = merge_on(k, b, *face, curves, None, *tolerance)? {
                     return Ok(Err(e));
                 }
             }
