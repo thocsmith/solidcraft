@@ -4184,7 +4184,7 @@ mod tests {
     /// `docs/failure-codes-and-reproduction.md` §6).
     #[test]
     fn the_offset_phrase_cause_sites_only_shrink() {
-        use super::super::site_scan::{Builder, Scan, Wrappers, assert_pinned, crate_sites};
+        use super::super::site_scan::{assert_pinned, crate_sites, Builder, Scan, Wrappers};
         const PHRASES: Scan = Scan {
             builders: &[
                 Builder::Variant("OffsetFailure", "Failed"),
