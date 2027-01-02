@@ -165,6 +165,7 @@ def variants(case, kinds):
     out = []
     for kind in kinds:
         c = copy.deepcopy(case); c["name"] = f"{case['name']}~{kind}"; c["of"], c["kind"], c["scale"] = case["name"], kind, 1.0
+        if kind in ("small", "large", "turn", "far"): (c.get("want") or {}).pop("reach", None)      # told where the case itself lies
         cmds = [x for x in c["commands"] if not x["command"].startswith(("view.", "appearance.", "camera."))]
         try:
             if case.get("in") and kind != "undo": raise CannotVary("a case that starts from a file")

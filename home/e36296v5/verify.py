@@ -181,6 +181,9 @@ def by_hand(c, r):
             if miss: out.append(f"{k}s {[round(x, 6) for x in got]}, by hand {sorted(l)}")
     for k, v in (("faces", sum(b["faces"] or 0 for b in B)), ("edges", sum(b["edges"] or 0 for b in B)), ("bodies", len(B))):
         if w.get(k) is not None and v != w[k]: out.append(f"{k} {v}, by hand {w[k]}")
+    for axis, v in (w.get("reach") or {}).items():          # how far the bodies reach along x, y or z: [value, within]
+        at = max((b["box"]["xyz".index(axis)+3] for b in B if b.get("box")), default=None)
+        if at is None or abs(at-v[0]) > v[1]: out.append(f"reaches {axis} = {at}, by hand {v[0]}")
     if w.get("warning") is False and r["warn"]: out.append(f"must not warn: {r['warn'][0][:160]}")
     elif w.get("warning") and not any(w["warning"] is True or str(w["warning"]) in x for x in r["warn"]): out.append("the expected warning is missing")
     return "; ".join(out)

@@ -13,7 +13,7 @@ def cmd(command, **params): return {"command": command, "params": params}
 def case(name, commands, how=None, allow=None, tol=None, vary=None, **want):
     """want: area, areas, volume, volumes, faces, edges, bodies, warning, refused (see SKILL.md); how: the arithmetic behind it."""
     if how: want["how"] = how
-    return {k: v for k, v in dict(name=name, commands=commands, want=want, allow=allow, tol=tol, vary=vary).items() if v or v == []}
+    return {k: v for k, v in dict(name=name, commands=commands, want=want, allow=allow, tol=tol, vary=vary).items() if v}
 def write(path, cases): json.dump({"cases": cases}, open(path, "w"), indent=1)
 
 
