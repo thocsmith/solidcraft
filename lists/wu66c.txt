@@ -1,0 +1,5 @@
+chk-4athickenv3|root|cargo check -p solidcraft-ui-egui --all-targets --keep-going --message-format short
+clip-4athickenv3|root|cargo clippy -p solidcraft-ui-egui --all-targets --keep-going -- -D warnings
+fmt-4athickenv3|root|cargo fmt --all -- --check
+ui-4athickenv3|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- thicken_varies varying_places
+scen-4athickenv3|root|cargo test -p solidcraft-ui-egui --test scenarios --no-fail-fast -- surface_thicken_varies
