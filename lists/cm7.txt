@@ -1,0 +1,6 @@
+fetch|root|git fetch -q upstream main
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+x-app-geometry|root|cargo xtask app-geometry --base upstream/main
+x-layers|root|cargo xtask layers --base upstream/main
+x-lists|root|cargo xtask lists
+x-format-pending|root|bash scripts/test-format-pending.sh
