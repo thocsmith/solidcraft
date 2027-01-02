@@ -1,0 +1,835 @@
+{
+ "models": {
+  "half": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Arc"
+    }
+   },
+   {
+    "command": "sketch.arc.three_point",
+    "params": {
+     "start": [
+      -14.1421,
+      -14.1421
+     ],
+     "end": [
+      14.1421,
+      14.1421
+     ],
+     "through": [
+      14.1421,
+      -14.1421
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Arc",
+     "curves": [
+      "a1"
+     ],
+     "distance": "40 mm",
+     "body_name": "Half"
+    }
+   },
+   {
+    "command": "sketch.create3d",
+    "params": {
+     "name": "Offsets"
+    }
+   }
+  ],
+  "half_curve": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Arc"
+    }
+   },
+   {
+    "command": "sketch.arc.three_point",
+    "params": {
+     "start": [
+      -14.1421,
+      -14.1421
+     ],
+     "end": [
+      14.1421,
+      14.1421
+     ],
+     "through": [
+      14.1421,
+      -14.1421
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Arc",
+     "curves": [
+      "a1"
+     ],
+     "distance": "40 mm",
+     "body_name": "Half"
+    }
+   },
+   {
+    "command": "sketch.create3d",
+    "params": {
+     "name": "Offsets"
+    }
+   },
+   {
+    "command": "surface.offset_curve",
+    "params": {
+     "face": [
+      14.1421,
+      -14.1421,
+      20
+     ],
+     "body": "Half",
+     "from": {
+      "edge": [
+       -14.1421,
+       -14.1421,
+       20
+      ]
+     },
+     "distance": 30
+    }
+   }
+  ],
+  "half_straight": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Arc"
+    }
+   },
+   {
+    "command": "sketch.arc.three_point",
+    "params": {
+     "start": [
+      -14.1421,
+      -14.1421
+     ],
+     "end": [
+      14.1421,
+      14.1421
+     ],
+     "through": [
+      14.1421,
+      -14.1421
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Arc",
+     "curves": [
+      "a1"
+     ],
+     "distance": "40 mm",
+     "body_name": "Half"
+    }
+   },
+   {
+    "command": "sketch.create3d",
+    "params": {
+     "name": "Offsets"
+    }
+   },
+   {
+    "command": "surface.offset_curve",
+    "params": {
+     "face": [
+      14.1421,
+      -14.1421,
+      20
+     ],
+     "body": "Half",
+     "from": {
+      "edge": [
+       -14.1421,
+       -14.1421,
+       20
+      ]
+     },
+     "distance": 30,
+     "measure": "straight"
+    }
+   }
+  ],
+  "bend": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Path"
+    }
+   },
+   {
+    "command": "sketch.line",
+    "params": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       20,
+       0
+      ]
+     ]
+    }
+   },
+   {
+    "command": "sketch.arc.center_point",
+    "params": {
+     "center": [
+      20,
+      10
+     ],
+     "start": [
+      20,
+      0
+     ],
+     "end": [
+      30,
+      10
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Path",
+     "curves": [
+      "l1",
+      "a1"
+     ],
+     "distance": "10 mm",
+     "body_name": "Bend"
+    }
+   },
+   {
+    "command": "sketch.create3d",
+    "params": {
+     "name": "Offsets"
+    }
+   }
+  ],
+  "bend_cut": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Path"
+    }
+   },
+   {
+    "command": "sketch.line",
+    "params": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       20,
+       0
+      ]
+     ]
+    }
+   },
+   {
+    "command": "sketch.arc.center_point",
+    "params": {
+     "center": [
+      20,
+      10
+     ],
+     "start": [
+      20,
+      0
+     ],
+     "end": [
+      30,
+      10
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Path",
+     "curves": [
+      "l1",
+      "a1"
+     ],
+     "distance": "10 mm",
+     "body_name": "Bend"
+    }
+   },
+   {
+    "command": "sketch.create3d",
+    "params": {
+     "name": "Offsets"
+    }
+   },
+   {
+    "command": "surface.offset_curve",
+    "params": {
+     "face": [
+      10,
+      0,
+      2
+     ],
+     "body": "Bend",
+     "from": {
+      "edge": [
+       10,
+       0,
+       10
+      ]
+     },
+     "distance": 5,
+     "across_smooth_edges": false
+    }
+   }
+  ]
+ },
+ "flows": [
+  {
+   "name": "offset-across-new",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "bend",
+   "view": "iso",
+   "steps": [
+    {
+     "start": "surface.offset_curve"
+    },
+    {
+     "input": "Face"
+    },
+    {
+     "click": {
+      "world": [
+       8,
+       0,
+       3
+      ]
+     }
+    },
+    {
+     "input": "ui.offset_curve_from"
+    },
+    {
+     "click": {
+      "world": [
+       6,
+       0,
+       10
+      ]
+     }
+    },
+    {
+     "set": {
+      "Distance": "5 mm"
+     }
+    },
+    {
+     "shot": "offset-across-01-new"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "offset-across-03-result"
+    }
+   ],
+   "note": "The model ends inside the 3D sketch Offsets, which the command needs. Before: the curve stops where the flat face ends. After: it runs on round the quarter cylinder. The top edge is picked because the sketch's own curves lie on the bottom one."
+  },
+  {
+   "name": "offset-across-off",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "bend",
+   "view": "iso",
+   "steps": [
+    {
+     "start": "surface.offset_curve"
+    },
+    {
+     "input": "Face"
+    },
+    {
+     "click": {
+      "world": [
+       8,
+       0,
+       3
+      ]
+     }
+    },
+    {
+     "input": "ui.offset_curve_from"
+    },
+    {
+     "click": {
+      "world": [
+       6,
+       0,
+       10
+      ]
+     }
+    },
+    {
+     "set": {
+      "Distance": "5 mm"
+     }
+    },
+    {
+     "set": {
+      "ui.offset_curve_across": true
+     }
+    },
+    {
+     "shot": "offset-across-02-off"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "offset-across-04-result-off"
+    }
+   ],
+   "note": "The switch starts on; the click turns it off."
+  },
+  {
+   "name": "offset-across-help",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "bend",
+   "view": "iso",
+   "steps": [
+    {
+     "start": "surface.offset_curve"
+    },
+    {
+     "expect": {
+      "shown_handles": [
+       "dialog:ui.offset_curve_across"
+      ]
+     }
+    },
+    {
+     "move": {
+      "handle": "dialog:ui.offset_curve_across"
+     }
+    },
+    {
+     "shot": "offset-across-05-help"
+    }
+   ]
+  },
+  {
+   "name": "offset-across-edit-ok",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "bend_cut",
+   "view": "iso",
+   "steps": [
+    {
+     "click": {
+      "world": [
+       13,
+       0,
+       5
+      ]
+     },
+     "button": "right"
+    },
+    {
+     "click": {
+      "handle": "menu:ui.editOffsetCurve"
+     }
+    },
+    {
+     "shot": "offset-across-06-edit-cut"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "offset-across-07-edit-cut-ok"
+    }
+   ],
+   "note": "A curve that stops at the face's edge: the switch is off and OK changes nothing. The model needs across_smooth_edges (#35320, in #35450), so it can't run on main."
+  },
+  {
+   "name": "offset-across-edit-on",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "bend_cut",
+   "view": "iso",
+   "steps": [
+    {
+     "click": {
+      "world": [
+       13,
+       0,
+       5
+      ]
+     },
+     "button": "right"
+    },
+    {
+     "click": {
+      "handle": "menu:ui.editOffsetCurve"
+     }
+    },
+    {
+     "set": {
+      "ui.offset_curve_across": true
+     }
+    },
+    {
+     "shot": "offset-across-08-switched-on"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "offset-across-09-runs-on"
+    }
+   ]
+  },
+  {
+   "name": "offset-curve-new",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "half",
+   "view": "iso",
+   "steps": [
+    {
+     "start": "surface.offset_curve"
+    },
+    {
+     "input": "Face"
+    },
+    {
+     "click": {
+      "world": [
+       -1.7431,
+       -19.9239,
+       14
+      ]
+     }
+    },
+    {
+     "input": "ui.offset_curve_from"
+    },
+    {
+     "click": {
+      "world": [
+       -14.1421,
+       -14.1421,
+       28
+      ]
+     }
+    },
+    {
+     "set": {
+      "Distance": "30 mm"
+     }
+    },
+    {
+     "shot": "offset-curve-01-along"
+    },
+    {
+     "expect": {
+      "shown_handles": [
+       "dialog:ui.offset_curve_measure"
+      ],
+      "ok": true
+     },
+     "when": "after"
+    },
+    {
+     "open_list": "ui.offset_curve_measure",
+     "when": "after"
+    },
+    {
+     "shot": "offset-curve-02-choices",
+     "when": "after"
+    },
+    {
+     "click": {
+      "handle": "dialog:ui.offset_curve_measure:ui.offset_curve_measure_straight"
+     },
+     "when": "after"
+    },
+    {
+     "shot": "offset-curve-03-straight",
+     "when": "after"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "offset-curve-04-result"
+    }
+   ],
+   "note": "The model ends inside the 3D sketch Offsets, which the command needs. Before: 30 mm along the surface. After: 30 mm in a straight line, 11 degrees further round."
+  },
+  {
+   "name": "offset-curve-help",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "half",
+   "view": "iso",
+   "steps": [
+    {
+     "start": "surface.offset_curve"
+    },
+    {
+     "move": {
+      "handle": "dialog:ui.offset_curve_measure"
+     }
+    },
+    {
+     "shot": "offset-curve-05-help"
+    }
+   ]
+  },
+  {
+   "name": "offset-curve-edit",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "half_curve",
+   "view": "iso",
+   "steps": [
+    {
+     "click": {
+      "world": [
+       13.1063,
+       -15.1071,
+       24
+      ]
+     },
+     "button": "right"
+    },
+    {
+     "click": {
+      "handle": "menu:ui.editOffsetCurve"
+     }
+    },
+    {
+     "shot": "offset-curve-06-edit-old"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "offset-curve-07-edit-old-ok"
+    }
+   ],
+   "note": "A right-click on the curve opens its menu. OK changes nothing."
+  },
+  {
+   "name": "offset-curve-edit-straight",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "half_straight",
+   "view": "iso",
+   "steps": [
+    {
+     "click": {
+      "world": [
+       15.799,
+       -12.2634,
+       24
+      ]
+     },
+     "button": "right"
+    },
+    {
+     "click": {
+      "handle": "menu:ui.editOffsetCurve"
+     }
+    },
+    {
+     "shot": "offset-curve-08-edit-straight"
+    },
+    {
+     "set": {
+      "ui.offset_curve_measure": "ui.offset_curve_measure_surface"
+     }
+    },
+    {
+     "shot": "offset-curve-09-back-to-along"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "click": {
+      "world": [
+       13.1063,
+       -15.1071,
+       24
+      ]
+     },
+     "button": "right"
+    },
+    {
+     "click": {
+      "handle": "menu:ui.editOffsetCurve"
+     }
+    },
+    {
+     "shot": "offset-curve-10-stays-along"
+    }
+   ],
+   "note": "The model needs measure (#35450), so it can't run on main."
+  }
+ ]
+}
