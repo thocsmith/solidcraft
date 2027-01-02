@@ -1,2 +1,0 @@
-ui-1shrinksur|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- shrink_surface split_face trim_dialog surface_trim extend_ preselect_tests length_input command_registry
-text-1shrinksur|root|cargo test -p solidcraft-ui-text -p solidcraft-ui-kit --no-fail-fast
