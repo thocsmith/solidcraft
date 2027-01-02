@@ -1,7 +1,0 @@
-chk-sc|sc|cargo check -p solidcore-blend -p solidcore-ops --tests
-ops-swept|sc|cargo test -p solidcore-ops --test ops -- blend::rounds_turn_round_a_boss_edge
-sc-swept|sc|cargo test -p solidcore --test sweep -- wr697_swept_turn
-gate-chk|root|cargo check -p solidcraft-doc -p solidcraft-engine --tests
-eng-46634|root|cargo test -p solidcraft-engine --lib -- tests::blend_fit::rounds_on_a_sheet tests::blend_fit::a_sheet
-eng-turn|root|cargo test -p solidcraft-engine --lib -- rounds_turning_round_a_boss_edge the_default_turn_mitres
-cli|root|cargo build -p solidcraft-cli

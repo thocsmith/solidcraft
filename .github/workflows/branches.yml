@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"fc1","sha":"a77335fd89349642c6c731c3d4534d2132864d7a","rows":["chk-sc","ops-swept","sc-swept","gate-chk","eng-46634","eng-turn","cli"]},{"run":"me1","sha":"1a64d55476627ddd357d70f38b86db5c9c6ebebd","rows":["gate-chk","match","clip","fmt","x-app-geometry","bridge"]},{"run":"lc1","sha":"e51e3788224a8c88e8c8c67ee19d92afdb5edc17","rows":["chk-sc","ops","gate-chk","kernel","route","eng-own","cli","eng-lib","doc","ui"]},{"run":"ring1","sha":"af8032b7834d5a0ff5cbaf6d0df62000ac512273","rows":["fmt","fmt-sc","gate-chksc","net-sc","ops-sc","gate-chk","ks","eng","schema"]}]
+        include: [{"run":"wspm1","sha":"2e07c4bc6d8eb67d4a22d31ae9b30bdf5e349eb6","rows":["chk-sc","chk-app","wall","fold","ops","geom","time"]},{"run":"fc2","sha":"8b23e023680f6bb696177f2dea66e6e54ee99c84","rows":["gate-chk","eng-32435","eng-keys","ui","doc","cli"]},{"run":"t41859","sha":"94bc39ae178e5f2f48fa47561ea95f7470dc0006","rows":["fmt","chk","eng"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -77,18 +77,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[6] }}
         working-directory: src
         run: $ROW 6
-      - name: ${{ matrix.rows[7] }}
-        if: ${{ !cancelled() && matrix.rows[7] }}
-        working-directory: src
-        run: $ROW 7
-      - name: ${{ matrix.rows[8] }}
-        if: ${{ !cancelled() && matrix.rows[8] }}
-        working-directory: src
-        run: $ROW 8
-      - name: ${{ matrix.rows[9] }}
-        if: ${{ !cancelled() && matrix.rows[9] }}
-        working-directory: src
-        run: $ROW 9
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end

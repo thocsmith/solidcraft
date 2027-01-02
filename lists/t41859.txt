@@ -1,0 +1,3 @@
+fmt|root|cargo fmt --all -- --check
+chk|root|cargo check -p solidcraft-engine -p solidcraft-doc -p solidcraft-kernel-solidcore -p solidcraft-ui-egui --all-targets
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- shrink extend_law command_help command_registry schema

@@ -1,6 +1,0 @@
-gate-chk|root|cargo check -p solidcraft-kernel-solidcore --tests
-match|root|cargo test -p solidcraft-kernel-solidcore --lib -- matchsurf
-clip|root|cargo clippy -p solidcraft-kernel-solidcore --all-targets -- -D warnings
-fmt|root|cargo fmt --all -- --check
-x-app-geometry|root|cargo xtask app-geometry --base upstream/main
-bridge|root|cargo test -p solidcraft-kernel-solidcore --lib -- bridge match_sheet

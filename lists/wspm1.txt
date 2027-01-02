@@ -1,0 +1,7 @@
+chk-sc|sc|cargo check -p solidcore-develop -p solidcore-ops -p cad-geom --all-targets --message-format short
+chk-app|root|cargo check -p solidcraft-doc -p solidcraft-kernel -p solidcraft-kernel-solidcore -p solidcraft-feature-sheet-metal -p solidcraft-ui-egui -p solidcraft-engine --tests --message-format short
+wall|sc|cargo test --release -p solidcore-develop --lib --no-fail-fast -- fold_curve --nocapture
+fold|sc|cargo test -p solidcore-develop --lib --no-fail-fast
+ops|sc|cargo test -p solidcore-ops --test develop --no-fail-fast
+geom|sc|cargo test -p cad-geom --lib --no-fail-fast -- flat_place
+time|sc|cargo test --release -p solidcore-develop --lib -- timed --ignored --nocapture
