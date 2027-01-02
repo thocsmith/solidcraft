@@ -203,11 +203,12 @@ fn directions_at(mb: &ModelBody, face: usize, at: Vec3) -> Option<NetDirections>
 }
 
 /// Whether the Reverse Normals that ran before `st` turned the faces of `mb` over: an odd number of
-/// them. `None` where that isn't known: one ran on picked faces only, or one ran before a feature that
-/// made the body from another one (a Stitch, a Combine, a copy), which it may have turned over; one that
-/// only used another body on this one ([`keeps_to_its_faces`]) changes nothing. Read from what each
-/// feature did to the body, which a saved model keeps, from the feature on that made it of no body: what
-/// ran before did it to another body of the same name, removed since.
+/// them. `None` where that isn't known: one ran on picked faces only, a Match, which can turn faces over
+/// too, ran on the body, or either ran before a feature that made the body from another one (a Stitch, a
+/// Combine, a copy), which it may have turned over; one that only used another body on this one
+/// ([`keeps_to_its_faces`]) changes nothing. Read from what each feature did to the body, which a saved
+/// model keeps, from the feature on that made it of no body: what ran before did it to another body of
+/// the same name, removed since.
 fn turned_over(doc: &Document, st: &ModelState, mb: &ModelBody) -> Option<bool> {
     let (mut any_ran, mut turned) = (false, Some(false));
     for f in &doc.features {
@@ -218,6 +219,13 @@ fn turned_over(doc: &Document, st: &ModelState, mb: &ModelBody) -> Option<bool> 
                 any_ran = true;
                 if on_it {
                     turned = turned.filter(|_| faces.is_empty()).map(|turned| !turned);
+                }
+            }
+            // it can turn the faces joined to the rebuilt one over with it, and saves nowhere whether it did
+            FeatureKind::SurfaceMatch { .. } if touched.is_some() => {
+                any_ran = true;
+                if on_it {
+                    turned = None;
                 }
             }
             // moved or scaled where it is, whatever names it
@@ -242,14 +250,13 @@ fn turned_over(doc: &Document, st: &ModelState, mb: &ModelBody) -> Option<bool> 
 }
 
 /// Whether a feature changes the bodies it works on where they are and puts no face of another body
-/// into them, though it may name one: a tool that cuts, a face to reach or to match.
+/// into them, though it may name one: a tool that cuts, a face to reach.
 fn keeps_to_its_faces(kind: &FeatureKind) -> bool {
     matches!(
         kind,
         FeatureKind::SurfaceTrim { stitch: false, .. }
             | FeatureKind::SurfaceExtend { .. }
             | FeatureKind::SurfaceUntrim { .. }
-            | FeatureKind::SurfaceMatch { .. }
             | FeatureKind::SplitFace { .. }
             | FeatureKind::EditFace { .. }
             | FeatureKind::TransformFace { .. }

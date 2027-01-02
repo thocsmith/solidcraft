@@ -1712,10 +1712,10 @@ fn patch_sense(s: &Session, body: &str) -> Option<bool> {
     nets.filter(|net| net.points.iter().any(|p| !near(p[2], 0.0))).map(|net| net.same_sense).next().unwrap()
 }
 
-/// The swap of the test after this, by features that name something else: the flat sheet's far part trimmed
-/// off by another sheet, by a construction plane, or extended up to another sheet. None of them brings a
-/// face into the body, so the Reverse Normal before them still says how the patch was turned, and the knot
-/// stays along its side.
+/// The swap of `a_saved_knot_follows_a_sheet_that_an_extend_of_its_neighbour_swapped_or_is_refused`, by
+/// features that name something else: the flat sheet's far part trimmed off by another sheet, by a
+/// construction plane, or extended up to another sheet. None of them brings a face into the body, so the
+/// Reverse Normal before them still says how the patch was turned, and the knot stays along its side.
 #[test]
 fn a_saved_knot_follows_a_swap_by_a_feature_that_names_another_body() {
     let flat: Vec<Vec<[f64; 3]>> = (0..4).map(|i| (0..4).map(|j| [10.0 * f64::from(i), -10.0 * f64::from(j), 0.0]).collect()).collect();
@@ -1749,6 +1749,44 @@ fn a_saved_knot_follows_a_swap_by_a_feature_that_names_another_body() {
         assert!(s.model.result(id).unwrap().error.is_none(), "{how}: {:?}", s.model.result(id));
         assert_eq!(points_along(&mut s, &body, sides), [5, 4], "{how}");
     }
+}
+
+/// A Match of the flat sheet beside the patch, switched on after the knot was put in, can turn the patch
+/// over with it: u and v stay and the sense turns, with no Reverse Normal in the design. The knot stays
+/// along its side. With an Align as well that turns the body over about the line midway between u and v the
+/// patch reads as swapped on a net that is the same both ways, which it isn't: refused by name. The
+/// target faces up in one round and down in the other, and one of them turns the patch.
+#[test]
+fn a_saved_knot_stays_where_a_match_of_its_neighbour_turned_the_sheet_over() {
+    let flat: Vec<Vec<[f64; 3]>> = (0..4).map(|i| (0..4).map(|j| [10.0 * f64::from(i), -10.0 * f64::from(j), 0.0]).collect()).collect();
+    let sides = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+    let mut turned = 0;
+    for (near_y, far_y) in [(-35.0, -60.0), (-60.0, -35.0)] {
+        for angle in ["90 deg", "-90 deg"] {
+            let what = format!("{near_y} {angle}");
+            let target = json!([[[0.0, near_y, 0.0], [0.0, far_y, 0.0]], [[30.0, near_y, 0.0], [30.0, far_y, 0.0]]]);
+            let mut s = Session::default();
+            patch(&mut s);
+            run(&mut s, "surface.from_net", json!({"net": {"control_points": flat, "degree": {"u": 3, "v": 3}}, "body_name": "Flat"}));
+            run(&mut s, "surface.stitch", json!({"bodies": ["Skin", "Flat"], "body_name": "Both", "allow_open": true}));
+            let body = s.model.state().bodies[0].name.clone();
+            run(&mut s, "surface.from_net", json!({"net": {"control_points": target, "degree": {"u": 1, "v": 1}}, "body_name": "Target"}));
+            let pick = json!({"body": body, "faces": [[15, -15, 0]], "target": "Target", "edges": [[15, -35, 0]], "order": "g1", "name": "Matched"});
+            run(&mut s, "surface.match", pick);
+            run(&mut s, "solid.align", json!({"bodies": [body], "from_plane": "XY", "to_plane": "XY", "angle": angle, "name": "Over"}));
+            suppress(&mut s, "Over", true);
+            let matched = patch_sense(&s, &body);
+            suppress(&mut s, "Matched", true);
+            turned += u32::from(patch_sense(&s, &body) != matched);
+            let id = insert_along(&mut s, &body, json!([30, 30, 0]), sides, [5, 4]);
+            suppress(&mut s, "Matched", false);
+            assert!(s.model.result(id).unwrap().error.is_none(), "{what}: {:?}", s.model.result(id));
+            assert_eq!(points_along(&mut s, &body, sides), [5, 4], "{what}");
+            suppress(&mut s, "Over", false);
+            is_refused(&s, id, &what);
+        }
+    }
+    assert_eq!(turned, 2, "one of the two targets turns the patch over, at both angles");
 }
 
 /// A swap that a new design makes: the patch and a flat sheet beside it stitched and reversed, and the
