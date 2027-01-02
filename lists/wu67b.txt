@@ -1,1 +1,0 @@
-ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- offset_per_face
