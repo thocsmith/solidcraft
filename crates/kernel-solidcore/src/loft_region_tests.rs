@@ -141,7 +141,7 @@ fn a_strengthened_loft_with_a_hole_refuses_a_wall_through_its_cap() {
             shape.continuity[end] = Continuity::G1;
             shape.leave[end] = LoftLeave { angle: 0.0, strength: 0.5 };
             // Region lofting turns the hole against the outline before building both walls.
-            let body = crate::loft_regions_shaped(&given, &[joined; 2], &shape).unwrap();
+            let (body, _) = crate::loft_regions_shaped(&given, &[joined; 2], &shape).unwrap();
             let volume = measure(&body).unwrap().volume;
             assert!((volume - want).abs() < 1e-6 * want, "{volume} vs {want}");
 
