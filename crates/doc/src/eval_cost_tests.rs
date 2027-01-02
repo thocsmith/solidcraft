@@ -15396,6 +15396,7 @@ fn guided_surface_loft_reads_a_moved_support() {
                     leave: [None, None],
                     sampled_ends: false,
                     sampled_sections: false,
+                    closed: false,
                     keep_between: None,
                     rails_leaning: false,
                     measured_spacing: true,
