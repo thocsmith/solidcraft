@@ -1,0 +1,8 @@
+gate-chk-sc|sc|cargo check --workspace --all-targets
+sides-new|sc|cargo test -p solidcore-kernel --lib -- a_long_range_of_knots_is_no_point a_narrow_fold_at_the_border_is_found a_hard_bend_at_the_border_is_no_fold --nocapture
+sides|sc|cargo test -p solidcore-kernel --lib -- srf_match:: --nocapture
+ks-new|root|cargo test -p solidcraft-kernel-solidcore --lib -- one_free_edge_of_a_chain_tells_where_the_target_lies a_steep_target_the_face_leaves_along_is_met a_side_goes_on_from_a_solids_face
+cmd-new|root|cargo test -p solidcraft-engine --lib -- a_match_moves_every_side_it_lists a_match_saved_by_0_80_0_keeps_its_face_when_edited_behind_the_history_marker a_saved_match_given_another_edge_behind_the_history_marker_goes_on_from_the_wall
+sc-fmt|sc|cargo fmt --all -- --check
+fetch|root|git fetch -q upstream main
+panic|sc|python3 scripts/ci/check_panic_sites.py --base 538c1b875cbd0cbfcbba35954d49ce73dbf3b9f9
