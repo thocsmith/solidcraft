@@ -1,0 +1,3 @@
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- loft command_registry ui_kit_guard i18n text_ids
+surf|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- dialogs_surface dialogs_all_tests
+text|root|cargo test -p solidcraft-ui-text -p solidcraft-ui-kit
