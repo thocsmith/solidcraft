@@ -1,21 +1,28 @@
 //! An edge pulled back onto a side that runs back along it, one curve with a part of it off the
 //! moved edge between two of the points it is read at ([`LOOKED_AT`]): what lies behind a part that
-//! goes out past the moved edge would be lost with the side.
+//! goes out past the moved edge would be lost with the side. And one that leaves the moved edge later:
+//! the two meet where it does, not at the corner it comes from.
 
 use super::*;
+use crate::curve::hermite_curve::HermiteCurve;
 use crate::nurbs::b_spline_curve::BSplineCurve;
 
 /// The cubic B-spline of these knots on z = 0 from (20, 10) to (10, 10) or, `side` -1, its mirror
-/// image in x = 0: x = 20 - 10t (its points' x at the means of their three inner knots), and y = 10 but
-/// for the points `up`, by so much.
+/// image in x = 0: x = 20 - 10t, and y = 10 but for the points `up`, by so much.
 fn back(knots: &[f64], up: &[(usize, f64)], side: f64) -> Curve {
+    back_from(20.0, knots, up, side)
+}
+
+/// The same from (`x`, 10): x = `x` - (`x` - 10) t (its points' x at the means of their three inner
+/// knots).
+fn back_from(x: f64, knots: &[f64], up: &[(usize, f64)], side: f64) -> Curve {
     let count = knots.len() - 4;
     let points: Vec<CPoint> = (0..count)
         .map(|i| {
             let mean = (knots[i + 1] + knots[i + 2] + knots[i + 3]) / 3.0;
             let y = up.iter().find(|(j, _)| *j == i).map_or(0.0, |(_, h)| *h);
             CPoint {
-                x: side * (20.0 - 10.0 * mean),
+                x: side * (x - (x - 10.0) * mean),
                 y: 10.0 + y,
                 z: 0.0,
                 w: 1.0,
@@ -23,6 +30,13 @@ fn back(knots: &[f64], up: &[(usize, f64)], side: f64) -> Curve {
         })
         .collect();
     Curve::from(BSplineCurve::from_data(3, count - 1, knots.len() - 1, 3, &points, knots).unwrap())
+}
+
+/// `c` run from its other end.
+fn turned(k: &Kernel, mut c: Curve) -> Curve {
+    let ivl = c.natural_interval();
+    c.reverse_parameterization(k, &ivl).unwrap();
+    c
 }
 
 /// Knots with one cubic basis function, the fifth, over t from 1/2 to 3/4 alone: its integral is a
@@ -44,6 +58,57 @@ fn l_under(k: &mut Kernel, top: Curve, y: f64, side: f64) -> (Brep, FaceId) {
         line([0.0, 20.0], [0.0, 0.0]),
     ];
     holed(k, outline, vec![])
+}
+
+/// How the side from (20, 10) (times `side`, the x) leaves that corner when the edge y = 0 of this sheet
+/// is moved up 10 onto it, and the side; or `other` in its place, a curve run from that corner.
+fn leaving(
+    k: &mut Kernel,
+    (b, f): &(Brep, FaceId),
+    side: f64,
+    other: Option<Curve>,
+) -> (Result<Leaves>, Use) {
+    let surf = b.face(*f).unwrap().surface.clone().unwrap();
+    let dom = surf.natural_uv_domain_with_nurb(k).unwrap();
+    let up = fp2::upward_faceuse(b, *f).unwrap().unwrap();
+    let same = b.faceuse(up).unwrap().orientation == OrientType::Same;
+    let g = Ground {
+        surf: surf.clone(),
+        dom,
+        on: surf,
+        on_dom: dom,
+        plane: true,
+        left: winds_left(k, b, *f, same).unwrap(),
+        way: Way::IntoFace,
+        distance: 10.0,
+        size: 200.0,
+        tol: b.tolerance(),
+        proof: Proof::Now,
+    };
+    let uses = loops_of(k, b, *f).unwrap().remove(0);
+    let n = uses.len();
+    let foot = edge_at(k, b, [side * 5.0, 0.0, 0.0]);
+    let passed = edge_at(k, b, [side * 20.0, 5.0, 0.0]);
+    let i = uses.iter().position(|u| u.edge == foot).unwrap();
+    // the loop comes to the corner from the moved edge's end, or its start
+    let at = usize::from(uses[(i + 1) % n].edge == passed);
+    let (last, u) = if at == 1 {
+        (i + 1, i + 2)
+    } else {
+        (i + n - 1, i + n - 2)
+    };
+    let (last, mut u) = (&uses[last % n], uses[u % n].clone());
+    assert_eq!(last.edge, passed);
+    if let Some(curve) = other {
+        u.interval = curve.natural_interval();
+        u.same = at == 1;
+        u.curve = curve;
+    }
+    let m = moved_edge(k, &g, &uses[i]).unwrap();
+    let w = Point3::new(side * 20.0, 10.0, 0.0);
+    let foot = nearest_on(k, &m, at, None, w, g.tol).unwrap().unwrap();
+    let how = leaves_from(k, &g, (last, &u), (&m, at, None), (w, &foot));
+    (how, u)
 }
 
 /// The L with a pocket over y = 10 from x = 15 to 12.5, 2 high at most: 10 * 3 / 16 = 1.875 more. The
@@ -84,7 +149,8 @@ fn a_spline_side_along_the_moved_edge_goes_with_the_foot() {
 
 /// The side runs back along y = 10 to t = 7/16, dips under it and rises to (10, 12): at t = 1/2, the
 /// first point read off the line, it is down. A pocket over y = 10 from t = 1/4 to 7/16, before that
-/// point, would be lost with the foot when y = 0 is pulled back 10: refused.
+/// point, would be lost with the foot when y = 0 is pulled back 10: refused, and for that pocket, not
+/// for what the moved edge would cross farther on.
 #[test]
 fn a_pocket_before_the_first_point_off_the_line_is_not_lost() {
     let mut k = Kernel::default();
@@ -94,8 +160,183 @@ fn a_pocket_before_the_first_point_off_the_line_is_not_lost() {
     for side in [1.0, -1.0] {
         let top = back(&knots, &[(4, 3.0), (8, -3.0), (9, 2.0)], side);
         let s = l_under(&mut k, top, 12.0, side);
+        let (how, _) = leaving(&mut k, &s, side, None);
+        assert_eq!(how.unwrap(), Leaves::Closed, "{side}");
         let (why, _) = refused(&mut k, &s, &[[side * 5.0, 0.0]], -10.0);
         assert_eq!(why, ExtendRefusal::PastFarSide, "{side}");
+    }
+}
+
+/// The side runs back along y = 10 to t = 0.46, x = 15.4, and rises from there to (10, 12),
+/// 2 ((t - 0.46) / 0.54)^3 over the line: 2 (5.4) / 4 = 2.7 lies under it. Pulled back 10, y = 0 meets it
+/// where it leaves the line by half the tolerance, 5e-6, at x = 15.4 - 5.4 (2.5e-6)^(1/3) = 15.3267, not
+/// at (20, 10) with the side run back over it: the column and that, 102.7. Whichever way the side's
+/// curve runs.
+#[test]
+fn a_side_that_leaves_the_moved_edge_is_met_where_it_does() {
+    let mut k = Kernel::default();
+    let knots = [0.0, 0.0, 0.0, 0.0, 0.46, 1.0, 1.0, 1.0, 1.0];
+    for side in [1.0, -1.0] {
+        for run_back in [false, true] {
+            let mut top = back(&knots, &[(4, 2.0)], side);
+            if run_back {
+                top = turned(&k, top);
+            }
+            let (b, f) = l_under(&mut k, top, 12.0, side);
+            let e = edge_at(&k, &b, [side * 5.0, 0.0, 0.0]);
+            let mut out = shrink_trim(&mut k, &b, f, &[e], 10.0).unwrap();
+            let a = area(&k, &mut out.brep, out.face);
+            assert!((a - 102.7).abs() < 1e-5, "{side} {run_back}: {a}");
+            let r = bounds(&out.brep);
+            let far = if side > 0.0 { r[2] } else { -r[0] };
+            assert!((far - 15.3267).abs() < 0.001, "{side} {run_back}: {r:?}");
+            assert_eq!(out.brep.edge_list().len(), 5, "{side} {run_back}");
+            assert!(out.added.is_empty());
+        }
+    }
+}
+
+/// The same side with a pocket over the line from t = 0.26 to 0.34 (x = 17.4 to 16.6), 2 high: 10 (3)
+/// (0.08) / 4 = 0.6. It is on the line at t = 1/16, 1/8 and 1/4, and past it at 1/2, the next point read.
+/// Pulled back 9, 20 + 100 + 0.6 + 2.7 is left; by 10 the pocket would hang on by nothing: refused,
+/// the longest 10.
+#[test]
+fn a_side_that_leaves_the_moved_edge_and_comes_back_is_refused() {
+    let mut k = Kernel::default();
+    let knots = [
+        0.0, 0.0, 0.0, 0.0, 0.26, 0.28, 0.30, 0.32, 0.34, 0.46, 1.0, 1.0, 1.0, 1.0,
+    ];
+    for side in [1.0, -1.0] {
+        for run_back in [false, true] {
+            let mut top = back(&knots, &[(4, 3.0), (9, 2.0)], side);
+            if run_back {
+                top = turned(&k, top);
+            }
+            let s = l_under(&mut k, top, 12.0, side);
+            let at = [[side * 5.0, 0.0]];
+            let a = moved(&mut k, &s, &at, -9.0).0;
+            assert!((a - 123.3).abs() < 1e-6, "{side} {run_back}: {a}");
+            let (why, l) = refused(&mut k, &s, &at, -10.0);
+            assert_eq!(why, ExtendRefusal::PastFarSide, "{side} {run_back}");
+            assert!(just_short(l, 10.0, 10.0), "{side} {run_back}: {l:?}");
+        }
+    }
+}
+
+/// The side runs back along y = 10 to t = 0.26, x = 17.4, dips 2 under it up to t = 0.42, x = 15.8, and
+/// rises from there to (10, 12), 2 (5.8) / 4 = 2.9 under it. At t = 1/2, the first point read off the
+/// line, it is past it; it left it into the foot. Pulled back 10, y = 0 meets it where it comes up:
+/// 102.9. Not where it leaves the line, which is where the stretch along it ends.
+#[test]
+fn a_side_that_dips_before_the_first_point_off_the_line_is_met_past_the_dip() {
+    let mut k = Kernel::default();
+    let knots = [
+        0.0, 0.0, 0.0, 0.0, 0.26, 0.30, 0.34, 0.38, 0.42, 1.0, 1.0, 1.0, 1.0,
+    ];
+    let mut ways = [false; 2];
+    for side in [1.0, -1.0] {
+        for run_back in [false, true] {
+            let mut top = back(&knots, &[(4, -3.0), (8, 2.0)], side);
+            if run_back {
+                top = turned(&k, top);
+            }
+            let s = l_under(&mut k, top, 12.0, side);
+            let (how, u) = leaving(&mut k, &s, side, None);
+            let Ok(Leaves::Passed(t)) = how else {
+                panic!("{side} {run_back}: {how:?}");
+            };
+            // 3 s^3 / 6 under the line, s = (t - 0.26) / 0.04: by the tolerance at x = 17.389
+            let x = side * u.curve.evaluate_point(&k, t).unwrap().x;
+            assert!((x - 17.389).abs() < 0.001, "{side} {run_back}: {x}");
+            // (the corner's end of its parameters is the greater where it is followed backward)
+            ways[usize::from(t > u.interval.evaluate(0.5))] = true;
+            let (a, added) = moved(&mut k, &s, &[[side * 5.0, 0.0]], -10.0);
+            assert!((a - 102.9).abs() < 1e-5, "{side} {run_back}: {a}");
+            assert_eq!(added, 0);
+        }
+    }
+    assert_eq!(ways, [true; 2], "followed forward and backward");
+}
+
+/// A side that leaves the corner (30, 10) into the foot, dips 1 under y = 10 to x = 25, goes 2 over it
+/// to x = 20 and lies on it from there to (10, 10); the foot's own side runs from (20, 0) to
+/// (30, 10). Moved up 10, the end of y = 0 is (20, 10), on that side, and is taken for where the two
+/// meet: they met at x = 25, and the pocket between would be lost. Refused.
+#[test]
+fn a_side_met_past_a_pocket_from_a_corner_on_the_moved_edge_is_refused() {
+    let mut k = Kernel::default();
+    let mut knots = vec![0.0; 4];
+    knots.extend((1..=8).map(|i| f64::from(i) / 16.0));
+    knots.extend([1.0; 4]);
+    for side in [1.0, -1.0] {
+        let line = |p: [f64; 2], q: [f64; 2]| flat([side * p[0], p[1]], [side * q[0], q[1]]);
+        let outline = vec![
+            line([0.0, 0.0], [20.0, 0.0]),
+            line([20.0, 0.0], [30.0, 10.0]),
+            back_from(30.0, &knots, &[(3, -1.5), (7, 3.0)], side),
+            line([10.0, 10.0], [10.0, 20.0]),
+            line([10.0, 20.0], [0.0, 20.0]),
+            line([0.0, 20.0], [0.0, 0.0]),
+        ];
+        let s = holed(&mut k, outline, vec![]);
+        let why = unsupported_at(&mut k, &s, [side * 5.0, 0.0], 10.0);
+        assert_eq!(why, NOT_MET, "{side}");
+    }
+}
+
+/// Where a curve first leaves y = 10 by more than 1e-5, followed either way: the pocket of
+/// [`BETWEEN`] stands 3 s^3 / 6 over it at its ends, s = (t - 1/2) / (1/16), so from t = 0.50170 to
+/// 0.50183 at 1e-5 to 1.25e-5, and as far before 3/4; short of it, nowhere.
+#[test]
+fn where_a_curve_leaves_another_is_found_either_way() {
+    let k = Kernel::default();
+    let c = back(&BETWEEN, &[(4, 3.0)], 1.0);
+    let on = flat([0.0, 10.0], [40.0, 10.0]);
+    for (way, want) in [
+        ([0.0, 1.0], Some(0.501_76)),
+        ([1.0, 0.0], Some(0.748_24)),
+        ([0.0, 0.5], None),
+        ([1.0, 0.75], None),
+    ] {
+        let got = first_off(&k, &c, way, &[&on], 1e-5).unwrap();
+        assert_eq!(got.is_some(), want.is_some(), "{way:?}: {got:?}");
+        if let (Some(t), Some(want)) = (got, want) {
+            assert!((t - want).abs() < 1e-4, "{way:?}: {t}");
+        }
+    }
+}
+
+/// A side of a kind without a hull, which nothing is proved of: at (20 - 10s, 10 + h (3s^2 - 2s^3)).
+/// For h = 2 and -2 it is 0.022 off the line at the first point read: kept or passed by that, from the
+/// corner. For h = 5e-4 it is 6e-6 off there, within the tolerance, and 2e-5 at the next: that it runs
+/// along the line up to there can't be told.
+#[test]
+fn a_side_without_a_hull_is_told_by_the_first_point_read_or_not_at_all() {
+    let mut k = Kernel::default();
+    for side in [1.0, -1.0] {
+        let s = l_under(&mut k, back(&BETWEEN, &[], side), 10.0, side);
+        for (h, want) in [
+            (2.0, Some(Leaves::Kept(0.0))),
+            (-2.0, Some(Leaves::Passed(0.0))),
+            (5e-4, None),
+        ] {
+            let along = Vec3::new(-10.0 * side, 0.0, 0.0);
+            let c = Curve::from(HermiteCurve::new(
+                Point3::new(side * 20.0, 10.0, 0.0),
+                along,
+                Point3::new(side * 10.0, 10.0 + h, 0.0),
+                along,
+                3,
+            ));
+            assert!(!has_hull(&c));
+            match (leaving(&mut k, &s, side, Some(c)).0, want) {
+                (Ok(got), Some(want)) => assert_eq!(got, want, "{side} {h}"),
+                (Err(SolidError::Unsupported { reason, .. }), None) => {
+                    assert!(reason.contains("no line, conic or spline"), "{reason}");
+                }
+                (got, _) => panic!("{side} {h}: {got:?}"),
+            }
+        }
     }
 }
 
@@ -194,6 +435,101 @@ fn a_curved_side_along_the_moved_edge_is_proved_along_it() {
     assert!(l.is_some_and(|l| l > 9.99 && l < 10.0 + 1e-9), "{l:?}");
     let s = round_l(&mut k, round_back(Some(1.5)));
     assert_eq!(unsupported_at(&mut k, &s, at[0], 10.0), NOT_ALONG);
+}
+
+/// A long stretch along an arc is proved by the closed bounds also where the edge leaves it later:
+/// pieces of it that lie within 3e-9 of an arc of radius 10 are 4e-4 long at most, more than the most
+/// pieces an edge is taken in for the 3.9 up to t = 1/2. From there it turns in, 0.44 s^2 at
+/// t = 1/2 + s / 4. Followed from its other end it leaves the arc at t = 3/4.
+#[test]
+fn a_long_stretch_along_an_arc_is_proved_up_to_where_it_ends() {
+    let k = Kernel::default();
+    let (c, on) = (round_back(Some(0.2)), arc(0.0, 0.0, 10.0, 0.0, 45.0));
+    for (way, from, to) in [([0.0, 1.0], 0.5, 0.501), ([1.0, 0.0], 0.749, 0.75)] {
+        let t = first_off(&k, &c, way, &[&on], 3e-9).unwrap();
+        assert!(t.is_some_and(|t| t > from && t < to), "{way:?}: {t:?}");
+    }
+}
+
+/// An edge that takes more pieces than it is allowed is refused for that, not for rounding.
+#[test]
+fn an_edge_of_too_many_pieces_is_refused_as_that() {
+    use crate::topology::brep::trim_extend::shrink::heights::{halves, MAX_HALVINGS, MAX_PIECES};
+    let why = |depth: usize, taken: usize| match halves(([0.0, 1.0], depth), taken) {
+        Err(SolidError::Unsupported { reason, .. }) => reason,
+        other => panic!("{other:?}"),
+    };
+    assert!(why(3, MAX_PIECES).contains("too long"));
+    assert!(why(MAX_HALVINGS, 3).contains("rounding"));
+    assert!(halves(([0.0, 1.0], 3), 3).is_ok());
+}
+
+/// The curved L with its inside on the arc of radius 10 to 22.5 degrees only, and from there in one
+/// cubic from that arc's tangent to radius 8 at 45 degrees, at right angles to the column's side: the
+/// outer arc pulled back 10 meets it where it leaves the arc, and what lies between the two stays
+/// with the column. A cubic Bezier p0 .. p3 sweeps (6 p0 x p1 + 3 p0 x p2 + p0 x p3 + 3 p1 x p2 +
+/// 3 p1 x p3 + 6 p2 x p3) / 20 about the origin, and the arc over it 100 pi / 16.
+#[test]
+fn a_curved_side_that_leaves_the_moved_edge_is_met_where_it_does() {
+    let mut k = Kernel::default();
+    let on = |deg: f64, r: f64, by: f64| {
+        let (c, s) = (det::cos(deg * PI / 180.0), det::sin(deg * PI / 180.0));
+        [r * c - by * s, r * s + by * c]
+    };
+    let w = det::cos(PI / 16.0);
+    let corner = on(11.25, 10.0, 0.0);
+    // (the arc's rational quadratic raised to a cubic, as in [`round_back`])
+    let raised = |p: [f64; 2]| {
+        let of = (1.0 + 2.0 * w) / 3.0;
+        ([0, 1].map(|i| (p[i] + 2.0 * corner[i]) / (3.0 * of)), of)
+    };
+    let (first, half) = (on(0.0, 10.0, 0.0), on(22.5, 10.0, 0.0));
+    let (p1, p2) = (on(22.5, 10.0, 1.2), on(45.0, 8.0, -1.2));
+    let p3 = on(45.0, 8.0, 0.0);
+    let net: Vec<CPoint> = [
+        (first, 1.0),
+        raised(first),
+        raised(half),
+        (half, 1.0),
+        (p1, 1.0),
+        (p2, 1.0),
+        (p3, 1.0),
+    ]
+    .map(|(p, w)| CPoint {
+        x: p[0] * w,
+        y: p[1] * w,
+        z: 0.0,
+        w,
+    })
+    .into();
+    let knots = [0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 1.0, 1.0, 1.0, 1.0];
+    let inner = BSplineCurve::from_data(3, 6, 10, 3, &net, &knots).unwrap();
+    let c = det::cos(PI / 4.0);
+    let outline = vec![
+        arc(0.0, 0.0, 20.0, 0.0, 90.0),
+        flat([0.0, 20.0], [0.0, 5.0]),
+        arc(0.0, 0.0, 5.0, 45.0, 90.0),
+        flat([5.0 * c, 5.0 * c], p3),
+        Curve::from(inner),
+        flat([10.0, 0.0], [20.0, 0.0]),
+    ];
+    let s = holed(&mut k, outline, vec![]);
+    let x = |p: [f64; 2], q: [f64; 2]| p[0] * q[1] - p[1] * q[0];
+    let swept = (6.0 * x(half, p1)
+        + 3.0 * x(half, p2)
+        + x(half, p3)
+        + 3.0 * x(p1, p2)
+        + 3.0 * x(p1, p3)
+        + 6.0 * x(p2, p3))
+        / 20.0;
+    let want = 75.0 * PI / 8.0 + 100.0 * PI / 16.0 - swept;
+    let e = edge_at(&k, &s.0, [20.0 * c, 20.0 * c, 0.0]);
+    let mut out = shrink_trim(&mut k, &s.0, s.1, &[e], 10.0).unwrap();
+    let a = area(&k, &mut out.brep, out.face);
+    assert!((a - want).abs() < 1e-5, "{a} not {want}");
+    // the corner (10, 0) is gone: no corner lies farther out than where the two part
+    let out = bounds(&out.brep)[2];
+    assert!(out < half[0] && out > half[0] - 0.1, "{out}");
 }
 
 /// The same on a curved face: the L of [`an_arc_at_an_inner_corner_of_a_cylinder_is_pulled_back`],

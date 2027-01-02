@@ -9,7 +9,7 @@ use crate::geom::extent1d::Extent1d;
 use crate::kernel::Kernel;
 use crate::math::Point3;
 
-use super::heights::{halves, no_hull, spans, LEVEL};
+use super::heights::{halves, no_hull, spans, LEVEL, MAX_HALVINGS};
 use super::OP;
 
 /// The moved edge, or the piece it is carried on by, as an edge beside it is held against it.
@@ -52,6 +52,11 @@ impl<'c> Held<'c> {
     }
 }
 
+/// Whether `c` has a hull, which a proof here needs: a line, a conic or a spline.
+pub(super) fn has_hull(c: &Curve) -> bool {
+    PieceTubes::of(c).is_some()
+}
+
 /// Whether all of `c` over `ivl` is proved to lie along `on` within `tol` and a quarter of it, by
 /// the closed bounds for two arcs of one circle and two copies of one spline
 /// ([`Curve::certified_overlap`]): a few pieces however long they are.
@@ -68,8 +73,10 @@ fn certified(k: &Kernel, c: &Curve, ivl: &Extent1d, on: &Curve, tol: f64) -> Res
 
 /// The first parameter found, following `c` from its parameter `start` to `to`, at which it lies
 /// farther than `tol` from all the curves `on`; `None` where it is proved to lie along them all the
-/// way, and up to the one found it is proved to: within `tol` and a quarter of it. Each piece is
-/// bounded by its hull and the hull of what it runs along, and halved where the bound is farther.
+/// way, and up to the one found it is proved to: within `tol` and a quarter of it. Tried first are
+/// the closed bounds ([`certified`]), over all of it or up to where it seems to leave them; else
+/// each piece is bounded by its hull and the hull of what it runs along, and halved where the bound
+/// is farther.
 ///
 /// # Errors
 ///
@@ -96,16 +103,32 @@ pub(super) fn first_off(
         }
         Ok(true)
     };
-    let whole = Extent1d::from_raw(start.min(to), start.max(to));
-    let ends_on = !off(start)? && !off(to)?;
-    for on in on.iter().filter(|_| ends_on) {
-        if certified(k, c, &whole, on, tol)? {
-            return Ok(None);
+    if !off(start)? {
+        // the last point on them and the first off them where it leaves, by halving: what parts
+        // from them and comes back before that fails the bounds
+        let (mut last, mut next) = (to, None);
+        if off(to)? {
+            let (mut near, mut far) = (start, to);
+            for _ in 0..MAX_HALVINGS {
+                let mid = 0.5 * (near + far);
+                if off(mid)? {
+                    far = mid;
+                } else {
+                    near = mid;
+                }
+            }
+            (last, next) = (near, Some(far));
+        }
+        let run = Extent1d::from_raw(start.min(last), start.max(last));
+        for on in on {
+            if certified(k, c, &run, on, tol)? {
+                return Ok(next);
+            }
         }
     }
     let backward = to < start;
     // (taken from the end, the one at `start` last)
-    let mut pieces = spans(c, whole.min(), whole.max())?;
+    let mut pieces = spans(c, start.min(to), start.max(to))?;
     if !backward {
         pieces.reverse();
     }

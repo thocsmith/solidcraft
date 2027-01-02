@@ -109,7 +109,7 @@ mod crossings;
 mod heights;
 mod one_curve;
 
-use along::first_off;
+use along::{first_off, has_hull};
 use crossings::{crosses, crosses_nothing, folds_from, no_corner, starts_at, MovedLoop};
 use heights::{comes_back, rises_past, swings_away};
 use one_curve::parts_a_curve;
@@ -536,7 +536,8 @@ fn shared_end(nb: &Use, before: bool) -> f64 {
 /// and by the next while none meets it and the surface goes on; `carried` keeps the piece, with the
 /// length asked, from one neighbour to the next. `None` where none meets it past the tolerance from
 /// its far end: the moved edge passes it. A meeting at `passed`, a corner on the moved edge the
-/// neighbour leaves on the side already passed, is none.
+/// neighbour leaves on the side already passed, is none, nor one before the parameter given with it,
+/// up to which the neighbour runs along the moved edge.
 fn cut(
     k: &Kernel,
     nb: &Use,
@@ -546,7 +547,7 @@ fn cut(
     carried: &mut Option<(Curve, f64)>,
     carry: impl Fn(f64) -> Result<Curve>,
     reaches: &[f64],
-    passed: Option<Point3>,
+    passed: Option<(Point3, f64)>,
     tol: f64,
 ) -> Result<Option<Cut>> {
     let shared = shared_end(nb, before);
@@ -557,9 +558,13 @@ fn cut(
     };
     let far_point = nb.curve.evaluate_point(k, far)?;
     // a cut within the tolerance of the neighbour's far end leaves nothing of it
-    let is_passed = |p: Point3| passed.is_some_and(|w| (p - w).length() <= tol);
+    let is_passed = |p: Point3, t: f64| {
+        passed.is_some_and(|(w, along)| {
+            (p - w).length() <= tol || (t - shared).abs() <= (along - shared).abs()
+        })
+    };
     let keeps = |p: Point3, t: f64| {
-        (p - far_point).length() > tol && (t - far) * (shared - far) > 0.0 && !is_passed(p)
+        (p - far_point).length() > tol && (t - far) * (shared - far) > 0.0 && !is_passed(p, t)
     };
     let dropped = nb.curve.drop_point(
         k,
@@ -570,7 +575,7 @@ fn cut(
         None,
         SolverOperation::Minimize,
     )?;
-    if dropped.success && dropped.distance <= tol && !is_passed(end) {
+    if dropped.success && dropped.distance <= tol && !is_passed(end, dropped.parameter) {
         return Ok(keeps(end, dropped.parameter).then_some(Cut {
             point: end,
             on_neighbour: dropped.parameter,
@@ -1260,12 +1265,14 @@ fn opens_to(normal: Vec3, left: bool, arriving: Vec3, leaving: Vec3, dir: Vec3) 
 }
 
 /// How an edge of the loop leaves a corner that lies on the moved edge ([`leaves_from`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Leaves {
-    /// With the region past the moved edge beside it: the two meet at the corner.
-    Kept,
-    /// Into the side the moved edge has passed: it may meet it farther on.
-    Passed,
+    /// With the region past the moved edge beside it: the two meet at this parameter of it, the
+    /// corner's or, where it first runs back along the moved edge, the one it leaves it at.
+    Kept(f64),
+    /// Into the side the moved edge has passed, at this parameter of it (as for `Kept`): it may meet
+    /// it farther on.
+    Passed(f64),
     /// Along the moved edge itself, back toward the run, no part of it past it by more than the
     /// tolerance: the far side, reached.
     Along,
@@ -1286,7 +1293,8 @@ const NOT_ALONG: &str =
 /// than the tolerance: at the latest at the first of a few points read that is off it, and up to
 /// there proved along it ([`first_off`]). Where none of them is, all of it has to be: proved beside a
 /// curved moved edge, and beside a straight one proved nowhere past it ([`rises_past`]), since a dip
-/// to the side passed goes with the edge.
+/// to the side passed goes with the edge. One without a hull, which nothing is proved of, is taken at
+/// its word where the first point read is off the moved edge.
 ///
 /// # Errors
 ///
@@ -1311,30 +1319,37 @@ fn leaves_from(
     if away.dot(foot.back) > 0.0 && away.dot(g.inward(k, w, run(foot))?).abs() <= SMOOTH {
         let from = shared_end(u, before);
         let to = shared_end(u, !before);
-        // the side of the moved edge the point of `u` at `t` lies on, `None` on it
-        let side = |t: f64| -> Result<Option<Leaves>> {
+        // whether the point of `u` at `t` lies past the moved edge, `None` within `reach` of it
+        let side = |t: f64, reach: f64| -> Result<Option<bool>> {
             let p = u.curve.evaluate_point(k, t)?;
             let Some(near) = nearest_on(k, m, at, carried, p, g.tol)? else {
                 return Ok(None);
             };
-            if near.to.length() <= g.tol {
+            if near.to.length() <= reach {
                 return Ok(None);
             }
             // past the moved edge where the way to it runs against the move
-            let past = near.to.dot(g.inward(k, p, run(&near))?) < 0.0;
-            Ok(Some(if past { Leaves::Kept } else { Leaves::Passed }))
+            Ok(Some(near.to.dot(g.inward(k, p, run(&near))?) < 0.0))
         };
+        let leaves = |past: bool, t: f64| {
+            if past {
+                Leaves::Kept(t)
+            } else {
+                Leaves::Passed(t)
+            }
+        };
+        // the first point read off it: its place among them, its parameter and its side
         let mut read = None;
-        for s in LOOKED_AT {
+        for (i, s) in LOOKED_AT.into_iter().enumerate() {
             let t = from + (to - from) * s;
-            if let Some(way) = side(t)? {
-                read = Some((t, way));
+            if let Some(past) = side(t, g.tol)? {
+                read = Some((i, t, past));
                 break;
             }
         }
         // (two straight edges part once at most)
         if m.straight && is_straight(&u.curve, g.tol)? {
-            return Ok(read.map_or(Leaves::Along, |(_, way)| way));
+            return Ok(read.map_or(Leaves::Along, |(.., past)| leaves(past, from)));
         }
         if m.straight && read.is_none() {
             let over = (w + foot.to, g.inward(k, w, run(foot))?);
@@ -1345,16 +1360,41 @@ fn leaves_from(
             });
         }
         let on: Vec<&Curve> = std::iter::once(&m.curve).chain(carried).collect();
-        let until = read.map_or(to, |(t, _)| t);
+        if let Some((0, _, past)) = read {
+            if !(has_hull(&u.curve) && on.iter().all(|c| has_hull(c))) {
+                return Ok(leaves(past, from));
+            }
+        }
+        let until = read.map_or(to, |(_, t, _)| t);
         let off = first_off(k, &u.curve, [from, until], &on, g.tol)?;
+        // (it is off there, by hardly more than the tolerance: only its side is asked)
         let first = match off {
-            Some(t) => side(t)?,
+            Some(t) => side(t, 0.5 * g.tol)?.map(|past| (t, past)),
             None => None,
         };
         return match (first, read) {
             // gone out past it and back before the next point read
-            (Some(Leaves::Kept), None | Some((_, Leaves::Passed))) => Ok(Leaves::Closed),
-            (Some(way), Some(_)) | (None, Some((_, way))) => Ok(way),
+            (Some((_, true)), None | Some((.., false))) => Ok(Leaves::Closed),
+            (Some((t, false)), Some(_)) | (None, Some((_, t, false))) => Ok(Leaves::Passed(t)),
+            (Some((t, true)), Some(_)) | (None, Some((_, t, true))) => {
+                // (it leaves it only at its far end: no edge of it is left, and the next one meets it)
+                let rest = u.curve.evaluate_point(k, to)? - u.curve.evaluate_point(k, t)?;
+                if rest.length() <= 10.0 * g.tol {
+                    return Ok(Leaves::Along);
+                }
+                // the corner they share is a point of both well within the tolerance, before that
+                let reach = 0.5 * (foot.to.length() + g.tol);
+                let (mut near, mut far) = (from, t);
+                for _ in 0..MAX_HALVINGS {
+                    let mid = 0.5 * (near + far);
+                    if side(mid, reach)?.is_some() {
+                        far = mid;
+                    } else {
+                        near = mid;
+                    }
+                }
+                Ok(Leaves::Kept(near))
+            }
             (None, None) if off.is_none() => Ok(Leaves::Along),
             _ => Err(unsupported(NOT_ALONG)),
         };
@@ -1362,9 +1402,9 @@ fn leaves_from(
     let normal = normal_at(k, &g.surf, &g.dom, w)?;
     Ok(
         if opens_to(normal, g.to_left(), arriving, leaving, foot.back) {
-            Leaves::Kept
+            Leaves::Kept(shared_end(u, before))
         } else {
-            Leaves::Passed
+            Leaves::Passed(shared_end(u, before))
         },
     )
 }
@@ -1425,7 +1465,8 @@ fn runs_past(
 /// ([`opens_to`]; past a corner that points out of it the moved edge has left the region there,
 /// and the walk goes on); one the moved edge meets is cut there; one passed (shorter than the
 /// distance: a chamfer, a round at the corner, a groove's side) goes. A corner on the moved edge
-/// itself is where the two meet, or is passed ([`leaves_from`]).
+/// itself is where the two meet, or is passed ([`leaves_from`]); where the next edge first runs back
+/// along the moved one, the two meet where it leaves it.
 /// `None` where it meets none, or passes an edge that itself turns back (a groove's round bottom: a
 /// far side, which the edge can be moved up to), or, moved straight on a plane, one that [`dips`]
 /// before the moved edge meets it (not past a corner where it has left the region), or one it lies
@@ -1490,8 +1531,16 @@ fn run_end(k: &Kernel, g: &Ground, round: &[Use], m: &Moved, at: usize) -> Resul
                 )? {
                     Leaves::Along => continue,
                     Leaves::Closed => return Ok(None),
-                    Leaves::Passed => touched = Some(w),
-                    Leaves::Kept => {
+                    Leaves::Passed(t) => touched = Some((w, t)),
+                    Leaves::Kept(t) => {
+                        let (mut w, mut foot) = (w, foot);
+                        if t != shared_end(u, before) {
+                            let p = u.curve.evaluate_point(k, t)?;
+                            let on = carried.as_ref().map(|(c, _)| c);
+                            foot = nearest_on(k, m, at, on, p, g.tol)?
+                                .ok_or_else(|| unsupported(NOT_MET))?;
+                            w = p + foot.to;
+                        }
                         let own = (w - end).length() <= g.tol;
                         let piece = carried
                             .as_ref()
@@ -1499,7 +1548,7 @@ fn run_end(k: &Kernel, g: &Ground, round: &[Use], m: &Moved, at: usize) -> Resul
                             .filter(|_| foot.carried && !own);
                         return Ok(Some(RunEnd {
                             neighbour: i,
-                            end: NeighbourEnd::Cut(shared_end(u, before)),
+                            end: NeighbourEnd::Cut(t),
                             meets: MovedEnd {
                                 point: w,
                                 on: match (own, foot.carried) {
@@ -1551,10 +1600,11 @@ fn run_end(k: &Kernel, g: &Ground, round: &[Use], m: &Moved, at: usize) -> Resul
         let far = shared_end(u, !before);
         let to = found.as_ref().map_or(far, |c| c.on_neighbour);
         // (not past a corner where it has left the region; from one on the moved edge the next edge
-        // goes into the side passed, and stays there until the two meet, but comes back from it)
+        // goes into the side passed, and stays there until the two meet, but comes back from it; not
+        // told for one without a hull)
         let inside = m.straight && beside;
         let judged = inside && step.is_some();
-        let met = inside && (step.is_some() || touched.is_some());
+        let met = inside && (step.is_some() || (touched.is_some() && has_hull(&u.curve)));
         if met && runs_past(k, u, before, to, (end, first), g.tol)? {
             return Err(unsupported(NOT_MET));
         }

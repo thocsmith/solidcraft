@@ -18,9 +18,9 @@ use super::super::ends::spline_of;
 use super::{unsupported, OP};
 
 /// Most halvings of one knot span.
-const MAX_HALVINGS: usize = 50;
+pub(super) const MAX_HALVINGS: usize = 50;
 /// Most pieces one edge is taken in (a resource bound).
-const MAX_PIECES: usize = 1 << 14;
+pub(super) const MAX_PIECES: usize = 1 << 14;
 /// The part of the tolerance a piece may reach over and count as level.
 pub(super) const LEVEL: f64 = 0.25;
 
@@ -87,8 +87,17 @@ pub(super) fn spans(c: &Curve, lo: f64, hi: f64) -> Result<Vec<Piece>> {
 }
 
 /// The two halves of a piece, the `taken`-th looked at.
+///
+/// # Errors
+///
+/// `Unsupported` where the pieces run out, and where a span was halved as often as it can be.
 pub(super) fn halves(([a, z], depth): Piece, taken: usize) -> Result<[Piece; 2]> {
-    if depth >= MAX_HALVINGS || taken >= MAX_PIECES {
+    if taken >= MAX_PIECES {
+        return Err(unsupported(
+            "an edge next to it is too long, or bends too much, to be followed within the tolerance",
+        ));
+    }
+    if depth >= MAX_HALVINGS {
         return Err(unsupported(
             "rounding hides which way an edge next to it runs",
         ));
@@ -102,7 +111,8 @@ pub(super) fn halves(([a, z], depth): Piece, taken: usize) -> Result<[Piece; 2]>
 ///
 /// # Errors
 ///
-/// `Unsupported` for a curve without a hull, and where rounding hides a quarter of `tol`; a stop.
+/// `Unsupported` for a curve without a hull, where rounding hides a quarter of `tol`, and where the
+/// pieces run out; a stop.
 pub(super) fn rises_past(
     k: &Kernel,
     c: &Curve,
