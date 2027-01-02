@@ -123,6 +123,16 @@ pub enum JointKind {
     Rip(Rip),
 }
 
+/// A common dividing plane for two slightly off-plane returns. Stored in
+/// the first panel's chart, with its normal pointing into that panel.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MitrePlane {
+    pub normal: Vec3,
+    pub point: Vec3,
+    /// Offsets from the original edges for any later change to the gap.
+    pub insets: cad_geom::rigid::PlaneInsets,
+}
+
 /// How a rip parts two panels along the edge they share, whatever the edge's course and the
 /// panels' surfaces. At every point of the edge each panel is cut back from it, square to it on
 /// its own surface, by as much as its lap asks there: so a rip between two planes, round a
@@ -145,6 +155,9 @@ pub struct Rip {
     /// named from it. A rip that a feature makes has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<ConvertedEdge>,
+    /// Where each return has its own cut line, their bends still clear one plane.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub divider: Option<Box<MitrePlane>>,
 }
 
 /// The converted body's actual boundary edge and its two incident source faces. These are
@@ -303,6 +316,11 @@ pub struct Development {
     /// tangent line and a bend's anchor, along the zone and, where its tail is trimmed, beyond
     /// it. A rip's cut is no trim: it is in its panels' outlines (see [`FlatPanel`]).
     pub trims: Vec<Trim>,
+    /// The corners among `trims`: what a bend's band takes past the bend's end where the panel runs
+    /// on there by no more than the bend relief's width, too little for a slot. `line` is the stretch
+    /// of the bend's tangent line the corner lies along, and `slot` the panel's own material beside it
+    /// there: with none of that left, nothing holds the corner.
+    pub corners: Vec<Trim>,
     /// Bends and seams that close a loop, where the layout reached both panels another way.
     pub loops: Vec<Mismatch>,
     /// What is cut from the flat, from every piece it reaches: the corners' reliefs, then the
@@ -315,6 +333,10 @@ pub struct Development {
     /// overhang, so that it was trimmed: the bend's joint, the side (0 the `a` panel, 1 the `b`)
     /// and the end (0 the start, 1 the end).
     pub overhangs: Vec<(usize, usize, usize)>,
+    /// The bend ends a panel runs on past by no more than the bend relief's width, as `overhangs`
+    /// gives them. What runs on there is trimmed unless the bend keeps it
+    /// ([`Bend::keeps_overhang`]): beside a relief cut into the outline it is all the relief left.
+    pub narrow: Vec<(usize, usize, usize)>,
     /// Those of `overhangs` that are a corner of the panel's own outline, not one closed against
     /// another flange: the bend's joint, the panel, and where along the joint the end lies.
     pub trimmed_corners: Vec<(usize, usize, f64)>,
@@ -360,7 +382,8 @@ pub struct Trim {
     pub region: Region2,
     pub line: [Vec2; 2],
     /// For the slot of a bend's relief: the stretch of the bend's band past the slot. The slot is
-    /// cut only while the panel runs on there. `None` for the band under the bend and a rip's cut.
+    /// cut only while the panel runs on there. For one of [`Development::corners`]: the stretch of
+    /// the panel that holds it. `None` for the band under the bend and a rip's cut.
     pub slot: Option<Region2>,
 }
 

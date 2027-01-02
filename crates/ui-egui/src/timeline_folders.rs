@@ -335,6 +335,7 @@ pub(crate) fn folder_chip(
     strip: &Strip,
 ) -> f32 {
     let name = history.folders.name(folder.id).to_string();
+    let weld_part = crate::timeline::weld_part_of(app, folder.id);
     // While the bar shows one component's features, a folder counts those and its own joints.
     let own_joints = history.folders.joints.get(&folder.id).map_or(0, Vec::len);
     let count = match history.within {
@@ -348,10 +349,12 @@ pub(crate) fn folder_chip(
     let picked = app.tree.picked_timeline_groups.contains(&folder.id)
         || (!folder.open && history.folders.joints.get(&folder.id).is_some_and(|j| j.iter().any(|j| app.tree.picked_joints.contains(j))));
     let icon = crate::timeline::folder_kind_icon(app, folder.id).unwrap_or("feature_group");
+    // (a weld-on part is one step to the user: its icon, and how many of it there are)
+    let placed = weld_part.map(|part| app.session.doc.occurrences.iter().filter(|o| o.component == part).count());
     let chip = HistoryGroupChip {
         icon,
-        name: &name,
-        count,
+        name: if weld_part.is_some() { "" } else { &name },
+        count: placed.unwrap_or(count),
         open: folder.open,
         selected: state.selected || picked,
         hovered: state.hovered,
@@ -384,7 +387,15 @@ pub(crate) fn folder_chip(
         }
         None => response.backing_on_hover_text(format!("{name}: {what}, {tip}")),
     };
-    if response.clicked() {
+    let on_arrow = HistoryGroupChip::on_arrow(rect, response.interact_pointer_pos());
+    if weld_part.is_some() && !on_arrow {
+        if response.double_clicked() {
+            crate::timeline::edit_weld_part(app, folder.id);
+        } else if response.clicked() {
+            app.tree.picked_joints.clear();
+            app.tree.picked_timeline_groups = vec![folder.id];
+        }
+    } else if response.clicked() {
         set_open(app, folder.id, !folder.open);
     }
     folder_menu(app, &response, folder, &history.view, rect.left_bottom());
@@ -412,12 +423,18 @@ fn folder_menu(app: &mut SolveApp, response: &egui::Response, folder: &Folder, v
     } else {
         menu_items(app, &[], &[folder.id])
     });
+    let modify = if picked.len() > 1 && picked.contains(&folder.id) {
+        crate::timeline_left::suppress_folders_submenu(app, picked, true)
+    } else {
+        crate::timeline_left::suppress_folders_submenu(app, &[folder.id], false)
+    };
     let mut ungroup = Item::action("ungroup", "Ungroup", "feature_group");
     ungroup.tip = Some(tr!(app, "timeline.ungroup_tip").into());
     items.extend([
         ungroup,
         Item::sep(),
         Item::action("select", "Select Features", "select"),
+        modify,
         Item::action("roll", "Roll History Marker Here", "rollback"),
     ]);
     if let Some(picked) = crate::ui_kit::Menu::context_items(response, &items) {
@@ -444,6 +461,9 @@ fn folder_menu(app: &mut SolveApp, response: &egui::Response, folder: &Folder, v
                 let end = view.index(folder.end);
                 let position = if end >= app.session.doc.features.len() { json!({}) } else { json!({"position":end}) };
                 let _ = app.run_heavy("timeline.roll_to", position);
+            }
+            "ui.history.suppressFolders" => {
+                crate::timeline_left::run_selection_item(app, &picked);
             }
             "ui.groupFeatures" | "timeline.move_to_group" => crate::context_menu::run_item(app, &picked, at),
             _ => {
@@ -492,6 +512,7 @@ mod tests {
     use solidcraft_engine::doc::ids::ObjectId;
 
     use super::{Span, group_parent, spans};
+    use crate::scenario::Harness;
 
     fn folder(id: u64, parent: Option<u64>, features: &[u64]) -> TimelineGroup {
         let (id, parent) = (ObjectId::numbered(id), parent.map(ObjectId::numbered));
@@ -500,6 +521,94 @@ mod tests {
 
     fn span(id: u64, start: usize, end: usize, children: Vec<Span>) -> Span {
         Span { id: ObjectId::numbered(id), start, end, joints: 0, children }
+    }
+
+    fn add_plane(h: &mut Harness, name: &str, offset: i32) -> u64 {
+        h.app.run("construct.plane.offset", serde_json::json!({"base":"XY","offset":offset,"name":name})).unwrap();
+        h.app.session.doc.find_feature(name).unwrap().id
+    }
+
+    fn members(h: &Harness, id: ObjectId) -> &[u64] {
+        &h.app.session.doc.timeline_groups.iter().find(|g| g.id == id).unwrap().features
+    }
+
+    /// The marker follows the last feature of Inner, with another feature of Outer still
+    /// rolled back. Folding Inner puts that same slot outside it (#33864).
+    fn at_inner_folder_end() -> (Harness, [u64; 3], ObjectId, ObjectId) {
+        use serde_json::json;
+        let mut h = Harness::new();
+        h.app.home.open = false;
+        h.app.run("view.history_layout", json!({"dock":"bottom"})).unwrap();
+        let a = add_plane(&mut h, "A", 0);
+        let b = add_plane(&mut h, "B", 10);
+        let c = add_plane(&mut h, "C", 20);
+        let make = |h: &mut Harness, p| ObjectId::from_json(&h.app.run("timeline.group", p).unwrap()["group"]).unwrap();
+        let outer = make(&mut h, json!({"name":"Outer","features":[a,b,c]}));
+        let inner = make(&mut h, json!({"name":"Inner","features":[a,b],"parent":outer}));
+        super::set_open(&mut h.app, outer, true);
+        super::set_open(&mut h.app, inner, true);
+        h.app.run("timeline.roll_to", json!({"feature":b})).unwrap();
+        (h, [a, b, c], outer, inner)
+    }
+
+    #[test]
+    fn a_feature_at_the_end_of_an_open_history_folder_joins_it() {
+        use serde_json::json;
+        let (mut h, [a, b, c], outer, inner) = at_inner_folder_end();
+        let inserted = add_plane(&mut h, "Inserted", 30);
+        assert_eq!(members(&h, inner), [a, b, inserted]);
+        assert_eq!(members(&h, outer), [c]);
+        assert_eq!(h.app.session.doc.marker, Some(3));
+        h.app.run("edit.undo", json!({})).unwrap();
+        assert_eq!(members(&h, inner), [a, b]);
+        super::set_open(&mut h.app, inner, false);
+        let outside = add_plane(&mut h, "Outside", 40);
+        assert_eq!(members(&h, outer), [outside, c]);
+        assert_eq!(members(&h, inner), [a, b]);
+    }
+
+    #[test]
+    fn box_dialog_ok_follows_the_open_folder_at_the_marker() {
+        use serde_json::json;
+        let (mut h, [a, b, c], outer, inner) = at_inner_folder_end();
+        let add_box = |h: &mut Harness| {
+            h.settle();
+            h.app.start("solid.box");
+            h.frames_after_preview(5);
+            h.step(&json!({"click":{"handle":"dialog:OK"}})).unwrap();
+            h.settle();
+            assert!(h.app.dialog.is_none());
+            assert_eq!(h.app.session.doc.features.len(), 4);
+            assert_eq!(h.app.session.doc.marker, Some(3));
+            h.app.session.doc.features[2].id
+        };
+        let inserted = add_box(&mut h);
+        assert_eq!(members(&h, inner), [a, b, inserted]);
+        assert_eq!(members(&h, outer), [c]);
+        h.app.run("edit.undo", json!({})).unwrap();
+        assert_eq!(members(&h, inner), [a, b]);
+        assert_eq!(h.app.session.doc.marker, Some(2));
+        super::set_open(&mut h.app, inner, false);
+        let outside = add_box(&mut h);
+        assert_eq!(members(&h, outer), [outside, c]);
+        assert_eq!(members(&h, inner), [a, b]);
+    }
+
+    #[test]
+    fn a_hidden_history_does_not_use_remembered_open_folders() {
+        use serde_json::json;
+        let (mut h, [a, b, c], outer, inner) = at_inner_folder_end();
+        h.app.run("view.timeline", json!({})).unwrap();
+        assert!(!crate::timeline::panel_open(&h.app));
+        let inserted = add_plane(&mut h, "Inserted", 30);
+        assert_eq!(members(&h, outer), [inserted, c]);
+        assert_eq!(members(&h, inner), [a, b]);
+        h.app.run("edit.undo", json!({})).unwrap();
+        h.app.run("view.history_layout", json!({"dock":"browser"})).unwrap();
+        assert_eq!(crate::timeline_fold::open_folder_at_marker(&h.app), Some(inner));
+        h.app.run("view.browser", json!({})).unwrap();
+        assert!(!crate::browser::panel_open(&h.app));
+        assert_eq!(crate::timeline_fold::open_folder_at_marker(&h.app), None);
     }
 
     /// Move to Folder lists the design's folders, nested ones one level in: the one that holds the

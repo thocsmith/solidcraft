@@ -2222,6 +2222,49 @@ fn the_chat_lets_the_agents_tools_subscribe_without_a_notice_or_a_turn() {
     assert_eq!(app.agent_chat.items.len(), items_before);
 }
 
+/// #46392: the agent's tools list the installed plugins when they start, before the first message.
+/// The chat answers and says nothing about it; running a plugin, and a batch that lists them on
+/// the way to a change, still need a message in progress.
+#[test]
+fn the_chat_lists_plugin_tools_without_a_turn_but_runs_no_plugin() {
+    let dir = solidcraft_engine::io::vfs::temp_dir().join(format!("sc-agent-chat-plugin-list-{}", std::process::id()));
+    let folder = dir.join("gears");
+    std::fs::create_dir_all(&folder).unwrap();
+    let manifest = json!({"id":"gears","name":"Gears","version":"1","capabilities":["commands@0.1"],"runtime":{
+        "module":"plugin.wasm","commands":["solid.box"],"limits":{"fuel":100000,"memory_mib":1,"deadline_ms":5000},
+        "entries":[{"name":"make","effect":"edit","input_schema":{"type":"object","properties":{"teeth":{"type":"integer"}}}}]}});
+    std::fs::write(folder.join("plugin.json"), manifest.to_string()).unwrap();
+    for kind in [agents::Kind::Acp, agents::Kind::Api] {
+        let (mut app, tx) = app_in_a_turn();
+        app.session.plugin_state.plugins_dir = Some(dir.clone());
+        app.session.plugin_state.packages.insert("gears".into(), folder.to_string_lossy().into_owned());
+        app.agent_chat.running_kind = Some(kind);
+        app.preferences.ai_permissions = agents::Mode::All;
+        end_turn(&mut app);
+        let items_before = app.agent_chat.items.len();
+        let listed = ask(&tx, "engine.execute", json!({"command":"plugin.tools","params":{}}));
+        let refused = [
+            ask(&tx, "engine.execute", json!({"command":"gears.make","params":{"approval":"hash","params":{"teeth":20}}})),
+            ask(&tx, "engine.execute", json!({"command":"plugin.run","params":{"path":"gears","entry":"make","approval":"hash"}})),
+            ask(&tx, "engine.batch", json!({"commands":[{"command":"plugin.tools","params":{}}, boxed(0.0)]})),
+            ask(&tx, "engine.execute", boxed(0.0)),
+        ];
+        frame(&mut app);
+        let get = |r: Receiver<Value>| r.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
+        let listed = get(listed);
+        assert_eq!(listed["ok"], true, "{listed}");
+        assert_eq!(listed["result"]["tools"][0]["name"], "gears.make", "{listed}");
+        for reply in refused {
+            let reply = get(reply);
+            assert!(reply["error"].as_str().is_some_and(|e| e.contains("no message in progress")), "{reply}");
+        }
+        assert_eq!(app.agent_chat.waiting(), 0, "nothing waits for an answer");
+        assert_eq!(app.agent_chat.items.len(), items_before, "the chat says nothing about it");
+        assert!(app.session.doc.features.is_empty(), "nothing changed the design");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn identical_gate_refusals_fold_within_one_turn() {
     let (mut app, tx) = app_in_a_turn();
@@ -2319,6 +2362,24 @@ fn a_mark_of_the_undo_history_keeps_no_model() {
     let mark = UndoMark::of(&s.undo);
     assert_eq!(mark.top, s.undo.last().map(|step| step.id), "it keeps which step was on top, not the step");
     assert!(mark.is_at(&s.undo), "and it still says where the history stood");
+}
+
+/// A message's merged step belongs to a plugin only when the plugin made every step in it.
+#[test]
+fn a_merged_message_belongs_to_a_plugin_only_when_it_made_every_step() {
+    let docs: Vec<_> = (0..3).map(|_| Arc::new(solidcraft_engine::doc::Document::default())).collect();
+    let step = |i: usize, owner: Option<&str>| {
+        let mut s = solidcraft_engine::Snapshot::with_doc(docs[i].clone());
+        s.plugin_owner = owner.map(String::from);
+        s
+    };
+    let before = step(0, None);
+    let start = UndoMark::of(std::slice::from_ref(&before));
+    for (second, kept) in [(None, None), (Some("other"), None), (Some("sample"), Some("sample"))] {
+        let mut undo = vec![before.clone(), step(1, Some("sample")), step(2, second)];
+        assert_eq!(merge_undo(&mut undo, &docs[1], &start, "Agent"), 2);
+        assert_eq!(undo[1].plugin_owner.as_deref(), kept, "second step by {second:?}");
+    }
 }
 
 #[test]
@@ -8170,7 +8231,16 @@ fn a_full_queue_keeps_the_words_and_their_picks() {
     let sels = box_selection(&mut app);
     app.agent_chat.state = Some(State::Busy);
     app.agent_chat.pending = (0..MAX_PENDING)
-        .map(|_| Pending { text: "x".into(), image: false, context: Context::default(), files: Vec::new(), quotes: Vec::new(), request: None })
+        .map(|_| Pending {
+            text: "x".into(),
+            image: false,
+            context: Context::default(),
+            files: Vec::new(),
+            quotes: Vec::new(),
+            request: None,
+            from_control: false,
+            control_tab: None,
+        })
         .collect();
     app.agent_chat.input = "see ".into();
     pick_pill(&mut app, 4, &sels[3..]);
@@ -9835,6 +9905,8 @@ fn shared_assistant_header_uses_live_status_and_one_click_starts_one_new_chat() 
         files: Vec::new(),
         quotes: Vec::new(),
         request: None,
+        from_control: false,
+        control_tab: None,
     });
     h.app.preferences.agents =
         (0..24).map(|n| agents::AgentConfig { id: format!("review-{n}"), name: format!("Review provider {n}"), ..Default::default() }).collect();
@@ -10251,6 +10323,8 @@ fn editing_a_queued_message_keeps_its_marks_and_groups_together() {
         files: Vec::new(),
         quotes: Vec::new(),
         request: None,
+        from_control: false,
+        control_tab: None,
     };
     queued.text = "fit «2: the feature» to «9: typed» now".into();
     queued.regroup();
