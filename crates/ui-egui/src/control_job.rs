@@ -891,6 +891,8 @@ enum Work {
         revision: u64,
         checkpoint_ids: Vec<u64>,
         next_checkpoint: u64,
+        /// The view shown when it began, whose section and analyses the copy started with.
+        view: u64,
         tries: u8,
         level: Option<solidcraft_engine::schema::ParamCheck>,
         param_warnings: Vec<String>,
@@ -2455,6 +2457,7 @@ impl SolveApp {
             };
             let job = spawn_restore_checkpoint_worker(
                 &self.session,
+                self.docs.views.active().id,
                 &self.preferences,
                 crate::prefs::drawn_quality(self),
                 prepared,
@@ -2949,7 +2952,7 @@ impl SolveApp {
             return;
         }
         if !job.req.ticket.back() {
-            let _ = job.req.reply.send(stopped_reply(&job.label, false));
+            self.answer_agent(&job.req, stopped_reply(&job.label, false));
             return;
         }
         let Work::RestoreCheckpoint {
@@ -2960,6 +2963,7 @@ impl SolveApp {
             revision,
             checkpoint_ids,
             next_checkpoint,
+            view,
             tries,
             level,
             param_warnings,
@@ -2969,25 +2973,27 @@ impl SolveApp {
             return;
         };
         if self.session.provisional {
-            let _ = job.req.reply.send(restore_checkpoint_reply(
-                Err("the design is still rebuilding; try again once it finishes".into()),
-                level,
-                param_warnings,
-            ));
+            self.answer_agent(
+                &job.req,
+                restore_checkpoint_reply(Err("the design is still rebuilding; try again once it finishes".into()), level, param_warnings),
+            );
             return;
         }
         let scope = match crate::control::request_scope_for_control(&self.session, &job.req) {
             Ok(scope) => scope,
             Err(error) => {
-                let _ = job.req.reply.send(restore_checkpoint_reply(Err(error), level, param_warnings));
+                self.answer_agent(&job.req, restore_checkpoint_reply(Err(error), level, param_warnings));
                 return;
             }
         };
-        let same = restore_checkpoint_same_state(&self.session, &doc, revision, &checkpoint_ids, next_checkpoint);
+        let shown = self.docs.views.active().id;
+        // Each Model view has a section and analyses of its own, and a switch of views changes no revision.
+        let same = view == shown && restore_checkpoint_same_state(&self.session, &doc, revision, &checkpoint_ids, next_checkpoint);
         if !same && tries < MAX_TRIES && self.session.can_restore_checkpoint_off_thread(checkpoint_id) {
             let retry = PreparedRestoreCheckpoint { req: job.req, checkpoint_id, params, scope, level, param_warnings };
             if let Some(next) = spawn_restore_checkpoint_worker(
                 &self.session,
+                shown,
                 &self.preferences,
                 crate::prefs::drawn_quality(self),
                 retry,
@@ -3003,11 +3009,14 @@ impl SolveApp {
             return;
         }
         if !same {
-            let _ = job.req.reply.send(restore_checkpoint_reply(
-                Err(format!("the design changed while `{}` computed; nothing was applied", job.label)),
-                level,
-                param_warnings,
-            ));
+            self.answer_agent(
+                &job.req,
+                restore_checkpoint_reply(
+                    Err(format!("the design changed while `{}` computed; nothing was applied", job.label)),
+                    level,
+                    param_warnings,
+                ),
+            );
             return;
         }
         let was_empty = self.session.cached_world_state().is_some_and(|world| world.bodies.is_empty());
@@ -3051,14 +3060,14 @@ impl SolveApp {
         let result = self.after_command("edit.restore_checkpoint", &params, prev_revision, selected_before, result);
         let mut reply = restore_checkpoint_reply(result, level, param_warnings);
         crate::control::say_revisions(&mut reply, design_before, self.session.design_revision());
-        let _ = job.req.reply.send(reply);
+        self.answer_agent(&job.req, reply);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     fn finish_foreground_extract_component(&mut self, job: ControlJob) {
         let writes_file = work_writes_file(&job.work);
         if !job.req.ticket.back() {
-            let _ = job.req.reply.send(stopped_reply(&job.label, writes_file));
+            self.answer_agent(&job.req, stopped_reply(&job.label, writes_file));
             return;
         }
         let Work::ExtractComponent { prepared, params, doc, revision, level, param_warnings, .. } = job.work else {
@@ -3066,49 +3075,61 @@ impl SolveApp {
         };
         let file_note = extracted_file_note(&params);
         if self.file_load_holds() || self.file_picker.is_some() {
-            let _ = job.req.reply.send(extract_component_reply(
-                Err(format!(
-                    "a file operation opened while `{}` computed; {file_note} may already have been written, and the current design is unchanged",
-                    job.label
-                )),
-                level,
-                param_warnings,
-            ));
+            self.answer_agent(
+                &job.req,
+                extract_component_reply(
+                    Err(format!(
+                        "a file operation opened while `{}` computed; {file_note} may already have been written, and the current design is unchanged",
+                        job.label
+                    )),
+                    level,
+                    param_warnings,
+                ),
+            );
             return;
         }
         if self.session.provisional {
-            let _ = job.req.reply.send(extract_component_reply(
-                Err(format!(
-                    "the design is still rebuilding after `{}` computed; {file_note} may already have been written, and the current design is unchanged",
-                    job.label
-                )),
-                level,
-                param_warnings,
-            ));
+            self.answer_agent(
+                &job.req,
+                extract_component_reply(
+                    Err(format!(
+                        "the design is still rebuilding after `{}` computed; {file_note} may already have been written, and the current design is unchanged",
+                        job.label
+                    )),
+                    level,
+                    param_warnings,
+                ),
+            );
             return;
         }
         let scope = match crate::control::request_scope_for_control(&self.session, &job.req) {
             Ok(scope) => scope,
             Err(error) => {
-                let _ = job.req.reply.send(extract_component_reply(
-                    Err(format!("{error}; {file_note} may already have been written, and the current design is unchanged")),
-                    level,
-                    param_warnings,
-                ));
+                self.answer_agent(
+                    &job.req,
+                    extract_component_reply(
+                        Err(format!("{error}; {file_note} may already have been written, and the current design is unchanged")),
+                        level,
+                        param_warnings,
+                    ),
+                );
                 return;
             }
         };
         let same = Arc::ptr_eq(&self.session.doc, &doc);
         if !same || self.session.revision != revision {
             // Never re-run `component.extract`: its worker may already have written the file.
-            let _ = job.req.reply.send(extract_component_reply(
-                Err(format!(
-                    "the design changed while `{}` computed; {file_note} may already have been written, and the current design is unchanged",
-                    job.label
-                )),
-                level,
-                param_warnings,
-            ));
+            self.answer_agent(
+                &job.req,
+                extract_component_reply(
+                    Err(format!(
+                        "the design changed while `{}` computed; {file_note} may already have been written, and the current design is unchanged",
+                        job.label
+                    )),
+                    level,
+                    param_warnings,
+                ),
+            );
             return;
         }
         let revision_before = self.session.revision;
@@ -3146,7 +3167,7 @@ impl SolveApp {
         }
         let mut reply = extract_component_reply(result, level, param_warnings);
         crate::control::say_revisions(&mut reply, design_before, self.session.design_revision());
-        let _ = job.req.reply.send(reply);
+        self.answer_agent(&job.req, reply);
     }
 
     /// `job`, computed for the design in the window, waits for a file: it still goes to that design
@@ -3932,6 +3953,13 @@ impl SolveApp {
         ctx.request_repaint();
     }
 
+    /// Answer an agent's command that ended here, noting its outcome for the operations panel.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn answer_agent(&mut self, req: &ControlRequest, reply: Value) {
+        crate::operations::ended(self, "agent", agent_reply_outcome(&reply));
+        let _ = req.reply.send(reply);
+    }
+
     /// Pass the replies of agents' commands that computed off the window thread on to the agent,
     /// noting each command's outcome (a reply held for later goes on when it comes).
     fn forward_agent_replies(&mut self) {
@@ -4507,6 +4535,7 @@ fn offload_background_chat_control(
         };
         slot.jobs.chat_jobs.job = spawn_restore_checkpoint_worker(
             &slot.session,
+            slot.views.active().id,
             bg.preferences,
             quality,
             prepared,
@@ -4711,6 +4740,7 @@ fn prepare_restore_checkpoint_request(
 #[cfg(not(target_arch = "wasm32"))]
 fn spawn_restore_checkpoint_worker(
     session: &solidcraft_engine::Session,
+    view: u64,
     preferences: &crate::prefs::Prefs,
     quality: solidcraft_engine::doc::display_quality::DisplayQuality,
     prepared_req: PreparedRestoreCheckpoint,
@@ -4781,6 +4811,7 @@ fn spawn_restore_checkpoint_worker(
             revision: session.revision,
             checkpoint_ids: session.checkpoint_ids(),
             next_checkpoint: session.next_checkpoint_id(),
+            view,
             tries,
             level,
             param_warnings,
@@ -4810,12 +4841,23 @@ fn finish_background_restore_checkpoint(
         return false;
     }
     let Work::RestoreCheckpoint {
-        prepared, params, checkpoint_id, doc, revision, checkpoint_ids, next_checkpoint, tries, level, param_warnings, ..
+        prepared,
+        params,
+        checkpoint_id,
+        doc,
+        revision,
+        checkpoint_ids,
+        next_checkpoint,
+        view,
+        tries,
+        level,
+        param_warnings,
+        ..
     } = job.work
     else {
         return false;
     };
-    let crate::documents::DocSlot { session, agent_chat, cam, big_operation, jobs, .. } = slot;
+    let crate::documents::DocSlot { session, views, agent_chat, cam, big_operation, jobs, .. } = slot;
     if !shows_design(session, &doc) {
         let _ = job.req.reply.send(design_replaced(&job.label));
         return false;
@@ -4835,11 +4877,13 @@ fn finish_background_restore_checkpoint(
             return false;
         }
     };
-    let same = restore_checkpoint_same_state(session, &doc, revision, &checkpoint_ids, next_checkpoint);
+    let shown = views.active().id;
+    let same = view == shown && restore_checkpoint_same_state(session, &doc, revision, &checkpoint_ids, next_checkpoint);
     if !same && tries < MAX_TRIES && session.can_restore_checkpoint_off_thread(checkpoint_id) {
         let retry = PreparedRestoreCheckpoint { req: job.req, checkpoint_id, params, scope, level, param_warnings };
         if let Some(next) = spawn_restore_checkpoint_worker(
             session,
+            shown,
             preferences,
             quality,
             retry,
@@ -8848,6 +8892,65 @@ mod tests {
         assert_eq!(h.app.session.checkpoint_ids(), vec![cp2]);
     }
 
+    /// The agent's row in the list `key` of `ui.operations`. Asking while it runs also names it for the end.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn agent_listed(h: &mut crate::scenario::Harness, key: &str) -> Option<Value> {
+        let listed = crate::operations::control(&mut h.app, &json!({})).unwrap();
+        listed[key].as_array()?.iter().find(|row| row["key"] == "agent").cloned()
+    }
+
+    /// `ui.operations` says how a restore ended, one that was stopped too.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_restore_that_ended_is_listed_with_its_outcome() {
+        for (stop, outcome) in [(false, "done"), (true, "cancelled")] {
+            let (mut h, cp1, _cp2) = restore_checkpoint_scene();
+            let (req, reply) = ControlRequest::new("engine.execute", json!({"command": "edit.restore_checkpoint", "params": {"checkpoint": cp1}}));
+            assert!(req.ticket.take());
+            assert!(h.app.offload_control_into(&h.ctx, req, JobTarget::App).is_none());
+            assert!(agent_listed(&mut h, "operations").is_some(), "listed while it runs");
+            if stop {
+                h.app.control_job.as_ref().expect("restore job").req.ticket.cancel();
+            }
+            worker_done(&mut h.app);
+            h.app.poll_control_jobs(&h.ctx);
+            let got = reply.try_recv().expect("restore reply");
+            assert_eq!(got["ok"], !stop, "{got}");
+            assert_eq!(agent_listed(&mut h, "finished").expect("listed once it ended")["outcome"], outcome);
+        }
+    }
+
+    /// Each Model view keeps its own analyses: a restore that began in one view leaves those of the view
+    /// shown by then alone, and restores the design all the same.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_view_switched_to_during_a_restore_keeps_its_own_analysis() {
+        use crate::documents::change_views;
+        let (mut h, cp1, _cp2) = restore_checkpoint_scene();
+        let first = h.app.docs.views.active().id;
+        let second = change_views(&mut h.app, |views| views.open(solidcraft_views::ViewKind::Model, None, false));
+        assert_ne!(first, second);
+        change_views(&mut h.app, |views| views.activate(first));
+        h.app.session.analysis = Some(solidcraft_engine::SurfaceAnalysis::Environment);
+
+        let (req, reply) = ControlRequest::new("engine.execute", json!({"command": "edit.restore_checkpoint", "params": {"checkpoint": cp1}}));
+        assert!(req.ticket.take());
+        assert!(h.app.offload_control_into(&h.ctx, req, JobTarget::App).is_none());
+        change_views(&mut h.app, |views| views.activate(second));
+        assert!(h.app.session.analysis.is_none(), "the second view shows no analysis");
+        while h.app.control_job.is_some() {
+            worker_done(&mut h.app);
+            h.app.poll_control_jobs(&h.ctx);
+        }
+
+        let got = reply.try_recv().expect("restore reply");
+        assert_eq!(got["result"]["restored"], true, "{got}");
+        assert!(h.app.session.checkpoint_ids().is_empty(), "restored");
+        assert!(h.app.session.analysis.is_none(), "the second view still shows none");
+        change_views(&mut h.app, |views| views.activate(first));
+        assert_eq!(h.app.session.analysis, Some(solidcraft_engine::SurfaceAnalysis::Environment), "the first view keeps its own");
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn restore_checkpoint_prunes_active_component_and_keeps_revision_monotonic_across_tab_switch() {
@@ -8913,9 +9016,11 @@ mod tests {
         h.app.drain_control(&h.ctx);
         assert!(h.app.control_job.is_some(), "component.extract must leave the window thread even when agent_off_thread is false");
         assert!(Arc::ptr_eq(&before, &h.app.session.doc), "nothing applied before worker completes");
+        assert!(agent_listed(&mut h, "operations").is_some(), "listed while it runs");
 
         let got = frames_until(&mut h, &reply);
         assert_eq!(got["ok"], true, "{got}");
+        assert_eq!(agent_listed(&mut h, "finished").expect("listed once it ended")["outcome"], "done");
         assert!(file.exists(), "extracted design file must exist on disk");
         assert_eq!(h.app.cam, camera, "foreground component.extract must preserve the viewport camera");
         assert!(h.app.pending_fit.is_none(), "foreground component.extract must not schedule a refit");

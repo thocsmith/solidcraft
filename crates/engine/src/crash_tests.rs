@@ -261,7 +261,7 @@ fn child() {
                 before_accept.replay
             );
 
-            // Accepting the worker restore records it once and keeps the replay chain unbroken.
+            // Accepting the worker restore records it once, and what follows is recorded after it.
             let mut scratch = s.scratch_for_restore_checkpoint();
             let out = scratch.execute("edit.restore_checkpoint", &params).unwrap();
             s.accept_restore_checkpoint(scratch, &params, &out).unwrap();
