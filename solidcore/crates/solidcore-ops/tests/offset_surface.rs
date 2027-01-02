@@ -3029,7 +3029,7 @@ fn offset_ring_sheet_keeps_both_radial_mitres() {
         ([20.0, 60.0, 25.0], 284.0, 0.0, 1.0),
     ] {
         let sheet = ring_sheet(dims, degrees, turn);
-        offset_sheet_joined(&sheet, d, Contract::Closed).unwrap();
+        offset_sheet_joined(&sheet, &[d], Contract::Closed).unwrap();
         assert!(sheet.check(CheckLevel::All).unwrap().is_valid());
         let (record, _) = sheet.to_record().unwrap();
         assert_eq!((record.shells.len(), record.faces.len()), (1, 3));
@@ -3075,7 +3075,7 @@ fn offset_ring_sheet_cylindrical_wall_meets_a_radial_end() {
     ];
     for d in [0.5, -0.5] {
         let sheet = extrude(&profile, z, 40.0, 0.0, DraftCorner::default(), false).unwrap();
-        offset_sheet_joined(&sheet, d, Contract::Closed).unwrap();
+        offset_sheet_joined(&sheet, &[d], Contract::Closed).unwrap();
         assert!(sheet.check(CheckLevel::All).unwrap().is_valid());
         let (record, _) = sheet.to_record().unwrap();
         assert_eq!((record.shells.len(), record.faces.len()), (1, 2));
