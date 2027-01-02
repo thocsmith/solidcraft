@@ -1,3 +1,0 @@
-ui-4boffsetdi|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- offset_per_face pick_values surface_offset offset_surface preselect_tests length_input accessory command_registry
-scen-4boffsetdi|root|cargo test -p solidcraft-ui-egui --test scenarios --no-fail-fast -- surface_offset
-text-4boffsetdi|root|cargo test -p solidcraft-ui-text -p solidcraft-ui-kit --no-fail-fast
