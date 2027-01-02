@@ -1,0 +1,2 @@
+fmt|root|cargo fmt --all --check
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
