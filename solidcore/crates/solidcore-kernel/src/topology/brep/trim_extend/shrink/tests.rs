@@ -14,6 +14,7 @@ use crate::topology::brep::trim_extend::extend_trim;
 
 mod narrow;
 mod one_curve;
+mod pocket;
 mod seam;
 
 const TOL: f64 = 1e-6;

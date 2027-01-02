@@ -31,7 +31,8 @@
 //!   loop is judged the same way ([`run_end`]): the edge that leaves it is carried on only where
 //!   the region the run moves through goes on past the corner (a re-entrant one), and one the
 //!   moved edge lies along, back toward the run, is passed as well: the far side is reached
-//!   there, nothing of the region left between the two.
+//!   there, nothing of the region left between the two. That it lies along it is proved, not read
+//!   at points ([`along`]): one with a pocket of the region behind it is a far side.
 //! - A run that closes on itself on a face with a seam (the rim of a whole cylinder, of a cone, of
 //!   any surface that closes on itself, in one edge or several) moves whole: its loop comes to it
 //!   along the seam and leaves it along the same seam, so both uses of the seam are cut where the
@@ -103,10 +104,12 @@ use super::{
 use crate::surface::extend::Continuity;
 use crate::surface::side::BoxSide;
 
+mod along;
 mod crossings;
 mod heights;
 mod one_curve;
 
+use along::first_off;
 use crossings::{crosses, crosses_nothing, folds_from, no_corner, starts_at, MovedLoop};
 use heights::{comes_back, rises_past, swings_away};
 use one_curve::parts_a_curve;
@@ -1263,17 +1266,32 @@ enum Leaves {
     Kept,
     /// Into the side the moved edge has passed: it may meet it farther on.
     Passed,
-    /// Along the moved edge itself, back toward the run, all of it within the tolerance: the far
-    /// side, reached.
+    /// Along the moved edge itself, back toward the run, no part of it past it by more than the
+    /// tolerance: the far side, reached.
     Along,
+    /// Along it, but for a part that goes out past the moved edge and comes back to it: that part
+    /// of the region would be cut off.
+    Closed,
 }
+
+/// The refusal of an edge beside a curved moved one, on it at every point read and not all along.
+const NOT_ALONG: &str =
+    "the edge next to it runs along the moved edge, but not all the way: it leaves it and comes back";
 
 /// How the edge `u` leaves the corner `w`, which lies on the moved edge (`foot`, its foot there),
 /// walking round the loop from the edge `last` away from the run's end `at`. The moved edge comes
 /// to the corner from the run: where the region it moves through lies that way (a corner turned
 /// round it), what lies past the moved edge is kept; else the corner only touches it from the side
-/// passed. An edge that runs back beside the moved edge is told by the first of a few points of it
-/// off the moved edge by more than the tolerance.
+/// passed. An edge that runs back beside the moved edge is told by where it first goes off it by more
+/// than the tolerance: at the latest at the first of a few points read that is off it, and up to
+/// there proved along it ([`first_off`]). Where none of them is, all of it has to be: proved beside a
+/// curved moved edge, and beside a straight one proved nowhere past it ([`rises_past`]), since a dip
+/// to the side passed goes with the edge.
+///
+/// # Errors
+///
+/// `Unsupported` where a curved moved edge has `u` off it only between the points read, first on the
+/// side passed; those of [`first_off`] and [`rises_past`].
 fn leaves_from(
     k: &Kernel,
     g: &Ground,
@@ -1293,18 +1311,53 @@ fn leaves_from(
     if away.dot(foot.back) > 0.0 && away.dot(g.inward(k, w, run(foot))?).abs() <= SMOOTH {
         let from = shared_end(u, before);
         let to = shared_end(u, !before);
-        for s in LOOKED_AT {
-            let p = u.curve.evaluate_point(k, from + (to - from) * s)?;
+        // the side of the moved edge the point of `u` at `t` lies on, `None` on it
+        let side = |t: f64| -> Result<Option<Leaves>> {
+            let p = u.curve.evaluate_point(k, t)?;
             let Some(near) = nearest_on(k, m, at, carried, p, g.tol)? else {
-                continue;
+                return Ok(None);
             };
-            if near.to.length() > g.tol {
-                // past the moved edge where the way to it runs against the move
-                let past = near.to.dot(g.inward(k, p, run(&near))?) < 0.0;
-                return Ok(if past { Leaves::Kept } else { Leaves::Passed });
+            if near.to.length() <= g.tol {
+                return Ok(None);
+            }
+            // past the moved edge where the way to it runs against the move
+            let past = near.to.dot(g.inward(k, p, run(&near))?) < 0.0;
+            Ok(Some(if past { Leaves::Kept } else { Leaves::Passed }))
+        };
+        let mut read = None;
+        for s in LOOKED_AT {
+            let t = from + (to - from) * s;
+            if let Some(way) = side(t)? {
+                read = Some((t, way));
+                break;
             }
         }
-        return Ok(Leaves::Along);
+        // (two straight edges part once at most)
+        if m.straight && is_straight(&u.curve, g.tol)? {
+            return Ok(read.map_or(Leaves::Along, |(_, way)| way));
+        }
+        if m.straight && read.is_none() {
+            let over = (w + foot.to, g.inward(k, w, run(foot))?);
+            return Ok(if rises_past(k, &u.curve, &u.interval, over, g.tol)? {
+                Leaves::Closed
+            } else {
+                Leaves::Along
+            });
+        }
+        let on: Vec<&Curve> = std::iter::once(&m.curve).chain(carried).collect();
+        let until = read.map_or(to, |(t, _)| t);
+        let off = first_off(k, &u.curve, [from, until], &on, g.tol)?;
+        let first = match off {
+            Some(t) => side(t)?,
+            None => None,
+        };
+        return match (first, read) {
+            // gone out past it and back before the next point read
+            (Some(Leaves::Kept), None | Some((_, Leaves::Passed))) => Ok(Leaves::Closed),
+            (Some(way), Some(_)) | (None, Some((_, way))) => Ok(way),
+            (None, None) if off.is_none() => Ok(Leaves::Along),
+            _ => Err(unsupported(NOT_ALONG)),
+        };
     }
     let normal = normal_at(k, &g.surf, &g.dom, w)?;
     Ok(
@@ -1375,7 +1428,8 @@ fn runs_past(
 /// itself is where the two meet, or is passed ([`leaves_from`]).
 /// `None` where it meets none, or passes an edge that itself turns back (a groove's round bottom: a
 /// far side, which the edge can be moved up to), or, moved straight on a plane, one that [`dips`]
-/// before the moved edge meets it (not past a corner where it has left the region). A corner past a
+/// before the moved edge meets it (not past a corner where it has left the region), or one it lies
+/// along but for a pocket of the region behind it. A corner past a
 /// short edge is read by the chord to the moved edge ([`nearest_on`]), so past half a turn of a
 /// curved face it can be misread; the run's own is read in the surface.
 ///
@@ -1435,6 +1489,7 @@ fn run_end(k: &Kernel, g: &Ground, round: &[Use], m: &Moved, at: usize) -> Resul
                     (w, &foot),
                 )? {
                     Leaves::Along => continue,
+                    Leaves::Closed => return Ok(None),
                     Leaves::Passed => touched = Some(w),
                     Leaves::Kept => {
                         let own = (w - end).length() <= g.tol;
@@ -1495,9 +1550,12 @@ fn run_end(k: &Kernel, g: &Ground, round: &[Use], m: &Moved, at: usize) -> Resul
         )?;
         let far = shared_end(u, !before);
         let to = found.as_ref().map_or(far, |c| c.on_neighbour);
-        // (not past a corner on the moved edge, or one where it has left the region)
-        let judged = m.straight && beside && step.is_some();
-        if judged && runs_past(k, u, before, to, (end, first), g.tol)? {
+        // (not past a corner where it has left the region; from one on the moved edge the next edge
+        // goes into the side passed, and stays there until the two meet, but comes back from it)
+        let inside = m.straight && beside;
+        let judged = inside && step.is_some();
+        let met = inside && (step.is_some() || touched.is_some());
+        if met && runs_past(k, u, before, to, (end, first), g.tol)? {
             return Err(unsupported(NOT_MET));
         }
         // a neighbour the run goes on smoothly into is met, or passed, only where it bends the way

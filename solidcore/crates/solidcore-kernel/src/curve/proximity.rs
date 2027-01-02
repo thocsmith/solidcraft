@@ -294,7 +294,7 @@ pub struct Run {
 }
 
 /// An upper bound of the distance from `p` to the segment from `a` to `b` (module docs).
-fn segment_distance(p: Vec3, a: Vec3, b: Vec3) -> f64 {
+pub(crate) fn segment_distance(p: Vec3, a: Vec3, b: Vec3) -> f64 {
     let along = b - a;
     let w = p - a;
     let len2 = along.dot(along);

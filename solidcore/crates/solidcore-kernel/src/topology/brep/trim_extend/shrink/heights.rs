@@ -22,7 +22,7 @@ const MAX_HALVINGS: usize = 50;
 /// Most pieces one edge is taken in (a resource bound).
 const MAX_PIECES: usize = 1 << 14;
 /// The part of the tolerance a piece may reach over and count as level.
-const LEVEL: f64 = 0.25;
+pub(super) const LEVEL: f64 = 0.25;
 
 /// The heights of a curve's points over a point, along a unit direction.
 struct Heights<'c> {
@@ -34,7 +34,7 @@ struct Heights<'c> {
 }
 
 /// A piece of a curve between two parameters, and how often its knot span was halved for it.
-type Piece = ([f64; 2], usize);
+pub(super) type Piece = ([f64; 2], usize);
 
 impl<'c> Heights<'c> {
     fn of(k: &'c Kernel, curve: &'c Curve, (from, dir): (Point3, Vec3)) -> Result<Self> {
@@ -50,19 +50,6 @@ impl<'c> Heights<'c> {
 
     fn at(&self, t: f64) -> Result<f64> {
         Ok((self.curve.evaluate_point(self.k, t)? - self.from).dot(self.dir))
-    }
-
-    /// The knot spans of the curve between `lo` and `hi`, in order.
-    fn spans(&self, lo: f64, hi: f64) -> Result<Vec<Piece>> {
-        let mut ends = self.curve.hull_breaks(lo, hi)?.ok_or_else(no_hull)?;
-        ends.extend([lo, hi]);
-        ends.sort_by(f64::total_cmp);
-        ends.dedup();
-        Ok(ends
-            .iter()
-            .zip(ends.iter().skip(1))
-            .map(|(a, z)| ([*a, *z], 0))
-            .collect())
     }
 
     /// The least and the greatest height over a piece, by its hull.
@@ -82,12 +69,25 @@ impl<'c> Heights<'c> {
     }
 }
 
-fn no_hull() -> crate::error::SolidError {
+pub(super) fn no_hull() -> crate::error::SolidError {
     unsupported("an edge next to it that is no line, conic or spline")
 }
 
+/// The knot spans of `c` between `lo` and `hi`, in order.
+pub(super) fn spans(c: &Curve, lo: f64, hi: f64) -> Result<Vec<Piece>> {
+    let mut ends = c.hull_breaks(lo, hi)?.ok_or_else(no_hull)?;
+    ends.extend([lo, hi]);
+    ends.sort_by(f64::total_cmp);
+    ends.dedup();
+    Ok(ends
+        .iter()
+        .zip(ends.iter().skip(1))
+        .map(|(a, z)| ([*a, *z], 0))
+        .collect())
+}
+
 /// The two halves of a piece, the `taken`-th looked at.
-fn halves(([a, z], depth): Piece, taken: usize) -> Result<[Piece; 2]> {
+pub(super) fn halves(([a, z], depth): Piece, taken: usize) -> Result<[Piece; 2]> {
     if depth >= MAX_HALVINGS || taken >= MAX_PIECES {
         return Err(unsupported(
             "rounding hides which way an edge next to it runs",
@@ -111,7 +111,7 @@ pub(super) fn rises_past(
     tol: f64,
 ) -> Result<bool> {
     let heights = Heights::of(k, c, over)?;
-    let mut pieces = heights.spans(ivl.min(), ivl.max())?;
+    let mut pieces = spans(c, ivl.min(), ivl.max())?;
     let mut taken = 0;
     while let Some(piece) = pieces.pop() {
         k.check_cancelled(OP)?;
@@ -148,7 +148,7 @@ pub(super) fn comes_back(
     let heights = Heights::of(k, c, over)?;
     let backward = to < start;
     // (taken from the end, the one at `start` last)
-    let mut pieces = heights.spans(start.min(to), start.max(to))?;
+    let mut pieces = spans(c, start.min(to), start.max(to))?;
     if !backward {
         pieces.reverse();
     }
