@@ -1,8 +1,0 @@
-ui-w3ext1|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- extend_ surface_extend edit_surface_picks_in_a_moved_component pick_boxes_open_under split_face trim_dialog
-scen-w3ext1|root|cargo test -p solidcraft-ui-egui --test scenarios --no-fail-fast -- surface_extend split_face
-i18n-w3ext1|root|cargo test -p solidcraft-ui-text --no-fail-fast
-clip-w3ext1|root|cargo clippy -p solidcraft-ui-egui --all-targets -- -D warnings
-fmt-w3ext1|root|cargo fmt --all -- --check
-lists-w3ext1|root|cargo xtask lists
-textids-w3ext1|root|cargo xtask ui-text-ids
-i18nx-w3ext1|root|cargo xtask i18n

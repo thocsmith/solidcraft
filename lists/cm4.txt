@@ -1,0 +1,22 @@
+gate-chk-sc|sc|cargo check --workspace --all-targets
+gate-chk|root|cargo check --workspace --all-targets
+new|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- a_closed_surface_loft_merges_tangent_walls
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- loft
+sc-kern|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- loft skin ring_walls full_breaks
+sc-ops|sc|cargo test -p solidcore-ops --no-fail-fast -- loft
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- loft format:: placement_reuse
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- loft schema::tests
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- loft sketch3d_profiles unit::schema strict_keeps_todays_errors --skip a_fillet_on_a_spline_edge_fits_a_window_threads_stack
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- loft
+fmt|root|cargo fmt --all -- --check
+sc-fmt|sc|cargo fmt --all -- --check
+clip|root|cargo clippy -p solidcraft-kernel -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets --keep-going -- -D warnings
+sc-clip|sc|cargo clippy -p solidcore-kernel --all-targets --keep-going -- -D warnings
+stub|root|cargo xtask kernel-stub
+stub-chk|root|cargo check -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --no-default-features --tests --locked
+fetch|root|git fetch -q upstream main
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
+x-app-geometry|root|cargo xtask app-geometry --base upstream/main
+x-layers|root|cargo xtask layers --base upstream/main
+x-lists|root|cargo xtask lists
+x-format-pending|root|bash scripts/test-format-pending.sh
