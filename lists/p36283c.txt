@@ -1,0 +1,19 @@
+fmt|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
+gate-chk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+stub|root|cargo xtask kernel-stub
+stub-t|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked --keep-going --message-format short
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc --all-targets -- -D warnings
+clip-sc|sc|cargo clippy -p solidcore-ops --all-targets -- -D warnings
+x-fetch|root|git fetch -q upstream main
+layers|root|cargo xtask layers --base upstream/main
+geom|root|cargo xtask app-geometry
+copies|root|cargo xtask maths-copies
+lists|root|cargo xtask lists
+assets|root|cargo xtask assets
+skills|root|cargo xtask skills
+uitext|root|cargo xtask ui-text-ids
+fpend|root|bash scripts/test-format-pending.sh
+vpend|root|bash scripts/test-result-versions-pending.sh
+panic|sc|bash ~/drafts-panic-sites.sh

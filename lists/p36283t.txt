@@ -1,0 +1,8 @@
+t-rib|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- a_sheet_that_narrows_stops_at_the_same_face_whichever_way_it_is_turned an_extension_that_spreads_goes_on_beside_a_rib_and_never_behind_a_post an_extension_whose_sides_widen_goes_on_beside_a_rib_to_the_wall
+t-own|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- an_up_to_search_stops_where_a_call_runs_out_of_fuel tangent_runs_off_flat_where_the_surface_bends_only_past_the_edge a_tangent_extension_up_to_a_whole_body_runs_off_flat_to_it a_spline_extends_tangent_and_curvature_up_to_a_whole_body a_trimmed_edge_runs_off_tangent_up_to_a_whole_body a_hooked_sheet_ a_tangent_run_off_beside_the_sheets_other_end_never_ends_behind_a_block no_extension_goes_on_behind_a_block_near_the_sheets_other_end a_tangent_or_curvature_extension_never_runs_through_a_body a_strip_taken_for_the_face_it_leaves_is_said_unchecked a_stop_while_a_strip_is_built_is_told_as_the_stop a_stop_that_is_cancelled_or_out_of_fuel_is_told_as_stopped
+t-ops|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- ruled_strip:: stop::
+t-ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend surface_trim surface_ruled
+t-rv|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- result_versions
+t-doc|root|cargo test -p solidcraft-doc --no-fail-fast -- extend
+t-schema|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema
+t-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::surface:: extend rib schemas_and_the_key_check_agree
