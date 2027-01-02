@@ -1,3 +1,0 @@
-ui-4athickenv|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- thicken varying_places preselect_tests length_input command_registry
-scen-4athickenv|root|cargo test -p solidcraft-ui-egui --test scenarios --no-fail-fast -- thicken
-text-4athickenv|root|cargo test -p solidcraft-ui-text -p solidcraft-ui-kit --no-fail-fast
