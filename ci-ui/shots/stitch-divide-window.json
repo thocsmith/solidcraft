@@ -1,0 +1,156 @@
+{
+ "note": "Stitch: divide faces. The option comes with #42232, so what uses it is after only.",
+ "models": {
+  "floor": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "F"
+    }
+   },
+   {
+    "command": "sketch.rectangle.two_point",
+    "params": {
+     "p0": [
+      0,
+      0
+     ],
+     "p1": [
+      100,
+      60
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.patch",
+    "params": {
+     "sketch": "F",
+     "body_name": "Floor"
+    }
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": {
+      "origin": [
+       20,
+       30,
+       0
+      ],
+      "x_dir": [
+       1,
+       0,
+       0
+      ],
+      "y_dir": [
+       0,
+       0,
+       1
+      ]
+     },
+     "name": "W"
+    }
+   },
+   {
+    "command": "sketch.rectangle.two_point",
+    "params": {
+     "p0": [
+      0,
+      0
+     ],
+     "p1": [
+      60,
+      30
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.patch",
+    "params": {
+     "sketch": "W",
+     "body_name": "Wall"
+    }
+   }
+  ]
+ },
+ "flows": [
+  {
+   "name": "stitch-divide",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "floor",
+   "view": "iso",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "body",
+       "name": "Floor"
+      },
+      {
+       "type": "body",
+       "name": "Wall"
+      }
+     ]
+    },
+    {
+     "start": "surface.stitch"
+    },
+    {
+     "shot": "stitch-divide-01-open"
+    },
+    {
+     "click": {
+      "handle": "dialog:checkbox:ui.stitch_divide_faces"
+     },
+     "when": "after"
+    },
+    {
+     "shot": "stitch-divide-02-on",
+     "when": "after"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     },
+     "when": "after"
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     },
+     "when": "after"
+    },
+    {
+     "shot": "stitch-divide-03-result",
+     "when": "after"
+    },
+    {
+     "edit": "Stitch1",
+     "when": "after"
+    },
+    {
+     "shot": "stitch-divide-04-edited",
+     "when": "after"
+    }
+   ]
+  }
+ ]
+}
