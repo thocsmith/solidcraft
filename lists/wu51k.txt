@@ -1,0 +1,9 @@
+gate-k|root|cargo check -p solidcraft-kernel-api -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-feature-weld --all-targets
+clip-k|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc --all-targets --keep-going -- -D warnings
+gate-sc|sc|cargo check -p solidcore-kernel -p solidcore-sweep -p solidcore-ops --all-targets
+clip-sc|sc|cargo clippy -p solidcore-ops --all-targets --keep-going -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- loft
+ksc|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- loft
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- loft
+ops|sc|cargo test -p solidcore-ops --no-fail-fast -- loft

@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"ms6a","sha":"95ee234249eb0353ba23d2ddac4516c569ebb6a7","rows":["gate-chk-sc","gate-chk","sides-new","sides","ks-new","ks","cmd-new","cmd","fmt","sc-fmt","fetch","x-app-geometry","x-maths-copies","x-layers","panic","x-i18n","x-assets","x-lists","x-format-pending"]},{"run":"ms6b","sha":"95ee234249eb0353ba23d2ddac4516c569ebb6a7","rows":["gate-chk","schema-new","schema","pre","doc","clip","sc-clip","stub","stub-chk"]},{"run":"ms6v","sha":"95ee234249eb0353ba23d2ddac4516c569ebb6a7","rows":["cli","cli-old","new","compare"]}]
+        include: [{"run":"wu50c","sha":"e729b29b5078d8c9cebde2ebb58f8503106b446d","rows":["gate-ui","clip","x-fetch","x-base","fmt","uimod","uitext","i18n","lists","icons","assets","geo","layers","ui","mod","scen","intent","eng","new"]},{"run":"wu51c","sha":"f5beff22fb633ced77603a227711eb607719dbf2","rows":["gate-ui","clip","x-fetch","x-base","fmt","uimod","uitext","i18n","lists","icons","assets","geo","layers","ui","surf","text","new"]},{"run":"wu51k","sha":"f5beff22fb633ced77603a227711eb607719dbf2","rows":["gate-k","clip-k","gate-sc","clip-sc","fmt-sc","eng","ksc","doc","ops"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
