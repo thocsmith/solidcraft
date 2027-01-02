@@ -1,0 +1,32 @@
+x-fetch|root|git fetch -q upstream main
+x-base|root|git update-ref refs/remotes/origin/main upstream/main
+gate-ui|root|cargo check --workspace --all-targets --message-format short
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- thicken_varies varying_places
+scen|root|cargo test -p solidcraft-ui-egui --test scenarios --no-fail-fast -- thicken
+near|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- thicken preselect_tests length_input primitive_units_tests command_registry surface_dialogs_make_their_commands i18n text_ids ui_kit_guard --skip a_right_click_confirms_an_axis_edit_whose_references_have_no_chip
+text|root|cargo test -p solidcraft-ui-text -p solidcraft-ui-kit --no-fail-fast
+old-keeps-fail|root|bash -c 'perl -pi -e "s/json!\(saved\.keeps\)/json!(saved.first)/" crates/ui-egui/src/varying_places.rs; test $(git diff --name-only | wc -l) = 1 || exit 9; cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- a_start_with_no_unit_in_an_inch_design_keeps_the_saved_feature > o.log 2>&1; tail -30 o.log; n=$(grep -cE "^test .*FAILED$" o.log); rm o.log; git checkout -q -- crates/ui-egui/src/varying_places.rs; echo "$n of 1"; test $n = 1'
+old-frame-fail|root|bash -c 'perl -pi -e "s/(and_then\(.sheet. sheet_frame\(s, sheet\)\))/\$1.filter(|_| false)/" crates/ui-egui/src/varying_places.rs; test $(git diff --name-only | wc -l) = 1 || exit 9; cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- a_thicken_in_the_root_shows_its_places_on_the_moved_sheet > o.log 2>&1; tail -30 o.log; n=$(grep -cE "^test .*FAILED$" o.log); rm o.log; git checkout -q -- crates/ui-egui/src/varying_places.rs; echo "$n of 1"; test $n = 1'
+old-ways-fail|root|bash -c 'perl -pi -e "s/ \|\| solidcraft_kernel::points::same_direction\(.*\) \{/ {/" crates/ui-egui/src/varying_places.rs; test $(git diff --name-only | wc -l) = 1 || exit 9; cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- faces_turned_opposite_ways_have_no_switch > o.log 2>&1; tail -30 o.log; n=$(grep -cE "^test .*FAILED$" o.log); rm o.log; git checkout -q -- crates/ui-egui/src/varying_places.rs; echo "$n of 1"; test $n = 1'
+old-planes-fail|root|bash -c 'perl -pi -e "s/flat\(s, body, faces\)\)/faces.iter().all(|face| flat(s, body, [*face])))/" crates/ui-egui/src/varying_places.rs; test $(git diff --name-only | wc -l) = 1 || exit 9; cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- faces_turned_opposite_ways_have_no_switch > o.log 2>&1; tail -30 o.log; n=$(grep -cE "^test .*FAILED$" o.log); rm o.log; git checkout -q -- crates/ui-egui/src/varying_places.rs; echo "$n of 1"; test $n = 1'
+fmt|root|cargo fmt --all --check
+clip|root|cargo clippy -p solidcraft-ui-egui --all-targets --keep-going -- -D warnings
+stub|root|cargo xtask kernel-stub
+x-assets|root|cargo xtask assets
+x-icons|root|cargo xtask icons
+x-licences|root|cargo xtask licences --check
+x-package-includes|root|cargo xtask package-includes
+x-layers|root|cargo xtask layers
+x-ui-containers|root|cargo xtask ui-containers
+x-ui-modules|root|cargo xtask ui-modules
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-mesh-decisions|root|cargo xtask mesh-decisions
+x-app-geometry|root|cargo xtask app-geometry
+x-raw-files|root|cargo xtask raw-files
+x-maths-copies|root|cargo xtask maths-copies
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-skills|root|cargo xtask skills
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+x-sclayers|sc|cargo xtask layers
