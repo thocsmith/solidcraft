@@ -55,6 +55,9 @@ impl<'c> Held<'c> {
     /// proved the nearest).
     pub(super) fn foot(&self, p: Point3) -> Result<(f64, f64)> {
         let mut best = foot_on(self.k, self.curve, &self.ivl, p)?;
+        if best.is_none() {
+            eprintln!("DIAG no foot {p:?} ends {:?}", self.ends);
+        }
         for (t, end) in self.ends {
             let d = (end - p).length();
             if best.is_none_or(|(_, b)| d < b) {
@@ -259,6 +262,13 @@ pub(super) fn goes_past(
         // all of it lies within this of its chord's middle
         let size = 0.5 * (end - start).length() + reach;
         let mut clear = 2.0 * size <= LEVEL * tol;
+        if clear {
+            eprintln!("DIAG small [{a}, {z}] of [{from}, {to}] size {size:e} start {start:?} end {end:?}");
+            for h in &held {
+                let (f, g) = (h.foot(start)?, h.foot(end)?);
+                eprintln!("DIAG   on {:?} feet {f:?} {g:?} between {:?} bound {:e}", h.ivl, h.between([start, end])?, h.bound(([start, end], reach))?);
+            }
+        }
         if !clear && off(&at_p) == Some(false) {
             clear = nearest((start + end) * 0.5)?.1 > (1.0 + LEVEL) * size;
         }
