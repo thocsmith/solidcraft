@@ -1,0 +1,3 @@
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- dialogs_offset_curve command_registry ui_kit_guard i18n text_ids
+text|root|cargo test -p solidcraft-ui-text -p solidcraft-ui-kit
+eng|root|cargo test -p solidcraft-engine --no-fail-fast -- surface_offset_curve
