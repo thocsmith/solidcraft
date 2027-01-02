@@ -1,0 +1,4 @@
+fmt|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
+gate-chksc|sc|cargo check -p solidcore-kernel -p solidcore-ops --tests --message-format short
+gate-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-engine -p solidcraft-doc -p solidcraft-ui-egui --tests --message-format short

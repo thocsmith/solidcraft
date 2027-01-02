@@ -1,0 +1,4 @@
+net-sc|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- nurbs::network
+ops-sc|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- network
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- boundary
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- surface_boundary boundary_network
