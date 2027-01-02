@@ -3268,7 +3268,8 @@ type Traced = Option<Vec<(FaceId, Vec<usize>)>>;
 /// degree outside 1 to 3, more than [`MAX_CURVES`] curves in all or a curve refused; the
 /// kernel's status; [`Error::Empty`].
 pub fn loft_sheet(sections: &[Vec<Curve>], degree: u32) -> Result<(Body, Option<Vec<Vec<usize>>>)> {
-    skinned_sheet(sections, degree, [SkinEnd::Free; 2], SkinStarts::default())
+    let (ends, walls) = ([SkinEnd::Free; 2], LoftWalls::OfASurface);
+    skinned_sheet(sections, degree, ends, SkinStarts::default(), walls)
 }
 
 /// [`loft_sheet`] through sections matched and started alike, leaving its first section and
@@ -3285,14 +3286,16 @@ pub fn loft_sheet_leaving(
     homogeneous_spacing: bool,
 ) -> Result<(Body, Option<Vec<Vec<usize>>>)> {
     let starts = matched(homogeneous_spacing);
-    skinned_sheet(sections, degree, leave_ends(leaves), starts)
+    let (ends, walls) = (leave_ends(leaves), LoftWalls::OfASurface);
+    skinned_sheet(sections, degree, ends, starts, walls)
 }
 
 /// [`loft_sheet_leaving`] with how it leaves its first section and arrives at its last given
 /// as [`loft_with_ends`] takes them (at least one [`LoftEnd::Square`]): the sheet of
 /// [`loft_with_ends`]'s skin, uncapped, cubic across the sections (quartic for an end of
 /// order 3), with the sources [`loft_sheet`] gives. Every section must lie in a plane for a
-/// square end, as there.
+/// square end, as there. With an end that keeps the speeds it was made with (`by_control_points`) the
+/// wall stays as it is, as [`loft_with_ends_with`] has it.
 ///
 /// # Errors
 /// As [`loft_sheet`]; [`Error::Argument`] for no square end, a weight that is not a number above
@@ -3303,7 +3306,26 @@ pub fn loft_sheet_with_ends(
     homogeneous_spacing: bool,
 ) -> Result<(Body, Option<Vec<Vec<usize>>>)> {
     let starts = matched(homogeneous_spacing);
-    skinned_sheet(sections, 3, square_ends(ends)?, starts)
+    let walls = if keeps_end_speeds(ends) {
+        LoftWalls::AsTheyAre
+    } else {
+        LoftWalls::OfASurface
+    };
+    skinned_sheet(sections, 3, square_ends(ends)?, starts, walls)
+}
+
+/// Whether one of `ends` keeps the speeds an older loft was made with (`by_control_points`): that
+/// loft's wall stays as it is.
+fn keeps_end_speeds(ends: [LoftEnd; 2]) -> bool {
+    ends.iter().any(|end| {
+        matches!(
+            end,
+            LoftEnd::Square {
+                by_control_points: true,
+                ..
+            }
+        )
+    })
 }
 
 /// `ends` as the kernel's skin takes them, checked: at least one square or drafted, each one's
@@ -3409,6 +3431,7 @@ fn skinned_sheet(
     degree: u32,
     ends: [SkinEnd; 2],
     starts: SkinStarts,
+    walls: LoftWalls,
 ) -> Result<(Body, Option<Vec<Vec<usize>>>)> {
     let n = sections.first().map_or(0, Vec::len);
     if sections.len() < 2
@@ -3431,15 +3454,18 @@ fn skinned_sheet(
             }
             let counts = vec![n; sections.len()];
             let refs = made.refs();
-            let (skin, sources) = match create_skin_primitive_with_sources_and_ends(
-                k,
-                &counts,
-                &refs,
-                degree as usize,
-                false,
-                ends,
-                starts,
-            ) {
+            let (skin, _) = k.with_loft_walls_noted(walls, |k| {
+                create_skin_primitive_with_sources_and_ends(
+                    k,
+                    &counts,
+                    &refs,
+                    degree as usize,
+                    false,
+                    ends,
+                    starts,
+                )
+            });
+            let (skin, sources) = match skin {
                 Ok(r) => r,
                 Err(e) => return Ok(Err(leave_refused(&e).unwrap_or_else(|| status(e)))),
             };
@@ -3792,15 +3818,7 @@ pub fn loft_with_ends_with(
         }
         let counts: Vec<usize> = sections.iter().map(Vec::len).collect();
         let curves = made.refs();
-        let walls = if ends.iter().any(|end| {
-            matches!(
-                end,
-                LoftEnd::Square {
-                    by_control_points: true,
-                    ..
-                }
-            )
-        }) {
+        let walls = if keeps_end_speeds(ends) {
             LoftWalls::AsTheyAre
         } else {
             walls

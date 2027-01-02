@@ -100,8 +100,8 @@ use crate::sweep::skin_ends::{
     SkinStarts,
 };
 use crate::sweep::skin_through_stack::{
-    skinned_surfaces_through_stack, stack_skin_is_wrong, stack_skins_cross, Folds, LoftWalls,
-    MappedSkin, Stack, StackEnds, WALLS_CROSS, WALLS_CROSS_AT_END,
+    is_drawn_across_itself, skinned_surfaces_through_stack, stack_skin_is_wrong, stack_skins_cross,
+    Crossings, Folds, LoftWalls, MappedSkin, Stack, StackEnds, WALLS_CROSS, WALLS_CROSS_AT_END,
 };
 use crate::sweep::topology_sweep::access::{FaceRef, RegionRef};
 use crate::topology::{Brep, BrepId, EdgeuseId, FaceId};
@@ -898,7 +898,8 @@ enum ThroughStack {
 /// nor turn inside out ([`skinned_surfaces_through_stack`]), where one of `surfaces`, the skins
 /// as they are, is shown to ([`stack_skin_is_wrong`]) and none of the new ones is. The walls lean at
 /// the sections as their neighbours have them, or, where that is wrong too, stand square there.
-/// Sections no more than `tol` apart are no stack.
+/// Sections no more than `tol` apart are no stack. Where a surface's section is drawn across itself
+/// no crossing of its skins counts ([`LoftWalls::OfASurface`]).
 /// `folded` says that one is known to be wrong already.
 #[allow(clippy::too_many_arguments)] // one loft, as its builder holds it
 fn through_stack(
@@ -929,11 +930,25 @@ fn through_stack(
         StackEnds::Free => Folds::Count,
         StackEnds::Tangents(_) | StackEnds::Leaves { .. } => Folds::WhereTheyCross,
     };
+    let mut crossings = Crossings::Count;
+    // (through four sections or more such a loft without an end condition was refused before, and
+    // is: a crossing of the wall's own cannot be told from the outline's)
+    let built_before = stack.heights.len() == 3 || !matches!(ends, StackEnds::Free);
+    if walls == LoftWalls::OfASurface && built_before {
+        for section in layer_curves.iter().flatten() {
+            if is_drawn_across_itself(section, &stack)? {
+                crossings = Crossings::AsDrawn;
+            }
+        }
+    }
     let wrong = |skins: &[MappedSkin], folds: Folds| -> Result<bool> {
         for (s, _) in skins {
-            if stack_skin_is_wrong(k, s, &stack, folds)? {
+            if stack_skin_is_wrong(k, s, &stack, folds, crossings)? {
                 return Ok(true);
             }
+        }
+        if crossings == Crossings::AsDrawn {
+            return Ok(false);
         }
         stack_skins_cross(k, &skins.iter().map(|(s, _)| s).collect::<Vec<_>>(), &stack)
     };

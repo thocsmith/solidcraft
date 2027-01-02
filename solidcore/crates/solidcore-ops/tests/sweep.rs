@@ -3503,6 +3503,151 @@ fn a_loft_sheet_s_columns_share_their_seams() {
     }
 }
 
+/// A surface's outline may cross itself as it is drawn (tangency-labs/solidcraft#46903): a
+/// five-pointed star in one stroke, a bow tie, and a loop with a smaller loop inside it, each on
+/// three planes and lofted as one sheet. The walls cross where the outline does and are
+/// built as drawn, a prism: a face for each side, the outline's length by the height in all. The
+/// look for walls that run through each other took the outline's own crossings for the wall's and
+/// refused it. A square, which crosses nothing, is built too. Through four planes the three are still
+/// refused, as they were before: a crossing of the wall's own could not be told from the outline's.
+#[test]
+fn a_loft_sheet_through_outlines_drawn_across_themselves_is_built() {
+    let round = |n: u32, at: &dyn Fn(f64) -> [f64; 2]| -> Vec<[f64; 2]> {
+        (0..n).map(|k| at(f64::from(k) / f64::from(n))).collect()
+    };
+    let star = round(5, &|t| {
+        let a = 2.0 * TAU * t;
+        [20.0 * det::cos(a), 20.0 * det::sin(a)]
+    });
+    let looped = round(24, &|t| {
+        let a = TAU * (t + 1.0 / 48.0);
+        let r = 20.0 * (0.5 + det::cos(a));
+        [r * det::cos(a), r * det::sin(a)]
+    });
+    let bow = vec![[-20.0, -20.0], [20.0, 10.0], [20.0, -10.0], [-20.0, 20.0]];
+    let plain = vec![[-20.0, -20.0], [20.0, -20.0], [20.0, 20.0], [-20.0, 20.0]];
+    for (what, outline) in [
+        ("star", star),
+        ("loop", looped),
+        ("bow tie", bow),
+        ("square", plain),
+    ] {
+        let n = outline.len();
+        let length: f64 = outline
+            .iter()
+            .zip(outline.iter().cycle().skip(1))
+            .map(|(a, b)| (b[0] - a[0]).hypot(b[1] - a[1]))
+            .sum();
+        for (heights, degree) in [(&[0.0, 4.0, 10.0][..], 2), (&[0.0, 3.0, 6.0, 10.0], 3)] {
+            let sections: Vec<Vec<Curve>> = heights
+                .iter()
+                .map(|&z| polygon(&outline.iter().map(|p| [p[0], p[1], z]).collect::<Vec<_>>()))
+                .collect();
+            let made = loft_sheet(&sections, degree);
+            if heights.len() == 4 && what != "square" {
+                let said = made.err().map(|e| e.to_string()).unwrap_or_default();
+                assert!(
+                    said.contains(solidcore_ops::sweep::WALLS_CROSS),
+                    "{what}: {said}"
+                );
+                continue;
+            }
+            let (b, _) = made.unwrap_or_else(|e| panic!("{what} through {}: {e}", heights.len()));
+            assert_eq!(b.counts().unwrap(), [n, 3 * n, 2 * n], "{what}");
+            let (area, want) = (b.area(1e-9).unwrap(), length * 10.0);
+            assert!(rel(area, want) < 1e-9, "{what}: {area} against {want}");
+        }
+    }
+}
+
+/// The height of the lowest and the highest place on the walls of `b`, in steps of a 200th.
+fn lowest_and_highest(b: &Body) -> [f64; 2] {
+    let (record, _) = b.to_record().unwrap();
+    let mut found = [f64::INFINITY, f64::NEG_INFINITY];
+    for face in 0..faces(b) {
+        let wall = solidcore_ops::face_surface::FaceSurface::of(&record, face).unwrap();
+        let [[u0, u1], [v0, v1]] = wall.domain();
+        for i in 0..=200 {
+            for j in 0..=200 {
+                let (s, t) = (f64::from(i) / 200.0, f64::from(j) / 200.0);
+                let z = wall
+                    .point([u0 + s * (u1 - u0), v0 + t * (v1 - v0)])
+                    .unwrap()[2];
+                found = [found[0].min(z), found[1].max(z)];
+            }
+        }
+    }
+    found
+}
+
+/// A star's own crossings are no fault of a wall, but the wall is still looked at for the others.
+/// The tips of these stars stand where the corners of the three close squares of
+/// tangency-labs/solidcraft#46555 do, as far from the axis and as high, so the wall did as theirs
+/// did: it ran 1.67 mm below the first section, as 0.80.0 builds it. It is made again between the
+/// first and the last.
+#[test]
+fn a_loft_sheet_through_close_stars_stays_between_them() {
+    use solidcore_ops::sweep::{loft_with, LoftOptions, LoftWalls};
+    let sections: Vec<Vec<Curve>> = [(0.0, 30.0), (1.0, 3.0), (40.0, 10.0)]
+        .iter()
+        .map(|&(z, h)| {
+            let tip = |k: u32| {
+                let (s, c) = det::sin_cos(2.0 * TAU * f64::from(k) / 5.0);
+                [h * 2f64.sqrt() * c, h * 2f64.sqrt() * s, z]
+            };
+            polygon(&[tip(0), tip(1), tip(2), tip(3), tip(4)])
+        })
+        .collect();
+    let as_it_was = LoftOptions {
+        walls: LoftWalls::AsTheyAre,
+        ..LoftOptions::default()
+    };
+    let past = loft_with(&sections, 2, false, as_it_was).unwrap();
+    let [low, _] = lowest_and_highest(&past);
+    assert!((low + 1.67).abs() < 0.01, "{low}");
+    let (b, _) = loft_sheet(&sections, 2).unwrap();
+    assert_eq!(b.counts().unwrap()[0], 5);
+    let [low, high] = lowest_and_highest(&b);
+    assert!(low > -1e-9 && high < 40.0 + 1e-9, "{low} to {high}");
+}
+
+/// One section drawn across itself is enough, and an open outline is not taken for a closed one: a
+/// star whose corners go to a pentagon's in the same order is built, a face for each side, and so
+/// is an open S through three planes, whose ends joined would cross it, as the strips it was, its
+/// length by the height.
+#[test]
+fn a_loft_sheet_from_a_star_to_a_pentagon_and_one_through_open_outlines_are_built() {
+    let corners = |z: f64, steps: f64| {
+        let at = |k: u32| {
+            let (s, c) = det::sin_cos(steps * TAU * f64::from(k) / 5.0);
+            [10.0 * c, 10.0 * s, z]
+        };
+        polygon(&[at(0), at(1), at(2), at(3), at(4)])
+    };
+    let sections = [corners(0.0, 2.0), corners(10.0, 1.0), corners(20.0, 1.0)];
+    let (b, _) = loft_sheet(&sections, 2).unwrap();
+    assert_eq!(b.counts().unwrap(), [5, 15, 10]);
+    let [low, high] = lowest_and_highest(&b);
+    assert!(low > -1e-9 && high < 20.0 + 1e-9, "{low} to {high}");
+
+    let s = [
+        [10.0, 20.0],
+        [0.0, 20.0],
+        [0.0, 10.0],
+        [10.0, 10.0],
+        [10.0, 0.0],
+        [0.0, 0.0],
+    ];
+    let open = |z: f64| -> Vec<Curve> {
+        s.windows(2)
+            .map(|p| line([p[0][0], p[0][1], z], [p[1][0], p[1][1], z]))
+            .collect()
+    };
+    let (b, _) = loft_sheet(&[open(0.0), open(4.0), open(10.0)], 2).unwrap();
+    assert_eq!(b.counts().unwrap(), [5, 16, 12]);
+    assert!(rel(b.area(1e-9).unwrap(), 50.0 * 10.0) < 1e-9);
+}
+
 /// Two sections, each a line drawn as two halves of equal length, lofted as one sheet: each
 /// section's halves continue each other at the same speed, so the skin has no corner there and
 /// the flat strip is one face, traced to all four curves.
@@ -6093,6 +6238,135 @@ fn a_loft_through_three_close_sections_leaves_its_ends_as_asked() {
             made(b, &slopes, end, &format!("square at {end}"));
         }
     }
+}
+
+/// An end slowed down keeps its wall smooth: circles of radius 30, 3 and 10 at z = 0, 1 and 40, the
+/// middle one 27 to the side, leave the first square to it. The wall runs 54 mm sideways in the
+/// first 1 mm on one side and not at all on the other, so the speed is too much on one side only.
+/// Made slower for each point alone, the wall had a crease where the circle's arcs meet, which also
+/// parts it into faces there. Looked at inside each face and across the edges between them.
+#[test]
+fn a_loft_end_made_slower_leaves_no_crease_where_arcs_meet() {
+    rig_fixes();
+    let aside = 27.0 * 0.5_f64.sqrt();
+    let sections: Vec<Vec<Curve>> = [(0.0, 0.0, 30.0), (1.0, aside, 3.0), (40.0, 0.0, 10.0)]
+        .iter()
+        .map(|&(z, c, r)| vec![circle([c, c, z], Z, [1.0, 0.0, 0.0], r)])
+        .collect();
+    let square_end = LoftEnd::Square {
+        weight: 1.0,
+        order: 1,
+        by_control_points: false,
+    };
+    let (b, _) = loft_sheet_with_ends(&sections, [square_end, LoftEnd::Free], false).unwrap();
+    let (record, _) = b.to_record().unwrap();
+    let heights = [0.001, 0.003, 0.01, 0.02, 0.05, 0.1, 0.3, 0.6];
+    let mut most: f64 = 0.0;
+    // Each place on a face's border, with its face and the normal there.
+    let mut borders: Vec<(usize, Vec3, Vec3)> = vec![];
+    for face in 0..faces(&b) {
+        let wall = solidcore_ops::face_surface::FaceSurface::of(&record, face).unwrap();
+        let domain = wall.domain();
+        let at = |along: usize, s: f64, t: f64| {
+            let place =
+                |axis: usize, s: f64| domain[axis][0] + s * (domain[axis][1] - domain[axis][0]);
+            let mut uv = [place(0, t), place(1, t)];
+            uv[along] = place(along, s);
+            (
+                Vec3::from(wall.point(uv).unwrap()),
+                Vec3::from(wall.normal(uv).unwrap()),
+            )
+        };
+        for along in 0..2 {
+            for t in heights {
+                // (the arcs of a circle are quarters, thirds or halves)
+                for i in 1..24 {
+                    let s = f64::from(i) / 24.0;
+                    let (m, n) = (at(along, s - 1e-7, t).1, at(along, s + 1e-7, t).1);
+                    most = most.max(m.cross(n).length());
+                }
+                borders.extend(
+                    [0.0, 1.0]
+                        .map(|s| at(along, s, t))
+                        .map(|(p, n)| (face, p, n)),
+                );
+            }
+        }
+    }
+    let mut across = 0;
+    for (i, (face, p, m)) in borders.iter().enumerate() {
+        for (other, q, n) in &borders[i + 1..] {
+            if face != other && (*p - *q).length() < 1e-7 {
+                across += 1;
+                most = most.max(m.cross(*n).length());
+            }
+        }
+    }
+    let several = faces(&b) > 1;
+    assert!(
+        !several || across >= heights.len(),
+        "no place is seen from two faces"
+    );
+    assert!(
+        most < 1e-4,
+        "the wall turns by {most} rad at once, in {} faces",
+        faces(&b)
+    );
+}
+
+/// A star in one stroke lofted as a surface with an end square to it: its own crossings are no fault
+/// of the loft with an end condition either (#46903), through three sections or four. Equal stars
+/// give a prism, five sides of 2 * 20 * sin(72 degrees) by 10.
+#[test]
+fn a_closed_surface_loft_through_stars_leaves_an_end_square() {
+    let star = |z: f64| {
+        let tip = |k: u32| {
+            let (s, c) = det::sin_cos(2.0 * TAU * f64::from(k) / 5.0);
+            [20.0 * c, 20.0 * s, z]
+        };
+        polygon(&[tip(0), tip(1), tip(2), tip(3), tip(4)])
+    };
+    let end = LoftEnd::Square {
+        weight: 1.0,
+        order: 1,
+        by_control_points: false,
+    };
+    let want = 5.0 * 40.0 * det::sin(TAU / 5.0) * 10.0;
+    for heights in [&[0.0, 4.0, 10.0][..], &[0.0, 3.0, 6.0, 10.0]] {
+        let sections: Vec<Vec<Curve>> = heights.iter().map(|&z| star(z)).collect();
+        let (b, _) = loft_sheet_with_ends(&sections, [end, LoftEnd::Free], false).unwrap();
+        assert!(rel(b.area(1e-9).unwrap(), want) < 1e-9);
+    }
+}
+
+/// A closed surface loft with an end that keeps the speeds it was made with (`by_control_points`, a
+/// loft of an older design) keeps its wall as well, as a solid's does: between the three close
+/// squares of #46555 it is the wall [`loft_with_ends`] leaves open at both ends, not the one made
+/// again for an end that is measured.
+#[test]
+fn a_closed_surface_loft_of_an_older_design_keeps_its_wall() {
+    rig_fixes();
+    let sections: Vec<Vec<Curve>> = [(0.0, 30.0), (1.0, 3.0), (40.0, 10.0)]
+        .iter()
+        .map(|&(z, h)| square(-h, -h, 2.0 * h, z))
+        .collect();
+    let area = |by_control_points: bool, sheet: bool| {
+        let end = LoftEnd::Square {
+            weight: 1.0,
+            order: 1,
+            by_control_points,
+        };
+        let ends = [end, LoftEnd::Free];
+        let b = if sheet {
+            loft_sheet_with_ends(&sections, ends, false).unwrap().0
+        } else {
+            loft_with_ends(&sections, false, ends, false).unwrap()
+        };
+        b.area(1e-9).unwrap()
+    };
+    let (kept, solid_s, again) = (area(true, true), area(true, false), area(false, true));
+    assert!(rel(kept, solid_s) < 1e-7, "{kept} against {solid_s}");
+    assert!(rel(kept, again) > 1e-3, "{kept}, made again {again}");
 }
 
 /// The same sections with an end that also holds its curvature (G2), which no wall is made again

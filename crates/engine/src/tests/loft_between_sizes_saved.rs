@@ -143,6 +143,27 @@ fn a_loft_0_80_folded_with_an_angle_at_its_end_opens_as_saved_and_rebuilds_right
     opens_as_saved_and_rebuilds("loft-three-close-squares-angle-0.80.0.sc", 2_129.209_986, want);
 }
 
+/// `surface-loft-old-end-speeds-0.80.0.sc`, saved by SolidCraft 0.80.0, is a Surface Loft through
+/// circles of radius 30, 3 and 10 mm at 0, 1 and 40 mm with g1 at the first. It has no
+/// `measured_ends`, as one made before #38055, so its end keeps the speeds from then, and its wall is
+/// not looked at, as a solid's isn't: it rebuilds to the 6,728.379 mm² 0.80.0 made, with nothing said.
+/// A new one gives 6,566.972 mm² in 0.80.0.
+#[test]
+fn a_surface_loft_0_80_saved_with_old_end_speeds_rebuilds_as_it_was() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/surface-loft-old-end-speeds-0.80.0.sc");
+    let mut s = Session { open_stale: Some(Box::new(|_| panic!("nothing view-only is shown"))), ..Session::default() };
+    run(&mut s, "doc.open", json!({"path": path}));
+    let area = |s: &mut Session| run(s, "inspect.measure", json!({}))["bodies"][0]["area_mm2"].as_f64().unwrap();
+    let saved = area(&mut s);
+    assert!((saved - 6_728.379_220).abs() < 1e-3, "shown as saved: {saved}");
+    let said = s.settle_recheck(true).join(" ");
+    assert!(!said.contains("came out differently"), "{said}");
+    run(&mut s, "timeline.compute_all", json!({}));
+    assert!(s.model.results.iter().all(|r| r.error.is_none()), "{:?}", s.model.results);
+    let rebuilt = area(&mut s);
+    assert!((rebuilt - saved).abs() < 1e-3, "rebuilt: {rebuilt} against {saved}");
+}
+
 /// Rounded rectangles 94, 6, 6 and 5 wide on planes 3, 1 and 11 apart, each well to the side of the
 /// one before (one of the lofts of #38194's sweep). Every wall tried between them runs through
 /// itself. The loft used to build one that does; it is refused, with what to do about it.
