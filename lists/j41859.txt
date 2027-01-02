@@ -1,0 +1,4 @@
+gate-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend untrim shrink
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::surface:: extend shrink
