@@ -1,0 +1,9 @@
+fmt|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
+gate-chksc|sc|cargo check -p solidcore-kernel -p solidcore-ops --tests --message-format short
+net-sc|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- nurbs::network
+ops-sc|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- network
+gate-chk|root|cargo check -p solidcraft-kernel-solidcore --tests --message-format short
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- boundary
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- surface_boundary boundary_network
+schema|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema
