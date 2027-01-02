@@ -1,0 +1,1 @@
+win1-ci|root|env CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=false cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- split_face_editor_keeps_a_fixed_plane

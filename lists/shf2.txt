@@ -1,4 +1,0 @@
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- edit_face net_edits control_net match_surface split_face surface_trim surface_extend extend_ untrim rebuild shrink command_help
-integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::schema split_face trim extend
-clip-eng|root|cargo clippy -p solidcraft-engine -p solidcraft-ui-egui -p solidcraft-exchange --all-targets -- -D warnings
-win|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- dialogs_surface split_face

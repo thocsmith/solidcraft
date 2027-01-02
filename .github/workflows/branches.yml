@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"shf1","sha":"1bae86a79484d4f51a15eb92ec6d15e78cddc00c","rows":["gate-sc","gate-chk","sc-fmt","fmt","x-fetch","x-layers","panic","sc-kern","sc-ops","sc-cases","ks","kern","doc","clip-sc","clip","x-app-geometry","x-maths-copies","x-lists"]},{"run":"shf2","sha":"1bae86a79484d4f51a15eb92ec6d15e78cddc00c","rows":["eng","integ","clip-eng","win"]}]
+        include: [{"run":"pfm","sha":"0290d1f0d3757a28062e8b8cf7bc68a8d206ff64","rows":["win1"]},{"run":"pfh","sha":"1bae86a79484d4f51a15eb92ec6d15e78cddc00c","rows":["win1-ci"]},{"run":"shr","sha":"1bae86a79484d4f51a15eb92ec6d15e78cddc00c","rows":["stub","stub1","x-fetch","x-base","x-mrg","fmt","x-assets","x-icons","x-licences","x-package-includes","x-layers","x-ui-containers","x-ui-modules","x-lists","x-i18n","x-mesh-decisions","x-app-geometry","x-raw-files","x-maths-copies","x-ui-text-ids","x-skills","x-format-pending","x-versions-pending","x-sclayers","mrg-sc","mrg-chk"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -121,6 +121,38 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[17] }}
         working-directory: src
         run: $ROW 17
+      - name: ${{ matrix.rows[18] }}
+        if: ${{ !cancelled() && matrix.rows[18] }}
+        working-directory: src
+        run: $ROW 18
+      - name: ${{ matrix.rows[19] }}
+        if: ${{ !cancelled() && matrix.rows[19] }}
+        working-directory: src
+        run: $ROW 19
+      - name: ${{ matrix.rows[20] }}
+        if: ${{ !cancelled() && matrix.rows[20] }}
+        working-directory: src
+        run: $ROW 20
+      - name: ${{ matrix.rows[21] }}
+        if: ${{ !cancelled() && matrix.rows[21] }}
+        working-directory: src
+        run: $ROW 21
+      - name: ${{ matrix.rows[22] }}
+        if: ${{ !cancelled() && matrix.rows[22] }}
+        working-directory: src
+        run: $ROW 22
+      - name: ${{ matrix.rows[23] }}
+        if: ${{ !cancelled() && matrix.rows[23] }}
+        working-directory: src
+        run: $ROW 23
+      - name: ${{ matrix.rows[24] }}
+        if: ${{ !cancelled() && matrix.rows[24] }}
+        working-directory: src
+        run: $ROW 24
+      - name: ${{ matrix.rows[25] }}
+        if: ${{ !cancelled() && matrix.rows[25] }}
+        working-directory: src
+        run: $ROW 25
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
