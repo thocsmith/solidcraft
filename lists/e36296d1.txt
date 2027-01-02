@@ -1,0 +1,1 @@
+diag|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- shrink::tests::a_half_cylinder_pulled_back_along_its_arc_and_down_its_rulings shrink::tests::a_stop_in_the_search_is_passed_on shrink::tests::pocket::an_arc_of_a_cylinder_pulled_onto_another_drops_it --nocapture --test-threads=1
