@@ -111,6 +111,10 @@ sweep_options
   sketches: [1, 2]
   remap_refs: path_sketch, sketch, target_features[0]
   remap_bodies: targets[0]
+sweep_square_to_faces
+  sketches: [1, 2]
+  remap_refs: path_sketch, sketch, target_features[0]
+  remap_bodies: orientation.faces.body, targets[0]
 shell
   remap_bodies: body
 dome
@@ -316,6 +320,10 @@ surface_match
 surface_fair
   remap_bodies: body
 surface_rebuild
+  remap_bodies: body
+surface_insert_knot
+  remap_bodies: body
+surface_remove_knots
   remap_bodies: body
 surface_convert_to_nurbs
   remap_bodies: body

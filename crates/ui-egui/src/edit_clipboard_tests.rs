@@ -952,6 +952,31 @@ fn bodies_cut_in_another_design_paste_as_copies() {
     assert!(!super::can_paste(&app), "Esc left nothing to paste");
 }
 
+/// A body and a component cut together both arrive in another design, selected, and the status line
+/// names both; the originals stay (#46195).
+#[test]
+fn a_body_and_a_component_cut_together_both_paste_into_another_design() {
+    let mut app = crate::SolveApp::new(design_with_cube("Bracket"), crate::Services::default());
+    let at = app.run("component.create", json!({"name":"Part"})).unwrap()["occurrence"].as_u64().unwrap();
+    app.run("solid.box", json!({"length":2,"width":2,"height":2,"body_name":"Peg"})).unwrap();
+    app.run("component.activate", json!({"component": 0})).unwrap();
+    app.run("select.set", json!({"items": [Sel::Body { name: "Cube".into() }, Sel::Occurrence { path: vec![at] }]})).unwrap();
+    assert!(super::cut(&mut app));
+    crate::documents::open_tab(&mut app, solidcraft_engine_app::session()).unwrap();
+    assert!(super::paste(&mut app, None));
+    let bodies = |app: &crate::SolveApp| app.session.model.state().bodies.iter().map(|b| b.name.clone()).collect::<Vec<_>>();
+    assert_eq!(bodies(&app), ["Cube", "Peg"]);
+    assert!(app.session.doc.components.iter().any(|c| c.name == "Part"));
+    let selected = &app.session.selection;
+    assert!(selected.len() == 2 && selected.contains(&Sel::Body { name: "Cube".into() }), "{selected:?}");
+    assert!(selected.iter().any(|s| matches!(s, Sel::Occurrence { .. })), "{selected:?}");
+    let (said, _, error) = app.status.clone().unwrap();
+    assert!(!error && said.contains("Cube as imported bodies") && said.contains("copies of the components"), "{said}");
+    crate::documents::switch(&mut app, 0);
+    assert_eq!(bodies(&app), ["Cube", "Peg"], "the originals stay");
+    assert_eq!(app.session.doc.components.len(), 1);
+}
+
 /// Features never leave their design: a cut that holds one leaves another design nothing to paste,
 /// while its own design still pastes it.
 #[test]
@@ -1053,6 +1078,73 @@ fn clipboard_refusals_are_translated() {
     assert_eq!(said(&app), "Seleccione componentes, cuerpos, bocetos u operaciones de la cronología para cortar");
     assert!(!super::paste(&mut app, None));
     assert_eq!(said(&app), "No hay nada que pegar: copie antes cuerpos u operaciones de la cronología");
+}
+
+/// What Copy, Cut and Paste did is told in the interface language too (#22114).
+#[test]
+fn what_the_clipboard_did_is_translated() {
+    let mut app = plain_app();
+    app.preferences.language = "de".into();
+    let said = |app: &crate::SolveApp| app.status.as_ref().expect("it says what it did").0.clone();
+    app.run("solid.box", json!({"length":2,"width":2,"height":2,"name":"Base","body_name":"Cube"})).unwrap();
+    let part = app.run("component.create", json!({"name":"Part","activate":false})).unwrap();
+    let (component, at) = (part["component"].as_u64().unwrap(), part["occurrence"].as_u64().unwrap());
+
+    select(&mut app, json!({"type": "body", "name": "Cube"}));
+    assert!(super::copy(&mut app));
+    assert_eq!(said(&app), "Kopiert: Cube");
+    assert!(super::paste(&mut app, None));
+    assert_eq!(said(&app), "Eingefügt: Cube (2)");
+
+    select(&mut app, json!({"type": "occurrence", "path": [at]}));
+    assert!(super::copy(&mut app));
+    let (paste, paste_new) = (crate::ui_kit::chord_label("Ctrl+V"), crate::ui_kit::chord_label("Ctrl+Shift+V"));
+    assert_eq!(said(&app), format!("Kopiert: Part:1 ({paste} fügt eine Instanz ein, {paste_new} eine neue Kopie)"));
+
+    let feature = app.session.doc.find_feature("Base").unwrap().id;
+    select(&mut app, json!({"type": "feature", "id": feature}));
+    assert!(super::copy(&mut app));
+    assert_eq!(said(&app), "Kopiert: Base");
+
+    select(&mut app, json!({"type": "body", "name": "Cube (2)"}));
+    assert!(super::cut(&mut app));
+    assert_eq!(said(&app), "Ausgeschnitten: 1 Körper (Abbrechen mit Esc)");
+    assert!(super::paste_into(&mut app, None, false, Some((component, vec![at]))));
+    assert_eq!(said(&app), "1 Element verschoben");
+}
+
+/// Cut counts what it marked, each kind by its own word, in English as before.
+#[test]
+fn cut_counts_what_it_marked() {
+    let mut app = plain_app();
+    let set = |placements: usize, features: usize, bodies: usize| super::CutSet {
+        placements: vec![vec![1]; placements],
+        features: vec![1; features],
+        bodies: vec!["Cube".into(); bodies],
+    };
+    assert_eq!(super::cut_summary(&app, &set(1, 3, 1)), "Cut 1 component, 3 features, 1 body (Esc to Cancel)");
+    assert_eq!(super::cut_summary(&app, &set(2, 1, 0)), "Cut 2 components, 1 feature (Esc to Cancel)");
+    app.preferences.language = "de".into();
+    assert_eq!(super::cut_summary(&app, &set(1, 3, 2)), "Ausgeschnitten: 1 Komponente, 3 Merkmale, 2 Körper (Abbrechen mit Esc)");
+}
+
+/// The same for sketch geometry: copied, pasted and cut.
+#[test]
+fn what_the_sketch_clipboard_did_is_translated() {
+    let (mut h, _) = rectangle();
+    h.app.preferences.language = "de".into();
+    let said = |h: &Harness| h.app.status.as_ref().expect("it says what it did").0.clone();
+    assert!(super::copy(&mut h.app));
+    let copied = said(&h);
+    assert!(copied.starts_with("Skizzenelemente kopiert: ") && copied.contains(", Abhängigkeiten und Maße: "), "{copied}");
+    assert!(super::paste(&mut h.app, None));
+    let pasted = said(&h);
+    assert!(
+        pasted.starts_with("Skizzenelemente eingefügt: ") && pasted.ends_with(" (sie sind ausgewählt: ziehen oder mit M verschieben)"),
+        "{pasted}"
+    );
+    assert!(super::cut(&mut h.app));
+    assert!(said(&h).starts_with("Skizzenelemente ausgeschnitten: "), "{}", said(&h));
 }
 
 /// Whatever was copied last is what pastes: a component copied after a body replaces it, and a

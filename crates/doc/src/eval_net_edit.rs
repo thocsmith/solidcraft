@@ -1,12 +1,16 @@
-//! Evaluation of the control-net features: Rebuild Surface (`FeatureKind::SurfaceRebuild`,
-//! `kernel::nets::edit_nets`), whose body keeps its name, its faces, edges and their names (only
-//! the surfaces of the picked faces, and the trims of the faces beside them, are made again); and
-//! Surface from Net (`FeatureKind::SurfaceFromNet`, `kernel::nets::sheet_from_net`), a new sheet
-//! of one face on a given net.
+//! Evaluation of the control-net features: Rebuild Surface (`FeatureKind::SurfaceRebuild`), Insert
+//! Knot (`FeatureKind::SurfaceInsertKnot`) and Remove Knots (`FeatureKind::SurfaceRemoveKnots`),
+//! each one `kernel::nets::edit_nets`, whose body keeps its name, its faces, edges and their names
+//! (only the surfaces of the picked faces, and the trims of the faces beside them, are made
+//! again); and Surface from Net (`FeatureKind::SurfaceFromNet`, `kernel::nets::sheet_from_net`), a
+//! new sheet of one face on a given net.
 
 use super::*;
-use crate::{BodyName, FacePick, NetContinuity, NetCounts, NetData, NetDirections, NetKnots, NetMadeOn};
-use kernel::nets::{Continuity, ConvertRefused, EditLimits, FaceEdit, FaceNet, NetEdit, NetEditRefused, NetInput, NetSheetRefused};
+use crate::{BodyName, FacePick, KnotDirection, NetContinuity, NetCounts, NetData, NetDirections, NetKnot, NetKnots, NetMadeOn};
+use kernel::nets::{
+    Continuity, ConvertRefused, EditLimits, FaceEdit, FaceEdited, FaceNet, KnotTimes, NetDirection, NetEdit, NetEditRefused, NetEdited, NetInput,
+    NetSheetRefused,
+};
 
 /// The largest tolerance a rebuild takes, in mm: a refit that may move a face farther is not a
 /// rebuild of it.
@@ -192,14 +196,14 @@ pub(crate) enum NetRuns {
 /// How `now` runs against `made_on`, or `None` where that can't be told.
 ///
 /// An edit upstream can hand a face on with its u and v swapped (solidcraft#36719: a loft's face
-/// after an Extend or a Trim, or an edit of its net saved without `keeps_directions`), so what was
-/// read as u then is v now. No one thing the nets say shows it: a Rebuild that trades the degrees
-/// or the spans makes a net that reads as the swapped one and is not, Reverse Normal turns the
-/// sense as a swap does, and a body turned a quarter about the face's normal runs in the swapped
-/// directions. So all three are read: the net (its degrees, counts and knots, the one's or the
-/// other's swapped), the sense, which a swap turns, and the directions at the pick: the lines u and
-/// v run along ([`same_directions`]) and which way round u turns to v ([`same_way_round`]), which a
-/// swap turns and a body turned a quarter keeps.
+/// after another edit of its net, an Extend or a Trim), so what was read as u then is v now. No one
+/// thing the nets say shows it: a Rebuild that trades the degrees or the spans makes a net that
+/// reads as the swapped one and is not, Reverse Normal turns the sense as a swap does, and a body
+/// turned a quarter about the face's normal runs in the swapped directions. So all three are read:
+/// the net (its degrees, counts and knots, the one's or the other's swapped), the sense, which a
+/// swap turns, and the directions at the pick: the lines u and v run along ([`same_directions`])
+/// and which way round u turns to v ([`same_way_round`]), which a swap turns and a body turned a
+/// quarter keeps.
 ///
 /// Swapped is all of it: the net, the sense and the directions, the other way round. As it was is
 /// at most one of the three changed, and the directions not to those of a swap: with the net and
@@ -244,6 +248,139 @@ fn same_directions(then: NetDirections, now: NetDirections) -> bool {
 fn same_way_round(then: NetDirections, now: NetDirections) -> bool {
     let normal = |d: NetDirections| Plane::new(Vec3::ZERO, d.u, d.v).map(|plane| plane.normal());
     normal(then).zip(normal(now)).is_some_and(|(a, b)| kernel::angle_between_deg([a.x, a.y, a.z], [b.x, b.y, b.z]) < 90.0)
+}
+
+/// `edit`, its knots named by the u and v of the net `made_on`, for face `face` of `mb`, picked at
+/// `at`, as it is now: as it is, or each knot along the other direction where the face's u and v are swapped
+/// ([`net_runs`]); refused, naming the change, where that can't be told. A face whose net the edit
+/// would not take is refused in the kernel's words.
+fn on_the_net_now(what: &str, mb: &ModelBody, face: usize, at: Vec3, made_on: &NetMadeOn, knots: Vec<KnotTimes>) -> Result<Vec<KnotTimes>> {
+    // (the tolerance is not in a net's refusal)
+    let no_net = |why| knots_refused(what, 0.0)(NetEditRefused::Net { face, why });
+    let net = kernel::nets::face_net(&mb.body, face, usize::MAX).map_err(no_net)?;
+    net.editable.clone().map_err(no_net)?;
+    let now = NetMadeOn::of(mb, face, at, &net);
+    match net_runs(made_on, &now) {
+        Some(NetRuns::AsMade) => Ok(knots),
+        Some(NetRuns::Transposed) => Ok(knots
+            .into_iter()
+            .map(|k| KnotTimes {
+                along: match k.along {
+                    NetDirection::U => NetDirection::V,
+                    NetDirection::V => NetDirection::U,
+                },
+                ..k
+            })
+            .collect()),
+        None => {
+            let says = |n: &NetMadeOn| format!("{} x {} points of degree {} x {}", n.count.u, n.count.v, n.degree.u, n.degree.v);
+            Err(DocError::Invalid(format!(
+                "{what}: can't tell the face's u from its v: its net was {} when the edit was made and is {} now, and the face was turned \
+                 over since or its net changed; make the edit again on the face as it is (net_turned)",
+                says(made_on),
+                says(&now)
+            )))
+        }
+    }
+}
+
+/// The kernel's knot for the design's.
+fn knot(direction: KnotDirection, value: f64, times: u32) -> KnotTimes {
+    let along = match direction {
+        KnotDirection::U => NetDirection::U,
+        KnotDirection::V => NetDirection::V,
+    };
+    KnotTimes { along, value, times: times as usize }
+}
+
+/// A knot edit's refusal as the design's error, named by `what` (`Insert Knot`, `Remove Knots`):
+/// as [`refused`], with a bound past the tolerance said in millimetres beside the tolerance, and a
+/// rational face sent to Rebuild Surface, which takes it.
+fn knots_refused(what: &str, tol: f64) -> impl Fn(NetEditRefused) -> DocError + '_ {
+    move |why| match why {
+        NetEditRefused::Stopped(words) => DocError::Kernel(kernel::KernelError::Stopped(format!("{what}: {words}"))),
+        NetEditRefused::PastTolerance { face, bound } => DocError::Invalid(format!(
+            "{what}: the kernel can only certify {} within {bound:.3e} mm of where it was, past the tolerance of {tol} mm (past_tolerance)",
+            crate::face_numbers::face(face)
+        )),
+        NetEditRefused::Rational { face } => DocError::Invalid(format!(
+            "{what}: {} is on a rational surface, which a knot edit does not take; Rebuild Surface refits it to a non-rational net first (rational)",
+            crate::face_numbers::face(face)
+        )),
+        why => DocError::Invalid(format!("{what}: {why} ({})", why.code())),
+    }
+}
+
+/// `SurfaceInsertKnot` and `SurfaceRemoveKnots`: the face of `body` at the feature's pick with
+/// its knots inserted or removed in place. An insertion moves the face by rounding only, so it is
+/// held to the body's own tolerance; a removal to the feature's. A removal of every removable knot
+/// that finds none leaves the body as it is, with a warning: an edit upstream can take away the
+/// knots it took, and what it asks for (no knot left to remove) then already holds.
+pub(super) fn eval_knots(vals: &BTreeMap<String, Value>, f: &Feature, st: &mut ModelState, warning: &mut Option<String>) -> Result<()> {
+    // The knots named, with the net they were read on; none for a removal of every removable knot.
+    let (what, body, face, named, tolerance, continuity) = match &f.kind {
+        FeatureKind::SurfaceInsertKnot { body, face, direction, value, times, made_on } => {
+            ("Insert Knot", body, face, Some((vec![knot(*direction, *value, *times)], made_on)), None, NetContinuity::Keep)
+        }
+        FeatureKind::SurfaceRemoveKnots { body, face, knots, made_on, tolerance, continuity } => {
+            let named = if knots.is_empty() {
+                None
+            } else {
+                let on = made_on.as_ref().ok_or_else(|| {
+                    DocError::Invalid("Remove Knots: the net its knots were read on is not saved with it; make the edit again".into())
+                })?;
+                Some((knots.iter().map(|k: &NetKnot| knot(k.direction, k.value, k.times)).collect(), on))
+            };
+            ("Remove Knots", body, face, named, Some(tolerance), *continuity)
+        }
+        _ => return Err(DocError::Invalid("not a knot edit".into())),
+    };
+    let i = st.bodies.iter().position(|b| &b.name == body).ok_or_else(|| DocError::Unknown(format!("body `{body}`")))?;
+    let Some(mb) = st.bodies.get(i).cloned() else { return Err(DocError::Invalid("body".into())) };
+    let tol = match tolerance {
+        Some(t) => {
+            let tol = val(vals, t, Kind::Length)?;
+            if !(tol.is_finite() && tol > 0.0 && tol <= MAX_REBUILD_TOLERANCE_MM) {
+                return Err(DocError::Invalid(format!("{what}: the tolerance must be greater than 0 and at most 100 mm, not {tol}")));
+            }
+            tol
+        }
+        None => mb.body.tolerance(),
+    };
+    let fi = crate::appearance::one_face_at(&mb, face.0)
+        .map_err(|held| DocError::Invalid(format!("{what}: {}", crate::appearance::one_face_problem(body, face.0, &held))))?;
+    let named = match named {
+        Some((knots, made_on)) => Some(on_the_net_now(what, &mb, fi, face.0, made_on, knots)?),
+        None => None,
+    };
+    let edit = match (named, tolerance) {
+        (Some(knots), None) => NetEdit::InsertKnots { knots },
+        (knots, _) => NetEdit::RemoveKnots { knots },
+    };
+    let limits = EditLimits { tolerance: tol, continuity: kernel_continuity(continuity), keep_directions: true };
+    let (edited, report) = match kernel::nets::edit_nets(&mb.body, &[FaceEdit { face: fi, edit }], &limits) {
+        Ok(made) => made,
+        Err(NetEditRefused::NoneRemovable { face, net }) => {
+            let note = format!("no knot of the face can be removed within {tol} mm, so it is left as it is");
+            // after any note the pick left (a face found by its geometry), as other features join theirs
+            *warning = Some(match warning.take() {
+                Some(prior) => format!("{prior}; {note}"),
+                None => note,
+            });
+            let unmoved = FaceEdited { face, before: net, after: net, bound: 0.0 };
+            st.net_edits.insert(f.id, NetEdited { faces: vec![unmoved], edges: Vec::new() });
+            return Ok(());
+        }
+        Err(why) => return Err(knots_refused(what, tol)(why)),
+    };
+    // The kernel's history maps every face and edge to the one it was, so the body keeps its
+    // names.
+    let remade = mb.remade(mb.traced().then(edited));
+    if let Some(slot) = st.bodies.get_mut(i) {
+        *slot = remade;
+    }
+    st.net_edits.insert(f.id, report);
+    Ok(())
 }
 
 /// A saved net as the kernel takes it: the points' coordinates and everything else as saved.
@@ -309,6 +446,7 @@ mod tests {
     fn a_net_s_u_and_v_are_told_apart_or_not_at_all() {
         use super::{NetRuns, net_runs};
         use crate::{NetCounts, NetDirections, NetKnots, NetMadeOn};
+        use cad_geom::det::DetMath;
         use solidcraft_kernel::api::record::Vec3;
         // clamped on [0, 1], with `inner` knots
         let knots = |d: u32, inner: &[f64]| -> Vec<f64> {
@@ -332,10 +470,7 @@ mod tests {
         let square = net(three, three, true, along(x, y));
         let uneven = net(half, quarter, true, along(x, y));
         // u and v 10 degrees apart: half of that is 5
-        let at = |degrees: f64| {
-            let (sin, cos) = cad_geom::det::sin_cos(degrees.to_radians());
-            [cos, sin]
-        };
+        let at = |degrees: f64| [degrees.to_radians().det_cos(), degrees.to_radians().det_sin()];
         let skew = net(three, three, true, along(x, at(10.0)));
         for (what, then, now, want) in [
             ("the loft as it was", &loft, loft.clone(), as_made),
