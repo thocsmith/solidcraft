@@ -1,0 +1,942 @@
+{
+ "models": {
+  "wave": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Wave"
+    }
+   },
+   {
+    "command": "sketch.spline.fit_point",
+    "params": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       20,
+       10
+      ],
+      [
+       40,
+       0
+      ],
+      [
+       60,
+       10
+      ]
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Wave",
+     "curves": [
+      "s1"
+     ],
+     "distance": "40 mm",
+     "body_name": "Sheet"
+    }
+   },
+   {
+    "command": "select.clear"
+   }
+  ],
+  "block": [
+   {
+    "command": "solid.box",
+    "params": {
+     "length": 60,
+     "width": 40,
+     "height": 20,
+     "corner": [
+      0,
+      0,
+      0
+     ],
+     "body_name": "Block"
+    }
+   },
+   {
+    "command": "select.clear"
+   }
+  ],
+  "wave-inserted": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Wave"
+    }
+   },
+   {
+    "command": "sketch.spline.fit_point",
+    "params": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       20,
+       10
+      ],
+      [
+       40,
+       0
+      ],
+      [
+       60,
+       10
+      ]
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Wave",
+     "curves": [
+      "s1"
+     ],
+     "distance": "40 mm",
+     "body_name": "Sheet"
+    }
+   },
+   {
+    "command": "surface.insert_knot",
+    "params": {
+     "body": "Sheet",
+     "face": [
+      30,
+      5,
+      20
+     ],
+     "direction": "u",
+     "value": 0.5,
+     "times": 2,
+     "name": "Knot1"
+    }
+   },
+   {
+    "command": "select.clear"
+   }
+  ],
+  "wave-chosen": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Wave"
+    }
+   },
+   {
+    "command": "sketch.spline.fit_point",
+    "params": {
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       20,
+       10
+      ],
+      [
+       40,
+       0
+      ],
+      [
+       60,
+       10
+      ]
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.extrude",
+    "params": {
+     "sketch": "Wave",
+     "curves": [
+      "s1"
+     ],
+     "distance": "40 mm",
+     "body_name": "Sheet"
+    }
+   },
+   {
+    "command": "surface.remove_knots",
+    "params": {
+     "body": "Sheet",
+     "face": [
+      30,
+      5,
+      20
+     ],
+     "knots": [
+      {
+       "direction": "u",
+       "value": 2,
+       "times": 2
+      },
+      {
+       "direction": "u",
+       "value": 1
+      }
+     ],
+     "tolerance": "0.1 mm",
+     "continuity": "g0",
+     "name": "Knots1"
+    }
+   },
+   {
+    "command": "select.clear"
+   }
+  ]
+ },
+ "flows": [
+  {
+   "name": "knots-menu",
+   "when": "both",
+   "model": "wave",
+   "view": "iso",
+   "steps": [
+    {
+     "click": {
+      "handle": "tab:SURFACE"
+     }
+    },
+    {
+     "click": {
+      "handle": "panel:SURFACE:EDIT"
+     }
+    },
+    {
+     "shot": "knots-1-menu"
+    }
+   ],
+   "note": "The Edit menu of the SURFACE tab: the branch adds Insert Knot and Remove Knots, each with its own icon."
+  },
+  {
+   "name": "insert-menu-help",
+   "when": "after",
+   "model": "wave",
+   "view": "iso",
+   "steps": [
+    {
+     "click": {
+      "handle": "tab:SURFACE"
+     }
+    },
+    {
+     "click": {
+      "handle": "panel:SURFACE:EDIT"
+     }
+    },
+    {
+     "move": {
+      "handle": "toolbar:surface.insert_knot"
+     }
+    },
+    {
+     "wait": 1.5
+    },
+    {
+     "shot": "insert-1-menu-help"
+    }
+   ]
+  },
+  {
+   "name": "remove-menu-help",
+   "when": "after",
+   "model": "wave",
+   "view": "iso",
+   "steps": [
+    {
+     "click": {
+      "handle": "tab:SURFACE"
+     }
+    },
+    {
+     "click": {
+      "handle": "panel:SURFACE:EDIT"
+     }
+    },
+    {
+     "move": {
+      "handle": "toolbar:surface.remove_knots"
+     }
+    },
+    {
+     "wait": 1.5
+    },
+    {
+     "shot": "remove-1-menu-help"
+    }
+   ]
+  },
+  {
+   "name": "knots-search",
+   "when": "after",
+   "model": "wave",
+   "view": "iso",
+   "steps": [
+    {
+     "call": "ui.palette",
+     "params": {
+      "text": "knot",
+      "open": true
+     }
+    },
+    {
+     "shot": "knots-2-search"
+    }
+   ],
+   "note": "Command search finds both knot tools."
+  },
+  {
+   "name": "insert-window",
+   "when": "after",
+   "model": "wave",
+   "view": "iso",
+   "steps": [
+    {
+     "start": "surface.insert_knot"
+    },
+    {
+     "shot": "insert-2-open"
+    },
+    {
+     "click": {
+      "world": [
+       30,
+       5,
+       20
+      ]
+     }
+    },
+    {
+     "expect": {
+      "ok": true
+     }
+    },
+    {
+     "shot": "insert-3-position-from-the-click"
+    },
+    {
+     "set": {
+      "Position": "0.5"
+     }
+    },
+    {
+     "shot": "insert-4-typed-position"
+    },
+    {
+     "set": {
+      "Direction": "V",
+      "Position": "12.5"
+     }
+    },
+    {
+     "shot": "insert-5-direction-v"
+    },
+    {
+     "fold": "Advanced"
+    },
+    {
+     "move": {
+      "handle": "dialog:row:ui.knot_times"
+     }
+    },
+    {
+     "wait": 1.5
+    },
+    {
+     "shot": "insert-6-times-and-help"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0,
+      "features": 3
+     }
+    },
+    {
+     "shot": "insert-7-result-and-status"
+    }
+   ],
+   "note": "The knot lines of the face show in the view: 1 and 2 along U. The click is at U 1.5."
+  },
+  {
+   "name": "insert-nothing-picked",
+   "when": "after",
+   "model": "wave",
+   "view": "iso",
+   "steps": [
+    {
+     "start": "surface.insert_knot"
+    },
+    {
+     "key": "Enter"
+    },
+    {
+     "shot": "insert-8-nothing-picked"
+    }
+   ]
+  },
+  {
+   "name": "insert-flat-face",
+   "when": "after",
+   "model": "block",
+   "view": "iso",
+   "steps": [
+    {
+     "start": "surface.insert_knot"
+    },
+    {
+     "click": {
+      "world": [
+       30,
+       20,
+       20
+      ]
+     }
+    },
+    {
+     "expect": {
+      "shown_handles": [
+       "dialog:knot_refusal"
+      ]
+     }
+    },
+    {
+     "shot": "insert-9-flat-face"
+    }
+   ],
+   "note": "A flat face has no knots: the window points to Convert to NURBS."
+  },
+  {
+   "name": "insert-round-face",
+   "when": "after",
+   "model": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "Round"
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 10
+     }
+    },
+    {
+     "command": "sketch.finish"
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "Round",
+      "distance": 20,
+      "body_name": "Tube"
+     }
+    },
+    {
+     "command": "select.clear"
+    }
+   ],
+   "view": "iso",
+   "steps": [
+    {
+     "start": "surface.insert_knot"
+    },
+    {
+     "click": {
+      "world": [
+       7.0710678,
+       -7.0710678,
+       10
+      ]
+     }
+    },
+    {
+     "expect": {
+      "shown_handles": [
+       "dialog:knot_refusal"
+      ]
+     }
+    },
+    {
+     "shot": "insert-9b-round-face"
+    }
+   ],
+   "note": "A round face: the window says to convert it and then rebuild it."
+  },
+  {
+   "name": "insert-round-converted",
+   "when": "after",
+   "model": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "Round"
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 10
+     }
+    },
+    {
+     "command": "sketch.finish"
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "Round",
+      "distance": 20,
+      "body_name": "Tube"
+     }
+    },
+    {
+     "command": "surface.convert_to_nurbs",
+     "params": {
+      "body": "Tube",
+      "faces": [
+       [
+        7.0710678,
+        -7.0710678,
+        10
+       ]
+      ]
+     }
+    },
+    {
+     "command": "select.clear"
+    }
+   ],
+   "view": "iso",
+   "steps": [
+    {
+     "start": "surface.insert_knot"
+    },
+    {
+     "click": {
+      "world": [
+       7.0710678,
+       -7.0710678,
+       10
+      ]
+     }
+    },
+    {
+     "expect": {
+      "shown_handles": [
+       "dialog:knot_refusal"
+      ]
+     }
+    },
+    {
+     "shot": "insert-9c-converted-round-face"
+    }
+   ],
+   "note": "Converted, the round face still needs Rebuild Surface: no Position and no knot lines."
+  },
+  {
+   "name": "insert-edit",
+   "when": "after",
+   "model": "wave-inserted",
+   "view": "iso",
+   "steps": [
+    {
+     "shot": "insert-10-history"
+    },
+    {
+     "edit": "Knot1"
+    },
+    {
+     "shot": "insert-11-edit-saved-values"
+    },
+    {
+     "set": {
+      "Position": "2.5"
+     }
+    },
+    {
+     "shot": "insert-12-edit-changed"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0,
+      "features": 3
+     }
+    },
+    {
+     "shot": "insert-13-edit-result"
+    }
+   ],
+   "note": "A saved knot at U 0.5, put in twice: Advanced is open."
+  },
+  {
+   "name": "insert-small",
+   "when": "after",
+   "model": "wave",
+   "view": "iso",
+   "steps": [
+    {
+     "start": "surface.insert_knot"
+    },
+    {
+     "click": {
+      "world": [
+       30,
+       5,
+       20
+      ]
+     }
+    },
+    {
+     "fold": "Advanced"
+    },
+    {
+     "shot": "insert-14-small-window"
+    }
+   ],
+   "sizes": [
+    [
+     960,
+     600
+    ]
+   ]
+  },
+  {
+   "name": "remove-window",
+   "when": "after",
+   "model": "wave",
+   "view": "iso",
+   "steps": [
+    {
+     "start": "surface.remove_knots"
+    },
+    {
+     "shot": "remove-2-open"
+    },
+    {
+     "click": {
+      "world": [
+       30,
+       5,
+       20
+      ]
+     }
+    },
+    {
+     "expect": {
+      "ok": true
+     }
+    },
+    {
+     "shot": "remove-3-all-that-can-go"
+    },
+    {
+     "open_list": "Continuity"
+    },
+    {
+     "shot": "remove-4-continuity-choices"
+    },
+    {
+     "set": {
+      "Continuity": "ui.continuity_position"
+     }
+    },
+    {
+     "open_list": "ui.knot_which"
+    },
+    {
+     "shot": "remove-5-knots-choices"
+    },
+    {
+     "set": {
+      "ui.knot_which": "ui.knot_which_chosen"
+     }
+    },
+    {
+     "shot": "remove-6-none-chosen-yet"
+    },
+    {
+     "click": {
+      "handle": "dialog:action:add_knot"
+     }
+    },
+    {
+     "shot": "remove-7-one-card"
+    },
+    {
+     "open_list": "ui.knot"
+    },
+    {
+     "shot": "remove-8-knot-choices"
+    },
+    {
+     "set": {
+      "ui.knot": "U 2"
+     }
+    },
+    {
+     "click": {
+      "handle": "dialog:action:add_knot"
+     }
+    },
+    {
+     "shot": "remove-9-two-cards"
+    },
+    {
+     "click": {
+      "handle": "dialog:knot:0:remove"
+     }
+    },
+    {
+     "shot": "remove-10-card-deleted"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0,
+      "features": 3
+     }
+    },
+    {
+     "shot": "remove-11-result-and-status"
+    }
+   ],
+   "note": "All that can go takes two of the three knots at U 1 and at U 2: 10 x 2 control points become 6 x 2."
+  },
+  {
+   "name": "remove-nothing-picked",
+   "when": "after",
+   "model": "wave",
+   "view": "iso",
+   "steps": [
+    {
+     "start": "surface.remove_knots"
+    },
+    {
+     "key": "Enter"
+    },
+    {
+     "shot": "remove-12-nothing-picked"
+    }
+   ]
+  },
+  {
+   "name": "remove-flat-face",
+   "when": "after",
+   "model": "block",
+   "view": "iso",
+   "steps": [
+    {
+     "start": "surface.remove_knots"
+    },
+    {
+     "click": {
+      "world": [
+       30,
+       20,
+       20
+      ]
+     }
+    },
+    {
+     "expect": {
+      "shown_handles": [
+       "dialog:knot_refusal"
+      ]
+     }
+    },
+    {
+     "shot": "remove-13-flat-face"
+    }
+   ]
+  },
+  {
+   "name": "remove-edit",
+   "when": "after",
+   "model": "wave-chosen",
+   "view": "iso",
+   "steps": [
+    {
+     "shot": "remove-14-history"
+    },
+    {
+     "edit": "Knots1"
+    },
+    {
+     "shot": "remove-15-edit-saved-values"
+    },
+    {
+     "set": {
+      "Tolerance": "0.2 mm"
+     }
+    },
+    {
+     "shot": "remove-16-edit-changed"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0,
+      "features": 3
+     }
+    },
+    {
+     "shot": "remove-17-edit-result"
+    }
+   ],
+   "note": "A saved list: U 2 twice, U 1 once, 0.1 mm, Position. The window must show exactly these."
+  },
+  {
+   "name": "remove-inches",
+   "when": "after",
+   "model": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "Wave"
+     }
+    },
+    {
+     "command": "sketch.spline.fit_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        10
+       ],
+       [
+        40,
+        0
+       ],
+       [
+        60,
+        10
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish"
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "Wave",
+      "curves": [
+       "s1"
+      ],
+      "distance": "40 mm",
+      "body_name": "Sheet"
+     }
+    },
+    {
+     "command": "select.clear"
+    },
+    {
+     "command": "document.units",
+     "params": {
+      "units": "in"
+     }
+    }
+   ],
+   "view": "iso",
+   "steps": [
+    {
+     "start": "surface.remove_knots"
+    },
+    {
+     "click": {
+      "world": [
+       30,
+       5,
+       20
+      ]
+     }
+    },
+    {
+     "shot": "remove-18-inches"
+    }
+   ],
+   "note": "A new window in an inch design starts with 0.002 in."
+  },
+  {
+   "name": "remove-small-edit",
+   "when": "after",
+   "model": "wave-chosen",
+   "view": "iso",
+   "steps": [
+    {
+     "edit": "Knots1"
+    },
+    {
+     "shot": "remove-19-small-window-edit"
+    }
+   ],
+   "sizes": [
+    [
+     960,
+     600
+    ]
+   ]
+  }
+ ]
+}
