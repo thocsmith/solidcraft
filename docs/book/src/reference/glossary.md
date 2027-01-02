@@ -1843,8 +1843,9 @@ as the rounds along a boss's base at its upright edges: in a mitre, or swept rou
 edge as a torus, where the rolling ball can pass the edge and the rounds are one radius round a
 straight edge square to them.
 
-- **In SolidCraft:** the `turn` parameter of `solid.fillet` and its design-file key: `auto` (the
-  default for a new fillet, "Auto": mitred, swept only where the mitre is not built), `mitre` (a
+- **In SolidCraft:** the `turn` parameter of `solid.fillet` and `surface.fillet`, and its design-file
+  key: `auto` (the default for a new fillet, "Auto": mitred, swept only where the mitre is not
+  built), `mitre` (a
   fillet saved without the key, as older designs are) or `swept` ("Swept": swept where the
   swept turn is built, mitred elsewhere; what `auto` was before, and what older designs' `auto`
   fillets open as); the Fillet dialog's Turns row. A fillet at per-edge radii (`radii`) is

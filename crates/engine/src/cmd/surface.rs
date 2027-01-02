@@ -3779,6 +3779,66 @@ mod tests {
         run(&mut s, "surface.thicken", json!({"bodies": ["L"], "thickness": 1}));
     }
 
+    /// An L whose legs, 10 long and 10 high above the floor, meet at 20 degrees, rounded outside at r 2
+    /// (#32435). The floor ends square to each leg, where the leg ends. The mitre would run on by
+    /// r / tan 10 = 11.3, past the floor, so `mitre` is refused, and `auto` and no `turn` sweep the
+    /// corner. With T = 160 degrees the turn: the walls keep 200 - 20 r, the floor outside the L its
+    /// area less 20 r and the sector T r^2 / 2, the rounds are 10 pi r and the corner
+    /// T r^2 (pi/2 - 1). So at a hundredth and a hundred times the size, and with the L and the floor
+    /// in a moved component.
+    #[test]
+    fn surface_fillet_sweeps_a_corner_too_sharp_for_the_mitre_by_default() {
+        let pi = std::f64::consts::PI;
+        let outline =
+            [[-10.0, 0.0], [-10.0, -10.0], [10.0, -10.0], [10.0, 16.0], [-7.686825, 16.0], [-7.686825, 8.118665], [-9.396926, 3.420201], [0.0, 0.0]];
+        let twice: f64 = (0..8)
+            .map(|i| {
+                let ([x0, y0], [x1, y1]) = (outline[i], outline[(i + 1) % 8]);
+                x0 * y1 - x1 * y0
+            })
+            .sum();
+        let (r, t) = (2.0, 160.0_f64.to_radians());
+        let want = 200.0 - 20.0 * r + twice / 2.0 - 20.0 * r - t * r * r / 2.0 + 10.0 * pi * r + t * r * r * (pi / 2.0 - 1.0);
+        let made = |turn: Option<&str>, k: f64, moved: bool| {
+            let mut s = Session::default();
+            let at = if moved { [30.0, 50.0] } else { [0.0, 0.0] };
+            if moved {
+                run(&mut s, "component.create", json!({"name": "Arm", "grounded": false, "activate": true}));
+            }
+            let place = |[x, y]: [f64; 2]| [x * k, y * k];
+            polyline_wall(&mut s, "L", &[[-10.0, 0.0], [0.0, 0.0], outline[6]].map(place), 0.0, 10.0 * k);
+            // (past each leg's end, the floor's edge goes 0.5 on inside the L: the legs cut it through)
+            let floor = [[-10.0, 0.5], outline[1], outline[2], outline[3], outline[4], outline[5], [-9.567936, 2.950355]].map(place);
+            run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Floor sketch"}));
+            run(&mut s, "sketch.line", json!({"points": floor, "closed": true}));
+            run(&mut s, "sketch.finish", json!({}));
+            run(&mut s, "surface.patch", json!({"sketch": "Floor sketch", "body_name": "Floor"}));
+            if moved {
+                run(&mut s, "component.activate", json!({"component": 0}));
+                run(&mut s, "occurrence.move", json!({"occurrence": "Arm:1", "space": "world", "translate": [30, 50, 0]}));
+            }
+            let point = |x: f64, y: f64, z: f64| json!([x * k + at[0], y * k + at[1], z * k]);
+            let mut p =
+                json!({"a": {"body": "L", "point": point(-5.0, 0.0, 5.0)}, "b": {"body": "Floor", "point": point(5.0, -5.0, 0.0)}, "radius": r * k});
+            if let Some(turn) = turn {
+                p["turn"] = json!(turn);
+            }
+            let reply = s.execute("surface.fillet", &p).map_err(|e| e.to_string())?;
+            Ok::<_, String>((s, reply["warning"].as_str().unwrap_or_default().to_owned()))
+        };
+        assert!(made(Some("mitre"), 1.0, false).is_err());
+        for turn in [None, Some("auto"), Some("swept")] {
+            for (k, moved) in [(1.0, false), (0.01, false), (100.0, false), (1.0, true)] {
+                let case = format!("{turn:?} x{k}, moved {moved}");
+                let (s, said) = made(turn, k, moved).unwrap_or_else(|e| panic!("{case}: {e}"));
+                assert_eq!(said, "", "{case}");
+                let faces = s.world_state().unwrap().body("L").unwrap().body.face_count();
+                let got = area(&s, "L") / (k * k);
+                assert!(faces == 6 && (got - want).abs() < 1e-5 * want, "{case}: {got}, not {want}, {faces} faces");
+            }
+        }
+    }
+
     /// Only a constant round sweeps its corners (#32435): with a chord or curvature-continuous
     /// round `swept` is refused, and the other two are taken and save no turn.
     #[test]
@@ -3793,6 +3853,14 @@ mod tests {
                 assert!(!s.doc.to_json().contains("\"turn\""), "{kind} {turn}");
             }
         }
+        // Nor does a round along a hold line, whose radius varies.
+        let mut s = l_on_a_floor();
+        run(&mut s, "sketch.create", json!({"plane": "XZ", "name": "Hold"}));
+        run(&mut s, "sketch.line", json!({"points": [[0, 2], [20, 2]], "ids": ["h"]}));
+        run(&mut s, "sketch.finish", json!({}));
+        let hold = json!({"a": {"body": "L", "point": [10, 0, 5]}, "b": {"body": "Floor", "point": [25, -3, 0]}, "hold": {"sketch": "Hold", "curves": ["h"]}, "turn": "swept"});
+        let e = s.execute("surface.fillet", &hold).unwrap_err().to_string();
+        assert!(e.contains("`turn` swept takes a round of `type` constant and no `hold` line"), "{e}");
         let p = json!({"a": {"body": "L", "point": [10, 0, 5]}, "b": {"body": "Floor", "point": [25, -3, 0]}, "radius": 2, "turn": "round"});
         assert!(l_on_a_floor().execute("surface.fillet", &p).is_err());
     }
