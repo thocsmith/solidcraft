@@ -8409,7 +8409,7 @@ fn snapping_mesh_corners(app: &SolveApp) -> bool {
 fn dialog_accepts_3d_curve_points(app: &SolveApp) -> bool {
     app.dialog.as_ref().is_none_or(|d| {
         matches!(d.kind, crate::dialogs::Kind::OffsetPlane { .. } | crate::dialogs::Kind::Construct { .. })
-            || d.active_input().is_some_and(|input| crate::dialogs_move::placement_input(input.accept))
+            || d.active_input().is_some_and(|input| input.is_move_point())
             || crate::dialogs_weld::takes_points(d)
     })
 }
@@ -9091,9 +9091,10 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
     }
     // Sketch points of the active sketch (of every shown sketch while a command takes points,
     // while idle or projecting, and while 3D drawing snaps to points on other visible sketches).
-    let accept = app.dialog.as_ref().and_then(|d| d.active_input()).map_or(0, |i| i.accept);
+    let input = app.dialog.as_ref().and_then(|d| d.active_input());
+    let accept = input.map_or(0, |i| i.accept);
     let wants_points = accept & crate::selection::POINTS != 0;
-    let move_points = crate::dialogs_move::placement_input(accept);
+    let move_points = input.is_some_and(|i| i.is_move_point());
     let refuses_origins = app.dialog.as_ref().is_some_and(|d| d.refuses_sketch_origins());
     let wire_nodes = picking_3d_curve_points(app);
     // An input that takes only points of other sketches (Project, #13246) is offered those and
@@ -12352,8 +12353,9 @@ pub(crate) fn hover_drawn(hover: &Option<Hit>) -> String {
 fn hovered_body(app: &SolveApp) -> Option<String> {
     let hit = app.viewport.hover.as_ref()?;
     if app.tool.is_some() || crate::brush_3d::edit_picking(app) {
+        let repairs_body = app.tool.as_ref().is_some_and(|t| t.cmd == "sketch.repair_link") && crate::sketch_tools::repairs_body();
         return match hit {
-            Hit::Face { body, .. } => brush_face_hover(app).then(|| body.clone()),
+            Hit::Face { body, .. } => (repairs_body || brush_face_hover(app)).then(|| body.clone()),
             _ => None,
         };
     }
@@ -13959,7 +13961,9 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
                 {
                     let m = drawn(b);
                     edge_normals_of(&m);
-                    let point = if carry(b).is_some() { crate::dialogs_move::shown_point(app, body, *point) } else { *point };
+                    // The point is where the design has the edge (`displayed_selection_in`): the whole
+                    // move carries it, as it carries the mesh.
+                    let point = carry(b).map_or(*point, |c| solidcraft_engine::doc::apply_point(&c, *point));
                     if let Some(e) = if (app.preview.active && !app.preview.rolled_back) && app.preview.interaction.is_some() {
                         m.edges.get(*index)
                     } else {
@@ -14449,13 +14453,17 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
                 } else {
                     (hover_edge, crate::prefs::hover_edge_width(&app.preferences))
                 };
+                // A pick whose row is under the pointer keeps its point where the current type's move
+                // starts from.
+                let on_row = app.dialog.as_ref().is_some_and(|d| d.list_hover.is_some());
+                let mid = if on_row && carry(b).is_some() { crate::dialogs_move::shown_point(app, body, *mid) } else { *mid };
                 let m = drawn(b);
                 edge_normals_of(&m);
                 // Measure measures the piece picked of an edge a seam splits: light that piece.
                 let pieces = if measuring_mesh_edges(app) { m.circular_rim(*index) } else { edge_pieces(b, &m, *index) };
                 for i in pieces {
                     let selected = sel.iter().any(|x| matches!(x, Sel::Edge { body: b, index: j, .. } if b == body && *j == i));
-                    if let Some(e) = if i == *index && app.preview.interaction.is_none() { edge_of(&m, i, *mid) } else { m.edges.get(i) } {
+                    if let Some(e) = if i == *index && app.preview.interaction.is_none() { edge_of(&m, i, mid) } else { m.edges.get(i) } {
                         // A hovered edge that is picked keeps its selection highlight and only
                         // thickens one step; redrawing it in the hover colour would read as if
                         // the pick had come off.
@@ -14728,6 +14736,9 @@ pub fn sketch_point_at(app: &SolveApp, proj: &Proj, pos: Pos2) -> Option<(Vec2, 
     } else if ss.sketch.view.no_snap {
         // With Snap off (Sketch Palette) the point is where the cursor is.
         (lp, None)
+    } else if let Some(step) = crate::prefs::sketch_snap_step(&app.preferences) {
+        // On the user's own step, the same at every zoom (#2604).
+        (solidcraft_engine::view::sketch_grid_lattice(lp, step), None)
     } else if app.preferences.sketch_snap_to_visible_grid {
         // On the lines the grid draws. The lattice is that same step, so a point between crossings
         // lands on the nearest one (#7114).
@@ -18762,6 +18773,13 @@ fn points_2d(app: &SolveApp, painter: &egui::Painter, proj: &Proj, navigating: b
             }
         }
     }
+    for guide in crate::dialogs_surface::loft_guides(app) {
+        for pair in guide.windows(2) {
+            if let (Some(a), Some(b)) = (proj.to_screen(pair[0]), proj.to_screen(pair[1])) {
+                painter.line_segment([a, b], Stroke::new(2.5, t.sel_edge));
+            }
+        }
+    }
     // The Frame Member being made: its centrelines, for Remove Tube (#15705).
     crate::dialogs_frame::draw_tubes(app, painter, proj);
     // The names of a Boundary Surface's curves while their list is open (#24168).
@@ -19193,7 +19211,7 @@ pub(crate) fn standalone_points(app: &SolveApp) -> Vec<Vec3> {
 pub(crate) fn standalone_sketch_points(app: &SolveApp) -> Vec<(u64, Vec3)> {
     let st = crate::open_meshing::shown_world(app);
     let own: std::collections::HashSet<u64> = visible_sketches(app).into_iter().collect();
-    let move_points = app.dialog.as_ref().is_some_and(|d| d.inputs.iter().any(|input| crate::dialogs_move::placement_input(input.accept)));
+    let move_points = app.dialog.as_ref().is_some_and(|d| d.inputs.iter().any(|input| input.is_move_point()));
     // Only the sketches shown now are kept for the next frame.
     let mut last = app.viewport.loose_points.lock().map(|mut kept| std::mem::take(&mut *kept)).unwrap_or_default();
     let mut kept = LoosePoints::new();
@@ -29777,6 +29795,28 @@ mod tests {
         dialog_pick(&mut app, &hit, sel);
         assert!(app.highlighted().contains(&Sel::Body { name: body.name.clone() }));
         assert_eq!(build_highlight(&app).merged().tris.len(), expected, "hover must not duplicate the selected body's faces");
+    }
+
+    /// Repair Link on a projection made from a whole body lights the body a click takes (#46022); on
+    /// one made from a face it keeps lighting the face, edge or vertex there.
+    #[test]
+    fn repair_link_lights_the_whole_body_for_a_projection_made_from_one() {
+        let mut app = SolveApp::new(solidcraft_engine_app::session(), crate::Services::default());
+        app.run("solid.box", json!({"length":40,"width":30,"height":10,"body_name":"Plate"})).unwrap();
+        let face = Hit::Face { body: "Plate".into(), index: 0, point: Vec3::ZERO };
+        let edge = Hit::Edge { body: "Plate".into(), index: 0, mid: Vec3::ZERO, point: Vec3::ZERO };
+        for (source, whole) in [(json!({"body":"Plate"}), true), (json!({"body":"Plate","face":[20,15,10]}), false)] {
+            app.run("sketch.create", json!({"plane":"XY","offset":20})).unwrap();
+            let made = app.run("sketch.project", json!({ "refs": [source] })).unwrap();
+            crate::sketch_tools::start_repair(&mut app, made["links"][0]["link"].as_str().unwrap());
+            assert_eq!(tool_hover(&app, &[edge.clone(), face.clone()]), Some(if whole { face.clone() } else { edge.clone() }));
+            app.viewport.hover = Some(face.clone());
+            assert_eq!(hovered_body(&app), whole.then(|| "Plate".to_string()));
+            // Another tool started over Repair Link lights no whole body.
+            app.start("sketch.include_3d");
+            assert_eq!(hovered_body(&app), None);
+            app.finish_sketch();
+        }
     }
 
     #[test]

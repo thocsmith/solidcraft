@@ -2652,6 +2652,79 @@ fn issue_32156_two_cylinders_overlapping_by_the_tolerance_sum() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// #33723: a union of a lower eighth-ball (`ball ∩ wedge`, volume `(1/8)·(4/3)π·8³ = 256π/3`)
+/// and the upper hemisphere of the same R=8 sphere turned π about z (`top`, volume
+/// `(1/2)·(4/3)π·8³ = 1024π/3`), both centred at `(40, 8, 10)`, must produce one valid outward
+/// solid of closed-form volume `(5/8)·(4/3)π·8³ = 1280π/3 ≈ 1340.412865531645` in both operand
+/// orders (not an inside-out body of volume `-768π/3 ≈ -804.247719319` when `quarter` is first).
+#[test]
+#[allow(clippy::disallowed_methods)] // test operands and closed form
+fn issue_33723_quarter_ball_and_hemisphere_union_is_valid_both_orders() {
+    use solidcore_ops::affine::{rotation, translation};
+    all_fixes();
+
+    let make_operands = |rot_z: f64| {
+        let ball = make_sphere([0.0, 0.0, 0.0], 8.0).unwrap();
+        ball.transform(&translation([40.0, 8.0, 10.0]).unwrap())
+            .unwrap();
+
+        let wedge = make_box([0.0, 0.0, 0.0], [20.0, 20.0, 10.0]).unwrap();
+        wedge
+            .transform(&rotation([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], -PI / 4.0).unwrap())
+            .unwrap();
+        wedge
+            .transform(&translation([40.0, 8.0, 0.0]).unwrap())
+            .unwrap();
+        let quarter = boolean(ball, wedge, BooleanOp::Intersect).unwrap().unwrap();
+
+        let ball2 = make_sphere([0.0, 0.0, 0.0], 8.0).unwrap();
+        ball2
+            .transform(&rotation([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], rot_z).unwrap())
+            .unwrap();
+        ball2
+            .transform(&translation([40.0, 8.0, 10.0]).unwrap())
+            .unwrap();
+        let top_box = make_box([20.0, -12.0, 10.0], [40.0, 40.0, 10.0]).unwrap();
+        let top = boolean(ball2, top_box, BooleanOp::Intersect)
+            .unwrap()
+            .unwrap();
+        (quarter, top)
+    };
+
+    let want = (5.0 / 8.0) * (4.0 / 3.0) * PI * 8.0 * 8.0 * 8.0;
+    for rot_z in [PI, PI / 2.0, 3.0 * PI / 4.0] {
+        for order in ["quarter_first", "top_first"] {
+            let (quarter, top) = make_operands(rot_z);
+            let (a, b) = if order == "quarter_first" {
+                (quarter, top)
+            } else {
+                (top, quarter)
+            };
+            let res = boolean(a, b, BooleanOp::Union)
+                .unwrap_or_else(|e| panic!("rot_z={rot_z} {order}: union failed: {e:?}"))
+                .unwrap_or_else(|| panic!("rot_z={rot_z} {order}: union returned empty"));
+            let report = res.check(CheckLevel::All).unwrap();
+            let vol = volume(&res);
+            assert!(
+                report.is_valid(),
+                "rot_z={rot_z} {order}: invalid body (vol={vol}, counts={:?}): {}",
+                res.counts().unwrap(),
+                report.text
+            );
+            assert_eq!(
+                res.solid_count().unwrap(),
+                1,
+                "rot_z={rot_z} {order}: solid_count"
+            );
+            assert!(
+                (vol - want).abs() <= 1e-8 * want,
+                "rot_z={rot_z} {order}: volume {vol} != closed form {want} (counts={:?})",
+                res.counts().unwrap()
+            );
+        }
+    }
+}
+
 /// tangency-labs/solidcore#3745: a ring of radii 31.75 and 12.7, 12.7 long, and a rod of the
 /// bore's radius, 152.4 long, through it, its axis `d` from the bore's. The two walls cross in
 /// two lines, a quarter turn either way from the offset's direction, and stand up to `d` apart
@@ -31419,6 +31492,81 @@ fn a_cone_cut_meets_a_pocket_whose_corner_is_a_hair_off_its_circle() {
         assert!(expected.contains(&more), "{sides}, {d}: {more:?}");
         let got = part.volume(1e-10).unwrap();
         assert!((got - want).abs() <= 1e-6, "{sides}, {d}: {got} for {want}");
+    }
+}
+
+/// #43995: the cut of `a_cone_cut_meets_a_pocket_whose_corner_is_a_hair_off_its_circle` with the
+/// moved corner where the cone's own seam ends on its circle, `d` out (or in, `d` negative).
+///
+/// Out by up to both tolerances, the circle crosses the two sides beside the corner, and from one
+/// crossing to the other it runs through the seam's end. No one arc closes the intersection loop
+/// there, and it was left open: "keeps faces that bound no material". The first five are those.
+/// In by exactly both tolerances, the corner was on the seam's end to the curves and a rounding
+/// apart from it as a point, and the cut was refused as well.
+///
+/// Volume and counts as in that test, with the seam's end and the corner one vertex up to both
+/// tolerances; each crossing that stays apart cuts its side and its arc (2 edges, 2 vertices).
+/// Farther out, the triangle of the floor between them stays (1 face, and the arc that closes
+/// it), and the corner and the seam's end are two vertices.
+#[test]
+#[allow(clippy::disallowed_methods)] // the test's own construction and closed form
+fn a_cone_cut_meets_a_pocket_whose_corner_is_a_hair_off_the_end_of_its_seam() {
+    all_fixes();
+    let (a, rim) = (3.0, 4.5);
+    for (sides, d) in [
+        (10_usize, 1e-5),
+        (12, 1e-5),
+        (12, 1.9e-5),
+        (24, 5.5e-6),
+        (48, 1.5e-5),
+        (12, 4e-6),
+        (24, 3e-5),
+        (4, -2e-5),
+    ] {
+        let step = TAU / sides as f64;
+        let corner = |i: usize| {
+            let r = if i.is_multiple_of(sides) {
+                rim + d
+            } else {
+                rim
+            };
+            let t = step * (i % sides) as f64;
+            [r * det::cos(t), r * det::sin(t), 2.0]
+        };
+        let outline: Vec<Curve> = (0..sides)
+            .map(|i| Curve::Line {
+                start: corner(i),
+                end: corner(i + 1),
+            })
+            .collect();
+        let up = [0.0, 0.0, 1.0];
+        let pocket = extrude(&outline, up, 1.0, 0.0, DraftCorner::Curvature, true).unwrap();
+        let mut part = make_box([-6.0, -6.0, 0.0], [12.0, 12.0, 3.0]).unwrap();
+        for tool in [pocket, make_cone([0.0; 3], a, rim, 2.0).unwrap()] {
+            part = boolean(part, tool, BooleanOp::Subtract)
+                .unwrap_or_else(|e| panic!("{sides} sides, {d}: {e}"))
+                .unwrap();
+        }
+        assert!(
+            part.check(CheckLevel::All).unwrap().is_valid(),
+            "{sides}, {d}"
+        );
+        assert_eq!(part.solid_count().unwrap(), 1, "{sides}, {d}");
+        let got = part.counts().unwrap();
+        let on_circle = [2 * sides + 7, 4 * sides + 14, 2 * sides + 9];
+        let expected = if d > 2e-5 {
+            vec![[on_circle[0] + 1, on_circle[1] + 4, on_circle[2] + 3]]
+        } else {
+            vec![
+                on_circle,
+                [on_circle[0], on_circle[1] + 2, on_circle[2] + 2],
+            ]
+        };
+        assert!(expected.contains(&got), "{sides}, {d}: {got:?}");
+        let pocket = (0.5 * sides as f64 * rim * rim + d * rim) * det::sin(step);
+        let want = 432.0 - pocket - TAU / 3.0 * (a * a + a * rim + rim * rim);
+        let got = part.volume(1e-10).unwrap();
+        assert!((got - want).abs() <= 1e-9, "{sides}, {d}: {got} for {want}");
     }
 }
 
