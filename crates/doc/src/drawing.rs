@@ -86,6 +86,7 @@ pub mod centre_mark;
 pub mod coverage;
 pub mod cutting_line;
 pub mod dimension;
+pub mod edge_indication;
 pub mod fields;
 mod fill;
 pub mod flat_ref;
@@ -332,6 +333,9 @@ pub struct Drawing {
     /// Its weld symbols, by id ([`weld`]).
     #[serde(default, skip_serializing_if = "ById::is_empty")]
     pub weld_annotations: ById<weld::WeldAnnotation>,
+    /// Its edge indications (ISO 13715), by id ([`edge_indication`]).
+    #[serde(default, skip_serializing_if = "ById::is_empty")]
+    pub edge_indications: ById<edge_indication::EdgeIndication>,
     /// Behind an `Arc` as the sheets are, so an undo step shares it while it doesn't change.
     #[serde(default, skip_serializing_if = "no_revisions")]
     pub revisions: Arc<RevisionRecord>,
@@ -403,6 +407,7 @@ const RECORD_FIELDS: &[&str] = &[
     "feature_frames",
     "datum_features",
     "weld_annotations",
+    "edge_indications",
     "revisions",
     // Where image files, placements and logos are set aside (`image::set_aside`).
     "image_files",
@@ -596,13 +601,15 @@ pub struct OnSheet {
     pub datum_features: Vec<u64>,
     /// The weld annotations in its views.
     pub weld_annotations: Vec<u64>,
+    /// The edge indications in its views.
+    pub edge_indications: Vec<u64>,
 }
 
 impl OnSheet {
     /// Every kind's ids, each with the kind of record they are. The struct is taken apart field by field,
     /// so a new kind does not compile until it is listed here, and [`OnSheet::is_empty`],
     /// [`OnSheet::contains`] and every reader of the kinds (the Browser's rows) count it.
-    pub fn by_kind(&self) -> [(RecordKind, &[u64]); 16] {
+    pub fn by_kind(&self) -> [(RecordKind, &[u64]); 17] {
         let OnSheet {
             views,
             dimensions,
@@ -620,6 +627,7 @@ impl OnSheet {
             feature_frames,
             datum_features,
             weld_annotations,
+            edge_indications,
         } = self;
         [
             (RecordKind::View, views.as_slice()),
@@ -638,6 +646,7 @@ impl OnSheet {
             (RecordKind::FeatureFrame, feature_frames.as_slice()),
             (RecordKind::DatumFeature, datum_features.as_slice()),
             (RecordKind::WeldAnnotation, weld_annotations.as_slice()),
+            (RecordKind::EdgeIndication, edge_indications.as_slice()),
         ]
     }
 
@@ -671,6 +680,7 @@ pub enum RecordKind {
     FeatureFrame,
     DatumFeature,
     WeldAnnotation,
+    EdgeIndication,
     Table,
     Sketch,
     Fill,
@@ -694,6 +704,7 @@ impl RecordKind {
             | RecordKind::FeatureFrame
             | RecordKind::DatumFeature
             | RecordKind::WeldAnnotation
+            | RecordKind::EdgeIndication
             | RecordKind::Table => true,
             RecordKind::Sketch | RecordKind::Fill => false,
         }
@@ -794,6 +805,7 @@ impl Drawing {
             feature_frames: ById::default(),
             datum_features: ById::default(),
             weld_annotations: ById::default(),
+            edge_indications: ById::default(),
             revisions: Arc::default(),
             newer_file: None,
             load_warnings: Vec::new(),
@@ -1025,6 +1037,7 @@ impl Drawing {
         d.feature_frames.put_in_order();
         d.datum_features.put_in_order();
         d.weld_annotations.put_in_order();
+        d.edge_indications.put_in_order();
         d.validate().map_err(damaged)?;
         for index in 0..d.sketches.len() {
             let sheet = d.sketch_sheet(&d.sketches[index]).and_then(|id| d.sheets.iter().find(|sheet| sheet.id == id));
@@ -1154,6 +1167,7 @@ impl Drawing {
             .or_else(|| self.feature_frames.by_id(id).map(|_| RecordKind::FeatureFrame))
             .or_else(|| self.datum_features.by_id(id).map(|_| RecordKind::DatumFeature))
             .or_else(|| self.weld_annotations.by_id(id).map(|_| RecordKind::WeldAnnotation))
+            .or_else(|| self.edge_indications.by_id(id).map(|_| RecordKind::EdgeIndication))
             .or_else(|| self.tables.by_id(id).map(|_| RecordKind::Table))
             .or_else(|| self.sheet_sketch(id).map(|_| RecordKind::Sketch))
             .or_else(|| self.fills.iter().any(|fill| fill.id == id).then_some(RecordKind::Fill))
@@ -1201,6 +1215,7 @@ impl Drawing {
         let feature_frames = self.feature_frames.iter().filter(|f| views.binary_search(&f.view).is_ok()).map(|f| f.id).collect();
         let datum_features = self.datum_features.iter().filter(|d| views.binary_search(&d.view).is_ok()).map(|d| d.id).collect();
         let weld_annotations = self.weld_annotations.iter().filter(|w| views.binary_search(&w.view).is_ok()).map(|w| w.id).collect();
+        let edge_indications = self.edge_indications.iter().filter(|e| views.binary_search(&e.view).is_ok()).map(|e| e.id).collect();
         OnSheet {
             views,
             dimensions,
@@ -1218,6 +1233,7 @@ impl Drawing {
             feature_frames,
             datum_features,
             weld_annotations,
+            edge_indications,
         }
     }
 
@@ -1253,6 +1269,7 @@ impl Drawing {
         self.feature_frames.retain(|f| objects.feature_frames.binary_search(&f.id).is_err() && !on_gone(&f.controls));
         self.datum_features.retain(|d| objects.datum_features.binary_search(&d.id).is_err() && !on_gone(&d.controls));
         self.weld_annotations.retain(|w| objects.weld_annotations.binary_search(&w.id).is_err());
+        self.edge_indications.retain(|e| objects.edge_indications.binary_search(&e.id).is_err());
         // A balloon outlives the list it named, and goes back to the lists it could read.
         for balloon in self.balloons.iter_mut() {
             if balloon.parts_list.is_some_and(|list| objects.tables.binary_search(&list).is_ok()) {
@@ -1304,6 +1321,7 @@ impl Drawing {
             .chain(self.feature_frames.iter().map(|f| f.id))
             .chain(self.datum_features.iter().map(|d| d.id))
             .chain(self.weld_annotations.iter().map(|w| w.id))
+            .chain(self.edge_indications.iter().map(|e| e.id))
             .chain(self.revisions.ids())
             .chain(self.sketches.iter().map(|s| s.id))
             .chain(self.fills.iter().map(|fill| fill.id))
@@ -1378,6 +1396,7 @@ impl Drawing {
         self.check_placed_symbols()?;
         self.check_gdt()?;
         self.check_weld_annotations()?;
+        self.check_edge_indications()?;
         fill::check_drawing(self)
     }
 
@@ -1820,6 +1839,8 @@ struct DrawingWire<'a> {
     #[serde(default)]
     weld_annotations: ById<weld::WeldAnnotation>,
     #[serde(default)]
+    edge_indications: ById<edge_indication::EdgeIndication>,
+    #[serde(default)]
     revisions: Arc<RevisionRecord>,
     #[serde(default)]
     sketches: Vec<Arc<SheetSketch>>,
@@ -1883,6 +1904,7 @@ impl DrawingWire<'_> {
             feature_frames: self.feature_frames,
             datum_features: self.datum_features,
             weld_annotations: self.weld_annotations,
+            edge_indications: self.edge_indications,
             revisions: self.revisions,
             sketches: self.sketches,
             fills: self.fills,
@@ -1946,9 +1968,9 @@ impl Drawing {
     }
 
     /// Call `f` with each saved reference to a body of the model, to change in place: those of
-    /// the dimensions, balloons, centre annotations, notes, placed symbols, frames, datum features
-    /// and weld symbols, and the edges a view's centre marks leave out. A centre annotation used as
-    /// a point names no body itself. A view's hidden bodies and a flat view's body are not given.
+    /// the dimensions, balloons, centre annotations, notes, placed symbols, frames, datum features,
+    /// weld symbols and edge indications, and the edges a view's centre marks leave out. A centre
+    /// annotation used as a point names no body itself. A view's hidden bodies and a flat view's body are not given.
     pub(crate) fn each_reference_mut(&mut self, f: &mut dyn FnMut(BodyReference<'_>)) {
         use dimension::{AngleLine, CentreEnd, DimensionKind as K, ModelEdge, ModelFace, ModelLine, ModelPoint};
         use note::{Anchor, Branch};
@@ -2004,7 +2026,7 @@ impl Drawing {
             }
         }
         // Every field by name, so one added later does not build until it says here whether it refers to
-        // the model. The first eleven are the ones gone through below.
+        // the model. The first twelve are the ones gone through below.
         let Drawing {
             views: _,
             dimensions: _,
@@ -2017,6 +2039,7 @@ impl Drawing {
             feature_frames: _,
             datum_features: _,
             weld_annotations: _,
+            edge_indications: _,
             format: _,
             format_pending: _,
             id: _,
@@ -2170,6 +2193,9 @@ impl Drawing {
         }
         for w in self.weld_annotations.iter_mut() {
             controls(&mut Arc::make_mut(w).controls, f);
+        }
+        for e in self.edge_indications.iter_mut() {
+            edge(&mut Arc::make_mut(e).edge, f);
         }
     }
 }

@@ -923,6 +923,48 @@ fn a_box_beside_another_along_a_bend_takes_its_share_of_the_bend() {
     assert!((exact_volume(&old) - 12558.7954).abs() < 1e-3, "rebuilt: {}", exact_volume(&old));
 }
 
+/// A box, or an Extrude cut, over a bend's end and the plate on both sides of its bend relief, its
+/// wall level with the relief's floor: refused ("cutting the flat: ... planar regions: solidcore
+/// failed"), where 1e-7 off that level it was cut. 60 x 40 x 2 plate, inside radius 2, a flange 15
+/// high with its ends 6 in from the corners, the reliefs 2 wide down to y = 35. The box takes the 5
+/// mm strip left of the relief from `from` to x = 4, and right of it to `to` 1 mm of the plate, the
+/// bend's quarter ring and 11 mm of the flange for each mm from x = 6. From x = 0 or less it takes
+/// the whole corner, and the relief stays open (#43134).
+#[test]
+fn a_cut_level_with_a_bend_reliefs_floor_is_cut() {
+    let each_mm = 2.0 + PI / 4.0 * (4.0_f64.det_powi(2) - 2.0_f64.det_powi(2)) + 22.0;
+    let cuts = [(3.0, 20.0), (0.5, 10.0), (3.9, 40.0), (3.99, 20.0), (0.0, 20.0), (-5.0, 20.0)];
+    for ((from, to), extruded) in cuts.into_iter().flat_map(|cut| [(cut, false), (cut, true)]) {
+        for floor in [35.0, 35.0 + 1e-6] {
+            let what = format!("{from} to {to}, y {floor}, extruded {extruded}");
+            let mut s = session();
+            rule(&mut s, "R", 2.0, 0.44, 2.0, 0.5);
+            run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Base"}));
+            run(&mut s, "sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [60, 40]}));
+            run(&mut s, "sketch.finish", json!({}));
+            run(&mut s, "sheet.flange", json!({"sketch": "Base", "body_name": "Plate"}));
+            let flange = json!({"edges": [[30, 40, 2]], "height": 15, "start_setback": 6, "end_setback": 6, "bend_relief_shape": "rectangular"});
+            run(&mut s, "sheet.flange", flange);
+            let whole = exact_volume(&s);
+            if extruded {
+                run(&mut s, "sketch.create", json!({"plane": "XY", "offset": -5, "name": "Cut"}));
+                run(&mut s, "sketch.rectangle.two_point", json!({"p0": [from, floor], "p1": [to, floor + 20.0]}));
+                run(&mut s, "sketch.finish", json!({}));
+                run(&mut s, "solid.extrude", json!({"sketch": "Cut", "distance": 40, "operation": "cut"}));
+            } else {
+                let block = json!({"corner": [from, floor, -5], "length": to - from, "width": 20, "height": 40, "operation": "cut"});
+                run(&mut s, "solid.box", block);
+            }
+            let want = whole - (4.0 - f64::max(from, 0.0)) * 5.0 * 2.0 - (to - 6.0) * each_mm;
+            assert!((exact_volume(&s) - want).abs() < 1e-3, "{what}: {} vs {want}", exact_volume(&s));
+            assert!(s.model.state().bodies[0].body.validity().is_empty(), "{what}");
+            run(&mut s, "sheet.unfold", json!({}));
+            run(&mut s, "sheet.refold", json!({}));
+            assert!((exact_volume(&s) - want).abs() < 1e-3, "{what}, refolded: {} vs {want}", exact_volume(&s));
+        }
+    }
+}
+
 /// The second of two boxes along a bend can leave a strip of the flange beside the first, loose at
 /// the sheet's side. It stays, also where it is narrower than the sheet is thick, as a bore's band
 /// past a panel's face is. 2 mm sheet, inside radius 3, the flange's flat from z 5 to 30.
@@ -2151,6 +2193,75 @@ fn a_cut_across_a_bend_from_the_flats_edge_at_a_slant_or_short_of_through_is_ref
     let e = s.execute("solid.combine", &combine).err().map(|e| e.to_string()).unwrap_or_default();
     assert!(e.contains("reaches a bend or a seam"), "combine: {e}");
     assert!((exact_volume(&s) - v).abs() < 1e-9 * v, "combine: the sheet changed");
+}
+
+/// A cut takes the sheet's whole thickness wherever its tool is in the metal, also between the two
+/// faces: open at the edge, from side to side or at neither, it is a cut-out of the body and of the
+/// flat. The flat had two pockets over each other there, one from each face, and no cut-out (#40801).
+#[test]
+fn a_cut_between_a_sheets_two_faces_is_a_cut_out_of_the_body_and_the_flat() {
+    let slot =
+        |corner: [f64; 3], size: [f64; 3]| json!({"corner": corner, "length": size[0], "width": size[1], "height": size[2], "operation": "cut"});
+    let flat_area = |s: &Session| s.model.state().surface_sheets.iter().flat_map(|sk| sk.regions.iter()).map(|r| r.area()).sum::<f64>();
+    let cases = [
+        ("into the edge", slot([0.0, 20.0, 0.5], [20.0, 10.0, 1.0]), 200.0, 0),
+        ("from side to side", slot([40.0, 0.0, 0.5], [20.0, 60.0, 1.0]), 1200.0, 0),
+        ("closed", slot([40.0, 20.0, 0.5], [20.0, 20.0, 1.0]), 400.0, 1),
+    ];
+    // Checked at the end only, as the app does, and at each step, where the sheet is weighed too.
+    for each_step in [false, true] {
+        for bent in [false, true] {
+            for (what, cut, area, holes) in &cases {
+                let what = format!("{what}, bent {bent}, each step {each_step}");
+                let mut s = plate();
+                if !each_step {
+                    s.set_validation(Session::default().validation());
+                }
+                if bent {
+                    run(&mut s, "sheet.flange", json!({"edges": [[100, 30, T]], "height": 20}));
+                }
+                let (v, a) = (exact_volume(&s), flat_area(&s));
+                let reply = run(&mut s, "solid.box", cut.clone());
+                assert_eq!(warning(&reply), "", "{what}");
+                assert!((exact_volume(&s) - (v - area * T)).abs() < 1e-9 * v, "{what}: {} of {v} left", exact_volume(&s));
+                assert!((flat_area(&s) - (a - area)).abs() < 1e-9 * a, "{what}: {} of {a} left in the flat", flat_area(&s));
+                assert!(pockets(&mut s).is_empty(), "{what}");
+                let f = flat(&mut s);
+                assert_eq!(f["cutouts"].as_array().map(Vec::len), Some(*holes), "{what}: {f}");
+            }
+        }
+    }
+}
+
+/// A cut that runs on between the faces from the floor of a recess goes through where there is metal
+/// on both sides of it, and leaves the recess where there is none above it.
+#[test]
+fn a_cut_that_runs_on_under_a_face_from_a_recess_goes_through_past_the_recess() {
+    let mut s = plate();
+    engrave(&mut s, "Mouth", T, [30.0, 20.0], [60.0, 40.0], 1.5, true);
+    let v = exact_volume(&s);
+    run(&mut s, "solid.box", json!({"corner": [20, 20, 0.5], "length": 50, "width": 20, "height": 0.5, "operation": "cut"}));
+    assert!((exact_volume(&s) - (v - 2.0 * 200.0 * T)).abs() < 1e-9 * v, "{} of {v}", exact_volume(&s));
+    let f = flat(&mut s);
+    assert_eq!(f["cutouts"].as_array().map(Vec::len), Some(2), "{f}");
+    let p = pockets(&mut s);
+    assert!(p.len() == 1 && (p[0]["depth_mm"].as_f64().unwrap_or(0.0) - 1.5).abs() < 1e-9, "{p:?}");
+    // The sheet takes the next cut.
+    engrave(&mut s, "Next", T, [75.0, 20.0], [85.0, 40.0], 1.0, true);
+    assert_eq!(pockets(&mut s).len(), 2);
+}
+
+/// Recesses from both faces over the same place leave a web between them, however thin: both
+/// are kept, with their depths.
+#[test]
+fn recesses_from_both_faces_over_one_place_are_kept() {
+    let mut s = plate();
+    engrave(&mut s, "Top", T, [30.0, 20.0], [60.0, 40.0], 1.2, true);
+    engrave(&mut s, "Bottom", 0.0, [40.0, 10.0], [70.0, 30.0], 0.7, false);
+    assert_eq!(pockets(&mut s).len(), 2);
+    let want = 100.0 * 60.0 * T - 30.0 * 20.0 * (1.2 + 0.7);
+    let v = exact_volume(&s);
+    assert!((v - want).abs() < 1e-6 * want, "{v} vs {want}");
 }
 
 /// What a cut takes from a sheet doesn't depend on the cuts before it, their order, or whether

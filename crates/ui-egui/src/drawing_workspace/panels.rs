@@ -41,6 +41,8 @@ pub(super) enum Tool {
     PartsList(Option<u64>),
     Balloon(Option<u64>),
     RevisionTag(Option<u64>),
+    /// An edge indication: the tool, or the card of a placed one.
+    EdgeIndication(Option<u64>),
     /// The card of a placed symbol.
     PlacedSymbol(u64),
     CentreMark,
@@ -66,6 +68,7 @@ impl Tool {
                 | Self::Detail(_)
                 | Self::Balloon(_)
                 | Self::RevisionTag(_)
+                | Self::EdgeIndication(_)
                 | Self::PlacedSymbol(_)
                 | Self::CentreMark
                 | Self::CentreLine
@@ -85,6 +88,7 @@ impl Tool {
             | Self::PartsList(object)
             | Self::Balloon(object)
             | Self::RevisionTag(object)
+            | Self::EdgeIndication(object)
             | Self::Detail(object) => object,
             Self::PlacedSymbol(object) => Some(object),
         }
@@ -103,6 +107,7 @@ impl Tool {
             "drawing.parts_list" => Some(Self::PartsList(None)),
             "drawing.balloon" => Some(Self::Balloon(None)),
             "drawing.revision.tag.add.planned" => Some(Self::RevisionTag(None)),
+            "drawing.edge_indication" => Some(Self::EdgeIndication(None)),
             "drawing.centre_mark" => Some(Self::CentreMark),
             "drawing.centre_line" => Some(Self::CentreLine),
             "drawing.image" => Some(Self::Image),
@@ -126,6 +131,7 @@ impl Tool {
             Self::PartsList(_) => tr!("ui.drawing_panel.parts_list"),
             Self::Balloon(_) => tr!("ui.drawing_panel.balloon"),
             Self::RevisionTag(_) => tr!("ui.drawing_panel.revision_tag"),
+            Self::EdgeIndication(_) => tr!("cmd.drawing.edge_indication"),
             Self::PlacedSymbol(_) => tr!("ui.drawing_panel.placed_symbol"),
             Self::CentreMark => tr!("ui.drawing_panel.center_mark"),
             Self::CentreLine => tr!("ui.drawing_panel.center_line"),
@@ -209,6 +215,7 @@ pub(super) fn tool_body(app: &SolveApp, ui: &mut egui::Ui, tool: Tool) {
         | Tool::Datum(_)
         | Tool::Balloon(_)
         | Tool::RevisionTag(_)
+        | Tool::EdgeIndication(_)
         | Tool::PlacedSymbol(_)
         | Tool::CentreMark
         | Tool::CentreLine
@@ -317,16 +324,19 @@ pub(super) struct ViewEdit {
     tangent: TangentEdges,
     /// Whether it draws modeled threads as thread symbols (#30710).
     thread_symbols: bool,
+    /// Whether it leaves out the lines of the bodies whose edge lines the design hides (#37057).
+    follow_edge_lines: bool,
     hatch_thin_faces: Option<bool>,
     /// The state of its assembly it sets itself; none: its parent's.
     exploded: Option<Exploded>,
-    /// The scale, style, tangent edges (and whether threads are symbols), assembly state, base orientation, name, thin-face
-    /// hatching, centre marks and flat's body the fields were read from. When an Apply, an undo or another command changes them, the
+    /// The scale, style, tangent edges (and whether threads are symbols and hidden edge lines are followed), assembly state,
+    /// base orientation, name, thin-face hatching, centre marks and flat's body the fields were read
+    /// from. When an Apply, an undo or another command changes them, the
     /// fields are read again, so OK never writes back a value the view no longer has.
     read: (
         ViewScale,
         VisualStyle,
-        (TangentEdges, bool),
+        (TangentEdges, bool, bool),
         Option<Exploded>,
         Option<ViewDirection>,
         String,
@@ -635,8 +645,11 @@ pub(super) fn view_editor(app: &mut SolveApp, ui: &mut egui::Ui, selected: Optio
                 shows: settings.shows.value,
             };
             let has_threads = solidcraft_engine::drawing_view::has_modelled_threads(&app.session, drawing, settings.source);
-            let edges = (settings.tangent_edges.value, settings.thread_symbols.value);
-            let display = (settings.visual_style.value, (edges, has_threads), drawing.hatch_thin_faces(view.id));
+            // Only the design the drawing is in can say which bodies hide their edge lines.
+            let has_edgeless = !app.session.doc.edgeless_bodies.is_empty()
+                && drawing.sources.iter().any(|source| source.id == settings.source && source.path.is_none());
+            let edges = (settings.tangent_edges.value, settings.thread_symbols.value, settings.follow_edge_lines.value);
+            let display = (settings.visual_style.value, (edges, has_threads, has_edgeless), drawing.hatch_thin_faces(view.id));
             let number = drawing.views.iter().filter(|other| other.sheet == view.sheet).position(|other| other.id == view.id).unwrap_or_default() + 1;
             let names = (view.name.clone(), super::browser::given_view_name(app, drawing, view, number));
             let scale = ViewScale {
@@ -652,7 +665,7 @@ pub(super) fn view_editor(app: &mut SolveApp, ui: &mut egui::Ui, selected: Optio
     let Some((
         view,
         scale,
-        (style, ((tangent, thread_symbols), has_threads), hatch_thin_faces),
+        (style, ((tangent, thread_symbols, follow_edge_lines), has_threads, has_edgeless), hatch_thin_faces),
         from,
         inherited,
         flat_body,
@@ -692,7 +705,17 @@ pub(super) fn view_editor(app: &mut SolveApp, ui: &mut egui::Ui, selected: Optio
     let mut show_line = None;
     let mut orient_apply = false;
     let mut current_direction = base_direction;
-    let read = (scale, style, (tangent, thread_symbols), exploded, base_direction, name.clone(), hatch_thin_faces, marks, flat_body.clone());
+    let read = (
+        scale,
+        style,
+        (tangent, thread_symbols, follow_edge_lines),
+        exploded,
+        base_direction,
+        name.clone(),
+        hatch_thin_faces,
+        marks,
+        flat_body.clone(),
+    );
     let mut edit = app.drawing_workspace.view_edit.take().filter(|edit| edit.view == view && edit.read == read).unwrap_or_else(|| {
         let (orientation, angle) = match base_direction.and_then(|direction| direction.named_and_angle()) {
             Some((named, degrees)) => (Some(named), super::placement::format_angle_deg(degrees)),
@@ -709,6 +732,7 @@ pub(super) fn view_editor(app: &mut SolveApp, ui: &mut egui::Ui, selected: Optio
             style,
             tangent,
             thread_symbols,
+            follow_edge_lines,
             hatch_thin_faces,
             exploded,
             read,
@@ -786,6 +810,12 @@ pub(super) fn view_editor(app: &mut SolveApp, ui: &mut egui::Ui, selected: Optio
         if !flat && (has_threads || thread_symbols) {
             ui_kit::checkbox(ui, tr!("ui.drawing_panel.thread_symbols"), &mut edit.thread_symbols)
                 .backing_on_hover_text(tr!("ui.drawing_panel.thread_symbols_tip"));
+        }
+        // Only a design with bodies set to Hide Edge Lines (or a view that follows them) has a choice
+        // to make. A view of a linked design can't follow them.
+        if !flat && (has_edgeless || follow_edge_lines) {
+            ui_kit::checkbox(ui, tr!("ui.drawing_panel.follow_edge_lines"), &mut edit.follow_edge_lines)
+                .on_hover_text(tr!("ui.drawing_panel.follow_edge_lines_tip"));
         }
         if let Some(hatch) = &mut edit.hatch_thin_faces {
             ui_kit::checkbox(ui, tr!("ui.drawing_panel.hatch_thin_faces"), hatch);
@@ -930,6 +960,9 @@ pub(super) fn view_editor(app: &mut SolveApp, ui: &mut egui::Ui, selected: Optio
     }
     if edit.thread_symbols != thread_symbols {
         settings.insert("thread_symbols".into(), json!(edit.thread_symbols));
+    }
+    if edit.follow_edge_lines != follow_edge_lines {
+        settings.insert("follow_edge_lines".into(), json!(edit.follow_edge_lines));
     }
     if edit.hatch_thin_faces != hatch_thin_faces {
         settings.insert("hatch_thin_faces".into(), json!(edit.hatch_thin_faces));

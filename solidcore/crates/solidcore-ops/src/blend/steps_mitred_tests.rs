@@ -115,7 +115,6 @@ fn rounds_of_one_side_first_name_the_corner_they_mitred() {
         edges: &picks,
         each: &[3.0, 3.0, 1.0, 1.0, 1.0, 1.0],
         edge_turns: &[],
-        split: SplitEnds::No,
     };
     let corners = [
         [10.0, 1.0, 7.0],
@@ -201,7 +200,6 @@ fn rounds_into_a_wall_name_the_corner_mitred_before_the_wall_is_given_back() {
         &[2.0; 2],
         auto(),
         false,
-        SplitEnds::No,
         round_into_wall::LastWalls::No,
         round_into_wall::Pieces::Either,
     )
@@ -234,17 +232,9 @@ fn a_round_that_swallows_a_strip_names_the_corner_it_mitred() {
         ],
     );
     assert_eq!(picks.len(), 4);
-    let made = consume::blend_consuming_faces(
-        &part,
-        None,
-        Blend::Round,
-        &picks,
-        &[3.0; 4],
-        auto(),
-        SplitEnds::No,
-    )
-    .unwrap()
-    .expect("the strip is not taken out");
+    let made = consume::blend_consuming_faces(&part, None, Blend::Round, &picks, &[3.0; 4], auto())
+        .unwrap()
+        .expect("the strip is not taken out");
     names(made.mitred.as_ref(), &[[0.0, 20.0, 0.0]], "convex", "3");
     holds(&part, 8000.0 - 720.0 * ALONG + 27.0 * SHARED);
 }

@@ -49,7 +49,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         concat!(refs_doc!(), "; projection_link?: bool (default true); construction?: bool (default the session's preference, off: the created curves are construction geometry)", occurrence_doc!(), sketch_target_doc!(), created_doc!()),
     ),
     CommandSpec::new("sketch.intersect", "Intersect", crate::checked!("sketch.intersect", intersect_cmd)).at("SKETCH", "REFERENCE").icon("intersect").enabled(in_sketch).contract(&INTERSECT_CONTRACT).output(output_schema_for::<ProjectResult>).params(
-        concat!("refs: [{body}, {face: [x,y,z], body?}, {edge: [x,y,z], body?}, {sketch, curve}, {plane}, {axis}]: section curves (or points) with the sketch plane (a plane gives the line where it crosses it; an axis is projected onto it, as sketch.project does); projection_link?: bool (default true); construction?: bool (default the session's preference, off: the created curves are construction geometry)", occurrence_doc!(), created_doc!()),
+        concat!("refs: [{body}, {face: [x,y,z], body?}, {edge: [x,y,z], body?}, {sketch, curve}, {plane}, {axis}]: section curves (or points) with the sketch plane (a plane gives the line where it crosses it, an axis the point where it crosses it, or the line when it lies in it; an axis parallel to it off it is refused); projection_link?: bool (default true); construction?: bool (default the session's preference, off: the created curves are construction geometry)", occurrence_doc!(), created_doc!()),
     ),
     CommandSpec::new("sketch.include_3d", "Include 3D Geometry", crate::checked!("sketch.include_3d", include_cmd))
         .at("SKETCH", "REFERENCE")
@@ -60,7 +60,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .at("SKETCH", "REFERENCE")
         .icon("project_surface")
         .enabled(in_sketch)
-        .contract(&PROJECT_TO_SURFACE_CONTRACT).output(output_schema_for::<ProjectToSurfaceResult>).params(concat!("curves: [{sketch, curve}…] (curves of other sketches, a sketch's curves or its 3D curves), face: [x,y,z] point on the target face, body?, direction?: sketch|curve|face_normal (default sketch: along the active sketch's normal; curve: along the normal of the sketch each curve is drawn in, refused for a 3D curve; face_normal: each point to its nearest point on the face's surface, square to it, onto a solid's or a surface's face): projected onto the face, as linked 3D curves; a curve that misses the face is left out and listed in `skipped` (refused only when none lands)", created_doc!())),
+        .contract(&PROJECT_TO_SURFACE_CONTRACT).output(output_schema_for::<ProjectToSurfaceResult>).params(concat!("curves: [{sketch, curve}…] (curves of other sketches, a sketch's curves or its 3D curves), face: [x,y,z] point on the target face, body?, direction?: sketch|curve|face_normal|x|y|z (default sketch: along the active sketch's normal; curve: along the normal of the sketch each curve is drawn in, refused for a 3D curve; face_normal: each point to its nearest point on the face's surface, square to it, onto a solid's or a surface's face; x, y, z: parallel to that axis of the design, onto a solid's face): projected onto the face, as linked 3D curves; a curve that misses the face is left out and listed in `skipped` (refused only when none lands)", created_doc!())),
     CommandSpec::new("sketch.intersection_curve", "Intersection Curve", crate::checked!("sketch.intersection_curve", intersection_curve))
         .at("SKETCH", "REFERENCE")
         .icon("intersection_curve")
@@ -968,12 +968,18 @@ pub(super) type PlacedBodies = Vec<(String, String, u64, Vec<u64>, solidcraft_do
 /// (`Block (Part:2)`, #9957), which a rename of the body or of its component changes: each
 /// reference naming one of
 /// `before` (the placed bodies before the rename) now names what that body is called in `doc`.
-/// `renamed` is the body renamed (old name, new name), if one was.
-pub(super) fn follow_placed_renames(doc: &mut Document, st: &solidcraft_doc::ModelState, before: &PlacedBodies, renamed: Option<(&str, &str)>) {
-    apply_placed_renames(doc, st, before, |own| match renamed {
-        Some((old, new)) if own == old => Some(new),
-        _ => None,
-    });
+/// `renamed` is the body renamed (old name, new name), if one was, with the index of the first
+/// feature that can refer to it: the features before it name an earlier body of that name.
+pub(super) fn follow_placed_renames(
+    doc: &mut Document,
+    st: &solidcraft_doc::ModelState,
+    before: &PlacedBodies,
+    renamed: Option<(&str, &str, usize)>,
+) {
+    let renames = collect_placed_renames(doc, st, before, |own| renamed.filter(|(old, ..)| own == *old).map(|(_, new, _)| new));
+    if !renames.is_empty() {
+        apply_placed_rename_map(doc, &renames, renamed.map_or(0, |(.., from)| from));
+    }
 }
 
 /// Batch variant of [`follow_placed_renames`] operating on a [`Session`] after model refresh so
@@ -992,10 +998,12 @@ pub(super) fn follow_placed_renames_batch_session(
     if renames.is_empty() {
         return false;
     }
-    apply_placed_rename_map(s.doc_mut(), &renames)
+    apply_placed_rename_map(s.doc_mut(), &renames, 0)
 }
 
-fn collect_placed_renames<'r>(
+/// The further placements' bodies (`before`) that `doc` names anew, by their names before. `st` is the
+/// model `before` was read from, and `resolve_source` the new name of a body renamed since.
+pub(super) fn collect_placed_renames<'r>(
     doc: &Document,
     st: &solidcraft_doc::ModelState,
     before: &PlacedBodies,
@@ -1013,49 +1021,45 @@ fn collect_placed_renames<'r>(
         .collect()
 }
 
-fn apply_placed_renames<'r>(
-    doc: &mut Document,
-    st: &solidcraft_doc::ModelState,
-    before: &PlacedBodies,
-    resolve_source: impl Fn(&str) -> Option<&'r str>,
-) {
-    let renames = collect_placed_renames(doc, st, before, resolve_source);
-    if !renames.is_empty() {
-        apply_placed_rename_map(doc, &renames);
+/// Rename what the features from index `from` on name.
+fn apply_placed_rename_map(doc: &mut Document, renames: &std::collections::HashMap<String, String>, from: usize) -> bool {
+    let mut changed = false;
+    for f in doc.features.iter_mut().skip(from) {
+        changed |= rename_placed(f, renames);
     }
+    changed
 }
 
-fn apply_placed_rename_map(doc: &mut Document, renames: &std::collections::HashMap<String, String>) -> bool {
+/// Each placed body `f` names that `renames` has is called what it gives. Returns whether any was.
+pub(super) fn rename_placed(f: &mut solidcraft_doc::Feature, renames: &std::collections::HashMap<String, String>) -> bool {
     let mut changed = false;
-    for f in &mut doc.features {
-        match &mut f.kind {
-            FeatureKind::Sketch { sketch, .. } => {
-                for link in &mut sketch.links {
-                    if rename_link_body(&mut link.source, renames) {
-                        changed = true;
-                    }
-                }
-                // So do the model faces its 3D constraints hold points to (#9957).
-                for constraint in &mut sketch.wire_constraints {
-                    if let Some(solidcraft_sketch::PlaneOf::Model(plane)) = constraint.kind.plane_mut()
-                        && rename_link_body(&mut plane.source, renames)
-                    {
-                        changed = true;
-                    }
+    match &mut f.kind {
+        FeatureKind::Sketch { sketch, .. } => {
+            for link in &mut sketch.links {
+                if rename_link_body(&mut link.source, renames) {
+                    changed = true;
                 }
             }
-            // So do a combine's tools (#20040), a Split Body's other surface bodies and the bodies
-            // a Bounding Solid is around (#44514).
-            FeatureKind::Combine { tools, .. } | FeatureKind::Split { tool_bodies: tools, .. } | FeatureKind::BoundingSolid { bodies: tools, .. } => {
-                for tool in tools {
-                    if let Some(new) = renames.get(tool.0.as_str()) {
-                        tool.0.clone_from(new);
-                        changed = true;
-                    }
+            // So do the model faces its 3D constraints hold points to (#9957).
+            for constraint in &mut sketch.wire_constraints {
+                if let Some(solidcraft_sketch::PlaneOf::Model(plane)) = constraint.kind.plane_mut()
+                    && rename_link_body(&mut plane.source, renames)
+                {
+                    changed = true;
                 }
             }
-            _ => {}
         }
+        // So do a combine's tools (#20040), a Split Body's other surface bodies and the bodies
+        // a Bounding Solid is around (#44514).
+        FeatureKind::Combine { tools, .. } | FeatureKind::Split { tool_bodies: tools, .. } | FeatureKind::BoundingSolid { bodies: tools, .. } => {
+            for tool in tools {
+                if let Some(new) = renames.get(tool.0.as_str()) {
+                    tool.0.clone_from(new);
+                    changed = true;
+                }
+            }
+        }
+        _ => {}
     }
     changed
 }
@@ -1220,7 +1224,22 @@ pub(super) fn refresh_detail(s: &Session, doc: &Document, id: u64, sk: &mut Sket
     let frame = sketch_frame(s, &doc, id);
     let placed = solidcraft_doc::project::Placed { raw: &raw, component: doc.sketch_component(id) };
     let saved = sketch_store::is_annotation(s, id).then(|| sk.clone());
+    // A curve on a face of a body that is not where the design has it is read where it is shown, and
+    // built where the design has it: it keeps the face it was made on, with the point it had there,
+    // and gets no name for one it was drawn on without ([`curve_face_name`]).
+    let on_one_face = || sk.links.iter().filter(|l| !l.frozen).filter_map(|l| Some((l, l.source.on_one_face()?.0)));
+    let bodies: std::collections::BTreeSet<&str> = on_one_face().map(|(_, body)| body).collect();
+    let bodies: std::collections::BTreeSet<&str> = bodies.into_iter().filter(|body| shown_apart(s, captured, &doc, id, body)).collect();
+    let apart: Vec<solidcraft_sketch::Link> = on_one_face().filter(|(_, body)| bodies.contains(body)).map(|(l, _)| l.clone()).collect();
     let refreshed = solidcraft_doc::project::refresh_sketch_links(captured, &vals, placed, &st, &plane, sk, attachment, frame.as_ref(), Some(id));
+    for was in apart {
+        let Some(l) = sk.links.iter_mut().find(|l| l.id == was.id) else { continue };
+        if was.kept_face().is_some() {
+            (l.source, l.face_name, l.face_name_at) = (was.source, was.face_name, was.face_name_at);
+        } else {
+            l.keep_face(None);
+        }
+    }
     if let Some(saved) = saved {
         // The reading drops a dimension on an edge that is another kind of curve now, as the rim of a
         // hole with a slot cut into it. By the name of its edge it is still found.
@@ -1585,6 +1604,7 @@ fn add_link_unless_present(
         }
         return Ok(Added::Link(link, r.cut_at_edge));
     }
+    let captured = doc;
     let doc = placed_candidate(s, doc);
     let vals = if sketch_plane_needs_params(&doc, id) || link_source_needs_params(&src) {
         doc.evaluation_values()
@@ -1636,7 +1656,8 @@ fn add_link_unless_present(
     } else {
         None
     };
-    // The link is the edge or vertex that was picked, not whichever is nearest the picked point later.
+    // The link is the face, edge or vertex that was picked, not whichever is nearest the picked point later.
+    let curve_face = curve_face_name(s, captured, &doc, &st, id, &r);
     let edge_name = solidcraft_doc::project::resolved_edge_name(&st, &r);
     let vertex_name = solidcraft_doc::project::resolved_vertex_name(&st, &r);
     let sketch_placements = match frame {
@@ -1655,6 +1676,7 @@ fn add_link_unless_present(
     sk.set_link_wire_curves(&link, &r.exact)?;
     if let Some(l) = sk.links.iter_mut().find(|l| l.id == link) {
         l.face_name = name;
+        l.keep_face(curve_face);
         l.edge_name = edge_name;
         l.vertex_name = vertex_name;
         l.sketch_placements = sketch_placements;
@@ -1664,6 +1686,63 @@ fn add_link_unless_present(
         l.numbered_piece = numbered_piece;
     }
     Ok(Added::Link(link, cut_at_edge))
+}
+
+/// Whether body `body` is shown elsewhere beside sketch `id` than the design has it: a part moved
+/// and not captured yet, or a sketch drawn in a placement that is not its component's first. `doc`
+/// is the design and `placed` the design as it is shown ([`placed_candidate`]). The sketch is drawn
+/// on what is shown and built on what the design has.
+fn shown_apart(s: &Session, doc: &Document, placed: &Document, id: u64, body: &str) -> bool {
+    let raw = s.model.state_before(id);
+    let comp = doc.sketch_component(id);
+    let anchor = attachment(doc, id);
+    let beside = |doc: &Document, frame: &solidcraft_doc::Mat| {
+        let inverse = solidcraft_doc::mat_inverse(frame)?;
+        let Some(own) = raw.body(body) else {
+            // A further placement of a body, by its name in the world, where evaluation places it.
+            let names = solidcraft_doc::WorldNames::new(doc, &raw);
+            let owners = doc.model_body_components(&raw);
+            return doc.placements_as_designed().into_iter().find_map(|(component, path, at)| {
+                let mut inside = raw.bodies.iter().zip(&owners).filter(|(_, owner)| **owner == component).map(|(b, _)| b);
+                let own = inside.find(|b| names.name(&b.name, component, &path) == body)?;
+                let at = doc.model_body_offset(own).map_or(at, |offset| solidcraft_doc::mat_mul(&at, offset));
+                Some(solidcraft_doc::mat_mul(&inverse, &at))
+            });
+        };
+        match anchor {
+            Some(anchor) if doc.anchored_body(&raw, &anchor.target).is_some_and(|on| on.name == own.name) => {
+                anchor.source_to_author(doc, comp, own).ok()
+            }
+            _ => Some(solidcraft_doc::body_frame_in(doc, comp, frame, &inverse, &[], own)),
+        }
+    };
+    let built = match anchor {
+        Some(anchor) => anchor.author_frame(doc, comp).ok(),
+        None => Some(doc.component_transform(comp)),
+    };
+    let drawn = sketch_frame(s, placed, id).map(|(_, frame)| frame);
+    let (Some(built), Some(drawn)) = (built, drawn) else { return false };
+    if s.pending_moves.is_empty() && super::sketch::face::same_place(&built, &drawn) {
+        return false;
+    }
+    beside(doc, &built).zip(beside(placed, &drawn)).is_some_and(|(built, drawn)| !super::sketch::face::same_place(&built, &drawn))
+}
+
+/// The name of the face a curve made on one face lies on, for its link to keep
+/// ([`solidcraft_doc::project::resolved_curve_face_name`]). None on a body that is not where the
+/// design has it ([`shown_apart`]): by the name the curve would be made again there, away from where
+/// it was drawn. It goes by its point then, and gets the name when the sketch is edited with the
+/// body where the design has it.
+fn curve_face_name(
+    s: &Session,
+    doc: &Document,
+    placed: &Document,
+    st: &solidcraft_doc::ModelState,
+    id: u64,
+    r: &solidcraft_doc::project::Resolved,
+) -> Option<String> {
+    let (body, _) = r.source.on_one_face()?;
+    if shown_apart(s, doc, placed, id, body) { None } else { solidcraft_doc::project::resolved_curve_face_name(placed, st, r) }
 }
 
 /// Make the curves of `link` construction geometry: references to draw against, left out of
@@ -2096,8 +2175,11 @@ pub(super) fn relink<T>(
             return Err(bad(cmd, format!("{what} makes sketch curves, which this change does not keep")));
         }
         let before: Vec<String> = sk.link_wires(link).iter().filter_map(|w| sk.wires.get(*w).map(|w| w.id.clone())).collect();
+        let curve_face = curve_face_name(s, captured, &doc, &st, id, &r);
         sk.set_link_source(link, r.source);
         if let Some(l) = sk.links.iter_mut().find(|l| l.id == link) {
+            // The face picked now, not the one the curve was on.
+            l.keep_face(curve_face);
             l.sketch_placements = sketch_placements;
         }
         sk.set_link_lost(link, false);
@@ -2156,7 +2238,10 @@ fn project_to_surface(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::String(d)) if d.eq_ignore_ascii_case("sketch") => SurfaceDirection::Sketch,
         Some(Value::String(d)) if d.eq_ignore_ascii_case("curve") => SurfaceDirection::Curve,
         Some(Value::String(d)) if d.eq_ignore_ascii_case("face_normal") => SurfaceDirection::FaceNormal,
-        Some(_) => return Err(bad(cmd, "`direction` must be sketch, curve or face_normal")),
+        Some(Value::String(d)) if d.eq_ignore_ascii_case("x") => SurfaceDirection::X,
+        Some(Value::String(d)) if d.eq_ignore_ascii_case("y") => SurfaceDirection::Y,
+        Some(Value::String(d)) if d.eq_ignore_ascii_case("z") => SurfaceDirection::Z,
+        Some(_) => return Err(bad(cmd, "`direction` must be sketch, curve, face_normal, x, y or z")),
     };
     let past_edge = match p.get("past_edge") {
         None | Some(Value::Null) => false,

@@ -109,7 +109,8 @@ pub struct HoleParams {
     #[schemars(schema_with = "measure_from_schema")]
     pub measure_from: Option<String>,
     /// Up to two straight edges of the hole's face, each `{edge: [x, y, z], distance}`: the centre
-    /// goes that far from each edge's line, in the face's plane, and follows the edges. Or one
+    /// goes that far from each edge's line, in the face's plane, and follows the edges. With one
+    /// edge, `centred: true` beside its distance puts the centre opposite the edge's middle. Or one
     /// circle or arc edge, `{circle: [x, y, z], offset?: [x, y]}` (lengths): the centre goes on
     /// the circle's centre, put on the hole's face, moved by the offset square to the circle's
     /// axis (X along world X projected, else world Y), and follows the edge. With a numeric
@@ -151,6 +152,12 @@ pub struct HoleParams {
     /// starts (e.g. 1 mm), 0 or more.
     #[serde(default)]
     pub head_clearance: Option<LengthExpr>,
+    /// The least material the hole must leave beside it, under a blind one and between its own
+    /// holes, more than 0 (e.g. 1.6 mm for a heat-set insert). Measured from the drilled wall on
+    /// every rebuild: the hole warns when there is less, and is cut all the same. Default: not
+    /// measured.
+    #[serde(default)]
+    pub min_wall: Option<LengthExpr>,
     #[serde(default, deserialize_with = "far_seat")]
     #[schemars(schema_with = "far_seat_schema")]
     pub far: Option<Value>,

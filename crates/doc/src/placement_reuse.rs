@@ -907,6 +907,7 @@ pub(super) fn placement_local_feature_in(doc: &Document, f: &Feature, before: &M
             drilled_then_sized: _,
             far: _,
             clearance: _,
+            min_wall: _,
             allowance: _,
         } => {
             no_edge_attachments(f)
@@ -1086,6 +1087,7 @@ pub(super) fn placement_local_feature_in(doc: &Document, f: &Feature, before: &M
             no_attachments(f) && own_sketch(doc, components, sketch.0, f.component)
         }
         FeatureKind::SheetFlange {
+            balance_returns: _,
             edges: _,
             height: _,
             angle: _,
@@ -1106,6 +1108,7 @@ pub(super) fn placement_local_feature_in(doc: &Document, f: &Feature, before: &M
             k_factor: _,
             bend_allowance: _,
             open_picks: _,
+            setback_from: _,
             profile,
         } => {
             // A flange from a profile sketch (#3516) is reused only with its own sketch.
@@ -1379,6 +1382,8 @@ pub(super) fn placement_local_feature_in(doc: &Document, f: &Feature, before: &M
         | FeatureKind::SurfaceMatch { .. }
         | FeatureKind::SurfaceFair { .. }
         | FeatureKind::SurfaceRebuild { .. }
+        | FeatureKind::SurfaceInsertKnot { .. }
+        | FeatureKind::SurfaceRemoveKnots { .. }
         | FeatureKind::SurfaceConvertToNurbs { .. }
         | FeatureKind::EditFace { .. }
         | FeatureKind::SurfaceMorph { .. }
@@ -1638,7 +1643,9 @@ pub(super) fn same_feature(a: &Feature, b: &Feature) -> bool {
         equal_piece_by_place,
         continuous_pipe_seat,
         plate_face_history,
+        keeps_split_lines,
         network_face_history,
+        edges_along,
         geometry_face_names,
         sheet_walls,
         closed_surface_models,
@@ -1646,6 +1653,7 @@ pub(super) fn same_feature(a: &Feature, b: &Feature) -> bool {
         pattern_names_in_order,
         pattern_names_by_place,
         names_by_pick,
+        pieces_by_face,
         copy_places,
         inactive_pattern_pieces: _, // Only used to settle names after rebuilding.
         made_component,
@@ -1694,7 +1702,9 @@ pub(super) fn same_feature(a: &Feature, b: &Feature) -> bool {
         && *equal_piece_by_place == b.equal_piece_by_place
         && *continuous_pipe_seat == b.continuous_pipe_seat
         && *plate_face_history == b.plate_face_history
+        && *keeps_split_lines == b.keeps_split_lines
         && *network_face_history == b.network_face_history
+        && *edges_along == b.edges_along
         && *geometry_face_names == b.geometry_face_names
         && *sheet_walls == b.sheet_walls
         && *closed_surface_models == b.closed_surface_models
@@ -1702,6 +1712,7 @@ pub(super) fn same_feature(a: &Feature, b: &Feature) -> bool {
         && *pattern_names_in_order == b.pattern_names_in_order
         && *pattern_names_by_place == b.pattern_names_by_place
         && *names_by_pick == b.names_by_pick
+        && *pieces_by_face == b.pieces_by_face
         && *copy_places == b.copy_places
         && *made_component == b.made_component
         && *link_faces == b.link_faces

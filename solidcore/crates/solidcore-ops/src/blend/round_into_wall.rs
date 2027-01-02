@@ -75,8 +75,8 @@ use solidcore::blend::blend_refusal::chain_continuation;
 use solidcore::blend::fillet_executive::session::{MitredTurn, BAND_CHAIN_TANGENCY};
 use solidcore::blend::round_into_wall::{
     any_on_an_edge, edge_samples, end_points, join_pieces, on_feet, on_picked, picked_points, plan,
-    plan_bores, plan_on_spheres, run_no_further, sphere_faces, turns, SphereWall, WallColumn,
-    WallPiece,
+    plan_bores, plan_on_spheres, run_no_further, sets_apart, sphere_faces, turns, SphereWall,
+    WallColumn, WallPiece,
 };
 use solidcore::geom::attribute::{ids, Attribute, AttributeHandle, AttributeHandlers, Behavior};
 use solidcore::kernel::Kernel;
@@ -85,7 +85,7 @@ use solidcore::{EntityRef, Vec3};
 
 use super::{
     blend_expect, blend_impl_in, done, edge_point, left_sharp_before, Blend, BlendOptions, Corners,
-    InTurn, SplitEnds, StepsMade,
+    InTurn, StepsMade,
 };
 use crate::body::Expect;
 use crate::session::{read_body, with_body};
@@ -433,7 +433,6 @@ fn blend_edges(on: &Body, at: &[usize], blend: usize, steps: Steps<'_>) -> Resul
         kind,
         size,
         options,
-        split,
         in_turn,
         ..
     } = steps;
@@ -449,7 +448,6 @@ fn blend_edges(on: &Body, at: &[usize], blend: usize, steps: Steps<'_>) -> Resul
         Corners::Filled,
         options,
         in_turn,
-        split,
     ) {
         Ok(made) => (made.made, made.mitred),
         Err(e @ (Error::Cancelled | Error::OutOfFuel { .. })) => return Err(e),
@@ -508,9 +506,7 @@ fn blend_edges(on: &Body, at: &[usize], blend: usize, steps: Steps<'_>) -> Resul
 /// planned wall leaves none at any size ([`WallColumn::leaves_no_room`]: one leaning over its
 /// face, T-7242, or one whose foot is left open, ending on the picked edge,
 /// tangency-labs/solidcraft#18424), and not with the loops' columns alone: a refusal beside
-/// walls square to the face on feet that close into loops stands. `split`: the End split along
-/// a notch's line the blends are built with ([`SplitEnds`]). `last`: the walls planned too as the
-/// last answer to the refusal ([`LastWalls`]); `None` where none of them is planned. `pieces`:
+/// walls square to the face on feet that close into loops stands. `last`: the walls planned too as the last answer to the refusal ([`LastWalls`]); `None` where none of them is planned. `pieces`:
 /// which edges are blended where the cut parts a picked one ([`Pieces`]).
 ///
 /// # Errors
@@ -524,7 +520,6 @@ pub(super) fn blend_into_walls(
     each: &[f64],
     options: BlendOptions,
     no_room: bool,
-    split: SplitEnds,
     last: LastWalls,
     pieces: Pieces<'_>,
 ) -> Result<Option<IntoWalls>> {
@@ -547,9 +542,7 @@ pub(super) fn blend_into_walls(
         order: copied_order.as_ref(),
         seen,
     };
-    let answer = into_planned_walls(
-        part, kind, edges, size, options, no_room, split, last, pieces,
-    )?;
+    let answer = into_planned_walls(part, kind, edges, size, options, no_room, last, pieces)?;
     // (solidcraft#22150) no wall on a flat face is in the way, or carrying those on does not
     // build it: a groove's side is planned from its distance to the edge, and the round can stay
     // clear of it and run into the bore's floor. A round's only: a chamfer past the face it runs
@@ -561,7 +554,7 @@ pub(super) fn blend_into_walls(
     if answer.is_some() || kind != Blend::Round || no_room || last_answer || keep_edges {
         return Ok(answer);
     }
-    past_bores(part, edges, size, options, split, pieces)
+    past_bores(part, edges, size, options, pieces)
 }
 
 /// The part a blend into walls is made on.
@@ -631,7 +624,6 @@ fn past_bores(
     edges: &[usize],
     size: f64,
     options: BlendOptions,
-    split: SplitEnds,
     pieces: Pieces<'_>,
 ) -> Result<Option<IntoWalls>> {
     let planned = with_body("blend_into_walls", part.snapshot, |k, b| {
@@ -671,7 +663,6 @@ fn past_bores(
         kind: Blend::Round,
         size,
         options,
-        split,
         square_only: false,
         pieces,
         in_turn: InTurn::Yes,
@@ -708,7 +699,6 @@ fn into_planned_walls(
     size: f64,
     options: BlendOptions,
     no_room: bool,
-    split: SplitEnds,
     last: LastWalls,
     pieces: Pieces<'_>,
 ) -> Result<Option<IntoWalls>> {
@@ -721,6 +711,7 @@ fn into_planned_walls(
     let square_runs = matches!(last, LastWalls::SquareRuns { .. });
     let square_only = last == LastWalls::SquareRuns { only: true };
     let round_walls = last == LastWalls::Round;
+    let mut apart = None;
     let planned = with_body("blend_into_walls", snapshot, |k, b| {
         let Some(picked) = convex_edges(k, b, copied_order, edges)? else {
             return Ok(Ok(None));
@@ -785,6 +776,8 @@ fn into_planned_walls(
                 }
             }
         }
+        // (#46312) a wall at one edge counts for that edge only
+        apart = sets_apart(k, b, &picked, &columns, size)?;
         // the loops' columns on the faces whose every foot closes into a loop, alone, and their
         // order (see below)
         let closed: Vec<WallColumn> = if !no_room && columns.iter().any(WallColumn::open) {
@@ -822,9 +815,32 @@ fn into_planned_walls(
     let Some((columns, spheres, picked, mids, order, closed, ends, expect)) = planned else {
         return Ok(None);
     };
+    // where one of those sets alone is refused, all the edges are tried in the order below for the
+    // refusal that gives, which may name an edge: no body built so is taken, as a wall may have
+    // given back what another edge's blend took off
+    let mut for_refusal_only = false;
+    if let Some(sets) = apart {
+        let sets: Vec<Vec<usize>> = sets
+            .iter()
+            .map(|set| set.iter().filter_map(|&i| edges.get(i).copied()).collect())
+            .collect();
+        let made = crate::attempts::run_opt("ops.blend.sets_apart", || {
+            super::taken_whole::sets_apart(snapshot, copied_order, kind, &sets, size, options)
+        })?;
+        if let Some((out, made)) = made {
+            return if body.take_from_unchanged(&out, seen) {
+                Ok(Some(IntoWalls::Made(made)))
+            } else {
+                Err(Error::ChangedMeanwhile)
+            };
+        }
+        for_refusal_only = true;
+    }
     let ends = ends.as_deref();
     let take = |out: &Body, made: StepsMade| {
-        if body.take_from_unchanged(out, seen) {
+        if for_refusal_only {
+            Ok(None)
+        } else if body.take_from_unchanged(out, seen) {
             Ok(Some(IntoWalls::Made(made)))
         } else {
             Err(Error::ChangedMeanwhile)
@@ -865,7 +881,6 @@ fn into_planned_walls(
                 judge: None,
                 ..options
             },
-            split,
             square_only,
             pieces,
             in_turn: InTurn::Yes,
@@ -884,7 +899,7 @@ fn into_planned_walls(
         let at: Vec<usize> = found.at.into_iter().chain(found.missed).collect();
         let sizes = vec![size; at.len()];
         return match blend_into_walls(
-            &out, None, kind, &at, &sizes, options, no_room, split, last, pieces,
+            &out, None, kind, &at, &sizes, options, no_room, last, pieces,
         )? {
             Some(IntoWalls::Made(made)) => take(&out, made.after(mitred)),
             other => Ok(other),
@@ -900,7 +915,6 @@ fn into_planned_walls(
         kind,
         size,
         options,
-        split,
         square_only,
         pieces,
         in_turn: InTurn::Yes,
@@ -1170,8 +1184,6 @@ struct Steps<'a> {
     size: f64,
     /// Its options.
     options: BlendOptions,
-    /// The End split along a notch's line ([`SplitEnds`]).
-    split: SplitEnds,
     /// With the open runs of square walls alone ([`blend_into_walls`]): the blend must end by
     /// itself without the walls. Not built where its edge runs on smoothly there (it would be
     /// capped square to the edge, not on the walls) or it cuts the material under them. No foot

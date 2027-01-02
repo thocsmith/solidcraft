@@ -171,6 +171,11 @@ pub enum Snap {
         /// not on a face): the point still follows the edge, found by name.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         axis: Option<EdgeAxis>,
+        /// A curved edge's middle and directions come from its exact curve. New and re-picked
+        /// origins save it; one saved without it keeps the display chords' direction, so its part
+        /// stays where it was saved (`joints_edge.rs`).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        exact_tangent: bool,
     },
     /// A point, z along `z` (default +Z) and x toward `x` laid square to z (default: one chosen
     /// from z alone).
@@ -5862,7 +5867,7 @@ fn reads_placements(st: &ModelState, o: &JointOrigin) -> bool {
             | Snap::CircleCenter { pick: _, face: _, end: _, past_chamfer: _, x }
             | Snap::SketchPoint { sketch: _, point: _, x } => turn(x),
             Snap::Frame { origin: _, z: _, x: _ }
-            | Snap::Edge { pick: _, edge: _, face: _, corner: _, axis: _ }
+            | Snap::Edge { pick: _, edge: _, face: _, corner: _, axis: _, exact_tangent: _ }
             | Snap::Point { slot_faces: _, point: _, z: _, x: _ } => false,
         }
     }
@@ -6687,7 +6692,7 @@ pub mod cam;
 
 #[path = "joints_placed.rs"]
 pub(crate) mod placed;
-pub use placed::{Inside, PlacedCopy, PlacedPose, SolvedSide, both_datums, frame_snap, occurrence_worlds};
+pub use placed::{Inside, PlacedCopy, PlacedPose, SolvedSide, both_datums, frame_snap, occurrence_worlds, worlds_apart};
 
 #[path = "joints_edge.rs"]
 pub(crate) mod edge;
@@ -6829,6 +6834,40 @@ pub const SOLVED_PLACEMENT_RAD: f64 = CONFLICT_RAD / 4.0;
 pub fn placement_moved(a: &Mat, b: &Mat) -> bool {
     let (dt, da) = mismatch(a, b);
     dt > SOLVED_PLACEMENT_MM || da > SOLVED_PLACEMENT_RAD
+}
+
+/// Whether a joint on a part that a Capture Position moves does not hold it where `doc` has it, so that a
+/// solve puts the part back. Finds the origins of those joints only, and solves nothing. A joint without one
+/// of its origins is left out: a solve places nothing by it. A joint on a part inside a linked subassembly is
+/// on the subassembly's occurrence, as a solve takes it ([`Document::sides_inside`]): that is what it puts
+/// back, and the part is off the joint by as much.
+pub fn puts_a_captured_move_back(doc: &Document, st: &ModelState) -> bool {
+    let moved = doc.moved_by_captures();
+    if moved.is_empty() {
+        return false;
+    }
+    let active = doc.active_assembly();
+    let doc = &*active;
+    let joints: Vec<&Joint> = doc.assembly.joints.iter().filter(|j| !j.suppressed).collect();
+    let sides: Vec<&JointOrigin> = joints.iter().flat_map(|j| [&j.a, &j.b]).collect();
+    let on_moved: Vec<bool> = sides
+        .iter()
+        .zip(doc.sides_inside(&sides))
+        .map(|(side, inside)| match inside {
+            Inside::With { top } | Inside::Moved { top, .. } => moved.contains(&top),
+            Inside::Outside | Inside::Elsewhere { .. } => moved.contains(&side.occurrence),
+        })
+        .collect();
+    if !on_moved.contains(&true) {
+        return false;
+    }
+    let (origins, values, worlds) = (OriginResolver::new(doc, st), joint_values(&doc.assembly), worlds_by_id(doc));
+    let world = |occ: u64| worlds.get(&occ).copied().unwrap_or(IDENTITY);
+    joints.iter().zip(on_moved.as_chunks::<2>().0).filter(|(_, sides)| sides.contains(&true)).any(|(j, _)| {
+        let (Ok(a), Ok(b)) = (origins.resolve(&j.a), origins.resolve(&j.b)) else { return false };
+        let q = values.get(&j.id).unwrap_or(&j.values);
+        through(j, &(j.offset_frame_a(a), b), q, true, &world(j.a.occurrence)).is_some_and(|held| placement_moved(&world(j.b.occurrence), &held))
+    })
 }
 
 /// Placement parameters derived by [`keep_in_place_params`] so that an edited joint holds both
@@ -7192,6 +7231,41 @@ mod tests {
         // Level and not flipped: only the open gap, nothing more to say; other kinds have no pin.
         assert!(unclosable_hint(JointKind::Revolute, &want, &want).is_none());
         assert!(unclosable_hint(JointKind::Slider, &want, &apart).is_none());
+    }
+
+    #[test]
+    fn edge_joints_measure_the_circle_instead_of_display_chords() {
+        let doc = Document::default();
+        let body = crate::kernel::cylinder(Vec3::ZERO, Vec3::Z, 10.0, 20.0).unwrap();
+        let b = crate::ModelBody::new("Round".into(), body, 0);
+        // (6, 8) is exactly on r=10 since 6²+8²=100. Display chords between
+        // circle samples lie strictly inside it, so changing tessellation changes
+        // the old distance. The exact curve distance is zero at either quality.
+        let pick = Vec3::new(6.0, 8.0, 0.0);
+        let (i, distance) = edge::nearest_edge(&b, pick).unwrap().unwrap();
+        assert!(distance.abs() < 1e-10, "{distance}");
+        let mut st = ModelState::default();
+        st.bodies.push(b);
+        let snap = edge_snap(&doc, &st, 0, pick, Some(Vec3::ZERO), None).unwrap();
+        let m = edge::edge_frame(&doc, &st, 0, &snap).unwrap();
+        let curve = st.bodies[0].body.edge_curve(i).unwrap();
+        let start = curve.point(curve.interval()[0]).unwrap();
+        // Half a full circle's arc length is pi*r: the midpoint is the
+        // diametrically opposite endpoint, at z=0. A polyline's half-length
+        // point generally lies on an interior chord instead.
+        assert!((m[3][0] + start.x).abs() < 1e-9);
+        assert!((m[3][1] + start.y).abs() < 1e-9);
+        assert!(m[3][2].abs() < 1e-9);
+        assert!((m[2][2] + 1.0).abs() < 1e-9); // bottom cap points out along -z
+
+        // At the box's bottom corner, the outgoing tangents are +x and +y,
+        // and z=-z. Right-handedness therefore chooses frame x=+y, y=+x.
+        let body = crate::kernel::box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 20.0)).unwrap();
+        let mut st = ModelState::default();
+        st.bodies.push(crate::ModelBody::new("Box".into(), body, 0));
+        let snap = edge_snap(&doc, &st, 0, Vec3::new(5.0, 0.0, 0.0), Some(Vec3::new(5.0, 5.0, 0.0)), Some(Vec3::ZERO)).unwrap();
+        let m = edge::edge_frame(&doc, &st, 0, &snap).unwrap();
+        assert_eq!(m, [[0.0, 1.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, -1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]);
     }
 
     #[test]

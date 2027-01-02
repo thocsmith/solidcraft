@@ -3332,10 +3332,11 @@ fn as_built_takes_a_component_with_a_sub_component_as_one() {
         let want = if outer_first { (json!(outer), json!(inner)) } else { (json!(inner), json!(outer)) };
         assert_eq!((c[0].1["a"].clone(), c[0].1["b"].clone()), want, "Outer with no body (Outer first {outer_first})");
         if outer_first {
-            // Position is active, so Other's row is not a third component, and picks no position.
+            // Position is active, so Other's row is not a third component: its origin is the position.
             click_row(&mut h, other);
             let d = h.app.dialog.as_ref().unwrap();
-            assert_eq!((d.inputs[0].items.len(), d.active, d.inputs[1].items.len()), (1, 1, 0), "Other's row changes nothing");
+            assert_eq!((d.inputs[0].items.len(), d.active), (1, 1), "Other's row leaves Components alone");
+            assert_eq!(d.inputs[1].items, vec![Sel::Occurrence { path: vec![other] }], "Other's origin is the position");
             let c = apply_commands(&h.app, d).unwrap();
             assert_eq!((c[0].1["a"].clone(), c[0].1["b"].clone()), (json!(outer), json!(inner)), "Other's row leaves the two components");
         }
@@ -4146,6 +4147,214 @@ fn joint_origin_triads_follow_occurrence_visibility() {
     app.session.execute("browser.visibility", &json!({"paths": [[copy]], "visible": false})).unwrap();
     assert!(!origin_drawn(&app.session, "Top of copy"), "a hidden copy still draws its origin triad");
     assert!(origin_drawn(&app.session, "Top of B"));
+}
+
+/// Two parts for an Untrim: sheet A in part PA (z = 0) and sheet B in part PB (z = 30), each a
+/// 20 × 20 square at x 0…20 with a Ø10 hole round (10, 10), PB then moved 100 along x.
+fn untrim_parts(active: &str) -> Session {
+    let mut s = solidcraft_engine_app::session();
+    for (part, name, z) in [("PA", "A", 0), ("PB", "B", 30)] {
+        for (command, params) in [
+            ("component.activate", json!({"component": "root"})),
+            ("component.create", json!({"name": part, "grounded": false})),
+            ("sketch.create", json!({"plane": "XY", "offset": z, "name": format!("S{name}")})),
+            ("sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [20, 20]})),
+            ("sketch.finish", json!({})),
+            ("surface.patch", json!({"sketch": format!("S{name}"), "body_name": name})),
+            ("sketch.create", json!({"plane": "XY", "offset": z, "name": format!("H{name}")})),
+            ("sketch.circle.center", json!({"center": [10, 10], "diameter": 10})),
+            ("sketch.finish", json!({})),
+            ("surface.trim", json!({"body": name, "curves": {"sketch": format!("H{name}")}, "keep": [2, 2, z]})),
+        ] {
+            s.execute(command, &params).unwrap();
+        }
+    }
+    untrim_move(&mut s, "PB", json!([100, 0, 0]), true);
+    s.execute("component.activate", &json!({"component": active})).unwrap();
+    s
+}
+
+/// `part` moved by `by` in the world; not `captured`: left as an uncaptured move.
+fn untrim_move(s: &mut Session, part: &str, by: serde_json::Value, captured: bool) {
+    s.execute("occurrence.move", &json!({"occurrence": format!("{part}:1"), "space": "world", "translate": by, "capture": captured})).unwrap();
+}
+
+/// Every body where it is shown: its name, box corners and area, to 1e-5.
+fn untrim_shown(s: &Session) -> Vec<(String, [i64; 7])> {
+    let st = s.world_state().unwrap();
+    let measured = |b: &solidcraft_engine::doc::ModelBody| {
+        let m = solidcraft_engine::kernel::measure(&b.body).unwrap();
+        let (low, high) = (m.bbox.min, m.bbox.max);
+        [low.x, low.y, low.z, high.x, high.y, high.z, m.area].map(|v| (v * 1e5).round() as i64)
+    };
+    st.bodies.iter().map(|b| (b.name.clone(), measured(b))).collect()
+}
+
+/// The faces the Untrim `id` saves: body, point (to 1e-6) and whether it is picked where shown.
+fn untrim_saved(s: &Session, id: u64) -> Vec<(String, [i64; 3], bool)> {
+    let faces = s.doc.feature(id).unwrap().kind.untrim_faces();
+    let point = |p: Vec3| [p.x, p.y, p.z].map(|v| (v * 1e6).round() as i64);
+    faces.iter().map(|f| (f.body.to_string(), point(f.point.0), f.shown_pick)).collect()
+}
+
+/// Edit Feature on the Untrim `id`, its dialog changed by `change`, and OK. What the Face box held.
+fn untrim_edited(s: Session, id: u64, change: impl Fn(&mut Dialog)) -> (Session, Vec<Sel>) {
+    let mut app = SolveApp::new(s, Services::default());
+    let (end, at) = (app.session.doc.features.len(), app.session.doc.feature_index(id).unwrap());
+    app.session.execute("timeline.roll_to", &json!({"position": at})).unwrap();
+    let mut d = crate::dialogs::for_feature(&app, id, Some(at)).unwrap();
+    let faces = d.inputs[0].items.clone();
+    change(&mut d);
+    let commands = apply_commands(&app, &d).unwrap();
+    app.session.execute("timeline.roll_to", &json!({"position": end})).unwrap();
+    for (command, params) in &commands {
+        app.session.execute(command, params).unwrap_or_else(|e| panic!("{command} {params}: {e}"));
+    }
+    (std::mem::take(&mut app.session), faces)
+}
+
+/// Edit Feature on an Untrim whose parts were moved since it was made, and OK with nothing
+/// changed, leaves everything where it is and the feature as it was saved: each face keeps its
+/// point and the frame it was picked in. For one face (every hole, or its hole picked) and for
+/// both, in either pick order; copied and in place; made in the root, in PB and in PA; the moves
+/// captured or not. The Face box holds each face where its body is shown, within 5 of the side
+/// it was picked near. From the root, A is picked where it is modelled and PA then moves by 100: its
+/// copy stays at x 0…20 and stays there after the edit. Before, OK sent the point where A is now,
+/// taken as a new pick, and the copy moved to x 100…120.
+#[test]
+fn an_unchanged_edit_of_an_untrim_of_moved_parts_changes_nothing() {
+    let a = json!({"body": "A", "point": [4, 2, 0]});
+    let b = json!({"body": "B", "point": [104, 2, 30]});
+    let picks = [vec![&a], vec![&b], vec![&a, &b], vec![&b, &a]];
+    // (made in; how far PA and PB move along x afterwards: a face or hole picked where it is shown
+    // moves by 1 from the component it was picked in, so that it is still under its pick, or so far
+    // that only the pick kept on its body finds it, #41126)
+    for (active, pa, pb) in [("root", 100, 1), ("PB", 2, 1), ("PA", 1, 2), ("root", 100, 100), ("PB", 200, 50)] {
+        for faces in &picks {
+            for (in_place, hole, captured) in
+                [(false, false, true), (false, false, false), (true, false, true), (true, false, false), (false, true, true), (true, true, true)]
+            {
+                if hole && faces.len() > 1 {
+                    continue;
+                }
+                let case = format!("{active} {faces:?} in place {in_place} hole {hole} captured {captured}");
+                let mut s = untrim_parts(active);
+                let mut p = json!({"faces": faces, "in_place": in_place});
+                if hole {
+                    let on_a = faces[0]["body"] == "A";
+                    p["holes"] = if on_a { json!([[15, 10, 0]]) } else { json!([[115, 10, 30]]) };
+                }
+                let id = s.execute("surface.untrim", &p).unwrap_or_else(|e| panic!("{case}: {e}"))["feature"].as_u64().unwrap();
+                untrim_move(&mut s, "PA", json!([pa, 0, 0]), captured);
+                untrim_move(&mut s, "PB", json!([pb, 0, 0]), captured);
+                let (shown, saved) = (untrim_shown(&s), untrim_saved(&s, id));
+                let whole = shown.iter().filter(|(_, m)| m[6] == 40_000_000).count();
+                assert_eq!(whole, faces.len(), "{case}: the moves keep the Untrim's result: {shown:?}");
+                let kind = s.doc.feature(id).unwrap().kind.clone();
+                let (s, held) = untrim_edited(s, id, |d| assert_eq!(d.inputs[1].items.len(), usize::from(hole), "{case}"));
+                assert_eq!(held.len(), faces.len(), "{case}: {held:?}");
+                for (sel, face) in held.iter().zip(faces) {
+                    let Sel::Face { body, point, .. } = sel else { panic!("{case}: {sel:?}") };
+                    assert_eq!(json!(body), face["body"], "{case}");
+                    let from = if body == "A" { f64::from(pa) } else { 100.0 + f64::from(pb) };
+                    assert!((0.0..=5.0).contains(&(point.x - from)), "{case}: {point:?} is not on {body} where it is shown");
+                }
+                assert_eq!(untrim_shown(&s), shown, "{case}");
+                assert_eq!(untrim_saved(&s, id), saved, "{case}");
+                assert_eq!(serde_json::to_value(&s.doc.feature(id).unwrap().kind).unwrap(), serde_json::to_value(&kind).unwrap(), "{case}");
+            }
+        }
+    }
+}
+
+/// An edit of an Untrim made in a part that is turned: the points go out of its frame and back
+/// with rounding, and each face still keeps the frame it was picked in. PA, turned 30° about z,
+/// takes its own A and B, 100 away and picked where it is shown; then PB moves by 1.
+#[test]
+fn an_unchanged_edit_of_an_untrim_in_a_turned_part_keeps_its_picks() {
+    let mut s = untrim_parts("root");
+    s.execute("occurrence.move", &json!({"occurrence": "PA:1", "space": "world", "axis": [0, 0, 1], "angle": "30 deg"})).unwrap();
+    s.execute("component.activate", &json!({"component": "PA"})).unwrap();
+    // (4, 4) on A, turned by 30°
+    let (sin, cos) = (0.5, 3f64.sqrt() / 2.0);
+    let on_a = [4.0 * cos - 4.0 * sin, 4.0 * sin + 4.0 * cos, 0.0];
+    let faces = json!([{"body": "A", "point": on_a}, {"body": "B", "point": [104, 2, 30]}]);
+    let id = s.execute("surface.untrim", &json!({"faces": faces})).unwrap()["feature"].as_u64().unwrap();
+    untrim_move(&mut s, "PB", json!([1, 0, 0]), true);
+    let (shown, saved) = (untrim_shown(&s), untrim_saved(&s, id));
+    assert_eq!(saved.iter().map(|f| f.2).collect::<Vec<_>>(), [false, true]);
+    let (s, held) = untrim_edited(s, id, |_| {});
+    assert_eq!(held.len(), 2);
+    assert_eq!(untrim_shown(&s), shown);
+    assert_eq!(untrim_saved(&s, id), saved);
+}
+
+/// What an edit does change is picked where it is shown, and only that. A untrimmed alone from the
+/// root, PA then moved by 100: with a face of B added, A's copy stays at x 0…20 and B's is made at
+/// 100…120. Untrimmed in place and turned into a copy by the edit, A is copied where it is shown,
+/// at 100…120; a copy turned into an untrim in place makes A itself whole (400), where it is.
+#[test]
+fn an_edit_of_an_untrim_of_a_moved_part_changes_what_it_changes_only() {
+    use crate::dialogs_surface::Surf;
+    let make = |in_place: bool| {
+        let mut s = untrim_parts("root");
+        let p = json!({"face": {"body": "A", "point": [4, 2, 0]}, "in_place": in_place});
+        let id = s.execute("surface.untrim", &p).unwrap()["feature"].as_u64().unwrap();
+        untrim_move(&mut s, "PA", json!([100, 0, 0]), true);
+        (s, id)
+    };
+    // Where the whole squares start along x, with their heights.
+    let whole = |s: &Session| -> Vec<(i64, i64)> {
+        untrim_shown(s).into_iter().filter(|(_, m)| m[6] == 400 * 100_000).map(|(_, m)| (m[0] / 100_000, m[2] / 100_000)).collect()
+    };
+    let turn = |on: bool| {
+        move |d: &mut Dialog| {
+            if let Kind::Surface(Surf::Untrim { in_place, .. }) = &mut d.kind {
+                *in_place = on;
+            }
+        }
+    };
+    let (s, id) = make(false);
+    assert_eq!(whole(&s), [(0, 0)]);
+    let (s, _) = untrim_edited(s, id, |d| {
+        d.inputs[0].items.push(Sel::Face { body: "B".into(), index: 0, point: Vec3::new(104.0, 2.0, 30.0) });
+    });
+    assert_eq!(whole(&s), [(0, 0), (100, 30)], "a face of B added");
+    let (s, id) = make(true);
+    assert_eq!(whole(&s), [(100, 0)]);
+    let (s, _) = untrim_edited(s, id, turn(false));
+    assert_eq!(whole(&s), [(100, 0)], "a copy where A is shown");
+    assert_eq!(s.world_state().unwrap().bodies.len(), 3, "A, B and the copy");
+    let (s, id) = make(false);
+    let (s, _) = untrim_edited(s, id, turn(true));
+    assert_eq!(whole(&s), [(100, 0)], "A itself");
+    assert_eq!(s.world_state().unwrap().bodies.len(), 2);
+}
+
+/// A face an earlier edit moved off its saved point is still the face of an unchanged edit: the top
+/// of a 40 × 20 plate, copied out at z = 10; the plate made 20 high takes the copy to z = 20, with
+/// the part it is in moved by 100 as well, and the edit leaves it there, its point now on the face.
+#[test]
+fn an_unchanged_edit_of_an_untrim_follows_a_face_an_earlier_edit_moved() {
+    for (moved, in_part) in [(false, false), (true, true), (true, false)] {
+        let mut s = solidcraft_engine_app::session();
+        s.execute("component.create", &json!({"name": "Part", "grounded": false})).unwrap();
+        s.execute("solid.box", &json!({"length": 40, "width": 20, "height": 10, "body_name": "Plate", "name": "Plate"})).unwrap();
+        s.execute("component.activate", &json!({"component": if in_part { "Part" } else { "root" }})).unwrap();
+        let made = s.execute("surface.untrim", &json!({"face": {"body": "Plate", "point": [5, 5, 10]}, "outer": true, "body_name": "Top"}));
+        let id = made.unwrap()["feature"].as_u64().unwrap();
+        s.execute("timeline.edit", &json!({"feature": "Plate", "set": {"height": "20"}})).unwrap();
+        if moved {
+            untrim_move(&mut s, "Part", json!([100, 0, 0]), true);
+        }
+        let shown = untrim_shown(&s);
+        let top = shown.iter().find(|(name, _)| name == "Top").unwrap().1;
+        assert_eq!((top[2], top[5], top[6]), (2_000_000, 2_000_000, 80_000_000), "{shown:?}");
+        let (s, held) = untrim_edited(s, id, |_| {});
+        assert!(matches!(held.as_slice(), [Sel::Face { point, .. }] if (point.z - 20.0).abs() < 1e-6), "{held:?}");
+        assert_eq!(untrim_shown(&s), shown, "moved {moved}, made in the part {in_part}");
+        assert_eq!(untrim_saved(&s, id), [("Plate".to_string(), [5_000_000, 5_000_000, 20_000_000], false)]);
+    }
 }
 
 /// #32080: Edit Feature on a pattern of picked faces whose body is in a component moved since it
@@ -6431,11 +6640,11 @@ fn joint_sides_refuse_sketch_curves() {
 
     app.start("joint.create");
     let mut d = app.dialog.clone().unwrap();
-    assert_eq!(d.inputs[0].accept, crate::dialogs_assembly::SNAPS);
+    assert!(d.inputs[0].is_frame());
 
     let sketch_sel = Sel::SketchCurve { id: "l1".into(), sketch: None };
     d.pick(&app.session, sketch_sel);
-    assert!(d.inputs[0].items.is_empty(), "straight sketch curve must be rejected by SNAPS input");
+    assert!(d.inputs[0].items.is_empty(), "straight sketch curve must be rejected by a joint's side");
 }
 
 /// Measure's items take more than the joint-origin kinds (sketch curves among them), so the
@@ -8977,6 +9186,11 @@ fn joint_tool_keeps_angle_unfocused_and_allows_visibility_shortcut_on_selected_b
     h.step(&json!({"key": "v"})).unwrap();
     h.frames(2);
     assert!(!h.app.session.occurrence_hidden(&[occ_a]), "V must show A:1 again");
+    // The row also went into Component 1 (#39314): empty it for the pick in the view.
+    let d = h.app.dialog.as_mut().unwrap();
+    assert_eq!(d.inputs[0].items, vec![Sel::Occurrence { path: vec![occ_a] }]);
+    d.inputs[0].items.clear();
+    d.active = 0;
 
     // 2. Pick Component 1 in the 3D view (Component 2 still missing): Angle must still not steal focus.
     h.app.preferences.value_boxes_in_view = true;
@@ -9446,6 +9660,171 @@ fn snap_of_torus_face_gives_circle_center_at_torus_centre_and_axis() {
     assert!(snap.at.dist(Vec3::new(10.0, 20.0, 30.0)) < 1e-6, "at={:?}", snap.at);
     assert!(snap.z.dist(Vec3::Z) < 1e-6, "z={:?}", snap.z);
     assert!(snap.param.get("circle").is_some(), "param={:?}", snap.param);
+}
+
+/// `two_boxes` with B turned a quarter about X and moved by (50, 20, 10), and the joint origin
+/// `Seat` set on it at (33, 4, 5) while it was still unmoved. That move carries (x, y, z) to
+/// (x + 50, 20 - z, y + 10): B's own origin is at (50, 20, 10), `Seat` at (83, 15, 14), and the Z of
+/// both points along -Y.
+fn turned_b() -> (SolveApp, u64) {
+    let mut app = two_boxes();
+    let b = occ(&app, "B");
+    app.run("joint.origin", json!({"name":"Seat","occurrence":b,"frame":{"origin":[33,4,5],"x":[1,0,0],"z":[0,0,1]}})).unwrap();
+    app.run("occurrence.move", json!({"occurrence":b,"axis":[1,0,0],"angle":"90 deg","origin":[0,0,0]})).unwrap();
+    app.run("occurrence.move", json!({"occurrence":b,"translate":[50,20,10]})).unwrap();
+    (app, b)
+}
+
+/// Align and a joint's side take the same picks for a position with a direction: each one goes
+/// into the field, and is a frame at the same place for both (#39314).
+#[test]
+fn a_joint_side_takes_the_frames_align_takes() {
+    let (mut app, b) = turned_b();
+    app.run("construct.point.vertex", json!({"point": {"vertex": [20, 20, 10]}, "name": "Mark"})).unwrap();
+    let feature = app.session.doc.features.iter().find(|f| f.name == "Mark").map(|f| f.id);
+    let key = |item: &str| solidcraft_engine::origins::key(&[b], item);
+    let face = face_sel(&app.session, Vec3::new(10.0, 10.0, 10.0)).unwrap();
+    let edge = edge_sel(&app.session, Vec3::new(10.0, 0.0, 10.0)).unwrap();
+    let vertex = Sel::Vertex { body: body_of(&edge).unwrap().into(), point: Vec3::new(20.0, 0.0, 10.0) };
+    let turned = Vec3::new(0.0, -1.0, 0.0);
+    app.start("solid.align");
+    let mut align = app.dialog.take().unwrap();
+    crate::dialogs_align::frames::configure(&mut align, true);
+    if let Kind::Align { components, .. } = &mut align.kind {
+        *components = true;
+    }
+    crate::dialogs_align::frames::configure(&mut align, true);
+    align.active = 1;
+    app.start("joint.create");
+    let joint = app.dialog.take().unwrap();
+    for (what, pick, at, z) in [
+        ("a component", Sel::Occurrence { path: vec![b] }, Vec3::new(50.0, 20.0, 10.0), Some(turned)),
+        ("a named joint origin", Sel::JointOrigin { name: "Seat".into() }, Vec3::new(83.0, 15.0, 14.0), Some(turned)),
+        ("a component's origin", Sel::ConstructionPoint { name: key("O"), feature: None }, Vec3::new(50.0, 20.0, 10.0), Some(turned)),
+        ("the design's origin", Sel::Vertex { body: String::new(), point: Vec3::ZERO }, Vec3::ZERO, Some(Vec3::Z)),
+        ("an origin plane", Sel::Plane { name: "XZ".into(), feature: None }, Vec3::ZERO, None),
+        ("a component's plane", Sel::Plane { name: key("XY"), feature: None }, Vec3::new(50.0, 20.0, 10.0), Some(turned)),
+        ("an origin axis", Sel::Axis { name: "X".into(), feature: None }, Vec3::ZERO, Some(Vec3::X)),
+        ("a construction point", Sel::ConstructionPoint { name: "Mark".into(), feature }, Vec3::new(20.0, 20.0, 10.0), Some(Vec3::Z)),
+        ("a face", face, Vec3::new(10.0, 10.0, 10.0), Some(Vec3::Z)),
+        ("an edge", edge, Vec3::new(10.0, 0.0, 10.0), None),
+        ("a vertex", vertex, Vec3::new(20.0, 0.0, 10.0), Some(Vec3::Z)),
+    ] {
+        for (tool, mut d, side) in [("Align", align.clone(), 1), ("Joint", joint.clone(), 0)] {
+            d.pick(&app.session, pick.clone());
+            assert_eq!(d.inputs[side].items, vec![pick.clone()], "{tool} takes {what}");
+            let input = &d.inputs[side];
+            assert!(input.is_frame(), "{tool}");
+            let param = if tool == "Align" {
+                crate::pick_frame::reference(&app, input, &pick).unwrap()
+            } else {
+                let snap = snap_in(&app, input, &pick).unwrap_or_else(|| panic!("{tool} has a frame for {what}"));
+                assert!(snap.at.dist(at) < 1e-9, "{what} is drawn at {:?}", snap.at);
+                snap.param
+            };
+            let s = &app.session;
+            let origin = s.joint_origin_for_alignment(&param).unwrap_or_else(|e| panic!("{tool}, {what}: {e}: {param}"));
+            let m = solidcraft_engine::doc::joints::resolve_for_align(&s.placed_document(), &s.model.state(), &origin, true).unwrap();
+            assert!(Vec3::new(m[3][0], m[3][1], m[3][2]).dist(at) < 1e-6, "{tool}, {what}: {m:?}");
+            if let Some(z) = z {
+                assert!(Vec3::new(m[2][0], m[2][1], m[2][2]).dist(z) < 1e-6, "{tool}, {what}: {m:?}");
+            }
+        }
+    }
+}
+
+/// A joint between a component and a named joint origin on another one: the parts meet at the two
+/// origins with their Z opposite, and both sides on one component are refused, also when one of
+/// them is said by its name alone (#34435).
+#[test]
+fn a_joint_joins_a_component_to_a_named_joint_origin() {
+    let (mut app, b) = turned_b();
+    let a = occ(&app, "A");
+    app.start("joint.create");
+    let mut d = app.dialog.take().unwrap();
+    d.pick(&app.session, Sel::Occurrence { path: vec![b] });
+    assert_eq!(d.active, 1, "on to Component 2");
+    d.pick(&app.session, Sel::JointOrigin { name: "Seat".into() });
+    assert!(apply_commands(&app, &d).unwrap_err().contains("same component"));
+    d.inputs[0].items = vec![Sel::Occurrence { path: vec![a] }];
+    let commands = apply_commands(&app, &d).unwrap();
+    let sent = [&commands[0].1["a"], &commands[0].1["b"]];
+    assert!(sent.contains(&&json!("Seat")), "{commands:?}");
+    assert!(sent.iter().any(|p| p["occurrence"] == a && p["frame"]["origin"] == json!([0.0, 0.0, 0.0])), "{commands:?}");
+    for (command, params) in commands {
+        app.run(&command, params).unwrap();
+    }
+    let seat = origins_world(&app.session).into_iter().find(|(name, _)| name == "Seat").unwrap().1;
+    let v = |[x, y, z, _]: [f64; 4]| Vec3::new(x, y, z);
+    assert!(v(seat[3]).len() < 1e-6, "Seat is on A's origin: {seat:?}");
+    assert!(v(seat[2]).dist(-Vec3::Z) < 1e-6, "its Z against A's: {seat:?}");
+}
+
+/// As-built Joint's Position takes them too, and Edit Joint takes a component where the side
+/// already shows it: the side then sits on the component's own origin.
+#[test]
+fn as_built_and_edit_joint_take_a_component_and_a_joint_origin() {
+    let (mut app, b) = turned_b();
+    let a = occ(&app, "A");
+    app.start("joint.as_built");
+    let mut d = app.dialog.take().unwrap();
+    d.inputs[0].items = ["A", "B"].map(|name| Sel::Body { name: name.into() }).into();
+    d.active = 1;
+    d.pick(&app.session, Sel::JointOrigin { name: "Seat".into() });
+    assert_eq!(d.inputs[1].items, vec![Sel::JointOrigin { name: "Seat".into() }]);
+
+    let sides = json!({"type":"rigid","a":{"occurrence":a,"point":[20,0,10]},"b":{"occurrence":b,"point":[50,20,10]}});
+    let id = app.run("joint.create", sides).unwrap()["joint"].as_u64().unwrap();
+    let mut d = edit_joint(&app, id).unwrap();
+    let shown = Sel::Occurrence { path: vec![a] };
+    assert_eq!(d.inputs[0].items, vec![shown.clone()], "a side on a point shows its component");
+    let kept = apply_commands(&app, &d).unwrap();
+    assert!(kept[0].1.get("a").is_none(), "left as it was: {kept:?}");
+    d.active = 0;
+    d.pick(&app.session, shown);
+    let sent = apply_commands(&app, &d).unwrap();
+    assert_eq!(sent[0].1["a"]["frame"]["origin"], json!([0.0, 0.0, 0.0]), "{sent:?}");
+}
+
+/// With the mouse: the triad of a named joint origin in the view, and the rows of a component and
+/// of a joint origin in the Browser, go into Joint's fields (#34435).
+#[test]
+fn joint_takes_a_clicked_triad_and_browser_rows() {
+    let mut h = crate::scenario::Harness::new();
+    *h.app = two_boxes();
+    h.app.home.open = false;
+    let (a, b) = (occ(&h.app, "A"), occ(&h.app, "B"));
+    // Above B, away from its faces, edges and corners.
+    h.app.run("joint.origin", json!({"name":"Seat","occurrence":b,"frame":{"origin":[40,10,30],"x":[1,0,0],"z":[0,0,1]}})).unwrap();
+    h.app.preferences.browser_components_open = true;
+    h.call("ui.view", json!({"view": "iso"}));
+    h.app.fit_view();
+    h.settle();
+    h.step(&json!({"click": {"world": [40, 10, 30]}})).unwrap();
+    h.frames(2);
+    assert!(!h.app.session.selection.contains(&Sel::JointOrigin { name: "Seat".into() }), "without such a field a click takes no triad");
+    h.app.session.selection.clear();
+
+    h.step(&json!({"start": "joint.create"})).unwrap();
+    h.frames(4);
+    click_row(&mut h, a);
+    let d = h.app.dialog.as_ref().unwrap();
+    assert_eq!(d.inputs[0].items, vec![Sel::Occurrence { path: vec![a] }], "the component's row");
+    assert_eq!(d.active, 1);
+    h.step(&json!({"click": {"world": [40, 10, 30]}})).unwrap();
+    h.frames(4);
+    let seat = Sel::JointOrigin { name: "Seat".into() };
+    assert_eq!(h.app.dialog.as_ref().unwrap().inputs[1].items, vec![seat.clone()], "the triad in the view");
+
+    let d = h.app.dialog.as_mut().unwrap();
+    d.inputs[1].items.clear();
+    d.active = 1;
+    h.app.tree.search.show();
+    h.app.tree.search.text = "Seat".into();
+    h.frames(4);
+    h.step(&json!({"click": {"browser": "Seat"}})).unwrap();
+    h.frames(2);
+    assert_eq!(h.app.dialog.as_ref().unwrap().inputs[1].items, vec![seat], "the joint origin's row");
 }
 
 /// A joint at the middle of a horizontal cylinder needs its axis rather than

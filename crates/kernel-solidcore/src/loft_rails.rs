@@ -136,6 +136,24 @@ pub(crate) fn path_seg_nurbs(s: &crate::PathSeg) -> Result<CurveN<4>> {
     }
 }
 
+/// The exact, oriented part of a curve bounded by a picked body edge.
+pub(crate) fn edge_nurbs(record: &solidcore_record::brep::Brep, index: usize, forward: bool) -> Result<CurveN<4>> {
+    use solidcore_record::brep::Curve;
+    let edge = record.edges.get(index).ok_or_else(|| KernelError::Invalid("an edge reference".into()))?;
+    let mut curve = crate::surface_ruled::base_curve(record, index, true)?;
+    // Lines and conics were already restricted when converted to NURBS.
+    if matches!(edge.curve, Curve::Spline { .. } | Curve::RationalSpline { .. } | Curve::Polyline { .. }) {
+        let [a, b] =
+            solidcore_ops::label::edge_curve_interval(edge).ok_or_else(|| KernelError::Invalid("a loft edge has no curve interval".into()))?;
+        let controls = curve.ctrl.iter().copied().map(hpoint).collect::<Vec<_>>();
+        let (knots, ctrl) = solidcraft_geom::bspline::segment(curve.degree, &curve.knots, &controls, a, b)
+            .map_err(|e| KernelError::Failed(format!("loft edge interval: {e}")))?;
+        curve.knots = knots;
+        curve.ctrl = ctrl.into_iter().map(array).collect();
+    }
+    if forward { normalized(&curve) } else { reverse_curve(&curve) }
+}
+
 /// Split a homogeneous NURBS curve at the midpoint of its parameter range into two exact halves
 /// normalized onto `[0, 1]`: how a 3D section whose pieces are each a run halves its longest.
 pub(crate) fn split_curve_half(c: &CurveN<4>) -> Result<(CurveN<4>, CurveN<4>)> {
@@ -332,7 +350,9 @@ impl RailedRows {
                 }
                 found.unwrap_or(false)
             }
-            Err(KernelError::Failed(why)) => why.contains(solidcore_ops::sweep::WALLS_CROSS),
+            Err(KernelError::Failed(why) | KernelError::Invalid(why)) => {
+                [solidcore_ops::sweep::WALLS_CROSS, solidcore_ops::sweep::WALLS_CROSS_AT_END].iter().any(|cross| why.contains(cross))
+            }
             Err(_) => false,
         };
         if !crossed {
@@ -740,11 +760,27 @@ fn railed_ending(
         } else {
             // Each of `stations` turned about `about`, or about the loft's direction there.
             let turned = |stations: &[(f64, Guided)], about: Option<Vec3>| -> Result<Vec<Vec<CurveN<4>>>> {
+                let station_at = |v: f64, g: &Guided| {
+                    let (mid, dir) = middle(v)?;
+                    moved(&g.station, &g.pairs, (mid, about.unwrap_or(dir)), fit, size, &planes)
+                };
                 stations
                     .iter()
                     .map(|(v, g)| {
-                        let (mid, dir) = middle(*v)?;
-                        moved(&g.station, &g.pairs, (mid, about.unwrap_or(dir)), fit, size, &planes)
+                        station_at(*v, g).or_else(|refused| {
+                            // Where the rails cross, the guided points and the rails are each at
+                            // one point, and a station right there has no chord to size it by. It
+                            // is the mean of the two a little to each side, where they agree: rails
+                            // that only touch turn the station over there, and stay refused (#42908).
+                            if !matches!(g.pairs.as_slice(), [(p1, q1), (p2, q2)] if p1.dist(*p2) <= tol && q1.dist(*q2) <= tol) {
+                                return Err(refused);
+                            }
+                            let beside = |step: f64| {
+                                let w = v + step * (v1 - v0);
+                                station_at(w, &guided((w - v0) / (v1 - v0), &mut start.clone())?)
+                            };
+                            mean_station(&beside(-BESIDE_CROSSING)?, &beside(BESIDE_CROSSING)?, 10.0 * tol).ok_or(refused)
+                        })
                     })
                     .collect()
             };
@@ -834,6 +870,23 @@ fn largest_step(ends: &[(&Anchor, &Anchor)], stations: &[(f64, Guided)], normal:
     }
     all.push(section(a1, b1));
     solidcore_ops::sweep::railed::loft_stations_step(&all, normal.into()).unwrap_or(0.0)
+}
+
+/// How far to each side of a crossing of the rails, as a fraction of the span, the stations are
+/// taken that the one at the crossing is the mean of.
+const BESIDE_CROSSING: f64 = 1e-4;
+
+/// The mean of the stations `a` and `b`, control point by control point; none where some control
+/// points of the two lie more than `apart` from each other.
+fn mean_station(a: &[CurveN<4>], b: &[CurveN<4>], apart: f64) -> Option<Vec<CurveN<4>>> {
+    a.iter()
+        .zip(b)
+        .map(|(a, b)| {
+            let near = points(a).0.iter().zip(points(b).0).all(|(p, q)| p.dist(q) <= apart);
+            let ctrl = a.ctrl.iter().zip(&b.ctrl).map(|(p, q)| [0, 1, 2, 3].map(|i| 0.5 * (p[i] + q[i]))).collect();
+            near.then(|| CurveN { degree: a.degree, knots: a.knots.clone(), ctrl })
+        })
+        .collect()
 }
 
 /// The stations of the span between the sections `ends` (their normals `normals`), as `turned`

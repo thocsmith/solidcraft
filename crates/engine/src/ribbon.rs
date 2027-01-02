@@ -78,7 +78,7 @@ pub const SECTIONS: &[Section] = &[
         tab: "DRAWING ANNOTATE",
         panel: "SYMBOLS",
         promoted: 4,
-        ids: &["drawing.centre_mark", "drawing.centre_line", "drawing.surface_texture", "drawing.weld"],
+        ids: &["drawing.centre_mark", "drawing.centre_line", "drawing.surface_texture", "drawing.weld", "drawing.edge_indication"],
     },
     Section {
         tab: "DRAWING ANNOTATE",
@@ -313,6 +313,7 @@ pub const SECTIONS: &[Section] = &[
             "contact.check",
             "inspect.overhang",
             "inspect.compare",
+            "inspect.check_body",
             "inspect.socket_reach",
             "inspect.thickness",
         ],

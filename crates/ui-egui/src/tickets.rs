@@ -101,7 +101,7 @@ pub enum Outcome {
     /// The draft is on the server with its files, and its page opened in the browser (its
     /// address, to open again).
     Opened(String),
-    /// The server could not be reached: the report waits in the queue (why).
+    /// The server could not be reached or can't take it now: the report waits in the queue (why).
     Queued(String),
     /// The server refused it, or something else went wrong (why).
     Failed(String),
@@ -109,6 +109,15 @@ pub enum Outcome {
     /// The same report went to the server within [`REPEAT_WINDOW_MS`]: nothing was sent, and its
     /// draft's page is offered instead (#21201).
     AlreadySent(String),
+}
+
+/// Why a report did not get through, for a failure that a later try may not meet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Unsent {
+    /// No answer from the server.
+    Unreachable,
+    /// The server answered that it can't take it now.
+    Busy,
 }
 
 /// How long a report that reached the server is offered again instead of being sent twice.
@@ -137,6 +146,8 @@ pub fn same_report(report: &payload::Outgoing) -> String {
 pub struct Tickets {
     pub sending: Option<Sending>,
     pub outcome: Option<Outcome>,
+    /// Set with an `outcome` of `Queued`, or of `Failed` when the report could not be kept either.
+    pub unsent: Option<Unsent>,
     /// The report `sending` and `outcome` belong to (`ticket::TicketDraft::id`; 0: an agent's or
     /// a queued one), and the last such id given out.
     pub owner: u64,
@@ -310,6 +321,7 @@ fn start(app: &mut SolveApp, mut report: payload::Outgoing, folder: Option<PathB
     report.files.retain(|f| !f.bytes.is_empty());
     report.filed = None;
     app.tickets.last = Some(report.clone());
+    app.tickets.unsent = None;
     let total = 1 + report.files.iter().map(|f| f.bytes.len()).sum::<usize>();
     log(app, format!("sending \"{}\" with {} attachment(s)", report.ticket["title"].as_str().unwrap_or_default(), report.files.len()));
     app.tickets.sending = Some(Sending {
@@ -346,9 +358,10 @@ pub fn queued(app: &SolveApp) -> usize {
     waiting(app).len() + app.tickets.memory_queue.len()
 }
 
-/// The server could not be reached: keep the report until the person sends it again.
-fn keep_for_later(app: &mut SolveApp, s: Sending, why: String) {
-    log(app, format!("could not reach the server ({why}); the report is kept"));
+/// The report did not get through: keep it until the person sends it again.
+fn keep_for_later(app: &mut SolveApp, s: Sending, unsent: Unsent, why: String) {
+    app.tickets.unsent = Some(unsent);
+    log(app, format!("not sent ({why}); keeping the report"));
     let Sending { report, folder, .. } = s;
     match (folder, app.tickets.queue_dir.clone()) {
         // It came from the queue: it is still there, and Retry sends it from there.
@@ -467,7 +480,7 @@ fn tick_send(app: &mut SolveApp) {
     let value = match api::answer(reply) {
         Ok(v) => v,
         // No answer: the same step once more on a new connection, then the report waits.
-        Err(api::Failure::Offline(why)) if !s.again => {
+        Err(api::Failure::Offline(why) | api::Failure::Busy(why)) if !s.again => {
             log(app, format!("no answer to {} ({why}); trying once more", s.asked));
             s.again = true;
             app.tickets.sending = Some(s);
@@ -475,7 +488,11 @@ fn tick_send(app: &mut SolveApp) {
         }
         Err(api::Failure::Offline(why)) => {
             let why = format!("{why} (at {})", s.asked);
-            return keep_for_later(app, s, why);
+            return keep_for_later(app, s, Unsent::Unreachable, why);
+        }
+        Err(api::Failure::Busy(why)) => {
+            let why = format!("{why} (at {})", s.asked);
+            return keep_for_later(app, s, Unsent::Busy, why);
         }
         // A draft's upload token gone stale: the draft expired.
         Err(api::Failure::SignedOut) => return fail(app, &s, "the report's draft expired on the server (HTTP 401)".into()),

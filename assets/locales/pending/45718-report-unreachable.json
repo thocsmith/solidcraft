@@ -1,0 +1,14 @@
+{
+  "en": { "report.unreachable": "The server couldn't be reached.", "report.server_busy": "The server can't take reports right now." },
+  "ar": { "report.unreachable": "تعذّر الوصول إلى الخادم.", "report.server_busy": "لا يستطيع الخادم استقبال التقارير حاليًا." },
+  "de": { "report.unreachable": "Der Server war nicht erreichbar.", "report.server_busy": "Der Server kann gerade keine Berichte annehmen." },
+  "es": { "report.unreachable": "No se ha podido conectar con el servidor.", "report.server_busy": "El servidor no puede recibir informes en este momento." },
+  "eu": { "report.unreachable": "Ezin izan da zerbitzarira konektatu.", "report.server_busy": "Zerbitzariak ezin du orain txostenik jaso." },
+  "fr": { "report.unreachable": "Impossible de joindre le serveur.", "report.server_busy": "Le serveur ne peut pas recevoir de rapports pour le moment." },
+  "he": { "report.unreachable": "לא ניתן היה להגיע לשרת.", "report.server_busy": "השרת לא יכול לקבל דיווחים כרגע." },
+  "ja": { "report.unreachable": "サーバーに接続できませんでした。", "report.server_busy": "現在、サーバーは報告を受け付けられません。" },
+  "ko": { "report.unreachable": "서버에 연결할 수 없습니다.", "report.server_busy": "지금은 서버가 보고를 받을 수 없습니다." },
+  "pl": { "report.unreachable": "Nie można połączyć się z serwerem.", "report.server_busy": "Serwer nie może teraz przyjmować zgłoszeń." },
+  "vi": { "report.unreachable": "Không thể kết nối tới máy chủ.", "report.server_busy": "Máy chủ hiện không thể nhận báo cáo." },
+  "zh": { "report.unreachable": "无法连接到服务器。", "report.server_busy": "服务器目前无法接收报告。" }
+}

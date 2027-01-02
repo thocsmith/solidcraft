@@ -348,6 +348,41 @@ fn a_model_that_stays_out_says_why_in_a_few_words() {
     );
 }
 
+/// A template of parts placed elsewhere can fail where the parts made from it come in: "holder"
+/// maps the pin a hundred orders of magnitude too large, and "part" maps "holder" as much smaller.
+/// The model has its one pin, so nothing of it is missing, and what the template lost is still said.
+/// A solid that "part" itself loses is counted.
+#[test]
+fn a_model_counts_what_its_placed_parts_lost_and_only_names_what_a_template_did() {
+    let pin = solidcraft_kernel::box_solid(Vec3::ZERO, Vec3::new(1.0, 1.0, 5.0)).unwrap();
+    let step =
+        solidcraft_kernel::step_export_bodies(&[solidcraft_kernel::ExportBody { name: "pin".into(), body: &pin, color: None }], &Default::default())
+            .unwrap();
+    let id = |kind: &str| step.lines().find(|l| l.contains(&format!("={kind}("))).and_then(|l| l.split('=').next()).unwrap().to_string();
+    let (shape, context, definition) = (id("ADVANCED_BREP_SHAPE_REPRESENTATION"), id("PRODUCT_CONTEXT"), id("PRODUCT_DEFINITION_CONTEXT"));
+    let mut more = String::from("#9000=CARTESIAN_POINT('',(0.,0.,0.));\n#9001=AXIS2_PLACEMENT_3D('',#9000,$,$);\n");
+    more += &format!("#9002=REPRESENTATION_MAP(#9001,{shape});\n#9003=REPRESENTATION_MAP(#9001,#9014);\n");
+    more += "#9004=CARTESIAN_TRANSFORMATION_OPERATOR_3D('','',$,$,#9000,1.E100,$);\n#9005=MAPPED_ITEM('',#9002,#9004);\n";
+    more += "#9006=CARTESIAN_TRANSFORMATION_OPERATOR_3D('','',$,$,#9000,1.E-100,$);\n#9007=MAPPED_ITEM('',#9003,#9006);\n";
+    more += "#9008=MANIFOLD_SOLID_BREP('lost',#9009);\n#9009=CLOSED_SHELL('',());\n";
+    for (n, name, items) in [(9010, "holder", "#9005,"), (9020, "part", "#9007,LOST"), (9030, "assembly", "")] {
+        more += &format!("#{n}=PRODUCT('{name}','{name}','',({context}));\n#{}=PRODUCT_DEFINITION_FORMATION('','',#{n});\n", n + 1);
+        more += &format!("#{}=PRODUCT_DEFINITION('design','',#{},{definition});\n", n + 2, n + 1);
+        more += &format!("#{}=PRODUCT_DEFINITION_SHAPE('','',#{});\n#{}=SHAPE_REPRESENTATION('{name}',({items}#9001),$);\n", n + 3, n + 2, n + 4);
+        more += &format!("#{}=SHAPE_DEFINITION_REPRESENTATION(#{},#{});\n", n + 5, n + 3, n + 4);
+    }
+    more += "#9040=NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','part:1','',#9032,#9022,$);\nENDSEC;\nEND-ISO";
+    let text = step.replace("ENDSEC;\nEND-ISO", &more);
+    let template = "x.step: a template of parts placed elsewhere not imported (";
+    for (lost, first) in [("", None), ("#9008,", Some("x.step: 1 of 2 solids not imported ("))] {
+        let (meshes, warnings) = step_model_meshes(&text.replace("LOST", lost), "x.step", &mut (0, 0)).unwrap();
+        assert_eq!(meshes.len(), 1, "{lost}: {warnings:?}");
+        let expected: Vec<&str> = first.into_iter().chain([template]).collect();
+        assert_eq!(warnings.len(), expected.len(), "{lost}: {warnings:?}");
+        assert!(warnings.iter().zip(&expected).all(|(w, start)| w.starts_with(start)), "{lost}: {warnings:?}");
+    }
+}
+
 #[test]
 fn curved_outlines_and_circular_cutouts_make_an_annular_board() {
     let source = r#"(kicad_pcb (general (thickness 1.6))
@@ -399,6 +434,147 @@ fn a_kicad_5_boards_rounded_corners_are_arcs_of_its_outline() {
       (gr_arc (start 2 2) (end 0 2) (angle 0) (layer Edge.Cuts)))"#;
     let board = parse_kicad_board(flat.as_bytes(), "flat.kicad_pcb").unwrap();
     assert!(board.warnings.iter().any(|w| w.contains("angle")), "{:?}", board.warnings);
+}
+
+/// KiCad 10 gives a rectangle round corners with `(radius r)` and writes an arc in a polygon's
+/// outline among its points, without its ends as points. Both are exact arcs of the board's outline,
+/// in a footprint too. The areas are worked out by hand, and KiCad 10.0.8's own board statistics
+/// agree for these boards (1478.5, 1306.8, 706.8, 353.4, 192.3 and 198.1 mm2): a round corner of
+/// radius r takes (1 - pi / 4) r^2 off a square one.
+#[test]
+fn round_corners_of_rectangles_and_arcs_of_polygons_are_arcs_of_the_outline() {
+    let corner = |r: f64| (1.0 - std::f64::consts::FRAC_PI_4) * r * r;
+    let disc = |r: f64| std::f64::consts::PI * r * r;
+    let fp = |at: &str, layer: &str, item: &str| format!(r#"(footprint "t:t" (layer "{layer}") (at {at}) ({item} (layer "Edge.Cuts")))"#);
+    let gr = |item: &str| format!(r#"({item} (layer "Edge.Cuts"))"#);
+    let quarter = "(arc (start 140 80) (mid 147.071068 82.928932) (end 150 90))";
+    let in_footprint = "fp_poly (pts (xy -10 -5) (arc (start 7 -5) (mid 9.12132 -4.12132) (end 10 -2)) (xy 10 5) (xy -10 5))";
+    for (name, item, area, arcs) in [
+        ("rectangle", gr("gr_rect (start 100 80) (end 150 110) (radius 5)"), 1500.0 - 4.0 * corner(5.0), 4),
+        ("rectangle drawn backwards", gr("gr_rect (start 150 110) (end 100 80) (radius 5)"), 1500.0 - 4.0 * corner(5.0), 4),
+        // KiCad takes at most half the shorter side, and no negative radius.
+        ("radius too large", gr("gr_rect (start 100 80) (end 150 110) (radius 20)"), 1500.0 - 4.0 * corner(15.0), 4),
+        ("radius below zero", gr("gr_rect (start 100 80) (end 150 110) (radius -5)"), 1500.0, 0),
+        // Its height comes out as 2.8000000000000114, a hair over twice the radius.
+        ("slot", gr("gr_rect (start 242.1 193.5) (end 261.2 196.3) (radius 1.4)"), 19.1 * 2.8 - 4.0 * corner(1.4), 4),
+        ("square as a circle", gr("gr_rect (start 100 80) (end 130 110) (radius 15)"), disc(15.0), 1),
+        ("polygon", gr(&format!("gr_poly (pts (xy 100 80) {quarter} (xy 150 110) (xy 100 110))")), 1500.0 - corner(10.0), 1),
+        (
+            "ends given again",
+            gr(&format!("gr_poly (pts (xy 100 80) (xy 140 80) {quarter} (xy 150 90) (xy 150 110) (xy 100 110))")),
+            1500.0 - corner(10.0),
+            1,
+        ),
+        ("one arc", gr("gr_poly (pts (xy 100 80) (arc (start 100 110) (mid 115 95) (end 100 80)))"), disc(15.0) / 2.0, 1),
+        (
+            "arcs only",
+            gr("gr_poly (pts (arc (start 100 80) (mid 115 95) (end 100 110)) (arc (start 100 110) (mid 85 95) (end 100 80)))"),
+            disc(15.0),
+            1,
+        ),
+        ("turned footprint", fp("100 100 30", "F.Cu", "fp_rect (start -10 -5) (end 10 5) (radius 3)"), 200.0 - 4.0 * corner(3.0), 4),
+        ("footprint on the back", fp("100 100 30", "B.Cu", "fp_rect (start -10 -5) (end 10 5) (radius 3)"), 200.0 - 4.0 * corner(3.0), 4),
+        ("polygon in a turned footprint", fp("100 100 30", "F.Cu", in_footprint), 200.0 - corner(3.0), 1),
+    ] {
+        let source = format!("(kicad_pcb (general (thickness 1.6)) {item})");
+        let board = parse_kicad_board(source.as_bytes(), "round.kicad_pcb").unwrap();
+        assert_eq!(board.warnings, Vec::<String>::new(), "{name}");
+        let [outline] = board.outline_profiles.as_slice() else { panic!("{name}: {} outlines", board.outline_profiles.len()) };
+        let found = outline.signed_area().abs();
+        // The file's own six decimals for an arc's middle move the area by less than this.
+        assert!((found - area).abs() < 1e-3, "{name}: area {found}, not {area}");
+        assert_eq!(outline.segs.iter().filter(|s| matches!(s, Seg2::Arc { .. })).count(), arcs, "{name}: {outline:?}");
+    }
+    // The round corner is the one KiCad shows: in the footprint its centre is (7, -2), Y down, which
+    // a turn of 30 degrees about (100, 100) takes to this place, Y up.
+    let source = format!("(kicad_pcb (general (thickness 1.6)) {})", fp("100 100 30", "F.Cu", in_footprint));
+    let board = parse_kicad_board(source.as_bytes(), "round.kicad_pcb").unwrap();
+    let centre = board.outline_profiles[0].segs.iter().find_map(|s| if let Seg2::Arc { center, .. } = s { Some(*center) } else { None }).unwrap();
+    let (s, c) = (0.5, 3.0_f64.sqrt() / 2.0);
+    let expected = Vec2::new(100.0 + 7.0 * c - 2.0 * s, -100.0 + 7.0 * s + 2.0 * c);
+    assert!(centre.dist(expected) < 1e-4, "{centre:?}, not {expected:?}");
+}
+
+/// The arcs of a board's polygons share one limit on the points they are drawn with. Past it an arc is
+/// drawn through its three points, and its exact outline stays whole.
+#[test]
+fn polygon_arcs_past_the_boards_limit_are_drawn_through_three_points() {
+    let source = "(gr_poly (pts (xy 0 0) (arc (start 8 0) (mid 9.414214 0.585786) (end 10 2)) (xy 10 5)))";
+    let expr = Parser { tokens: tokenize(source).unwrap(), next: 0, nodes: 0 }.expression(0).unwrap();
+    let mut left = 1;
+    let (fine, _) = poly_outline(&expr, &mut left).unwrap();
+    assert_eq!(left, 0);
+    assert!(fine.len() > 8, "{fine:?}");
+    let (coarse, outline) = poly_outline(&expr, &mut left).unwrap();
+    assert_eq!(coarse, [[0.0, 0.0], [8.0, 0.0], [9.414214, 0.585786], [10.0, 2.0], [10.0, 5.0]]);
+    assert!(outline.unwrap().segs.iter().any(|s| matches!(s, Seg2::Arc { .. })));
+}
+
+/// Rectangles with round corners draw on the same limit as the polygons. Past it a corner is drawn
+/// through its two ends and its middle, a full circle with eight points, and the exact outline stays whole.
+#[test]
+fn round_corners_past_the_boards_limit_are_drawn_through_three_points() {
+    let drawn = |source: &str, left: &mut usize| {
+        let expr = Parser { tokens: tokenize(source).unwrap(), next: 0, nodes: 0 }.expression(0).unwrap();
+        parse_graphic("gr_rect", &expr, &mut Vec::new(), left).unwrap()
+    };
+    let arcs = |stroke: &KicadStroke| stroke.outline.as_ref().unwrap().segs.iter().filter(|s| matches!(s, Seg2::Arc { .. })).count();
+    let rectangle = r#"(gr_rect (start 0 0) (end 50 30) (radius 5) (layer "F.SilkS"))"#;
+    let mut left = 1_000;
+    let fine = drawn(rectangle, &mut left);
+    assert!(fine.points.len() > 100, "{}", fine.points.len());
+    assert_eq!(left, 1_000 - fine.points.len());
+    left = 0;
+    let coarse = drawn(rectangle, &mut left);
+    assert_eq!((coarse.points.len(), arcs(&coarse)), (12, 4), "{:?}", coarse.points);
+    // A corner fills two triangles of its 5 x 5 square, each with two sides of 5 at 45 degrees.
+    let twice_area: f64 = coarse.points.iter().zip(coarse.points.iter().cycle().skip(1)).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum();
+    let expected = 1500.0 - 4.0 * 25.0 * (1.0 - std::f64::consts::FRAC_1_SQRT_2);
+    assert!((twice_area.abs() / 2.0 - expected).abs() < 1e-9, "{} not {expected}", twice_area.abs() / 2.0);
+    let circle = drawn(r#"(gr_rect (start 0 0) (end 30 30) (radius 15) (layer "F.SilkS"))"#, &mut left);
+    assert_eq!((circle.points.len(), arcs(&circle)), (8, 1), "{:?}", circle.points);
+}
+
+/// A 50 x 30 board with round corners of 5 and a 10 x 10 cut-out with round corners of 2 is one
+/// exact solid: 1500 - 100 mm2 less the corners of the first and with those of the second.
+#[test]
+fn a_board_with_round_corners_and_a_round_cornered_cutout_is_one_exact_solid() {
+    let source = r#"(kicad_pcb (general (thickness 1.6))
+      (gr_rect (start 100 80) (end 150 110) (radius 5) (layer "Edge.Cuts"))
+      (gr_rect (start 110 90) (end 120 100) (radius 2) (layer "Edge.Cuts")))"#;
+    let board = parse_kicad_board(source.as_bytes(), "rounded.kicad_pcb").unwrap();
+    let (bodies, _, notes) = board_bodies(&board, 1.6, false).unwrap();
+    assert_eq!(notes, Vec::<String>::new());
+    let [body] = bodies.as_slice() else { panic!("{} bodies", bodies.len()) };
+    let volume = solidcraft_kernel::measure(body).unwrap().volume;
+    let expected = 1.6 * (1400.0 - (4.0 - std::f64::consts::PI) * (25.0 - 4.0));
+    assert!((volume - expected).abs() < 1e-6, "{volume}, not {expected}");
+}
+
+/// Silkscreen, copper, a zone's fill and a solder mask opening keep round corners and arcs too.
+#[test]
+fn round_corners_and_polygon_arcs_are_drawn_on_every_layer() {
+    let pi = std::f64::consts::PI;
+    let rounded = 50.0 - (4.0 - pi) * 4.0;
+    let polygon = 50.0 - (1.0 - pi / 4.0) * 4.0;
+    let pts = "(pts (xy 5 5) (arc (start 13 5) (mid 14.414214 5.585786) (end 15 7)) (xy 15 10) (xy 5 10))";
+    for layer in ["F.SilkS", "F.Cu"] {
+        let filled = drawing_area(layer, "gr_rect (start 5 5) (end 15 10) (radius 2) (stroke (width 0) (type solid)) (fill yes)");
+        assert!((filled - rounded).abs() < 0.02, "{layer}: {filled}, not {rounded}");
+        // A line along a smooth outline covers its length times its width.
+        let drawn = drawing_area(layer, "gr_rect (start 5 5) (end 15 10) (radius 2) (stroke (width 0.2) (type solid)) (fill no)");
+        let expected = (30.0 - 16.0 + 4.0 * pi) * 0.2;
+        assert!((drawn - expected).abs() < 0.01, "{layer}: {drawn}, not {expected}");
+        let found = drawing_area(layer, &format!("gr_poly {pts} (stroke (width 0) (type solid)) (fill yes)"));
+        assert!((found - polygon).abs() < 0.02, "{layer}: {found}, not {polygon}");
+    }
+    let zone = drawing_area("F.Cu", &format!(r#"zone (net 1) (filled_polygon (layer "F.Cu") {pts})"#));
+    assert!((zone - polygon).abs() < 0.02, "zone: {zone}, not {polygon}");
+    for (item, expected) in [("gr_rect (start 5 5) (end 15 10) (radius 2)".to_string(), rounded), (format!("gr_poly {pts}"), polygon)] {
+        let item = format!(r#"({item} (stroke (width 0)) (fill yes) (layer "F.Mask"))"#);
+        let opening = solder_mask_analytic_opening(&item, KicadHoles::None, "F.Mask", &solder_mask_import(&item, KicadHoles::None));
+        assert!((opening - expected).abs() < 1e-3, "mask: {opening}, not {expected}");
+    }
 }
 
 #[test]
@@ -1639,6 +1815,40 @@ fn a_missing_model_keeps_the_other_models_of_its_footprint() {
         "the missing model is reported: {:?}",
         imported.feature.warnings
     );
+}
+
+/// A model whose Show box is off in KiCad stays out, without a warning, whichever way the file
+/// writes it: `(hide yes)`, or `hide` alone in older files. `(hide no)` is a shown model.
+#[test]
+fn a_model_switched_off_in_its_footprint_stays_out() {
+    let source = r#"(kicad_pcb (general (thickness 1.6))
+      (gr_rect (start 0 0) (end 30 10) (layer "Edge.Cuts"))
+      (footprint "two" (at 5 5) (layer "F.Cu") (property "Reference" "J1")
+        (model "low.wrl" (hide no) (offset (xyz 0 0 0)))
+        (model "tall.wrl" (hide yes) (offset (xyz 0 0 0))))
+      (footprint "older" (at 15 5) (layer "F.Cu") (property "Reference" "J2")
+        (model "tall.wrl" hide (offset (xyz 0 0 0)))
+        (model "low.wrl" (offset (xyz 0 0 0))))
+      (footprint "off" (at 25 5) (layer "F.Cu") (property "Reference" "J3")
+        (model "tall.wrl" (hide yes) (scale (xyz 0 1 1)))))"#;
+    let mut asked = Vec::new();
+    let mut load = |path: &str| {
+        asked.push(path.to_string());
+        Ok(KicadModelFile {
+            path: path.to_string(),
+            bytes: br#"#VRML V2.0 utf8
+      Shape { geometry Box { size 2 2 2 } }"#
+                .to_vec(),
+        })
+    };
+    let imported = read_kicad(source.as_bytes(), "board.kicad_pcb", &KicadOptions::default(), &mut load).unwrap();
+    assert_eq!(asked, ["low.wrl"], "a switched-off model's file is not read");
+    assert_eq!(imported.plan.slots, ["low"]);
+    let places: Vec<Option<&str>> = imported.plan.places.iter().map(|p| p.name.as_deref()).collect();
+    assert_eq!(places, [Some("J1"), Some("J2")], "the shown model of each footprint, and nothing for the one with none");
+    assert!(imported.feature.warnings.is_empty(), "{:?}", imported.feature.warnings);
+    let board = parse_kicad_board(source.as_bytes(), "board.kicad_pcb").unwrap();
+    assert_eq!(board.footprints.iter().map(|f| f.models.len()).collect::<Vec<_>>(), [1, 1, 0], "every footprint is kept");
 }
 
 /// A footprint that names both formats of one model (`….wrl` and `….step`) has one model: the
@@ -3531,6 +3741,7 @@ fn a_track_is_round_at_its_ends_and_corners() {
 fn track_legs_that_continue_each_other_are_one_trace() {
     let track = |a: [f64; 2], b: [f64; 2], width: f64, layer: &str| KicadStroke {
         circular: None,
+        outline: None,
         layer: layer.to_string(),
         points: vec![a, b],
         closed: false,
@@ -4575,6 +4786,7 @@ fn outline_strokes_charge_the_segment_limit_before_appending() {
     let mut out = vec![line; MAX_OUTLINE_SEGMENTS - 2];
     let stroke = KicadStroke {
         circular: None,
+        outline: None,
         layer: "Edge.Cuts".into(),
         points: vec![[0.0, 0.0], [2.0, 1.0], [3.0, 4.0]],
         closed: true,
@@ -4608,6 +4820,11 @@ fn outline_strokes_charge_the_segment_limit_before_appending() {
         assert_eq!(limited.len(), MAX_OUTLINE_SEGMENTS);
         assert_eq!(&limited[MAX_OUTLINE_SEGMENTS - expected.len()..], expected.as_slice());
     }
+    let exact = Loop2::polygon(&[Vec2::ZERO, Vec2::new(2.0, 1.0), Vec2::new(3.0, 4.0)]);
+    let rounded = KicadStroke { outline: Some(exact), ..open };
+    let mut limited = vec![line; MAX_OUTLINE_SEGMENTS - 2];
+    assert!(push_stroke_segments(&rounded, &m, &mut limited).is_err());
+    assert_eq!(limited.len(), MAX_OUTLINE_SEGMENTS - 2);
 }
 
 /// A board that is a link beside its project, in the other case: the folder's listing holds

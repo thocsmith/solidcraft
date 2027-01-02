@@ -158,6 +158,8 @@ thread_local! {
     static TIE_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Where each symbol was drawn last (screen), what a press picks.
     static DRAWN: RefCell<Vec<Drawn>> = const { RefCell::new(Vec::new()) };
+    /// `DRAWN` of the other views ([`crate::per_view`]).
+    static DRAWN_KEPT: RefCell<crate::per_view::Kept<Drawn>> = const { RefCell::new(crate::per_view::Kept::new()) };
 }
 
 /// One symbol as it was drawn last (screen).
@@ -696,6 +698,11 @@ pub(crate) fn drawn_glow(id: u64) -> bool {
     DRAWN.with(|d| d.borrow().iter().any(|drawn| drawn.id == id && drawn.glow))
 }
 
+/// The symbols are those view `to` drew ([`crate::per_view`]).
+pub(crate) fn turn_view(from: crate::per_view::View, to: crate::per_view::View) {
+    crate::per_view::turn(&DRAWN, &DRAWN_KEPT, from, to);
+}
+
 /// The symbol drawn last under `at` (screen), the top one where symbols overlap.
 fn symbol_at(at: Pos2) -> Option<Drawn> {
     DRAWN.with(|d| d.borrow().iter().rev().find(|drawn| drawn.ink.expand(3.0).contains(at)).copied())
@@ -893,6 +900,9 @@ pub(crate) fn draw(app: &SolveApp, painter: &egui::Painter, proj: &Proj) {
     // hidden from its row's eye (W18): the ids into a set once per frame, so the check stays flat
     let hidden: std::collections::HashSet<u64> = app.session.visibility.hidden_weld_symbols.iter().copied().collect();
     let aside = app.session.welds_put_aside();
+    // hidden with all its parts (#46200), but for the weld the panel has open
+    let gone = crate::hidden_welds::with_their_parts(&app.session);
+    let edits = live.as_ref().map(|(id, ..)| *id);
     // while the view moves, each symbol keeps its place by its arrow
     let mut kept = app.viewport.weld_symbols.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let ctx = painter.ctx();
@@ -906,11 +916,10 @@ pub(crate) fn draw(app: &SolveApp, painter: &egui::Painter, proj: &Proj) {
     // the ink of the symbols drawn so far this frame
     let mut taken: Vec<egui::Rect> = Vec::new();
     let welds = worked(app);
-    // a suppressed weld's symbol, one hidden on its own (W18), and one put aside with its part, is not drawn
-    let away = |w: &Shown| w.suppressed || hidden.contains(&w.id) || aside.contains(&w.id);
+    // a suppressed weld's symbol, one hidden on its own (W18) or with its parts, and one put aside with its part, is not drawn
+    let away = |w: &Shown| w.suppressed || hidden.contains(&w.id) || aside.contains(&w.id) || (gone.contains(&w.id) && edits != Some(w.id));
     // the welds whose arrows start from another's symbol (W51), after that one's id; while the panel edits one of the
     // two, each has its own
-    let edits = live.as_ref().map(|(id, ..)| *id);
     let mut joined: Vec<(u64, &Shown)> = Vec::new();
     for w in welds.iter().filter(|w| w.with.is_some() && !away(w) && edits != Some(w.id)) {
         if let Some(host) = welds.iter().find(|host| w.joins(host) && !away(host) && edits != Some(host.id)) {

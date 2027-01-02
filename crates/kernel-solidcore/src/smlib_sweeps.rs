@@ -45,21 +45,11 @@ pub(crate) fn pieces<'a>(loops: impl IntoIterator<Item = &'a NumberedLoop>) -> V
         .collect()
 }
 
-/// The pieces of `joined` (`drawn` with collinear lines joined): outer loop, then holes, each
-/// joined line named by the first line drawn under it.
+/// The pieces of `joined` (`drawn` with its ends put together and collinear lines joined): outer
+/// loop, then holes, each named by the segment as drawn that it stands for, a joined line by the
+/// first line drawn under it.
 pub(crate) fn region_pieces(joined: &NumberedRegion, drawn: &NumberedRegion) -> Vec<Piece> {
-    let firsts: Vec<Seg2> = drawn.loops().flat_map(|l| l.lp.segs.iter().copied()).collect();
-    pieces(joined.loops())
-        .into_iter()
-        .map(|mut x| {
-            if x.numbers.len() > 1
-                && let Some(first) = firsts.iter().find(|d| d.start() == x.seg.start())
-            {
-                x.drawn = *first;
-            }
-            x
-        })
-        .collect()
+    pieces(joined.loops()).into_iter().zip(drawn.firsts(joined)).map(|(x, first)| Piece { drawn: first.unwrap_or(x.seg), ..x }).collect()
 }
 
 fn not_supported(what: &str) -> KernelError {
@@ -4189,15 +4179,17 @@ mod imp {
         options: solidcore_ops::sweep::LoftOptions,
     ) -> std::result::Result<Body, LoftFailed> {
         if ends != [solidcore_ops::sweep::LoftEnd::Free; 2] {
-            let made =
-                crate::watch::under_stop(|| solidcore_ops::sweep::loft_with_ends(curves, true, ends, options.homogeneous_spacing)).map_err(|e| {
-                    let cross = solidcore_ops::sweep::is_walls_cross(&e);
-                    let said = match e {
-                        solidcore_ops::Error::Argument => KernelError::Invalid("loft: a section or an end refused".into()),
-                        e => crate::loft_shape::ends_refused(e, ends, first != 0),
-                    };
-                    LoftFailed::of(cross, said)
-                })?;
+            let made = crate::watch::under_stop(|| {
+                solidcore_ops::sweep::loft_with_ends_with(curves, true, ends, options.homogeneous_spacing, options.walls)
+            })
+            .map_err(|e| {
+                let cross = solidcore_ops::sweep::is_walls_cross(&e);
+                let said = match e {
+                    solidcore_ops::Error::Argument => KernelError::Invalid("loft: a section or an end refused".into()),
+                    e => crate::loft_shape::ends_refused(e, ends, first != 0),
+                };
+                LoftFailed::of(cross, said)
+            })?;
             let (record, _) = made.to_record().map_err(|e| KernelError::Failed(format!("loft: {e}")))?;
             return Ok(loft_roles(body_from_record(&record, "loft")?, sections, first)?);
         }

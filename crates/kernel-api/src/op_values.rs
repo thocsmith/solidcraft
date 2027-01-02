@@ -866,6 +866,7 @@ pub struct Taper {
 pub enum SpaceLoftSection {
     Planar { plane: crate::record::Plane, segs: Vec<crate::record::Seg2> },
     Space(crate::PointPath),
+    Edges { curves: Vec<solidcore_nurbs::spline::CurveN<4>>, start: Vec3 },
 }
 
 /// What pairs the sections of a surface loft in space ([`SpaceLoftSection`]) beside the order of
@@ -1430,7 +1431,7 @@ impl PatchReport {
 }
 
 /// Where a curve of a boundary surface comes from, `B` the kernel's body.
-pub enum CurveSource<'a, B> {
+pub enum CurveSource<'a, B: ?Sized> {
     /// Sketch segments on a plane, each starting where the one before it ends.
     Sketch { plane: crate::record::Plane, segs: Vec<crate::record::Seg2> },
     /// A curve held only as points: followed smoothly through them (a cubic spline). Where it is
@@ -1441,6 +1442,8 @@ pub enum CurveSource<'a, B> {
     /// side is proved against the path's own curves (each span of a drawn spline, each arc, each
     /// line), one proof a curve, not against each line between two of those points.
     Path(&'a crate::PointPath),
+    /// Original guide segments, preserving their derivatives.
+    ExactPath(&'a crate::PointPath),
     /// A chain of a body's edges, each picked by a point on it. A pick takes the whole edge the
     /// user sees, every piece a seam cuts it into (`edge_chain`).
     Edges { body: &'a B, at: Vec<Vec3> },
@@ -1453,7 +1456,7 @@ pub enum CurveSource<'a, B> {
     Mirrored { curve: Box<CurveSource<'a, B>>, plane: Option<crate::record::Plane> },
 }
 
-impl<B> CurveSource<'_, B> {
+impl<'a, B: ?Sized> CurveSource<'a, B> {
     /// The curve itself, whether or not it lies in a mirror plane.
     pub fn curve(&self) -> &Self {
         let mut source = self;
@@ -1467,17 +1470,40 @@ impl<B> CurveSource<'_, B> {
     pub fn is_mirrored(&self) -> bool {
         matches!(self, CurveSource::Mirrored { .. })
     }
+
+    /// The same curve over another form of the body whose edges it is, which `body` gives. `None`
+    /// where it gives none.
+    pub fn over<'b, C: ?Sized>(&'b self, body: impl FnOnce(&'a B) -> Option<&'b C>) -> Option<CurveSource<'b, C>> {
+        Some(match self {
+            CurveSource::Sketch { plane, segs } => CurveSource::Sketch { plane: *plane, segs: segs.clone() },
+            CurveSource::Points(points) => CurveSource::Points(points.clone()),
+            CurveSource::Path(path) => CurveSource::Path(path),
+            CurveSource::ExactPath(path) => CurveSource::ExactPath(path),
+            CurveSource::Edges { body: of, at } => CurveSource::Edges { body: body(of)?, at: at.clone() },
+            CurveSource::Point(point) => CurveSource::Point(*point),
+            CurveSource::Mirrored { curve, plane } => CurveSource::Mirrored { curve: Box::new(curve.over(body)?), plane: *plane },
+        })
+    }
 }
 
 /// A curve of a boundary surface: a name for messages, where it comes from, and (for edges of a
 /// surface) its continuity with the face beside it and, with G1 or G2 or in a mirror plane, its
 /// tangent strength: a factor on the length of the surface's tangent across the curve (1 for the
 /// kernel's own, `MIN_TANGENT_STRENGTH` to `MAX_TANGENT_STRENGTH`).
-pub struct BoundaryCurve<'a, B> {
+pub struct BoundaryCurve<'a, B: ?Sized> {
     pub label: String,
     pub source: CurveSource<'a, B>,
     pub continuity: crate::Continuity,
     pub strength: f64,
+}
+
+impl<'a, B: ?Sized> BoundaryCurve<'a, B> {
+    /// The same curve over another form of the body whose edges it is, which `body` gives. `None`
+    /// where it gives none.
+    pub fn over<'b, C: ?Sized>(&'b self, body: impl FnOnce(&'a B) -> Option<&'b C>) -> Option<BoundaryCurve<'b, C>> {
+        let source = self.source.over(body)?;
+        Some(BoundaryCurve { label: self.label.clone(), source, continuity: self.continuity, strength: self.strength })
+    }
 }
 
 /// What a caller may want to say about a boundary surface that built (`boundary_surface_noted`),

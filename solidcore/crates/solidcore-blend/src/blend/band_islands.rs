@@ -35,7 +35,7 @@ const RIM_SAMPLES: usize = 8;
 /// The width of a constant round of radius `r` on each face of an edge whose faces' outward
 /// normals are `wedge` apart: `r tan(wedge / 2)` (the round's rail is that far from the edge
 /// on each face, for planes).
-fn band_width(r: f64, wedge: f64) -> f64 {
+pub(super) fn band_width(r: f64, wedge: f64) -> f64 {
     r * det::tan(wedge / 2.0)
 }
 
@@ -81,7 +81,7 @@ pub fn chord_radius(k: &Kernel, b: &mut Brep, e: EdgeId, chord: f64) -> Result<f
 }
 
 /// [`chord_radius`] between faces whose outward normals are `wedge` apart.
-fn radius_of_chord(chord: f64, wedge: f64) -> f64 {
+pub(super) fn radius_of_chord(chord: f64, wedge: f64) -> f64 {
     chord / (2.0 * det::sin(wedge / 2.0))
 }
 
@@ -387,7 +387,7 @@ fn inner_loops(b: &Brep, face: FaceId) -> Result<Vec<Vec<EdgeId>>> {
 /// The faces of the hole reached from its `wall` without crossing `supports`, where it opens on two or
 /// more of them and nowhere else, each mouth an inner loop with convex edges alone. `None` otherwise,
 /// and for more than [`MOST_ISLAND_FACES`].
-fn passage(
+pub(crate) fn passage(
     k: &Kernel,
     b: &mut Brep,
     wall: FaceId,

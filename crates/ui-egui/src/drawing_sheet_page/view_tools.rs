@@ -209,6 +209,7 @@ pub(super) fn owns_drag(
         && !drawing_workspace::placing_note(app)
         && !drawing_workspace::placing_balloon(app)
         && !drawing_workspace::placing_revision_tag(app)
+        && !drawing_workspace::edge_indication::takes_clicks(app)
         && !drawing_workspace::placing_centre_mark(app)
         && !drawing_workspace::placing_centre_line(app)
         && !drawing_workspace::placing_image(app)
@@ -694,6 +695,7 @@ impl Canvas<'_> {
         if let Some(live) = state.grip.take() {
             state.grip = grips::follow(app, ui, self.response, self.at, live);
         }
+        crate::dim_view::forget_deleted(app);
         let mut refused = None;
         if !tool {
             let hover = self.response.hover_pos().filter(|point| !crate::shell::covered(app, *point));

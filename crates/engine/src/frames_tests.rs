@@ -3038,6 +3038,79 @@ fn multi_body_split_face_uses_the_canonical_path_for_a_nested_component() {
     }
 }
 
+/// A part inside an assembly that is placed twice, the second time turned: a fixed plane given with
+/// the body's name goes by the placement shown by that name, not by the one listed first (#46106).
+/// The block is 40 x 30 x 20 mm and the plane 5 mm up its 30 mm side: 40 x 5 x 20 mm are cut off.
+#[test]
+fn a_fixed_plane_goes_by_the_named_placement_of_a_nested_part() {
+    let build = || {
+        let mut s = Session::default();
+        let sub = run(&mut s, "component.create", json!({"name": "Sub", "grounded": false}))["component"].clone();
+        run(&mut s, "component.create", json!({"name": "Part", "grounded": false}));
+        run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "corner": [0, 0, 0], "body_name": "Block"}));
+        run(&mut s, "component.activate", json!({"component": "root"}));
+        let copy = run(&mut s, "occurrence.copy", json!({"component": sub, "translate": [100, 0, 0]}))["occurrence"].clone();
+        run(&mut s, "occurrence.move", json!({"occurrence": copy, "axis": [1, 0, 0], "angle": "90 deg"}));
+        assert_ne!(s.body_frames()[0].0, "Block", "the second placement is listed first");
+        s
+    };
+    let plane = json!({"origin": [20, 5, 10], "normal": [0, 1, 0]});
+    let mut s = build();
+    run(&mut s, "solid.split_body", json!({"body": "Block", "plane": plane}));
+    let measured = run(&mut s, "inspect.measure", json!({}));
+    let volume = |name: &str| measured["bodies"].as_array().unwrap().iter().find(|b| b["name"] == name).unwrap()["volume_mm3"].as_f64().unwrap();
+    assert!((volume("Block") - 20_000.0).abs() < 1e-3 && (volume("Block (1)") - 4_000.0).abs() < 1e-3, "{measured}");
+    let mut s = build();
+    let made = run(&mut s, "solid.parting_draft", json!({"body": "Block", "angle": "3 deg", "plane": plane}));
+    let kind = serde_json::to_value(&s.doc.feature(made["feature"].as_u64().unwrap()).unwrap().kind).unwrap();
+    assert_eq!(kind["plane"]["plane"]["origin"], json!([20.0, 5.0, 10.0]), "{kind}");
+}
+
+/// The same part in an assembly placed twice, edited in the second, turned placement: the body's name
+/// and a plane given by name are both read there, so the part's own XY splits it as in the first one
+/// (#46106). The block is 40 x 30 x 20 mm from 5 mm below XY: 6000 and 18000 mm³, and 8400 and 15600
+/// by the part's own plane 2 mm higher. So it does where the assembly splits it, and where the split is
+/// edited after a later feature has removed the body.
+#[test]
+fn a_named_plane_goes_with_the_named_body_in_the_active_placement_of_a_nested_part() {
+    for second in [false, true] {
+        for (active, plane, halves) in
+            [("part", "XY", [6_000.0, 18_000.0]), ("part", "Mid", [8_400.0, 15_600.0]), ("assembly", "XY", [6_000.0, 18_000.0])]
+        {
+            let case = format!("{plane}, {active} active, in its second placement: {second}");
+            let mut s = Session::default();
+            let sub = run(&mut s, "component.create", json!({"name": "Sub", "grounded": false}))["component"].clone();
+            let part = run(&mut s, "component.create", json!({"name": "Part", "grounded": false}))["component"].as_u64().unwrap();
+            run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "corner": [0, 0, -5], "body_name": "Block"}));
+            run(&mut s, "construct.plane.offset", json!({"base": "XY", "offset": 2, "name": "Mid"}));
+            let inner = s.doc.occurrences.iter().find(|o| o.component == part).unwrap().id;
+            let first = s.doc.occurrences.iter().find(|o| json!(o.component) == sub).unwrap().id;
+            run(&mut s, "component.activate", json!({"component": "root"}));
+            let copy = run(&mut s, "occurrence.copy", json!({"component": sub, "translate": [100, 0, 0]}))["occurrence"].as_u64().unwrap();
+            run(&mut s, "occurrence.move", json!({"occurrence": copy, "axis": [1, 0, 0], "angle": "90 deg"}));
+            let outer = if second { copy } else { first };
+            if active == "part" {
+                run(&mut s, "component.activate", json!({"component": part, "occurrence": inner, "path": [outer, inner]}));
+            } else {
+                run(&mut s, "component.activate", json!({"component": sub, "occurrence": outer, "path": [outer]}));
+            }
+            let split = json!({"body": "Block", "plane": plane});
+            let id = run(&mut s, "solid.split_body", split.clone())["feature"].as_u64().unwrap();
+            let st = s.model.state();
+            let mut volumes: Vec<f64> = st.bodies.iter().map(|b| solidcraft_kernel::measure(&b.body).unwrap().volume).collect();
+            volumes.sort_by(f64::total_cmp);
+            assert!(volumes.len() == 2 && volumes.iter().zip(halves).all(|(a, b)| (a - b).abs() < 1e-3), "{case}: {volumes:?}");
+            // The split keeps the plane itself, not a copy of where it was.
+            let kind = |s: &Session| serde_json::to_value(&s.doc.feature(id).unwrap().kind).unwrap();
+            let saved = kind(&s);
+            assert!(saved["plane"]["plane"].is_null(), "{case}: {saved}");
+            run(&mut s, "solid.remove", json!({"bodies": ["Block"]}));
+            run(&mut s, "timeline.redefine", json!({"feature": id, "command": "solid.split_body", "params": split}));
+            assert_eq!(kind(&s), saved, "{case}, edited with the body removed later");
+        }
+    }
+}
+
 #[test]
 fn multi_body_split_face_refuses_the_whole_feature_if_it_misses_one_body() {
     let mut s = Session::default();
@@ -3303,6 +3376,84 @@ fn an_isoparametric_curve_on_a_moved_and_turned_part_runs_along_the_direction_sh
         ends.sort_by(|a, b| a.x.total_cmp(&b.x));
         assert!(ends.len() == 2 && near(ends[0], Vec3::new(5.0, 0.0, 10.0)) && near(ends[1], Vec3::new(25.0, 20.0, 10.0)), "{placing:?}: {ends:?}");
     }
+}
+
+/// The points of the 3D curves of finished sketch `sketch`, drawn in the frame `drawn_in`, in the
+/// measures of the part shown in `frame`.
+fn curves_on_part(s: &Session, sketch: &str, drawn_in: &solidcraft_doc::Mat, frame: &solidcraft_doc::Mat) -> Vec<Vec3> {
+    let id = s.doc.features.iter().find(|f| f.name == sketch).unwrap().id;
+    let to_part = solidcraft_doc::mat_mul(&solidcraft_doc::mat_inverse(frame).unwrap(), drawn_in);
+    let st = s.model.state();
+    let wires = &st.sketch(id).unwrap().sketch.wires;
+    wires.iter().flat_map(|w| w.pts.iter().map(|p| solidcraft_doc::apply_point(&to_part, *p))).collect()
+}
+
+/// A Helix and a curve made with Project to Surface on a part moved and turned in the assembly, the
+/// moves captured or left pending: each goes round the rod where the part is shown, also when the
+/// sketch is edited further. By the name of its face it was made again where the design has the
+/// part, away from where it was drawn.
+#[test]
+fn a_curve_drawn_on_a_moved_and_turned_part_stays_where_it_was_drawn() {
+    let build = |s: &mut Session| {
+        run(s, "solid.cylinder", json!({"diameter": 10, "height": 10, "base": [50, 10, 0], "operation": "new", "body_name": "Rod"}));
+        // Up in this plane is -z: the line runs at z = 5, in front of the rod.
+        run(s, "sketch.create", json!({"plane": "XZ", "name": "Source"}));
+        run(s, "sketch.line", json!({"points": [[40, -5], [60, -5]]}));
+        run(s, "sketch.finish", json!({}));
+    };
+    for placing in PLACINGS {
+        for cmd in ["sketch.helix", "sketch.project_to_surface"] {
+            let (mut s, frame) = turned_part(build, true, placing);
+            run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Mark"}));
+            if cmd == "sketch.helix" {
+                run(&mut s, cmd, json!({"face": shown(&frame, 55.0, 10.0, 5.0), "turns": 2}));
+            } else {
+                run(
+                    &mut s,
+                    cmd,
+                    json!({"face": shown(&frame, 50.0, 5.0, 5.0), "curves": [{"sketch": "Source", "curve": "l1"}], "direction": "curve"}),
+                );
+            }
+            let drawn_in = s.active_component_frame();
+            // The next edit reads the sketch's curves again.
+            run(&mut s, "sketch.line", json!({"points": [[200, 200], [210, 200]]}));
+            run(&mut s, "sketch.finish", json!({}));
+            let pts = curves_on_part(&s, "Mark", &drawn_in, &frame);
+            let off = pts.iter().map(|p| (cad_geom::det::hypot(p.x - 50.0, p.y - 10.0) - 5.0).abs()).fold(0.0, f64::max);
+            let (low, high) = pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), p| (low.min(p.z), high.max(p.z)));
+            let span = if cmd == "sketch.helix" { (0.0, 10.0) } else { (5.0, 5.0) };
+            assert!(
+                pts.len() > 2 && off < 0.05 && (low - span.0).abs() < 1e-3 && (high - span.1).abs() < 1e-3,
+                "{placing:?} {cmd}: {off} off the rod, z from {low} to {high}"
+            );
+        }
+    }
+}
+
+/// A curve made on a part before the part is moved, in a sketch edited while the move is not
+/// captured, stays at its place on the part: the edit does not take the point it has there from where
+/// the part is shown.
+#[test]
+fn a_curve_keeps_its_place_on_a_part_when_its_sketch_is_edited_with_a_move_pending() {
+    let block = |s: &mut Session| {
+        run(s, "solid.box", json!({"length": 30, "width": 20, "height": 10, "body_name": "Block"}));
+    };
+    let (mut s, _) = turned_part(block, false, (Active::Root, true));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Mark"}));
+    run(&mut s, "sketch.isoparametric_curve", json!({"face": [15, 10, 10], "direction": [1, 1, 0]}));
+    run(&mut s, "sketch.finish", json!({}));
+    let across = |s: &Session, what: &str| {
+        let mut ends = curves_on_part(s, "Mark", &solidcraft_doc::IDENTITY, &solidcraft_doc::IDENTITY);
+        ends.sort_by(|a, b| a.x.total_cmp(&b.x));
+        let (first, last) = (*ends.first().unwrap(), *ends.last().unwrap());
+        assert!(near(first, Vec3::new(5.0, 0.0, 10.0)) && near(last, Vec3::new(25.0, 20.0, 10.0)), "{what}: {first:?} {last:?}");
+    };
+    across(&s, "as drawn");
+    run(&mut s, "occurrence.move", json!({"occurrence": "Part:1", "translate": [20, 0, 0], "capture": false}));
+    run(&mut s, "sketch.edit", json!({"sketch": "Mark"}));
+    run(&mut s, "sketch.line", json!({"points": [[200, 200], [210, 200]]}));
+    run(&mut s, "sketch.finish", json!({}));
+    across(&s, "edited with the move pending");
 }
 
 /// Construction geometry picked on a part moved and turned, with the part, the root or another

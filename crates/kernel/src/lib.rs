@@ -157,19 +157,19 @@ pub use stub::validation::{
 };
 #[cfg(feature = "solidcore")]
 pub use unrouted::{
-    behind_planes, boundary_join, boundary_patch, boundary_side_seams, boundary_surface, boundary_surface_noted, bridge, chamfer_max_why,
-    chamfer_sides_max_why, closed_loft, crown_loop_sheet, cut_to_next, dome, draft_corners, extrude_sheet_tapered, extrude_to_next,
-    face_split_extended, face_split_if_on_face, faces_crossed_from, faceted_boolean, fair_faces, fillet_max_each_removing, fillet_max_why,
-    fitted_nurbs_region_sheet, fitted_nurbs_sheet, half_space, half_space_body_sized, half_space_part, inset_face, intersect_prism,
-    loft_along_centerline, loft_blend, loft_blend_strips, loft_regions_shaped, loft_sheet_along_centerline, loft_sheet_planar_g1,
-    loft_sheet_relimited, loft_sheet_shaped, loft_sheet_space_connected, loft_sheet_space_with_rails_joined,
-    loft_sheet_space_with_rails_legacy_sides, loft_sheet_square_ends, loft_with_rails_shaped, match_surface, mesh_body, nurbs_region_sheet,
-    nurbs_region_sheet_with_planar_support, nurbs_sheet, offset_loop, offset_on_face, offset_on_face_to, offset_surface, offset_surface_with,
-    offset_tool, paired_riser_rounds, patch_path, patch_region, planar_regions_boolean_with_history, reduce_mesh, reduce_mesh_with_cleanup, repair,
-    replace_matched_face, revolve_about_axis, rounded_parts, ruled_chain_edge_direction, ruled_surface_noted, seam_ends_rejoined,
-    seam_ends_set_apart, sew, sew_touching_traced, solid_from_faces, split_at_facing_side, split_body_not_continued, split_by_plane,
-    split_sheet_where_it_cuts, stitch_split, stop_at_bodies, sweep_smooth, thicken_opposite_sides, thicken_tapered, touch_on_plane,
-    trim_dropped_keep, trim_sheet_keep, untrim, wall_to_next,
+    adapt_boundary_guide, align_boundary_guide, behind_planes, boundary_join, boundary_patch, boundary_side_seams, boundary_surface,
+    boundary_surface_noted, bridge, chamfer_max_why, chamfer_sides_max_why, closed_loft, crown_loop_sheet, cut_to_next, dome, draft_corners,
+    extrude_sheet_tapered, extrude_to_next, face_split_extended, face_split_if_on_face, faces_crossed_from, faceted_boolean, fair_faces,
+    fillet_max_each_removing, fillet_max_why, fitted_nurbs_region_sheet, fitted_nurbs_sheet, half_space, half_space_body_sized, half_space_part,
+    inset_face, intersect_prism, loft_along_centerline, loft_blend, loft_blend_strips, loft_edge_section, loft_regions_shaped,
+    loft_sheet_along_centerline, loft_sheet_merge_tangent, loft_sheet_planar_g1, loft_sheet_relimited, loft_sheet_shaped, loft_sheet_space_connected,
+    loft_sheet_space_with_rails_joined, loft_sheet_space_with_rails_legacy_sides, loft_sheet_square_ends, loft_with_rails_shaped, match_surface,
+    mesh_body, nurbs_region_sheet, nurbs_region_sheet_with_planar_support, nurbs_sheet, offset_loop, offset_on_face, offset_on_face_to,
+    offset_surface, offset_surface_with, offset_tool, paired_riser_rounds, patch_path, patch_path_from, patch_region, patch_region_from,
+    planar_regions_boolean_with_history, reduce_mesh, reduce_mesh_with_cleanup, repair, replace_matched_face, revolve_about_axis, rounded_parts,
+    ruled_chain_edge_direction, ruled_surface_noted, seam_ends_rejoined, seam_ends_set_apart, sew, sew_touching_traced, solid_from_faces,
+    split_at_facing_side, split_body_not_continued, split_by_plane, split_sheet_where_it_cuts, stitch_split, stop_at_bodies, sweep_smooth,
+    thicken_opposite_sides, thicken_tapered, touch_on_plane, trim_dropped_keep, trim_sheet_keep, untrim, wall_to_next,
 };
 
 pub mod affine;
@@ -189,7 +189,7 @@ pub use blends::{
 #[cfg(feature = "solidcore")]
 mod closest;
 #[cfg(feature = "solidcore")]
-pub use closest::{point_closest, point_farthest};
+pub use closest::{point_closest, point_farthest, points_closest};
 pub mod continuity;
 pub mod curves;
 pub mod datum;
@@ -389,6 +389,33 @@ pub fn chamfers_as_before_scope(as_before: bool) -> ChamfersAsBeforeScope {
     {
         let _ = as_before;
         ChamfersAsBeforeScope
+    }
+}
+
+/// What [`split_lines_scope`] holds: this thread's rounds keep or join split flat faces as it
+/// says until it is dropped.
+#[cfg(feature = "solidcore")]
+pub type SplitLinesScope = solidcraft_kernel_solidcore::SplitLinesScope;
+/// What [`split_lines_scope`] holds (the stub build makes no round).
+#[cfg(not(feature = "solidcore"))]
+#[derive(Debug)]
+pub struct SplitLinesScope;
+
+/// Whether every round this thread makes until the returned scope is dropped keeps a line that
+/// splits a flat face and ends where two of its edges meet, as one drawn with Split Face, where
+/// it can (`stay`), or joins the two faces: for a feature to which they are one face with a seam
+/// in it, as the coplanar faces of a sheet, and one saved before such lines stayed. With none
+/// held it stays.
+#[must_use = "the setting holds only while the scope is kept"]
+pub fn split_lines_scope(stay: bool) -> SplitLinesScope {
+    #[cfg(feature = "solidcore")]
+    {
+        solidcraft_kernel_solidcore::split_lines_scope(stay)
+    }
+    #[cfg(not(feature = "solidcore"))]
+    {
+        let _ = stay;
+        SplitLinesScope
     }
 }
 
@@ -593,14 +620,15 @@ pub use measure::{
 pub use picks::{
     CylinderFace, CylinderStart, EdgeBeside, EdgeCircle, EdgeSought, EndOpening, FieldKind, FlatHoleSupport, PieceSides, comb_edge_near, cone_face,
     cylinder_between_rims, cylinder_end_at, cylinder_face, cylinder_face_at, edge_beside, edge_circle, edge_closest_point, edge_distance,
-    edge_middle, edge_middle_offset, end_opening, exact_cylinder_face, face_edge_indices, flat_hole_support, material_in_ring, split_piece_sides,
+    edge_half_length, edge_middle, edge_middle_offset, end_opening, exact_cylinder_face, face_edge_indices, flat_hole_support, material_in_ring,
+    split_piece_sides,
 };
 pub use projection::{PlanarPiece, PlanarSpline};
 pub use rigor::with_rigor;
 pub use runtime::{Stop, for_each_on_threads, kernel_thread, map_on_threads, stop_token};
 /// The facts about a body's faces against a pull ([`pull_side_facts`]): kernel-api's types.
 pub use solidcraft_kernel_api::pull_side;
-pub use validity::{Crossing, SmlibCheck, Validity, crossing, largest_gap, validity};
+pub use validity::{Crossing, LooseEdge, Measured, NarrowFace, SmlibCheck, Validity, crossing, largest_gap, loose_edges, narrow_faces, validity};
 
 use solidcraft_kernel_api::OpKind;
 

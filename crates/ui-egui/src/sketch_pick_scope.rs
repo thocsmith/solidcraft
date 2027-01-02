@@ -62,6 +62,7 @@ pub(crate) fn inside(app: &SolveApp, hit: &Hit) -> bool {
         | Hit::Plane { .. }
         | Hit::ConstructionPoint { .. }
         | Hit::CutFace { .. }
+        | Hit::JointOrigin { .. }
         | Hit::CutEdge { .. }
         | Hit::CutVertex { .. }
         | Hit::PointCloudPoint { .. } => false,

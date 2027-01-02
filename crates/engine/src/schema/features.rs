@@ -504,7 +504,8 @@ pub struct CylinderParams {
     pub axis: Option<AxisDirExpr>,
     /// Up to two straight edges of the face it stands on, each `{edge: [x, y, z], distance: expr}`
     /// (as `solid.hole`'s): the base centre goes that far from each edge's line, in the face's
-    /// plane, and follows the edges. Or one circle or arc edge square to the axis,
+    /// plane, and follows the edges; `centred: true` on the only edge puts it opposite the edge's
+    /// middle. Or one circle or arc edge square to the axis,
     /// `{circle: [x, y, z], offset?: [x, y]}`: the base centre goes on its centre, moved by the
     /// offset. With a numeric `base` only.
     #[serde(default)]
@@ -731,8 +732,8 @@ pub struct ConeParams {
     #[schemars(with = "AxisDirExpr")]
     pub axis: Option<AxisDirExpr>,
     /// Placed as `solid.cylinder` is: up to two straight edges of the face it stands on, each
-    /// `{edge: [x, y, z], distance: expr}`, or one `{circle: [x, y, z], offset?: [x, y]}` whose
-    /// centre it takes. With a numeric `base` only.
+    /// `{edge: [x, y, z], distance: expr}` (`centred: true` on the only one: opposite its middle),
+    /// or one `{circle: [x, y, z], offset?: [x, y]}` whose centre it takes. With a numeric `base` only.
     #[serde(default)]
     #[schemars(with = "Option<Vec<serde_json::Value>>")]
     pub references: Option<serde_json::Value>,
@@ -2025,6 +2026,9 @@ pub enum MoveResult {
         placements: Vec<u64>,
         #[serde(skip_serializing_if = "Option::is_none")]
         bodies: Option<FeatureResult>,
+        /// That the call gave no movement, so nothing moved.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        warning: Option<String>,
     },
 }
 
@@ -3103,7 +3107,7 @@ pub struct FeatureResult {
     /// Bodies that are gone.
     pub removed_bodies: Vec<String>,
     /// A warning from the evaluation (a Boolean that needed a retry, a reference found again
-    /// elsewhere), or `null`.
+    /// elsewhere), or that a join left more than one body (as `note` says it too), or `null`.
     pub warning: Option<String>,
     /// The component a feature made with `operation: new_component`. Left out otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3114,8 +3118,9 @@ pub struct FeatureResult {
     /// nothing in one body.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notice: Option<FeatureNotice>,
-    /// An informational message: a hole's start moved to the first face, or a cut or intersect
-    /// split a body into pieces (each with its volume; the first keeps the body's name, #29302).
+    /// An informational message: a hole's start moved to the first face, a cut or intersect
+    /// split a body into pieces (each with its volume; the first keeps the body's name, #29302),
+    /// or Delete Face removed more faces than were picked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     /// How long the feature took to evaluate, in milliseconds; `null` when that is not known (its

@@ -148,6 +148,121 @@ fn run_and_eval_report_import_refusals_even_when_quiet() {
 }
 
 #[test]
+fn eval_checks_the_ap242_protocol_year_without_losing_the_plate() {
+    let dir = Scratch::new();
+    let path = dir.0.join("plate.step");
+    let mut model = crate::cli_support::session();
+    model.execute("solid.box", &json!({"length":24,"width":16,"height":5,"body_name":"Plate","corner":[0,0,0]})).unwrap();
+    model.execute("solid.cylinder", &json!({"radius":3,"height":7,"base":[8,8,-1],"operation":"cut","targets":["Plate"]})).unwrap();
+    let plane = model.execute("annotation.plane.add", &json!({"on":{"view":"front"}})).unwrap()["plane"].clone();
+    model.execute("annotation.datum.add", &json!({"plane":plane,"controls":{"face":[16,8,0]},"at":[16,-4],"letters":"A"})).unwrap();
+    model
+        .execute(
+            "annotation.frame.add",
+            &json!({
+                "plane": plane, "controls": {"face": [11,8,2]}, "at": [28,9],
+                "characteristic": "surface_profile", "tolerance_mm": 0.12, "datums": [{"letters": "A"}]
+            }),
+        )
+        .unwrap();
+    model.execute("file.export_step", &json!({"path":path,"pmi":true,"ap242_edition":4})).unwrap();
+    let original = std::fs::read_to_string(&path).unwrap();
+    let e4 = "{ 1 0 10303 442 7 1 4 }";
+    assert!(original.contains(e4) && original.contains(",2025,"));
+    let with_year = original.replace(",2025,", ",2020,");
+    let e1 = original.replace(e4, "{ 1 0 10303 442 1 1 4 }");
+    // The second product has its own AP242 context and no shape in this import.
+    let other = "DATA;
+        #9001=APPLICATION_CONTEXT('managed model based 3d engineering');
+        #9002=APPLICATION_PROTOCOL_DEFINITION('international standard','ap242_managed_model_based_3d_engineering',2020,#9001);
+        #9003=PRODUCT_CONTEXT('',#9001,'mechanical');
+        #9004=PRODUCT_DEFINITION_CONTEXT('part definition',#9001,'design');
+        #9005=PRODUCT('Other','Other','',(#9003));
+        #9006=PRODUCT_DEFINITION_FORMATION('','',#9005);
+        #9007=PRODUCT_DEFINITION('design','',#9006,#9004);";
+    let mismatch = Some("AP242 edition 4 (2025), but APPLICATION_PROTOCOL_DEFINITION gives the year 2020");
+    for (case, text, expected) in [
+        ("original", original.clone(), None),
+        ("year", with_year.clone(), mismatch),
+        // Some CAD programs write 2014 beside a newer edition.
+        ("E4 2014", original.replace(",2025,", ",2014,"), None),
+        ("E1 2011", e1.replace(",2025,", ",2011,"), None),
+        ("E1 2013", e1.replace(",2025,", ",2013,"), None),
+        ("unset year", original.replace(",2025,", ",0,"), None),
+        ("other product", original.replace("DATA;", other), None),
+        ("plate year", with_year.replace("DATA;", &other.replace(",2020,", ",2025,")), mismatch),
+    ] {
+        std::fs::write(&path, text).unwrap();
+        let opened = crate::cli_support::session().execute("doc.open", &json!({"path":path,"reuse_import":false})).unwrap();
+        assert_eq!(opened["bodies"].as_array().unwrap().len(), 1, "{case}: {opened}");
+        let warnings = opened["warnings"].as_array().unwrap();
+        assert_eq!(warnings.len(), usize::from(expected.is_some()), "{case}: {opened}");
+        if let Some(message) = expected {
+            assert!(warnings[0].as_str().unwrap().contains(message), "{case}: {opened}");
+        }
+        for strict in [false, true] {
+            let mut command = cli();
+            command.arg("eval").arg(&path);
+            if strict {
+                command.arg("--fail-on-import-warnings");
+            }
+            let output = command.output().unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let stop = strict && expected.is_some();
+            assert_eq!(output.status.code(), Some(i32::from(stop)), "{case}: {stderr}");
+            assert_eq!(stderr.contains("warning:"), expected.is_some(), "{case}: {stderr}");
+            if let Some(message) = expected {
+                assert!(stderr.contains(message), "{case}: {stderr}");
+            }
+            if stop {
+                assert!(stderr.contains("--fail-on-import-warnings") && output.stdout.is_empty(), "{case}: {stderr}");
+            } else {
+                let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+                assert_eq!(report["bodies"].as_array().unwrap().len(), 1, "{case}: {report}");
+                let volume = report["total"]["volume_mm3"].as_f64().unwrap();
+                let plate = (24.0 * 16.0 - std::f64::consts::PI * 3.0 * 3.0) * 5.0;
+                assert!((volume - plate).abs() < 1e-9, "{case}: {volume}");
+            }
+        }
+    }
+}
+
+#[test]
+fn eval_checks_the_year_across_both_parts_of_an_assembly() {
+    let dir = Scratch::new();
+    let path = dir.0.join("assembly.step");
+    let mut model = crate::cli_support::session();
+    for (name, x) in [("Left", 0), ("Right", 10)] {
+        model.execute("solid.box", &json!({"length":2,"width":3,"height":4,"body_name":name,"corner":[x,0,0]})).unwrap();
+    }
+    model.execute("component.from_bodies", &json!({"bodies":["Left","Right"]})).unwrap();
+    model.execute("file.export_step", &json!({"path":path,"ap242_edition":4})).unwrap();
+    let original = std::fs::read_to_string(&path).unwrap();
+    // Give one child its own application context. The other keeps the shared one.
+    let usage = original.lines().find(|line| line.contains("=NEXT_ASSEMBLY_USAGE_OCCURRENCE(")).unwrap();
+    let child = usage.rsplit(',').nth(1).unwrap();
+    let definition = original.lines().find(|line| line.starts_with(&format!("{child}=PRODUCT_DEFINITION("))).unwrap();
+    let (prefix, _) = definition.rsplit_once(',').unwrap();
+    let assembly = original.replace(definition, &format!("{prefix},#9003);")).replace(",2025,", ",2020,");
+    for (year, warns) in [(2020, true), (2025, false)] {
+        let contexts = format!(
+            "DATA;
+             #9001=APPLICATION_CONTEXT('managed model based 3d engineering');
+             #9002=APPLICATION_PROTOCOL_DEFINITION('international standard','ap242_managed_model_based_3d_engineering',{year},#9001);
+             #9003=PRODUCT_DEFINITION_CONTEXT('part definition',#9001,'design');"
+        );
+        std::fs::write(&path, assembly.replace("DATA;", &contexts)).unwrap();
+        let opened = crate::cli_support::session().execute("doc.open", &json!({"path":path,"reuse_import":false})).unwrap();
+        assert_eq!(opened["bodies"].as_array().unwrap().len(), 2, "{opened}");
+        assert_eq!(opened["warnings"].as_array().unwrap().len(), usize::from(warns), "{opened}");
+        let output = cli().arg("eval").arg(&path).arg("--fail-on-import-warnings").output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(i32::from(warns)), "{year}: {stderr}");
+        assert_eq!(stderr.contains("APPLICATION_PROTOCOL_DEFINITION gives the year 2020"), warns, "{year}: {stderr}");
+    }
+}
+
+#[test]
 fn fail_on_import_warnings_stops_before_scripts_exports_and_reports() {
     let dir = Scratch::new();
     let (valid, partial, refusal) = step_inputs(&dir);
@@ -264,6 +379,84 @@ fn fail_on_import_warnings_stops_on_a_part_the_import_check_fails() {
             }
         }
     }
+}
+
+/// The file a script imports is checked too, not only the input file: the step that imports it
+/// fails, so the steps after it and the outputs are not written (#45012).
+#[test]
+fn fail_on_import_warnings_stops_on_a_file_a_script_imports() {
+    let dir = Scratch::new();
+    let (valid, partial, refusal) = step_inputs(&dir);
+    let checked = dir.0.join("block.step");
+    std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/step-regressions/block_vertex_off_its_edges.step"), &checked).unwrap();
+    // One triangle whose material has a base colour picture: the reader keeps the colour alone,
+    // and warns.
+    let textured = dir.0.join("textured.gltf");
+    let gltf = json!({
+        "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "material": 0}]}],
+        "buffers": [{"byteLength": 60, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/"}],
+        "bufferViews": [{"buffer": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 24}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]},
+            {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"}
+        ],
+        "images": [{"uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}],
+        "textures": [{"source": 0}],
+        "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}]
+    });
+    std::fs::write(&textured, gltf.to_string()).unwrap();
+
+    let marker = dir.0.join("from-script.obj");
+    let save = dir.0.join("saved.sc");
+    let export = dir.0.join("export.step");
+    let report = dir.0.join("report.json");
+    let script = dir.0.join("import.json");
+    let write_script = |command: &str, input: &PathBuf| {
+        let steps = json!([{"command": command, "params": {"path": input}}, {"command": "file.export", "params": {"path": marker}}]);
+        std::fs::write(&script, steps.to_string()).unwrap();
+    };
+
+    let cases = [("file.insert_step", &partial), ("doc.open", &partial), ("file.insert_step", &checked), ("file.insert_mesh", &textured)];
+    for (command, input) in cases {
+        write_script(command, input);
+        for mode in ["run", "eval"] {
+            let mut strict = cli();
+            strict.args([mode, "--fail-on-import-warnings", "--allow-errors", "--quiet"]).arg(&script).arg("--json-out").arg(&report);
+            if mode == "run" {
+                strict.arg("--save").arg(&save).arg("--out").arg(&export);
+            }
+            let output = strict.output().unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let case = format!("{mode} {command} {input:?}: {stderr}");
+            assert_eq!(output.status.code(), Some(1), "{case}");
+            assert!(stderr.contains(&format!("step 1 ({command}): stopping on import warnings (--fail-on-import-warnings)")), "{case}");
+            assert!(stderr.contains("warning:"), "{case}");
+            for path in [&save, &export, &report, &marker] {
+                assert!(!path.exists(), "{case} wrote {path:?}");
+            }
+        }
+
+        // `--results` says which step stopped, and a script given as `--in` stops too.
+        let output = cli().args(["run", "--fail-on-import-warnings", "--results"]).arg(&script).output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{command}: {}", String::from_utf8_lossy(&output.stderr));
+        let results: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(results["error"]["step"], 1, "{results}");
+        let output = cli().args(["run", "--fail-on-import-warnings", "--in"]).arg(&script).output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{command}: {}", String::from_utf8_lossy(&output.stderr));
+        assert!(!marker.exists(), "{command} wrote {marker:?}");
+
+        // Without the option the script goes on, as before.
+        let output = cli().args(["run", "--quiet", "--allow-errors"]).arg(&script).output().unwrap();
+        assert!(output.status.success() && marker.exists(), "{command}: {}", String::from_utf8_lossy(&output.stderr));
+        std::fs::remove_file(&marker).unwrap();
+    }
+
+    write_script("file.insert_step", &valid);
+    let output = cli().args(["run", "--fail-on-import-warnings", "--quiet"]).arg(&script).output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success() && marker.exists(), "{stderr}");
+    assert!(!stderr.contains(&refusal), "{stderr}");
 }
 
 /// Without the font next to the design, changing the text parameter changes the outlines.

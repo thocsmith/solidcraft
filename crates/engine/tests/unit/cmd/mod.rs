@@ -274,6 +274,11 @@ pub(crate) mod sketch_divide {
     mod tests;
 }
 #[path = "."]
+pub(crate) mod sketch_curve_face {
+    #[path = "sketch_curve_face_tests.rs"]
+    mod tests;
+}
+#[path = "."]
 pub(crate) mod sketch_ends {
     #[path = "sketch_ends_tests.rs"]
     mod tests;
@@ -331,6 +336,11 @@ pub(crate) mod thread_engagement {
 #[path = "."]
 pub(crate) mod tolerance_simulation {
     #[path = "tolerance_simulation_tests.rs"]
+    mod tests;
+}
+#[path = "."]
+pub(crate) mod tolerance_solve {
+    #[path = "tolerance_solve_tests.rs"]
     mod tests;
 }
 #[path = "."]

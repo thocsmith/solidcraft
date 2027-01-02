@@ -92,6 +92,8 @@ fn request(method: &'static str, path: &str, token: Option<&str>, body: Option<V
 pub enum Failure {
     /// No answer: offline, the server unreachable, a timeout. A report waits in the queue.
     Offline(String),
+    /// The server answered that it can't take the request now (#45718). A report waits too.
+    Busy(String),
     /// The token the request went with is no longer good (a draft's, once the draft expired).
     SignedOut,
     /// The server answered with an error; its message.
@@ -103,7 +105,7 @@ impl Failure {
         match self {
             Self::Offline(e) => format!("Could not reach {}: {e}", server()),
             Self::SignedOut => "The report's draft expired on the server. Send it again.".into(),
-            Self::Refused(e) => e.clone(),
+            Self::Busy(e) | Self::Refused(e) => e.clone(),
         }
     }
 }
@@ -117,7 +119,7 @@ pub fn answer(reply: Result<(u16, Vec<u8>), String>) -> Result<Value, Failure> {
         401 => Err(Failure::SignedOut),
         // Transient: a timeout, too many requests, the server or a gateway in trouble. Only a
         // refusal of the report itself (validation, permissions) is final.
-        408 | 425 | 429 | 500..=599 => Err(Failure::Offline(format!("the server answered {status}"))),
+        408 | 425 | 429 | 500..=599 => Err(Failure::Busy(format!("the server answered {status}"))),
         _ => {
             let message =
                 value.get("message").or_else(|| value.get("error")).and_then(Value::as_str).unwrap_or("").chars().take(300).collect::<String>();

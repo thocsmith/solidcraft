@@ -162,7 +162,7 @@ fn report_progress(app: &mut SolveApp) {
             status(
                 &id,
                 "queued",
-                &format!("Could not reach the ticket server ({why}); the report is kept in SolidCraft until the person sends it again."),
+                &format!("The report could not be sent to the ticket server ({why}); it is kept in SolidCraft until the person sends it again."),
                 json!({}),
             );
             app.tickets.agent = None;
