@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"wspk1","sha":"0046b5bede76566b6349137d4448cc3f4b2b8a5d","rows":["fold","ops","clippy-sc","fmt-sc","panic"]}]
+        include: [{"run":"wspk2","sha":"32f260805eae85cb8b19d42a27cef9c5bc0fde56","rows":["fold","ops","clippy-sc","fmt-sc","panic"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
