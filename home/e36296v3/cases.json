@@ -1,0 +1,4783 @@
+{
+ "cases": [
+  {
+   "name": "round hole, into it 2, natural",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        15,
+        10,
+        0
+       ]
+      ],
+      "distance": 2,
+      "mode": "natural"
+     }
+    }
+   ],
+   "want": {
+    "area": 371.72566611769184,
+    "faces": 1,
+    "how": "400 - 9 pi"
+   }
+  },
+  {
+   "name": "round hole, into the face 2, natural",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        15,
+        10,
+        0
+       ]
+      ],
+      "distance": -2,
+      "mode": "natural"
+     }
+    }
+   ],
+   "want": {
+    "area": 246.06195997410015,
+    "faces": 1,
+    "how": "400 - 49 pi"
+   }
+  },
+  {
+   "name": "round hole, into it 2, tangent",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        15,
+        10,
+        0
+       ]
+      ],
+      "distance": 2,
+      "mode": "tangent"
+     }
+    }
+   ],
+   "want": {
+    "area": 371.72566611769184,
+    "faces": 1,
+    "how": "400 - 9 pi"
+   }
+  },
+  {
+   "name": "round hole, into the face 2, tangent",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        15,
+        10,
+        0
+       ]
+      ],
+      "distance": -2,
+      "mode": "tangent"
+     }
+    }
+   ],
+   "want": {
+    "area": 246.06195997410015,
+    "faces": 1,
+    "how": "400 - 49 pi"
+   }
+  },
+  {
+   "name": "round hole, into it 2, curvature",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        15,
+        10,
+        0
+       ]
+      ],
+      "distance": 2,
+      "mode": "curvature"
+     }
+    }
+   ],
+   "want": {
+    "area": 371.72566611769184,
+    "faces": 1,
+    "how": "400 - 9 pi"
+   }
+  },
+  {
+   "name": "round hole, into the face 2, curvature",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        15,
+        10,
+        0
+       ]
+      ],
+      "distance": -2,
+      "mode": "curvature"
+     }
+    }
+   ],
+   "want": {
+    "area": 246.06195997410015,
+    "faces": 1,
+    "how": "400 - 49 pi"
+   }
+  },
+  {
+   "name": "round hole, in and back",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        15,
+        10,
+        0
+       ]
+      ],
+      "distance": 2
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        13,
+        10,
+        0
+       ]
+      ],
+      "distance": -2
+     }
+    }
+   ],
+   "want": {
+    "area": 321.46018366025515,
+    "how": "400 - 25 pi"
+   }
+  },
+  {
+   "name": "square hole, a side in",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        5,
+        5
+       ],
+       [
+        15,
+        5
+       ],
+       [
+        15,
+        15
+       ],
+       [
+        5,
+        15
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        10,
+        5,
+        0
+       ]
+      ],
+      "distance": 2
+     }
+    }
+   ],
+   "want": {
+    "area": 320,
+    "how": "300 + 10*2"
+   }
+  },
+  {
+   "name": "square hole, a side out",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        5,
+        5
+       ],
+       [
+        15,
+        5
+       ],
+       [
+        15,
+        15
+       ],
+       [
+        5,
+        15
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        10,
+        5,
+        0
+       ]
+      ],
+      "distance": -2
+     }
+    }
+   ],
+   "want": {
+    "area": 280,
+    "how": "300 - 10*2"
+   }
+  },
+  {
+   "name": "square hole, whole in",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        5,
+        5
+       ],
+       [
+        15,
+        5
+       ],
+       [
+        15,
+        15
+       ],
+       [
+        5,
+        15
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        10,
+        5,
+        0
+       ],
+       [
+        15,
+        10,
+        0
+       ],
+       [
+        10,
+        15,
+        0
+       ],
+       [
+        5,
+        10,
+        0
+       ]
+      ],
+      "distance": 2
+     }
+    }
+   ],
+   "want": {
+    "area": 364,
+    "how": "400 - 6*6"
+   }
+  },
+  {
+   "name": "square hole, whole out",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        5,
+        5
+       ],
+       [
+        15,
+        5
+       ],
+       [
+        15,
+        15
+       ],
+       [
+        5,
+        15
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        10,
+        5,
+        0
+       ],
+       [
+        15,
+        10,
+        0
+       ],
+       [
+        10,
+        15,
+        0
+       ],
+       [
+        5,
+        10,
+        0
+       ]
+      ],
+      "distance": -2
+     }
+    }
+   ],
+   "want": {
+    "area": 204,
+    "how": "400 - 14*14"
+   }
+  },
+  {
+   "name": "slot, whole in",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        30,
+        0
+       ],
+       [
+        30,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        11,
+        7
+       ],
+       [
+        19,
+        7
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.arc.three_point",
+     "params": {
+      "start": [
+       19,
+       7
+      ],
+      "end": [
+       19,
+       13
+      ],
+      "through": [
+       22,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        19,
+        13
+       ],
+       [
+        11,
+        13
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.arc.three_point",
+     "params": {
+      "start": [
+       11,
+       13
+      ],
+      "end": [
+       11,
+       7
+      ],
+      "through": [
+       8,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        15,
+        7,
+        0
+       ],
+       [
+        22,
+        10,
+        0
+       ],
+       [
+        15,
+        13,
+        0
+       ],
+       [
+        8,
+        10,
+        0
+       ]
+      ],
+      "distance": 1
+     }
+    }
+   ],
+   "want": {
+    "area": 555.4336293856409,
+    "how": "600 - 8*4 - 4 pi"
+   }
+  },
+  {
+   "name": "slot, whole out",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        30,
+        0
+       ],
+       [
+        30,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        11,
+        7
+       ],
+       [
+        19,
+        7
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.arc.three_point",
+     "params": {
+      "start": [
+       19,
+       7
+      ],
+      "end": [
+       19,
+       13
+      ],
+      "through": [
+       22,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        19,
+        13
+       ],
+       [
+        11,
+        13
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.arc.three_point",
+     "params": {
+      "start": [
+       11,
+       13
+      ],
+      "end": [
+       11,
+       7
+      ],
+      "through": [
+       8,
+       10
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        15,
+        7,
+        0
+       ],
+       [
+        22,
+        10,
+        0
+       ],
+       [
+        15,
+        13,
+        0
+       ],
+       [
+        8,
+        10,
+        0
+       ]
+      ],
+      "distance": -1
+     }
+    }
+   ],
+   "want": {
+    "area": 485.7345175425633,
+    "how": "600 - 8*8 - 16 pi"
+   }
+  },
+  {
+   "name": "two holes, one in",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40,
+        0
+       ],
+       [
+        40,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       30,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        15,
+        10,
+        0
+       ]
+      ],
+      "distance": 2
+     }
+    }
+   ],
+   "want": {
+    "area": 693.185849777947,
+    "how": "800 - 9 pi - 25 pi"
+   }
+  },
+  {
+   "name": "two holes, both out",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        40,
+        0
+       ],
+       [
+        40,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       30,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        15,
+        10,
+        0
+       ],
+       [
+        35,
+        10,
+        0
+       ]
+      ],
+      "distance": -2
+     }
+    }
+   ],
+   "want": {
+    "area": 492.1239199482003,
+    "how": "800 - 2*49 pi"
+   }
+  },
+  {
+   "name": "hole and outline pulled back",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        15,
+        10,
+        0
+       ],
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "distance": -2
+     }
+    }
+   ],
+   "want": {
+    "area": 206.06195997410015,
+    "how": "18*20 - 49 pi"
+   }
+  },
+  {
+   "name": "hole smaller, then thickened",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        15,
+        10,
+        0
+       ]
+      ],
+      "distance": 2
+     }
+    },
+    {
+     "command": "surface.thicken",
+     "params": {
+      "bodies": [
+       "F"
+      ],
+      "thickness": 2,
+      "body_name": "T"
+     }
+    }
+   ],
+   "want": {
+    "volume": 743.4513322353837,
+    "how": "2*(400 - 9 pi)"
+   }
+  },
+  {
+   "name": "hole closed",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        15,
+        10,
+        0
+       ]
+      ],
+      "distance": 5
+     }
+    }
+   ],
+   "want": {
+    "refused": "the hole closes"
+   }
+  },
+  {
+   "name": "hole grown into the outline",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        15,
+        10,
+        0
+       ]
+      ],
+      "distance": -5.5
+     }
+    }
+   ],
+   "want": {
+    "refused": "its outline, another hole"
+   }
+  },
+  {
+   "name": "hole and outline extended",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        15,
+        10,
+        0
+       ],
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "distance": 2
+     }
+    }
+   ],
+   "want": {
+    "refused": "not supported yet"
+   }
+  },
+  {
+   "name": "hole at an angle",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        15,
+        10,
+        0
+       ]
+      ],
+      "distance": 2,
+      "mode": "law"
+     }
+    }
+   ],
+   "want": {
+    "refused": "at an angle or up to a target"
+   }
+  },
+  {
+   "name": "L, the edge at the inner corner back",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        10
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        10,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        15,
+        10,
+        0
+       ]
+      ],
+      "distance": -2
+     }
+    }
+   ],
+   "want": {
+    "area": 280,
+    "how": "300 - 10*2"
+   }
+  },
+  {
+   "name": "L, two edges back",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        10
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        10,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        20,
+        5,
+        0
+       ],
+       [
+        15,
+        10,
+        0
+       ]
+      ],
+      "distance": -2
+     }
+    }
+   ],
+   "want": {
+    "area": 264,
+    "how": "18*8 + 10*12"
+   }
+  },
+  {
+   "name": "L, back past the far side",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        10
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        10,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        15,
+        10,
+        0
+       ]
+      ],
+      "distance": -25
+     }
+    }
+   ],
+   "want": {
+    "refused": "far side"
+   }
+  },
+  {
+   "name": "disc back",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 10
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        0,
+        10,
+        0
+       ]
+      ],
+      "distance": -2
+     }
+    }
+   ],
+   "want": {
+    "area": 201.06192982974676,
+    "how": "64 pi"
+   }
+  },
+  {
+   "name": "plain edge back",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "distance": -3
+     }
+    }
+   ],
+   "want": {
+    "area": 340,
+    "how": "17*20"
+   }
+  },
+  {
+   "name": "cylinder wall back",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "start": [
+       10.0,
+       0.0
+      ],
+      "sweep": 90,
+      "id": "s1"
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SF",
+      "distance": 20,
+      "body_name": "F",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        7.0710678118654755,
+        7.071067811865475,
+        20
+       ]
+      ],
+      "distance": -3
+     }
+    }
+   ],
+   "want": {
+    "area": 267.0353755551324,
+    "how": "5 pi * 17"
+   }
+  },
+  {
+   "name": "plain edge out",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "distance": 3
+     }
+    }
+   ],
+   "want": {
+    "area": 460,
+    "how": "23*20"
+   }
+  },
+  {
+   "name": "plain corner out",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ],
+       [
+        10,
+        20,
+        0
+       ]
+      ],
+      "distance": 3
+     }
+    }
+   ],
+   "want": {
+    "area": 529,
+    "how": "23*23"
+   }
+  },
+  {
+   "name": "edge out beside a hole",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "distance": 3
+     }
+    }
+   ],
+   "want": {
+    "area": 381.46018366025515,
+    "how": "23*20 - 25 pi"
+   }
+  },
+  {
+   "name": "corner out beside a hole",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ],
+       [
+        10,
+        20,
+        0
+       ]
+      ],
+      "distance": 2
+     }
+    }
+   ],
+   "want": {
+    "area": 405.46018366025515,
+    "how": "22*22 - 25 pi"
+   }
+  },
+  {
+   "name": "edge out beside a hole, tangent",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "distance": 3,
+      "mode": "tangent"
+     }
+    }
+   ],
+   "want": {
+    "area": 381.46018366025515,
+    "how": "23*20 - 25 pi"
+   }
+  },
+  {
+   "name": "L, outer edge out",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        10
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        10,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        20,
+        5,
+        0
+       ]
+      ],
+      "distance": 3
+     }
+    }
+   ],
+   "want": {
+    "area": 330,
+    "how": "300 + 3*10"
+   }
+  },
+  {
+   "name": "disc out",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "radius": 10
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        0,
+        10,
+        0
+       ]
+      ],
+      "distance": 2
+     }
+    }
+   ],
+   "want": {
+    "area": 452.3893421169302,
+    "how": "144 pi"
+   }
+  },
+  {
+   "name": "cylinder wall out",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "start": [
+       10.0,
+       0.0
+      ],
+      "sweep": 90,
+      "id": "s1"
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SF",
+      "distance": 20,
+      "body_name": "F",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        7.0710678118654755,
+        7.071067811865475,
+        20
+       ]
+      ],
+      "distance": 3
+     }
+    }
+   ],
+   "want": {
+    "area": 361.28315516282623,
+    "how": "5 pi * 23"
+   }
+  },
+  {
+   "name": "edge out at an angle beside a hole",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "distance": 5,
+      "mode": "law",
+      "angle": 30
+     }
+    }
+   ],
+   "want": {
+    "area": 421.46018366025515,
+    "faces": 2,
+    "how": "400 - 25 pi + 5*20"
+   }
+  },
+  {
+   "name": "edge out up to a plane beside a hole",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.circle.center",
+     "params": {
+      "center": [
+       10,
+       10
+      ],
+      "radius": 5
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F",
+      "profiles": [
+       {
+        "point": [
+         1,
+         1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        20,
+        10,
+        0
+       ]
+      ],
+      "up_to": {
+       "origin": [
+        26,
+        0,
+        0
+       ],
+       "normal": [
+        1,
+        0,
+        0
+       ]
+      }
+     }
+    }
+   ],
+   "want": {
+    "area": 441.46018366025515,
+    "how": "26*20 - 25 pi"
+   }
+  },
+  {
+   "name": "spline wall out, natural",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.fit_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        7,
+        2
+       ],
+       [
+        14,
+        -1
+       ],
+       [
+        20,
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SF",
+      "distance": 20,
+      "body_name": "F",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        20,
+        1,
+        10
+       ]
+      ],
+      "distance": 4,
+      "mode": "natural"
+     }
+    }
+   ]
+  },
+  {
+   "name": "spline wall out, tangent",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.fit_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        7,
+        2
+       ],
+       [
+        14,
+        -1
+       ],
+       [
+        20,
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SF",
+      "distance": 20,
+      "body_name": "F",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        20,
+        1,
+        10
+       ]
+      ],
+      "distance": 4,
+      "mode": "tangent"
+     }
+    }
+   ]
+  },
+  {
+   "name": "spline wall out, curvature",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.spline.fit_point",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        7,
+        2
+       ],
+       [
+        14,
+        -1
+       ],
+       [
+        20,
+        1
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.extrude",
+     "params": {
+      "sketch": "SF",
+      "distance": 20,
+      "body_name": "F",
+      "curves": [
+       "s1"
+      ]
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        20,
+        1,
+        10
+       ]
+      ],
+      "distance": 4,
+      "mode": "curvature"
+     }
+    }
+   ]
+  },
+  {
+   "name": "L, the foot back onto the inner side",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        10
+       ],
+       [
+        10,
+        10
+       ],
+       [
+        10,
+        20
+       ],
+       [
+        0,
+        20
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        5,
+        0,
+        0
+       ]
+      ],
+      "distance": -10
+     }
+    }
+   ],
+   "want": {
+    "area": 100,
+    "how": "the column, 10*10"
+   }
+  },
+  {
+   "name": "L, the foot back onto a spline side",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        10,
+        10
+       ],
+       [
+        10,
+        20
+       ],
+       [
+        0,
+        20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        10
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        20,
+        10
+       ],
+       [
+        19.791666666666668,
+        10
+       ],
+       [
+        19.375,
+        10
+       ],
+       [
+        18.75,
+        10
+       ],
+       [
+        18.125,
+        10
+       ],
+       [
+        17.5,
+        10
+       ],
+       [
+        16.875,
+        10
+       ],
+       [
+        16.25,
+        10
+       ],
+       [
+        15.625,
+        10
+       ],
+       [
+        15.0,
+        10
+       ],
+       [
+        14.375,
+        10
+       ],
+       [
+        13.75,
+        10
+       ],
+       [
+        13.125,
+        10
+       ],
+       [
+        12.5,
+        10
+       ],
+       [
+        11.875,
+        10
+       ],
+       [
+        11.25,
+        10
+       ],
+       [
+        10.625,
+        10
+       ],
+       [
+        10.208333333333334,
+        10
+       ],
+       [
+        10,
+        10
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        5,
+        0,
+        0
+       ]
+      ],
+      "distance": -10
+     }
+    }
+   ],
+   "want": {
+    "area": 100,
+    "how": "the column, 10*10"
+   }
+  },
+  {
+   "name": "L with a pocket, back short of it",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        10,
+        10
+       ],
+       [
+        10,
+        20
+       ],
+       [
+        0,
+        20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        10
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        20,
+        10
+       ],
+       [
+        19.791666666666668,
+        10
+       ],
+       [
+        19.375,
+        10
+       ],
+       [
+        18.75,
+        10
+       ],
+       [
+        18.125,
+        10
+       ],
+       [
+        17.5,
+        10
+       ],
+       [
+        16.875,
+        10
+       ],
+       [
+        16.25,
+        10
+       ],
+       [
+        15.625,
+        10
+       ],
+       [
+        15.0,
+        10
+       ],
+       [
+        14.375,
+        10
+       ],
+       [
+        13.75,
+        13
+       ],
+       [
+        13.125,
+        10
+       ],
+       [
+        12.5,
+        10
+       ],
+       [
+        11.875,
+        10
+       ],
+       [
+        11.25,
+        10
+       ],
+       [
+        10.625,
+        10
+       ],
+       [
+        10.208333333333334,
+        10
+       ],
+       [
+        10,
+        10
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        5,
+        0,
+        0
+       ]
+      ],
+      "distance": -9
+     }
+    }
+   ],
+   "want": {
+    "area": 121.875,
+    "how": "20*1 + 10*10 + 3*10/16"
+   },
+   "tol": 1e-05
+  },
+  {
+   "name": "L with a pocket, back onto its side",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        10,
+        10
+       ],
+       [
+        10,
+        20
+       ],
+       [
+        0,
+        20
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        20,
+        0
+       ],
+       [
+        20,
+        10
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.spline.control_point",
+     "params": {
+      "points": [
+       [
+        20,
+        10
+       ],
+       [
+        19.791666666666668,
+        10
+       ],
+       [
+        19.375,
+        10
+       ],
+       [
+        18.75,
+        10
+       ],
+       [
+        18.125,
+        10
+       ],
+       [
+        17.5,
+        10
+       ],
+       [
+        16.875,
+        10
+       ],
+       [
+        16.25,
+        10
+       ],
+       [
+        15.625,
+        10
+       ],
+       [
+        15.0,
+        10
+       ],
+       [
+        14.375,
+        10
+       ],
+       [
+        13.75,
+        13
+       ],
+       [
+        13.125,
+        10
+       ],
+       [
+        12.5,
+        10
+       ],
+       [
+        11.875,
+        10
+       ],
+       [
+        11.25,
+        10
+       ],
+       [
+        10.625,
+        10
+       ],
+       [
+        10.208333333333334,
+        10
+       ],
+       [
+        10,
+        10
+       ]
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        5,
+        0,
+        0
+       ]
+      ],
+      "distance": -10
+     }
+    }
+   ],
+   "want": {
+    "refused": "far side"
+   }
+  },
+  {
+   "name": "curved L, the outer arc back onto the inner",
+   "commands": [
+    {
+     "command": "sketch.create",
+     "params": {
+      "name": "SF",
+      "plane": {
+       "origin": [
+        0,
+        0,
+        0
+       ],
+       "x_dir": [
+        1,
+        0,
+        0
+       ],
+       "y_dir": [
+        0,
+        1,
+        0
+       ]
+      }
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "start": [
+       20,
+       0
+      ],
+      "sweep": 90
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        0,
+        20
+       ],
+       [
+        0,
+        5
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "start": [
+       3.5355339059327378,
+       3.5355339059327378
+      ],
+      "sweep": 45
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        3.5355339059327378,
+        3.5355339059327378
+       ],
+       [
+        7.0710678118654755,
+        7.0710678118654755
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.arc.center_point",
+     "params": {
+      "center": [
+       0,
+       0
+      ],
+      "start": [
+       10,
+       0
+      ],
+      "sweep": 45
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        10,
+        0
+       ],
+       [
+        20,
+        0
+       ]
+      ],
+      "closed": false
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "surface.patch",
+     "params": {
+      "sketch": "SF",
+      "body_name": "F"
+     }
+    },
+    {
+     "command": "surface.extend",
+     "params": {
+      "body": "F",
+      "edges": [
+       [
+        14.142135623730951,
+        14.142135623730951,
+        0
+       ]
+      ],
+      "distance": -10
+     }
+    }
+   ],
+   "want": {
+    "area": 29.45243112740431,
+    "how": "(100 - 25) pi / 8"
+   }
+  }
+ ]
+}

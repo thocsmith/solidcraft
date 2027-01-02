@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"wu65","sha":"579137fb73264cb209c44731c492eea8ebb438a5","rows":["chk-2deletefac","clip-2deletefac","x-fetch","x-base","fmt-2deletefac","textids-2deletefac","i18nx-2deletefac","lists-2deletefac","uimod-2deletefac","assets-2deletefac","geo-2deletefac","ui-2deletefac","text-2deletefac"]},{"run":"ring7d","sha":"01386c51d1a7ef52e2ff1b7fa594713462e74c51","rows":["fetch","geo","panic"]}]
+        include: [{"run":"e36296m3","sha":"867a5cb057df7dd33f8685af233e3250120aa484","rows":["fmt","fmt-sc","gate-sc","gate-chk","new","kern","ops","ops-lib","replay","ks","eng","integ","clip-sc","fetch","panic"]},{"run":"e36296v3","sha":"867a5cb057df7dd33f8685af233e3250120aa484","rows":["cli","cli-old","base","compare"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -101,6 +101,14 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[12] }}
         working-directory: src
         run: $ROW 12
+      - name: ${{ matrix.rows[13] }}
+        if: ${{ !cancelled() && matrix.rows[13] }}
+        working-directory: src
+        run: $ROW 13
+      - name: ${{ matrix.rows[14] }}
+        if: ${{ !cancelled() && matrix.rows[14] }}
+        working-directory: src
+        run: $ROW 14
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
