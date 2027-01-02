@@ -1,0 +1,17 @@
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- insert_knot remove_knot knot_windows a_saved_knot face_knots dialogs_knots a_length_shown_as_at_most edit_surface_picks_in_a_moved_component new_surface_and_web_history_icons dialogs_all_tests tool_form preselect ui_kit_guard command_help i18n
+scen|root|cargo test -p solidcraft-ui-egui --no-fail-fast -- surface_insert_knot_window surface_remove_knots_window
+doc|root|cargo test -p solidcraft-doc --no-fail-fast -- a_pick_on_a_shared_edge net_edit
+text|root|cargo test -p solidcraft-ui-text
+clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets --keep-going -- -D warnings
+fmt|root|cargo fmt --all -- --check
+x-fetch|root|git fetch -q upstream main
+x-base|root|git update-ref refs/remotes/origin/main upstream/main
+x-uimod|root|cargo xtask ui-modules
+x-uitext|root|cargo xtask ui-text-ids
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-lists|root|cargo xtask lists
+x-icons|root|cargo xtask icons
+x-assets|root|cargo xtask assets
+x-geo|root|cargo xtask app-geometry --base upstream/main
+x-layers|root|cargo xtask layers --base upstream/main
