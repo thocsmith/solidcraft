@@ -1,0 +1,425 @@
+{
+ "models": {
+  "sheet": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Outline"
+    }
+   },
+   {
+    "command": "sketch.rectangle.two_point",
+    "params": {
+     "p0": [
+      0,
+      0
+     ],
+     "p1": [
+      60,
+      40
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.patch",
+    "params": {
+     "sketch": "Outline",
+     "body_name": "Sheet"
+    }
+   }
+  ],
+  "sheet-and-block": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Outline"
+    }
+   },
+   {
+    "command": "sketch.rectangle.two_point",
+    "params": {
+     "p0": [
+      0,
+      0
+     ],
+     "p1": [
+      60,
+      40
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.patch",
+    "params": {
+     "sketch": "Outline",
+     "body_name": "Sheet"
+    }
+   },
+   {
+    "command": "solid.box",
+    "params": {
+     "corner": [
+      85,
+      -10,
+      -15
+     ],
+     "length": 20,
+     "width": 60,
+     "height": 30,
+     "body_name": "Block"
+    }
+   }
+  ],
+  "sheet-and-curve": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Outline"
+    }
+   },
+   {
+    "command": "sketch.rectangle.two_point",
+    "params": {
+     "p0": [
+      0,
+      0
+     ],
+     "p1": [
+      60,
+      40
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.patch",
+    "params": {
+     "sketch": "Outline",
+     "body_name": "Sheet"
+    }
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Curve"
+    }
+   },
+   {
+    "command": "sketch.line",
+    "params": {
+     "points": [
+      [
+       75,
+       0
+      ],
+      [
+       90,
+       20
+      ],
+      [
+       75,
+       40
+      ]
+     ],
+     "ids": [
+      "low",
+      "high"
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   }
+  ]
+ },
+ "flows": [
+  {
+   "name": "extend-to-point",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "sheet-and-block",
+   "view": "iso",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "edge",
+       "body": "Sheet",
+       "point": [
+        60,
+        20,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "start": "surface.extend"
+    },
+    {
+     "set": {
+      "Extent Type": "ui.to_object"
+     }
+    },
+    {
+     "shot": "extend-target-01-to-object"
+    },
+    {
+     "input": "To Object",
+     "when": "after"
+    },
+    {
+     "click": {
+      "world": [
+       85,
+       -10,
+       15
+      ]
+     },
+     "when": "after"
+    },
+    {
+     "shot": "extend-target-02-corner-picked",
+     "when": "after"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     },
+     "when": "after"
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     },
+     "when": "after"
+    },
+    {
+     "shot": "extend-target-03-corner-result",
+     "when": "after"
+    },
+    {
+     "edit": "Extend1",
+     "when": "after"
+    },
+    {
+     "shot": "extend-target-04-corner-edited",
+     "when": "after"
+    },
+    {
+     "key": "Escape"
+    }
+   ]
+  },
+  {
+   "name": "extend-to-curve",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "sheet-and-curve",
+   "view": "iso",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "edge",
+       "body": "Sheet",
+       "point": [
+        60,
+        20,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "start": "surface.extend"
+    },
+    {
+     "set": {
+      "Extent Type": "ui.to_object"
+     }
+    },
+    {
+     "input": "To Object"
+    },
+    {
+     "click": {
+      "world": [
+       78,
+       4,
+       0
+      ]
+     }
+    },
+    {
+     "expect": {
+      "hidden_handles": [
+       "dialog:Type"
+      ],
+      "shown_handles": [
+       "dialog:Continuity"
+      ]
+     }
+    },
+    {
+     "shot": "extend-target-05-first-curve"
+    },
+    {
+     "click": {
+      "world": [
+       78,
+       36,
+       0
+      ]
+     }
+    },
+    {
+     "shot": "extend-target-06-both-curves"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "extend-target-07-curve-result"
+    },
+    {
+     "edit": "Extend1"
+    },
+    {
+     "shot": "extend-target-08-curve-edited"
+    },
+    {
+     "key": "Escape"
+    }
+   ]
+  },
+  {
+   "name": "extend-to-curve-tangent",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "sheet-and-curve",
+   "view": "iso",
+   "steps": [
+    {
+     "call": "engine.execute",
+     "params": {
+      "command": "surface.extend",
+      "params": {
+       "body": "Sheet",
+       "edges": [
+        [
+         60,
+         20,
+         0
+        ]
+       ],
+       "up_to": {
+        "sketch": "Curve"
+       },
+       "name": "Saved"
+      }
+     }
+    },
+    {
+     "edit": "Saved"
+    },
+    {
+     "shot": "extend-target-09-whole-sketch-edited"
+    },
+    {
+     "open_list": "Continuity"
+    },
+    {
+     "shot": "extend-target-10-continuity"
+    },
+    {
+     "key": "Escape"
+    }
+   ]
+  },
+  {
+   "name": "extend-target-help",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "sheet",
+   "view": "iso",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "edge",
+       "body": "Sheet",
+       "point": [
+        60,
+        20,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "start": "surface.extend"
+    },
+    {
+     "move": {
+      "handle": "dialog:Extent Type"
+     }
+    },
+    {
+     "wait": 1.5
+    },
+    {
+     "shot": "extend-target-11-help"
+    },
+    {
+     "key": "Escape"
+    }
+   ]
+  }
+ ]
+}
