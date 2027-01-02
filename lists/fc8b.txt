@@ -1,0 +1,2 @@
+ops-steps|sc|cargo test -p solidcore-ops --lib -- blend::
+ops-blend|sc|cargo test -p solidcore-ops --test ops -- blend::
