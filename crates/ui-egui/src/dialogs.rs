@@ -18839,7 +18839,7 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
             d
         }
         // The mounting hole of press-in hardware is edited in the Hardware window, which keeps the hardware.
-        hole @ FeatureKind::Hole { hardware: Some(_), position, points, .. } => {
+        hole @ FeatureKind::Hole { hardware: Some(_), position, direction, points, .. } => {
             let (kind, mut inputs, mut extra) = crate::dialogs_sheet::for_feature(app, hole)?;
             // Placed by its saved position: one point picked, or a sketch point that is gone.
             if points.as_ref().is_none_or(|sp| sp.single) && hole_sketch_point(s, &f).is_none() {
@@ -18854,6 +18854,24 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
                 if let Some(single) = extra.get_mut("single_point") {
                     single["point"] = pt3(at);
                 }
+            }
+            // Its direction, as the command reads it: a place on a face in the frame of that face's
+            // body, one at a sketch point in the feature's component's.
+            if points.as_ref().is_none_or(|sp| sp.single)
+                && let Some([Sel::Face { body, point, .. }]) = inputs.first().map(|input| input.items.as_slice())
+            {
+                let in_component = feature_frame(s, f.component);
+                let named = extra.get("place_body").and_then(|place| place["body"].as_str()).or((!body.is_empty()).then_some(body.as_str()));
+                let on_body = named.map_or(in_component, |body| body_placement(s, body));
+                let shown = |frame: &solidcraft_engine::doc::Mat| {
+                    let mut direction = direction.clone();
+                    if *frame != solidcraft_engine::doc::IDENTITY {
+                        solidcraft_engine::doc::map_dir_expr(frame, &mut direction);
+                    }
+                    pt_expr(&direction)
+                };
+                let saved = json!({"point": pt3(*point), "on_face": shown(&on_body), "on_sketch": shown(&in_component)});
+                extra.insert("saved_direction".into(), saved);
             }
             let mut d = Dialog::new(kind, inputs);
             d.extra = extra;
