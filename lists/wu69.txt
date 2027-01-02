@@ -1,0 +1,3 @@
+ui-5bintersec|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- past_the_edge intersection_curve sketch_palette command_registry
+scen-5bintersec|root|cargo test -p solidcraft-ui-egui --test scenarios --no-fail-fast -- intersection_curve
+text-5bintersec|root|cargo test -p solidcraft-ui-text -p solidcraft-ui-kit --no-fail-fast
