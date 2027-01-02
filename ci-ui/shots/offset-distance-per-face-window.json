@@ -100,6 +100,13 @@
      "when": "after"
     },
     {
+     "scroll": {
+      "handle": "dialog:section:ui.distance_per_face"
+     },
+     "delta": -400,
+     "when": "after"
+    },
+    {
      "shot": "offset-faces-02-cards",
      "when": "after"
     },
@@ -113,6 +120,13 @@
      "set": {
       "Face 2 size": "8 mm"
      },
+     "when": "after"
+    },
+    {
+     "scroll": {
+      "handle": "dialog:offset_faces:2"
+     },
+     "delta": -400,
      "when": "after"
     },
     {

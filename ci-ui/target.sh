@@ -10,7 +10,10 @@ case "$1" in
   trim)
     rm -rf target/nextest target/tmp target/*/incremental target/*/examples
     # Programs have no extension and are big; build scripts live elsewhere (target/*/build).
-    find target/*/deps -maxdepth 1 -type f ! -name '*.*' -size +1M -delete
+    # Newer trees have no deps folder: then there is nothing here to drop.
+    for deps in target/*/deps; do
+      if [ -d "$deps" ]; then find "$deps" -maxdepth 1 -type f ! -name '*.*' -size +1M -delete; fi
+    done
     find target -maxdepth 2 -type f -size +1M ! -name '.*' -delete
     du -sh target ;;
 esac
