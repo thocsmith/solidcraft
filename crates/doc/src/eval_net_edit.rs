@@ -204,9 +204,10 @@ fn directions_at(mb: &ModelBody, face: usize, at: Vec3) -> Option<NetDirections>
 
 /// Whether the Reverse Normals that ran before `st` turned the faces of `mb` over: an odd number of
 /// them. `None` where that isn't known: one ran on picked faces only, or one ran before a feature that
-/// made the body from another one (a Stitch, a Combine, a copy), which it may have turned over. Read
-/// from what each feature did to the body, which a saved model keeps, from the feature on that made it
-/// of no body: what ran before did it to another body of the same name, removed since.
+/// made the body from another one (a Stitch, a Combine, a copy), which it may have turned over; one that
+/// only used another body on this one ([`keeps_to_its_faces`]) changes nothing. Read from what each
+/// feature did to the body, which a saved model keeps, from the feature on that made it of no body: what
+/// ran before did it to another body of the same name, removed since.
 fn turned_over(doc: &Document, st: &ModelState, mb: &ModelBody) -> Option<bool> {
     let (mut any_ran, mut turned) = (false, Some(false));
     for f in &doc.features {
@@ -220,11 +221,15 @@ fn turned_over(doc: &Document, st: &ModelState, mb: &ModelBody) -> Option<bool> 
                 }
             }
             // moved or scaled where it is, whatever names it
-            FeatureKind::Move { copy: false, .. } | FeatureKind::Align { .. } | FeatureKind::Scale { .. } => {}
+            FeatureKind::Move { copy: false, .. } | FeatureKind::Align { .. } | FeatureKind::Scale { .. } | FeatureKind::BodyTransfer { .. } => {}
             kind if on_it && any_ran => {
                 let (sketches, bodies) = (kind.input_sketches(), kind.input_bodies());
-                let reads_features = kind.has_feature_body_inputs() || kind.referenced_features().iter().any(|id| !sketches.contains(id));
-                if reads_features || bodies.iter().any(|b| *b != mb.name) {
+                let construction = |id: &u64| doc.feature(*id).is_some_and(|f| f.kind.is_construction());
+                let reads_features =
+                    kind.has_feature_body_inputs() || kind.referenced_features().iter().any(|id| !sketches.contains(id) && !construction(id));
+                if bodies.contains(&mb.name) && keeps_to_its_faces(kind) {
+                    // the other bodies it names are tools or targets
+                } else if reads_features || bodies.iter().any(|b| *b != mb.name) {
                     turned = None;
                 } else if f.id == mb.feature && bodies.is_empty() {
                     turned = Some(false);
@@ -234,6 +239,23 @@ fn turned_over(doc: &Document, st: &ModelState, mb: &ModelBody) -> Option<bool> 
         }
     }
     turned
+}
+
+/// Whether a feature changes the bodies it works on where they are and puts no face of another body
+/// into them, though it may name one: a tool that cuts, a face to reach or to match.
+fn keeps_to_its_faces(kind: &FeatureKind) -> bool {
+    matches!(
+        kind,
+        FeatureKind::SurfaceTrim { stitch: false, .. }
+            | FeatureKind::SurfaceExtend { .. }
+            | FeatureKind::SurfaceUntrim { .. }
+            | FeatureKind::SurfaceMatch { .. }
+            | FeatureKind::SplitFace { .. }
+            | FeatureKind::EditFace { .. }
+            | FeatureKind::TransformFace { .. }
+            | FeatureKind::OffsetFace { .. }
+            | FeatureKind::Draft { .. }
+    )
 }
 
 /// How a face's u and v lie now against the net an edit was made on.

@@ -1704,6 +1704,53 @@ fn a_saved_knot_on_a_stitched_sheet_turned_by_an_align_is_never_put_in_the_other
     }
 }
 
+/// The sense of the patch in `body`, its face with a point off the plane z = 0.
+fn patch_sense(s: &Session, body: &str) -> Option<bool> {
+    let state = s.model.state();
+    let body = &state.body(body).unwrap().body;
+    let nets = (0..body.face_count()).filter_map(|f| crate::kernel::nets::face_net(body, f, usize::MAX).ok());
+    nets.filter(|net| net.points.iter().any(|p| !near(p[2], 0.0))).map(|net| net.same_sense).next().unwrap()
+}
+
+/// The swap of the test after this, by features that name something else: the flat sheet's far part trimmed
+/// off by another sheet, by a construction plane, or extended up to another sheet. None of them brings a
+/// face into the body, so the Reverse Normal before them still says how the patch was turned, and the knot
+/// stays along its side.
+#[test]
+fn a_saved_knot_follows_a_swap_by_a_feature_that_names_another_body() {
+    let flat: Vec<Vec<[f64; 3]>> = (0..4).map(|i| (0..4).map(|j| [10.0 * f64::from(i), -10.0 * f64::from(j), 0.0]).collect()).collect();
+    let sides = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+    let upright = |y: f64| json!([[[-10.0, y, -10.0], [-10.0, y, 10.0]], [[40.0, y, -10.0], [40.0, y, 10.0]]]);
+    for how in ["a sheet", "a construction plane", "up to a sheet"] {
+        let mut s = Session::default();
+        patch(&mut s);
+        run(&mut s, "surface.from_net", json!({"net": {"control_points": flat, "degree": {"u": 3, "v": 3}}, "body_name": "Flat"}));
+        run(&mut s, "surface.stitch", json!({"bodies": ["Skin", "Flat"], "body_name": "Both", "allow_open": true}));
+        let body = s.model.state().bodies[0].name.clone();
+        run(&mut s, "surface.reverse_normal", json!({"body": body}));
+        for (name, y) in [("Cutter", -15.0), ("Wall", -35.0)] {
+            run(&mut s, "surface.from_net", json!({"net": {"control_points": upright(y), "degree": {"u": 1, "v": 1}}, "body_name": name}));
+        }
+        run(&mut s, "construct.plane.offset", json!({"base": "XZ", "offset": -15, "name": "Cut"}));
+        match how {
+            "a sheet" => run(&mut s, "surface.trim", json!({"body": body, "tool": {"body": "Cutter"}, "keep": [20, -5, 0], "name": "Change"})),
+            "a construction plane" => run(&mut s, "surface.trim", json!({"body": body, "plane": "Cut", "keep": [20, -5, 0], "name": "Change"})),
+            _ => run(
+                &mut s,
+                "surface.extend",
+                json!({"body": body, "edges": [[15, -30, 0]], "up_to": {"body": "Wall", "point": [15, -35, 0]}, "name": "Change"}),
+            ),
+        };
+        let swapped = patch_sense(&s, &body);
+        suppress(&mut s, "Change", true);
+        assert_ne!(patch_sense(&s, &body), swapped, "{how}: swaps nothing here");
+        let id = insert_along(&mut s, &body, json!([30, 30, 0]), sides, [5, 4]);
+        suppress(&mut s, "Change", false);
+        assert!(s.model.result(id).unwrap().error.is_none(), "{how}: {:?}", s.model.result(id));
+        assert_eq!(points_along(&mut s, &body, sides), [5, 4], "{how}");
+    }
+}
+
 /// A swap that a new design makes: the patch and a flat sheet beside it stitched and reversed, and the
 /// flat one's far edge extended after the knot was put in, which hands the patch back with u and v
 /// swapped and its sense turned. The knot stays along the side to (30, 0, 0). With an Align as well that
@@ -1713,13 +1760,6 @@ fn a_saved_knot_on_a_stitched_sheet_turned_by_an_align_is_never_put_in_the_other
 fn a_saved_knot_follows_a_sheet_that_an_extend_of_its_neighbour_swapped_or_is_refused() {
     let flat: Vec<Vec<[f64; 3]>> = (0..4).map(|i| (0..4).map(|j| [10.0 * f64::from(i), -10.0 * f64::from(j), 0.0]).collect()).collect();
     let sides = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
-    // the sense of the patch, the face with a point off the plane z = 0
-    let sense = |s: &Session, body: &str| {
-        let state = s.model.state();
-        let body = &state.body(body).unwrap().body;
-        let nets = (0..body.face_count()).filter_map(|f| crate::kernel::nets::face_net(body, f, usize::MAX).ok());
-        nets.filter(|net| net.points.iter().any(|p| !near(p[2], 0.0))).map(|net| net.same_sense).next().unwrap()
-    };
     for angle in ["90 deg", "-90 deg"] {
         let mut s = Session::default();
         patch(&mut s);
@@ -1730,9 +1770,9 @@ fn a_saved_knot_follows_a_sheet_that_an_extend_of_its_neighbour_swapped_or_is_re
         run(&mut s, "surface.extend", json!({"body": body, "edges": [[15, -30, 0]], "distance": 5, "name": "Longer"}));
         run(&mut s, "solid.align", json!({"bodies": [body], "from_plane": "XY", "to_plane": "XY", "angle": angle, "name": "Over"}));
         suppress(&mut s, "Over", true);
-        let swapped = sense(&s, &body);
+        let swapped = patch_sense(&s, &body);
         suppress(&mut s, "Longer", true);
-        assert_ne!(sense(&s, &body), swapped, "the Extend swaps nothing here");
+        assert_ne!(patch_sense(&s, &body), swapped, "the Extend swaps nothing here");
         let id = insert_along(&mut s, &body, json!([30, 30, 0]), sides, [5, 4]);
         suppress(&mut s, "Longer", false);
         assert!(s.model.result(id).unwrap().error.is_none(), "{angle}: {:?}", s.model.result(id));
@@ -2039,6 +2079,12 @@ fn a_saved_knot_is_refused_where_a_reverse_normal_that_tells_no_side_reads_as_a_
             suppress(s, "Turn", !on);
             suppress(s, "Over", !on);
         };
+        // the Reverse Normal shows on the patch: a Stitch has turned the flat sheet to it, not it to the flat one
+        let senses = [false, true].map(|on| {
+            set(&mut s, on);
+            patch_sense(&s, &body)
+        });
+        assert_ne!(senses[0], senses[1], "{what}: the patch's sense doesn't show the Reverse Normal");
         set(&mut s, made_on);
         // the patch's corner farthest from the origin, wherever the Align put it
         let corner = {
@@ -2095,8 +2141,8 @@ fn a_saved_knot_and_its_sheet_are_pasted_from_a_transferred_body() {
 }
 
 /// A knot edit pasted without its sheet, with an offset, puts its knot into the same sheet again, where it
-/// was picked: the sheet has not moved, and 50 mm above it there is no face. (An Edit Face pasted so takes
-/// the offset.)
+/// was picked: the sheet has not moved, and 50 mm above it there is no face. An Edit Face pasted so takes the
+/// offset; this guards the choice that a knot edit doesn't.
 #[test]
 fn a_knot_edit_pasted_without_its_sheet_stays_on_it() {
     let mut s = Session::default();
