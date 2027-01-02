@@ -17154,16 +17154,6 @@ pub(crate) fn named_face_pick(s: &Session, body: &str, name: &str, saved: Vec3) 
     world_sel(s, &st, source, index, point, false)
 }
 
-/// The one face of `body` the `saved` point of a face without a name picks, read on the exact faces as
-/// the feature reads it (`one_face_at`): near an edge the display mesh of the face beside it can be
-/// the nearer one. `None` where the point picks no face, or several alike.
-pub(crate) fn unnamed_face_pick(s: &Session, body: &str, saved: Vec3) -> Option<Sel> {
-    let st = s.model.state();
-    let source = st.body(body)?;
-    let index = solidcraft_engine::doc::appearance::one_face_at(source, saved).ok()?;
-    world_sel(s, &st, source, index, saved, false)
-}
-
 /// The face named `name` on `body` only, as a feature that saved it there finds it: `shown` (the saved
 /// point, in the world) is kept while it is on the face, and otherwise becomes a point of the face
 /// clear of its edges, since the command finds the face again by that point.
@@ -17317,6 +17307,16 @@ fn world_sel(
         .unwrap_or_else(|| (source.name.clone(), point));
     crate::open_meshing::session_world(s).body(&body)?;
     Some(if edge { Sel::Edge { body, index, point } } else { Sel::Face { body, index, point } })
+}
+
+/// The one face of `body` the `saved` point of a face without a name picks, read on the exact faces as
+/// the feature reads it (`one_face_at`): near an edge the display mesh of the face beside it can be
+/// the nearer one. `None` where the point picks no face, or several alike.
+pub(crate) fn unnamed_face_pick(s: &Session, body: &str, saved: Vec3) -> Option<Sel> {
+    let st = s.model.state();
+    let source = st.body(body)?;
+    let index = solidcraft_engine::doc::appearance::one_face_at(source, saved).ok()?;
+    world_sel(s, &st, source, index, saved, false)
 }
 
 /// A feature's face picks, searched only on the body the feature names (where the command finds
