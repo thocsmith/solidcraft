@@ -1,0 +1,5 @@
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- rebuild_spline spline_context_menu a_length_shown_as_at_most command_registry ui_kit_guard command_help i18n text_ids preview::
+mod|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- sketch_modify_ui dialogs_sketch_tests
+scen|root|cargo test -p solidcraft-ui-egui --no-fail-fast -- sketch_rebuild_spline_window
+intent|root|cargo test -p solidcraft-ui-intent -p solidcraft-ui-kit
+eng|root|cargo test -p solidcraft-engine --no-fail-fast -- sketch_rebuild
