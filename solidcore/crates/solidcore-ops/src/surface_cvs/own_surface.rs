@@ -293,6 +293,24 @@ fn line_made_by(
     value: f64,
 ) -> Result<std::result::Result<LineOnFace, LineRefusal>> {
     not_cancelled()?;
+    let made = line_or_refusal(make, body, face, along, value);
+    // the kernel's line runs outside the session, which would ask this after it: no line, and no
+    // refusal or error, of a call that was stopped, wherever it ended
+    not_cancelled()?;
+    made
+}
+
+/// [`line_made_by`], not asking whether the call was cancelled.
+///
+/// # Errors
+/// Those of [`parameter_line`] but the cancel.
+fn line_or_refusal(
+    make: impl FnOnce(&solidcore::eval::Surface, &[LoopUse<'_>], Held, f64) -> LineMade,
+    body: &Brep,
+    face: usize,
+    along: Direction,
+    value: f64,
+) -> Result<std::result::Result<LineOnFace, LineRefusal>> {
     let turned = u32::try_from(face).is_ok_and(|f| backward_sheet_faces(body).contains(&f));
     let face = body.faces.get(face).ok_or(Error::Argument)?;
     if face.nurbs.is_some() {
@@ -302,9 +320,6 @@ fn line_made_by(
     // The split keeps what of the line lies in the face.
     let uses = uses_of(body, face)?;
     let made = make(&on, &loop_uses(&uses), held(along)?, value);
-    // the kernel's line runs outside the session, which would ask this after it: no line, and no
-    // refusal, of a call that was stopped
-    not_cancelled()?;
     Ok(match made.map_err(unmade)? {
         Ok(line) => Ok(LineOnFace {
             curve: Curve::Nurbs {
