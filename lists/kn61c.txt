@@ -1,0 +1,4 @@
+gate-chk|root|cargo check -p solidcraft-ui-egui --all-targets --keep-going --message-format short
+knots|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- insert_knot remove_knot knot_windows a_saved_knot face_knots dialogs_knots a_length_shown_as_at_most edit_surface_picks_in_a_moved_component
+clip|root|cargo clippy -p solidcraft-ui-egui --all-targets --keep-going -- -D warnings
+fmt|root|cargo fmt --all -- --check
