@@ -725,7 +725,8 @@ const POCKET_ROUNDS: f64 =
 /// Rounds 2 along the edges of `b` through `long`, built in turns, and with them the four edges of
 /// the floor of [`with_pocket`]'s pocket, rounded 1. No ball turns past the pocket's sharp upright
 /// edges, so [`Turn::Auto`] mitres its corners, and the blend names one of them with the radius of
-/// its own rounds, though a turn of one round of 2 has no corner.
+/// its own rounds, though a turn of one round of 2 has no corner. On a solid that edge is a
+/// `concave` one; a sheet has no material to tell by, so there the reason calls it neither.
 fn rounds_in_turns_name_the_pockets_corner(b: &Body, long: [[f64; 3]; 2], case: &str) {
     let picks = [
         long[0],
@@ -755,8 +756,12 @@ fn rounds_in_turns_name_the_pockets_corner(b: &Body, long: [[f64; 3]; 2], case: 
     let at = mitred.at.unwrap_or_else(|| panic!("{case}: no place"));
     let off = [at[0].abs() - 5.0, at[1].abs() - 3.0, at[2] - 20.0];
     assert!(off.iter().all(|d| d.abs() < 1e-6), "{case}: {mitred:?}");
-    let why = "sharp concave corner edge between the rounds; round that edge at a radius of at least 1 first";
-    assert!(mitred.why.contains(why), "{case}: {mitred:?}");
+    let kind = if case == "solid" { "concave " } else { "" };
+    let why = format!(
+        "a swept turn cannot pass the sharp {kind}corner edge between the rounds; \
+         round that edge at a radius of at least 1 first"
+    );
+    assert!(mitred.why.contains(&why), "{case}: {mitred:?}");
 }
 
 /// Two neighbouring top edges of [`sphere_trimmed_block`] rounded 2, whose bands cross past the
@@ -784,7 +789,8 @@ fn rounds_built_in_turns_name_a_corner_an_earlier_turn_mitred() {
 /// on [`sphere_trimmed_block`], are refused on a sheet.)
 ///
 /// The two rounds take [`round_off_chamfer_lower_edge`] each, the pocket 300, and its rounds fill
-/// [`POCKET_ROUNDS`]. The sheet has the solid's area less the bottom's 60 x 40.
+/// [`POCKET_ROUNDS`]. The sheet has the solid's area less the bottom's 60 x 40: 7270.136780, which
+/// 0.80.0 gives for this sheet too.
 #[test]
 fn rounds_built_in_turns_on_a_sheet_name_a_corner_an_earlier_turn_mitred() {
     all_fixes();
@@ -820,6 +826,7 @@ fn rounds_built_in_turns_on_a_sheet_name_a_corner_an_earlier_turn_mitred() {
         part.area(1e-10).unwrap() - 2400.0,
     );
     assert!(rel(area, want) < 1e-8, "the sheet: {area}, not {want}");
+    assert!(rel(area, 7_270.136_779_727) < 1e-8, "the sheet: {area}");
 }
 
 /// SolidCraft #21417: a 230 x 96 x 18 slab with a slot cut down 13 mm from z = 18

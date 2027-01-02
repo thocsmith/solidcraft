@@ -482,11 +482,16 @@ pub fn classify_swept(
         // fork's pExec->NoteFitRadius(0.0, pEU1->GetEdge())); the rounds' largest radius, so
         // the size named does not hang on which round comes first. The side edge's other
         // tests (below: tangent, straight, square, on a plane) are not made first
-        let kind = if side_concave { "concave" } else { "convex" };
+        let kind = match (&behind, side_concave) {
+            (Behind::Material, true) => "concave ",
+            (Behind::Material, false) => "convex ",
+            // a sheet's edge is either, by the side it is read from
+            (Behind::Sheet { .. }, _) => "",
+        };
         return Ok(Some(TurnRefusal {
             error: FilletErrorType::NoRoom,
             comment: format!(
-                "Fillet Error: a swept turn cannot pass the sharp {kind} corner edge between the rounds; round that edge at a radius of at least {} first",
+                "Fillet Error: a swept turn cannot pass the sharp {kind}corner edge between the rounds; round that edge at a radius of at least {} first",
                 fmt_g(largest)
             ),
             fit_edge: eu1::edge(b, eu1_)?,
