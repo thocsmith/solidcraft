@@ -656,9 +656,8 @@ mod imp {
     ) -> Result<Option<(Body, Vec<bool>)>> {
         let Some(groups) = groups else { return Ok(None) };
         let mut out = body.clone();
-        let mut history: Option<History> = None;
+        let mut taken = crate::body::StepsTaken::default();
         let mut dropped = vec![false; picked.edges.len()];
-        let mut mitred = None;
         for (k, group) in groups.iter().enumerate() {
             let mut group = group.clone();
             let mut at: Vec<Vec3> = group.iter().filter_map(|&i| picked.points.get(i)).map(|p| Vec3::new(p[0], p[1], p[2])).collect();
@@ -689,15 +688,10 @@ mod imp {
                     *slot = d;
                 }
             }
-            history = match (k, next.history(), history) {
-                (0, Some(h), _) => Some(h.clone()),
-                (_, Some(outer), Some(inner)) => outer.clone().substituted(0, &inner).ok(),
-                _ => None,
-            };
-            mitred = mitred.or_else(|| next.mitred_turn().cloned());
+            taken.add(&next);
             out = next;
         }
-        Ok(Some((out.with_checked_history(history, &record::counts(&[body])).with_mitred_turn(mitred), dropped)))
+        Ok(Some((taken.made(out, body), dropped)))
     }
 
     /// The blend `later` makes of its base, every round from the earliest meeting the new edges'

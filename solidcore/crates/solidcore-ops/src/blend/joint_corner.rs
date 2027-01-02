@@ -19,7 +19,7 @@ use solidcore::EntityRef;
 
 use super::{
     blend_expect, blend_impl_in, done, Asked, Blend, BlendOptions, Blended, Corners, EdgeTurn,
-    InTurn, SplitEnds, TurnMade, TURN_MADE_ID, TURN_OVER_ANGLE,
+    InTurn, SplitEnds, StepsMade, TurnMade, TURN_MADE_ID, TURN_OVER_ANGLE,
 };
 use crate::body::{Body, Expect};
 use crate::boolean::{boolean_with, BooleanOp};
@@ -311,12 +311,7 @@ pub(super) fn rounds_meeting_past_a_joint(
     if !body.take_from_unchanged(&out, seen) {
         return Err(Error::ChangedMeanwhile);
     }
-    Ok(Some(Blended {
-        dropped: vec![false; edges.len()],
-        holes: Vec::new(),
-        made,
-        mitred: None,
-    }))
+    Ok(Some(made.blended(edges.len())))
 }
 
 /// The construction of [`rounds_meeting_past_a_joint`] on its copy, the result checked: the
@@ -331,7 +326,7 @@ fn build(
     laid: Laid<'_>,
     options: BlendOptions,
     expect: Expect,
-) -> Result<Option<(Body, Vec<usize>)>> {
+) -> Result<Option<(Body, StepsMade)>> {
     let Laid {
         snapshot,
         places,
@@ -347,6 +342,7 @@ fn build(
         ..options
     };
     let mut out: Option<Body> = None;
+    let mut mitred = None;
     for turn in 0..turns {
         let (mut at, mut sizes, mut turns_for_at) = (Vec::new(), Vec::new(), Vec::new());
         for (i, &place) in places.iter().enumerate() {
@@ -382,6 +378,7 @@ fn build(
         if made.dropped.iter().any(|d| *d) || !made.holes.is_empty() {
             return Ok(None);
         }
+        mitred = mitred.or(made.mitred);
         with_body(CALL, &rounded, |_, b| {
             let faces = b.face_list().to_vec();
             for &i in &made.made {
@@ -449,7 +446,13 @@ fn build(
     if !valid || made.is_empty() || after.partial_cmp(&before) != Some(std::cmp::Ordering::Less) {
         return Ok(None);
     }
-    Ok(Some((out, made)))
+    Ok(Some((
+        out,
+        StepsMade {
+            faces: made,
+            mitred,
+        },
+    )))
 }
 
 #[cfg(test)]

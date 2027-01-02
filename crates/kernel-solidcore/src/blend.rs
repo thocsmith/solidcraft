@@ -670,7 +670,7 @@ fn lone_blends_in_turn(
         steps.push((vec![mid], vec![i]));
     }
     let mut out = body.clone();
-    let mut history: Option<crate::history::History> = None;
+    let mut taken = crate::body::StepsTaken::default();
     let mut gone = Vec::new();
     for (k, (at, stands_for)) in steps.iter().enumerate() {
         if cancelled() {
@@ -701,14 +701,10 @@ fn lone_blends_in_turn(
                 gone.push(pick);
             }
         }
-        history = match (k, next.history(), history) {
-            (0, Some(h), _) => Some(h.clone()),
-            (_, Some(outer), Some(inner)) => outer.clone().substituted(0, &inner).ok(),
-            _ => None,
-        };
+        taken.add(&next);
         out = next;
     }
-    Ok(Some((out.with_checked_history(history, &crate::record::counts(&[body])), gone)))
+    Ok(Some((taken.made(out, body), gone)))
 }
 
 /// `out`, the fillet of `edges` at `radii` (one per edge), and where every other way to build it
@@ -875,6 +871,8 @@ struct LeftToRound {
     arcs: Vec<(usize, [Vec<usize>; 2])>,
     /// The first step's history, where each arc comes from the three edges of its corner.
     history: crate::history::History,
+    /// The corner the first step mitred ([`Body::mitred_turn`]).
+    mitred: Option<crate::MitredTurn>,
 }
 
 /// The two steps of [`corners_used_up_in_turn`]: the edges of `used` rounded together, then the rest
@@ -950,7 +948,7 @@ fn left_to_round(between: &Body, rest: &[(usize, f64)], used: &[UsedUp]) -> Opti
         // the arc stands for its corner's three edges in the history of its round
         history.edges.get_mut(arc)?.origins = [u.edge, *a, *b].map(|edge| EdgeOrigin::Edge { operand: 0, edge }).to_vec();
     }
-    Some(LeftToRound { picks, rims, arcs, history })
+    Some(LeftToRound { picks, rims, arcs, history, mitred: between.mitred_turn().cloned() })
 }
 
 /// `made`, the second step's rounds of `left`, with its history over `body`, where it is what was
@@ -976,7 +974,8 @@ fn rounded_over(body: &Body, picks: &[(usize, f64)], left: &LeftToRound, made: B
         return None;
     }
     let history = outer.substituted(0, &left.history).ok()?;
-    let made = made.with_checked_history(Some(history), &crate::record::counts(&[body]));
+    let mitred = left.mitred.clone().or_else(|| made.mitred_turn().cloned());
+    let made = made.with_checked_history(Some(history), &crate::record::counts(&[body])).with_mitred_turn(mitred);
     let faces = &made.history()?.faces;
     let rounded = |e: usize| faces.iter().any(|p| p.change == Change::Generated && p.origins.contains(&of(e)));
     let whole = picks.iter().all(|&(e, _)| rounded(e)) && !made.is_surface() && made.material_region_count() == body.material_region_count();
@@ -6383,6 +6382,43 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Rounds built one after another name the corner an earlier one mitred: the two top edges of a
+    /// block that meet at its corner rounded 1.5 together, then the two edges beside the 1 wide
+    /// strips of its pocket's floor ([`lone_blends_in_turn`] at a reach of 1.5), here each rounded
+    /// 0.5, alone and so without a corner. No ball turns past the block's sharp upright edge, so the
+    /// corner is mitred, and the radius named is the 1.5 of its own step.
+    ///
+    /// By hand: the block less its pocket and slot is 7200 - 400 - 640 = 6160. A round r fills, or
+    /// takes off, (1 - pi/4) r^2 along its edge: 0.5 along 2 x 20 and 1.5 along 40 + 30, where the
+    /// part both take at the corner, (5/3 - pi/2) r^3, counts once.
+    #[test]
+    fn rounds_one_after_another_name_the_corner_the_first_step_mitred() {
+        use std::f64::consts::PI;
+        let b = crate::box_solid(Vec3::ZERO, Vec3::new(40.0, 30.0, 6.0)).unwrap();
+        let pocket = crate::box_solid(Vec3::new(10.0, 10.0, 4.0), Vec3::new(30.0, 20.0, 7.0)).unwrap();
+        let slot = crate::box_solid(Vec3::new(10.0, 11.0, -1.0), Vec3::new(30.0, 19.0, 5.0)).unwrap();
+        let b = crate::ops::boolean(&b, &pocket, crate::BoolOp::Cut).unwrap().unwrap();
+        let b = crate::ops::boolean(&b, &slot, crate::BoolOp::Cut).unwrap().unwrap();
+        let picks = [Vec3::new(20.0, 10.0, 4.0), Vec3::new(20.0, 20.0, 4.0), Vec3::new(20.0, 0.0, 6.0), Vec3::new(0.0, 15.0, 6.0)];
+        let steps = std::cell::RefCell::new(Vec::new());
+        let (out, gone) = lone_blends_in_turn(&b, &picks, 1.5, |b, at, _| {
+            steps.borrow_mut().push(at.len());
+            crate::blend_smlib::fillet_removing(b, at, if at.len() == 2 { 1.5 } else { 0.5 }, FilletTurn::Auto)
+        })
+        .unwrap()
+        .expect("no edge beside a strip");
+        assert_eq!((steps.into_inner(), gone.len()), (vec![2, 1, 1], 0));
+        let mitred = out.mitred_turn().expect("no corner named");
+        let at = mitred.at.expect("no place");
+        assert!(at.iter().zip([0.0, 0.0, 6.0]).all(|(a, c)| (a - c).abs() < 1e-6), "{mitred:?}");
+        assert!(mitred.why.contains("at a radius of at least 1.5 first"), "{mitred:?}");
+        assert!(out.history().is_some() && out.validity().is_empty());
+        let along = 1.0 - PI / 4.0;
+        let want = 6160.0 + along * (0.25 * 40.0 - 2.25 * 70.0) + (5.0 / 3.0 - PI / 2.0) * 3.375;
+        let got = crate::measure(&out).unwrap().volume;
+        assert!((got - want).abs() < 1e-6, "{got}, not {want}");
     }
 
     /// A pocket's floor chamfered past its rim, picked with an edge beside a strip of floor: the
