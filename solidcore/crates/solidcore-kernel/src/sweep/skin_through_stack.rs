@@ -42,10 +42,23 @@ pub enum LoftWalls {
     /// ([`WALLS_CROSS`]).
     #[default]
     MadeAgain,
+    /// As [`Self::MadeAgain`], for a surface, whose outlines may cross themselves as they are drawn
+    /// (a star in one stroke). Every wall through such a section crosses itself too: that is not
+    /// taken for a fault of a wall through three sections, which is still looked at for all others.
+    OfASurface,
     /// The loft is refused ([`WALLS_CROSS`]).
     Refused,
     /// The wall stays as it is, and is not looked at.
     AsTheyAre,
+}
+
+/// What a place counts for where a wall crosses itself or turns inside out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Crossings {
+    /// For a fault of the wall.
+    Count,
+    /// For nothing: a section crosses itself as it was drawn ([`is_drawn_across_itself`]).
+    AsDrawn,
 }
 
 /// How finely a wall is sampled.
@@ -99,6 +112,19 @@ pub(crate) struct Stack<'a> {
     pub last: f64,
     /// Each plane's height over `last`: 0 at the first section, 1 at the last.
     pub heights: &'a [f64],
+}
+
+impl Stack<'_> {
+    /// Two unit directions square to each other in the sections' planes.
+    fn axes(&self) -> Result<(Vec3, Vec3)> {
+        let x = if self.unit.x.abs() < 0.6 {
+            Vec3::X
+        } else {
+            Vec3::Y
+        };
+        let x = (x - self.unit * self.unit.dot(x)).unitize()?;
+        Ok((x, self.unit.cross(x)))
+    }
 }
 
 type Flat = (f64, f64);
@@ -423,13 +449,7 @@ fn columns_of(
         .map(|v| basis_at(&along, net.q(), v))
         .collect::<Result<Vec<_>>>()?;
 
-    let x = if stack.unit.x.abs() < 0.6 {
-        Vec3::X
-    } else {
-        Vec3::Y
-    };
-    let x = (x - stack.unit * stack.unit.dot(x)).unitize()?;
-    let y = stack.unit.cross(x);
+    let (x, y) = stack.axes()?;
     let mut columns: Vec<Column> = vec![Vec::new(); along_basis.len()];
     let count = net.m() + 1;
     let mut lines: Vec<Vec<CPoint>> = vec![Vec::new(); net.n() + 1];
@@ -537,6 +557,26 @@ fn contours_at_each(wall: &Samples, heights: &[f64]) -> Vec<Contours> {
     found
 }
 
+/// Whether the closed outline `section` of `stack` crosses itself as it was drawn, as a surface's may
+/// (a star in one stroke). Of an open one this says nothing, and its wall is never looked at.
+pub(crate) fn is_drawn_across_itself(section: &BSplineCurve, stack: &Stack<'_>) -> Result<bool> {
+    let (x, y) = stack.axes()?;
+    let section = create_nlib_curve(section)?;
+    let (knots, degree) = (section.knots().to_vec(), section.degree());
+    let between = if degree == 1 { 0 } else { 7 };
+    let mut at = stations(&knots, degree, between);
+    at.pop();
+    let outline = at
+        .into_iter()
+        .map(|u| {
+            let (from, basis) = basis_at(&knots, degree, u)?;
+            let d = to_euclid(combined(section.cpts(), from, &basis)) - stack.origin;
+            Ok((x.dot(d), y.dot(d)))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(crosses_itself(&outline))
+}
+
 /// Whether the closed wall `surface` (its sections U isoparameters) through the sections of
 /// `stack` is shown to be no wall of a solid through them: it passes the first or last plane by
 /// more than [`PAST`] of the gap beside it, folds through another section's plane ([`FOLD`]),
@@ -547,9 +587,10 @@ pub(crate) fn stack_skin_is_wrong(
     k: &Kernel,
     surface: &BSplineSurface,
     stack: &Stack<'_>,
+    crossings: Crossings,
 ) -> Result<bool> {
     for grid in GRIDS {
-        if !is_wrong_on(k, surface, stack, grid)? {
+        if !is_wrong_on(k, surface, stack, grid, crossings)? {
             return Ok(false);
         }
     }
@@ -562,6 +603,7 @@ fn is_wrong_on(
     surface: &BSplineSurface,
     stack: &Stack<'_>,
     grid: Grid,
+    crossings: Crossings,
 ) -> Result<bool> {
     let Some(wall) = columns_of(k, surface, stack, grid)? else {
         return Ok(false);
@@ -602,6 +644,9 @@ fn is_wrong_on(
         if folds(at - margin) && folds(at + margin) {
             return Ok(true);
         }
+    }
+    if crossings == Crossings::AsDrawn {
+        return Ok(false);
     }
     let ends: Vec<f64> = [0, columns.first().map_or(0, |c| c.len().saturating_sub(1))]
         .into_iter()
@@ -1102,8 +1147,8 @@ mod tests {
             panic!("two walls");
         };
         [
-            stack_skin_is_wrong(&k, a, &stack).unwrap(),
-            stack_skin_is_wrong(&k, b, &stack).unwrap(),
+            stack_skin_is_wrong(&k, a, &stack, Crossings::Count).unwrap(),
+            stack_skin_is_wrong(&k, b, &stack, Crossings::Count).unwrap(),
             stack_skins_cross(&k, &walls, &stack).unwrap(),
         ]
     }

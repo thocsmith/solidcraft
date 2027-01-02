@@ -100,8 +100,8 @@ use crate::sweep::skin_ends::{
     SkinStarts,
 };
 use crate::sweep::skin_through_stack::{
-    skinned_surfaces_through_stack, stack_skin_is_wrong, stack_skins_cross, LoftWalls, MappedSkin,
-    Stack, WALLS_CROSS,
+    is_drawn_across_itself, skinned_surfaces_through_stack, stack_skin_is_wrong, stack_skins_cross,
+    Crossings, LoftWalls, MappedSkin, Stack, WALLS_CROSS,
 };
 use crate::sweep::topology_sweep::access::{FaceRef, RegionRef};
 use crate::topology::{Brep, BrepId, EdgeuseId, FaceId};
@@ -855,7 +855,8 @@ enum ThroughStack {
 /// nor turn inside out ([`skinned_surfaces_through_stack`]), where one of `surfaces`, the skins
 /// as they are, is shown to ([`stack_skin_is_wrong`]) and none of the new ones is. The walls lean at
 /// the sections as their neighbours have them, or, where that is wrong too, stand square there.
-/// Sections no more than `tol` apart are no stack.
+/// Sections no more than `tol` apart are no stack. Where a surface's section is drawn across itself
+/// no crossing of its skins counts ([`LoftWalls::OfASurface`]).
 fn through_stack(
     a: &impl PrimitiveAccess,
     k: &crate::kernel::Kernel,
@@ -878,11 +879,25 @@ fn through_stack(
         last: planes.last,
         heights: planes.params(),
     };
+    let mut crossings = Crossings::Count;
+    // (through four sections or more such a loft was refused before, and is: a crossing of the
+    // wall's own cannot be told from the outline's)
+    let through_three = stack.heights.len() == 3;
+    if walls == LoftWalls::OfASurface && through_three {
+        for section in layer_curves.iter().flatten() {
+            if is_drawn_across_itself(section, &stack)? {
+                crossings = Crossings::AsDrawn;
+            }
+        }
+    }
     let wrong = |skins: &[MappedSkin]| -> Result<bool> {
         for (s, _) in skins {
-            if stack_skin_is_wrong(k, s, &stack)? {
+            if stack_skin_is_wrong(k, s, &stack, crossings)? {
                 return Ok(true);
             }
+        }
+        if crossings == Crossings::AsDrawn {
+            return Ok(false);
         }
         stack_skins_cross(k, &skins.iter().map(|(s, _)| s).collect::<Vec<_>>(), &stack)
     };

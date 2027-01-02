@@ -3503,6 +3503,151 @@ fn a_loft_sheet_s_columns_share_their_seams() {
     }
 }
 
+/// A surface's outline may cross itself as it is drawn (tangency-labs/solidcraft#46903): a
+/// five-pointed star in one stroke, a bow tie, and a loop with a smaller loop inside it, each on
+/// three planes and lofted as one sheet. The walls cross where the outline does and are
+/// built as drawn, a prism: a face for each side, the outline's length by the height in all. The
+/// look for walls that run through each other took the outline's own crossings for the wall's and
+/// refused it. A square, which crosses nothing, is built too. Through four planes the three are still
+/// refused, as they were before: a crossing of the wall's own could not be told from the outline's.
+#[test]
+fn a_loft_sheet_through_outlines_drawn_across_themselves_is_built() {
+    let round = |n: u32, at: &dyn Fn(f64) -> [f64; 2]| -> Vec<[f64; 2]> {
+        (0..n).map(|k| at(f64::from(k) / f64::from(n))).collect()
+    };
+    let star = round(5, &|t| {
+        let a = 2.0 * TAU * t;
+        [20.0 * det::cos(a), 20.0 * det::sin(a)]
+    });
+    let looped = round(24, &|t| {
+        let a = TAU * (t + 1.0 / 48.0);
+        let r = 20.0 * (0.5 + det::cos(a));
+        [r * det::cos(a), r * det::sin(a)]
+    });
+    let bow = vec![[-20.0, -20.0], [20.0, 10.0], [20.0, -10.0], [-20.0, 20.0]];
+    let plain = vec![[-20.0, -20.0], [20.0, -20.0], [20.0, 20.0], [-20.0, 20.0]];
+    for (what, outline) in [
+        ("star", star),
+        ("loop", looped),
+        ("bow tie", bow),
+        ("square", plain),
+    ] {
+        let n = outline.len();
+        let length: f64 = outline
+            .iter()
+            .zip(outline.iter().cycle().skip(1))
+            .map(|(a, b)| (b[0] - a[0]).hypot(b[1] - a[1]))
+            .sum();
+        for (heights, degree) in [(&[0.0, 4.0, 10.0][..], 2), (&[0.0, 3.0, 6.0, 10.0], 3)] {
+            let sections: Vec<Vec<Curve>> = heights
+                .iter()
+                .map(|&z| polygon(&outline.iter().map(|p| [p[0], p[1], z]).collect::<Vec<_>>()))
+                .collect();
+            let made = loft_sheet(&sections, degree);
+            if heights.len() == 4 && what != "square" {
+                let said = made.err().map(|e| e.to_string()).unwrap_or_default();
+                assert!(
+                    said.contains(solidcore_ops::sweep::WALLS_CROSS),
+                    "{what}: {said}"
+                );
+                continue;
+            }
+            let (b, _) = made.unwrap_or_else(|e| panic!("{what} through {}: {e}", heights.len()));
+            assert_eq!(b.counts().unwrap(), [n, 3 * n, 2 * n], "{what}");
+            let (area, want) = (b.area(1e-9).unwrap(), length * 10.0);
+            assert!(rel(area, want) < 1e-9, "{what}: {area} against {want}");
+        }
+    }
+}
+
+/// The height of the lowest and the highest place on the walls of `b`, in steps of a 200th.
+fn lowest_and_highest(b: &Body) -> [f64; 2] {
+    let (record, _) = b.to_record().unwrap();
+    let mut found = [f64::INFINITY, f64::NEG_INFINITY];
+    for face in 0..faces(b) {
+        let wall = solidcore_ops::face_surface::FaceSurface::of(&record, face).unwrap();
+        let [[u0, u1], [v0, v1]] = wall.domain();
+        for i in 0..=200 {
+            for j in 0..=200 {
+                let (s, t) = (f64::from(i) / 200.0, f64::from(j) / 200.0);
+                let z = wall
+                    .point([u0 + s * (u1 - u0), v0 + t * (v1 - v0)])
+                    .unwrap()[2];
+                found = [found[0].min(z), found[1].max(z)];
+            }
+        }
+    }
+    found
+}
+
+/// A star's own crossings are no fault of a wall, but the wall is still looked at for the others.
+/// The tips of these stars stand where the corners of the three close squares of
+/// tangency-labs/solidcraft#46555 do, as far from the axis and as high, so the wall did as theirs
+/// did: it ran 1.67 mm below the first section, as 0.80.0 builds it. It is made again between the
+/// first and the last.
+#[test]
+fn a_loft_sheet_through_close_stars_stays_between_them() {
+    use solidcore_ops::sweep::{loft_with, LoftOptions, LoftWalls};
+    let sections: Vec<Vec<Curve>> = [(0.0, 30.0), (1.0, 3.0), (40.0, 10.0)]
+        .iter()
+        .map(|&(z, h)| {
+            let tip = |k: u32| {
+                let (s, c) = det::sin_cos(2.0 * TAU * f64::from(k) / 5.0);
+                [h * 2f64.sqrt() * c, h * 2f64.sqrt() * s, z]
+            };
+            polygon(&[tip(0), tip(1), tip(2), tip(3), tip(4)])
+        })
+        .collect();
+    let as_it_was = LoftOptions {
+        walls: LoftWalls::AsTheyAre,
+        ..LoftOptions::default()
+    };
+    let past = loft_with(&sections, 2, false, as_it_was).unwrap();
+    let [low, _] = lowest_and_highest(&past);
+    assert!((low + 1.67).abs() < 0.01, "{low}");
+    let (b, _) = loft_sheet(&sections, 2).unwrap();
+    assert_eq!(b.counts().unwrap()[0], 5);
+    let [low, high] = lowest_and_highest(&b);
+    assert!(low > -1e-9 && high < 40.0 + 1e-9, "{low} to {high}");
+}
+
+/// One section drawn across itself is enough, and an open outline is not taken for a closed one: a
+/// star whose corners go to a pentagon's in the same order is built, a face for each side, and so
+/// is an open S through three planes, whose ends joined would cross it, as the strips it was, its
+/// length by the height.
+#[test]
+fn a_loft_sheet_from_a_star_to_a_pentagon_and_one_through_open_outlines_are_built() {
+    let corners = |z: f64, steps: f64| {
+        let at = |k: u32| {
+            let (s, c) = det::sin_cos(steps * TAU * f64::from(k) / 5.0);
+            [10.0 * c, 10.0 * s, z]
+        };
+        polygon(&[at(0), at(1), at(2), at(3), at(4)])
+    };
+    let sections = [corners(0.0, 2.0), corners(10.0, 1.0), corners(20.0, 1.0)];
+    let (b, _) = loft_sheet(&sections, 2).unwrap();
+    assert_eq!(b.counts().unwrap(), [5, 15, 10]);
+    let [low, high] = lowest_and_highest(&b);
+    assert!(low > -1e-9 && high < 20.0 + 1e-9, "{low} to {high}");
+
+    let s = [
+        [10.0, 20.0],
+        [0.0, 20.0],
+        [0.0, 10.0],
+        [10.0, 10.0],
+        [10.0, 0.0],
+        [0.0, 0.0],
+    ];
+    let open = |z: f64| -> Vec<Curve> {
+        s.windows(2)
+            .map(|p| line([p[0][0], p[0][1], z], [p[1][0], p[1][1], z]))
+            .collect()
+    };
+    let (b, _) = loft_sheet(&[open(0.0), open(4.0), open(10.0)], 2).unwrap();
+    assert_eq!(b.counts().unwrap(), [5, 16, 12]);
+    assert!(rel(b.area(1e-9).unwrap(), 50.0 * 10.0) < 1e-9);
+}
+
 /// Two sections, each a line drawn as two halves of equal length, lofted as one sheet: each
 /// section's halves continue each other at the same speed, so the skin has no corner there and
 /// the flat strip is one face, traced to all four curves.

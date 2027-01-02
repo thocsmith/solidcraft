@@ -3426,15 +3426,18 @@ fn skinned_sheet(
             }
             let counts = vec![n; sections.len()];
             let refs = made.refs();
-            let (skin, sources) = match create_skin_primitive_with_sources_and_ends(
-                k,
-                &counts,
-                &refs,
-                degree as usize,
-                false,
-                ends,
-                starts,
-            ) {
+            let (skin, _) = k.with_loft_walls_noted(LoftWalls::OfASurface, |k| {
+                create_skin_primitive_with_sources_and_ends(
+                    k,
+                    &counts,
+                    &refs,
+                    degree as usize,
+                    false,
+                    ends,
+                    starts,
+                )
+            });
+            let (skin, sources) = match skin {
                 Ok(r) => r,
                 Err(e) => return Ok(Err(leave_refused(&e).unwrap_or_else(|| status(e)))),
             };
