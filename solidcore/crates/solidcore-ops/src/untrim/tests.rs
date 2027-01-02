@@ -671,3 +671,50 @@ fn a_skin_closes_with_its_second_opening() {
         assert_eq!(regions(&skin.lock(), None).unwrap().len(), regions_left);
     }
 }
+
+/// A skin whose only opening has a tube sewn into it, the tube open at its other end
+/// (tangency-labs/solidcraft#34054): without the hole the tube stands by itself, its edges free, and
+/// the box closes round an empty space as in [`a_skins_last_opening_goes`]. The tube, r 2 and 5
+/// long (area 20 pi), goes with the space it stands in: inside for a bore down from the top without
+/// its floor, outside for a boss on the top without its cap. Seven faces, 1600 + 20 pi.
+#[test]
+fn a_skin_closes_beside_the_tube_its_hole_frees() {
+    rig_fixes();
+    let block = || make_box([-10.0, -10.0, 0.0], [20.0, 20.0, 10.0]).unwrap();
+    let tool = || make_cylinder([0.0, 0.0, 5.0], 2.0, 10.0).unwrap();
+    for (what, op, shells_outside) in [
+        ("bore", BooleanOp::Subtract, 1),
+        ("boss", BooleanOp::Union, 2),
+    ] {
+        let solid = boolean(block(), tool(), op).unwrap().unwrap();
+        let order = kernel_order(&solid);
+        // the bore's floor or the boss's cap, 4 pi; every other face is larger
+        let end: Vec<usize> = (0..order.faces.len())
+            .filter(|&f| solid.face_area(&order, f, 1e-8).unwrap() < 4.1 * PI)
+            .collect();
+        assert_eq!(end.len(), 1, "{what}: the tube's end");
+        let skin = remove_faces(&solid, &order, &end).unwrap();
+        let order = kernel_order(&skin);
+        let f = holed_face(&skin, &order);
+        let u = untrim_face_noted(&skin, &order, f, Holes::All, false, true, true).unwrap();
+        closed(what, &u.body, 1600.0 + 20.0 * PI, 0.0);
+        assert_eq!(u.body.counts().unwrap()[0], 7, "{what}: faces");
+        assert_eq!(u.freed.len(), 1, "{what}: {:?}", u.freed);
+        let wall = skin.face_area(&order, u.freed[0], 1e-8).unwrap();
+        assert!(rel(wall, 20.0 * PI) < 1e-6, "{what}: {wall} is the tube's");
+        let g = u.body.lock();
+        let all = regions(&g, None).unwrap();
+        assert_eq!(all.len(), 2, "{what}: the space round the box and in it");
+        let outside = g.infinite_region().unwrap();
+        for r in all {
+            let want = if r == outside {
+                shells_outside
+            } else {
+                3 - shells_outside
+            };
+            let region = g.region(r).unwrap();
+            let got = (region.shells.len(), region.is_void() != 0);
+            assert_eq!(got, (want, true), "{what}");
+        }
+    }
+}
