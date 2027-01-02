@@ -174,7 +174,7 @@ impl NetMadeOn {
         let counts = |c: [usize; 2]| NetCounts { u: u32::try_from(c[0]).unwrap_or(u32::MAX), v: u32::try_from(c[1]).unwrap_or(u32::MAX) };
         let [u, v] = net.knots.clone();
         let runs = directions_at(mb, face, at);
-        let own = runs.zip(crate::mat_inverse(&mb.support_frame())).map(|(runs, back)| OwnDirections {
+        let own = runs.zip(mb.moves().and_then(|moves| crate::mat_inverse(&moves))).map(|(runs, back)| OwnDirections {
             at: crate::apply_point(&back, at),
             u: crate::apply_vector(&back, runs.u),
             v: crate::apply_vector(&back, runs.v),
@@ -205,9 +205,10 @@ fn directions_at(mb: &ModelBody, face: usize, at: Vec3) -> Option<NetDirections>
 /// Whether the Reverse Normals that ran before `st` turned the faces of `mb` over: an odd number of
 /// them. `None` where that isn't known: one ran on picked faces only, or one ran before a feature that
 /// made the body from another one (a Stitch, a Combine, a copy), which it may have turned over. Read
-/// from what each feature did to the body, which a saved model keeps.
+/// from what each feature did to the body, which a saved model keeps, from the feature on that made it
+/// of no body: what ran before did it to another body of the same name, removed since.
 fn turned_over(doc: &Document, st: &ModelState, mb: &ModelBody) -> Option<bool> {
-    let (mut any_ran, mut turned) = (false, false);
+    let (mut any_ran, mut turned) = (false, Some(false));
     for f in &doc.features {
         let touched = st.feature_bodies.get(&f.id);
         let on_it = f.id == mb.feature || touched.is_some_and(|bodies| bodies.contains(&mb.name));
@@ -215,27 +216,24 @@ fn turned_over(doc: &Document, st: &ModelState, mb: &ModelBody) -> Option<bool> 
             FeatureKind::ReverseNormal { faces, .. } if touched.is_some() => {
                 any_ran = true;
                 if on_it {
-                    if !faces.is_empty() {
-                        return None;
-                    }
-                    turned = !turned;
+                    turned = turned.filter(|_| faces.is_empty()).map(|turned| !turned);
                 }
             }
             // moved or scaled where it is, whatever names it
             FeatureKind::Move { copy: false, .. } | FeatureKind::Align { .. } | FeatureKind::Scale { .. } => {}
             kind if on_it && any_ran => {
-                let sketches = kind.input_sketches();
-                let of_others = kind.input_bodies().iter().any(|b| *b != mb.name)
-                    || kind.has_feature_body_inputs()
-                    || kind.referenced_features().iter().any(|id| !sketches.contains(id));
-                if of_others {
-                    return None;
+                let (sketches, bodies) = (kind.input_sketches(), kind.input_bodies());
+                let reads_features = kind.has_feature_body_inputs() || kind.referenced_features().iter().any(|id| !sketches.contains(id));
+                if reads_features || bodies.iter().any(|b| *b != mb.name) {
+                    turned = None;
+                } else if f.id == mb.feature && bodies.is_empty() {
+                    turned = Some(false);
                 }
             }
             _ => {}
         }
     }
-    Some(turned)
+    turned
 }
 
 /// How a face's u and v lie now against the net an edit was made on.
@@ -271,6 +269,11 @@ pub(crate) enum NetRuns {
 /// way round: two turns of the sense at once (a loft turned the other way round, under a Rebuild that
 /// then swaps no more) read so, as a body turned a quarter does, and the sense, the side and a square
 /// net are all as they were.
+///
+/// Where it isn't known how the Reverse Normals left the face, then or now, no swap is believed, but
+/// in a design saved before that was kept. There a changed sense is all there is to go by, and a Move
+/// that turns the body over about the line midway between u and v, switched on together with a Reverse
+/// Normal, is taken for a swap: nothing saved tells the two apart.
 pub(crate) fn net_runs(made_on: &NetMadeOn, now: &NetMadeOn) -> Option<NetRuns> {
     let net_kept =
         now.degree == made_on.degree && now.count == made_on.count && near(&made_on.knots.u, &now.knots.u) && near(&made_on.knots.v, &now.knots.v);
@@ -283,7 +286,10 @@ pub(crate) fn net_runs(made_on: &NetMadeOn, now: &NetMadeOn) -> Option<NetRuns> 
     let same_way = directions.is_none_or(|(then, now)| same_way_round(then, now));
     let as_made = match directions.and_then(|(then, now)| directions_say(then, now)) {
         Some(NetRuns::Transposed) => {
-            return (net_swapped && unexplained.unwrap_or(!sense_kept)).then_some(NetRuns::Transposed);
+            // A body turned over about the line midway between u and v reads so too, and a Reverse
+            // Normal turns the sense. Only a design from before these were kept is taken by the sense.
+            let older = made_on.own.is_none() && made_on.turned_over.is_none();
+            return (net_swapped && unexplained.unwrap_or(older && !sense_kept)).then_some(NetRuns::Transposed);
         }
         Some(NetRuns::AsMade) => unexplained.map_or(net_kept || sense_kept, |changed| !changed),
         None if same_way => net_kept && !net_swapped && unexplained.map_or(sense_kept, |changed| !changed),
@@ -448,7 +454,7 @@ pub(super) fn eval_knots(
             // otherwise. A design that didn't keep the point has the pick as it was saved. A point the
             // face has left since leaves the pick.
             let saved = || doc.feature(f.id).and_then(|saved| saved.kind.face_points().first().copied());
-            let read = made_on.and_then(|on| on.own).map(|own| crate::apply_point(&mb.support_frame(), own.at)).or_else(saved);
+            let read = made_on.and_then(|on| on.own).zip(mb.moves()).map(|(own, moves)| crate::apply_point(&moves, own.at)).or_else(saved);
             let at = read.filter(|at| directions_at(&mb, fi, *at).is_some()).unwrap_or(face.0);
             Some(on_the_net_now(what, (doc, st), (&mb, fi, at), made_on, knots)?)
         }
@@ -635,7 +641,8 @@ mod tests {
     /// One letter for each pair of the sense and the side (whether the Reverse Normals turned it over):
     /// both kept, the sense alone changed, the side alone, both; then the side not told, with the sense
     /// kept and changed. m as made, s swapped, - not told. A swap changes just one of the two, so
-    /// directions as they were are not believed there, nor a swap's anywhere else.
+    /// directions as they were are not believed there, nor a swap's anywhere else, nor where the side
+    /// isn't told, then or now.
     #[test]
     fn a_net_s_u_and_v_are_told_from_its_own_directions_and_its_side() {
         use super::{NetRuns, net_runs};
@@ -655,14 +662,16 @@ mod tests {
         // u and v about 11 degrees apart: (5, 0) and (5, 1)
         let (a, b) = ([5.0, 0.0], [5.0, 1.0]);
         let then = net([3, 3], true, Some([a, b]), Some(false));
+        let untold = net([3, 3], true, Some([a, b]), None);
         let uneven = net([3, 1], true, Some([a, b]), Some(false));
         for (what, then, degrees, own, want) in [
             ("as they were", &then, [3, 3], Some([a, b]), "m--mmm"),
             ("as they were, on a net that changed", &uneven, [2, 3], Some([a, b]), "m--mm-"),
-            ("a swap's", &then, [3, 3], Some([b, a]), "-ss--s"),
+            ("a swap's", &then, [3, 3], Some([b, a]), "-ss---"),
+            ("a swap's, the side not told when it was made", &untold, [3, 3], Some([b, a]), "------"),
             ("a swap's, on a net changed as well", &uneven, [2, 3], Some([b, a]), "------"),
             ("a swap's, on a net as it was", &uneven, [3, 1], Some([b, a]), "------"),
-            ("a swap's, on the swapped net", &uneven, [1, 3], Some([b, a]), "-ss--s"),
+            ("a swap's, on the swapped net", &uneven, [1, 3], Some([b, a]), "-ss---"),
             ("turned over about u", &then, [3, 3], Some([a, [5.0, -1.0]]), "m--m--"),
             ("a quarter round", &then, [3, 3], Some([[0.0, 5.0], [-1.0, 5.0]]), "------"),
             ("a quarter round, on a net that isn't the same both ways", &uneven, [3, 1], Some([[0.0, 5.0], [-1.0, 5.0]]), "m--mm-"),

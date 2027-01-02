@@ -2012,6 +2012,118 @@ fn a_saved_knot_and_its_sheet_move_into_a_turned_component_apart_or_together() {
     }
 }
 
+/// An Align that turns the patch over about the line midway between u and v, and a Reverse Normal that
+/// doesn't say how it left the face: one of picked faces, or one before the patch is stitched to a flat
+/// sheet. Together they read as a swap and nothing was swapped. Switched on after the knot was put in, or
+/// off, it is refused by name, never put in along the other side; switched back, it is where it was.
+#[test]
+fn a_saved_knot_is_refused_where_a_reverse_normal_that_tells_no_side_reads_as_a_swap() {
+    let flat: Vec<Vec<[f64; 3]>> = (0..4).map(|i| (0..4).map(|j| [10.0 * f64::from(i), -10.0 * f64::from(j), 0.0]).collect()).collect();
+    for (stitched, angle, made_on) in
+        [false, true].into_iter().flat_map(|st| ["90 deg", "-90 deg"].into_iter().flat_map(move |angle| [(st, angle, false), (st, angle, true)]))
+    {
+        let what = format!("stitched {stitched}, {angle}, made with both {made_on}");
+        let mut s = Session::default();
+        patch(&mut s);
+        let mut body = "Skin".to_string();
+        if stitched {
+            run(&mut s, "surface.reverse_normal", json!({"body": "Skin", "name": "Turn"}));
+            run(&mut s, "surface.from_net", json!({"net": {"control_points": flat, "degree": {"u": 3, "v": 3}}, "body_name": "Flat"}));
+            run(&mut s, "surface.stitch", json!({"bodies": ["Skin", "Flat"], "body_name": "Both", "allow_open": true}));
+            body = s.model.state().bodies[0].name.clone();
+        } else {
+            run(&mut s, "surface.reverse_normal", json!({"body": "Skin", "faces": [[0, 0, 0]], "name": "Turn"}));
+        }
+        run(&mut s, "solid.align", json!({"bodies": [body], "from_plane": "XY", "to_plane": "XY", "angle": angle, "name": "Over"}));
+        let set = |s: &mut Session, on: bool| {
+            suppress(s, "Turn", !on);
+            suppress(s, "Over", !on);
+        };
+        set(&mut s, made_on);
+        // the patch's corner away from the flat sheet, and where the Align puts it
+        let corner = match (made_on, angle) {
+            (false, _) => json!([30, 30, 0]),
+            (true, "90 deg") => json!([30, 30, 0]),
+            _ => json!([-30, -30, 0]),
+        };
+        let id =
+            run(&mut s, "surface.insert_knot", json!({"body": body, "face": corner, "direction": "u", "value": 0.342}))["feature"].as_u64().unwrap();
+        let sides = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+        let made = points_along(&mut s, &body, sides);
+        set(&mut s, !made_on);
+        is_refused(&s, id, &what);
+        set(&mut s, made_on);
+        assert!(s.model.result(id).unwrap().error.is_none(), "{what}: {:?}", s.model.result(id));
+        assert_eq!(points_along(&mut s, &body, sides), made, "{what}");
+    }
+}
+
+/// The patch moved into a component turned a quarter turn about Z and a knot put in there, along u or v;
+/// then the sheet and the knot edit pasted into that component. The paste leaves the transfer out and
+/// redraws the sheet where it is, so the copy has the original's points in the world. So it has with a
+/// Move of the sheet before the transfer, pasted along.
+#[test]
+fn a_saved_knot_and_its_sheet_are_pasted_from_a_transferred_body() {
+    for (way, swing) in [("u", false), ("v", false), ("u", true)] {
+        let what = format!("{way}, moved {swing}");
+        let mut s = Session::default();
+        patch(&mut s);
+        if swing {
+            run(&mut s, "solid.move", json!({"bodies": ["Skin"], "axis": [0, 0, 1], "angle": "60 deg", "name": "Swing"}));
+        }
+        let mut copied: Vec<u64> = s.doc.features.iter().map(|f| f.id).collect();
+        let part = run(&mut s, "component.create", json!({"name": "Part", "grounded": false}));
+        run(&mut s, "occurrence.move", json!({"occurrence": part["occurrence"], "axis": [0, 0, 1], "angle": "90 deg"}));
+        run(&mut s, "component.move_bodies", json!({"component": part["component"], "bodies": ["Skin"]}));
+        let made = run(&mut s, "surface.insert_knot", json!({"body": "Skin", "face": [0, 0, 0], "direction": way, "value": 0.342}));
+        copied.push(made["feature"].as_u64().unwrap());
+        run(&mut s, "timeline.copy", json!({"features": copied}));
+        run(&mut s, "timeline.paste", json!({"component": part["component"]}));
+        for r in &s.model.results {
+            assert!(r.error.is_none(), "{what}: {:?}", r.error);
+        }
+        let world = s.world_state().unwrap();
+        let nets: Vec<_> = world.bodies.iter().map(|b| crate::kernel::nets::face_net(&b.body, 0, usize::MAX).unwrap()).collect();
+        assert_eq!(nets.len(), 2, "{what}");
+        assert_eq!((nets[0].count, nets[0].points.len()), (nets[1].count, 20), "{what}");
+        for (a, b) in nets[0].points.iter().zip(&nets[1].points) {
+            assert!(a.iter().zip(b).all(|(x, y)| (x - y).abs() <= 1e-9), "{what}: {a:?}, the copy {b:?}");
+        }
+    }
+}
+
+/// A knot edit pasted without its sheet, with an offset, puts its knot into the same sheet again, where it
+/// was picked: the sheet has not moved, and 50 mm above it there is no face. (An Edit Face pasted so takes
+/// the offset.)
+#[test]
+fn a_knot_edit_pasted_without_its_sheet_stays_on_it() {
+    let mut s = Session::default();
+    patch(&mut s);
+    let id = run(&mut s, "surface.insert_knot", json!({"face": [0, 0, 0], "direction": "u", "value": 0.342}))["feature"].as_u64().unwrap();
+    run(&mut s, "timeline.copy", json!({"features": [id]}));
+    let pasted = run(&mut s, "timeline.paste", json!({"translate": [0, 0, 50]}))["pasted"][0]["id"].as_u64().unwrap();
+    assert!(s.model.result(pasted).unwrap().error.is_none(), "{:?}", s.model.result(pasted));
+    assert_eq!(s.doc.feature(pasted).unwrap().kind, s.doc.feature(id).unwrap().kind);
+    assert_eq!(skin_net(&mut s)["count"], json!({"u": 6, "v": 4}));
+}
+
+/// A sheet reversed and removed, and another one made under its name: what the Reverse Normal did to the
+/// first says nothing of the second, so a knot in that one stays when the Reverse Normal is switched off.
+#[test]
+fn a_saved_knot_is_not_told_by_a_reverse_normal_of_a_removed_sheet_of_the_same_name() {
+    let mut s = Session::default();
+    patch(&mut s);
+    run(&mut s, "surface.reverse_normal", json!({"body": "Skin", "name": "Turn"}));
+    run(&mut s, "solid.remove", json!({"bodies": ["Skin"]}));
+    patch(&mut s);
+    let id = run(&mut s, "surface.insert_knot", json!({"face": [0, 0, 0], "direction": "u", "value": 0.342}))["feature"].as_u64().unwrap();
+    for off in [true, false] {
+        suppress(&mut s, "Turn", off);
+        assert!(s.model.result(id).unwrap().error.is_none(), "{off}: {:?}", s.model.result(id));
+        assert_eq!(skin_net(&mut s)["count"], json!({"u": 5, "v": 4}));
+    }
+}
+
 /// A named Remove Knots on a face with no net, a box's flat top, is refused for that, in the words an
 /// Insert Knot there is, not for the net that was not saved with it.
 #[test]

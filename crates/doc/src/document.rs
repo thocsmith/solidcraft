@@ -6034,7 +6034,7 @@ pub struct NetMadeOn {
     /// frame: a vector each. `None` where they were not read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runs: Option<NetDirections>,
-    /// The same, with that point, before the Moves of the body ([`crate::ModelBody::support_frame`]):
+    /// The same, with that point, before the Moves of the body ([`crate::ModelBody::moves`]):
     /// where a Move upstream changes, these read as they did. `None` where they were not read, and
     /// in a design saved before they were kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]

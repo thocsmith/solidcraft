@@ -1031,6 +1031,13 @@ impl ModelBody {
     pub fn support_frame(&self) -> crate::Mat {
         self.support_frame.as_deref().copied().unwrap_or(*self.source_transform)
     }
+    /// What the in-place Moves did to this body, in its own frame: [`Self::support_frame`] without
+    /// [`Self::source_transform`], so a body transferred into another component and not moved there or
+    /// before is where it was. `None` where that has no inverse.
+    pub fn moves(&self) -> Option<crate::Mat> {
+        let Some(support) = self.support_frame.as_deref() else { return Some(crate::IDENTITY) };
+        Some(crate::mat_mul(support, &crate::mat_inverse(&self.source_transform)?))
+    }
     pub fn definition_name(&self) -> &str {
         self.source_name.as_deref().unwrap_or(&self.name)
     }
