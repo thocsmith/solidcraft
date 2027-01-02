@@ -276,6 +276,12 @@ pub const REGISTRATIONS: &[solidcraft_ui_intent::form::registration::Definition]
     },
     || {
         Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "tolerance.study.solve",
+            reason: "answers one question about a study a program gives it, and changes nothing",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
             command: "sketch.snap.hold",
             reason: "it holds the snap of the sketch tool that is already out",
         })
@@ -731,13 +737,19 @@ pub(crate) fn standing(app: &SolveApp, p: &(Vec2, Option<String>)) -> (Vec2, Opt
 
 /// Shift exposes a line midpoint as a point target, only in the alignment tool.
 /// How near (screen pixels) a Coincident pick on a model edge must be to the edge's middle to
-/// take that middle, as near as a sketch line's middle is offered.
+/// take that middle, as near as a sketch line's middle is offered: at the usual selection distance,
+/// and in proportion at another ([`middle_reach`]).
 const EDGE_MIDDLE_PX: f32 = 8.0;
 
 /// How near (screen pixels) the cursor must be to a sketch line's middle for the alignment tool
 /// to take that middle as the point it aligns, as near as the idle viewport offers that middle
 /// (#20442).
 const LINE_MIDDLE_PX: f32 = 8.0;
+
+/// `pixels` at the selection distance that is set (#42042), as the view offers a middle.
+fn middle_reach(app: &SolveApp, pixels: f32) -> f32 {
+    pixels * crate::viewport::pick_scale(app)
+}
 
 /// The middle of the straight line among `hits` whose middle is within `radius` (screen pixels)
 /// of the cursor.
@@ -820,7 +832,7 @@ fn horizontal_vertical_cursor_icon(app: &SolveApp, tool: &Tool, proj: &Proj, pos
     let midpoint = if shift {
         midpoint_of(app, proj, &hits, pos, 12.0)
     } else if picked && matches!(hit, Some(Hit::SketchCurve { straight: true, .. })) {
-        midpoint_of(app, proj, &hits, pos, LINE_MIDDLE_PX)
+        midpoint_of(app, proj, &hits, pos, middle_reach(app, LINE_MIDDLE_PX))
     } else {
         None
     };
@@ -883,7 +895,7 @@ pub fn on_hover(app: &mut SolveApp, proj: &Proj, pos: Pos2, shift: bool) {
     } else if shift {
         midpoint_of(app, proj, &hits, pos, f32::INFINITY)
     } else if matches!(active_hit(&hits, app), Some(Hit::SketchCurve { straight: true, .. })) {
-        midpoint_of(app, proj, &hits, pos, LINE_MIDDLE_PX)
+        midpoint_of(app, proj, &hits, pos, middle_reach(app, LINE_MIDDLE_PX))
     } else {
         None
     };
@@ -997,7 +1009,7 @@ fn click(app: &mut SolveApp, proj: &Proj, pos: Pos2, shift: bool) {
             let midpoint = if shift {
                 midpoint_of(app, proj, &hits, pos, 12.0)
             } else if picked && matches!(hit, Some(Hit::SketchCurve { straight: true, .. })) {
-                midpoint_of(app, proj, &hits, pos, LINE_MIDDLE_PX)
+                midpoint_of(app, proj, &hits, pos, middle_reach(app, LINE_MIDDLE_PX))
             } else {
                 None
             };
@@ -1098,7 +1110,7 @@ fn click(app: &mut SolveApp, proj: &Proj, pos: Pos2, shift: bool) {
             // Coincident at a sketch line's middle takes that middle, as the model edge's below
             // (#26244): the line's middle goes onto the other pick instead of the two lines
             // becoming collinear. A point there keeps the pick.
-            let entity = match (tool.cmd == "sketch.constraint.coincident", midpoint_of(app, proj, &hits, pos, LINE_MIDDLE_PX)) {
+            let entity = match (tool.cmd == "sketch.constraint.coincident", midpoint_of(app, proj, &hits, pos, middle_reach(app, LINE_MIDDLE_PX))) {
                 (true, Some((_, line))) if entity.as_deref() == Some(line.as_str()) => Some(json!({"midpoint": line}).to_string()),
                 _ => entity,
             };
@@ -1115,7 +1127,7 @@ fn click(app: &mut SolveApp, proj: &Proj, pos: Pos2, shift: bool) {
                     .find_map(|h| {
                         let r = crate::sketch_tools::model_ref(app, h)?;
                         let middle = matches!(h, Hit::Edge { mid, .. } if tool.cmd == "sketch.constraint.coincident"
-                            && proj.to_screen(*mid).is_some_and(|at| at.distance(pos) <= EDGE_MIDDLE_PX));
+                            && proj.to_screen(*mid).is_some_and(|at| at.distance(pos) <= middle_reach(app, EDGE_MIDDLE_PX)));
                         Some(if middle { json!({"midpoint": r}) } else { r })
                     })
                     .map(|r| r.to_string())
@@ -1347,6 +1359,14 @@ fn click(app: &mut SolveApp, proj: &Proj, pos: Pos2, shift: bool) {
                             return;
                         }
                     }
+                    // One point (often a line's end, clicked instead of the line) has no size. Let
+                    // go of it, so that the next click on the line measures the line.
+                    Err(_) if lone_point(app, &tool.picks) => {
+                        tool.picks.clear();
+                        tool.point_picks.clear();
+                        tool.preselected = false;
+                        app.set_status(tr!("sketch.dimension_one_point"), true);
+                    }
                     Err(error) => app.set_status(error, true),
                 }
             }
@@ -1356,6 +1376,15 @@ fn click(app: &mut SolveApp, proj: &Proj, pos: Pos2, shift: bool) {
     if !tool.finished && !text_placed && !crate::sketch_tools::image_placement_finished(&tool) {
         app.tool = Some(tool);
     }
+}
+
+/// Whether a dimension's `picks` are one point and nothing else: a point of the sketch being edited,
+/// or a body's vertex. An axis or a plane waiting for its second pick is not one.
+fn lone_point(app: &SolveApp, picks: &[String]) -> bool {
+    let [id] = picks else { return false };
+    let sketch = app.session.active_sketch.and_then(|sid| app.session.doc.sketch(sid).ok());
+    sketch.is_some_and(|sk| sk.curve_index(id).is_none() && sk.resolve_point(id).is_some())
+        || serde_json::from_str::<Value>(id).is_ok_and(|pick| pick.get("vertex").is_some())
 }
 
 /// A single edge still measures its length; a second pick uses the snapped midpoints.

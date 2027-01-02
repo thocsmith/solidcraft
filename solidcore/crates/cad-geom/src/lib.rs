@@ -124,6 +124,7 @@ pub mod leg_angle;
 pub mod line_pair;
 pub mod line_turn;
 pub mod linear_range;
+pub mod linear_solve;
 pub mod loop_close;
 pub mod loop_corner;
 pub mod loop_flatten;

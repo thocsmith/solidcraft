@@ -2652,6 +2652,79 @@ fn issue_32156_two_cylinders_overlapping_by_the_tolerance_sum() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// #33723: a union of a lower eighth-ball (`ball ∩ wedge`, volume `(1/8)·(4/3)π·8³ = 256π/3`)
+/// and the upper hemisphere of the same R=8 sphere turned π about z (`top`, volume
+/// `(1/2)·(4/3)π·8³ = 1024π/3`), both centred at `(40, 8, 10)`, must produce one valid outward
+/// solid of closed-form volume `(5/8)·(4/3)π·8³ = 1280π/3 ≈ 1340.412865531645` in both operand
+/// orders (not an inside-out body of volume `-768π/3 ≈ -804.247719319` when `quarter` is first).
+#[test]
+#[allow(clippy::disallowed_methods)] // test operands and closed form
+fn issue_33723_quarter_ball_and_hemisphere_union_is_valid_both_orders() {
+    use solidcore_ops::affine::{rotation, translation};
+    all_fixes();
+
+    let make_operands = |rot_z: f64| {
+        let ball = make_sphere([0.0, 0.0, 0.0], 8.0).unwrap();
+        ball.transform(&translation([40.0, 8.0, 10.0]).unwrap())
+            .unwrap();
+
+        let wedge = make_box([0.0, 0.0, 0.0], [20.0, 20.0, 10.0]).unwrap();
+        wedge
+            .transform(&rotation([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], -PI / 4.0).unwrap())
+            .unwrap();
+        wedge
+            .transform(&translation([40.0, 8.0, 0.0]).unwrap())
+            .unwrap();
+        let quarter = boolean(ball, wedge, BooleanOp::Intersect).unwrap().unwrap();
+
+        let ball2 = make_sphere([0.0, 0.0, 0.0], 8.0).unwrap();
+        ball2
+            .transform(&rotation([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], rot_z).unwrap())
+            .unwrap();
+        ball2
+            .transform(&translation([40.0, 8.0, 10.0]).unwrap())
+            .unwrap();
+        let top_box = make_box([20.0, -12.0, 10.0], [40.0, 40.0, 10.0]).unwrap();
+        let top = boolean(ball2, top_box, BooleanOp::Intersect)
+            .unwrap()
+            .unwrap();
+        (quarter, top)
+    };
+
+    let want = (5.0 / 8.0) * (4.0 / 3.0) * PI * 8.0 * 8.0 * 8.0;
+    for rot_z in [PI, PI / 2.0, 3.0 * PI / 4.0] {
+        for order in ["quarter_first", "top_first"] {
+            let (quarter, top) = make_operands(rot_z);
+            let (a, b) = if order == "quarter_first" {
+                (quarter, top)
+            } else {
+                (top, quarter)
+            };
+            let res = boolean(a, b, BooleanOp::Union)
+                .unwrap_or_else(|e| panic!("rot_z={rot_z} {order}: union failed: {e:?}"))
+                .unwrap_or_else(|| panic!("rot_z={rot_z} {order}: union returned empty"));
+            let report = res.check(CheckLevel::All).unwrap();
+            let vol = volume(&res);
+            assert!(
+                report.is_valid(),
+                "rot_z={rot_z} {order}: invalid body (vol={vol}, counts={:?}): {}",
+                res.counts().unwrap(),
+                report.text
+            );
+            assert_eq!(
+                res.solid_count().unwrap(),
+                1,
+                "rot_z={rot_z} {order}: solid_count"
+            );
+            assert!(
+                (vol - want).abs() <= 1e-8 * want,
+                "rot_z={rot_z} {order}: volume {vol} != closed form {want} (counts={:?})",
+                res.counts().unwrap()
+            );
+        }
+    }
+}
+
 /// tangency-labs/solidcore#3745: a ring of radii 31.75 and 12.7, 12.7 long, and a rod of the
 /// bore's radius, 152.4 long, through it, its axis `d` from the bore's. The two walls cross in
 /// two lines, a quarter turn either way from the offset's direction, and stand up to `d` apart
@@ -30136,6 +30209,51 @@ fn a_split_arc_ending_a_hair_off_a_knot_keeps_its_trims_on_its_interval() {
         let report = cut.check(CheckLevel::All).unwrap();
         assert!(report.is_valid(), "{off:e}: {}", report.text);
         cut.to_record().unwrap();
+    }
+}
+
+/// A block `[-10, 10]² × [z, z + h]` with a round hole of radius `r` about `(x, y)`, its seam at
+/// `+x`.
+fn drilled_block(z: f64, h: f64, r: f64, [x, y]: [f64; 2]) -> Body {
+    let block = make_box([-10.0, -10.0, z], [20.0, 20.0, h]).unwrap();
+    let drill = cylinder_with_seam([x, y, z - 1.0], r, h + 2.0, 0.0);
+    boolean(block, drill, BooleanOp::Subtract).unwrap().unwrap()
+}
+
+/// Two stacked blocks whose bores have one radius and axes a hair apart, as a sketch leaves them
+/// when a hole's centre is taken from an arc's computed centre (tangency-labs/solidcraft#24636).
+/// Their walls are one cylinder to the kernel, so the join makes one bore of them. It keeps one
+/// block's cylinder, and its seam edge ran from that cylinder's seam to the other's, which the
+/// check refuses (face test 36, "Face Near missing Seam") wherever the axes part across the seam.
+/// The edge is put on the seam: 7 faces, 15 edges and 10 vertices, V = (20² - π·r²)·4.5, in every
+/// direction and both orders. Past 1e-6 the bores stay two faces.
+#[test]
+fn stacked_bores_a_hair_apart_join_into_one() {
+    const D: f64 = std::f64::consts::FRAC_1_SQRT_2;
+    const EIGHTHS: [[f64; 2]; 8] = [
+        [1.0, 0.0],
+        [D, D],
+        [0.0, 1.0],
+        [-D, D],
+        [-1.0, 0.0],
+        [-D, -D],
+        [0.0, -1.0],
+        [D, -D],
+    ];
+    all_fixes();
+    let (r, low, high) = (1.25, 3.0, 1.5);
+    let want = (400.0 - PI * r * r) * (low + high);
+    for apart in [0.0, 1e-9, 1e-8, 1e-7, 1e-6] {
+        for (eighth, [c, s]) in EIGHTHS.into_iter().enumerate() {
+            let lower = || drilled_block(-low, low, r, [apart * c, apart * s]);
+            let upper = || drilled_block(0.0, high, r, [0.0, 0.0]);
+            for (a, b) in [(lower(), upper()), (upper(), lower())] {
+                let joined = boolean(a, b, BooleanOp::Union)
+                    .unwrap_or_else(|e| panic!("{apart:e} at {eighth}/8 turn: {e:?}"))
+                    .unwrap();
+                one_valid_solid(&joined, [7, 15, 10], want);
+            }
+        }
     }
 }
 

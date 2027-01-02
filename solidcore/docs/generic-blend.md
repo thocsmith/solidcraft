@@ -79,6 +79,9 @@ or a law r(t).
   square to the edge: on the faces' circles where that section is the same all along the edge, and
   between a cone and a flat on the cone's own section at the edge's middle, from where the distances
   drift to the ends as the cone narrows (`blend::chamfer_section`, #38176).
+  A chain takes the offsets on circles only where all its edges have the same ones. They are
+  compared wall by wall along the chain, since equal sizes name no first face and each edge has
+  its two faces in an order of its own (`two_offsets::turned_along_chains`).
   A smooth chain can also connect planar edges with different wedges. Each planar strip keeps
   its requested setbacks. For equal setbacks the curved strips solve for the rolling radius
   at each pair of support feet. The local tangent planes give the radius from their wedge and
@@ -1237,16 +1240,19 @@ ball's sphere. Setback: the rounds stop short and a 2n-sided hole is filled.*
   the concave chamfer's rails and nothing else of the part comes near (`blend/fill_past_flat.rs`,
   #38112). An earlier flat too wide for that keeps both Ends as they are. Equal distances and the
   Mitre only.
-- **A concave blend whose end face stops at a rising one.** The End of a round or chamfer lies on
-  the end face E carried on as far as the rails need. Where E stops at an inside edge short of a
-  rail and a flat face Q rises from there (an arm's top, level beside the corner and then sloping
-  up), the fill ended on E's plane beside Q, an open ledge between them. What is missing is the
-  blend's own section, along the edge, between E's plane and Q's: the section's prism within the
-  wedge the two planes make. It is planned before the blends and joined on after them
-  (`blend/fill_up_rise.rs`, #41953), only between flat faces, where three edges meet at both ends
-  of E's edge with the wall, Q's own edge with the wall runs on past the rail, Q stands over E at
-  that contact and not at the other, and nothing else of the part comes near. A top that falls
-  away instead trims the fill without this. Constant radius or equal distances only.
+- **A blend whose end face stops at a rising one.** The End of a round or chamfer lies on the end
+  face E carried on as far as the rails need. Where E stops at an inside edge short of a rail and a
+  flat face Q rises from there (an arm's top, level beside the corner and then sloping up), a
+  concave blend's fill ended on E's plane beside Q, an open ledge between them, and a convex blend's
+  cut ended on E's plane inside the part, which kept what hung over it under Q. What is missing is
+  the blend's own section, along the edge, between E's plane and Q's:
+  the section's prism within the wedge the two planes make. It is planned before the blends and
+  joined on, or cut off, after them (`blend/fill_up_rise.rs`), only between flat faces, where three
+  edges meet at the edge's end and at the inside edge's, Q's own edge with the wall runs on past the
+  rail, and nothing else of the part comes near. Q stands over E at that contact alone, or at both,
+  where the inside edge runs from one wall to the other within the blend. A top that falls away
+  instead trims the blend without this. Constant rounds (by radius, by chord, curvature-continuous)
+  and equal distances only.
 - **A concave round's End on two flats.** An inside corner's edge whose walls' feet were chamfered
   ends on the two chamfers' flats, and its round leaves one wall onto one flat and the other wall
   onto the other. The End caps the round with one flat, extended, which rises towards the other
@@ -1287,6 +1293,15 @@ ball's sphere. Setback: the rounds stop short and a 2n-sided hole is filled.*
   each line from X to the curve's ends runs along a chamfer, and over a line the cone is that
   plane (`a_mixed_chamfer_corner_whose_sharp_edge_is_an_arc_is_closed_by_a_cone` there). The
   edge is a line by its whole curve, not by samples, which a narrow bend between them passes.
+- **A split line that ends on the chain.** Where two picks run on into each other and only
+  splits of a face on its own surface meet them, a round is built on a copy without those
+  splits (solidcore-ops' `without_splits_at_picks`). A split between two flat faces stays,
+  as the corner step joins the two blends across it: a line drawn with Split Face, or one a
+  file came with (`blend/split_lines.rs`, SolidCraft #37950). It comes out as before where
+  three picks meet, where two lines meet the edge at one point from one side, where the
+  bands of the rounds cover the whole line, in the second try after any refusal with a line
+  kept, and for a caller that asks for it (`split_lines_out`: Surface Fillet, to which the
+  coplanar faces of a sheet are one face). Chamfers take out no splits.
 - **A seam that cuts a short piece off the chain.** A seam is the surface's parameterisation,
   not a feature, and two pieces of a chain joined at a seam's vertex are blended as two
   solvers joined there. Where the seam of a closed face (a closed B-spline face or an
@@ -1773,6 +1788,23 @@ Each cause is decided from its own geometry, before the construction that it wou
 - **An open end of an overflow.** An overflow's open end whose end face does not cut the blend,
   and a trimmed blend that keeps no length where no corner takes any, names where the blend stays
   on its faces (`LargestSizeOnItsFaces`, open).
+- **Where a closed edge's law starts.** A variable round runs its law from its edge's end nearest
+  the start point. A closed edge's one vertex is only where the wall's seam ends, so where the start
+  point lies on the closed edge, within the edge's tolerance, its law starts there, in the edge's
+  own direction. A circle is read along its axis: a start on the cylinder through it starts the law
+  at its point at that angle, so that a rim moved along its axis keeps its start. On a circular rim
+  whose wall is a surface of revolution the seams there are turned
+  until the vertex lies at that point, the law is laid from it in the turned rim's parameter, and
+  the seams go back to their rulings after the round (`closed_rim::start_rim_at`). Such a round is
+  one no earlier version built, so a law that turns where the rim closes is turned on first (by a
+  quarter, or half a turn where it has no corner inside the rim, below), and joined as it closes
+  only where that fails. A start
+  point off the edge asks for no place on it: one start serves every edge of a fillet, and the
+  Fillet window fills in a point of the first; and a start is a fixed point, which a part moved
+  since has left. Such an edge's law is laid from its vertex, and so are a law of one radius and a
+  start so near the vertex that the law started there changes no radius by more than the vertex's
+  tolerance. Any other closed edge with its start point on it elsewhere (an ellipse's rim) is
+  refused, saying so.
 - **A closed edge's law ending at another radius.** A variable round of a closed edge ends twice at
   its one vertex: with a ball of the law's radius at the edge's start and one of its radius at the
   edge's end. Where the two balls are not one within the body's intersection tolerance (the Join's
@@ -1788,17 +1820,18 @@ Each cause is decided from its own geometry, before the construction that it wou
   is turned until the vertex lies where the law is smooth, the law is read on from there, the
   corner is built as any inside the edge, and the seam goes back to its ruling
   (`blend/closed_rim.rs`). This runs only after the round failed as it closes, so what built
-  before keeps its result. Not every such rim builds so yet: some rims of revolved arcs, a revolved
-  spline wall's rim, and some steep laws of large radii on large rims (ends of 37 to 71 round rims
-  of radius 259 to 397) are still refused (#29647). A law with no corner inside the edge (a smooth
-  law) goes half a turn on. The round reads such a law along the rim's length where the law can be
-  held to it, and a law with a corner inside in the edge's parameter, so the law is first taken
-  along the rim's length as the round takes it (a law of the rim's own parameter) and that law is
-  read on, round the rim twice from half a turn back: the turned round has at each point of the
-  rim the radius the round as it closes would have, and its run-on past the turned vertex reads
-  the law as it goes on round. A smooth law the round does not hold to the rim's length runs in
-  the rim's parameter and is read on as a law with corners is. Any other closed edge keeps the
-  refusal (`blend_refusal::law_corner_where_it_closes`), with the round's own failure as its cause.
+  before keeps its result; on a rim turned for its start point it runs first (above). Not every
+  such rim builds so yet: some rims of revolved arcs, a revolved spline wall's rim, and some steep
+  laws of large radii on large rims (ends of 37 to 71 round rims of radius 259 to 397) are still
+  refused (#29647). A law with no corner inside the edge (a smooth law) goes half a turn on. The
+  round reads such a law along the rim's length where the law can be held to it, and a law with a
+  corner inside in the edge's parameter, so the law is first taken along the rim's length as the
+  round takes it (a law of the rim's own parameter) and that law is read on, round the rim twice
+  from half a turn back: the turned round has at each point of the rim the radius the round as it
+  closes would have, and its run-on past the turned vertex reads the law as it goes on round. A
+  smooth law the round does not hold to the rim's length runs in the rim's parameter and is read
+  on as a law with corners is. Any other closed edge keeps the refusal
+  (`blend_refusal::law_corner_where_it_closes`), with the round's own failure as its cause.
 
 The application shows the refusal and offers that size; it does not search by retrying builds.
 

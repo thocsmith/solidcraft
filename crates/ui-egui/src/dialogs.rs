@@ -30,6 +30,7 @@ pub(crate) mod attachment;
 mod auto;
 #[path = "dialogs_dense.rs"]
 mod dense;
+pub(crate) mod field_takes;
 mod pick_list;
 pub(crate) mod section;
 pub(crate) mod section_box;
@@ -267,6 +268,8 @@ pub(crate) const SPLIT_TOOL_FACES: &str = "ui.split_body.tool_faces";
 /// Split Body's input for more bodies that cut with the tool's, shown when the whole body cuts
 /// (#13303).
 pub(crate) const SPLIT_TOOL_BODIES: &str = "ui.split_body.tool_bodies";
+/// Where an edited Split Body keeps a saved plane that no pick stands for.
+pub(crate) const SPLIT_SAVED_PLANE: &str = "tool_plane_value";
 /// What an extrude's first input picks: profiles or planar faces, or curves too when thin.
 const EXTRUDE_ACCEPT: Accept = PROFILES | PLANAR_FACES;
 const THIN_ACCEPT: Accept = PROFILES | CURVES;
@@ -1400,6 +1403,11 @@ impl DialogComputation {
         }
         let cmds = apply_commands(app, d)?;
         let mut session = app.session.scratch();
+        // OK computes on this copy, including when a worker runs the commands. Editing an
+        // existing feature keeps its original folder regardless of the editor's marker.
+        if d.editing.is_none() {
+            session.set_open_history_folder(crate::timeline_fold::open_folder_at_marker(app));
+        }
         // With Allow acceptance of failed features on, OK keeps a feature whose build fails, in its
         // failed state (#34504). Only OK's copy: the preview, scripts and agents still refuse it.
         session.set_keep_failed_features(app.preferences.accept_failed_features);
@@ -2692,27 +2700,18 @@ impl Dialog {
                 .flatten();
             let curves_only = matches!(selected, Sel::ExternalSketchCurve { .. }) && d.inputs.iter().any(|i| i.accept & CURVES != 0);
             let sel = as_clicked.as_ref().unwrap_or(selected);
-            // Planar-only inputs take planar faces only.
-            let planar_ok = match sel {
-                Sel::Face { body, index, .. } if matches!(d.kind, Kind::Sketch) => sketch_plane_face(s, body, *index).is_some(),
-                Sel::Face { body, index, .. } => planar_face(s, body, *index).is_some(),
-                _ => true,
-            };
             let feature_body_ok = match sel {
                 Sel::Feature { id } => s.doc.feature(*id).is_some_and(|f| f.kind.can_supply_bodies()),
                 _ => true,
             };
             let takes = |i: &SelInput| {
-                fits(i.accept, sel)
+                field_takes::takes(s, &d.kind, i, sel, field_takes::Way::Selected)
                     && (as_clicked.is_none() || (finished_sketch_pick(s, i.accept, selected).is_some() && (!curves_only || i.accept & CURVES != 0)))
                     && (!i.is_axis() || id != "solid.coil")
                     && (i.multi || i.items.is_empty() || split_trim::adds_plane(&d.kind, i, sel))
-                    && (planar_ok || i.accept & FACES != 0 || !matches!(sel, Sel::Face { .. }))
-                    && (!i.is_axis() || axis_input_takes(s, i, sel))
                     && takes_as_plane_or_cylinder(s, i, sel)
                     && construct_axis_takes(s, &d.kind, sel)
                     && (feature_body_ok || i.accept & BODIES == 0 || i.accept & selection::FEATURES == 0)
-                    && !i.rejects(sel)
             };
             if let Some(inp) = d.inputs.iter_mut().find(|i| takes(i)) {
                 if matches!(d.kind, Kind::Split { trim: false, .. }) && inp.label == split_trim::SPLITTING_TOOL {
@@ -3781,16 +3780,10 @@ impl Dialog {
             return Some(Sel::Vertex { body: body.clone(), point: *point });
         }
         // The snap looked the face under the cursor up already, planar or not.
-        let sketch = matches!(self.kind, Kind::Sketch);
         let sel = inp.accepts(h, s.active_sketch, |body, face| {
-            snap.and_then(|f| f.planar(body, face))
-                .unwrap_or_else(|| if sketch { sketch_plane_face(s, body, face) } else { planar_face(s, body, face) }.is_some())
+            snap.and_then(|f| f.planar(body, face)).unwrap_or_else(|| field_takes::flat_face(s, &self.kind, body, face))
         })?;
-        if inp.rejects(&sel) || !construct_axis_takes(s, &self.kind, &sel) {
-            return None;
-        }
-        let coil = matches!(self.kind, Kind::Primitive { cmd: "solid.coil", .. });
-        if !takes_as_plane_or_cylinder(s, inp, &sel) {
+        if !construct_axis_takes(s, &self.kind, &sel) || !takes_as_plane_or_cylinder(s, inp, &sel) {
             return None;
         }
         // The cylinder a Tangent Plane is made on is not a second one beside it.
@@ -3800,7 +3793,7 @@ impl Dialog {
         {
             return None;
         }
-        (!inp.is_axis() || if coil { coil_takes_as_axis(s, &sel) } else { axis_input_takes(s, inp, &sel) })
+        field_takes::takes(s, &self.kind, inp, &sel, field_takes::Way::Pointer)
             .then_some(sel)
             .filter(|sel| !matches!(self.kind, Kind::InertiaAbout) || crate::inertia_about_row::takes(s, sel))
             .filter(|sel| crate::dialogs_assembly::alignment_accepts(s, self, sel))
@@ -4535,7 +4528,7 @@ impl Dialog {
         split_trim::prepare_body_box(self, &sels, add);
         if self.active == 1 && matches!(self.kind, Kind::Split { trim: false, .. }) {
             sels.retain(|sel| {
-                self.active_input().is_some_and(|input| fits(input.accept, sel) && !input.rejects(sel))
+                self.active_input().is_some_and(|input| field_takes::takes(s, &self.kind, input, sel, field_takes::Way::Boxed))
                     && !matches!(sel, Sel::Body { name } if split_tool_body_refusal(&self.inputs, name).is_some())
             });
             let Some(tool) = sels.first() else { return };
@@ -4601,9 +4594,6 @@ impl Dialog {
         }
         let mut accepted = false;
         for x in sels {
-            if inp.rejects(&x) {
-                continue;
-            }
             if takes_components {
                 let occ = match x {
                     Sel::Occurrence { path } if !path.is_empty() => Some(Sel::Occurrence { path }),
@@ -4619,7 +4609,7 @@ impl Dialog {
                 continue;
             }
             let x = if measure { crate::viewport::measurement_selection(s, &x) } else { x };
-            if !fits(inp.accept, &x) {
+            if !field_takes::takes(s, &self.kind, inp, &x, field_takes::Way::Boxed) {
                 continue;
             }
             retain_profile_list_sketch(&self.kind, inp, &x);
@@ -15118,10 +15108,14 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
         Kind::Split { trim: false, .. } if split_trim::uses_partition(d) => ("solid.split_body", split_trim::setup(s, d)?),
         Kind::Split { sheet, trim: false } => {
             need(0, "the body to split")?;
-            need(1, "the splitting plane")?;
+            let saved = d.extra.get(SPLIT_SAVED_PLANE).filter(|_| sels(d, 1).is_empty());
+            if saved.is_none() {
+                need(1, "the splitting plane")?;
+            }
             let body = sels(d, 0).body_names().into_iter().next().unwrap_or_default();
             // A plane, a planar face's plane, or any other face (its surface extended).
             let mut p = match sels(d, 1).first() {
+                None => json!({"body": body, "plane": saved.ok_or("pick a plane, a face or a sketch curve")?}),
                 Some(Sel::Plane { name, feature }) => json!({"body": body, "plane": Sel::pick_key(name, *feature)}),
                 // A face tool with the picked faces or the whole surface body, as they are (#9305).
                 Some(Sel::Face { body: b, point, .. }) if matches!(*sheet, 1 | 2) => {
@@ -15688,6 +15682,18 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
                             params["targets"] = json!([]);
                         }
                     }
+                    // Still at the saved place over an opening, and still cutting that body.
+                    if params.get("position").is_some()
+                        && let [Sel::Face { body, point, .. }] = sels(d, 0)
+                        && body.is_empty()
+                        && let Some(place) = d.extra.get("place_body").filter(|place| place["point"] == pt3(*point))
+                    {
+                        let cut = resolve_sel_body_names(&s.doc, &s.model.state(), &targets_input.items);
+                        let all = params.get("participants").is_some_and(|names| *names == json!(["*"]));
+                        if all || cut.iter().any(|name| place["body"] == json!(name) || place["definition"] == json!(name)) {
+                            params["body"] = place["body"].clone();
+                        }
+                    }
                 }
                 out.push(("solid.hole".to_string(), params));
             }
@@ -16047,7 +16053,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
                 continue;
             }
             // Saved selection mode is editor state, not a command parameter.
-            if matches!(d.kind, Kind::Split { .. }) && k == "split_tool_mode"
+            if matches!(d.kind, Kind::Split { .. }) && matches!(k.as_str(), "split_tool_mode" | SPLIT_SAVED_PLANE)
                 || m.contains_key("trim_planes") && matches!(k.as_str(), "tool_sketch" | "tool_curves")
             {
                 continue;
@@ -16927,6 +16933,87 @@ thread_local! {
 /// The body face containing a point (nearest triangle).
 pub(crate) fn face_sel(s: &Session, p0: Vec3) -> Option<Sel> {
     face_sel_on(s, None, p0)
+}
+
+/// The pick of the saved position `p` of hole `f`, and its place in the model shown: the face there
+/// of a body the hole cuts. The position is in that body's own frame, where a body of another part
+/// can have a face at the same place. With no face there on its own bodies, it is the face of
+/// another body where the model shows that body (#17358). A hole that names its bodies, and whose
+/// saved face is on none of them, was picked on a body with a frame of its own: its place is that
+/// body's face in that frame. Else (an opening) it is the place alone.
+fn hole_place_sel(s: &Session, f: &solidcraft_engine::doc::Feature, p: Vec3) -> (Sel, Vec3) {
+    let cut = solidcraft_engine::doc::hole_target_names(&s.model.state(), f);
+    let world = crate::open_meshing::session_world(s);
+    let own: Vec<&str> = world.bodies.iter().filter(|b| cut.iter().any(|name| name == b.definition_name())).map(|b| b.name.as_str()).collect();
+    let found = match own.first() {
+        Some(_) => own.iter().find_map(|&name| face_sel_on(s, Some(name), p)),
+        None => face_sel(s, p),
+    };
+    if let Some(Sel::Face { body, index, point }) = found {
+        return (Sel::Face { body, index, point }, point);
+    }
+    let point = hole_cut_body(s, f, p).map_or(p, |(name, _)| stored_on(&stored_frames(s), &name, p));
+    let bare = (Sel::Face { body: String::new(), index: 0, point }, point);
+    if own.is_empty() {
+        return bare;
+    }
+    // A face shown there counts only on a body whose own frame puts the saved position there too:
+    // OK reads the position in that body's frame.
+    let shown = || {
+        let frames = stored_frames(s);
+        face_sel_shown(s, point).filter(|sel| matches!(sel, Sel::Face { body, .. } if stored_on(&frames, body, p).dist(point) < 1e-6))
+    };
+    let elsewhere = || {
+        let names_bodies = !f.participants.is_empty() || !f.participant_features.is_empty();
+        let on_own =
+            f.face_names.first().filter(|name| !name.is_empty()).is_some_and(|name| {
+                own.iter().filter_map(|body| world.body(body)).any(|b| solidcraft_engine::doc::naming::face_names(b).contains(name))
+            });
+        (names_bodies && !on_own).then(|| face_sel(s, p)).flatten()
+    };
+    match shown().or_else(elsewhere) {
+        Some(Sel::Face { body, index, point }) => (Sel::Face { body, index, point }, point),
+        _ => bare,
+    }
+}
+
+/// The body hole `f` cuts whose frame its saved place `p` is shown and sent in where no face tells:
+/// the one with `p` on a face or over an opening, else the first. Its names in the model shown and in
+/// its own part.
+fn hole_cut_body(s: &Session, f: &solidcraft_engine::doc::Feature, p: Vec3) -> Option<(String, String)> {
+    let st = s.model.state();
+    let cut = solidcraft_engine::doc::hole_target_names(&st, f);
+    let world = crate::open_meshing::session_world(s);
+    let own: Vec<_> = world.bodies.iter().filter(|b| cut.iter().any(|name| name == b.definition_name())).collect();
+    let at = |name: &str| {
+        st.body(name).is_some_and(|body| {
+            let mut alone = solidcraft_engine::doc::ModelState::default();
+            alone.bodies.push(body.clone());
+            solidcraft_engine::doc::on_a_face_exactly(&alone, p)
+        })
+    };
+    let body = own.iter().find(|b| at(b.definition_name())).or(own.first())?;
+    Some((body.name.clone(), body.definition_name().to_string()))
+}
+
+/// For a hole shown at its place alone (`pick`, the saved place `p`; no face says which body it is
+/// on), the body it cuts there: sent along while that place stays, so OK reads the place in that
+/// body's frame, not in the one of the component the hole was made in. `None` when it names no body.
+fn hole_place_body(s: &Session, f: &solidcraft_engine::doc::Feature, pick: &Sel, p: Vec3) -> Option<Value> {
+    let Sel::Face { body, point, .. } = pick else { return None };
+    if !body.is_empty() || (f.participants.is_empty() && f.participant_features.is_empty()) {
+        return None;
+    }
+    let (body, definition) = hole_cut_body(s, f, p)?;
+    Some(json!({"point": pt3(*point), "body": body, "definition": definition}))
+}
+
+/// Where the model shows the sketch point the Single hole `f` follows, while its sketch has it.
+fn hole_sketch_point(s: &Session, f: &solidcraft_engine::doc::Feature) -> Option<Vec3> {
+    let FeatureKind::Hole { points: Some(sp), .. } = &f.kind else { return None };
+    let st = crate::open_meshing::session_world(s);
+    let ss = st.sketch(sp.sketch.0)?;
+    ss.sketch.point_by_ref(sp.ids.first()?).map(|p| ss.plane.to_world(p.pos))
 }
 
 /// [`face_sel`] of a point already where the model shows it (a saved point a feature's own frame
@@ -17899,6 +17986,22 @@ pub(crate) fn fixed_plane_value(frame: &solidcraft_engine::doc::Mat, plane: &cad
     })
 }
 
+/// A saved plane given by its origin and directions, as a command takes it: numbers, or the
+/// expressions it was written with, so it goes on following its parameters. `frame` places it
+/// where the design shows it.
+fn explicit_plane_value(frame: &solidcraft_engine::doc::Mat, plane: &PlaneRef) -> Option<Value> {
+    if let PlaneRef::Custom { plane } = plane {
+        return Some(fixed_plane_value(frame, plane));
+    }
+    let mut placed = plane.clone();
+    if !solidcraft_engine::doc::is_identity(frame) {
+        solidcraft_engine::doc::map_plane_ref(frame, &mut placed);
+    }
+    let PlaneRef::Placed { origin, x_dir, y_dir } = placed else { return None };
+    let origin: Vec<&str> = origin.iter().map(|e| &**e).collect();
+    Some(json!({"origin": origin, "x_dir": pt(x_dir), "y_dir": pt(y_dir)}))
+}
+
 /// The origin plane `name` of `component` as a pick. Saved names are local. Showing the owning
 /// occurrence's datum avoids presenting that local plane as the design's origin when the component
 /// has moved.
@@ -18736,8 +18839,22 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
             d
         }
         // The mounting hole of press-in hardware is edited in the Hardware window, which keeps the hardware.
-        hole @ FeatureKind::Hole { hardware: Some(_), .. } => {
-            let (kind, inputs, extra) = crate::dialogs_sheet::for_feature(app, hole)?;
+        hole @ FeatureKind::Hole { hardware: Some(_), position, points, .. } => {
+            let (kind, mut inputs, mut extra) = crate::dialogs_sheet::for_feature(app, hole)?;
+            // Placed by its saved position: one point picked, or a sketch point that is gone.
+            if points.as_ref().is_none_or(|sp| sp.single) && hole_sketch_point(s, &f).is_none() {
+                let (pick, at) = hole_place_sel(s, &f, position.0);
+                // The window has no targets: only a hole in one body can name it without losing another.
+                if points.is_none() && solidcraft_engine::doc::hole_target_names(&s.model.state(), &f).len() == 1 {
+                    extra.extend(hole_place_body(s, &f, &pick, position.0).map(|body| ("place_body".to_string(), body)));
+                }
+                if let Some(input) = inputs.first_mut() {
+                    input.items = vec![pick];
+                }
+                if let Some(single) = extra.get_mut("single_point") {
+                    single["point"] = pt3(at);
+                }
+            }
             let mut d = Dialog::new(kind, inputs);
             d.extra = extra;
             d
@@ -18953,7 +19070,17 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
                     if let Some(inp) = d.inputs.first_mut() {
                         // Editing a Single hole places it at exactly one point: a pick replaces.
                         inp.multi = false;
-                        inp.items = vec![face_sel(s, at).unwrap_or(Sel::Face { body: String::new(), index: 0, point: at })];
+                    }
+                    // The sketch is read where the model shows it: another part can have a face at
+                    // the same place in its own frame, and must not take the hole. A place that is
+                    // not the sketch point's is the saved one, in the frame of the hole's body.
+                    let (pick, at) = if hole_sketch_point(s, &f).is_some_and(|p| p.dist(at) < 1e-9) {
+                        (face_sel_shown(s, at).unwrap_or(Sel::Face { body: String::new(), index: 0, point: at }), at)
+                    } else {
+                        hole_place_sel(s, &f, at)
+                    };
+                    if let Some(inp) = d.inputs.first_mut() {
+                        inp.items = vec![pick];
                     }
                     d.extra.insert("direction".into(), pt_expr(direction));
                     d.extra.insert("single_point".into(), json!({"point": pt3(at), "sketch": sp.sketch.0, "id": id, "onto_face": sp.onto_face}));
@@ -18972,6 +19099,8 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
                 }
                 None => {
                     let original = solidcraft_engine::doc::apply_point(&frame, position.0);
+                    // The placement of the body cut over an opening, where no face is picked.
+                    let mut cut = None;
                     let pick = if free_start {
                         Sel::Face { body: String::new(), index: 0, point: original }
                     } else {
@@ -18979,13 +19108,19 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
                         // direction when the body moves; seed the Face pick there too (#10689).
                         // Keep `position_exprs.point` as the stored value so expressions stay only
                         // when the pick is still that point (a moved face drops them for numbers).
+                        // The stored point is in its body's own frame, as the unplaced model is.
                         let on_face = solidcraft_engine::doc::hole_start(
-                            &crate::open_meshing::session_world(s),
+                            &s.model.state(),
                             &f,
                             position.0,
                             axis_now(s, &pt_expr(direction)).unwrap_or(-Vec3::Z),
                         );
-                        face_sel(s, on_face).unwrap_or(Sel::Face { body: String::new(), index: 0, point: on_face })
+                        let pick = hole_place_sel(s, &f, on_face).0;
+                        d.extra.extend(hole_place_body(s, &f, &pick, on_face).map(|body| ("place_body".to_string(), body)));
+                        if matches!(&pick, Sel::Face { body, .. } if body.is_empty()) {
+                            cut = hole_cut_body(s, &f, on_face).map(|(body, _)| body_placement(s, &body));
+                        }
+                        pick
                     };
                     // A place on a face, its direction and its reference edges are saved in the
                     // frame of the body picked, a free position and its direction in the feature's
@@ -19017,6 +19152,12 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
                     // Everything the references are found by is in the world now.
                     let _world = WorldRefill::start();
                     crate::hole_refs::restore(s, &mut d, &placed, references, &f.edge_names, app.preferences.length_decimals);
+                    // Over an opening the drill direction stands as the body cut there does, so an
+                    // edge picked in the window is measured on the face the hole goes into.
+                    if let Some(cut) = cut.filter(|cut| *cut != solidcraft_engine::doc::IDENTITY) {
+                        solidcraft_engine::doc::map_dir_expr(&cut, &mut direction);
+                        d.extra.insert("direction".into(), pt_expr(&direction));
+                    }
                 }
             }
             if let Some(to) = to {
@@ -20135,8 +20276,19 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
                         }
                         pick.into_iter().collect()
                     }
-                    None => plane_sel(s, plane).into_iter().collect(),
+                    None => match plane {
+                        PlaneRef::Datum { datum } => vec![Sel::Plane { name: datum.key(), feature: None }],
+                        _ => plane_sel(s, plane).into_iter().collect(),
+                    },
                 };
+                // A plane of numbers or parameters can lie on no face, so there is nothing to
+                // pick: it is kept as saved until a tool is picked.
+                if tool.is_none()
+                    && inp.items.is_empty()
+                    && let Some(plane) = explicit_plane_value(&frame, plane)
+                {
+                    d.extra.insert(SPLIT_SAVED_PLANE.into(), plane);
+                }
                 if tool.is_none()
                     && let PlaneRef::Custom { plane } = plane
                     && let Some(Sel::Face { body, index, .. }) = inp.items.first()

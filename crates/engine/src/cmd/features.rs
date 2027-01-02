@@ -200,7 +200,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "radius | diameter, height: expr; ",
             "base?: [x,y,z] (centre of the bottom: numbers in mm or length expressions, a world point also with a moved component active; default: the component's origin); ",
             "axis?: X|Y|Z|[x,y,z] (a world direction; default: the component's own Z, and in a turned component the reply warns); ",
-            "references?: [{edge: [x,y,z] on a straight edge of the face it stands on, distance: expr}] (at most two, as solid.hole's: the base centre goes that far from each edge's line, in the face's plane, and follows the edges; with a numeric base only), or [{circle: [x,y,z], offset?: [x,y]}] (as solid.hole's: on the centre of a circle or arc edge square to the axis); ",
+            "references?: [{edge: [x,y,z] on a straight edge of the face it stands on, distance: expr, centred?: bool}] (at most two, as solid.hole's: the base centre goes that far from each edge's line, in the face's plane, and follows the edges; `centred` on the only edge puts it opposite the edge's middle; with a numeric base only), or [{circle: [x,y,z], offset?: [x,y]}] (as solid.hole's: on the centre of a circle or arc edge square to the axis); ",
             "operation?: new|join|cut|intersect|new_component (new_component: the new body in a new component under the active one, which stays active; the feature belongs to that component), component_name?: string (with new_component: the component's name; default Component1, Component2…), new_component?: bool (true: as operation new_component; false, in timeline.redefine: take the feature out of the component it started), touching?, keep_removed?: bool (as solid.extrude's), targets?: [body]",
             feature_common_doc!(all_bodies_touched),
         )),
@@ -414,7 +414,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "head_gap?: length (default 0.5 mm; an expression with parameters is kept, so the recess follows them); ",
             "depth? (default through all; measured from the snapped entry face by default, not from `position`: the face it enters, or for a sketch point inside a body the sketch plane; with measure_from: \"position\", from `position` itself along the hole's axis) | to?: [x,y,z] (To Object: drill to that face or point; or {point: [x,y,z], face|edge|vertex: name, body: name}, a place picked there before a change that moved it), or a plane or point the hole follows when it moves: {plane: XY|name} or a plane's name (drills to where the hole's axis meets it; a plane the hole runs along is refused), {construct_point: name} or a sketch point {sketch, point} (drills level with it, along the axis); ",
             "measure_from?: \"entry_face\" (default) | \"position\" (where `depth`, `cb_depth` start: the face the hole enters, or the explicit `position` along the axis, which may then lie above the face (the depths reach that much less far into the material) or inside the body (that much further), with `direction` given for a position off every face; a depth that would end at or above the entry face is refused; `thread_depth` still counts from the wall's entry; with `to` the hole ends at the To Object and cb_depth is still measured from position; among several bodies the entry is the nearest face the axis meets from the position; not with `references`); ",
-            "references?: [{edge: [x,y,z] on a straight edge of the face, distance: expr}] (at most two; the centre goes that far from each edge's line, in the face's plane, and follows the edges; with a numeric position only), or [{circle: [x,y,z] on a circle or arc edge, offset?: [x,y] lengths}] (the only reference: the centre goes on the circle's centre, put on the hole's face (the circle may lie at another height), moved X and Y square to its axis (X along world X projected, else world Y), and follows the edge); edge and circle also take {point: [x,y,z], edge: name, body: name}; ",
+            "references?: [{edge: [x,y,z] on a straight edge of the face, distance: expr, centred?: bool}] (at most two; the centre goes that far from each edge's line, in the face's plane, and follows the edges; `centred` (default false), with one edge only, puts it opposite the edge's middle; with a numeric position only), or [{circle: [x,y,z] on a circle or arc edge, offset?: [x,y] lengths}] (the only reference: the centre goes on the circle's centre, put on the hole's face (the circle may lie at another height), moved X and Y square to its axis (X along world X projected, else world Y), and follows the edge); edge and circle also take {point: [x,y,z], edge: name, body: name}; ",
             "type?: simple|drilled|counterbore|countersink; ",
             "tip_angle?; ",
             "cb_diameter?, cb_depth? (measured from the same place as depth: the snapped entry face by default, `position` with measure_from), bridge?: length (counterbore: two 3D-printing bridge layers this thick below its floor, a slot along X then a square; e.g. 0.2 mm); ",
@@ -2070,15 +2070,22 @@ pub(super) fn add_feature_in(s: &mut Session, p: &Value, kind: FeatureKind, worl
         if to.iter().filter(|t| matches!(t, solidcraft_doc::frame::TrimTarget::Member { side: None, .. })).nth(1).is_some());
     // A Tab and Slot made now keeps its plates' face history (#26957).
     let plate_face_history = matches!(kind, FeatureKind::TabSlot { .. });
+    // A Fillet made now keeps the lines that split a flat face and end on it (#37950).
+    let keeps_split_lines = matches!(kind, FeatureKind::Fillet { .. });
     // A Boundary Surface through a curve network made now names its face from history (#41287).
     let network_face_history = matches!(kind, FeatureKind::SurfaceNetwork { .. });
+    // A Patch of a sketch made now names its edges by the curves they run along (#37049).
+    let edges_along = solidcraft_doc::names_edges_along(&kind);
     let one_piece = solidcraft_doc::offset_face_names_one_piece(&s.model.state(), &kind, &face_names);
     // A picked sheet of a Midsurface keeps the walls it is between (#39192).
     let sheet_walls = solidcraft_doc::sheet_walls(&s.doc, &s.model.state(), &kind, &face_names, s.active_component);
     let lacks_rim_anchors = s.model.lacks_rim_anchors();
+    let edited_split = s.redefining.and_then(|id| s.doc.feature(id)).filter(|f| matches!(f.kind, FeatureKind::Split { .. })).cloned();
+    let picked_piece = edited_split.and_then(|old| super::split_picks::of_edited(s, &old, &kind));
     let edited_fill = s.redefining.and_then(|id| s.doc.feature(id)).filter(|f| matches!(f.kind, FeatureKind::BoundaryFill { .. })).cloned();
     let comp = s.active_component;
-    let id = s.doc_mut().add_feature_in(kind, name, comp)?;
+    let folder = s.open_history_folder;
+    let id = s.doc_mut().add_feature_at_marker(kind, name, comp, folder)?;
     if let Some(f) = s.doc_mut().feature_mut(id) {
         f.section_face_order = section_face_order;
         f.section_whole_sides = section_whole_sides;
@@ -2086,9 +2093,11 @@ pub(super) fn add_feature_in(s: &mut Session, p: &Value, kind: FeatureKind, worl
         f.continuous_pipe_seat = continuous_pipe_seat;
         f.sheet_walls = sheet_walls;
         f.plate_face_history = plate_face_history;
+        f.keeps_split_lines = keeps_split_lines;
         f.network_face_history = network_face_history;
+        f.edges_along = edges_along;
         // A cut, a join or a split made now gives a body's name to its largest piece (#29302, #37253, #39553).
-        f.name_kept_by = solidcraft_doc::records_kept_piece(f).then(Vec::new);
+        f.name_kept_by = picked_piece.or_else(|| solidcraft_doc::records_kept_piece(f).then(Vec::new));
         f.participants = participants;
         f.participant_features = participant_features;
         f.touching = touching;
@@ -3620,6 +3629,28 @@ pub(crate) fn all_bodies_touched(p: &Value, cmd: &str) -> Result<bool> {
     }
 }
 
+// For a few bodies, even on a long timeline, direct searches cost less than a feature map.
+const INDEXED_SCOPE_BODIES: usize = 32;
+
+/// The last automatic target list. A selection or camera movement can advance the
+/// revision without changing this list. Weak references identify the design and model
+/// without keeping either alive, as in the placement visibility cache.
+pub(crate) struct ShownScope {
+    doc: std::sync::Weak<solidcraft_doc::Document>,
+    model: std::sync::Weak<solidcraft_doc::ModelState>,
+    active: u64,
+    operation: Operation,
+    bodies: Vec<String>,
+    paths: Vec<Vec<u64>>,
+    folders: Vec<String>,
+    targets: Option<Vec<String>>,
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static SCOPE_SEARCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The bodies a Join, Cut or Intersect that names none may change, less the hidden ones, when
 /// some of them are hidden: stored as the feature's `targets`, so a hidden body is left alone
 /// (#3961, #6901) and showing it again later doesn't change the model. None when every one is
@@ -3631,12 +3662,51 @@ pub fn shown_scope(s: &Session) -> Option<Vec<String>> {
 
 /// The shown targets for an operation before an automatic selection is stored by name.
 pub fn shown_scope_for(s: &Session, operation: Operation) -> Option<Vec<String>> {
-    let st = s.model.state();
-    let scope = active_scope(s, &st);
-    if scope.iter().all(|b| s.body_visible(&b.name)) {
+    use std::sync::Arc;
+
+    // When every body is shown, no choice of active component can narrow the list by visibility.
+    if s.shows_every_body() {
         return None;
     }
-    Some(shown_targets(s, scope, operation))
+    let st = s.model.state();
+    // Inside a sketch the marker can hide a body removed later. Keep using the live
+    // visibility test there. For small parts a lookup takes less work than keeping a copy.
+    let reuse = s.active_sketch.is_none() && st.bodies.len() >= INDEXED_SCOPE_BODIES;
+    let v = &s.visibility;
+    if reuse
+        && let Ok(cache) = s.shown_scope_cache.lock()
+        && let Some(c) = cache.as_deref()
+        && std::ptr::eq(c.doc.as_ptr(), Arc::as_ptr(&s.doc))
+        && std::ptr::eq(c.model.as_ptr(), Arc::as_ptr(&st))
+        && c.active == s.active_component
+        && c.operation == operation
+        && c.bodies == v.hidden_bodies
+        && c.paths == v.hidden_occurrences
+        && c.folders == v.hidden_folders
+    {
+        return c.targets.clone();
+    }
+
+    #[cfg(test)]
+    SCOPE_SEARCHES.with(|n| n.set(n.get() + 1));
+    if reuse {
+        s.check_body_visibility_index();
+    }
+    let scope = active_scope(s, &st);
+    let targets = scope.iter().any(|b| !s.body_visible(&b.name)).then(|| shown_targets(s, scope, operation));
+    if reuse && let Ok(mut cache) = s.shown_scope_cache.lock() {
+        *cache = Some(Box::new(ShownScope {
+            doc: Arc::downgrade(&s.doc),
+            model: Arc::downgrade(&st),
+            active: s.active_component,
+            operation,
+            bodies: v.hidden_bodies.clone(),
+            paths: v.hidden_occurrences.clone(),
+            folders: v.hidden_folders.clone(),
+            targets: targets.clone(),
+        }));
+    }
+    targets
 }
 
 fn shown_targets(s: &Session, mut bodies: Vec<&solidcraft_doc::ModelBody>, operation: Operation) -> Vec<String> {
@@ -3660,23 +3730,28 @@ fn shown_solid(s: &Session, b: &solidcraft_doc::ModelBody) -> bool {
 /// part where it is shown (#3223).
 fn active_scope<'a>(s: &Session, st: &'a solidcraft_doc::ModelState) -> Vec<&'a solidcraft_doc::ModelBody> {
     let active = s.active_component;
-    // A component's envelope stands in for its parts in checks only: it is never worked on.
-    let own: Vec<_> = st.bodies.iter().filter(|b| !b.envelope && s.doc.model_body_component(b) == active).collect();
+    // Extrude asks every frame. Both passes use the same owners in model order.
+    let owners = if st.bodies.len() < INDEXED_SCOPE_BODIES {
+        st.bodies.iter().map(|b| s.doc.model_body_component(b)).collect()
+    } else {
+        s.doc.model_body_components(st)
+    };
+    // An envelope stands in for its parts in checks only. It is never a target.
+    let bodies = st.bodies.iter().zip(owners.iter().copied()).filter(|(b, _)| !b.envelope);
+    let own: Vec<_> = bodies.clone().filter_map(|(b, owner)| (owner == active).then_some(b)).collect();
     if !own.is_empty() {
         return own;
     }
     let Some(into_active) = solidcraft_doc::mat_inverse(&s.doc.component_transform(active)) else { return own };
-    st.bodies
-        .iter()
-        .filter(|b| {
-            let comp = s.doc.model_body_component(b);
-            if b.envelope || !s.doc.component_within(comp, active) {
-                return false;
-            }
-            let frame = s.doc.component_transform(comp);
-            let world = s.doc.model_body_offset(b).map_or(frame, |offset| solidcraft_doc::mat_mul(&frame, offset));
+    // Two bodies in one part share its placement but may have different offsets.
+    let mut frames = std::collections::HashMap::new();
+    bodies
+        .filter_map(|(b, comp)| {
+            let frame = frames.entry(comp).or_insert_with(|| s.doc.component_within(comp, active).then(|| s.doc.component_transform(comp)));
+            let frame = frame.as_ref()?;
+            let world = s.doc.model_body_offset(b).map_or(*frame, |offset| solidcraft_doc::mat_mul(frame, offset));
             let rel = solidcraft_doc::mat_mul(&into_active, &world);
-            rel.iter().flatten().zip(solidcraft_doc::IDENTITY.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-9)
+            rel.iter().flatten().zip(solidcraft_doc::IDENTITY.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-9).then_some(b)
         })
         .collect()
 }
@@ -11164,7 +11239,8 @@ fn referenced_centre(s: &Session, cmd: &str, references: &[solidcraft_doc::HoleR
     }
     let edges: Vec<(Vec3, Option<&str>)> = references.iter().map(|r| (r.edge.0, None)).collect();
     let frame = solidcraft_doc::hole_reference::reference_frame(&st, at, dir, &edges, true).map_err(|e| bad(cmd, e.to_string()))?;
-    let centre = frame.place(at, &distances).map_err(|e| bad(cmd, e.to_string()))?;
+    let centred = references.iter().any(|r| r.centred);
+    let centre = frame.start(at, centred).and_then(|near| frame.place(near, &distances)).map_err(|e| bad(cmd, e.to_string()))?;
     if !solidcraft_doc::hole_reference::on_reference_face(&st, &frame, centre) {
         let what = match cmd {
             "solid.cylinder" => "cylinder's base",
@@ -11177,7 +11253,7 @@ fn referenced_centre(s: &Session, cmd: &str, references: &[solidcraft_doc::HoleR
 }
 
 /// A hole's reference edges (#37): `references: [{edge: [x, y, z], distance: expr}]`, at most
-/// two, each distance a length.
+/// two, each distance a length; `centred: true` on the only one also centres the hole on it (#17612).
 fn hole_reference_params(s: &Session, p: &Value, cmd: &str) -> Result<Vec<solidcraft_doc::HoleReference>> {
     let Some(v) = p.get("references") else { return Ok(Vec::new()) };
     let list = v.as_array().ok_or_else(|| bad(cmd, "`references` must be a list of {edge: [x, y, z], distance}"))?;
@@ -11213,6 +11289,7 @@ fn hole_reference_params(s: &Session, p: &Value, cmd: &str) -> Result<Vec<solidc
                 edge: Position(edge),
                 distance: "0".into(),
                 circle: Some(solidcraft_doc::CircleOffset { x, y }),
+                centred: false,
             });
             continue;
         }
@@ -11222,7 +11299,11 @@ fn hole_reference_params(s: &Session, p: &Value, cmd: &str) -> Result<Vec<solidc
             .ok_or_else(|| bad(cmd, format!("`references[{i}].edge` must be a point [x, y, z] on a straight edge of the face")))?;
         let distance = expr(r, "distance").ok_or_else(|| bad(cmd, format!("`references[{i}].distance` {}", expr_problem(r.get("distance")))))?;
         check_expr(s, &distance, Kind::Length, cmd, "references")?;
-        out.push(solidcraft_doc::HoleReference { edge: Position(edge), distance, circle: None });
+        let centred = match r.get("centred") {
+            None | Some(Value::Null) => false,
+            Some(v) => v.as_bool().ok_or_else(|| bad(cmd, format!("`references[{i}].centred` must be true or false")))?,
+        };
+        out.push(solidcraft_doc::HoleReference { edge: Position(edge), distance, circle: None, centred });
     }
     Ok(out)
 }

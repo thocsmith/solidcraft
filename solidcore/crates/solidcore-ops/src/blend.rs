@@ -42,6 +42,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use solidcore::blend::band_islands::chord_radius;
 use solidcore::blend::blend_corner::crossing_ends::{plan as crossing_end_plan, CrossingEndPlan};
 use solidcore::blend::blend_corner::join_gap;
 use solidcore::blend::blend_corner::mixed_saddle::{
@@ -62,23 +63,24 @@ use solidcore::blend::blend_refusal::{
 };
 use solidcore::blend::blend_setback::keep_curved_fills;
 use solidcore::blend::chain_seams::{
-    seam_ends_at_a_corner, seam_turns_for_open_round, seam_turns_off_chain,
+    blend_over_pole, seam_ends_at_a_corner, seam_turns_for_open_round, seam_turns_off_chain,
     seam_turns_off_chain_ends, seam_turns_off_contacts, seam_turns_off_rolled_joins, seams_back,
     sphere_seam_turns_off_chain, sphere_seam_turns_off_corners, sphere_seam_turns_onto_pole_edges,
-    turn_seams, turn_seams_for_good, TurnedSeam,
+    turn_seams, turn_seams_for_good, BlendReach, TurnedSeam,
 };
 use solidcore::blend::chain_touches::{split_smooth_touches, touches_smooth_edges};
 use solidcore::blend::chamfer_side::{
     faces_along, faces_along_steady, sides_kept_along_chains, sides_kept_along_chains_tied,
     wedge_at_middle,
 };
-use solidcore::blend::closed_rim::{turn_rim, RadiiLaw};
+use solidcore::blend::closed_rim::{smooth_quarter, start_rim_at, turn_rim, RadiiLaw, RimStart};
 use solidcore::blend::contact_crossings::{
     may_cross_seams, rolled_faces, split_at_contact_crossings, split_at_junction_crossings,
     SeamSplit as Split,
 };
 use solidcore::blend::cut_apart::{only_cut_apart, strip_by_angle, takes_too_much};
 use solidcore::blend::definition_check::{BlendFaceKind, BlendFaceLog, MadeBlendFace};
+use solidcore::blend::fill_up_rise::Across;
 use solidcore::blend::fillet_exact::{BlendQuadric, QuadricKind};
 use solidcore::blend::fillet_executive::api::fillet_edges;
 use solidcore::blend::fillet_executive::p3::{
@@ -95,6 +97,7 @@ use solidcore::blend::fillet_executive::FilletLaw;
 use solidcore::blend::fillet_geom::p1::{FilletCornerType, FilletErrorType};
 pub use solidcore::blend::fillet_law::RoundSection;
 use solidcore::blend::fillet_law::{ProofWork, RoundingLetBy, RunOn};
+use solidcore::blend::fillet_outline::round_passes_a_rim;
 use solidcore::blend::fillet_section::section::GN_THUMBWEIGHT_EQUAL_AREA;
 use solidcore::blend::fillet_solver::p1::FilletSurfaceGeneratorType;
 use solidcore::blend::fillet_solver::p5::is_concave_edge;
@@ -114,6 +117,7 @@ use solidcore::blend::seam_pieces::{
     with_seam_turns, with_seams_cleared, with_swept_walls, PieceLength, SeamTurns,
 };
 use solidcore::blend::short_piece::{loosest_vertex, no_piece, told_apart, BlendSize, WorkedFiner};
+use solidcore::blend::split_lines::{clear_of_bands, flat_splits};
 use solidcore::blend::touching_faces::{plan as touching_plan, round_face, TouchingRound};
 use solidcore::error::blend::BlendFailure;
 use solidcore::geom::attribute::{ids, Attribute, AttributeHandle, AttributeHandlers, Behavior};
@@ -663,6 +667,25 @@ enum Section<'a> {
 impl Section<'_> {
     const fn chamfer(self) -> bool {
         matches!(self, Section::Chamfer { .. })
+    }
+
+    /// How far the largest of these sizes reaches from its edge, a chamfer's setback at a right
+    /// wedge.
+    fn reach(self) -> BlendReach {
+        let largest = |sizes: &[f64]| sizes.iter().copied().fold(0.0, f64::max);
+        match self {
+            Section::Round(sizes) | Section::Curvature(sizes) => BlendReach::Ball(largest(sizes)),
+            Section::Variable(size) => BlendReach::Ball(size),
+            Section::Chord(sizes) => {
+                BlendReach::Setback(ChamferSize::Chord(largest(sizes)).right_wedge_reach())
+            }
+            Section::Conic { sizes, .. } | Section::Chamfer { sizes, .. } => BlendReach::Setback(
+                sizes
+                    .iter()
+                    .map(ChamferSize::right_wedge_reach)
+                    .fold(0.0, f64::max),
+            ),
+        }
     }
 
     /// Whether a refusal is not tried again with the vertices of smooth touching edges set
@@ -2249,6 +2272,14 @@ fn pass_from_seam(
     let answered = |e: &Error| {
         (!turns.is_empty() && seam_crossing(e)) || (!spheres.is_empty() && side_face_across_seam(e))
     };
+    // (#22901) a rail across a sphere's seam is refused, or a chamfer builds without most of its
+    // band: seen by the seam, which that band cuts and one clear of it leaves as it was
+    let seams = sphere_seams(k, b, &spheres)?;
+    let as_given = if seams.is_empty() {
+        None
+    } else {
+        Some(PassState::of(k, b, stopped, p.trim)?)
+    };
     let (given, note) = (stopped.clone(), crate::session::note());
     let first = crate::attempts::run_nested("ops.pass.before_chain_seam_turns", || {
         b.with_rollback(
@@ -2258,7 +2289,35 @@ fn pass_from_seam(
     })?;
     let failed = match &first {
         Err(Refused::Error(e)) if answered(e) => e.clone(),
-        _ => return Ok(first),
+        _ => {
+            let crossed = match &first {
+                Ok(_) => !seams_stand(b, &seams)?,
+                Err(Refused::Error(e)) => seam_crossing(e),
+                Err(_) => false,
+            };
+            let Some(as_given) = as_given.filter(|_| crossed) else {
+                return Ok(first);
+            };
+            let trim = p.trim;
+            let as_made = PassState::of(k, b, stopped, trim)?;
+            as_given.put_back(k, b, stopped, trim);
+            let off = off_poles(k, b, &p, spheres)?;
+            if !off.is_empty() {
+                let turned =
+                    crate::attempts::run_nested("ops.pass.turning_crossed_sphere_seams", || {
+                        pass_turning_seams_sound(k, b, p, stopped, off)
+                    });
+                match turned {
+                    Ok(Ok(made)) => return Ok(Ok(made)),
+                    Err(e) if e.is_cancelled() => return Err(e),
+                    Ok(Err(_)) | Err(_) => {}
+                }
+            }
+            // the first pass's result with all it left behind: the passes after a refusal go by
+            // where it stopped
+            as_made.put_back(k, b, stopped, trim);
+            return Ok(first);
+        }
     };
     *stopped = given;
     crate::session::note_back(note);
@@ -2278,6 +2337,108 @@ fn pass_from_seam(
     *stopped = given;
     crate::session::note_back(note);
     Ok(Err(Refused::Error(failed)))
+}
+
+/// The `turns` of the spheres whose pole the blend does not lie over ([`blend_over_pole`],
+/// #22901): over it the seam ends however the sphere is turned, and the turned pass can take
+/// minutes to be refused.
+///
+/// # Errors
+/// Those of [`blend_over_pole`].
+fn off_poles(
+    k: &Kernel,
+    b: &mut Brep,
+    p: &Pass<'_>,
+    turns: Vec<(FaceId, TurnedSeam)>,
+) -> solidcore::Result<Vec<(FaceId, TurnedSeam)>> {
+    let reach = p.section.reach();
+    let mut off = Vec::new();
+    for (f, turn) in turns {
+        if !blend_over_pole(k, b, f, p.edges, reach)? {
+            off.push((f, turn));
+        }
+    }
+    Ok(off)
+}
+
+/// A body and what a pass on it leaves behind besides it, as [`kept_or_put_back`] lists them.
+struct PassState {
+    body: Snapshot,
+    stopped: Stopped,
+    note: crate::session::Note,
+    log: Option<BlendFaceLog>,
+    noted: [bool; 3],
+    unmapped: bool,
+}
+
+impl PassState {
+    fn of(k: &Kernel, b: &Brep, stopped: &Stopped, trim: &ConcaveTrim) -> solidcore::Result<Self> {
+        Ok(Self {
+            body: b.snapshot()?,
+            stopped: stopped.clone(),
+            note: crate::session::note(),
+            log: k.blend_face_log.clone(),
+            noted: trim.noted(),
+            unmapped: trim.unmapped_edge.get(),
+        })
+    }
+
+    fn put_back(self, k: &mut Kernel, b: &mut Brep, stopped: &mut Stopped, trim: &ConcaveTrim) {
+        b.restore(self.body);
+        *stopped = self.stopped;
+        crate::session::note_back(self.note);
+        k.blend_face_log = self.log;
+        trim.note_back(self.noted);
+        trim.unmapped_edge.set(self.unmapped);
+    }
+}
+
+/// A seam edge of a sphere, with the ends of its interval (to the bit) and its end vertices.
+type SphereSeam = (EdgeId, [u64; 2], (Option<VertexId>, Option<VertexId>));
+
+/// The seam edges of the spheres `turns` would turn, as they are on `b`.
+///
+/// # Errors
+/// Those of the topology walks and of the seam test.
+fn sphere_seams(
+    k: &Kernel,
+    b: &mut Brep,
+    turns: &[(FaceId, TurnedSeam)],
+) -> solidcore::Result<Vec<SphereSeam>> {
+    let mut seams = Vec::new();
+    for &(f, _) in turns {
+        for e in face4::edges(b, f, None, false, None)? {
+            if edge::faces(b, e, None)?.as_slice() == [f] && edge::is_seam(k, b, e)? {
+                seams.push((e, interval_bits(b, e)?, edge::start_end_vertices(b, e)?));
+            }
+        }
+    }
+    Ok(seams)
+}
+
+/// Whether each of `seams` is on `b` as [`sphere_seams`] found it: no blend has cut it.
+///
+/// # Errors
+/// Those of the edge lookups.
+fn seams_stand(b: &Brep, seams: &[SphereSeam]) -> solidcore::Result<bool> {
+    for &(e, on, ends) in seams {
+        if !b.edge_list().contains(&e)
+            || interval_bits(b, e)? != on
+            || edge::start_end_vertices(b, e)? != ends
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The ends of `e`'s interval, to the bit.
+///
+/// # Errors
+/// That of the edge lookup.
+fn interval_bits(b: &Brep, e: EdgeId) -> solidcore::Result<[u64; 2]> {
+    let on = b.edge(e)?.interval;
+    Ok([on.min().to_bits(), on.max().to_bits()])
 }
 
 /// What runs on the body once [`pass_turning_sphere_seams_first`] has turned it.
@@ -5721,20 +5882,21 @@ fn blend_impl_tried(
     // (not upstream, #38112) mitred equal chamfers of a corner whose third edge was chamfered
     // before: what the concave one's fill lacks past that earlier flat, planned on the body as
     // it is now and joined on once they are made ([`fill_past_flat`]); and (#41953) what the fill
-    // of a round or chamfer lacks under a face that rises beside its end. With such a fill both are
-    // made on a copy, installed at the end: a stop between them leaves `body` as it came in
+    // of a round or chamfer lacks under a face that rises beside its end, or a convex one leaves
+    // there (#46616). With such a piece both are made on a copy, installed at the end: a stop
+    // between them leaves `body` as it came in
     let sought = match kind {
-        Blend::Round => Some(fill_past_flat::Sought::Rounds),
-        Blend::Chamfer => Some(fill_past_flat::Sought::Chamfers {
+        Blend::Round => fill_past_flat::Sought::Rounds(Across::Round),
+        Blend::Chord => fill_past_flat::Sought::Rounds(Across::Chord),
+        Blend::Curvature => fill_past_flat::Sought::Rounds(Across::Curvature),
+        Blend::Chamfer => fill_past_flat::Sought::Chamfers {
             mitred: options.chamfer_corner == ChamferCorner::Mitre,
-        }),
-        _ => None,
+        },
     };
-    let past_flats = match sought {
-        Some(sought) if corners == Corners::Filled && setbacks.is_empty() => {
-            fill_past_flat::plan(body, order, edges, sizes, sought)?
-        }
-        _ => None,
+    let past_flats = if corners == Corners::Filled && setbacks.is_empty() {
+        fill_past_flat::plan(body, order, edges, sizes, sought)?
+    } else {
+        None
     };
     // (not upstream, #41764) constant rounds of an inside corner's edge that ends on two flats,
     // one at each wall's foot: what each round lacks between the flat it is made to end on and
@@ -5757,18 +5919,20 @@ fn blend_impl_tried(
     let build = |body: &Body, order: Option<&crate::Order>, sizes: &[f64]| {
         or_without_knot_stops(|| {
             or_with_swept_walls(body, order, edges, || {
-                blend_impl_in(
-                    body,
-                    order,
-                    kind,
-                    edges,
-                    sizes,
-                    edge_turns,
-                    setbacks,
-                    corners,
-                    options,
-                    InTurn::No,
-                )
+                or_with_split_lines_out(|| {
+                    blend_impl_in(
+                        body,
+                        order,
+                        kind,
+                        edges,
+                        sizes,
+                        edge_turns,
+                        setbacks,
+                        corners,
+                        options,
+                        InTurn::No,
+                    )
+                })
             })
         })
     };
@@ -6644,6 +6808,33 @@ fn or_with_seams_left<T>(body: &Body, build: impl Fn() -> Result<T>) -> Result<T
     }
 }
 
+/// What `build` makes of a blend, and where it is refused with a split line of a flat face kept
+/// ([`SplitLines::Stay`]), what it makes with every split at the picks taken out: a line that
+/// ends on a blend never costs the blend (#37950). That second result stands whatever it is.
+fn or_with_split_lines_out<T>(build: impl Fn() -> Result<T>) -> Result<T> {
+    if split_lines() == SplitLines::Out {
+        return build();
+    }
+    let made = {
+        let _scope = split_lines_stay();
+        let made = build();
+        match split_lines() {
+            SplitLines::Stay { kept: true } => made,
+            _ => return made,
+        }
+    };
+    match made {
+        Ok(_)
+        | Err(
+            Error::Argument | Error::Cancelled | Error::OutOfFuel { .. } | Error::ChangedMeanwhile,
+        ) => made,
+        Err(_) => {
+            let _scope = split_lines_out();
+            build()
+        }
+    }
+}
+
 /// Whether an edge at an end of one of `edges` splits a wall whose two faces each have their own
 /// part of the turn ([`swept_ruling_split`]). `false` where the question cannot be asked: asked
 /// only of a blend that has been refused, it decides whether that is built once more, and the
@@ -7135,6 +7326,64 @@ pub fn chamfers_as_before(as_before: bool) -> ChamfersAsBeforeScope {
     ChamfersAsBeforeScope {
         before: CHAMFERS_AS_BEFORE.with(|c| c.replace(as_before)),
     }
+}
+
+/// What this thread's rounds do with a split between two flat faces that ends where two picks
+/// meet ([`without_splits_at_picks`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SplitLines {
+    /// One that lies clear of the round stays; `kept` once a round of this scope kept one.
+    Stay { kept: bool },
+    /// Every one is taken out, and the faces beside it are one ([`split_lines_out`]).
+    Out,
+}
+
+thread_local! {
+    /// What this thread's rounds do with split lines now.
+    static SPLIT_LINES: std::cell::Cell<SplitLines> =
+        const { std::cell::Cell::new(SplitLines::Stay { kept: false }) };
+}
+
+/// What this thread's rounds do with split lines now.
+fn split_lines() -> SplitLines {
+    SPLIT_LINES.with(std::cell::Cell::get)
+}
+
+/// What [`split_lines_out`] holds: this thread's rounds join split flat faces until it is
+/// dropped, when the setting before it comes back.
+#[derive(Debug)]
+#[must_use = "the setting holds only while the scope is kept"]
+pub struct SplitLinesScope {
+    before: SplitLines,
+}
+
+impl SplitLinesScope {
+    fn of(now: SplitLines) -> Self {
+        Self {
+            before: SPLIT_LINES.with(|c| c.replace(now)),
+        }
+    }
+}
+
+impl Drop for SplitLinesScope {
+    fn drop(&mut self) {
+        SPLIT_LINES.with(|c| c.set(self.before));
+    }
+}
+
+/// Every round this thread makes until the returned scope is dropped takes out the splits
+/// between flat faces of one plane that end where two of its picks meet, and the faces beside
+/// each are one in the result. With none held such a line stays where it can
+/// ([`without_splits_at_picks`]): a line drawn on a solid's face is the user's. For a caller to
+/// whom the pieces are one face with a seam in it, as those of a sheet made of coplanar faces.
+pub fn split_lines_out() -> SplitLinesScope {
+    SplitLinesScope::of(SplitLines::Out)
+}
+
+/// The opposite of [`split_lines_out`], and what holds with neither: within a scope of that one,
+/// such a line stays again where it can.
+pub fn split_lines_stay() -> SplitLinesScope {
+    SplitLinesScope::of(SplitLines::Stay { kept: false })
 }
 
 thread_local! {
@@ -11910,7 +12159,7 @@ enum OntoEarlier {
 ///
 /// # Errors
 /// The kernel's, copying the body and taking the splits out.
-fn rounds_alone(body: &Body, at: &[usize], sizes: &[f64]) -> Result<bool> {
+fn rounds_alone(body: &Body, at: &[usize], sizes: &[f64], on_rims: OnRims) -> Result<bool> {
     if is_lone_round(at.len()) {
         return Ok(true);
     }
@@ -11920,7 +12169,7 @@ fn rounds_alone(body: &Body, at: &[usize], sizes: &[f64]) -> Result<bool> {
         let Some(picked) = picked else {
             return Ok(false);
         };
-        Ok(without_splits_with_ends(k, b, &picked, sizes)?
+        Ok(without_splits_with_ends(k, b, &picked, sizes, on_rims)?
             .is_some_and(|d| is_lone_round(d.picks.len())))
     })
 }
@@ -12293,7 +12542,12 @@ fn in_turns_noting(
             return Ok(None);
         };
         // read before the turn takes its edges
-        let bar_onto = onto_earlier == OntoEarlier::Barred && rounds_alone(&out, &at, &sizes)?;
+        let on_rims = match build {
+            TurnBuild::Blend { kind, options, .. } => OnRims::of(kind, options.edge_overflow),
+            TurnBuild::Sides { .. } => OnRims::No,
+        };
+        let bar_onto =
+            onto_earlier == OntoEarlier::Barred && rounds_alone(&out, &at, &sizes, on_rims)?;
         // past a strip's blends, an edge they cut back ends in the crease with them: its blend is
         // kept only where it runs on there as its bar does, not where it stops at the edge's end
         let bars = match build {
@@ -13635,7 +13889,8 @@ fn blend_on_body_inner(
     // blend runs through that vertex as along one edge: those splits are taken out before the
     // construction, which then meets no corner there (#16654).
     let through = if back.is_empty() {
-        without_splits_with_ends(k, b, &picked, each)?
+        let on_rims = OnRims::of(kind, options.edge_overflow);
+        without_splits_with_ends(k, b, &picked, each, on_rims)?
     } else {
         None
     };
@@ -14372,8 +14627,13 @@ struct WithoutSplitsDetail {
 /// which edges are such splits (`SmBrep::RemoveTopologicalEdgesAndVertices`); every other edge
 /// and vertex of the body stays. A vertex where an edge that is no such split meets the picks
 /// too (the four-edge corner of #10876: two picks, a seam and a sharp edge) is a corner of the
-/// body and keeps its splits. `None` when no two picks share a vertex with another edge, no
-/// vertex has only splits beside its picks, no pick is left, or a pick is gone into another (the
+/// body and keeps its splits. A split between two flat faces stays where the corner step joins the
+/// two picks with it there and some of it lies clear of the blend
+/// ([`solidcore::blend::split_lines`]): a line the user drew with Split Face, say (#37950). It
+/// comes out like the others while [`split_lines_out`] is held, and where the blend is refused
+/// with it there.
+/// `None` when no two picks share a vertex with another edge, no vertex has only splits beside
+/// its picks, no pick is left, or a pick is gone into another (the
 /// removal joins two picks where it takes out the vertex between them) while the `sizes` asked
 /// differ (#16654). The blend then runs through those vertices as along one edge; SolidCraft's
 /// blend calls use it before their construction as [`blend`] does.
@@ -14387,7 +14647,62 @@ pub fn without_splits_at_picks(
     picked: &[EdgeId],
     sizes: &[f64],
 ) -> solidcore::Result<Option<WithoutSplits>> {
-    Ok(without_splits_with_ends(k, b, picked, sizes)?.map(|d| (d.body, d.picks, d.kept)))
+    let done = without_splits_with_ends(k, b, picked, sizes, OnRims::No)?;
+    Ok(done.map(|d| (d.body, d.picks, d.kept)))
+}
+
+/// Whether a blend on its own ends on the far rim of a face it is wider than
+/// ([`EdgeOverflow::KeepEdges`]), and by what its size gives the radius.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OnRims {
+    /// It does not.
+    No,
+    /// It does, and its size is its radius.
+    Radius,
+    /// It does, and its size is its chord.
+    Chord,
+}
+
+impl OnRims {
+    /// That of a blend of `kind` told `overflow`.
+    fn of(kind: Blend, overflow: EdgeOverflow) -> Self {
+        match kind {
+            Blend::Round if overflow.keeps_edges() => Self::Radius,
+            Blend::Chord if overflow.keeps_edges() => Self::Chord,
+            _ => Self::No,
+        }
+    }
+
+    /// Whether the pieces of one edge a line cut are to be joined for this blend, whatever line
+    /// they lose: with every split out, in `whole`, `picks` leave one edge, and its round of
+    /// `sizes` (all the same) reaches past a rim of its faces ([`round_passes_a_rim`]). Only a
+    /// round on its own ends there (#39728), and with a line kept the edge stays in pieces.
+    ///
+    /// # Errors
+    /// A cancellation. What else cannot be read is no such edge.
+    fn join(
+        self,
+        k: &Kernel,
+        whole: &mut Brep,
+        picks: &[EdgeId],
+        sizes: &[f64],
+    ) -> solidcore::Result<bool> {
+        let mut left = picks.iter().filter(|e| whole.edge_list().contains(e));
+        let (Some(&e), None, Some(&size)) = (left.next(), left.next(), sizes.first()) else {
+            return Ok(false);
+        };
+        if self == Self::No || sizes.iter().any(|&s| s != size) {
+            return Ok(false);
+        }
+        let radius = match self {
+            Self::Chord => chord_radius(k, whole, e, size),
+            _ => Ok(size),
+        };
+        match radius.and_then(|r| round_passes_a_rim(k, whole, e, r, BAND_CHAIN_TANGENCY)) {
+            Err(e) if e.is_cancelled() => Err(e),
+            passes => Ok(passes.unwrap_or(false)),
+        }
+    }
 }
 
 fn without_splits_with_ends(
@@ -14395,18 +14710,20 @@ fn without_splits_with_ends(
     b: &Brep,
     picked: &[EdgeId],
     sizes: &[f64],
+    on_rims: OnRims,
 ) -> solidcore::Result<Option<WithoutSplitsDetail>> {
-    // the vertices two or more picks share, and the other edges there
-    let mut uses: HashMap<VertexId, usize> = HashMap::new();
-    for &e in picked {
+    // the vertices two or more picks share, with the places of their picks, and the other edges
+    // there
+    let mut uses: PickVertices = HashMap::new();
+    for (i, &e) in picked.iter().enumerate() {
         let (a, z) = edge::start_end_vertices(b, e)?;
         for v in [a, z].into_iter().flatten() {
-            *uses.entry(v).or_default() += 1;
+            uses.entry(v).or_default().push(i);
         }
     }
     let mut shared = false;
-    for (&v, &n) in &uses {
-        if n >= 2
+    for (&v, at) in &uses {
+        if at.len() >= 2
             && vertex::edges(b, v, None)?
                 .iter()
                 .any(|e| !picked.contains(e))
@@ -14421,7 +14738,7 @@ fn without_splits_with_ends(
     // Which of those vertices have only splits beside their picks is read off the body with the
     // splits taken out at all of them: one where an edge that is no pick is left has another
     // edge of the body, and its splits stay.
-    let Some((all, picks, at, pre_ends)) = splits_out_at(k, b, picked, None)? else {
+    let Some((mut all, picks, at, pre_ends)) = splits_out_at(k, b, picked, None, None)? else {
         return Ok(None);
     };
     let pairs: HashSet<Vec<usize>> = at.values().cloned().collect();
@@ -14435,12 +14752,33 @@ fn without_splits_with_ends(
             only_splits.remove(pair);
         }
     }
-    let (c, picks, at, pre_ends) = if only_splits.len() == pairs.len() {
-        (all, picks, at, pre_ends)
-    } else if only_splits.is_empty() {
+    if only_splits.is_empty() {
         return Ok(None);
+    }
+    // The split lines the blend may keep (#37950). A blend refused with one kept is built once
+    // more with every split out ([`or_with_split_lines_out`]), and so is one of a caller to whom
+    // they are seams ([`split_lines_out`]).
+    let mut lines = if swept_walls() || split_lines() == SplitLines::Out {
+        Vec::new()
     } else {
-        let Some((c, picks, at, pre_ends)) = splits_out_at(k, b, picked, Some(&only_splits))?
+        let vertices: Vec<VertexId> = uses
+            .iter()
+            .filter(|(_, at)| only_splits.contains(*at))
+            .map(|(&v, _)| v)
+            .collect();
+        flat_splits(b, picked, &vertices)?.into_iter().collect()
+    };
+    if !lines.is_empty()
+        && only_splits.len() == pairs.len()
+        && on_rims.join(k, &mut all, &picks, sizes)?
+    {
+        lines.clear();
+    }
+    let (c, picks, at, pre_ends) = if only_splits.len() == pairs.len() && lines.is_empty() {
+        (all, picks, at, pre_ends)
+    } else {
+        let Some((c, picks, at, pre_ends)) =
+            splits_out_at(k, b, picked, Some(&only_splits), Some((&lines, sizes)))?
         else {
             return Ok(None);
         };
@@ -14531,12 +14869,15 @@ type SplitsOut = (Brep, Vec<EdgeId>, PickVertices, PickEnds);
 /// [`without_splits_at_picks`]'s removal: a copy of `b` with the splits taken out at the
 /// vertices two or more picks share (those whose picks are in `only`, or all of them), the
 /// picks as the copy's edges, those vertices with the places of their picks, and each pick's
-/// pre-removal endpoints. `None` when the picks are not all in the copy.
+/// pre-removal endpoints. Of the edges `lines` names (edges of `b`, with the picks' sizes), those
+/// not wholly under the blend's bands stay ([`clear_of_bands`]). `None` when the picks are not
+/// all in the copy.
 fn splits_out_at(
     k: &mut Kernel,
     b: &Brep,
     picked: &[EdgeId],
     only: Option<&HashSet<Vec<usize>>>,
+    lines: Option<(&[EdgeId], &[f64])>,
 ) -> solidcore::Result<Option<SplitsOut>> {
     // a copy's ids are its own: the picks are mapped through the copy
     let (mut c, map) = brep_copy_mapped(k, b)?;
@@ -14546,6 +14887,26 @@ fn splits_out_at(
     }) else {
         return Ok(None);
     };
+    let lines = match lines {
+        Some((lines, sizes)) if !lines.is_empty() => {
+            let Some(lines) = crate::split::copies_of(&map, lines, EntityRef::Edge, |e| match e {
+                EntityRef::Edge(x) => Some(x),
+                _ => None,
+            }) else {
+                return Ok(None);
+            };
+            // where that cannot be read, no line is taken out unsaid
+            match clear_of_bands(k, &mut c, &lines, &picks, sizes) {
+                Ok(clear) => clear,
+                Err(e) if e.is_cancelled() => return Err(e),
+                Err(_) => lines,
+            }
+        }
+        _ => Vec::new(),
+    };
+    if !lines.is_empty() {
+        SPLIT_LINES.with(|c| c.set(SplitLines::Stay { kept: true }));
+    }
     let mut seen: HashMap<VertexId, Vec<usize>> = HashMap::new();
     let mut pre_ends: PickEnds = Vec::new();
     for (i, &e) in picks.iter().enumerate() {
@@ -14573,7 +14934,7 @@ fn splits_out_at(
         free.extend(
             vertex::edges(&c, v, None)?
                 .into_iter()
-                .filter(|e| !picks.contains(e) && !stays.contains(e)),
+                .filter(|e| !picks.contains(e) && !stays.contains(e) && !lines.contains(e)),
         );
     }
     // a wall whose pieces each have their own part of the turn, as a reader of a file leaves one:
@@ -20390,11 +20751,16 @@ fn fillet_variable_run_on(
         Err(e) => {
             crate::session::note_back(note);
             crate::session::failure_back(failure);
-            // the corner's cause is the turned round's failure where the kernel states one
+            // the corner's cause is the turned round's failure where the kernel states one; on a
+            // rim turned for its start point the round as it closes is tried second, and its
+            // refusal of the round's size is the answer
             Err(match (&refused, e) {
                 (
                     Error::LawCornerWhereItCloses { .. },
-                    e @ Error::LawCornerWhereItCloses { .. },
+                    e @ (Error::LawCornerWhereItCloses { .. }
+                    | Error::NoRoom
+                    | Error::NoRoomBecause { .. }
+                    | Error::TooLarge { .. }),
                 ) => e,
                 _ => refused,
             })
@@ -20449,7 +20815,8 @@ fn or_with_wider_crossings<T>(
 /// How a try of [`fillet_variable_run_on`] takes a radius law's corner where its closed edge meets
 /// itself. Every try there is makes the round as the edge closes first, and only where all are
 /// refused is it tried with the rim turned (#29647): a round that built before stays the one it
-/// was, whichever try built it.
+/// was, whichever try built it. On a rim turned for its start point (`closed_rim::start_rim_at`),
+/// whose round no earlier version built, the order is the other way round.
 #[derive(Default)]
 struct ClosingCorner {
     /// The rim is turned, the round as it closes having been refused.
@@ -20838,6 +21205,42 @@ fn fillet_variable_once(
                             point_distance(hi, point)?.value < point_distance(lo, point)?.value
                         }
                     };
+                    // a closed edge's law starts at the edge's point nearest the start point, where
+                    // its seams are turned to put its vertex, and put back after the round; a refusal
+                    // names the edge by its place in the body as it came
+                    let named = Names::of(b).edge(e);
+                    let started = match start {
+                        VariableStart::Point([x, y, z]) => {
+                            let radii_law = RadiiLaw {
+                                degree,
+                                knots,
+                                radii,
+                                reversed,
+                            };
+                            start_rim_at(k, b, e, Vec3::new(x, y, z), radii_law)?
+                        }
+                        VariableStart::Vertex(_) => RimStart::AsLaid,
+                    };
+                    let (e, reversed) = match &started {
+                        RimStart::AsLaid => (e, reversed),
+                        RimStart::Turned(rim) => (rim.edge, rim.reversed),
+                        RimStart::Unturned => {
+                            return Ok(Err(Error::Unsupported(
+                                "a variable round of a closed edge whose start point is away from the edge's vertex, \
+                                 on a rim whose seam cannot be turned to start the radius there (give the start at the vertex)",
+                            )))
+                        }
+                    };
+                    let radii_law = RadiiLaw {
+                        degree,
+                        knots,
+                        radii,
+                        reversed,
+                    };
+                    // a rim turned for its start point whose law has a corner inside it, which the rim
+                    // can be turned on to by a quarter (`closed_rim`)
+                    let turned_for_its_start = matches!(started, RimStart::Turned(_))
+                        && smooth_quarter(radii_law)?.is_some();
                     // a law wider than its band's room is no refusal of its own: the round overflows
                     // across the cliff there (docs/generic-blend.md §3.4), and the construction's own
                     // checks refuse what does not build (§3.3 to §3.5)
@@ -20959,6 +21362,10 @@ fn fillet_variable_once(
                             Err(e) => return Ok(Err(e)),
                         };
                         after(k, b)?;
+                        if let RimStart::Turned(rim) = &started {
+                            rim.seams_back(k, b)?;
+                            b.refresh_cached_topology();
+                        }
                         // (the blend's own check first: what it refuses is tried again as any blend is)
                         if let Err(e) = done(k, b, expect, contract)? {
                             return Ok(Err(e));
@@ -20973,12 +21380,19 @@ fn fillet_variable_once(
                     // (#24765) a closed edge whose law has a corner where the edge closes: the round's two
                     // ends there are two circles of one ball, which the closed round joins only where they
                     // nearly coincide
-                    let corner = law_corner_where_it_closes(k, b, e, &law)?
-                        .and_then(|_| Names::of(b).edge(e));
+                    let corner = law_corner_where_it_closes(k, b, e, &law)?.and(named);
                     let Some(corner) = corner else {
                         let expect = blend_expect(k, b, contract)?;
                         return pass(k, b, expect, p, &|_, _| Ok(()));
                     };
+                    // The round is tried as it closes first, and with the rim turned on (by a quarter,
+                    // or half a turn for a law with no corner inside the rim) only where that fails, so
+                    // that what built before keeps its result (#29647). A rim turned for its start point
+                    // builds no round an earlier version built, so there the order is the other way
+                    // round: the corner where the rim closes is built inside the edge first, as the
+                    // law's other corners are, and joined as it closes only where that fails. Joined in
+                    // one section, the round builds at some places of a rim and not at others, and is
+                    // off its balls by up to some hundredths of a mm3.
                     let as_it_closes = |k: &mut Kernel, b: &mut Brep| {
                         let p = Pass {
                             laws: laws.clone(),
@@ -21020,19 +21434,15 @@ fn fillet_variable_once(
                             other => other,
                         })
                     };
-                    if !closing.turning {
+                    if closing.turning == turned_for_its_start {
                         return as_it_closes(k, b);
                     }
                     // (#29647) the round built with the rim's vertex moved off the corner, which then lies
                     // inside the edge as any other; the seams are put back after it
                     let left = (k.blend_face_log.clone(), trim.noted());
-                    let radii_law = RadiiLaw {
-                        degree,
-                        knots,
-                        radii,
-                        reversed,
-                    };
-                    let mut own = None;
+                    // (and the turned round's refusal of its size, which names no entity of the
+                    // turned body)
+                    let (mut own, mut room) = (None, None);
                     let turns = std::cell::Cell::new(true);
                     let built = kept_or_put_back(k, &mut Stopped::default(), trim, |k, _| {
                         let made = crate::attempts::run_nested(
@@ -21070,6 +21480,14 @@ fn fillet_variable_once(
                         if let Err(Some(e @ Error::BlendFailed { .. })) = &made {
                             own = Some(e.clone());
                         }
+                        if let Err(Some(
+                            e @ (Error::NoRoom
+                            | Error::NoRoomBecause { .. }
+                            | Error::TooLarge { .. }),
+                        )) = &made
+                        {
+                            room = Some(e.clone());
+                        }
                         Ok(made)
                     })?;
                     if built.is_some() {
@@ -21080,14 +21498,28 @@ fn fillet_variable_once(
                     // other error of the turned round may name its entities in the turned body.)
                     k.blend_face_log = left.0;
                     trim.note_back(left.1);
-                    if !turns.get() && closing.failed.borrow().is_none() {
-                        // a rim that has no turn, and the round not tried as it closes yet
+                    if !turns.get() && closing.failed.borrow().is_none() && !turned_for_its_start {
+                        // a rim that has no turn, and the round not tried as it closes yet (a rim
+                        // turned for its start point tries it next)
                         return as_it_closes(k, b);
                     }
-                    let cause = own.or_else(|| closing.failed.borrow().clone());
+                    let cause = own
+                        .or_else(|| closing.failed.borrow().clone())
+                        .unwrap_or(Error::NotSolid);
+                    // a rim turned for its start point is tried as it closes next; a refusal of the
+                    // round's size is passed on as it is, as the round as it closes passes it on
+                    if turned_for_its_start {
+                        closing
+                            .failed
+                            .borrow_mut()
+                            .get_or_insert_with(|| cause.clone());
+                        if let Some(room) = room {
+                            return Ok(Err(room));
+                        }
+                    }
                     Ok(Err(Error::LawCornerWhereItCloses {
                         edge: corner,
-                        cause: Box::new(cause.unwrap_or(Error::NotSolid)),
+                        cause: Box::new(cause),
                     }))
                 })?
             })

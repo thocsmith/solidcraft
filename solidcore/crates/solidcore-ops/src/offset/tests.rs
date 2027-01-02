@@ -6032,6 +6032,81 @@ fn a_capsule_open_at_a_split_dome_keeps_the_dome_up_to_the_inner_wall() {
     }
 }
 
+/// The 40 x 30 x 20 block with a line at y = 15 across its top, down its side x = 40, or both, a
+/// round of 1 along the whole edge they end on, shelled open at the bottom (solidcraft#37950).
+/// The round keeps the lines. A wall of 1 or 2 closes the round, and was refused then.
+///
+/// By hand: the block with its round is `24000 - 30 (1 - pi/4)`. The cavity of a wall `t` >= 1
+/// is the box `(40 - 2t)(30 - 2t)(20 - t)`; that of 1/2 loses the round of 1/2 along its 29. A
+/// wall of 1 or 2 leaves the outside's 7 faces, one more for each line (the halves of the top
+/// are 39 x 15, those of the side 19 x 15), and the cavity's 5.
+#[test]
+fn a_line_that_ends_on_a_round_the_wall_closes_stays_outside() {
+    all_fixes();
+    let on = |top: bool| {
+        if top {
+            [20.0, 3.0, 20.0]
+        } else {
+            [40.0, 3.0, 10.0]
+        }
+    };
+    let line = crate::split::Tool {
+        surface: solidcore_record::brep::Surface::Plane {
+            origin: [0.0, 15.0, 0.0],
+            u_axis: [1.0, 0.0, 0.0],
+            v_axis: [0.0, 0.0, 1.0],
+        },
+        domain: [[-100.0, 100.0], [-100.0, 100.0]],
+    };
+    let corner = 1.0 - PI / 4.0;
+    for lines in [[true].as_slice(), &[false], &[true, false]] {
+        for t in [0.5, 1.0, 2.0] {
+            let what = format!("lines on the top {lines:?}, wall {t}");
+            let mut b = make_box([0.0; 3], [40.0, 30.0, 20.0]).unwrap();
+            for &top in lines {
+                let o = order(&b);
+                let f = b.face_at(&o, on(top), 1e-4).unwrap().unwrap();
+                b = crate::split::split_faces(&b, &o, &[f], std::slice::from_ref(&line))
+                    .unwrap()
+                    .unwrap()
+                    .0;
+            }
+            let picks = [5.0, 25.0].map(|y| edge_at(&b, [40.0, y, 20.0]));
+            blend(&b, Blend::Round, &picks, &[1.0; 2], &[], Corners::Filled).unwrap();
+            let o = order(&b);
+            let bottom = b.face_at(&o, [20.0, 15.0, 0.0], 1e-4).unwrap().unwrap();
+            if let Err(e) = shell(&b, &o, &[bottom], -t) {
+                panic!("{what}: {e:?}");
+            }
+            assert!(b.is_manifold_solid().unwrap(), "{what}");
+            assert_eq!(b.check(crate::CheckLevel::All).unwrap().failures, 0);
+            let mut cavity = (40.0 - 2.0 * t) * (30.0 - 2.0 * t) * (20.0 - t);
+            if t < 1.0 {
+                cavity -= 29.0 * 0.25 * corner;
+            }
+            let want = 24_000.0 - 30.0 * corner - cavity;
+            assert!(
+                rel(volume(&b), want) < 1e-9,
+                "{what}: {} {want}",
+                volume(&b)
+            );
+            if t < 1.0 {
+                continue;
+            }
+            let o = order(&b);
+            let areas: Vec<f64> = (0..o.faces.len())
+                .map(|f| b.face_area(&o, f, 1e-10).unwrap())
+                .collect();
+            assert_eq!(areas.len(), 12 + lines.len(), "{what}: {areas:?}");
+            for &top in lines {
+                let half = if top { 585.0 } else { 285.0 };
+                let found = areas.iter().filter(|a| rel(**a, half) < 1e-9).count();
+                assert_eq!(found, 2, "{what}: {areas:?}");
+            }
+        }
+    }
+}
+
 /// A 30 x 16 x 14 block with one long top edge rounded 5, the round split lengthwise into two
 /// faces and only those open (#33991). The two walls' insets meet each other before either
 /// reaches the round, so each wall ends square where the round begins: the cavity is the box
@@ -7237,7 +7312,7 @@ fn a_planar_cut_across_a_rounded_cylinder_moves_inward() {
     body.check_solid().unwrap();
     assert!(rim_has_kind(&body, &o, |kind| matches!(
         kind,
-        SurfaceKind::BSpline(_)
+        SurfaceKind::SurfOfRevolution(_)
     )));
     assert_offset_plane(
         &body,
@@ -9696,6 +9771,110 @@ fn transform_face_retrims_two_tangent_step_rounds() {
         assert!(
             (measured - v).abs() <= tol * 50.0 * PI,
             "moved {d}: volume {measured} against {v}"
+        );
+    }
+}
+
+/// Moving a planar cut face bordering a cylinder's plane-cylinder fillet round both outward
+/// (extending the kept circular rails beyond the old trimmed edges) and inward (including
+/// onto an exact NURBS knot breakpoint at `x = 0`), plus oblique cuts at 22.5 and 45 degrees
+/// where crossings fall inside a single circular Bézier span and between `row_meets` grid
+/// samples. Every move must match a fresh boolean cut at the new plane position.
+#[test]
+#[allow(clippy::disallowed_methods)] // test placement and oracle comparison, not ops geometry
+fn transform_face_planar_cut_bordering_round_moves_outward_and_obliquely() {
+    all_fixes();
+    let rounded_cyl = || {
+        let cyl = make_cylinder([0.0; 3], 20.0, 20.0).unwrap();
+        let rim = edge_at(&cyl, [0.0, 20.0, 20.0]);
+        blend(&cyl, Blend::Round, &[rim], &[3.0], &[], Corners::Filled).unwrap();
+        cyl
+    };
+    let cut_at = |x: f64| {
+        let cyl = rounded_cyl();
+        let cut = make_box([x, -25.0, -1.0], [45.0, 50.0, 26.0]).unwrap();
+        crate::boolean::boolean(cyl, cut, crate::BooleanOp::Subtract)
+            .unwrap()
+            .unwrap()
+    };
+
+    // Axis-aligned cut at x = 15 moved outward (dx = 0.5..1.9, still inside the R = 17 top
+    // circle) and inward (dx = -2.0, and dx = -15.0 landing on the x = 0 knot breakpoint).
+    for dx in [-15.0, -2.0, 0.5, 1.0, 1.5, 1.9] {
+        let body = cut_at(15.0);
+        let o = order(&body);
+        let planar_cut = through(&body, &o, [15.0, 0.0, 10.0]);
+        assert!(
+            transform_face(
+                &body,
+                &o,
+                planar_cut,
+                [dx, 0.0, 0.0],
+                [0.0; 3],
+                [0.0, 0.0, 1.0],
+                0.0,
+            )
+            .unwrap_or_else(|e| panic!("transform_face dx={dx} failed: {e:?}")),
+            "dx={dx} should modify the body"
+        );
+        body.check_solid()
+            .unwrap_or_else(|e| panic!("dx={dx} check_solid failed: {e:?}"));
+        assert!(body.is_manifold_solid().unwrap(), "dx={dx} not manifold");
+        assert_eq!(body.counts().unwrap()[0], 5, "dx={dx} face count");
+        let expected = volume(&cut_at(15.0 + dx));
+        let measured = volume(&body);
+        assert!(
+            (measured - expected).abs() < 1.0e-3,
+            "dx={dx}: volume {measured} vs fresh cut {expected}"
+        );
+    }
+
+    // Oblique planar cuts at 45 and 67.5 degrees from +X moved outward by +1.5 (from d = 15
+    // to d = 16.5): by rotational symmetry about Z, the volume matches cut_at(16.5). At 67.5
+    // degrees both new corners on the R = 17 top rail lie strictly between the GUESS_GRID = 8
+    // samples at 45 and 90 degrees, and both new corners on the R = 20 cylinder rail lie inside
+    // the single [0, 90]-degree Bézier span whose endpoints share a sign.
+    let expected_16_5 = volume(&cut_at(16.5));
+    for angle_deg in [45.0_f64, 67.5] {
+        let angle = angle_deg * PI / 180.0;
+        let (sin, cos) = (det::sin(angle), det::cos(angle));
+        let cyl = rounded_cyl();
+        let cut = make_box([15.0, -25.0, -1.0], [45.0, 50.0, 26.0]).unwrap();
+        cut.transform(&[
+            [cos, sin, 0.0, 0.0],
+            [-sin, cos, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ])
+        .unwrap();
+        let body = crate::boolean::boolean(cyl, cut, crate::BooleanOp::Subtract)
+            .unwrap()
+            .unwrap();
+        let o = order(&body);
+        let planar_cut = through(&body, &o, [15.0 * cos, 15.0 * sin, 10.0]);
+        assert!(
+            transform_face(
+                &body,
+                &o,
+                planar_cut,
+                [1.5 * cos, 1.5 * sin, 0.0],
+                [0.0; 3],
+                [0.0, 0.0, 1.0],
+                0.0,
+            )
+            .unwrap_or_else(|e| panic!("oblique {angle_deg} deg failed: {e:?}")),
+            "oblique {angle_deg} deg should modify the body"
+        );
+        body.check_solid()
+            .unwrap_or_else(|e| panic!("oblique {angle_deg} deg check_solid failed: {e:?}"));
+        assert!(
+            body.is_manifold_solid().unwrap(),
+            "oblique {angle_deg} deg not manifold"
+        );
+        let measured = volume(&body);
+        assert!(
+            (measured - expected_16_5).abs() < 1.0e-3,
+            "oblique {angle_deg} deg: volume {measured} vs {expected_16_5}"
         );
     }
 }

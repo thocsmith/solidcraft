@@ -13,6 +13,7 @@ pub mod apps;
 pub mod batch_failing;
 pub mod batch_params;
 pub mod batch_preflight;
+mod bodies_apart;
 pub mod browser_ahead;
 pub mod browser_find;
 pub mod capture;
@@ -46,6 +47,7 @@ pub mod generator;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod gpg;
 pub mod kernel_case;
+mod later_names;
 pub mod licences;
 mod mesh_lines;
 pub mod occurrences;
@@ -1429,6 +1431,8 @@ pub(crate) struct SketchEntry {
     pub(crate) doc: Arc<Document>,
     /// Features that worked at entry. Each new edit owns one set, shared with its snapshots and workers.
     pub(crate) working_features: Arc<std::collections::BTreeSet<u64>>,
+    /// Features that failed at entry. One that was skipped then, as it was after the marker, is in neither set.
+    pub(crate) failed_features: Arc<std::collections::BTreeSet<u64>>,
     /// What could be stored then of the names of bodies ([`Session::name_marks`]).
     pub(crate) name_marks: Arc<NameMarks>,
     /// The features' warnings when Edit Sketch opened the sketch, by id, for Finish to say which
@@ -2079,6 +2083,9 @@ pub struct Session {
     pub(crate) numbered_views: Vec<(u64, solidcraft_doc::bom::View)>,
     sketch_finish_sequence: u64,
     sketch_finish_pending: bool,
+    /// While `sketch_finish_pending`: the features that failed when the finished sketch was opened. The
+    /// model still has those after the sketch as skipped.
+    sketch_finish_failed: Arc<std::collections::BTreeSet<u64>>,
     /// The commands that leave the evaluation of their change to the next command that reads
     /// the model: a standard part's drawing commands while `parts.insert` or `parts.resize`
     /// builds it. None otherwise.
@@ -2417,6 +2424,8 @@ pub struct Session {
     /// Whether each pattern and mirror makes its copies, for the welds that go along with them (W59).
     copies_made: cmd::weld_along::CopiesMade,
     occurrence_visibility_cache: std::sync::Mutex<Option<occurrences::VisibilityCache>>,
+    /// Extrude asks for the same visible targets several times per frame.
+    shown_scope_cache: std::sync::Mutex<Option<Box<cmd::ShownScope>>>,
     /// How opaque each body is drawn ([`Session::display_opacity`]): asked of every body several
     /// times a frame.
     opacity_cache: std::sync::Mutex<Option<occurrences::OpacityCache>>,
@@ -2595,6 +2604,8 @@ pub struct Session {
     pub camera: Option<solidcraft_viewport::Camera>,
     /// The host viewport's up axis, used for camera requests in world coordinates.
     pub view_up_axis: solidcraft_viewport::UpAxis,
+    /// The deepest open History folder at the marker, supplied by the view for new features.
+    open_history_folder: Option<solidcraft_doc::ids::ObjectId>,
     /// The explicit render camera set by `render.camera.set`, `render.camera.fit`, or
     /// `render.settings.apply`, retained after the desktop viewport consumes `camera`.
     pub render_camera: Option<solidcraft_viewport::Camera>,
@@ -3794,6 +3805,7 @@ impl Session {
             numbered_views: Vec::new(),
             sketch_finish_sequence: 0,
             sketch_finish_pending: false,
+            sketch_finish_failed: Arc::default(),
             leaves_evaluation: &[],
             sketch_by_person: None,
             edit_source_sketch: None,
@@ -3895,6 +3907,7 @@ impl Session {
             names_in_file: None,
             noted_patterns: Default::default(),
             occurrence_visibility_cache: Default::default(),
+            shown_scope_cache: Default::default(),
             opacity_cache: Default::default(),
             opacity_base: Default::default(),
             disabled_cache: Default::default(),
@@ -3966,6 +3979,7 @@ impl Session {
             visibility,
             camera: None,
             view_up_axis: Default::default(),
+            open_history_folder: None,
             render_camera: None,
             render_viewport: None,
             render_jobs: Default::default(),
@@ -4543,6 +4557,9 @@ impl Session {
     fn forget_document_caches(&mut self) {
         self.doc_generation = self.doc_generation.wrapping_add(1);
         self.carried_layout = None;
+        if let Ok(scope) = self.shown_scope_cache.get_mut() {
+            *scope = None;
+        }
         if let Ok(mut index) = self.placement_index_cache.lock() {
             *index = None;
         }
@@ -6090,9 +6107,11 @@ impl Session {
         self.joints_settled = Some(SettledJoints { doc: self.doc.clone(), model: Arc::downgrade(&self.model.state()), drag });
     }
 
-    /// Record that cam link tables are up to date for the current document and model state.
+    /// Record that cam link tables are up to date for the current document and model state. A design
+    /// without such tables is not held: its next change would copy it.
     pub(crate) fn cam_tables_recorded(&mut self) {
-        self.cam_tables_settled = Some((self.doc.clone(), Arc::downgrade(&self.model.state())));
+        let tables = self.doc.assembly.links.iter().any(|l| l.coupling.is_some());
+        self.cam_tables_settled = tables.then(|| (self.doc.clone(), Arc::downgrade(&self.model.state())));
     }
 
     /// The document at which cam link tables were last refreshed for the current model state.
@@ -6864,6 +6883,10 @@ impl Session {
             if names != f.body_names {
                 pins.push((f.id, names));
             }
+        }
+        // The bodies of the steps after an open sketch are read again when it is finished.
+        if self.later_steps_wait() {
+            made_bodies.extend(known);
         }
         let axis_pins = self.piece_axes_to_keep();
         self.made_bodies = made_bodies;
@@ -7738,6 +7761,7 @@ impl Session {
             }
         }
         self.kept_sketches = kept_why;
+        self.number_pieces_past_later_bodies();
         // Checked first: storing makes the document unique (a copy when the undo step shares it).
         let refreshed_before = Arc::as_ptr(&self.doc) as usize;
         let adopted = self.model.edited_sketches(&self.doc).any(|s| !kept.contains(&s.feature));
@@ -7880,6 +7904,20 @@ impl Session {
         solidcraft_io::vfs::scoped(within, f)
     }
 
+    /// Set the insertion context on a dialog's scratch session before computing its commands.
+    pub fn set_open_history_folder(&mut self, folder: Option<solidcraft_doc::ids::ObjectId>) {
+        self.open_history_folder = folder;
+    }
+
+    /// Run one command with the view's insertion context. A subsequent command, including
+    /// one issued directly by a script, must not inherit the view's choice.
+    pub fn execute_at_history_marker(&mut self, id: &str, params: &Value, folder: Option<solidcraft_doc::ids::ObjectId>) -> Result<Value> {
+        let previous = std::mem::replace(&mut self.open_history_folder, folder);
+        let result = self.execute(id, params);
+        self.open_history_folder = previous;
+        result
+    }
+
     fn execute_on_its_kernel(&mut self, id: &str, params: &Value) -> Result<Value> {
         if let Some(call) = plugin::resolve_call(self, id, params)? {
             return self.execute("plugin.run", &call);
@@ -7941,6 +7979,7 @@ impl Session {
         if !continues_run {
             if self.deferred_dirty {
                 self.flush_deferred_edits_checked()?;
+                self.number_pieces_past_later_bodies();
                 self.settle_pattern_names();
             }
             self.clear_deferred_edits();
@@ -8086,6 +8125,7 @@ impl Session {
                 let background = std::mem::replace(&mut self.background_checks, false);
                 let finished = self.sketch_finish_pending && !self.model.is_stale();
                 self.refresh();
+                self.number_pieces_past_later_bodies();
                 if finished {
                     self.settle_pattern_names();
                 } else {
@@ -8111,6 +8151,13 @@ impl Session {
             "sketch.finish" if !self.sheet_sketching() => {
                 self.sketch_entry.as_ref().filter(|entry| Some(entry.sketch) == self.active_sketch).map(|entry| entry.working_features.clone())
             }
+            _ => None,
+        };
+        // These can bring a failing feature back, or build one for the first time, so they are compared with
+        // what failed before (#30933). It is read from the results there are: nothing more is evaluated.
+        let failed_before = match spec.id {
+            "edit.undo" | "edit.redo" => Some(cmd::failed_before_history_step(self)),
+            "timeline.rollback" | "timeline.roll_to" | "timeline.roll_to_end" | "timeline.step_forward" => Some(cmd::failed_features(self)),
             _ => None,
         };
         // The warnings to compare with, likewise: a wall can be left floating (#36378).
@@ -8238,6 +8285,9 @@ impl Session {
         // Only hold a strong handle when tracking copy appearances on non-live edits: live drag
         // frames rely on `Arc::make_mut` updating `ModelState` in place (strong=1, weak=0).
         let before_state = track_copy_appearances.then(|| self.model.state());
+        if track_copy_appearances {
+            self.note_made_bodies();
+        }
         // The open sketch, and the design and model from before it was opened: what Finish Sketch
         // compares with, as the change was made in the commands before it.
         let opened = self.sketch_entry.as_ref().filter(|entry| Some(entry.sketch) == self.active_sketch);
@@ -8550,6 +8600,7 @@ impl Session {
                     if matches!(spec.id, "edit.undo" | "edit.redo" | "edit.restore_checkpoint") || self.replacements != replacements {
                         self.renote_patterns();
                     } else if !render_only && !display_only && !is_save {
+                        self.number_pieces_past_later_bodies();
                         self.settle_pattern_names();
                     }
                     // Now that `self.model` holds its new states, drop any kept step evaluation
@@ -8700,6 +8751,11 @@ impl Session {
                     }
                 } else if let Some(worked) = working_before.filter(|worked| !worked.is_empty()) {
                     let failing = cmd::newly_failing_features(self, &worked);
+                    if !failing.is_empty() {
+                        v["failing"] = serde_json::json!(failing);
+                    }
+                } else if let Some(failed) = failed_before {
+                    let failing = cmd::failing_except(self, &failed);
                     if !failing.is_empty() {
                         v["failing"] = serde_json::json!(failing);
                     }
@@ -9280,6 +9336,7 @@ impl Session {
             numbered_views: Vec::new(),
             sketch_finish_sequence: self.sketch_finish_sequence,
             sketch_finish_pending: self.sketch_finish_pending,
+            sketch_finish_failed: self.sketch_finish_failed.clone(),
             leaves_evaluation: &[],
             sketch_by_person: self.sketch_by_person,
             edit_source_sketch: self.edit_source_sketch,
@@ -9386,7 +9443,8 @@ impl Session {
             hold_after_body_move: self.hold_after_body_move.clone(),
             // Read again by the copy: handing it these references measured more peak memory on a
             // large design (the rover, evaluated ahead) for no change in what it pins.
-            made_bodies: MadeBodies::new(),
+            // Not so those of the steps that wait for an open sketch: the model doesn't have them.
+            made_bodies: if self.later_steps_wait() { self.made_bodies.clone() } else { MadeBodies::new() },
             copies_made: self.copies_made.clone(),
             piece_axes_asked: Default::default(),
             split_picks_asked: self.split_picks_asked.clone(),
@@ -9394,6 +9452,7 @@ impl Session {
             names_in_file: None,
             noted_patterns: self.noted_patterns.clone(),
             occurrence_visibility_cache: Default::default(),
+            shown_scope_cache: Default::default(),
             opacity_cache: Default::default(),
             opacity_base: self.visibility.opacity.clone(),
             disabled_cache: Default::default(),
@@ -9458,6 +9517,7 @@ impl Session {
             visibility: self.visibility.clone(),
             camera: self.camera,
             view_up_axis: self.view_up_axis,
+            open_history_folder: self.open_history_folder,
             render_camera: self.render_camera,
             render_viewport: self.render_viewport.clone(),
             render_jobs: self.render_jobs.scratch(),
@@ -9613,6 +9673,7 @@ impl Session {
             numbered_views: Vec::new(),
             sketch_finish_sequence: 0,
             sketch_finish_pending: false,
+            sketch_finish_failed: Arc::default(),
             leaves_evaluation: &[],
             sketch_by_person: None,
             edit_source_sketch: None,
@@ -9722,6 +9783,7 @@ impl Session {
             names_in_file: None,
             noted_patterns: Default::default(),
             occurrence_visibility_cache: Default::default(),
+            shown_scope_cache: Default::default(),
             opacity_cache: Default::default(),
             opacity_base: Default::default(),
             disabled_cache: Default::default(),
@@ -9786,6 +9848,7 @@ impl Session {
             visibility: Default::default(),
             camera: None,
             view_up_axis: Default::default(),
+            open_history_folder: None,
             render_camera: None,
             render_viewport: None,
             render_jobs: Default::default(),
@@ -10774,6 +10837,10 @@ impl Session {
         self.ids = computed.ids;
         self.issued_ids = self.issued_ids.max(computed.issued_ids).max(self.doc.next_id);
         self.model = computed.model;
+        // Read from that model. What only this session knows is of steps that wait for an open sketch.
+        for (id, made) in std::mem::replace(&mut self.made_bodies, computed.made_bodies) {
+            self.made_bodies.entry(id).or_insert(made);
+        }
         self.kept_watch.take_new(&computed.kept_watch);
         // A copy taken while the design was rebuilt beside the window, back after that rebuild
         // landed: its model is built on the other build's, so the design is rebuilt again.
@@ -10909,6 +10976,7 @@ impl Session {
         }
         merge_view(&mut self.visibility, &start, own);
         self.sketch_finish_pending = computed.sketch_finish_pending;
+        self.sketch_finish_failed = computed.sketch_finish_failed;
         self.noted_patterns = computed.noted_patterns;
         self.split_picks_asked = computed.split_picks_asked;
         self.sketch_by_person = computed.sketch_by_person;

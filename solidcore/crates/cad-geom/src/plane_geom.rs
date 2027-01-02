@@ -201,6 +201,33 @@ pub trait PlaneGeom {
     fn shown_turned_part_way(&self, now: &Plane, near: f64) -> bool;
     /// Intersection of the ray `o + t·dir` with the plane (t may be negative).
     fn intersect_ray(&self, o: Vec3, dir: Vec3) -> Option<Vec3>;
+    /// Where the whole line through `o` along `d` meets the plane, in its coordinates: the
+    /// point where it crosses, or the line itself when it lies in the plane. `None` when it runs
+    /// parallel to the plane off it, or `d` is zero.
+    ///
+    /// The line counts as parallel when the sine of its angle to the plane is below
+    /// [`PARALLEL_SINE`], as a plane does in a sketch's section of it. A parallel line lies in the
+    /// plane when its point nearest the plane's origin is within `1e-7` of the plane, relative to
+    /// that point's distance from the origin (at least 1): the answer does not depend on which
+    /// point of the line `o` is.
+    fn line_section(&self, o: Vec3, d: Vec3) -> Option<LineSection>;
+}
+
+/// Below this sine of the angle between them, a line or a plane counts as parallel to a plane.
+pub const PARALLEL_SINE: f64 = 1e-6;
+
+/// Where a line meets a plane ([`PlaneGeom::line_section`]), in the plane's coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LineSection {
+    /// The line crosses the plane at this point.
+    Crossing(Vec2),
+    /// The line lies in the plane.
+    InPlane {
+        /// The line's point nearest the plane's origin.
+        at: Vec2,
+        /// The line's unit direction.
+        dir: Vec2,
+    },
 }
 
 impl PlaneGeom for Plane {
@@ -290,6 +317,24 @@ impl PlaneGeom for Plane {
         }
         let t = (self.origin - o).dot(n) / den;
         t.is_finite().then(|| o + dir * t)
+    }
+    fn line_section(&self, o: Vec3, d: Vec3) -> Option<LineSection> {
+        let u = d.normalized()?;
+        if u.dot(self.normal()).abs() >= PARALLEL_SINE {
+            return self
+                .intersect_ray(o, u)
+                .map(|p| LineSection::Crossing(self.to_local(p)));
+        }
+        // The line's point nearest the plane's origin: the same whichever point `o` is.
+        let near = o + u * (self.origin - o).dot(u);
+        if self.height(near).abs() > near.dist(self.origin).max(1.0) * 1e-7 {
+            return None;
+        }
+        let dir = self.dir_to_local(u).normalized()?;
+        Some(LineSection::InPlane {
+            at: self.to_local(near),
+            dir,
+        })
     }
 }
 
@@ -525,6 +570,29 @@ pub fn swept_through(plane: &Plane, from: &[Vec3], to: &[Vec3], tol: f64) -> boo
         return false;
     };
     touching.any(|&p| (p - first).len() > tol)
+}
+
+/// Whether a flat wall closes to nothing at one of its corners as it and the flat face `next`, which
+/// it meets there across its width, both move by `along` along their normals. The line from `at` (the
+/// corner of the wall beside the face that stays) to `far` is the edge that staying face goes on
+/// along: the wall is gone there once the moved `next` crosses that line before the moved wall does.
+/// `Some(true)` for a wall with the staying face and `next` both turned back behind it (a ridge),
+/// `Some(false)` with both turned up before it (a trough), `None` where the wall is still there, where
+/// the two turn different ways, or where `next` does not cross between the corner and `far`.
+#[must_use]
+pub fn closes_at_corner(
+    wall: &Plane,
+    next: &Plane,
+    [at, far]: [Vec3; 2],
+    along: f64,
+) -> Option<bool> {
+    // along the line, 0 at the corner and 1 at the far end, the moved next face crosses at `t`
+    let (from, to) = (next.height(at), next.height(far));
+    let t = (along - from) / (to - from);
+    let (side, crossing) = (wall.height(far), wall.height(far) * t);
+    let behind = side < 0.0;
+    let gone = t.is_finite() && t < 1.0 && behind == (from < 0.0) && (crossing <= along) == behind;
+    gone.then_some(behind)
 }
 
 /// Orient a unit normal towards a unit direction and report whether it was flipped.
@@ -2068,6 +2136,47 @@ mod gap_tests {
 mod tests {
     use super::*;
 
+    /// The plane z = 0 (XY): a line at a slant through (5, 0, 10) along (1, 0, 1) crosses it at
+    /// x = -5; a line along x through (0, 3, 0) lies in it, and gives the same line from any of
+    /// its points; the same line 10 above never meets it; a zero direction gives nothing. A line
+    /// tilted by a sine of 1e-9 (noise from a pick) still lies in the plane, from whichever of
+    /// its points it is given, and a tilt of 1e-3 crosses it.
+    #[test]
+    fn a_line_crosses_a_plane_lies_in_it_or_misses_it() {
+        let xy = Plane {
+            origin: Vec3::ZERO,
+            x: Vec3::X,
+            y: Vec3::Y,
+        };
+        let v = Vec3::new;
+        let Some(LineSection::Crossing(at)) = xy.line_section(v(5.0, 0.0, 10.0), v(1.0, 0.0, 1.0))
+        else {
+            panic!("a slanted line crosses the plane");
+        };
+        assert!((at.x + 5.0).abs() < 1e-12 && at.y.abs() < 1e-12, "{at:?}");
+        let along = Some(LineSection::InPlane {
+            at: Vec2::new(0.0, 3.0),
+            dir: Vec2::new(1.0, 0.0),
+        });
+        assert_eq!(xy.line_section(v(0.0, 3.0, 0.0), v(2.0, 0.0, 0.0)), along);
+        assert_eq!(xy.line_section(v(-40.0, 3.0, 0.0), v(2.0, 0.0, 0.0)), along);
+        assert_eq!(xy.line_section(v(0.0, 3.0, 10.0), Vec3::X), None);
+        assert_eq!(xy.line_section(v(1.0, 2.0, 3.0), Vec3::ZERO), None);
+        // One line, given by three of its points: the answer is the same from each.
+        for (tilt, lies) in [(1e-9, true), (1e-3, false)] {
+            let u = v(1.0, 0.0, tilt);
+            for t in [0.0, 1e3, -1e5] {
+                let got = xy.line_section(v(0.0, 3.0, 0.0) + u * t, u);
+                let ok = if lies {
+                    matches!(got, Some(LineSection::InPlane { .. }))
+                } else {
+                    matches!(got, Some(LineSection::Crossing(_)))
+                };
+                assert!(ok, "tilt {tilt}, from t = {t}: {got:?}");
+            }
+        }
+    }
+
     #[test]
     fn normal_towards_keeps_either_side_at_the_grazing_limit() {
         let n = Vec3::new(0.0, 0.8, 0.6);
@@ -2125,6 +2234,48 @@ mod tests {
                 [16_000_000, 0, 0, 16_000_000]
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod closes_at_corner_tests {
+    use super::*;
+
+    /// A wall y = 0 from x = 10 to x = 11. The staying face goes on straight up from its corner at
+    /// x = 10, and the next one leans up from x = 11, 4 up for 3 along. Moved by d, that one passes
+    /// x = 10 at (5d - 4) / 3, and the wall is at d: they meet there at d = 2. And the same mirrored
+    /// in y = 0, moved by -d.
+    #[test]
+    fn a_wall_closes_once_the_next_face_passes_its_corner() {
+        let v = Vec3::new;
+        for (up, behind) in [(1.0, false), (-1.0, true)] {
+            let wall = Plane {
+                origin: v(10.0, 0.0, 0.0),
+                x: Vec3::Z,
+                y: Vec3::X,
+            };
+            let next = Plane {
+                origin: v(11.0, 0.0, 0.0),
+                x: Vec3::Z,
+                y: v(0.6, 0.8 * up, 0.0),
+            };
+            assert!((wall.normal() - Vec3::Y).len() < 1e-12);
+            let line = [v(10.0, 0.0, 0.0), v(10.0, 30.0 * up, 0.0)];
+            assert_eq!(closes_at_corner(&wall, &next, line, up * 1.99), None);
+            assert_eq!(
+                closes_at_corner(&wall, &next, line, up * 2.01),
+                Some(behind)
+            );
+            // the other way the wall grows
+            assert_eq!(closes_at_corner(&wall, &next, line, up * -2.01), None);
+            // the staying face ends before the next one crosses it
+            let short = [line[0], v(10.0, up, 0.0)];
+            assert_eq!(closes_at_corner(&wall, &next, short, up * 2.01), None);
+            // the staying face turns the other way
+            let other = [line[0], v(10.0, -30.0 * up, 0.0)];
+            assert_eq!(closes_at_corner(&wall, &next, other, up * 2.01), None);
+            assert_eq!(closes_at_corner(&wall, &next, line, f64::NAN), None);
+        }
     }
 }
 

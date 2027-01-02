@@ -235,17 +235,51 @@ fn overlapping_rounds_are_refused_and_rounds_that_fit_close() {
     }
 }
 
+/// What chamfers of `d` on the outer circle and the triangle's three edges take off the ring of
+/// [`chamfers_crossing_at_a_ring_corner_build_until_it_reaches_the_outer_wall`]: at each place of
+/// its top the deeper of the two, `d` less the way to the outer circle and `d` less the way to the
+/// farther of the triangle's lines (its chamfers meet in mitres). Over a sixth of the ring, `p` the
+/// angle from a corner, in polar coordinates: between its kinks the depth is linear in the radius,
+/// so Simpson's rule is exact along it.
+#[allow(clippy::disallowed_methods)] // the test's closed form, not ops computing geometry
+fn taken_by_the_rings_chamfers(d: f64) -> f64 {
+    let (outer, inner) = (14.5, 10.5 / 3.0_f64.sqrt());
+    let n = 20_000;
+    let step = std::f64::consts::FRAC_PI_3 / f64::from(n);
+    let sixth: f64 = (0..n)
+        .map(|i| {
+            let c = det::cos(std::f64::consts::FRAC_PI_3 - (f64::from(i) + 0.5) * step);
+            let wall = inner / c;
+            let taken = |r: f64| (d - (r * c - inner)).max(d - (outer - r)).max(0.0) * r;
+            let kink = |r: f64| r.clamp(wall, outer);
+            let mut at = [
+                wall,
+                kink((inner + d) / c),
+                kink(outer - d),
+                kink((inner + outer) / (1.0 + c)),
+                outer,
+            ];
+            at.sort_by(f64::total_cmp);
+            at.windows(2)
+                .map(|w| {
+                    let (a, b) = (w[0], w[1]);
+                    (b - a) / 6.0 * (taken(a) + 4.0 * taken(0.5 * (a + b)) + taken(b))
+                })
+                .sum::<f64>()
+        })
+        .sum();
+    6.0 * sixth * step
+}
+
 /// The ring of SolidCraft #18178: a 40 high disc of radius 14.5 less an equilateral triangle of
 /// side 21 about its axis (corners at radius 12.124), whose top ring is 2.376 wide at the
-/// triangle's corners. Chamfered 0.8 on the outer circle and the triangle's three top edges,
-/// the triangle's chamfers meet 0.8 / sin 30 = 1.6 out from each 60 degree corner, at radius
-/// 13.724, past the outer chamfer's contact line at 13.7: the lines cross there for a few
-/// hundredths, which the band check's samples step over, and the chamfer is refused as too
-/// large for the faces (the pieces between the crossings judged too). At 0.5 the corners reach
-/// 13.124 and the outer line lies at 14.0: the four chamfers on the one face stay apart and
-/// build a valid body a little smaller than the part.
+/// triangle's corners. Its outer circle and the triangle's three top edges chamfered: the
+/// triangle's chamfers meet 2 `d` out from each 60 degree corner, so from `d` = 0.792 they cross
+/// the outer one there and the top is left in three pieces. Each size takes off what
+/// [`taken_by_the_rings_chamfers`] says: 19.349 at 0.5, 49.665 at 0.8 and 77.691 at 1.0. From
+/// `d` = 2.376 / 2 = 1.188 a corner of the triangle's chamfers reaches the outer wall: refused.
 #[test]
-fn chamfers_crossing_at_a_ring_corner_are_refused_and_apart_build() {
+fn chamfers_crossing_at_a_ring_corner_build_until_it_reaches_the_outer_wall() {
     const C: [[f64; 3]; 3] = [
         [12.124_355_652_982_143, 0.0, -1.0],
         [-6.062_177_826_491_071, 10.5, -1.0],
@@ -278,8 +312,17 @@ fn chamfers_crossing_at_a_ring_corner_are_refused_and_apart_build() {
         .unwrap()
         .unwrap();
     let edges: Vec<usize> = EDGES.iter().map(|&p| edge_at(&ring, p)).collect();
+    let whole = volume(&ring);
+    for d in [0.5, 0.8, 1.0] {
+        let c = ring.copy().unwrap();
+        blend(&c, Blend::Chamfer, &edges, &[d], &[], Corners::Filled)
+            .unwrap_or_else(|e| panic!("{d}: {e:?}"));
+        let (off, want) = (whole - volume(&c), taken_by_the_rings_chamfers(d));
+        assert!((off - want).abs() < 1e-4, "{d}: {off}, not {want}");
+        assert!(c.check(CheckLevel::All).unwrap().is_valid(), "{d}");
+    }
     let c = ring.copy().unwrap();
-    match blend(&c, Blend::Chamfer, &edges, &[0.8], &[], Corners::Filled) {
+    match blend(&c, Blend::Chamfer, &edges, &[1.3], &[], Corners::Filled) {
         Err(
             Error::NoRoomBecause {
                 why: RoomReason::BandsOverlap,
@@ -292,12 +335,6 @@ fn chamfers_crossing_at_a_ring_corner_are_refused_and_apart_build() {
         ) => {}
         other => panic!("{other:?}"),
     }
-    let whole = volume(&ring);
-    let c = ring.copy().unwrap();
-    blend(&c, Blend::Chamfer, &edges, &[0.5], &[], Corners::Filled).unwrap();
-    let v = volume(&c);
-    assert!(v > 0.99 * whole && v < whole, "{v} of {whole}");
-    assert!(c.check(CheckLevel::All).unwrap().is_valid());
 }
 
 /// tan 4 degrees: the slope of the creased wall's turned piece.
@@ -3061,6 +3098,112 @@ fn a_slot_boss_with_a_pin_beside_its_foot_is_not_rounded_in_part() {
         assert!(out.check(CheckLevel::All).unwrap().is_valid());
         assert!(got > whole - 1e-3 && got < whole + pin + 1e-3, "{got}");
     }
+}
+
+/// solidcraft#43469: a low rib's top edge rounded with a radius larger than the rib is wide, and
+/// then its foot on the other side with one larger than the rib is high. The ball of the foot's
+/// round rolls on the rib's far top edge. The first guess of its section there was arbitrary, so
+/// 23 of the 60 rounds on the rib as drawn were refused, changing with the length and the radius.
+/// Here also with the rib the other way round, and turned in space.
+#[test]
+fn a_foot_round_rolls_onto_a_low_ribs_rounded_top_at_every_length() {
+    all_fixes();
+    let (width, height) = (1.0, 2.4);
+    let turn = rotation([3.0, -2.0, 1.0], [0.36, 0.48, 0.8], 0.61).unwrap();
+    for (mirrored, turned) in [(false, false), (true, false), (false, true)] {
+        // flush with the plate's side, and 1 mm in from it
+        for x in [0.0, 1.0] {
+            for length in [5.0, 10.0, 20.0, 24.0, 28.0, 38.0] {
+                // the rib's side whose top is rounded, and the side of the foot
+                let (front, back) = if mirrored { (20.0, 19.0) } else { (10.0, 11.0) };
+                let plate = make_box([0.0, 0.0, 0.0], [40.0, 30.0, 5.0]).unwrap();
+                let rib = make_box([x, f64::min(front, back), 5.0], [length, width, height]);
+                let part = boolean(plate, rib.unwrap(), BooleanOp::Union);
+                let part = part.unwrap().unwrap();
+                let mid = x + length / 2.0;
+                let top = edge_at(&part, [mid, front, 5.0 + height]);
+                let foot = [mid, back, 5.0];
+                blend(&part, Blend::Round, &[top], &[3.0], &[], Corners::Filled).unwrap();
+                for radius in [2.5, 2.6, 2.8, 3.0, 3.4] {
+                    let case = format!(
+                        "x={x} length={length} radius={radius} mirrored={mirrored} turned={turned}"
+                    );
+                    let out = part.copy().unwrap();
+                    let foot = edge_at(&out, foot);
+                    if turned {
+                        out.transform(&turn).unwrap();
+                    }
+                    blend(&out, Blend::Round, &[foot], &[radius], &[], Corners::Filled)
+                        .unwrap_or_else(|e| panic!("{case}: {e}"));
+                    assert!(out.check(CheckLevel::All).unwrap().is_valid(), "{case}");
+                    let added = (volume(&out) - volume(&part)) / length;
+                    let want = foot_round_on_a_top_edge(radius, height);
+                    assert!((added - want).abs() < 1e-6, "{case}: {added}, want {want}");
+                }
+            }
+        }
+    }
+}
+
+/// The same on ribs a sixth to a twelfth of the radius wide, with an end flush with the plate's
+/// side and without. The ball can take almost any direction at such a rib's top edge, and past the
+/// edge's fan there is a second section, on the far side of the rib. With the trace's domains
+/// extended at the plate's side, that one was found.
+#[test]
+fn a_foot_round_rolls_onto_a_thin_ribs_rounded_top_at_the_plates_side() {
+    all_fixes();
+    for (radius, width, height) in [
+        (3.0, 0.5, 2.0),
+        (4.0, 0.5, 2.4),
+        (5.0, 0.5, 3.0),
+        (5.0, 0.5, 3.5),
+        (6.0, 0.5, 3.0),
+        (6.0, 1.0, 4.0),
+    ] {
+        for (x, length) in [
+            (0.0, 8.0),
+            (0.0, 25.0),
+            (0.0, 40.0),
+            (0.0, 60.0),
+            (35.0, 25.0),
+            (0.01, 25.0),
+            (5.0, 25.0),
+        ] {
+            let case = format!("r={radius} w={width} h={height} x={x} length={length}");
+            let plate = make_box([0.0, 0.0, 0.0], [60.0, 30.0, 5.0]).unwrap();
+            let rib = make_box([x, 10.0, 5.0], [length, width, height]).unwrap();
+            let part = boolean(plate, rib, BooleanOp::Union).unwrap().unwrap();
+            let mid = x + length / 2.0;
+            let top = edge_at(&part, [mid, 10.0, 5.0 + height]);
+            blend(&part, Blend::Round, &[top], &[radius], &[], Corners::Filled).unwrap();
+            let before = volume(&part);
+            let foot = edge_at(&part, [mid, 10.0 + width, 5.0]);
+            blend(
+                &part,
+                Blend::Round,
+                &[foot],
+                &[radius],
+                &[],
+                Corners::Filled,
+            )
+            .unwrap_or_else(|e| panic!("{case}: {e}"));
+            assert!(part.check(CheckLevel::All).unwrap().is_valid(), "{case}");
+            let added = (volume(&part) - before) / length;
+            let want = foot_round_on_a_top_edge(radius, height);
+            assert!((added - want).abs() < 1e-6, "{case}: {added}, want {want}");
+        }
+    }
+}
+
+/// The section a round of `radius` adds at the foot of a wall `height` high, lower than `radius`:
+/// the ball touches the plate and rests on the wall's top edge.
+#[allow(clippy::disallowed_methods)] // closed-form test expectation, not kernel geometry
+fn foot_round_on_a_top_edge(radius: f64, height: f64) -> f64 {
+    let over = radius - height;
+    // from the wall to the contact on the plate
+    let out = (radius * radius - over * over).sqrt();
+    let turn = std::f64::consts::FRAC_PI_2 - (over / radius).asin();
+    0.5 * out * (radius + height) - 0.5 * radius * radius * turn
 }
 
 /// #40031: a low step whose top slopes along it, with a hole through the band of its top round.

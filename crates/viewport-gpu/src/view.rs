@@ -3770,6 +3770,8 @@ impl Batches {
         self.resident.retain(|k, _| live.contains(k.as_slice()));
         self.chunk_colors.retain(|k, _| live.contains(k.as_slice()));
         let mut out = Vec::with_capacity(chunks.len());
+        // Evaluated together after the loop: a pass for each was too many for Metal (#45546).
+        let mut fresh: Vec<Arc<crate::GpuMesh>> = Vec::new();
         for (chunk, k) in chunks.iter().zip(chunk_keys) {
             if upload_refused() {
                 break;
@@ -3786,8 +3788,8 @@ impl Batches {
                     match tess.prepare_many(&plans) {
                         Ok(m) => {
                             self.uploads.evaluated += plans.iter().map(|p| p.vertex_count() as u64).sum::<u64>();
-                            tess.record(encoder, &m);
                             let m = Arc::new(m);
+                            fresh.push(m.clone());
                             self.resident.insert(k.clone(), (chunk.iter().map(|b| b.plan.clone()).collect(), m.clone()));
                             m
                         }
@@ -3826,8 +3828,16 @@ impl Batches {
                 out.push(PlannedDraw { mesh, colors, class, closed, plans: k });
             }
         }
+        tess.record_all(encoder, fresh.iter().map(|m| &**m));
         out
     }
+}
+
+/// The groups a new scene of `bodies` is evaluated in, recorded in `encoder`.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn evaluated_for_tests(tess: &crate::TessGpu, encoder: &mut wgpu::CommandEncoder, bodies: &[PlannedBody]) -> Vec<Arc<crate::GpuMesh>> {
+    let drawn = Batches::default().planned(tess.device(), tess.queue(), tess, encoder, bodies, None);
+    drawn.into_iter().map(|d| d.mesh).collect()
 }
 
 /// Where a section's crossing count starts (`Cut::count`): half the stencil's range, so a count
@@ -3863,6 +3873,9 @@ struct Cut {
     /// `FACE_BIAS` so their edges draw over them (#1434); a back face there is an open body's
     /// inside, lit, not hatched.
     rest: wgpu::RenderPipeline,
+    /// `rest` with the Thickness code, for Thickness Analysis, where the section trial
+    /// ([`section_trial`]) leaves it out of `rest` and the bodies can carry thickness values.
+    rest_measured: Option<wgpu::RenderPipeline>,
 }
 
 /// The viewport's pipelines and the scenes uploaded to one device, for one kind of target.
@@ -4423,6 +4436,68 @@ impl TriSource {
             _ => fs.to_string(),
         }
     }
+
+    /// Whether the section trial ([`section_trial`]) draws these bodies with the pass that has no
+    /// Thickness code. Planned triangles never carry thickness values; built ones can, and keep
+    /// the regular pass for Thickness Analysis ([`Cut::rest_measured`]).
+    fn isolates_section(self) -> bool {
+        matches!(self, Self::Planned | Self::Built)
+    }
+}
+
+/// Whether sections are drawn with the trial shaders: on an Intel Mac with an AMD card under
+/// Metal, where a section can reset the graphics card (#36939, #33869). The cause is not known.
+fn section_trial(adapter: &wgpu::AdapterInfo) -> bool {
+    amd_in_intel_mac(cfg!(all(target_os = "macos", target_arch = "x86_64")), adapter.backend, &adapter.name)
+}
+
+fn amd_in_intel_mac(intel_mac: bool, backend: wgpu::Backend, name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    intel_mac && backend == wgpu::Backend::Metal && ["amd", "radeon", "firepro"].iter().any(|maker| name.contains(maker))
+}
+
+/// The viewport's shaders for `backend`, with the section trial's loops if it is on.
+fn viewport_source(backend: wgpu::Backend, trial: bool) -> std::borrow::Cow<'static, str> {
+    let viewport = gl_shader::viewport_shader(backend);
+    if !trial {
+        return viewport;
+    }
+    section_while_loops(&viewport).map_or(viewport, Into::into)
+}
+
+/// `viewport` with the two loops over the section planes (`clipped`, `kept_span`) as `while`
+/// loops: older AMD cards in Macs froze on `for` loops in the tessellation shader (#10108).
+fn section_while_loops(viewport: &str) -> Option<String> {
+    const FOR: &str = "for (var k = 0u; k < 6u; k++) {";
+    // Counted up before the body, which can `continue`.
+    const WHILE: &str = "var next = 0u; while (next < 6u) { let k = next; next += 1u;";
+    if viewport.matches(FOR).count() != 2 {
+        log::error!("The section loops in the viewport shader are not the two expected, using them as they are");
+        return None;
+    }
+    Some(viewport.replace(FOR, WHILE))
+}
+
+/// `viewport` without the Thickness code: both the test in `solid_shaded` and the colours in
+/// `analysis`. The mode 8 branch itself stays, so unmeasured faces still get body shading.
+fn without_thickness(viewport: &str) -> Option<String> {
+    let mut shader = String::with_capacity(viewport.len() + pbr::SOURCE.len() + 1);
+    let mut rest = viewport;
+    for _ in 0..2 {
+        let Some((before, after)) = rest.split_once("// BEGIN THICKNESS").and_then(|(before, block)| {
+            let (_, after) = block.split_once("// END THICKNESS")?;
+            Some((before, after))
+        }) else {
+            log::error!("Missing thickness markers in viewport shader, using the regular section pass");
+            return None;
+        };
+        shader.push_str(before);
+        rest = after;
+    }
+    shader.push_str(rest);
+    shader.push('\n');
+    shader.push_str(pbr::SOURCE);
+    Some(shader)
 }
 
 /// A planned body's colours, one per vertex.
@@ -4570,7 +4645,13 @@ impl Renderer {
     /// kind. When the two differ (a 1× window pass with no depth, say, and a multisampled scene
     /// target), the scene is always drawn offscreen and blitted into the window's pass.
     pub fn with_window_target(device: &wgpu::Device, t: GpuTarget, window: GpuTarget, tess: Option<crate::TessGpu>) -> Self {
-        let viewport = gl_shader::viewport_shader(device.adapter_info().backend);
+        Self::build(device, t, window, tess, section_trial(&device.adapter_info()))
+    }
+
+    /// [`Renderer::with_window_target`], with the section trial ([`section_trial`]) on or off.
+    fn build(device: &wgpu::Device, t: GpuTarget, window: GpuTarget, tess: Option<crate::TessGpu>, trial: bool) -> Self {
+        let adapter = device.adapter_info();
+        let viewport = viewport_source(adapter.backend, trial);
         let source = format!("{viewport}\n{}", pbr::SOURCE);
         let module =
             device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("sc_viewport"), source: wgpu::ShaderSource::Wgsl(source.into()) });
@@ -4673,7 +4754,7 @@ impl Renderer {
         let slope_bias = slope_bias::Pipelines::default();
         let create_pipeline = |desc: &wgpu::RenderPipelineDescriptor<'_>| slope_bias.create(device, desc);
         let reversed = t.reversed_depth();
-        let gain = slope_gain(device.adapter_info().backend);
+        let gain = slope_gain(adapter.backend);
         let depth = |compare: wgpu::CompareFunction, write: bool| -> Option<wgpu::DepthStencilState> {
             t.depth.map(|format| wgpu::DepthStencilState {
                 format,
@@ -4882,8 +4963,21 @@ impl Renderer {
         let built = [Some(tri_layout())];
         let evaluated = [Some(planned_layout()), Some(color_layout())];
         let placed = [Some(shared_layout()), Some(instance_layout())];
+        // The section trial's fragment shaders, for the passes that leave out the Thickness code.
+        let isolated = trial.then(|| without_thickness(&viewport)).flatten().map(|code| {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("sc_section_isolated"),
+                source: wgpu::ShaderSource::Wgsl(code.into()),
+            })
+        });
         // `colour`: whether the pipeline writes colour (the cap's depth pass writes none).
-        let solid_writes = |label: &str, fs: &str, cull: Option<wgpu::Face>, ds: Option<wgpu::DepthStencilState>, source: TriSource, colour: bool| {
+        let solid_from = |fragments: &wgpu::ShaderModule,
+                          label: &str,
+                          fs: &str,
+                          cull: Option<wgpu::Face>,
+                          ds: Option<wgpu::DepthStencilState>,
+                          source: TriSource,
+                          colour: bool| {
             let fs = source.fragment(fs);
             let (ds, push) = split_push(ds);
             let push = face_push(push);
@@ -4904,7 +4998,7 @@ impl Renderer {
                 depth_stencil: ds,
                 multisample: wgpu::MultisampleState { count: t.samples.max(1), mask: !0, alpha_to_coverage_enabled: false },
                 fragment: Some(wgpu::FragmentState {
-                    module: &module,
+                    module: fragments,
                     entry_point: Some(&fs),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: t.format,
@@ -4916,6 +5010,9 @@ impl Renderer {
                 multiview_mask: None,
                 cache: None,
             })
+        };
+        let solid_writes = |label: &str, fs: &str, cull: Option<wgpu::Face>, ds: Option<wgpu::DepthStencilState>, source: TriSource, colour: bool| {
+            solid_from(&module, label, fs, cull, ds, source, colour)
         };
         let solid = |label: &str, fs: &str, cull: Option<wgpu::Face>, ds: Option<wgpu::DepthStencilState>, source: TriSource| {
             solid_writes(label, fs, cull, ds, source, true)
@@ -4950,10 +5047,16 @@ impl Renderer {
         // `Cut::count`, `Cut::fill` and `Cut::rest`; `Cut::cap` has a fragment shader of its own.
         let marks = |source: TriSource| {
             cut_states.as_ref().map(|(count, fill, rest, _)| {
+                let isolated = isolated.as_ref().filter(|_| source.isolates_section());
+                let regular = |label: &str| solid(label, "fs_solid_open", None, rest.clone(), source);
                 (
                     solid_writes("sc_tris_count", "fs_section_count", None, Some(count.clone()), source, false),
                     solid("sc_tris_fill", "fs_section_fill", Some(wgpu::Face::Front), Some(fill.clone()), source),
-                    solid("sc_tris_rest", "fs_solid_open", None, rest.clone(), source),
+                    match isolated {
+                        Some(fragments) => solid_from(fragments, "sc_tris_rest", "fs_solid_open", None, rest.clone(), source, true),
+                        None => regular("sc_tris_rest"),
+                    },
+                    (isolated.is_some() && source == TriSource::Built).then(|| regular("sc_tris_rest_measured")),
                 )
             })
         };
@@ -4965,9 +5068,10 @@ impl Renderer {
                 .as_ref()
                 .map(|(_, _, _, cap)| solid_writes("sc_tris_cap", "fs_solid_cut", Some(wgpu::Face::Front), Some(cap.clone()), source, false))
         };
-        type Marks = (wgpu::RenderPipeline, wgpu::RenderPipeline, wgpu::RenderPipeline);
-        let cut =
-            |marks: Option<Marks>, cap: Option<wgpu::RenderPipeline>| marks.zip(cap).map(|((count, fill, rest), cap)| Cut { count, fill, cap, rest });
+        type Marks = (wgpu::RenderPipeline, wgpu::RenderPipeline, wgpu::RenderPipeline, Option<wgpu::RenderPipeline>);
+        let cut = |marks: Option<Marks>, cap: Option<wgpu::RenderPipeline>| {
+            marks.zip(cap).map(|((count, fill, rest, rest_measured), cap)| Cut { count, fill, cap, rest, rest_measured })
+        };
         let access_bind = access_texture(device, None, &access_bgl, 1, &[]);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("sc_image"),
@@ -6569,7 +6673,12 @@ impl Renderer {
                 all(pass, |c| &c.count, true);
                 all(pass, |c| &c.fill, true);
                 all(pass, |c| &c.cap, true);
-                all(pass, |c| &c.rest, false);
+                // Mode 8: Thickness Analysis ([`analysis_uniform`]).
+                if cb.analysis[0] > 7.5 {
+                    all(pass, |c| c.rest_measured.as_ref().unwrap_or(&c.rest), false);
+                } else {
+                    all(pass, |c| &c.rest, false);
+                }
             }
             _ => {
                 // With no section shown nothing is cut away: the pipelines that can't discard.
@@ -8311,6 +8420,161 @@ mod tests {
     fn shader_is_valid() {
         let module = naga::front::wgsl::parse_str(super::SHADER).unwrap_or_else(|e| panic!("{}", e.emit_to_string(super::SHADER)));
         naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty()).validate(&module).unwrap();
+    }
+
+    #[test]
+    fn the_section_trial_is_for_amd_cards_in_intel_macs_under_metal() {
+        use super::{TriSource, amd_in_intel_mac};
+        use wgpu::Backend::{Metal, Vulkan};
+
+        for name in [
+            "AMD Radeon Pro 455",
+            "AMD Radeon Pro 560",
+            "AMD Radeon Pro 560X",
+            "AMD Radeon Pro 580X",
+            "AMD Radeon RX 6800 XT",
+            "AMD FirePro D500",
+            "Radeon Pro 580",
+        ] {
+            assert!(amd_in_intel_mac(true, Metal, name), "{name}");
+            assert!(!amd_in_intel_mac(false, Metal, name), "{name}");
+            assert!(!amd_in_intel_mac(true, Vulkan, name), "{name}");
+        }
+        for name in ["Apple M2", "Intel(R) Iris(TM) Plus Graphics", "NVIDIA GeForce GT 750M", ""] {
+            assert!(!amd_in_intel_mac(true, Metal, name), "{name}");
+        }
+        for (source, isolated) in
+            [(TriSource::Planned, true), (TriSource::Built, true), (TriSource::Instanced, false), (TriSource::InstancedFlat, false)]
+        {
+            assert_eq!(source.isolates_section(), isolated, "{source:?}");
+        }
+    }
+
+    /// Without the trial the shaders are the same bytes as ever. With it, the loops over the
+    /// section planes have no `continuing` block: what a `for` loop has and a `while` loop does not.
+    #[test]
+    fn the_section_trial_goes_over_the_planes_in_while_loops() {
+        fn continuing(block: &naga::Block) -> Vec<bool> {
+            block
+                .iter()
+                .flat_map(|s| match s {
+                    naga::Statement::Loop { body, continuing: after, .. } => {
+                        let mut out = vec![!after.is_empty()];
+                        out.extend(continuing(body));
+                        out
+                    }
+                    naga::Statement::Block(b) => continuing(b),
+                    naga::Statement::If { accept, reject, .. } => [continuing(accept), continuing(reject)].concat(),
+                    _ => Vec::new(),
+                })
+                .collect()
+        }
+        let metal = wgpu::Backend::Metal;
+        assert_eq!(&*super::viewport_source(metal, false), super::SHADER);
+        for (trial, for_loop) in [(false, true), (true, false)] {
+            let source = super::viewport_source(metal, trial);
+            let module = naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty()).validate(&module).unwrap();
+            for name in ["clipped", "kept_span"] {
+                let (_, f) = module.functions.iter().find(|(_, f)| f.name.as_deref() == Some(name)).unwrap();
+                assert_eq!(continuing(&f.body), [for_loop], "{name}, trial: {trial}");
+            }
+        }
+    }
+
+    /// The trial's pipelines build on a device. Only built bodies keep a second pass, for
+    /// Thickness Analysis, and without the trial none do.
+    #[test]
+    fn the_section_trial_keeps_the_regular_pass_for_measured_bodies() {
+        use super::{Cut, GpuTarget, Renderer};
+        use crate::test_env::{policy, required, skip_unless_required};
+
+        let device = match crate::open_headless(policy()) {
+            Ok((_, device, _)) => device,
+            Err(e) if skip_unless_required(required(), &e) => return,
+            Err(e) => panic!("{e}"),
+        };
+        let depth = crate::depth_format(&device, true);
+        let target = GpuTarget { format: wgpu::TextureFormat::Rgba8Unorm, depth: Some(depth), samples: 1, tess: false, oit: false, edges: false };
+        for trial in [false, true] {
+            let r = Renderer::build(&device, target, target, None, trial);
+            let measured = |cut: &Option<Cut>| cut.as_ref().map(|c| c.rest_measured.is_some());
+            assert_eq!(measured(&r.tri_cut), Some(trial));
+            for cut in [&r.tri_cut_planned, &r.tri_cut_instanced, &r.tri_cut_instanced_flat] {
+                assert_eq!(measured(cut), Some(false));
+            }
+        }
+    }
+
+    /// The planned pass can omit Thickness only while the vertex shader leaves
+    /// TOut.hv at its zero initial value. Built triangles do supply it, which is why they keep
+    /// the regular pass for Thickness Analysis.
+    #[test]
+    fn section_rest_planned_vertices_do_not_supply_values() {
+        use super::TriSource::{Built, Planned};
+        use naga::{Expression, ShaderStage, TypeInner};
+
+        let module = naga::front::wgsl::parse_str(super::SHADER).unwrap();
+        let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty()).validate(&module).unwrap();
+        for (source, measured) in [(Planned, false), (Built, true)] {
+            let (pass, types) =
+                naga::back::pipeline_constants::process_overrides(&module, &info, Some((ShaderStage::Vertex, source.entry())), &Default::default())
+                    .unwrap();
+            let vertex = &pass.entry_points[0].function;
+            let output = vertex.result.as_ref().unwrap().ty;
+            let TypeInner::Struct { members, .. } = &pass.types[output].inner else { panic!("expected TOut") };
+            let hv = members.iter().position(|m| m.name.as_deref() == Some("hv")).unwrap();
+            let sets_value = |f: &naga::Function, types: &naga::valid::FunctionInfo| {
+                f.expressions.iter().any(|(_, expr)| match *expr {
+                    Expression::AccessIndex { base, index } if index as usize == hv => {
+                        matches!(types[base].ty.inner_with(&pass.types), TypeInner::Pointer { base, .. } if *base == output)
+                    }
+                    // A whole new TOut could supply hv without writing its field separately.
+                    Expression::Compose { ty, .. } => ty == output,
+                    _ => false,
+                })
+            };
+            let assigns = sets_value(vertex, types.get_entry_point(0)) || pass.functions.iter().any(|(h, f)| sets_value(f, &types[h]));
+            assert_eq!(assigns, measured, "{}", source.entry());
+        }
+    }
+
+    /// Naga compacts to the functions reachable from one entry point. Check the four
+    /// passes in the 0.72.1 reset log (#36939) without opening a graphics device.
+    #[test]
+    fn section_rest_only_removes_thickness_from_the_call_graph() {
+        use wgpu::Backend::Metal;
+
+        let validate = |source: &str| {
+            let module = naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)));
+            let info =
+                naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty()).validate(&module).unwrap();
+            (module, info)
+        };
+        let open = "fs_solid_open";
+        let regular = validate(&format!("{}\n{}", super::gl_shader::viewport_shader(Metal), crate::pbr::SOURCE));
+        let isolated = validate(&super::without_thickness(&super::viewport_source(Metal, true)).unwrap());
+        let calls = |(module, info): &(naga::Module, naga::valid::ModuleInfo), entry: &str| {
+            let (pass, _) =
+                naga::back::pipeline_constants::process_overrides(module, info, Some((naga::ShaderStage::Fragment, entry)), &Default::default())
+                    .unwrap();
+            assert_eq!(pass.entry_points.len(), 1, "{entry}");
+            pass.functions.iter().filter_map(|(_, f)| f.name.clone()).collect::<std::collections::BTreeSet<_>>()
+        };
+        let mut expected = calls(&regular, open);
+        for helper in ["thickness_shaded", "clip_hatch"] {
+            assert!(expected.remove(helper), "measured triangles still need {helper}");
+        }
+        let planned = calls(&isolated, open);
+        assert_eq!(planned, expected);
+        for helper in ["clipped", "curvature", "analysis", "overhanging", "lit", "occlusion"] {
+            assert!(planned.contains(helper), "missing {helper}");
+        }
+        for (fs, helper) in [("fs_section_count", "kept_span"), ("fs_section_fill", "cap_color"), ("fs_solid_cut", "cap_depth")] {
+            let pass = calls(&regular, fs);
+            assert!(pass.contains(helper), "{fs} needs {helper}");
+            assert!(!pass.contains("thickness_shaded") && !pass.contains("clip_hatch"), "{fs}");
+        }
     }
 
     /// Every render shader sent to OpenGL compiles to desktop GLSL without `invariant gl_FragCoord`
@@ -10442,6 +10706,59 @@ mod glass_tests {
         read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         device.poll(wgpu::PollType::wait_indefinitely()).ok();
         read.slice(..).get_mapped_range().map(|b| b.to_vec()).unwrap_or_default()
+    }
+
+    /// `side` x `side` flat squares in colours of their own, over the whole picture: solids and
+    /// open bodies in turn, so that each is a group of its own ([`Batches::planned`]).
+    fn squares(side: u8) -> GpuScene {
+        use crate::tests::{Plan, Surface};
+        let mut scene = GpuScene::default();
+        let size = 20.0 / f64::from(side);
+        for i in 0..u32::from(side).pow(2) {
+            let (x, y) = ((i % u32::from(side)) as u8, (i / u32::from(side)) as u8);
+            let origin = Vec3::new(f64::from(x) * size - 10.0, f64::from(y) * size - 10.0, 0.0);
+            let surfaces = vec![Surface::Plane { origin, du: Vec3::new(size, 0.0, 0.0), dv: Vec3::new(0.0, size, 0.0) }];
+            let uv = vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+            let faces = vec![cad_mesh::FacePlan { surface: Some(0), uv, triangles: vec![[0, 1, 2], [0, 2, 3]], ..Default::default() }];
+            let color = scene.color([x * 5, y * 5, 40, 255]);
+            let plan = Arc::new(Plan { surfaces, faces });
+            scene.planned.push(PlannedBody { plan, face_colors: vec![color], class: TriClass::Opaque, closed: i % 2 == 0 });
+        }
+        scene
+    }
+
+    /// The groups of a design are evaluated in one compute pass however many they are, and drawn
+    /// as with a pass for each. On Metal more than about 2,000 passes lost the device (#45546).
+    #[test]
+    fn body_groups_evaluated_in_one_pass_look_the_same_as_with_a_pass_each() {
+        let tess = match crate::TessGpu::headless(crate::test_env::policy()) {
+            Ok(tess) => tess,
+            Err(e) => {
+                crate::test_env::skip_unless_required(crate::test_env::required(), &e);
+                return;
+            }
+        };
+        let (device, queue) = (tess.device().clone(), tess.queue().clone());
+        let depth = crate::depth_format(&device, true);
+        let target = GpuTarget { format: wgpu::TextureFormat::Rgba8Unorm, depth: Some(depth), samples: 1, tess: true, oit: false, edges: false };
+        // With a pass each, 48 x 48 groups would lose the device on Metal.
+        for side in [8u8, 40] {
+            let scene = squares(side);
+            let picture = |a_pass_each: bool| {
+                let before = crate::PASSES.get();
+                crate::A_PASS_EACH.set(a_pass_each);
+                let mut renderer = Renderer::new(&device, target, Some(tess.clone()));
+                let drawn = render_frame(&mut renderer, &device, &queue, &test_frame(scene.clone(), 1.0), true);
+                crate::A_PASS_EACH.set(false);
+                (drawn, crate::PASSES.get() - before)
+            };
+            let ((together, one), (apart, many)) = (picture(false), picture(true));
+            assert_eq!((one, many), (1, u32::from(side).pow(2)), "compute passes");
+            assert!(apart == together, "the pictures of {many} groups differ");
+            assert!(together.chunks(4).all(|p| p != [255; 4]), "the bodies cover the white background");
+            let colors: std::collections::HashSet<&[u8]> = together.chunks(4).collect();
+            assert!(colors.len() >= 64, "each body has its colour: {} colours", colors.len());
+        }
     }
 
     /// A frame showing `scene` at a fixed view, `ssaa` times the viewport's pixels each way.

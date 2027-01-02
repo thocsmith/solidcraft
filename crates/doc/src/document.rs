@@ -4029,6 +4029,10 @@ pub enum FeatureKind {
     /// Edge flanges on sheet edges (points on the top or bottom edges). `height` and `angle`
     /// hold for every edge that doesn't carry its own (see [`FlangeEdge`]).
     SheetFlange {
+        /// New returns made together across a rip can share a dividing plane.
+        /// Older flanges keep their original corners on rebuild and edit.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        balance_returns: bool,
         #[walk(after = radius)]
         edges: Vec<FlangeEdge>,
         #[walk(length = "Height")]
@@ -5291,6 +5295,43 @@ pub enum FeatureKind {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         keeps_directions: bool,
     },
+    /// A knot inserted into the net of the B-spline face at `face` of `body` (`surface.insert_knot`):
+    /// `value` (on the face's own parameters, as `model.control_net` reads its knots) added
+    /// `times` times to the knot vector along `direction`. The surface is the same, written on
+    /// more control points (Boehm's insertion), so the face moves only by rounding, within the
+    /// body's tolerance by the kernel's certified bound; every edge is held where it is. Refused
+    /// for a value not strictly inside its knot vector, past the degree's multiplicity, a trimmed,
+    /// rational or non-spline face. `made_on` is the net `direction` and `value` were read on
+    /// ([`NetMadeOn`]): a face an edit upstream hands on with u and v swapped takes the knot along
+    /// the same direction of the face, and one whose u and v can't be told is refused.
+    SurfaceInsertKnot {
+        body: BodyName,
+        face: FacePick,
+        direction: KnotDirection,
+        value: f64,
+        #[serde(default = "one_time", skip_serializing_if = "is_one_time")]
+        times: u32,
+        made_on: NetMadeOn,
+    },
+    /// Knots removed from the net of the B-spline face at `face` of `body`
+    /// (`surface.remove_knots`): with no `knots`, every knot the kernel removes within
+    /// `tolerance` (what `inspect.control_net_check` reports as removable knots), the body left as
+    /// it is with a warning when there is none; else those knots, each `times` times, refused
+    /// unless the kernel certifies the face within `tolerance` of where it was. The body's topology
+    /// is kept, and the edges are held or followed as Rebuild Surface's are; `continuity` as there.
+    /// `made_on` is the net the `knots` were read on, as an inserted knot's; none without `knots`.
+    SurfaceRemoveKnots {
+        body: BodyName,
+        face: FacePick,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        knots: Vec<NetKnot>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        made_on: Option<NetMadeOn>,
+        #[walk(length = "Tolerance")]
+        tolerance: Expr,
+        #[serde(default, skip_serializing_if = "NetContinuity::is_keep")]
+        continuity: NetContinuity,
+    },
     /// The faces at `faces` of `body` put on their exact NURBS forms (`surface.convert_to_nurbs`):
     /// a plane, cylinder, cone, sphere or torus face becomes a face on the B-spline surface it is
     /// (rational for the round ones), so its edges and names stay and every point is where it was.
@@ -5909,7 +5950,7 @@ pub struct NetData {
 }
 
 /// A net's full knot vectors along u and v.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct NetKnots {
     pub u: Vec<f64>,
     pub v: Vec<f64>,
@@ -5976,6 +6017,31 @@ pub struct EditFaceBase {
     pub same_sense: Option<bool>,
 }
 
+/// The net of the face an edit that names u and v was made on: what an [`EditFaceBase`] says of
+/// it, under the same names, its knots, and which way u and v ran at the point picked. A later
+/// evaluation tells from it whether the face it finds has the same u and v, them swapped, or a net
+/// on which that can't be told (`eval_net_edit::net_runs`): neither the sense nor the net says it
+/// alone, since Reverse Normal turns the one and a Rebuild can make the other look swapped.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct NetMadeOn {
+    pub degree: NetCounts,
+    pub count: NetCounts,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_sense: Option<bool>,
+    pub knots: NetKnots,
+    /// How the surface moves with u and with v at the point the face was picked at, in the body's
+    /// frame: a vector each. `None` where they were not read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runs: Option<NetDirections>,
+}
+
+/// The directions u and v of a face run in, at a point of it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NetDirections {
+    pub u: Vec3,
+    pub v: Vec3,
+}
+
 /// What a face next to a rebuilt one keeps with it across their shared edge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -5991,6 +6057,36 @@ impl NetContinuity {
     pub fn is_keep(&self) -> bool {
         *self == NetContinuity::Keep
     }
+}
+
+/// Which knot vector of a face's net a knot is in: the u knots or the v knots (as
+/// `model.control_net` reads them).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KnotDirection {
+    U,
+    V,
+}
+
+/// A knot of a face's net to remove (`FeatureKind::SurfaceRemoveKnots`): its knot vector, its
+/// value on the face's own parameters, and how many times.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NetKnot {
+    pub direction: KnotDirection,
+    pub value: f64,
+    #[serde(default = "one_time", skip_serializing_if = "is_one_time")]
+    pub times: u32,
+}
+
+/// A knot inserted or removed once unless said otherwise.
+fn one_time() -> u32 {
+    1
+}
+
+/// Whether `times` is the default, once.
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if passes a reference
+fn is_one_time(times: &u32) -> bool {
+    *times == 1
 }
 
 /// How Extend continues a surface past its edges.
@@ -6933,7 +7029,8 @@ pub struct Hardware {
 /// A Single hole's reference edge (#37): a point on a straight edge of the hole's face, and the
 /// distance of the hole's centre from that edge's line, in the face's plane. With `circle`, the
 /// edge is a circle or an arc instead (#18047): the centre goes on the circle's centre, moved by
-/// the offset, and `distance` is not used.
+/// the offset, and `distance` is not used. With `centred`, the only reference edge also places the
+/// centre along it: square to the edge from its middle (#17612).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
 pub struct HoleReference {
     pub edge: Position,
@@ -6941,6 +7038,8 @@ pub struct HoleReference {
     pub distance: Expr,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub circle: Option<CircleOffset>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub centred: bool,
 }
 
 /// How far a hole's centre (or a cylinder's base centre) sits from the centre of its reference
@@ -7544,6 +7643,8 @@ impl FeatureKind {
             FeatureKind::SurfaceMatch { .. } => "MatchFeature",
             FeatureKind::SurfaceFair { .. } => "FairFeature",
             FeatureKind::SurfaceRebuild { .. } => "RebuildFeature",
+            FeatureKind::SurfaceInsertKnot { .. } => "InsertKnotFeature",
+            FeatureKind::SurfaceRemoveKnots { .. } => "RemoveKnotsFeature",
             FeatureKind::SurfaceConvertToNurbs { .. } => "ConvertToNurbsFeature",
             FeatureKind::SurfaceFromNet { .. } => "NetSurfaceFeature",
             FeatureKind::EditFace { .. } => "EditFaceFeature",
@@ -7672,6 +7773,8 @@ impl FeatureKind {
             FeatureKind::SurfaceMatch { .. } => "surface_match",
             FeatureKind::SurfaceFair { .. } => "surface_fair",
             FeatureKind::SurfaceRebuild { .. } => "surface_rebuild",
+            FeatureKind::SurfaceInsertKnot { .. } => "surface_insert_knot",
+            FeatureKind::SurfaceRemoveKnots { .. } => "surface_remove_knots",
             FeatureKind::SurfaceConvertToNurbs { .. } => "surface_convert_to_nurbs",
             FeatureKind::SurfaceFromNet { .. } => "surface_from_net",
             FeatureKind::EditFace { .. } => "edit_face",
@@ -7787,6 +7890,8 @@ impl FeatureKind {
             "MatchFeature" => "surface_match",
             "FairFeature" => "surface_fair",
             "RebuildFeature" => "surface_rebuild",
+            "InsertKnotFeature" => "surface_insert_knot",
+            "RemoveKnotsFeature" => "surface_remove_knots",
             "ConvertToNurbsFeature" => "surface_convert_to_nurbs",
             "NetSurfaceFeature" => "surface_from_net",
             "EditFaceFeature" => "edit_face",
@@ -7923,6 +8028,8 @@ impl FeatureKind {
             FeatureKind::SurfaceMatch { .. } => DefaultFeatureKind::Match,
             FeatureKind::SurfaceFair { .. } => DefaultFeatureKind::Fair,
             FeatureKind::SurfaceRebuild { .. } => DefaultFeatureKind::Rebuild,
+            FeatureKind::SurfaceInsertKnot { .. } => DefaultFeatureKind::InsertKnot,
+            FeatureKind::SurfaceRemoveKnots { .. } => DefaultFeatureKind::RemoveKnots,
             FeatureKind::SurfaceConvertToNurbs { .. } => DefaultFeatureKind::ConvertToNurbs,
             FeatureKind::SurfaceFromNet { .. } => DefaultFeatureKind::NetSurface,
             FeatureKind::EditFace { .. } => DefaultFeatureKind::EditFace,
@@ -8198,6 +8305,8 @@ define_default_feature_kinds!(
     Match => ("Match", "feature_name.Match", Some("cmd.surface_match")),
     Fair => ("Fair", "feature_name.Fair", Some("cmd.surface_fair")),
     Rebuild => ("Rebuild", "feature_name.Rebuild", Some("cmd.surface_rebuild")),
+    InsertKnot => ("InsertKnot", "feature_name.InsertKnot", Some("cmd.surface_insert_knot")),
+    RemoveKnots => ("RemoveKnots", "feature_name.RemoveKnots", Some("cmd.surface_remove_knots")),
     ConvertToNurbs => ("ConvertToNurbs", "feature_name.ConvertToNurbs", Some("cmd.surface_convert_to_nurbs")),
     NetSurface => ("NetSurface", "feature_name.NetSurface", Some("cmd.surface_from_net")),
     EditFace => ("EditFace", "feature_name.EditFace", Some("cmd.surface_edit_face")),
@@ -8431,12 +8540,25 @@ pub struct Feature {
     /// (saved before then) names its changed plates' faces from geometry, as older builds did.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub plate_face_history: bool,
+    /// A Fillet's round keeps a line that splits a flat face where the line ends on the rounded
+    /// edge, and the two faces stay two (#37950). Set on a Fillet when it is made; one without it
+    /// (saved before then) joins them into one face, as older builds did, so its size and the
+    /// face names later features were saved with (`F1:+z`, not its two pieces) mean what they did.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keeps_split_lines: bool,
     /// A Boundary Surface through a curve network names its face from history, by its place
     /// (`F<feature>:face:0`), so a sketch on a flat one keeps it. Set on such a feature when it is
     /// made; one without it (saved before then) names its face from geometry, as older builds did:
     /// after the face of another body it lies on, where it lies on one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub network_face_history: bool,
+    /// The edges of a Patch of a sketch are named by the sketch curves they run along
+    /// (`F2:along:l3|F2:face:0`), and so are the walls Thicken makes on them (#37049): an edit of the
+    /// sketch can't give one the name of another. Set on such a Patch when it is made, and taken off
+    /// when it is given body edges instead ([`crate::names_edges_along`]). One without it (saved before
+    /// then) numbers its edges by where they lie, as older builds did, however it is edited.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edges_along: bool,
     /// A Stitch saved before #40540 (format 105 or older) names its faces from geometry
     /// (`ModelBody::new`) instead of from history, preserving the spatial tie order of
     /// multi-profile Patch facets and positional `F<stitch>:face:<k>` names (#44858). Marked as
@@ -9983,6 +10105,8 @@ pub struct BeforeIsolate {
     pub welds_folder_hidden: bool,
     /// Only welds are isolated: no part was hidden, and Unisolate leaves the parts as they are.
     pub only_welds: bool,
+    /// The last Isolate was of welds, whatever was isolated before it: their beads show though their parts are hidden.
+    pub welds_last: bool,
 }
 
 impl Visibility {
@@ -12462,30 +12586,30 @@ impl Document {
         format!("{base}{n}")
     }
 
-    /// The deepest timeline folder spanning the insertion slot between `marker - 1` and
-    /// `marker`. A slot at a folder's outer boundary is not inside that folder.
-    fn timeline_group_at_insertion(&self, marker: usize) -> Option<ObjectId> {
+    /// Walk out from the preceding feature. An open folder can take another feature at
+    /// its end. Never leave a folder spanning the slot, which would split its contents.
+    fn timeline_group_at_insertion(&self, marker: usize, open: Option<ObjectId>) -> Option<ObjectId> {
         let before = self.features.get(marker.checked_sub(1)?)?.id;
         let after = self.features.get(marker)?.id;
         let direct = |feature| self.timeline_groups.iter().find(|group| group.features.contains(&feature)).map(|group| group.id);
         let parents: std::collections::BTreeMap<ObjectId, Option<ObjectId>> =
             self.timeline_groups.iter().map(|group| (group.id, group.parent)).collect();
 
-        let mut before_ancestors = std::collections::BTreeSet::new();
-        let mut current = direct(before);
+        let mut after_ancestors = std::collections::BTreeSet::new();
+        let mut current = direct(after);
         let mut steps = 0usize;
         while let Some(id) = current {
-            if !before_ancestors.insert(id) || steps >= self.timeline_groups.len() {
+            if !after_ancestors.insert(id) || steps >= self.timeline_groups.len() {
                 return None;
             }
             current = parents.get(&id).copied().flatten();
             steps = steps.saturating_add(1);
         }
 
-        current = direct(after);
+        current = direct(before);
         steps = 0;
         while let Some(id) = current {
-            if before_ancestors.contains(&id) {
+            if Some(id) == open || after_ancestors.contains(&id) {
                 return Some(id);
             }
             if steps >= self.timeline_groups.len() {
@@ -12505,7 +12629,12 @@ impl Document {
     /// Insert a feature at the marker (or the end) and return its id, in `component` (0 is the
     /// root). The name is checked against the features of that component: a name belongs to the
     /// component that holds the feature (#11258).
-    pub fn add_feature_in(&mut self, mut kind: FeatureKind, name: Option<&str>, component: u64) -> Result<u64> {
+    pub fn add_feature_in(&mut self, kind: FeatureKind, name: Option<&str>, component: u64) -> Result<u64> {
+        self.add_feature_at_marker(kind, name, component, None)
+    }
+
+    /// As `add_feature_in`, with the open History folder at the marker, if supplied by the view.
+    pub fn add_feature_at_marker(&mut self, mut kind: FeatureKind, name: Option<&str>, component: u64, open: Option<ObjectId>) -> Result<u64> {
         if self.features.len() >= MAX_FEATURES {
             return Err(DocError::Invalid("too many features".into()));
         }
@@ -12559,7 +12688,9 @@ impl Document {
             sheet_walls: Vec::new(),
             continuous_pipe_seat: false,
             plate_face_history: false,
+            keeps_split_lines: false,
             network_face_history: false,
+            edges_along: false,
             geometry_face_names: false,
             closed_surface_models: reads_step,
             complex_unit_factors: reads_step,
@@ -12584,7 +12715,7 @@ impl Document {
             scan_mesh_source: None,
             kind,
         };
-        self.place_feature(f);
+        self.place_feature(f, open);
         Ok(id)
     }
 
@@ -12662,7 +12793,7 @@ impl Document {
         let id = f.id;
         self.next_id = self.next_id.max(id.saturating_add(1));
         self.params.extend(params.into_iter().map(|p| Param { model: true, ..p }));
-        self.place_feature(f);
+        self.place_feature(f, None);
         Ok(id)
     }
 
@@ -12681,9 +12812,9 @@ impl Document {
 
     /// Put a feature at the marker (or the end), in the timeline folder that spans that slot,
     /// and name its inputs.
-    fn place_feature(&mut self, f: Feature) {
+    fn place_feature(&mut self, f: Feature, open: Option<ObjectId>) {
         let id = f.id;
-        let insertion_group = self.marker.and_then(|marker| self.timeline_group_at_insertion(marker));
+        let insertion_group = self.marker.and_then(|marker| self.timeline_group_at_insertion(marker, open));
         match self.marker {
             // A marker right after the last feature moves on past a feature added there, or the
             // new feature would be added rolled back (#7741).

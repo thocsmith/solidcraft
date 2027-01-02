@@ -307,6 +307,14 @@ fn open_device(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Queue)> {
 
 /// Most vertices evaluated in one dispatch (bounds the buffers; larger plans go in batches).
 pub const MAX_BATCH: usize = 1 << 20;
+
+#[cfg(test)]
+thread_local! {
+    /// The compute passes [`TessGpu::record_all`] opened on this thread.
+    static PASSES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// [`TessGpu::record_all`] opens a pass for each mesh, as before #45546, to compare the pictures.
+    static A_PASS_EACH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 const WORKGROUP: u32 = 64;
 
 #[derive(Debug, thiserror::Error)]
@@ -595,13 +603,31 @@ impl TessGpu {
     /// Add `mesh`'s evaluation to `encoder` (one dispatch, no wait, nothing read back): once the
     /// encoder is submitted, render passes after it read the evaluated vertices.
     pub fn record(&self, encoder: &mut wgpu::CommandEncoder, mesh: &GpuMesh) {
-        if mesh.workgroups == 0 {
+        self.record_all(encoder, [mesh]);
+    }
+
+    /// Like [`TessGpu::record`] for several meshes, all in one compute pass. On Metal every pass
+    /// of an encoder holds two command buffers until it is submitted, and wgpu reports the device
+    /// as lost at the 4097th (#45546).
+    pub fn record_all<'a>(&self, encoder: &mut wgpu::CommandEncoder, meshes: impl IntoIterator<Item = &'a GpuMesh>) {
+        #[cfg(test)]
+        if A_PASS_EACH.replace(false) {
+            meshes.into_iter().for_each(|m| self.record(encoder, m));
+            A_PASS_EACH.set(true);
             return;
         }
+        let mut meshes = meshes.into_iter().filter(|m| m.workgroups != 0).peekable();
+        if meshes.peek().is_none() {
+            return;
+        }
+        #[cfg(test)]
+        PASSES.with(|n| n.set(n.get() + 1));
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("tess mesh"), timestamp_writes: None });
         pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &mesh.bind, &[]);
-        pass.dispatch_workgroups(mesh.workgroups, 1, 1);
+        for mesh in meshes {
+            pass.set_bind_group(0, &mesh.bind, &[]);
+            pass.dispatch_workgroups(mesh.workgroups, 1, 1);
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]

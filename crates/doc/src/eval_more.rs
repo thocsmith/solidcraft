@@ -173,6 +173,11 @@ fn emboss_projected(
     let (face, point) = on;
     let at = solidcraft_feature_plastic::emboss::emboss_anchor(&mb.body, face, point)?;
     let pieces = solidcraft_feature_plastic::emboss::emboss_project_pieces(&mb.body, face, at, plane, regions, signed, place)?;
+    // (said once for all the copies a Pattern or a Mirror makes)
+    let said = warning.as_deref().is_some_and(|w| w.contains(PAST_PICKED_SIDE));
+    if !said && pieces.iter().any(|p| p.past_picked_side) {
+        append_warning(warning, format!("{PAST_PICKED_SIDE}, so another side of the body was changed as well"));
+    }
     // A piece's faces from the slab between the face's offsets are its floor, and
     // the one that lies just outside the picked face.
     let (pieces, floors): (Vec<Body>, Vec<_>) = pieces.into_iter().map(|p| (p.body, p.from_slab)).unzip();
@@ -4712,6 +4717,7 @@ fn sheet_eval_ending(
             rebuild_surface_sheet(st, i)
         }
         FeatureKind::SheetFlange {
+            balance_returns,
             edges,
             height,
             angle,
@@ -5062,8 +5068,15 @@ fn sheet_eval_ending(
                 made.push(joints);
             }
             let mut open = Vec::new();
+            // Only the new bends can be paired. A gap edit still needs the
+            // original divider. Explicit overlaps keep their own construction.
+            let first = if *balance_returns && made.len() > 1 && corners.iter().all(|c| c.kind == crate::CornerJoinKind::Butt) {
+                made.iter().flatten().next().copied()
+            } else {
+                None
+            };
             for (k, joints) in made.iter().enumerate() {
-                open.extend(sk.close_flange_corners(joints).map_err(named(k))?);
+                open.extend(sk.close_return_corners(joints, first).map_err(named(k))?);
             }
             // A side laid on square no other bend met carries on the edge beside it again, now
             // that every corner of the feature is closed (#19833).
@@ -7195,6 +7208,21 @@ fn pieces_apart(olds: &[&Body], made: &Body) -> Option<usize> {
     }
     let holds = |piece: &Body| olds.iter().any(|old| kernel::boolean(piece, old, BoolOp::Intersect).map_or(true, |hit| hit.is_some()));
     (!pieces.iter().all(holds)).then_some(pieces.len())
+}
+
+/// What is wrong with an Emboss onto a picked face whose profile only fits another side of the body.
+const PAST_PICKED_SIDE: &str = "the profile runs past the edge of the picked side";
+
+/// Why the Emboss that gave `built` would be refused if it were made now (#34357): its profile runs
+/// past the edge of the side picked, and changed another side of the body it crosses whole. Asked
+/// by the commands that make or edit an Emboss, as [`emboss_apart`] is: a rebuild keeps both sides
+/// and warns. Read from that warning, which a saved model keeps with the result.
+#[must_use]
+pub fn emboss_past_picked_side(built: &FeatureResult) -> Option<String> {
+    built.warning.as_deref().filter(|w| w.contains(PAST_PICKED_SIDE))?;
+    Some(format!(
+        "emboss: {PAST_PICKED_SIDE}, and would change another side of the body as well; make the profile smaller, or move it so that it lies on the picked side"
+    ))
 }
 
 /// Why an Emboss that took the bodies from `before` to `after` would be refused if it were made now

@@ -1162,6 +1162,13 @@ const FLUNG: f64 = 1000.0;
 /// run the same checks, so a parameter, a configuration row or the dimension editor cannot
 /// store a sketch whose curve has been squeezed away and which can never be solved back.
 pub(crate) fn collapse_reason(before: &Sketch, after: &Sketch) -> Option<String> {
+    // A chamfer longer than a line beside it would cross the outline, as the Chamfer tool refuses to draw it.
+    if let Some(tight) = before.chamfer_without_room(after) {
+        return Some(format!(
+            "the chamfer {} has no room: it would use up {}, the line beside it. Make that line longer or the chamfer smaller",
+            tight.chamfer, tight.line
+        ));
+    }
     if let Some(curve) = shrunk(before, after) {
         return Some(shrink_message(after, &curve));
     }
@@ -2114,7 +2121,8 @@ pub(super) fn sketch_on_plane_with_translation(
         super::construct::attach(s, p, "sketch.create", plane)?;
         resolve_attached_frame(s, &s.model.state(), plane)?;
     }
-    let id = s.doc_mut().add_feature_in(kind, name, comp)?;
+    let folder = s.open_history_folder;
+    let id = s.doc_mut().add_feature_at_marker(kind, name, comp, folder)?;
     s.active_sketch = Some(id);
     if !s.selection.is_empty() {
         let mut selection = Vec::with_capacity(s.selection.len());
@@ -2224,9 +2232,11 @@ fn edit_sketch(s: &mut Session, p: &Value) -> Result<Value> {
             }
         };
         let worked = continuing.map_or_else(|| super::working_features(s), |entry| (*entry.working_features).clone());
+        let failed_features = continuing.map_or_else(|| std::sync::Arc::new(super::failed_features(s)), |entry| entry.failed_features.clone());
         let warned = continuing.map_or_else(|| Some(std::sync::Arc::new(WarnedFeature::before(&s.model.results))), |entry| entry.warned.clone());
         let model = continuing.map_or_else(|| restore_marker.map(|_| s.model.state()), |entry| entry.model.clone());
-        let mut entry = SketchEntry { sketch: id, restore_marker, edit_redo_len: Some(s.redo.len()), warned, model, ..entry_point(s, worked) };
+        let mut entry =
+            SketchEntry { sketch: id, restore_marker, edit_redo_len: Some(s.redo.len()), failed_features, warned, model, ..entry_point(s, worked) };
         if let Some(first) = continuing {
             entry.name_marks = first.name_marks.clone();
         }
@@ -2263,6 +2273,7 @@ fn entry_point(s: &Session, working_features: std::collections::BTreeSet<u64>) -
         sketch: 0,
         doc: s.doc.clone(),
         working_features: std::sync::Arc::new(working_features),
+        failed_features: std::sync::Arc::default(),
         name_marks: std::sync::Arc::new(s.name_marks()),
         warned: None,
         undo_len: s.undo.len(),

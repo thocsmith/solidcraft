@@ -112,6 +112,56 @@ fn dimensioning_another_sketchs_curve_projects_it() {
     crate::dim_view::cancel();
 }
 
+/// A click on a line's end instead of the line: the next click says what to do and lets go of the
+/// point, so the line can be measured right after.
+#[test]
+fn one_point_alone_says_to_click_the_line_and_is_let_go() {
+    let mut h = line([10.0, 0.0]);
+    h.step(&json!({"start":"sketch.dimension"})).unwrap();
+    h.step(&json!({"click":{"world":[10,0,0]}})).unwrap();
+    assert_eq!(h.app.tool.as_ref().unwrap().picks.len(), 1, "the end point is picked");
+    // (5, 6) is 6 mm above the line and 5 mm right of the y axis: empty space.
+    h.step(&json!({"click":{"world":[5,6,0]}})).unwrap();
+    assert!(!crate::dim_view::editing());
+    assert!(h.app.tool.as_ref().is_some_and(|t| t.picks.is_empty()), "the tool stays on without the point");
+    let (said, _, error) = h.app.status.clone().unwrap();
+    assert!(error, "{said}");
+    assert_eq!(said, tr!("sketch.dimension_one_point"));
+    // 2 mm short of the line's middle and 3 mm from its start, so the click is on the line itself.
+    h.step(&json!({"click":{"world":[3,0,0]}})).unwrap();
+    assert_eq!(h.app.tool.as_ref().unwrap().picks, ["l1"], "the line alone is picked");
+    assert!(crate::dim_view::editing(), "the line is measured");
+    crate::dim_view::cancel();
+}
+
+/// A body's vertex picked alone is one point too: it gets the same words, and nothing of the body
+/// is projected into the sketch for it.
+#[test]
+fn a_body_vertex_alone_is_let_go_with_the_same_words() {
+    crate::dim_view::cancel();
+    let mut h = Harness::new();
+    h.app.run("solid.box", json!({"length":20,"width":20,"height":10,"corner":[0,0,0],"operation":"new"})).unwrap();
+    h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+    h.call("ui.view", json!({"view":"top"}));
+    h.app.cam.distance = 80.0;
+    h.app.cam.target = cad_values::Vec3::new(10.0, 5.0, 0.0);
+    h.settle();
+    h.step(&json!({"start":"sketch.dimension"})).unwrap();
+    // The top corner farthest from the origin: 0 + 20 along x and y, 10 up. It is 20 mm from both
+    // axes and carries nothing of the sketch.
+    h.step(&json!({"click":{"world":[20,20,10]}})).unwrap();
+    let picks = h.app.tool.as_ref().unwrap().picks.clone();
+    assert!(matches!(picks.as_slice(), [pick] if pick.contains("\"vertex\"")), "the vertex is picked: {picks:?}");
+    // (10, -10) is 10 mm in front of the box and 10 mm from both axes: empty space.
+    h.step(&json!({"click":{"world":[10,-10,0]}})).unwrap();
+    assert!(!crate::dim_view::editing());
+    assert!(h.app.tool.as_ref().is_some_and(|t| t.picks.is_empty()), "the tool stays on without the vertex");
+    assert_eq!(h.app.status.as_ref().map(|s| (s.0.as_str(), s.2)), Some((tr!("sketch.dimension_one_point"), true)));
+    let sid = h.app.session.active_sketch.unwrap();
+    assert!(h.app.session.doc.sketch(sid).unwrap().links.is_empty(), "nothing is projected");
+    crate::dim_view::cancel();
+}
+
 /// Two dimensioned lines, editing `d2` with `typed` in its value field.
 fn editing_d2(typed: &str) -> Harness {
     let mut h = line([20., 0.]);
@@ -4449,6 +4499,34 @@ fn edit_dimensions_shows_an_extrudes_distance_to_drag_or_type() {
     assert_eq!(h.app.viewport.edit_feature, None);
 }
 
+/// Escape while the Distance's arrowhead is held gives the drag up: the plate keeps its height
+/// and the release adds nothing.
+#[test]
+fn escape_gives_up_a_held_feature_value_drag() {
+    let (mut h, distance) = plate_values_shown();
+    let grip = crate::scenario::handle_at(&format!("feature_value:{distance}")).unwrap();
+    let button = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::default(),
+    };
+    let undo = h.app.session.undo.len();
+    h.frame_with(vec![egui::Event::PointerMoved(grip)]);
+    h.frame_with(vec![button(grip, true)]);
+    for k in 1..=4 {
+        h.frame_with(vec![egui::Event::PointerMoved(grip - egui::vec2(0.0, 10.0 * k as f32))]);
+    }
+    assert!(crate::feature_dims::dragging(), "the arrowhead is held");
+    h.step(&json!({"key": "Escape"})).unwrap();
+    assert!(!crate::feature_dims::dragging(), "Escape gives the drag up");
+    h.frame_with(vec![egui::Event::PointerMoved(grip - egui::vec2(0.0, 60.0))]);
+    h.frame_with(vec![button(grip - egui::vec2(0.0, 60.0), false)]);
+    h.settle();
+    assert_eq!(plate_height(&h), 5.0, "the plate keeps its height");
+    assert_eq!(h.app.session.undo.len(), undo, "and gets no undo step");
+}
+
 /// #42084: Ctrl+S in the box of a value shown on the model, and in a sketch dimension's box,
 /// takes what is typed and saves it, where leaving the box by Tab drops it.
 #[test]
@@ -7285,4 +7363,38 @@ fn enter_on_a_saved_millimetre_value_keeps_its_size_in_an_inch_design() {
         assert!((value - mm).abs() < 1e-9, "{typed}: {value} mm, saved as `{}`", doc.param("d1").unwrap().expr);
         crate::dim_view::cancel();
     }
+}
+
+/// An Undo while the Distance's arrowhead is held takes its step back for good: the release does
+/// not set the dragged value over it, and Redo still has the step.
+#[test]
+fn undo_gives_up_a_held_feature_value_drag() {
+    let (mut h, distance) = plate_values_shown();
+    let shown = h.app.viewport.edit_feature;
+    h.app.run("parameters.change", json!({"name": distance, "expression": "7 mm"})).unwrap();
+    h.app.viewport.edit_feature = shown;
+    h.settle();
+    let grip = crate::scenario::handle_at(&format!("feature_value:{distance}")).unwrap();
+    let button = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::default(),
+    };
+    h.frame_with(vec![egui::Event::PointerMoved(grip)]);
+    h.frame_with(vec![button(grip, true)]);
+    for k in 1..=4 {
+        h.frame_with(vec![egui::Event::PointerMoved(grip - egui::vec2(0.0, 10.0 * k as f32))]);
+    }
+    assert!(crate::feature_dims::dragging(), "the arrowhead is held");
+    let undo = h.app.session.undo.len();
+    h.app.run("edit.undo", json!({})).unwrap();
+    h.frames(2);
+    assert!(!crate::feature_dims::dragging(), "the Undo ends the drag");
+    h.frame_with(vec![egui::Event::PointerMoved(grip - egui::vec2(0.0, 60.0))]);
+    h.frame_with(vec![button(grip - egui::vec2(0.0, 60.0), false)]);
+    h.settle();
+    assert_eq!(plate_height(&h), 5.0, "the undone height stays undone");
+    assert_eq!(h.app.session.undo.len(), undo - 1);
+    assert_eq!(h.app.session.redo.len(), 1, "Redo still has it");
 }

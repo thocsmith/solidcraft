@@ -672,6 +672,13 @@ hollow where it should enter it, and the difference took the hollow for material
 empty. So the test for a shell's side (`topology_traverser::is_inner_shell`) asks the rays that
 start on a sliver last (`a_hollow_added_by_0_71_0_is_taken_off_when_its_design_is_opened`).
 
+The flat a round is ended by where it runs out beside a corner is used up like a strip, but nothing
+is mated across it (`offset_executive/run_out_cap.rs`). A round along a curved edge of a flat F that
+passes the corner onto a straight side N is ended there by a plane face C of three edges. Its inset
+is widest on F', from the image T' of the round's foot circle to N'. Where T' has reached N' in the
+plane of C', C gets no offset, and its three neighbours, which meet each other already, end in the
+point where T' crosses N' (`a_wall_that_uses_up_the_ends_of_a_round_that_runs_out_builds`).
+
 A face that runs through the point where a dip's ball touches the face beside the round, a pocket's
 wall cut down there, is not tangent to the ball and can cross its zone once both have moved. Most
 such shells build with the two taken as only touching, as the tangent faces there are, and are made
@@ -1099,10 +1106,11 @@ operation (`a_half_ball_on_a_pin_moves_along_the_pin`,
 
 **A plane crossing a kept rail.** At a three-face corner, a kept spline and a kept
 quadric can meet tangentially along an edge. The spline's UV trim identifies the
-isoparametric boundary row and its interval on the kept surface. A Bernstein identity
-places that row on the quadric to rounding. Opposite signed plane heights enclose a
-crossing inside the trim. The control hull of the bracket bounds the distance from
-the old vertex (`kept_rail_corner` in `reach.rs`).
+isoparametric boundary row on the kept surface. A Bernstein identity places that full
+row on the quadric to rounding. Opposite signed plane heights enclose a crossing along
+that row (both inside and beyond the old trim interval, subdividing straddling spans and
+checking shared knot breakpoints), and the control hull of the nearest bracket bounds the
+distance from the old vertex (`kept_rail_corner` in `reach.rs`).
 For a round that carries an [exact definition](definitions-and-certificates.md#33-exact-rounds),
 the reach check verifies that its rational form represents the definition with bound zero.
 This lets the check use the round's surface while its definition is still attached.
@@ -1775,6 +1783,17 @@ the answer, its refusal too: the ways tried next in `thin_features.rs` hang on t
 (`a_dome_split_upright_at_any_angle_keeps_its_rim`,
 `a_bore_on_the_split_of_a_dome_is_shelled_as_with_its_halves_apart`,
 `solidcore-ops/src/offset/tests.rs`).
+
+**A flat face split along a line that ends on a round the wall closes**
+(`offset_executive/split_rails.rs`). A round offset inwards by its radius or more leaves no
+surface, and its two rails are mated across it. A line kept on the flat face beside it (a line
+drawn with Split Face, `docs/generic-blend.md`) cuts one rail in two, so the other had two to be
+mated to and the shell was refused. The faces beside the line lie in one plane and so do their
+insets: they are joined on the private copy the cavity is made from, before anything is offset.
+The outside keeps the line, and the wall behind it is one face. A shell whose lines all end
+elsewhere, or on rounds that keep an inset, is made as it was. A line that ends where the round
+itself is in two faces is not joined
+(`a_line_that_ends_on_a_round_the_wall_closes_stays_outside`, `solidcore-ops/src/offset/tests.rs`).
 
 `shell_brep_simple` (`offset_executive/p2.rs`), the entry every caller's shell goes through, first
 turns the seam of each cone or cylinder face whose loops are a band and holes about its axis to

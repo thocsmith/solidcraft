@@ -1088,6 +1088,39 @@ impl Session {
         std::borrow::Cow::Owned(self.pending_moves.iter().filter(|(id, m)| self.exploded.get(id) != Some(*m)).map(|(id, m)| (*id, *m)).collect())
     }
 
+    /// The world an overlap or clearance check measures: as [`Session::world_state`] has it, with a
+    /// previewed step or a joint's drag, but each part an exploded view shows apart where the design
+    /// has it.
+    pub(crate) fn world_to_check(&self) -> Result<std::sync::Arc<solidcraft_doc::ModelState>> {
+        if !self.shown_apart() {
+            return self.world_state();
+        }
+        let mut moves = self.uncaptured_moves().into_owned();
+        for (id, at) in self.drag_moves() {
+            // The frame keeps the view's shift: its placement is the view's, the design's undone and
+            // the step's (`after_solution_moved` in `cmd/joints.rs`).
+            let view = self.exploded.get(id).filter(|m| self.pending_moves.get(id) == Some(*m));
+            let own = match view {
+                Some(view) => self
+                    .doc
+                    .occurrences
+                    .iter()
+                    .find(|o| o.id == *id)
+                    .zip(solidcraft_doc::mat_inverse(view))
+                    .map(|(o, back)| mat_mul(&mat_mul(&o.transform, &back), at)),
+                None => Some(*at),
+            };
+            if let Some(own) = own {
+                moves.insert(*id, own);
+            }
+        }
+        let shown = self.pending_poses.is_some().then(|| self.document_with(&moves));
+        let source = shown.as_deref().unwrap_or(&self.doc);
+        let mut placed = solidcraft_doc::PlacedBodies::default();
+        let world = solidcraft_doc::world_state_moved_reusing_keeping_forms(source, &self.model.state(), &moves, &mut placed)?;
+        Ok(std::sync::Arc::new(world))
+    }
+
     /// The document with the design's own uncaptured moves applied ([`Session::uncaptured_moves`]):
     /// [`Session::placed_document`] without the exploded view, for what reports the design's
     /// placements or works a new placement out from them.
@@ -1850,9 +1883,18 @@ impl Session {
     /// Nothing can hide a body: no body, placement or folder is hidden and no sketch is open
     /// (an open sketch's model leaves out bodies that later features remove).
     #[inline]
-    fn shows_every_body(&self) -> bool {
+    pub(crate) fn shows_every_body(&self) -> bool {
         let v = &self.visibility;
         v.hidden_bodies.is_empty() && v.hidden_occurrences.is_empty() && v.hidden_folders.is_empty() && self.active_sketch.is_none()
+    }
+
+    /// Before keeping a list of bodies across frames, check both hidden lists once.
+    /// The per-body check looks only at their ends and their buffer within one revision.
+    /// The host can replace an item in the middle without advancing the revision.
+    pub(crate) fn check_body_visibility_index(&self) {
+        if let Ok(mut index) = self.visibility_index_cache.lock() {
+            index.take_if(|c| c.bodies != self.visibility.hidden_bodies || c.folders != self.visibility.hidden_folders);
+        }
     }
 
     /// [`Session::body_visible`] when something may hide the body.
@@ -2028,6 +2070,11 @@ impl Session {
     /// placement cost the placements times the bodies, each time a design change or a joint
     /// drag frame found something hidden.
     fn bodies_hidden_by_parents(&self, st: &solidcraft_doc::ModelState) -> HiddenByParents {
+        // The viewport may ask about a body's parents before a command asks for targets.
+        // Keep the new parent list in sync with the folder keys it was built from.
+        if !self.visibility.hidden_folders.is_empty() {
+            self.check_body_visibility_index();
+        }
         let mut out = HiddenByParents::new();
         let mut by_component: std::collections::HashMap<u64, Vec<&str>> = std::collections::HashMap::new();
         for (b, component) in st.bodies.iter().zip(self.doc.model_body_components(st)) {

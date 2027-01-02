@@ -1633,6 +1633,26 @@ impl Body {
         Some(made.map_err(KernelError::from).and_then(|m| crate::held::mesh_of(m, faces, numbering)))
     }
 
+    /// The held body's triangles for a file, when its kernel gives them: those of [`Body::held_mesh`] to
+    /// `chord` alone, never finer than a millionth of the body, as [`Body::export_mesh`] has it. A face
+    /// with none is an error here, not a hole in the file.
+    fn held_export_mesh(&self, chord: f64) -> Option<Result<Mesh>> {
+        // Its size as it gave it: where it gave none, no record is made to measure one.
+        let t = MeshTolerance::chord(chord.max(self.size * 1e-6));
+        let checked = |mesh: Mesh| {
+            let meshed: std::collections::HashSet<u32> = mesh.tri_face.iter().copied().collect();
+            // A kernel that counts no faces and gives no record has none to check one by one.
+            if meshed.is_empty() {
+                return Err(KernelError::Failed("mesh: its kernel gives no triangles of it".into()));
+            }
+            match (0..self.face_count()).find(|&f| !u32::try_from(f).is_ok_and(|f| meshed.contains(&f))) {
+                Some(f) => Err(KernelError::Failed(format!("mesh: face {f}: its kernel gives no triangles of it"))),
+                None => Ok(mesh),
+            }
+        };
+        Some(self.held_mesh(&t)?.and_then(checked))
+    }
+
     /// Faces of a held body with no triangles at `t`, when its kernel gives its triangles and
     /// its face count; every face when it gives the count and fails to mesh.
     fn held_unmeshed(&self, t: &MeshTolerance) -> Option<usize> {
@@ -4891,8 +4911,10 @@ impl Body {
         if self.is_mesh() {
             return Err(KernelError::Invalid("a mesh body has no native charts for display guides".into()));
         }
+        let record = self.record();
+        self.record_failed("mesh")?;
         let mut result =
-            guard("guided display mesh", || solidcore_tess::mesh_with_guides(&self.record, t, self.size(), guides).map_err(crate::tess_error))?;
+            guard("guided display mesh", || solidcore_tess::mesh_with_guides(record, t, self.size(), guides).map_err(crate::tess_error))?;
         result.mesh = self.flagged(result.mesh)?;
         Ok(result)
     }
@@ -4992,7 +5014,8 @@ impl Body {
 
     /// The body meshed on the mesh path (solidcore-tess's `mesh`) to `spec`, with what it reported
     /// about the faces: for export, never the viewport ([`Body::mesh`]). Strict: a face it cannot
-    /// mesh or evaluate is an error naming it. A mesh body gives its own triangles.
+    /// mesh or evaluate is an error naming it. A mesh body gives its own triangles, and a body another
+    /// kernel holds that kernel's, to the chord alone, with nothing reported.
     pub fn export_mesh(&self, spec: &MeshSpec) -> Result<(Mesh, PlanStats)> {
         self.export_mesh_with(spec, PlanarFaces::Shaped)
     }
@@ -5001,14 +5024,26 @@ impl Body {
     /// says ([`PlanarFaces::Compact`]: flat faces from their boundary alone, a box as 12
     /// triangles, #24520; [`CurvedFaces::Chord`]: curved faces to the chord alone, #25950).
     pub fn export_mesh_with(&self, spec: &MeshSpec, faces: impl Into<FaceModes>) -> Result<(Mesh, PlanStats)> {
-        let faces = faces.into();
+        // A side to keep to isn't asked of another kernel: the record is meshed for that.
+        if spec.size.is_none()
+            && let Some(made) = crate::profile::timed(crate::profile::Kind::Tessellate, "export_mesh", || self.held_export_mesh(spec.chord))
+        {
+            return made.map(|mesh| (mesh, PlanStats::default()));
+        }
+        self.record_export_mesh(spec, faces.into())
+    }
+
+    /// [`Body::export_mesh_with`] of the body's record, whichever kernel holds the body.
+    fn record_export_mesh(&self, spec: &MeshSpec, faces: FaceModes) -> Result<(Mesh, PlanStats)> {
         crate::profile::timed(crate::profile::Kind::Tessellate, "export_mesh", || {
             if let Some(m) = &self.mesh {
                 return Ok((m.to_mesh(), PlanStats::default()));
             }
+            let record = self.record();
+            self.record_failed("mesh")?;
             let (plan, stats) = guard("export mesh", || {
                 solidcore_tess::mesh_with_planar(
-                    &self.record,
+                    record,
                     &crate::mesh_export::tess_spec(spec),
                     crate::mesh_export::tess_faces(faces),
                     self.size(),
@@ -5641,14 +5676,15 @@ impl Body {
     /// Where builds before #34711 had each face's centre, in face order, for the joint origins they
     /// saved (#39653): on the export mesh at chord `tol`, its flat faces meshed from their boundary
     /// alone. Its edges have the points the display mesh of 0.69.0 gave them; the display mesh of
-    /// today ([`Body::mesh_face_centres`]) has more along a thin plate's rim (#33085). For where a
-    /// face is, ask [`Body::faces`]. `None` for a face without triangles.
+    /// today ([`Body::mesh_face_centres`]) has more along a thin plate's rim (#33085). Always from the
+    /// body's record: another kernel's triangles have other points, and would move a saved origin. For
+    /// where a face is, ask [`Body::faces`]. `None` for a face without triangles.
     ///
     /// # Errors
     /// Where a face can't be meshed, or the evaluation is stopped.
     pub fn saved_joint_face_centres(&self, tol: f64) -> Result<Vec<Option<Vec3>>> {
         let faces = FaceModes { planar: PlanarFaces::Compact, curved: CurvedFaces::Chord };
-        let (mesh, _) = self.export_mesh_with(&MeshSpec::chord(tol), faces)?;
+        let (mesh, _) = self.record_export_mesh(&MeshSpec::chord(tol), faces)?;
         Ok(cad_geom::mass::mesh_face_centres(&mesh, self.face_count()))
     }
 
@@ -8542,6 +8578,59 @@ mod section_tests {
         }
         for (along, tol) in [([0.0; 3], 1e-9), ([f64::NAN, 0.0, 0.0], 1e-9), ([1.0, 0.0, 0.0], f64::INFINITY), ([1.0, 0.0, 0.0], 0.0)] {
             assert!(matches!(section([1.5, 0.0, 0.0], along, tol), Err(KernelError::Invalid(_))), "{along:?} {tol}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod joint_frame_tests {
+    use super::*;
+
+    #[derive(Debug)]
+    struct Reparameterised;
+
+    impl solidcraft_kernel_api::HeldCurve for Reparameterised {
+        fn interval(&self) -> [f64; 2] {
+            [10.0, 20.0]
+        }
+        fn point(&self, t: f64) -> Option<[f64; 3]> {
+            Some([(t - 10.0) * 0.4, 0.0, 0.0])
+        }
+        fn tangent(&self, t: f64) -> Option<[f64; 3]> {
+            assert_eq!(t, 15.0); // Asked for in the held parameter.
+            Some([1.0, 0.0, 0.0])
+        }
+        fn kind(&self) -> solidcraft_kernel_api::HeldCurveKind {
+            solidcraft_kernel_api::HeldCurveKind::Other
+        }
+        fn exact(&self) -> Option<solidcraft_kernel_api::EdgeExact> {
+            Some(solidcraft_kernel_api::EdgeExact {
+                curve: Curve::Polyline { points: vec![[0.0, 0.0, 0.0], [4.0, 0.0, 0.0]] },
+                form: None,
+                interval: [0.0, 1.0],
+            })
+        }
+    }
+
+    #[test]
+    fn edge_half_length_uses_the_exact_interval() {
+        let curve = EdgeCurve(EdgeCurveForm::Held(Box::new(Reparameterised)));
+        let (point, tangent) = crate::curvature_comb::half_length_on(&curve).unwrap().unwrap();
+        // A straight four-unit polyline has its half-length point at x=2.
+        assert!(point.dist(Vec3::new(2.0, 0.0, 0.0)) < 1e-9);
+        assert_eq!(tangent, Vec3::X);
+    }
+
+    #[test]
+    fn joint_corner_frame_follows_the_trimmed_piece_at_both_kinks() {
+        use solidcore_ops::eval_curve::ExactCurve;
+        // The retained middle piece runs +X; the continuation at either end runs +Y.
+        let curve = ExactCurve::new(&Curve::Polyline { points: vec![[0.0, -1.0, 0.0], [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]] }).unwrap();
+        for (interval, end, sign) in [([1.0, 2.0], false, 1.0), ([1.0, 2.0], true, -1.0), ([2.0, 1.0], false, -1.0), ([2.0, 1.0], true, 1.0)] {
+            let t = cad_geom::frame::inside_end(interval, end).unwrap();
+            let leaving = curve.jet(t).unwrap().tangent * sign;
+            let x = cad_geom::frame::planar_corner_x(Vec3::Z, leaving, Vec3::Y * sign).unwrap();
+            assert!(x.dist(leaving) < 1e-12, "{interval:?}, end={end}: {x:?}");
         }
     }
 }

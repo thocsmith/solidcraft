@@ -62,10 +62,6 @@ fn invalid(what: impl Into<String>) -> KernelError {
     KernelError::Invalid(what.into())
 }
 
-fn v3(p: [f64; 3]) -> Vec3 {
-    Vec3::new(p[0], p[1], p[2])
-}
-
 /// `body` repaired as the module says, with what was done. Refused (with why) when nothing
 /// applies: SMLib takes it and it has no free edges, or its only free edges bound holes and
 /// `patch_holes` is off (the report's holes are then in the message).
@@ -1179,25 +1175,17 @@ fn loops_of(r: &Brep, rest: &[u32]) -> Vec<Vec<u32>> {
 
 /// The hole a loop of free edges bounds, and how a patch would meet the faces around it:
 /// positional (G0 — the loop's plane when planar, else a smooth height field over it) when every
-/// face around it is a plane, else tangent (G1) to them. Forcing G1 along planar walls that meet
-/// the opening at an angle turns a slightly bowed or twisted rim into a tall dome.
+/// face around it is flat, a plane or a spline whose control net lies in one
+/// ([`solidcore_ops::face_surface::support_plane`]), else tangent (G1) to them. Forcing G1 along flat
+/// walls that meet the opening at an angle turns it into a tall dome.
 fn hole(r: &Brep, edges: &[u32]) -> Hole {
     let mut faces: Vec<usize> = edges.iter().filter_map(|&e| r.edges.get(e as usize)?.uses.first().map(|u| u.face as usize)).collect();
     faces.sort_unstable();
     faces.dedup();
     let at: Vec<Vec3> = edges.iter().filter_map(|&e| points(r, e, 2).get(1).copied()).collect();
-    let planes = !faces.is_empty() && faces.iter().all(|&f| r.faces.get(f).is_some_and(|face| plane_of(&face.surface).is_some()));
+    let planes = !faces.is_empty()
+        && faces.iter().all(|&f| r.faces.get(f).is_some_and(|face| solidcore_ops::face_surface::support_plane(&face.surface).is_some()));
     Hole { faces, edges: at, continuity: if planes { Continuity::G0 } else { Continuity::G1 }, patched: false, why: None }
-}
-
-/// A plane surface's point and unit normal.
-fn plane_of(s: &b::Surface) -> Option<(Vec3, Vec3)> {
-    let (o, u, v) = match s {
-        b::Surface::Plane { origin, u_axis, v_axis } => (v3(*origin), v3(*u_axis), v3(*v_axis)),
-        b::Surface::PlaneThrough { origin, u_point, v_point } => (v3(*origin), v3(*u_point) - v3(*origin), v3(*v_point) - v3(*origin)),
-        _ => return None,
-    };
-    Some((o, u.cross(v).normalized()?))
 }
 
 /// Each hole as the refusal names it; with `patch_asked`, the reason its patch failed too.
@@ -1448,6 +1436,10 @@ mod tests {
     use crate::{box_solid, copy_faces, measure, stitch, transform};
     use cad_geom::det::DetMath;
 
+    fn v3(p: [f64; 3]) -> Vec3 {
+        Vec3::new(p[0], p[1], p[2])
+    }
+
     /// The six faces of a 10 × 20 × 30 box, each its own surface body: bottom, top, then the sides.
     fn box_faces() -> Vec<Body> {
         let b = box_solid(Vec3::ZERO, Vec3::new(10.0, 20.0, 30.0)).unwrap();
@@ -1577,6 +1569,90 @@ mod tests {
         comes_back(&cut(&block, &drill), &[[20.0, 2.0, 5.0]], 2);
     }
 
+    /// `solid` with its faces `faces` on their NURBS forms, as another program's file may hold them.
+    fn on_splines(solid: &Body, faces: &[usize]) -> Body {
+        use solidcraft_kernel_api::nets::ControlNets;
+        let (made, report) = crate::backend::Solidcore.convert_to_nurbs(solid, faces).unwrap();
+        assert_eq!(report.len(), faces.len());
+        for &f in faces {
+            assert!(matches!(made.record().faces[f].surface, b::Surface::Spline { .. } | b::Surface::RationalSpline { .. }), "face {f}");
+        }
+        made
+    }
+
+    /// `solid` without its faces `gone`.
+    fn without(solid: &Body, gone: &[usize]) -> Body {
+        let kept: Vec<Vec3> = (0..solid.face_count()).filter(|f| !gone.contains(f)).map(|f| on_face(solid, f)).collect();
+        let open = copy_faces(solid, &kept).unwrap();
+        assert_eq!(open.face_count() + gone.len(), solid.face_count());
+        open
+    }
+
+    /// #44226: a box whose flat walls are splines got a dome in its opening, not a flat face: the
+    /// reported one 7 219 913.8 mm³ instead of 287.1721 · 206.5467 · 83.927.
+    #[test]
+    fn a_missing_flat_face_between_flat_splines_comes_back_flat() {
+        // Every single face, and each pair of opposite ones, of boxes square and turned, from
+        // 0.001 mm thin to 20 m long, near the origin and away from it.
+        let boxes: [(Vec3, Vec3, f64); 4] = [
+            (Vec3::new(158.8686, -121.3644, 0.0), Vec3::new(287.1721, 206.5467, 83.927), 0.2),
+            (Vec3::ZERO, Vec3::new(40.0, 24.0, 10.0), 0.2),
+            (Vec3::ZERO, Vec3::new(40.0, 24.0, 0.001), 0.0001),
+            (Vec3::new(-3000.0, 500.0, 100.0), Vec3::new(20_000.0, 5_000.0, 3_000.0), 0.2),
+        ];
+        let axis = Vec3::new(1.0, 2.0, 3.0).normalized().unwrap();
+        for (at, size, gap) in boxes {
+            let block = box_solid(at, at + size).unwrap();
+            let turned = transform(&block, Vec3::ZERO, Vec3::ZERO, axis, std::f64::consts::FRAC_PI_6).unwrap();
+            for planes in [&block, &turned] {
+                let all: Vec<usize> = (0..planes.face_count()).collect();
+                let middles: Vec<Vec3> = all.iter().map(|&f| on_face(planes, f)).collect();
+                let normals: Vec<Vec3> = all.iter().map(|&f| planes.face_plane(f).map(|p| p.x.cross(p.y)).unwrap()).collect();
+                let opposite = |f: usize| all.iter().copied().find(|&g| g != f && normals[f].dot(normals[g]).abs() > 0.5).unwrap();
+                // Every wall a spline, then a plane beside splines and a spline beside planes.
+                for converted in [all.clone(), vec![0, 2, 4], vec![1]] {
+                    let solid = on_splines(planes, &converted);
+                    for (f, middle) in middles.iter().enumerate() {
+                        for gone in [vec![f], vec![f, opposite(f)]] {
+                            let case = format!("size {size:?}, splines {converted:?}, missing {gone:?} at {middle:?}");
+                            let (fixed, report) = repair(&without(&solid, &gone), &RepairOptions { gap, patch_holes: true, heal_first: true })
+                                .unwrap_or_else(|e| panic!("{case}: {e}"));
+                            assert!(report.closed && report.modelling && report.check.is_none(), "{case}: {report:?}");
+                            assert_eq!(report.holes.len(), gone.len(), "{case}: {report:?}");
+                            assert!(report.holes.iter().all(|h| h.patched && h.continuity == Continuity::G0), "{case}: {report:?}");
+                            assert_eq!(fixed.face_count(), 6, "{case}");
+                            let got = measure(&fixed).unwrap();
+                            let volume = size.x * size.y * size.z;
+                            let area = 2.0 * (size.x * size.y + size.y * size.z + size.z * size.x);
+                            assert!((got.volume - volume).abs() < 1e-6 * volume, "{case}: volume {} against {volume}", got.volume);
+                            assert!((got.area - area).abs() < 1e-6 * area, "{case}: area {} against {area}", got.area);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Only flat walls let an opening be closed without meeting them smoothly: beside a curved
+    /// spline the patch stays tangent, whatever its rim, and beside a mix of the two as well.
+    #[test]
+    fn an_opening_beside_a_curved_spline_still_calls_for_a_tangent_patch() {
+        // A plate with one round end: flat walls and a curved one round the missing top.
+        let slab = box_solid(Vec3::ZERO, Vec3::new(40.0, 20.0, 10.0)).unwrap();
+        let rounded = crate::boolean(&slab, &bore(40.0, 10.0, 0.0, 10.0, 10.0), crate::BoolOp::Union).unwrap().unwrap();
+        for solid in [bore(0.0, 0.0, 0.0, 5.0, 10.0), rounded] {
+            let all: Vec<usize> = (0..solid.face_count()).collect();
+            let splines = on_splines(&solid, &all);
+            let top = crate::surfaces::nearest_face(&splines, Vec3::new(1.0, 1.0, 10.0)).unwrap();
+            for part in [&solid, &splines] {
+                let open = without(part, &[top]);
+                let edges = free_edges(open.record()).unwrap();
+                assert!(!edges.is_empty());
+                assert_eq!(hole(open.record(), &edges).continuity, Continuity::G1);
+            }
+        }
+    }
+
     #[test]
     fn a_planar_rim_on_a_curved_wall_still_calls_for_a_tangent_patch() {
         let cylinder = bore(0.0, 0.0, 0.0, 5.0, 10.0);
@@ -1667,6 +1743,17 @@ mod tests {
         let m = fixed.mesh(&crate::MeshTolerance::chord(0.01)).unwrap();
         let mesh_z_max = m.positions.iter().map(|p| p.z).fold(f64::NEG_INFINITY, f64::max);
         assert!((mesh_z_max - 10.001).abs() < 0.01, "twisted: mesh z_max={mesh_z_max:.6}, expected ~10.001");
+
+        // #44226: the same rim on the same walls held as splines: closed near it as well, and not
+        // made flat.
+        let splines = on_splines(&open, &(0..open.face_count()).collect::<Vec<_>>());
+        let (fixed, report) = repair(&splines, &RepairOptions { gap: 0.2, patch_holes: true, heal_first: true }).unwrap();
+        assert!(report.closed && report.modelling && report.check.is_none(), "twisted splines: {report:?}");
+        assert_eq!(report.holes.iter().map(|h| h.continuity).collect::<Vec<_>>(), [Continuity::G0], "twisted splines: {report:?}");
+        let bent = |f: &b::Face| solidcore_ops::face_surface::support_plane(&f.surface).is_none();
+        assert_eq!(fixed.record().faces.iter().filter(|f| bent(f)).count(), 1, "the twisted rim's patch is not flat");
+        let got = measure(&fixed).unwrap().volume;
+        assert!((got - want).abs() < 1e-3 * want, "twisted splines: got {got:.6}, want {want:.6}");
     }
 
     /// #37221: a plate with a hole and no bottom came back closed with the bottom drawn over the hole and
@@ -2961,6 +3048,127 @@ mod tests {
         assert_eq!(rep_3d.largest_edge_tolerance[0], rep_3d.largest_edge_tolerance[1]);
         assert!(rep_3d.closed && rep_3d.modelling);
         assert_eq!(crate::validation::failing_check(&healed_3d).unwrap(), crate::validation::Checked::Passed);
+    }
+
+    /// A block of 48 x 10 x 5 mm, wavy on its front, whose front top edge runs `back` mm back and
+    /// forth `at` mm along it, its trims with it, and lies `off` mm behind its wall. `at` its end
+    /// it only bends sharply sideways there.
+    fn wavy_block_with_a_hook(at: f64, back: f64, off: f64) -> Body {
+        use solidcore_record::brep::{Curve, Curve2, Loop};
+        use solidcore_record::{Loop2, Plane, Region2, Seg2, Vec2};
+        // (half waves of 4 mm, the third of them cut up into eight of 0.5 mm)
+        let starts = (0..3).map(|i| 4.0 * f64::from(i)).chain((1..8).map(|i| 8.0 + 0.5 * f64::from(i))).chain((3..=12).map(|i| 4.0 * f64::from(i)));
+        let starts: Vec<f64> = starts.collect();
+        let mut up = 1.0;
+        let mut segs: Vec<Seg2> = Vec::new();
+        for w in starts.windows(2) {
+            let (x, d) = (w[0], (w[1] - w[0]) / 3.0);
+            let y = 0.12 * up * d;
+            up = -up;
+            segs.push(Seg2::Cubic { p0: Vec2::new(x, 0.0), p1: Vec2::new(x + d, y), p2: Vec2::new(x + 2.0 * d, y), p3: Vec2::new(w[1], 0.0) });
+        }
+        for (a, b) in [((48.0, 0.0), (48.0, 10.0)), ((48.0, 10.0), (0.0, 10.0)), ((0.0, 10.0), (0.0, 0.0))] {
+            segs.push(Seg2::Line { a: Vec2::new(a.0, a.1), b: Vec2::new(b.0, b.1) });
+        }
+        let region = Region2 { outer: Loop2 { segs }, holes: vec![] };
+        let waves = |a: &Seg2, b: &Seg2| matches!((a, b), (Seg2::Cubic { .. }, Seg2::Cubic { .. }));
+        let block = crate::build::extrude_whole_sides(&Plane::XY, &[region], 0.0, 5.0, &waves).unwrap().remove(0);
+
+        let mut rec = block.record().clone();
+        rec.tolerance = 1e-4;
+        rec.vertices.iter_mut().for_each(|v| v.tolerance = 2e-2);
+        rec.edges.iter_mut().for_each(|e| e.tolerance = 1e-2);
+        let rim = rec
+            .edges
+            .iter()
+            .position(|e| matches!(&e.curve, Curve::Spline { points, .. } if points.len() > 10 && points[0][2] > 4.0))
+            .expect("the wavy top edge");
+        let [t0, t1] = rec.edges[rim].interval;
+        let per_mm = (t1 - t0) / 48.0;
+        let mid = t0 + at * per_mm;
+        let w = 1e-3 * per_mm;
+        // The same curve with a Bézier stretch of two spans at `mid`, whose second and second last
+        // points are then drawn past each other.
+        let hook = |mut knots: Vec<f64>, mut points: Vec<Vec<f64>>| {
+            if points.len() == 2 {
+                let (a, b) = (points[0].clone(), points[1].clone());
+                points = (0..4).map(|i| a.iter().zip(&b).map(|(a, b)| a + (b - a) * f64::from(i) / 3.0).collect()).collect();
+                knots = [knots[0]; 4].into_iter().chain([knots[3]; 4]).collect();
+            }
+            let at_end = at == 48.0;
+            let cuts = if at_end { vec![t1 - 20.0 * w; 3] } else { vec![mid - w, mid - w, mid - w, mid, mid + w, mid + w, mid + w] };
+            for t in cuts {
+                let k = knots.iter().rposition(|&x| x <= t).unwrap();
+                let mut next = points[..=k - 3].to_vec();
+                for i in k - 2..=k {
+                    let a = (t - knots[i]) / (knots[i + 3] - knots[i]);
+                    next.push(points[i - 1].iter().zip(&points[i]).map(|(p, q)| p + a * (q - p)).collect());
+                }
+                next.extend_from_slice(&points[k..]);
+                points = next;
+                knots.insert(k + 1, t);
+            }
+            if at_end {
+                // (at the end of the edge: the last but one point `back` mm before the last)
+                let n = points.len();
+                let end = points[n - 1].clone();
+                // (a third of the last span)
+                let arm = 0.02 / 3.0;
+                for (p, e) in points[n - 2].iter_mut().zip(&end) {
+                    *p = e + (*p - e) * back / arm;
+                }
+                return (knots, points);
+            }
+            let first = knots.iter().position(|&x| x == mid - w).unwrap() - 1;
+            let step: Vec<f64> = points[first].iter().zip(&points[first + 4]).map(|(a, b)| (b - a) * back / (2.0 * w / per_mm)).collect();
+            for (i, s) in step.iter().enumerate() {
+                points[first + 1][i] += s;
+                points[first + 3][i] -= s;
+            }
+            (knots, points)
+        };
+        let Curve::Spline { knots, points } = rec.edges[rim].curve.clone() else { panic!("a spline edge") };
+        let (knots, points) = hook(knots, points.iter().map(|p| p.to_vec()).collect());
+        let mut points = points;
+        if at == 48.0 {
+            let n = points.len();
+            points[n - 2][1] += 2.0 * back;
+        }
+        rec.edges[rim].curve = Curve::Spline { knots, points: points.iter().map(|p| [p[0], p[1] + off, p[2]]).collect() };
+        for oe in
+            rec.faces.iter_mut().flat_map(|f| &mut f.loops).filter_map(|l| if let Loop::Edges { edges } = l { Some(edges) } else { None }).flatten()
+        {
+            if oe.edge as usize == rim {
+                let Curve2::Spline { knots, points } = (*oe.pcurve).clone() else { panic!("a spline trim") };
+                let (knots, points) = hook(knots, points.iter().map(|p| p.to_vec()).collect());
+                oe.pcurve = Curve2::Spline { knots, points: points.iter().map(|p| [p[0], p[1]]).collect() }.into();
+            }
+        }
+        Body::from_record(rec).unwrap()
+    }
+
+    /// An edge of an imported part may run back a few hundredths of a millimetre on itself, or bend
+    /// as sharply at its very end, and lie more than half its tolerance off its faces (#12457).
+    /// Only that stretch is replaced: the edge's other waves are too fine for a new trim.
+    #[test]
+    fn repair_bridges_a_stretch_of_a_wavy_edge_and_of_its_trims() {
+        // (the block less the one half wave the others leave over: the mean of its Bézier's heights
+        // 0, 0.16, 0.16 and 0 over 4 mm)
+        let volume = 5.0 * (48.0 * 10.0 - 0.08 * 4.0);
+        for (at, back, off) in
+            [(30.0, 0.02, 0.0), (26.0, 0.006, 0.0026), (26.0, 0.006, -0.0026), (38.0, 0.004, 0.0028), (48.0, 1e-4, 0.0), (48.0, 3e-4, 0.0)]
+        {
+            let bad = wavy_block_with_a_hook(at, back, off);
+            let before = crate::validation::failing_check(&bad).unwrap().into_failure().expect("Test #14 fails before repair");
+            assert!(before.tests.iter().any(|t| t.number == Some(14)), "{at} {back} {off}: {before:?}");
+            let (healed, report) = repair(&bad, &RepairOptions { gap: 0.2, patch_holes: false, heal_first: true }).unwrap();
+            assert!(report.cusp_healed.is_some(), "{at} {back} {off}: {report:?}");
+            assert_eq!(report.largest_edge_tolerance[0], report.largest_edge_tolerance[1]);
+            assert!(report.closed && report.modelling);
+            assert_eq!(crate::validation::failing_check(&healed).unwrap(), crate::validation::Checked::Passed);
+            let got = measure(&healed).unwrap().volume;
+            assert!((got - volume).abs() < 1e-6, "{at} {back} {off}: {got} for {volume}");
+        }
     }
 
     #[test]

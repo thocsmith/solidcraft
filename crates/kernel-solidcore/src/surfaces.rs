@@ -694,6 +694,12 @@ pub(crate) fn tensor_sheet(n: &NurbsSurface) -> Result<Body> {
 
 /// A planar surface filling a sketch region. Its history has no operands: the face is new.
 pub fn patch_region(plane: &Plane, region: &Region2) -> Result<Body> {
+    patch_region_from(plane, region).map(|(body, _)| body)
+}
+
+/// [`patch_region`], with the segment of `region` each edge of the surface is: which loop (0 for the
+/// outer one, then the holes in their order), and its place there, as `region` has them.
+pub fn patch_region_from(plane: &Plane, region: &Region2) -> Result<(Body, Vec<[usize; 2]>)> {
     if !crate::build::frame_ok(plane) {
         return Err(invalid("patch frame is not finite and orthonormal"));
     }
@@ -704,13 +710,24 @@ pub fn patch_region(plane: &Plane, region: &Region2) -> Result<Body> {
     let mut parts = Parts { tolerance: PATCH_TOLERANCE, ..Parts::default() };
     // Seen from the plane's normal the outer loop runs counter-clockwise, holes clockwise.
     let holes = region.holes.iter().map(|h| h.ccw().reversed());
-    let loops = std::iter::once(region.outer.ccw()).chain(holes).map(|lp| sketch_loop(&mut parts, plane, &lp.segs)).collect::<Result<Vec<_>>>()?;
+    let laid: Vec<solidcore_record::Loop2> = std::iter::once(region.outer.ccw()).chain(holes).collect();
+    let loops = laid.iter().map(|lp| sketch_loop(&mut parts, plane, &lp.segs)).collect::<Result<Vec<_>>>()?;
+    // The parts' edges are the loops' segments one after another, a turned loop's from its last.
+    let mut segments = Vec::with_capacity(parts.edges.len());
+    // (By the way each loop runs: one turned over twice has its segments in their order, but an arc's
+    // start may be moved by a rounding.)
+    let turned = std::iter::once(!region.outer.is_ccw()).chain(region.holes.iter().map(|h| h.is_ccw()));
+    for (on, (lp, turned)) in laid.iter().zip(turned).enumerate() {
+        let places = (0..lp.segs.len()).map(|at| [on, at]);
+        if turned { segments.extend(places.rev()) } else { segments.extend(places) }
+    }
     let domain = uv_box(&loops).ok_or_else(|| invalid("the region has no area"))?;
     parts.faces.push((b::Face { nurbs: None, surface: crate::freeform::plane_surface(plane), domain, loops }, true));
     let c = parts.canonical()?;
+    let from = c.edges.iter().map(|edge| segments.get(*edge).copied()).collect::<Option<Vec<_>>>().ok_or_else(|| failed("patch: edge order"))?;
     let h = record_history(&c.brep, 0, vec![record::generated(Vec::new())], |_, _, _| Vec::new());
     let (body, same) = record_body(&c.brep)?;
-    with_history(body, same, h, &[])
+    Ok((with_history(body, same, h, &[])?, from))
 }
 
 /// The record tolerance of a sheet whose faces and edges are exact to rounding, a planar patch or
@@ -10903,6 +10920,42 @@ mod tests {
         assert_eq!(stitch_at_requested_tolerance(&[&level, &upright(0.2, 0.4)], 10.0).unwrap().open_edge_count().unwrap(), 6);
     }
 
+    /// #44303: a patched floor (20 x 40) and an upright patched wall (40 x 20), `gap` past the
+    /// floor's side and sewn to it within the tolerance given. The joined edge ends at twice the
+    /// gap once its trims are made, which the sewn body's own tolerance has to allow. It passes the
+    /// check, as its thickened solid does. Thickened 1 mm to the inside it is the floor's slab, which reaches the wall, and the
+    /// wall's above it: 40 (20 + gap) 1 + 40 1 (20 - 1) = 1560 + 40 gap.
+    #[test]
+    fn sheets_stitched_across_a_small_gap_pass_the_check_and_thicken() {
+        use solidcraft_smlib::{Brep as SmBrep, CheckLevel};
+        let patch = |plane: Plane, [x0, y0]: [f64; 2], [x1, y1]: [f64; 2]| {
+            let outer = Loop2::polygon(&[Vec2::new(x0, y0), Vec2::new(x1, y0), Vec2::new(x1, y1), Vec2::new(x0, y1)]);
+            patch_region(&plane, &Region2 { outer, holes: vec![] }).unwrap()
+        };
+        let floor = patch(Plane::XY, [-20.0, 0.0], [0.0, 40.0]);
+        for (gap, tol) in [(0.0005, 0.01), (0.002, 0.01), (0.003, 0.01), (0.005, 0.01), (0.005, 0.05), (0.008, 0.01), (0.03, 0.05)] {
+            let wall = patch(Plane { origin: Vec3::new(gap, 0.0, 0.0), x: Vec3::Y, y: Vec3::Z }, [0.0, 0.0], [40.0, 20.0]);
+            for (sewn, how) in [
+                (stitch(&[&floor, &wall], tol), "stitch"),
+                (stitch_at_requested_tolerance(&[&floor, &wall], tol), "requested"),
+                (stitch_sheets_at_requested_tolerance(&[&floor, &wall], tol), "requested sheets"),
+                (stitch_as_surface(&[&floor, &wall], tol, true, true), "surface"),
+            ] {
+                let what = format!("gap {gap}, tolerance {tol}, {how}");
+                let sewn = sewn.unwrap();
+                assert_eq!((sewn.face_count(), sewn.open_edge_count().unwrap()), (2, 6), "{what}");
+                for (body, of) in [(&sewn, "stitched"), (&thicken(&sewn, 1.0, false).unwrap(), "thickened")] {
+                    let check = SmBrep::from_record(body.record(), true).unwrap().check(CheckLevel::All).unwrap();
+                    assert!(check.is_valid(), "{what}, {of}: {check}");
+                    if of == "thickened" {
+                        let volume = measure(body).unwrap().volume;
+                        assert!(rel(volume, 1560.0 + 40.0 * gap) < 1e-9, "{what}: {volume}");
+                    }
+                }
+            }
+        }
+    }
+
     /// #41913: a round and a square tube with a lid below them. The seam closes on itself, so its
     /// corners need a wider tolerance than the straight seam's: a lid 0.24 mm below is sewn, the
     /// tube's top the only rim left open, and one 0.3 mm below is refused, without naming a gap or
@@ -11587,6 +11640,42 @@ mod tests {
         let closed = stitch(&[&open, &lid], 0.0).unwrap();
         assert!(!closed.is_surface());
         assert!(rel(measure(&closed).unwrap().volume, 6000.0) < 1e-9);
+    }
+
+    /// Each edge of a planar patch is the segment of the region that `patch_region_from` says it is,
+    /// whichever way the region's loops run.
+    #[test]
+    fn a_planar_patch_says_which_segment_each_edge_is() {
+        let square = |low: f64, high: f64| Loop2::polygon(&[Vec2::new(low, low), Vec2::new(high, low), Vec2::new(high, high), Vec2::new(low, high)]);
+        let (outer, hole) = (square(0.0, 10.0), square(2.0, 5.0));
+        // A clockwise hole of half a circle and its chord: turned over twice, the arc starts a rounding
+        // further on.
+        let arc = Seg2::Arc { center: Vec2::new(5.0, 5.0), radius: 2.0, start: 0.1, sweep: -std::f64::consts::PI };
+        let half = Loop2 { segs: vec![arc, Seg2::Line { a: arc.end(), b: arc.start() }] };
+        assert!(!half.is_ccw());
+        assert_ne!(half.reversed().reversed(), half);
+        for region in [
+            Region2 { outer: outer.clone(), holes: vec![half] },
+            Region2 { outer: outer.clone(), holes: vec![hole.reversed()] },
+            Region2 { outer: outer.reversed(), holes: vec![hole.clone()] },
+            Region2 { outer, holes: vec![hole, Loop2::circle(Vec2::new(7.5, 7.5), 1.0)] },
+        ] {
+            let (body, from) = patch_region_from(&Plane::XY, &region).unwrap();
+            let segments: usize = region.loops().map(|lp| lp.segs.len()).sum();
+            assert_eq!((from.len(), body.edge_count()), (segments, segments));
+            let mut seen = from.clone();
+            seen.sort_unstable();
+            seen.dedup();
+            assert_eq!(seen.len(), segments, "each segment once");
+            for (edge, [on, at]) in from.into_iter().enumerate() {
+                let segment = region.loops().nth(on).unwrap().segs[at];
+                let (_, points) = &body.edge_faces_and_points()[edge];
+                let middle = Plane::XY.to_world(segment.point_at(0.5));
+                let near =
+                    points.windows(2).map(|w| (w[0] + w[1]) * 0.5).chain(points.iter().copied()).map(|p| p.dist(middle)).fold(f64::MAX, f64::min);
+                assert!(near < 0.5, "edge {edge} is not segment {at} of loop {on}: {near}");
+            }
+        }
     }
 
     #[test]

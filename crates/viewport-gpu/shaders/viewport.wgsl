@@ -684,9 +684,11 @@ fn solid_shaded(i: TOut, front: bool, k: f32, ndv: f32, fw: f32) -> vec4<f32> {
     // own pass draws it over the analysis); with every shown body selected, every face does.
     if (u.ana.x > 0.5 && length(i.n) > 0.5 && u.sel.w < 0.5) {
         if (u.ana.x > 7.5) {
+            // BEGIN THICKNESS
             if (thickness_shaded(i)) {
                 return analysis(i, k);
             }
+            // END THICKNESS
         } else if (u.ana.x < 6.5 || overhanging(i)) {
             return analysis(i, k);
         }
@@ -953,6 +955,7 @@ fn analysis(i: TOut, k: f32) -> vec4<f32> {
         let c = select(0.08, 0.95, white);
         return out_color(vec4<f32>(vec3<f32>(c), 1.0));
     }
+    // BEGIN THICKNESS
     if (u.ana.x > 7.5) {
         // Thickness Analysis: negated thickness on the curvature ramp from `ana.y` (-thick_end)
         // to `ana.z` (-min), with out-of-range regions clipped and contrast-hatched in every mode.
@@ -971,6 +974,7 @@ fn analysis(i: TOut, k: f32) -> vec4<f32> {
         let t = clamp((i.v - u.ana.y) / max(u.ana.z - u.ana.y, 1e-12), 0.0, 1.0);
         return out_color(vec4<f32>(ramp(t) * lit, 1.0));
     }
+    // END THICKNESS
     if (u.ana.x < 2.5 || u.ana.x > 6.5) {
         var c = u.ana_c[1].rgb;
         // Only over-limit pixels enter this branch for the overhang mode.
@@ -1880,7 +1884,9 @@ fn ink_pixel(i: InkOut) -> InkPixel {
     let t = select(select(0.0, 1.0, closest_b), x / max(i.line.x, 1e-6), i.line.x > 1e-6);
     let radius = mix(i.line.y, i.line.z, t);
     let draw_radius = max(radius, 0.5);
-    let alpha = i.color.a * (radius / draw_radius);
+    // The radius over the drawn radius, without dividing them: a GPU's `x / x` may round to just
+    // under 1, and a solid stroke would then be blended without writing its depth.
+    let alpha = i.color.a * min(radius * 2.0, 1.0);
     if (alpha <= 0.0) { discard; }
     if (length(vec2<f32>(i.xy.x - x, i.xy.y)) > draw_radius) { discard; }
     let depth = mix(i.depth.x, i.depth.y, t);

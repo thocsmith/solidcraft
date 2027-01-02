@@ -91,6 +91,12 @@ impl EdgeNameIndex {
         self.rim.get(edge)
     }
 
+    /// The name an edge of a sheet keeps whatever the sheet's proportions: by the curve it runs along
+    /// ([`crate::patch_edges`]) where that alone tells it, else by its place around the rim.
+    pub(crate) fn lasting_name(&self, edge: usize) -> Option<&String> {
+        self.names.get(edge).filter(|name| crate::patch_edges::tells_the_edge(name)).or_else(|| self.rim_name(edge))
+    }
+
     /// The first edge whose name matches `name` (in either text form), matching
     /// `names.iter().position(|n| same_edge(n, name))` in O(1) for current names; else the edge
     /// that had it while the body's faces were named by their numbers.
@@ -220,6 +226,9 @@ pub struct NameCell {
     /// Of names kept without their origin: the lines of the sides made from several
     /// ([`crate::merged_side_names::all_lines_under`]).
     lines_under: Vec<LinesUnder>,
+    /// What each edge runs along, where the patch the body was made from says so
+    /// ([`crate::patch_edges`]). A moved copy has its source's ([`runs_along`]).
+    runs_along: Option<crate::patch_edges::RunsAlong>,
 }
 
 impl NameCell {
@@ -246,6 +255,7 @@ impl NameCell {
             saved_depth: None,
             saved: false,
             lines_under: Vec::new(),
+            runs_along: None,
         }
     }
     /// Names already known, taken as they are.
@@ -296,6 +306,11 @@ impl NameCell {
     /// The same names, with the sketch lines a saved model kept with them.
     pub(crate) fn over_lines(mut self, lines: Vec<LinesUnder>) -> Self {
         self.lines_under = lines;
+        self
+    }
+    /// The same names of a body whose edges run along `along`.
+    pub(crate) fn running_along(mut self, along: Option<crate::patch_edges::RunsAlong>) -> Self {
+        self.runs_along = along;
         self
     }
     /// Names a saved model kept, worked out through `chain` bodies ([`NameCell::chain`]).
@@ -350,6 +365,7 @@ impl NameCell {
             let mut cell = Self::saved(Arc::new(crate::history_names::Names::new(faces, info)), self.saved_depth).with_chain(self.chain);
             cell.lineage = self.lineage.clone();
             cell.lines_under.clone_from(&self.lines_under);
+            cell.runs_along.clone_from(&self.runs_along);
             return cell;
         }
         let mut cell = Self::traced(self.origin.clone(), self.lineage.clone());
@@ -357,6 +373,7 @@ impl NameCell {
         cell.copy_moved = self.copy_moved.clone();
         cell.saved_depth = self.saved_depth;
         cell.chain = self.chain;
+        cell.runs_along.clone_from(&self.runs_along);
         cell
     }
     fn shared(names: Arc<Names>) -> Self {
@@ -373,6 +390,7 @@ impl NameCell {
             chain: 1,
             saved: false,
             lines_under: Vec::new(),
+            runs_along: None,
         }
     }
 }
@@ -1258,15 +1276,25 @@ pub(crate) fn makes_body_alone(kind: &FeatureKind) -> bool {
 /// `NamingOrigin::before` or `copy_of` chains, when `b`'s exact names can be materialized
 /// without meshing and no downstream compatibility path needs its live `origin`.
 pub(crate) fn try_detach_for_cache(b: &mut ModelBody) -> Option<()> {
+    resolve_for_cache(b).then(|| detach_resolved(b))
+}
+
+/// Decide once, in body order. Resolving a later copy can fill a shared cell, so
+/// retrying this decision while copying could change which ancestors stay pinned.
+pub(crate) fn resolve_for_cache(b: &ModelBody) -> bool {
     if !b.names.retains_ancestors() || b.frame_member_line.is_some() {
-        return None;
+        return false;
     }
     if let Some(o) = b.names.origin.as_ref()
         && matches!(o.feature.kind, FeatureKind::FrameMember { .. } | FeatureKind::Align { .. } | FeatureKind::Move { copy: false, .. })
     {
-        return None;
+        return false;
     }
-    resolve_names_no_mesh(b, 16)?;
+    resolve_names_no_mesh(b, 16).is_some()
+}
+
+/// Apply a successful [`resolve_for_cache`] to the cache copy of the same body.
+pub(crate) fn detach_resolved(b: &mut ModelBody) {
     let cached_construction = b.names.cached_construction.or_else(|| {
         let o = b.names.origin.as_ref()?;
         (o.feature.id == b.feature && makes_body_alone(&o.feature.kind) && o.before.body(&b.name).is_none()).then_some(o.feature.id)
@@ -1274,15 +1302,39 @@ pub(crate) fn try_detach_for_cache(b: &mut ModelBody) -> Option<()> {
     // Resolve everything that reads the source before releasing it. Keep the existing
     // face, edge and vertex cells and chain length of this snapshot.
     let lines = crate::merged_side_names::all_lines_under(b);
+    let along = runs_along(b);
     let cell = &mut b.names;
     cell.saved_depth = cell.depth();
     cell.cached_construction = cached_construction;
     cell.lines_under = lines;
+    cell.runs_along = along;
     cell.release_ancestors();
     cell.lineage = None;
     cell.copy_moved = None;
     cell.saved = true;
-    Some(())
+}
+
+/// What each edge of `b` runs along ([`crate::patch_edges`]): of a moved copy, what the edges of its
+/// source do. `None` where nothing says so.
+pub(crate) fn runs_along(b: &ModelBody) -> Option<crate::patch_edges::RunsAlong> {
+    let mut moves = Vec::new();
+    let mut at = b;
+    let mut along = loop {
+        if let Some(along) = &at.names.runs_along {
+            break along.clone();
+        }
+        let source = at.names.copy_of.as_deref()?;
+        // A copy where its source lies is the source's very body, edge for edge: its history says how
+        // that body was made, not how it was moved.
+        if !at.body.same_shape(&source.body) {
+            moves.push(&at.body);
+        }
+        at = source;
+    };
+    while let Some(body) = moves.pop() {
+        along = crate::patch_edges::moved(&along, body)?;
+    }
+    Some(along)
 }
 
 /// A body's names, with what finding them again needs: from the history of the feature that
@@ -2201,6 +2253,11 @@ pub(crate) fn edge_names_from(b: &ModelBody, faces: &[String]) -> Vec<String> {
     }
     let edges = b.body.edge_faces_and_points();
     let mut names: Vec<String> = edges.iter().map(|(fs, _)| name(fs)).collect();
+    if let Some(along) = runs_along(b).filter(|along| along.len() == names.len()) {
+        for (name, part) in names.iter_mut().zip(along.iter()) {
+            *name = crate::patch_edges::named(std::mem::take(name), part.as_deref());
+        }
+    }
     let pts: Vec<Vec<Vec3>> = edges.into_iter().map(|(_, p)| p).collect();
     number_pieces(&mut names, &pts, '~');
     names
