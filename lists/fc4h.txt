@@ -1,0 +1,21 @@
+chk-all|root|cargo check --workspace --all-targets --locked
+chk-sc-all|sc|cargo check --workspace --all-targets --locked
+ops-steps|sc|cargo test -p solidcore-ops --lib -- blend::steps_mitred_tests blend::tests blend::turned_corner_tests blend::past_voids blend::round_into_wall blend::past_opening blend::joint_corner blend::overflow_contract_tests
+eng-32435|root|cargo test -p solidcraft-engine --lib -- surface_fillet a_surface_fillet_saved schemas_and_the_key_check_agree tests::blend_fit::a_sheet tests::blend_fit::a_mitred_corner tests::blend_fit::thicken_of_a_swept
+eng-keys|root|cargo test -p solidcraft-engine --test integration unit::schema
+ui|root|cargo test -p solidcraft-ui-egui --lib -- surface_fillet
+doc|root|cargo test -p solidcraft-doc --lib -- format turn placement eval_surface
+fmt|root|cargo fmt --all --check
+fetch|root|git fetch -q upstream main
+x-layers|root|cargo xtask layers --base upstream/main
+x-app-geometry|root|cargo xtask app-geometry --base upstream/main
+x-maths-copies|root|cargo xtask maths-copies
+x-assets|root|cargo xtask assets
+x-lists|root|cargo xtask lists
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-ui-text-ids|root|cargo xtask ui-text-ids
+x-format-pending|root|bash scripts/test-format-pending.sh
+x-versions-pending|root|bash scripts/test-result-versions-pending.sh
+clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
+stub|root|cargo xtask kernel-stub
+stub-t|root|cargo check -p solidcraft-kernel -p solidcraft-exchange -p solidcraft-cli -p solidcraft -p solidcraft-engine -p solidcraft-doc -p solidcraft-io -p solidcraft-ui-egui --no-default-features --features solidcraft-cli/kernel-stub,solidcraft/kernel-stub --tests --locked
