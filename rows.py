@@ -1,4 +1,4 @@
-"""rows.py LIST N: runs row N of a branch's own checks in the current folder; `rows.py end` names the failed ones.
+"""rows.py LIST N: runs row N of a branch's own checks in the current folder; `rows.py end` names the failed ones and those not run; either makes the job red.
 
 A row is `name|root or sc|command`. A failing gate-* row stops the list; any other failure is noted and the list goes on.
 A row that needs a file the runner doesn't have is named as not run."""
@@ -14,7 +14,9 @@ def free_gb():
 state = json.load(open(STATE)) if os.path.exists(STATE) else {"failed": [], "stop": None, "begun": time.time()}
 if sys.argv[1] == "end":
     print("FAILED:", ", ".join(state["failed"]) or "none")
-    sys.exit(bool(state["failed"]))
+    left = state.get("left", [])
+    print("NOT RUN:", ", ".join(left) or "none")
+    sys.exit(bool(state["failed"] or left))
 summary = open(os.environ.get("GITHUB_STEP_SUMMARY", os.devnull), "a")
 failed, stop, slow = state["failed"], state["stop"], float(os.environ.get("LIST_MINUTES", "320")) * 60
 begun, bad = state["begun"], False
@@ -32,7 +34,9 @@ for line in rows[int(sys.argv[2]):int(sys.argv[2]) + 1]:
         result = "SKIPPED, NOT TESTED: needs " + " ".join(missing or ["a file of my own machine"])
     elif time.time() - begun > slow:
         result = "not run: out of time"
-    if result is None:
+    if result is not None:
+        state.setdefault("left", []).append(name)
+    else:
         if free_gb() < 14:  # a full disk ends the runner and loses the log: drop the other workspace's build
             other = "target" if where in ("sc", "solidcore") else "solidcore/target"
             print(f"{free_gb()} GB free: removing {other}", flush=True)
@@ -69,5 +73,5 @@ for line in rows[int(sys.argv[2]):int(sys.argv[2]) + 1]:
     print(f"ROW {name}: {result} [{took} s, {free_gb()} GB free]", flush=True)
     summary.write(f"| {name} | {result} | {took} |\n")
 summary.close()
-json.dump({"failed": failed, "stop": stop, "begun": begun}, open(STATE, "w"))
+json.dump({"failed": failed, "stop": stop, "begun": begun, "left": state.get("left", [])}, open(STATE, "w"))
 sys.exit(bool(bad))
