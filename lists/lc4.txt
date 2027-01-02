@@ -1,0 +1,8 @@
+ops|sc|cargo test -p solidcore-ops --test ops -- a_matched_loft strengthened a_strengthened_loft square_end
+kernel|root|cargo test -p solidcraft-kernel-solidcore --lib -- loft
+route|root|cargo test -p solidcraft-kernel --lib -- unrouted
+eng-own|root|cargo test -p solidcraft-engine --test integration -- loft_connector_ends_tests loft_centerline_tests loft_halves_tests loft_rails_tests loft_spacing_tests loft_sheet_tests unit::schema
+cli|root|cargo build -p solidcraft-cli
+eng-lib|root|cargo test -p solidcraft-engine --lib -- loft connector schemas_and_the_key_check_agree
+doc|root|cargo test -p solidcraft-doc --lib -- format eval_surface loft
+ui|root|cargo test -p solidcraft-ui-egui --lib -- loft

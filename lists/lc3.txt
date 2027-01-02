@@ -1,0 +1,2 @@
+chk-sc|sc|cargo check -p solidcore-ops --tests
+gate-chk|root|cargo check -p solidcraft-kernel -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --tests
