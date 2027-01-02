@@ -1,0 +1,4 @@
+sc-chk|sc|cargo check -p solidcore-kernel --tests
+sides|sc|cargo test -p solidcore-kernel --lib -- srf_match:: --nocapture
+sc-clip|sc|cargo clippy -p solidcore-kernel --all-targets -- -D warnings
+sc-fmt|sc|cargo fmt --all -- --check

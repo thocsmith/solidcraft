@@ -1,1 +1,0 @@
-chk|root|cargo check --workspace --all-targets --keep-going --message-format short

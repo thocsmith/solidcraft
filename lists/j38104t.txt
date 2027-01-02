@@ -1,2 +1,0 @@
-doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- eval::surface::
-eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- surface_trim surface_extend
