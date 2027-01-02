@@ -1,0 +1,16 @@
+gate-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --tests
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib -- matchsurf match_sheet bridge
+doc|root|cargo test -p solidcraft-doc --lib -- format:: feature_walk
+engine|root|cargo test -p solidcraft-engine --lib -- cmd::surface_match
+ui|root|cargo test -p solidcraft-ui-egui --lib -- match_surface
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
+fmt|root|cargo fmt --all -- --check
+stub|root|cargo xtask kernel-stub
+stub-chk|root|cargo check -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --no-default-features --tests --locked
+x-app-geometry|root|cargo xtask app-geometry --base upstream/main
+x-maths-copies|root|cargo xtask maths-copies
+x-layers|root|cargo xtask layers --base upstream/main
+x-i18n|root|cargo xtask i18n --check --no-registry
+x-assets|root|cargo xtask assets
+x-lists|root|cargo xtask lists
+x-format-pending|root|bash scripts/test-format-pending.sh
