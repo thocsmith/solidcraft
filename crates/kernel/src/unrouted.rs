@@ -1785,5 +1785,18 @@ mod tests {
         let work = crate::held_kernel::WorkKernel::only(std::sync::Arc::new(Takes));
         let refused = work.run(|| loft_with_rails_shaped(&squares, &[false; 8], &[], RailFit::Scale, &LoftShape::default()));
         assert!(matches!(refused, Err(crate::KernelError::Refused { .. })), "{refused:?}");
+        // The solid through loops that are not flat: 20 x 20 squares, corners alternately 2 up and down, 30 apart.
+        let bent = [0.0, 30.0].map(|z| {
+            let corners = [(-10.0, -10.0, 2.0), (10.0, -10.0, -2.0), (10.0, 10.0, 2.0), (-10.0, 10.0, -2.0), (-10.0, -10.0, 2.0)];
+            let corners = corners.map(|(x, y, dz)| solidcraft_kernel_api::record::Vec3::new(x, y, z + dz));
+            let pieces = corners.windows(2).map(|side| solidcraft_kernel_api::PointPiece::Polyline(side.to_vec())).collect();
+            SpaceLoftSection::Space(solidcraft_kernel_api::PointPath { pieces })
+        });
+        let made = || loft_space_solid(&bent, &[Vec::new(), Vec::new()], false);
+        let (own, _) = made().expect("solidcore's");
+        let volume = crate::measure::measure_mass(&own).expect("measured").volume;
+        assert!((volume - 12000.0).abs() < 1e-3, "{volume}, by hand 400 x 30");
+        let refused = work.run(made);
+        assert!(matches!(refused, Err(crate::KernelError::Refused { .. })), "{refused:?}");
     }
 }
