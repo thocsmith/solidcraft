@@ -1,1 +1,0 @@
-ops-swept|sc|cargo test -p solidcore-ops --test ops -- blend::rounds_turn_round_a_boss_edge

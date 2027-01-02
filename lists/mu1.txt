@@ -1,0 +1,11 @@
+gate-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc --tests
+match|root|cargo test -p solidcraft-kernel-solidcore --lib -- matchsurf match_sheet bridge
+doc|root|cargo test -p solidcraft-doc --lib -- format:: feature_walk mirror_plane
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc --all-targets -- -D warnings
+fmt|root|cargo fmt --all -- --check
+x-app-geometry|root|cargo xtask app-geometry --base upstream/main
+x-maths-copies|root|cargo xtask maths-copies
+x-layers|root|cargo xtask layers --base upstream/main
+x-assets|root|cargo xtask assets
+x-lists|root|cargo xtask lists
+x-format-pending|root|bash scripts/test-format-pending.sh

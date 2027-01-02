@@ -1,0 +1,6 @@
+gate-chk|root|cargo check -p solidcraft-engine -p solidcraft-ui-egui --tests
+engine|root|cargo test -p solidcraft-engine --lib -- cmd::surface_match
+ui|root|cargo test -p solidcraft-ui-egui --lib -- match_surface
+stub|root|cargo xtask kernel-stub
+stub-chk|root|cargo check -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --no-default-features --tests --locked
+clip|root|cargo clippy -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
