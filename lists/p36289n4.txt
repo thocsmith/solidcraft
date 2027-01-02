@@ -1,0 +1,15 @@
+fmt|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
+gate-sc|sc|cargo check -p solidcore-kernel -p solidcore-ops --all-targets --message-format short
+gate-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets --message-format short
+strip-sc|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- surface::ruled_strip
+ops-sc|sc|cargo test -p solidcore-ops --lib --no-fail-fast -- ruled_strip
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- surface_extend extend_crossing
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- editing_an_angle_strip_takes_an_angle_or_a_direction_not_both redefining_an_angle_strip_keeps_a_direction_sent_back_as_saved an_angle_strip_off_a_looping_curve_is_refused_where_it_passes_its_edge extend_law
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets -- -D warnings
+x-fetch|root|git fetch -q upstream main
+copies|root|cargo xtask maths-copies
+geom|root|cargo xtask app-geometry --base upstream/main
+lists|root|cargo xtask lists
+panic|sc|bash ~/drafts-panic-sites.sh
