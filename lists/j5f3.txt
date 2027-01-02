@@ -1,0 +1,1 @@
+eng-3d|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- sketch3d_profiles unit::schema::surface
