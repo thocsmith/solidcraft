@@ -355,7 +355,7 @@ fn command(exe: &Path, args: &[OsString], token: &Token, restart: Option<&Restar
     #[cfg(target_os = "linux")]
     let mesa = mesa_egl_manifest();
     #[cfg(not(target_os = "linux"))]
-    let mesa = None;
+    let mesa: Option<PathBuf> = None;
     command_with_mesa(exe, args, token, restart, mesa.as_deref(), std::env::var_os(crate::startup::WGPU_BACKEND_ENV).is_some())
 }
 
