@@ -1,0 +1,213 @@
+{
+ "cases": [
+  {
+   "name": "cylinder, 12 x 10 split",
+   "commands": [
+    {
+     "command": "solid.cylinder",
+     "params": {
+      "radius": 20,
+      "height": 40,
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": {
+       "origin": [
+        60,
+        0,
+        20
+       ],
+       "x_dir": [
+        0,
+        1,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      },
+      "name": "Flat"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        3,
+        0
+       ],
+       [
+        15,
+        0
+       ],
+       [
+        15,
+        10
+       ],
+       [
+        3,
+        10
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "Marks"
+     }
+    },
+    {
+     "command": "sketch.wrap_to_face",
+     "params": {
+      "source": "Flat",
+      "face": [
+       20,
+       0,
+       20
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.split_face",
+     "params": {
+      "faces": [
+       [
+        -20,
+        0,
+        20
+       ]
+      ],
+      "body": "B",
+      "sketch": "Marks"
+     }
+    }
+   ],
+   "want": {
+    "volume": 50265.482457436694,
+    "faces": 4
+   }
+  },
+  {
+   "name": "cone, 12 x 10 split",
+   "commands": [
+    {
+     "command": "solid.cone",
+     "params": {
+      "radius1": 20,
+      "radius2": 10,
+      "height": 40,
+      "body_name": "B"
+     }
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": {
+       "origin": [
+        60,
+        0,
+        20
+       ],
+       "x_dir": [
+        0,
+        1,
+        0
+       ],
+       "y_dir": [
+        0,
+        0,
+        1
+       ]
+      },
+      "name": "Flat"
+     }
+    },
+    {
+     "command": "sketch.line",
+     "params": {
+      "points": [
+       [
+        3,
+        0
+       ],
+       [
+        15,
+        0
+       ],
+       [
+        15,
+        10
+       ],
+       [
+        3,
+        10
+       ]
+      ],
+      "closed": true
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "sketch.create",
+     "params": {
+      "plane": "XY",
+      "name": "Marks"
+     }
+    },
+    {
+     "command": "sketch.wrap_to_face",
+     "params": {
+      "source": "Flat",
+      "face": [
+       15,
+       0,
+       20
+      ]
+     }
+    },
+    {
+     "command": "sketch.finish",
+     "params": {}
+    },
+    {
+     "command": "solid.split_face",
+     "params": {
+      "faces": [
+       [
+        -15,
+        0,
+        20
+       ]
+      ],
+      "body": "B",
+      "sketch": "Marks"
+     }
+    }
+   ],
+   "want": {
+    "volume": 29321.531433504737,
+    "faces": 4
+   }
+  }
+ ]
+}

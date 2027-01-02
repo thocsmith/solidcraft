@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"p36289n","sha":"351cd1848992eb3c27b0c7e688e5ce405cd41177","rows":["fmt","fmt-sc","gate-sc","gate-chk","strip-sc","ops-sc","ks","eng-new","eng","integ","clip-sc","x-fetch","panic"]},{"run":"p36289w","sha":"351cd1848992eb3c27b0c7e688e5ce405cd41177","rows":["gate-chk","ui","clip","stub","stub-t","x-fetch","layers","geom","copies","lists","skills","uitext","fpend"]},{"run":"p36289v","sha":"351cd1848992eb3c27b0c7e688e5ce405cd41177","rows":["cli","cli-old","base","reopen","compare"]}]
+        include: [{"run":"wspf1","sha":"36cd327336693c554475b52756cedc131972015c","rows":["chk-sc","chk","fold","geom","ops","doc","app","time","ui","clippy-sc","clippy","fmt","fmt-sc","panic","stub","x-maths-copies","x-app-geometry","x-layers"]},{"run":"wspcmp","sha":"36cd327336693c554475b52756cedc131972015c","rows":["cli-old","cli-new","cmp"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -101,6 +101,26 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[12] }}
         working-directory: src
         run: $ROW 12
+      - name: ${{ matrix.rows[13] }}
+        if: ${{ !cancelled() && matrix.rows[13] }}
+        working-directory: src
+        run: $ROW 13
+      - name: ${{ matrix.rows[14] }}
+        if: ${{ !cancelled() && matrix.rows[14] }}
+        working-directory: src
+        run: $ROW 14
+      - name: ${{ matrix.rows[15] }}
+        if: ${{ !cancelled() && matrix.rows[15] }}
+        working-directory: src
+        run: $ROW 15
+      - name: ${{ matrix.rows[16] }}
+        if: ${{ !cancelled() && matrix.rows[16] }}
+        working-directory: src
+        run: $ROW 16
+      - name: ${{ matrix.rows[17] }}
+        if: ${{ !cancelled() && matrix.rows[17] }}
+        working-directory: src
+        run: $ROW 17
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end

@@ -1,0 +1,18 @@
+chk-sc|sc|cargo check -p cad-geom -p solidcore-develop -p solidcore-ops --tests
+chk|root|cargo check -p solidcraft-doc -p solidcraft-kernel -p solidcraft-engine -p solidcraft-ui-egui -p solidcraft-feature-sheet-metal --tests
+fold|sc|cargo test -p solidcore-develop --lib --no-fail-fast
+geom|sc|cargo test -p cad-geom --lib --no-fail-fast -- flat_place
+ops|sc|cargo test -p solidcore-ops --test develop --no-fail-fast
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- wrap
+app|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::cmd::sketch_wrap
+time|root|cargo test -p solidcraft-engine --test integration -- --ignored --nocapture two_hundred_letters_on_a_wall_timed
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- dialogs_wrap a_note_comes_back_with_its_inputs
+clippy-sc|sc|cargo clippy -p cad-geom -p solidcore-kernel -p solidcore-develop -p solidcore-ops --all-targets -- -D warnings
+clippy|root|cargo clippy -p solidcraft-doc -p solidcraft-engine -p solidcraft-kernel-api -p solidcraft-kernel -p solidcraft-kernel-solidcore -p solidcraft-feature-sheet-metal -p solidcraft-ui-egui --all-targets -- -D warnings
+fmt|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
+panic|sc|python3 scripts/ci/check_panic_sites.py --base 5f2986c84b
+stub|root|cargo xtask kernel-stub
+x-maths-copies|root|cargo xtask maths-copies --base upstream/main
+x-app-geometry|root|cargo xtask app-geometry --base upstream/main
+x-layers|root|cargo xtask layers --base upstream/main
