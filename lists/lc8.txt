@@ -1,0 +1,13 @@
+gate-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-engine --tests
+ker|sc|cargo test -p solidcore-sweep --lib -- loft_sections::open
+kernel|root|cargo test -p solidcraft-kernel-solidcore --lib -- loft
+eng-own|root|cargo test -p solidcraft-engine --test integration -- loft_connector_ends_tests unit::schema
+eng-lib|root|cargo test -p solidcraft-engine --lib -- loft schemas_and_the_key_check_agree
+fmt|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
+panic|sc|bash ~/drafts-panic-sites.sh
+x-app-geometry|root|cargo xtask app-geometry --base upstream/main
+x-maths-copies|root|cargo xtask maths-copies
+x-layers|root|cargo xtask layers --base upstream/main
+sc-clip|sc|cargo clippy -p solidcore-sweep -p solidcore-ops --all-targets -- -D warnings
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets -- -D warnings
