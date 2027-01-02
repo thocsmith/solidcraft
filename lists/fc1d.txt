@@ -1,0 +1,4 @@
+gate-chk|root|cargo check -p solidcraft-doc -p solidcraft-engine -p solidcraft-io --tests
+eng-46634|root|cargo test -p solidcraft-engine --lib -- tests::blend_fit::rounds_on_a_sheet tests::blend_fit::a_sheet
+doc|root|cargo test -p solidcraft-doc --lib -- format turn
+eng-turn|root|cargo test -p solidcraft-engine --lib -- turn saved_radii schemas_and_the_key_check_agree
