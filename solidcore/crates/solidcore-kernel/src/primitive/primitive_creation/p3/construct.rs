@@ -1782,7 +1782,15 @@ impl PrimitiveCreation {
             let found = if closed {
                 round_ring(k, &surfaces, &layer_curves, tol, want_maps, walls)
             } else {
-                through_stack(&*a, k, faces, &surfaces, &layer_curves, want_maps, (walls, tol))
+                through_stack(
+                    &*a,
+                    k,
+                    faces,
+                    &surfaces,
+                    &layer_curves,
+                    want_maps,
+                    (walls, tol),
+                )
             };
             match found {
                 Ok(ThroughStack::Again(again)) => {
