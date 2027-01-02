@@ -102,6 +102,7 @@ fn ends_of(walls: &Body, sections: &[SpaceLoftSection]) -> Result<[Vec<usize>; 2
 /// Where a section's first curve starts, in space.
 fn start_of(section: &SpaceLoftSection) -> Result<Option<Vec3>> {
     Ok(match section {
+        SpaceLoftSection::Edges { start, .. } => Some(*start),
         SpaceLoftSection::Planar { plane, segs } => segs.first().map(|s| plane.to_world(s.start())),
         SpaceLoftSection::Space(path) => crate::point_path::path_segs_by_piece(path)?.first().map(|(s, _)| s.start()),
     })
@@ -197,6 +198,7 @@ fn sound(solid: &Body, sections: &[SpaceLoftSection]) -> Result<()> {
 /// The plane a section lies in, or its mean plane.
 fn plane_of(section: &SpaceLoftSection) -> Result<Plane> {
     match section {
+        SpaceLoftSection::Edges { .. } => Err(KernelError::Invalid("a loft section on a body's edges has no plane of its own".into())),
         SpaceLoftSection::Planar { plane, .. } => Ok(*plane),
         SpaceLoftSection::Space(path) => {
             let spans: Vec<crate::PathSeg> = crate::point_path::path_segs_by_piece(path)?.iter().map(|(s, _)| *s).collect();
