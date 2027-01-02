@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"ring6","sha":"2c503709ac2449075d94d63770154eafaff7bf7a","rows":["fmt","fmt-sc","gate-chksc","gate-chk","net-sc","ks","sc-clip","clip"]},{"run":"ring6c","sha":"2c503709ac2449075d94d63770154eafaff7bf7a","rows":["gate-cli","cli-old","compare","hand"]}]
+        include: [{"run":"mv3","sha":"589d889e426483a43bc091d27c110e58c465b059","rows":["fmt","clip"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -57,30 +57,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[1] }}
         working-directory: src
         run: $ROW 1
-      - name: ${{ matrix.rows[2] }}
-        if: ${{ !cancelled() && matrix.rows[2] }}
-        working-directory: src
-        run: $ROW 2
-      - name: ${{ matrix.rows[3] }}
-        if: ${{ !cancelled() && matrix.rows[3] }}
-        working-directory: src
-        run: $ROW 3
-      - name: ${{ matrix.rows[4] }}
-        if: ${{ !cancelled() && matrix.rows[4] }}
-        working-directory: src
-        run: $ROW 4
-      - name: ${{ matrix.rows[5] }}
-        if: ${{ !cancelled() && matrix.rows[5] }}
-        working-directory: src
-        run: $ROW 5
-      - name: ${{ matrix.rows[6] }}
-        if: ${{ !cancelled() && matrix.rows[6] }}
-        working-directory: src
-        run: $ROW 6
-      - name: ${{ matrix.rows[7] }}
-        if: ${{ !cancelled() && matrix.rows[7] }}
-        working-directory: src
-        run: $ROW 7
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
