@@ -715,9 +715,22 @@ pub(crate) fn inner_knots(nf: &Nurbs, c: usize) -> Vec<f64> {
     inner
 }
 
+/// Rounds of the plain secant placing a station where a foot crosses a smooth knot line.
+const SECANT_ROUNDS: usize = 60;
+
+/// All rounds of that search: past [`SECANT_ROUNDS`] an end kept twice in a row counts half. Near
+/// the largest blend that fits a foot can run so unevenly over the line that the plain secant
+/// moves one end only, by a few percent a round.
+const CROSSING_ROUNDS: usize = 120;
+
+/// How far from the knot `dk` a foot's parameter still counts as on it.
+fn knot_margin(dk: f64) -> f64 {
+    1.0e-9 * (1.0 + dk.abs())
+}
+
 /// Whether a foot's parameter crosses the knot `dk` between two stations, `xa` to `xb`.
 pub(crate) fn crosses_knot(xa: f64, xb: f64, dk: f64) -> bool {
-    let margin = 1.0e-9 * (1.0 + dk.abs());
+    let margin = knot_margin(dk);
     (xa < dk - margin && xb > dk + margin) || (xa > dk + margin && xb < dk - margin)
 }
 
@@ -1390,8 +1403,9 @@ impl NetForm {
 }
 
 /// What [`GnSectionFsg::certify`] gives: the stations, the largest bound, the number of spans, the
-/// span certifications made and spans halved, and whether every span was proved with room.
-type CertifiedSpans = (Vec<GnStation>, f64, usize, [usize; 2], bool);
+/// span certifications made and spans halved, and each span's bound where it was proved with room
+/// ([`with_room`]).
+type CertifiedSpans = (Vec<GnStation>, f64, usize, [usize; 2], Vec<Option<f64>>);
 
 impl GnSectionFsg {
     /// `SmGnSectionFSG(lOrder, dThumbweight)`.
@@ -2113,7 +2127,7 @@ impl GnSectionFsg {
         self.certified_bound = bound;
         self.certified_spans = spans;
         self.certifications = certifications;
-        self.proved_with_room = with_room;
+        self.proved_with_room = with_room.iter().all(Option::is_some);
         self.halvings = halvings;
         let ss: Vec<f64> = stations.iter().map(|st| st.s).collect();
 
@@ -2375,6 +2389,10 @@ impl GnSectionFsg {
             blend.mark_uncertified();
         }
         blend.def.proved_with_room = self.proved_with_room && !blend.is_uncertified();
+        // so a reader whose net is a rounding off this one proves only the others again (#11848)
+        if !blend.is_uncertified() {
+            super::recertify::remember_spans(k, &blend, &ss, &with_room);
+        }
         Ok(Some((Surface::from(blend), new_center)))
     }
 
@@ -2495,8 +2513,16 @@ impl GnSectionFsg {
                             // or a net G1 across it, [`knot_line_turns`]): the pieces'
                             // feet are one, and the crossing is placed as before
                             let (mut s0, mut s1, mut x0, mut x1) = (a.s, b.s, xa - dk, xb - dk);
+                            // the end the last trial replaced: 1 the start, 2 the end, 0 none yet
+                            let mut replaced = 0_u8;
+                            // (sampled spans keep the station the secant alone reaches)
+                            let rounds = if uncertified {
+                                SECANT_ROUNDS
+                            } else {
+                                CROSSING_ROUNDS
+                            };
                             let mut at: Option<GnStation> = None;
-                            for _ in 0..60 {
+                            for round in 0..rounds {
                                 k.check_cancelled(OP_CERTIFY)?;
                                 let mut ds = s0 - x0 * (s1 - s0) / (x1 - x0);
                                 let inside = ds > s0 && ds < s1;
@@ -2517,7 +2543,7 @@ impl GnSectionFsg {
                                     };
                                 }
                                 let tol_ds = solve_tol(ds)?;
-                                let st = solve_top(
+                                let solved = solve_top(
                                     k,
                                     faces,
                                     center,
@@ -2531,18 +2557,43 @@ impl GnSectionFsg {
                                     Some(ai_before),
                                     false,
                                     law,
-                                )?;
+                                );
+                                let past = round >= SECANT_ROUNDS;
+                                let st = match solved {
+                                    Ok(st) => st,
+                                    Err(
+                                        e @ (SolidError::Cancelled { .. }
+                                        | SolidError::OutOfFuel { .. }),
+                                    ) => return Err(e),
+                                    Err(e) if !past => return Err(e),
+                                    // (the station the secant's rounds reached stands)
+                                    Err(_) => break,
+                                };
                                 let x = param(&st, q, 0, 0) - dk;
-                                at = Some(st);
+                                // past the secant's rounds only a station on the line counts.
+                                // A foot can also jump over its line (a ball of about the
+                                // largest radius that fits): a station beside the jump leaves
+                                // spans that are halved for long and never proved
+                                if !past || x.abs() <= knot_margin(dk) {
+                                    at = Some(st);
+                                }
                                 if x.abs() <= 1.0e-12 * (1.0 + dk.abs()) {
                                     break;
                                 }
                                 if (x < 0.0) == (x0 < 0.0) {
                                     s0 = ds;
                                     x0 = x;
+                                    if past && replaced == 1 {
+                                        x1 *= 0.5;
+                                    }
+                                    replaced = 1;
                                 } else {
                                     s1 = ds;
                                     x1 = x;
+                                    if past && replaced == 2 {
+                                        x0 *= 0.5;
+                                    }
+                                    replaced = 2;
                                 }
                             }
                             if let Some(st) = at {
@@ -2573,44 +2624,17 @@ impl GnSectionFsg {
                             }
                             continue;
                         }
-                        // (the bracket's start on that piece too: at a.s its foot is
-                        // still on xa's side unless the piece crosses the line before a,
-                        // a kink's step before it, which leaves no bracket. A station an
-                        // earlier coordinate's pass placed keeps the pieces it was solved
-                        // on, the ones after its own line)
-                        let mut start = [0, 1, 2, 3].map(|q2| param(a, q2, 0, 0));
-                        let mut from_sides = a.before.map(|x| -x);
-                        if let (Some(sq), Some(fq)) = (start.get_mut(q), from_sides.get_mut(q)) {
-                            *sq = dk;
-                            *fq = after;
-                        }
-                        let from = solve_top(
-                            k,
-                            faces,
-                            center,
-                            a.s,
-                            start,
-                            r,
-                            side,
-                            tr,
-                            solve_tol(a.s)?,
-                            self.order,
-                            Some(from_sides),
-                            false,
-                            law,
-                        )?;
-                        let xa_after = param(&from, q, 0, 0) - dk;
-                        if (xa_after < 0.0) != (xa < dk) {
-                            return Err(SolidError::blend(
-                                OP_CERTIFY,
-                                BlendFailure::Defect {
-                                    why: "a foot's piece after a knot line crosses it before \
-                                          the station before the crossing: no bracket to place \
-                                          the crossing station in",
-                                },
-                            ));
-                        }
-                        let (mut s0, mut s1, mut x0, mut x1) = (a.s, b.s, xa_after, xb - dk);
+                        // (the bracket starts from the feet the stations have: xa on the piece
+                        // before the line, which differs from the piece after by the kink's
+                        // step. The piece after is not solved at a.s: carried back that far, a
+                        // piece as narrow as the strip a face's extension starts with multiplies
+                        // its points' rounding by the cube of the distance in its widths, and
+                        // the solve does not settle (#41389). Every trial below stands nearer
+                        // the line than a. A piece that crosses the line before a leaves no
+                        // foot on it, and the search ends unplaced)
+                        let (mut s0, mut s1, mut x0, mut x1) = (a.s, b.s, xa - dk, xb - dk);
+                        // the end the last trial replaced: 1 the start, 2 the end, 0 none yet
+                        let mut replaced = 0_u8;
                         let mut at: Option<GnStation> = None;
                         let mut placed = false;
                         for _ in 0..60 {
@@ -2655,12 +2679,22 @@ impl GnSectionFsg {
                                 placed = true;
                                 break;
                             }
+                            // (an end kept twice in a row counts half: the search does not
+                            // depend on how far xa stands from the piece after's foot)
                             if (x < 0.0) == (x0 < 0.0) {
                                 s0 = ds;
                                 x0 = x;
+                                if replaced == 1 {
+                                    x1 *= 0.5;
+                                }
+                                replaced = 1;
                             } else {
                                 s1 = ds;
                                 x1 = x;
+                                if replaced == 2 {
+                                    x0 *= 0.5;
+                                }
+                                replaced = 2;
                             }
                         }
                         if !placed {
@@ -2796,8 +2830,8 @@ impl GnSectionFsg {
         let coarse_first = any_defs && bounds.len() <= GN_COARSE_SPANS;
         // (the first of them may be a coarse one, which does not count)
         let most_stalled = MAX_STALLED_HALVINGS + u32::from(coarse_first);
-        // whether every span certified so far was with room ([`with_room`]): no sample is
-        let mut room = !uncertified;
+        // whether each span was certified with room ([`with_room`]): no sample is
+        let mut room: Vec<bool> = vec![false; bounds.len()];
         let budget = bounds
             .len()
             .saturating_mul(GN_HALVINGS_PER_SPAN)
@@ -2992,7 +3026,9 @@ impl GnSectionFsg {
                     }
                     let within = *bj <= target;
                     if within {
-                        room &= with_room(reads, reuse.kept.as_ref());
+                        if let Some(room) = room.get_mut(j) {
+                            *room = with_room(reads, reuse.kept.as_ref());
+                        }
                     }
                     *lj = if within {
                         None
@@ -3049,8 +3085,11 @@ impl GnSectionFsg {
             let mut next_levels: Vec<Option<Arc<CertifiedLevel>>> = Vec::new();
             let mut next_parents: Vec<Option<f64>> = Vec::new();
             let mut next_stalled: Vec<u32> = Vec::new();
-            for (((pair, &bj), lj), &uj) in
-                stations.windows(2).zip(&bounds).zip(&levels).zip(&stalled)
+            let mut next_room: Vec<bool> = Vec::new();
+            for ((((pair, &bj), lj), &uj), &room) in (stations.windows(2).zip(&bounds))
+                .zip(&levels)
+                .zip(&stalled)
+                .zip(&room)
             {
                 k.check_cancelled(OP_CERTIFY)?;
                 let [a, b] = pair else { continue };
@@ -3060,6 +3099,7 @@ impl GnSectionFsg {
                     next_levels.push(None);
                     next_parents.push(None);
                     next_stalled.push(0);
+                    next_room.push(room);
                     continue;
                 }
                 let mid = 0.5 * (a.s + b.s);
@@ -3090,6 +3130,7 @@ impl GnSectionFsg {
                 next_parents.push(Some(bj));
                 next_stalled.push(uj);
                 next_stalled.push(uj);
+                next_room.extend([false; 2]);
             }
             if let Some(last) = stations.last() {
                 next.push(*last);
@@ -3099,6 +3140,7 @@ impl GnSectionFsg {
             levels = next_levels;
             parents = next_parents;
             stalled = next_stalled;
+            room = next_room;
             rounds = rounds.saturating_add(1);
         }
         let mut bound = 0.0_f64;
@@ -3107,7 +3149,21 @@ impl GnSectionFsg {
         }
         // (the fork's SM_ERR_MESSAGE report of the spans and the bound is not logged)
         let spans = bounds.len();
-        Ok((stations, bound, spans, [certifications, halvings], room))
+        // a crossing the search left beside its line is inside a span, which a reader's proof can
+        // refuse: that is not proved with room, so the reader of its record proves it itself
+        let with_room = (stations.iter().zip(stations.iter().skip(1)))
+            .zip(bounds.iter().zip(&room))
+            .map(|((a, b), (&bound, &room))| {
+                (room && !super::recertify::crosses_a_knot_line(face_n, a, b)).then_some(bound)
+            })
+            .collect();
+        Ok((
+            stations,
+            bound,
+            spans,
+            [certifications, halvings],
+            with_room,
+        ))
     }
 
     /// `ContactOrderAt`: the order of contact k of this section with face `rail` (0 or 1)

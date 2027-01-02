@@ -34,6 +34,7 @@ Without `profiles`, nested loops alternate material and holes, as for Extrude: a
 an outline is a hole, and a loop inside that hole is material again. Explicit `profiles: "all"`
 includes every profile and fills those holes; explicit profile picks select only those regions.
 Contour: `sketch`, `curves` (an open chain of lines and tangent arcs), `distance`, `rule?`, `flip?`, `reverse?`.
+A line shorter than the bends at its ends need is refused: ``the contour line `l2` is 5 mm long, but the bends at its ends need 6.5 mm``.
 Edge: `edges`, `height`, `angle?` (default 90°), `radius?` (default: the rule's), `height_from?`
 (`outer`|`inner`|`tangent`), `position?` (`inside`|`outside`|`middle`|`material_outside`|
 `tangent`), `offset?` (a length: the bend moves that far out past its position, in where negative),
@@ -129,7 +130,7 @@ describes the body. In a note, `drawing.note.inspect` shows that field with `sta
 note's `fields`; `drawing.check` reports `empty_field` for title block cells only.
 
 ### Inspection
-- `inspect.measure`: `bodies?`, `names_only?`, or `items` (faces and edges) for lengths, areas,
+- `inspect.measure`: `bodies?` or `body?`, `names_only?`, or `items` (faces and edges) for lengths, areas,
   volumes, diameters, distances, centre distances and angles between two faces or edges.
 - `inspect.interference {"bodies":[...]}`: pairs that overlap, with volume, area and bbox.
 - `inspect.clearance {"bodies":[...],"against":[...],"clearance":...}`: gaps and overlaps on exact
@@ -310,7 +311,10 @@ this: a deduction at each angle is another K (BA = 2·(R + T)·tan(θ/2) − BD)
   neither keeps the earlier one's).
 - Two bends of one split edge never close toward each other at a junction.
 - `start_setback`/`end_setback` keep a flange off a corner: it stops that far short of the corner,
-  and the flange already there keeps its end.
+  and the flange already there keeps its end. Not at a corner between two edges of the same
+  feature, which closes as without them: give each edge a feature of its own there,
+  and check that the two flanges' bend reliefs don't cross: crossing, they part the corner from
+  the base (a longer set-back keeps them clear).
 - A bend that ends beside more of the base gets the rule's bend relief there; a bend narrower than
   the relief width gets none, with a warning.
 - A flange on a hole's edge (an internal flange, or tongue) is laid out in the hole, narrower than
