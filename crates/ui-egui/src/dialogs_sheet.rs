@@ -31,7 +31,7 @@ const PERFORATION_LABELS: [&str; 2] = ["ui.perforate_staggered", "ui.perforate_s
 const HARDWARE_KINDS: [HardwareKind; 4] = [HardwareKind::Nut, HardwareKind::FlushNut, HardwareKind::Stud, HardwareKind::Standoff];
 const HARDWARE_LABELS: [&str; 4] = ["ui.hardware_kind_nut", "ui.hardware_kind_flush_nut", "ui.hardware_kind_stud", "ui.hardware_kind_standoff"];
 /// What the Hardware dialog passes on to the command's own keys, and the keys it keeps to itself.
-const HARDWARE_OWN_KEYS: [&str; 6] = ["single_point", "flip", "position_exprs", "all_points", "diameter_for", "place_body"];
+const HARDWARE_OWN_KEYS: [&str; 7] = ["single_point", "flip", "position_exprs", "all_points", "diameter_for", "place_body", "saved_direction"];
 
 const CORNER_KINDS: [CornerJoinKind; 3] = [CornerJoinKind::Butt, CornerJoinKind::PartialOverlap, CornerJoinKind::FullOverlap];
 
@@ -2477,14 +2477,24 @@ fn hardware_commands(
                     None => by_sketch.push((sketch, vec![point.to_string()])),
                 }
             }
-            Sel::Face { body, point, .. } => places.push(match crate::dialogs::single_point_at(app, extra, *point) {
-                Some((sketch, id)) => json!({"sketch": sketch, "points": [id], "single": true}),
-                // Still at its saved place over an opening: read in the frame of the body it cuts.
-                None => match extra.get("place_body").filter(|place| body.is_empty() && place["point"] == pt(*point)) {
-                    Some(place) => json!({"position": pt(*point), "body": place["body"]}),
-                    None => json!({"position": pt(*point)}),
-                },
-            }),
+            Sel::Face { body, point, .. } => {
+                let on_sketch = crate::dialogs::single_point_at(app, extra, *point);
+                // Still at its saved place: it keeps its direction. At another, it goes square into the face there.
+                let saved = extra.get("saved_direction").filter(|saved| saved["point"] == pt(*point));
+                let direction = saved.map(|saved| saved[if on_sketch.is_some() { "on_sketch" } else { "on_face" }].clone());
+                let mut place = match on_sketch {
+                    Some((sketch, id)) => json!({"sketch": sketch, "points": [id], "single": true}),
+                    // Still at its saved place over an opening: read in the frame of the body it cuts.
+                    None => match extra.get("place_body").filter(|place| body.is_empty() && place["point"] == pt(*point)) {
+                        Some(place) => json!({"position": pt(*point), "body": place["body"]}),
+                        None => json!({"position": pt(*point)}),
+                    },
+                };
+                if let Some(direction) = direction {
+                    place["direction"] = direction;
+                }
+                places.push(place);
+            }
             _ => {}
         }
     }
@@ -3115,7 +3125,7 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind) -> Option<(Kind, Vec<SelI
             }
             return Some((Kind::Sheet(k), ins, extra));
         }
-        FeatureKind::Hole { hardware: Some(h), position, direction, diameter, points, .. } => {
+        FeatureKind::Hole { hardware: Some(h), position, diameter, points, .. } => {
             let which = HARDWARE_KINDS.iter().position(|k| *k == h.kind).unwrap_or(0);
             let length = h.length.as_ref().map_or_else(|| crate::dialogs::length_default(s, "10"), |e| e.to_string());
             let k = Sm::Hardware { kind: which, thread: h.thread.clone(), length };
@@ -3138,7 +3148,6 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind) -> Option<(Kind, Vec<SelI
                         // Where the model shows it, as the Hole window's.
                         i.items = vec![face_sel_shown(s, at).unwrap_or(Sel::Face { body: String::new(), index: 0, point: at })];
                     }
-                    extra.insert("direction".into(), crate::dialogs::pt_expr(direction));
                     extra.insert("single_point".into(), json!({"point": pt(at), "sketch": sp.sketch.0, "id": id}));
                 }
                 Some(sp) => {
@@ -3156,7 +3165,6 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind) -> Option<(Kind, Vec<SelI
                         i.multi = false;
                         i.items = vec![face_sel(s, position.0).unwrap_or(Sel::Face { body: String::new(), index: 0, point: position.0 })];
                     }
-                    extra.insert("direction".into(), crate::dialogs::pt_expr(direction));
                 }
             }
             return Some((Kind::Sheet(k), ins, extra));
