@@ -366,6 +366,33 @@ fn a_curve_stays_near_another_up_to_a_pocket() {
     }
 }
 
+/// A piece of a curve that starts one rounding before one of its knots, here 1/2, has the bound of the
+/// piece from the knot on. So the arc z = 7 of the half cylinder is told to stay near the bottom arc
+/// pulled back 7: a fitted curve, with knots where the arc is halved.
+#[test]
+fn a_piece_from_a_rounding_before_a_knot_has_a_bound() {
+    let mut k = Kernel::default();
+    let c = back(
+        &[0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0],
+        &[(2, 1.0)],
+        1.0,
+    );
+    let held = Held::of(&k, &c).unwrap();
+    let from = held.piece(0.5, 0.75).unwrap();
+    assert!(from.is_some());
+    assert_eq!(held.piece(0.5_f64.next_down(), 0.75).unwrap(), from);
+
+    let (b, f) = half_cylinder_face(&mut k);
+    let e = edge_at(&k, &b, [0.0, 10.0, 0.0]);
+    let out = shrink_trim(&mut k, &b, f, &[e], 7.0).unwrap();
+    let round = edge_at(&k, &out.brep, [0.0, 10.0, 7.0]);
+    let edge = out.brep.edge(round).unwrap();
+    let moved = edge.curve.as_ref().unwrap().copy(&k).unwrap();
+    let arc = arc_at(7.0, 10.0);
+    let ivl = arc.natural_interval();
+    assert!(stays_near(&k, &arc, [ivl.min(), ivl.max()], &moved, 1e-5).unwrap());
+}
+
 /// A side of a kind without a hull, which nothing is proved of: at (20 - 10s, 10 + h (3s^2 - 2s^3)).
 /// For h = 2 and -2 it is 0.022 off the line at the first point read: kept or passed by that, from the
 /// corner. For h = 5e-4 and -5e-4 it is 6e-6 off there, within the tolerance, and 2e-5 at the next: past

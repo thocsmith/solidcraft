@@ -68,7 +68,20 @@ impl<'c> Held<'c> {
     /// from it. The feet only choose the piece: what is read off it holds for any.
     fn between(&self, [a, z]: [Point3; 2]) -> Result<Option<([Point3; 2], f64)>> {
         let ((s, _), (t, _)) = (self.foot(a)?, self.foot(z)?);
-        self.tubes.over(s.min(t), s.max(t))
+        self.piece(s.min(t), s.max(t))
+    }
+
+    /// The same of its piece from its parameter `s` to `t`, `s <= t`. A foot on a knot can come out
+    /// one rounding before it. No number lies between the two, so the part up to the knot has no
+    /// middle to find its span by, and gives no hull: the piece is then taken from the knot on.
+    /// (Without that, an edge beside a fitted curve has no bound at its knots however short its
+    /// pieces are.)
+    pub(super) fn piece(&self, s: f64, t: f64) -> Result<Option<([Point3; 2], f64)>> {
+        let found = self.tubes.over(s, t)?;
+        if found.is_none() && s < t {
+            return self.tubes.over(s.next_up(), t);
+        }
+        Ok(found)
     }
 
     /// No point within `reach` of the chord from `a` to `z` lies farther from it than this (as
