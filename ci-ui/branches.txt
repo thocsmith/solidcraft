@@ -1,3 +1,7 @@
 # What this run tests: name, head, merge base with main. Full ids only. Written by run.sh.
-main abee47b08c93c166e5d36fd3f291439849dccf50
-wrap-to-face 60d6479b56b839b43e4779a4f175901e4f81f097 abee47b08c93c166e5d36fd3f291439849dccf50
+main ac05c441b1d634d0d5e27ccae0990fd87cf63b57
+ui-rebuild-spline 33621a9a2800efdd0aba1d805cb2a8fb90663554 ac05c441b1d634d0d5e27ccae0990fd87cf63b57
+ui-loft-closed 2012c566fc209b23a393ff27706a30e63fd6459f c7f47579ae81d1507a798ed7fdd7ec3af918cf0e
+ui-convert-to-nurbs dfc15952c9f6a2447890f7355d220bc2c90fe791 ac05c441b1d634d0d5e27ccae0990fd87cf63b57
+thicken-varies-window ee73379601c3bfae577d8d0fceb4c12173b7a0f6 ac05c441b1d634d0d5e27ccae0990fd87cf63b57
+offset-distance-per-face-window 66af6c2c02209bb8cdef9cab048f51710fcd3e5b d4b03cccb131932c9c15a324ed5ba8106082095a

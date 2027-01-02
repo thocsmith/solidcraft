@@ -1,0 +1,165 @@
+{
+ "note": "Thicken: a thickness that varies across a flat sheet. The command option is on main (#36280); the rows are after only.",
+ "models": {
+  "sheet": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XY",
+     "name": "Outline"
+    }
+   },
+   {
+    "command": "sketch.rectangle.two_point",
+    "params": {
+     "p0": [
+      0,
+      0
+     ],
+     "p1": [
+      60,
+      40
+     ]
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.patch",
+    "params": {
+     "sketch": "Outline",
+     "body_name": "Sheet"
+    }
+   }
+  ]
+ },
+ "flows": [
+  {
+   "name": "thicken-varying",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "sheet",
+   "view": "iso",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "body",
+       "name": "Sheet"
+      }
+     ]
+    },
+    {
+     "start": "surface.thicken"
+    },
+    {
+     "set": {
+      "Thickness": "3 mm"
+     }
+    },
+    {
+     "shot": "thicken-varies-01-open"
+    },
+    {
+     "click": {
+      "handle": "dialog:ui.varies_across_sheet"
+     },
+     "when": "after"
+    },
+    {
+     "shot": "thicken-varies-02-switch-on",
+     "when": "after"
+    },
+    {
+     "click": {
+      "world": [
+       15,
+       5,
+       0
+      ]
+     },
+     "when": "after"
+    },
+    {
+     "click": {
+      "world": [
+       60,
+       0,
+       0
+      ]
+     },
+     "when": "after"
+    },
+    {
+     "set": {
+      "ui.thickness_at_end": "8 mm"
+     },
+     "when": "after"
+    },
+    {
+     "shot": "thicken-varies-03-points-picked",
+     "when": "after"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "thicken-varies-04-result"
+    },
+    {
+     "edit": "Thicken1",
+     "when": "after"
+    },
+    {
+     "shot": "thicken-varies-05-edited",
+     "when": "after"
+    },
+    {
+     "click": {
+      "handle": "dialog:ui.varies_across_sheet"
+     },
+     "when": "after"
+    },
+    {
+     "shot": "thicken-varies-06-off",
+     "when": "after"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     },
+     "when": "after"
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     },
+     "when": "after"
+    },
+    {
+     "shot": "thicken-varies-07-one-thickness-again",
+     "when": "after"
+    }
+   ]
+  }
+ ]
+}

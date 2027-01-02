@@ -1,0 +1,938 @@
+{
+ "models": {
+  "rings": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XZ",
+     "name": "C0"
+    }
+   },
+   {
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      50,
+      0
+     ],
+     "radius": 12,
+     "id": "c"
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "YZ",
+     "name": "C1"
+    }
+   },
+   {
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      50,
+      0
+     ],
+     "radius": 12,
+     "id": "c"
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XZ",
+     "name": "C2"
+    }
+   },
+   {
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      -50,
+      0
+     ],
+     "radius": 12,
+     "id": "c"
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "YZ",
+     "name": "C3"
+    }
+   },
+   {
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      -50,
+      0
+     ],
+     "radius": 12,
+     "id": "c"
+    }
+   },
+   {
+    "command": "sketch.finish"
+   }
+  ],
+  "open_loft": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XZ",
+     "name": "C0"
+    }
+   },
+   {
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      50,
+      0
+     ],
+     "radius": 12,
+     "id": "c"
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "YZ",
+     "name": "C1"
+    }
+   },
+   {
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      50,
+      0
+     ],
+     "radius": 12,
+     "id": "c"
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XZ",
+     "name": "C2"
+    }
+   },
+   {
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      -50,
+      0
+     ],
+     "radius": 12,
+     "id": "c"
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "YZ",
+     "name": "C3"
+    }
+   },
+   {
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      -50,
+      0
+     ],
+     "radius": 12,
+     "id": "c"
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.loft",
+    "params": {
+     "sections": [
+      {
+       "sketch": "C0"
+      },
+      {
+       "sketch": "C1"
+      },
+      {
+       "sketch": "C2"
+      },
+      {
+       "sketch": "C3"
+      }
+     ],
+     "name": "Loft",
+     "body_name": "Sheet"
+    }
+   }
+  ],
+  "tangent_loft": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XZ",
+     "name": "C0"
+    }
+   },
+   {
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      50,
+      0
+     ],
+     "radius": 12,
+     "id": "c"
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "YZ",
+     "name": "C1"
+    }
+   },
+   {
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      50,
+      0
+     ],
+     "radius": 12,
+     "id": "c"
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XZ",
+     "name": "C2"
+    }
+   },
+   {
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      -50,
+      0
+     ],
+     "radius": 12,
+     "id": "c"
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "YZ",
+     "name": "C3"
+    }
+   },
+   {
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      -50,
+      0
+     ],
+     "radius": 12,
+     "id": "c"
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.loft",
+    "params": {
+     "sections": [
+      {
+       "sketch": "C0"
+      },
+      {
+       "sketch": "C1"
+      },
+      {
+       "sketch": "C2"
+      },
+      {
+       "sketch": "C3"
+      }
+     ],
+     "name": "Loft",
+     "body_name": "Sheet",
+     "continuity": [
+      "g1",
+      "g0"
+     ]
+    }
+   }
+  ],
+  "connected_loft": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XZ",
+     "name": "C0"
+    }
+   },
+   {
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      50,
+      0
+     ],
+     "radius": 12,
+     "id": "c"
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "YZ",
+     "name": "C1"
+    }
+   },
+   {
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      50,
+      0
+     ],
+     "radius": 12,
+     "id": "c"
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XZ",
+     "name": "C2"
+    }
+   },
+   {
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      -50,
+      0
+     ],
+     "radius": 12,
+     "id": "c"
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "YZ",
+     "name": "C3"
+    }
+   },
+   {
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      -50,
+      0
+     ],
+     "radius": 12,
+     "id": "c"
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.loft",
+    "params": {
+     "sections": [
+      {
+       "sketch": "C0"
+      },
+      {
+       "sketch": "C1"
+      },
+      {
+       "sketch": "C2"
+      },
+      {
+       "sketch": "C3"
+      }
+     ],
+     "name": "Loft",
+     "body_name": "Sheet",
+     "connectors": [
+      [
+       {
+        "curve": "c",
+        "at": 0.25
+       },
+       {
+        "curve": "c",
+        "at": 0.25
+       },
+       {
+        "curve": "c",
+        "at": 0.25
+       },
+       {
+        "curve": "c",
+        "at": 0.25
+       }
+      ]
+     ]
+    }
+   }
+  ],
+  "closed_loft": [
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XZ",
+     "name": "C0"
+    }
+   },
+   {
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      50,
+      0
+     ],
+     "radius": 12,
+     "id": "c"
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "YZ",
+     "name": "C1"
+    }
+   },
+   {
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      50,
+      0
+     ],
+     "radius": 12,
+     "id": "c"
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "XZ",
+     "name": "C2"
+    }
+   },
+   {
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      -50,
+      0
+     ],
+     "radius": 12,
+     "id": "c"
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "sketch.create",
+    "params": {
+     "plane": "YZ",
+     "name": "C3"
+    }
+   },
+   {
+    "command": "sketch.circle.center",
+    "params": {
+     "center": [
+      -50,
+      0
+     ],
+     "radius": 12,
+     "id": "c"
+    }
+   },
+   {
+    "command": "sketch.finish"
+   },
+   {
+    "command": "surface.loft",
+    "params": {
+     "sections": [
+      {
+       "sketch": "C0"
+      },
+      {
+       "sketch": "C1"
+      },
+      {
+       "sketch": "C2"
+      },
+      {
+       "sketch": "C3"
+      }
+     ],
+     "name": "Loft",
+     "body_name": "Sheet",
+     "closed": true
+    }
+   }
+  ]
+ },
+ "flows": [
+  {
+   "name": "loft-new",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "rings",
+   "view": "iso",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "profile",
+       "sketch": 1,
+       "index": 0
+      },
+      {
+       "type": "profile",
+       "sketch": 2,
+       "index": 0
+      },
+      {
+       "type": "profile",
+       "sketch": 3,
+       "index": 0
+      },
+      {
+       "type": "profile",
+       "sketch": 4,
+       "index": 0
+      }
+     ]
+    },
+    {
+     "start": "surface.loft"
+    },
+    {
+     "shot": "loft-01-four-sections"
+    },
+    {
+     "set": {
+      "ui.surface_loft_closed": true
+     },
+     "when": "after"
+    },
+    {
+     "expect": {
+      "hidden_handles": [
+       "dialog:Start continuity",
+       "dialog:End continuity",
+       "dialog:ui.surface_loft_keep_between"
+      ],
+      "ok": true
+     },
+     "when": "after"
+    },
+    {
+     "shot": "loft-03-closed-on",
+     "when": "after"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "loft-04-result"
+    }
+   ],
+   "note": "Before: the loft stays open, there is no switch. After: the same picks closed. At 960x600 the switch is below the fold, so nothing here expects its handle; set scrolls to it."
+  },
+  {
+   "name": "loft-help",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "rings",
+   "view": "iso",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "profile",
+       "sketch": 1,
+       "index": 0
+      },
+      {
+       "type": "profile",
+       "sketch": 2,
+       "index": 0
+      },
+      {
+       "type": "profile",
+       "sketch": 3,
+       "index": 0
+      },
+      {
+       "type": "profile",
+       "sketch": 4,
+       "index": 0
+      }
+     ]
+    },
+    {
+     "start": "surface.loft"
+    },
+    {
+     "expect": {
+      "shown_handles": [
+       "dialog:ui.surface_loft_closed",
+       "dialog:Start continuity",
+       "dialog:End continuity"
+      ]
+     }
+    },
+    {
+     "move": {
+      "handle": "dialog:ui.surface_loft_closed"
+     }
+    },
+    {
+     "shot": "loft-02-closed-help"
+    }
+   ],
+   "note": "The switch, the two continuity rows above it, and its help."
+  },
+  {
+   "name": "loft-two",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "rings",
+   "view": "iso",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "profile",
+       "sketch": 1,
+       "index": 0
+      },
+      {
+       "type": "profile",
+       "sketch": 2,
+       "index": 0
+      }
+     ]
+    },
+    {
+     "start": "surface.loft"
+    },
+    {
+     "expect": {
+      "hidden_handles": [
+       "dialog:ui.surface_loft_closed"
+      ]
+     }
+    },
+    {
+     "shot": "loft-05-two-sections"
+    }
+   ],
+   "note": "Two sections: no switch."
+  },
+  {
+   "name": "loft-edit-open",
+   "when": "both",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "open_loft",
+   "view": "iso",
+   "steps": [
+    {
+     "edit": "Loft"
+    },
+    {
+     "shot": "loft-06-edit-open"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "shot": "loft-07-edit-open-ok"
+    }
+   ],
+   "note": "An ordinary saved loft: OK changes nothing."
+  },
+  {
+   "name": "loft-edit-tangent",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "tangent_loft",
+   "view": "iso",
+   "steps": [
+    {
+     "edit": "Loft"
+    },
+    {
+     "expect": {
+      "hidden_handles": [
+       "dialog:ui.surface_loft_closed"
+      ]
+     }
+    },
+    {
+     "shot": "loft-08-edit-tangent-end"
+    }
+   ],
+   "note": "An end above Position: no switch."
+  },
+  {
+   "name": "loft-edit-closed",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     960,
+     600
+    ]
+   ],
+   "model": "closed_loft",
+   "view": "iso",
+   "steps": [
+    {
+     "edit": "Loft"
+    },
+    {
+     "expect": {
+      "hidden_handles": [
+       "dialog:Start continuity",
+       "dialog:End continuity",
+       "dialog:ui.surface_loft_keep_between"
+      ]
+     }
+    },
+    {
+     "shot": "loft-09-edit-closed"
+    },
+    {
+     "set": {
+      "ui.surface_loft_closed": true
+     }
+    },
+    {
+     "shot": "loft-10-turned-off"
+    },
+    {
+     "click": {
+      "handle": "dialog:ok"
+     }
+    },
+    {
+     "expect": {
+      "dialog": null,
+      "errors": 0
+     }
+    },
+    {
+     "edit": "Loft"
+    },
+    {
+     "shot": "loft-11-stays-off"
+    }
+   ],
+   "note": "The model needs closed (#35424), so it can't run on main."
+  },
+  {
+   "name": "loft-edit-connectors",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "connected_loft",
+   "view": "iso",
+   "steps": [
+    {
+     "edit": "Loft"
+    },
+    {
+     "shot": "loft-12-connector"
+    },
+    {
+     "set": {
+      "ui.surface_loft_closed": true
+     }
+    },
+    {
+     "shot": "loft-13-connector-closed"
+    }
+   ],
+   "note": "The connector's dots and the end arrows go while Closed is on."
+  },
+  {
+   "name": "loft-keep",
+   "when": "after",
+   "sizes": [
+    [
+     1280,
+     720
+    ]
+   ],
+   "model": "rings",
+   "view": "iso",
+   "steps": [
+    {
+     "select": [
+      {
+       "type": "profile",
+       "sketch": 1,
+       "index": 0
+      },
+      {
+       "type": "profile",
+       "sketch": 2,
+       "index": 0
+      },
+      {
+       "type": "profile",
+       "sketch": 3,
+       "index": 0
+      },
+      {
+       "type": "profile",
+       "sketch": 4,
+       "index": 0
+      }
+     ]
+    },
+    {
+     "start": "surface.loft"
+    },
+    {
+     "set": {
+      "ui.surface_loft_keep_between": true
+     }
+    },
+    {
+     "expect": {
+      "hidden_handles": [
+       "dialog:ui.surface_loft_closed"
+      ]
+     }
+    },
+    {
+     "shot": "loft-14-keep-part"
+    }
+   ],
+   "note": "Keep part between sections on: no Closed switch."
+  }
+ ]
+}
