@@ -1,4 +1,0 @@
-gate-chk|root|cargo check -p solidcraft-doc -p solidcraft-engine --tests
-eng-own|root|cargo test -p solidcraft-engine --test integration -- loft_connector_ends_tests loft_centerline_tests loft_halves_tests loft_rails_tests unit::schema
-doc|root|cargo test -p solidcraft-doc --lib -- eval_surface loft
-eng-lib|root|cargo test -p solidcraft-engine --lib -- loft connector schemas_and_the_key_check_agree
