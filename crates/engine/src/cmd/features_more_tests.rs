@@ -17165,6 +17165,36 @@ fn a_closed_loft_through_level_squares_is_a_ring_that_can_be_cut() {
     sound(&s, "cut upright", 10_675.0, 6);
 }
 
+/// `merge_tangent` on a closed Surface Loft (#34056): four level 10 mm squares with one corner
+/// rounded by a radius of 2, a quarter turn apart. The round and the two sides it touches become
+/// one wall, so the ring has three walls where it had five, and it is the same ring: every section
+/// is the first one turned, so how the curves are cut into walls changes no point of it.
+#[test]
+fn a_closed_surface_loft_merges_tangent_walls() {
+    let ring = |merge: bool| {
+        let mut s = Session::default();
+        for k in 0..4 {
+            let (sin, cos) = cad_geom::det::sin_cos((90.0 * f64::from(k)).to_radians());
+            let plane = json!({"origin": [50.0 * cos, 50.0 * sin, 0], "x_dir": [cos, sin, 0], "y_dir": [0, 0, 1]});
+            run(&mut s, "sketch.create", json!({"plane": plane, "name": format!("Q{k}")}));
+            run(&mut s, "sketch.line", json!({"points": [[5, 3], [5, -5], [-5, -5], [-5, 5], [3, 5]], "closed": false}));
+            run(&mut s, "sketch.arc.center_point", json!({"center": [3, 3], "start": [5, 3], "end": [3, 5], "connect": false}));
+            run(&mut s, "sketch.finish", json!({}));
+        }
+        let sections = json!([{"sketch": "Q0"}, {"sketch": "Q1"}, {"sketch": "Q2"}, {"sketch": "Q3"}]);
+        let params = json!({"sections": sections, "closed": true, "merge_tangent": merge, "stays_surface": true, "body_name": "Ring"});
+        run(&mut s, "surface.loft", params);
+        let st = s.model.state();
+        let body = &st.body("Ring").unwrap().body;
+        assert!(body.validity().is_empty(), "merged {merge}: {:?}", body.validity());
+        let m = solidcraft_kernel::measure(body).unwrap();
+        (m.faces, m.area)
+    };
+    let ((walls, area), (merged, merged_area)) = (ring(false), ring(true));
+    assert_eq!((walls, merged), (5, 3));
+    assert!((merged_area - area).abs() < 1e-6 * area, "{merged_area} merged, {area} apart");
+}
+
 /// #34056: a closed loft whose walls would pass through each other is made again so that they do
 /// not, where the open loft through the same sections is refused, and one that folds however it is
 /// made is refused in the open loft's words; nothing is added then. A block 30 by 30, 100 from the
