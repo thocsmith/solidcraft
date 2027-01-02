@@ -4635,7 +4635,7 @@ fn editing_press_in_hardware_of_a_turned_sheet_keeps_its_direction() {
                 assert_eq!(after.2, before.2, "{case}: the sketch point");
             }
 
-            let (sin, cos) = degrees.to_radians().sin_cos();
+            let (sin, cos) = degrees.to_radians().det_sin_cos();
             let other_side = if axis == Vec3::X {
                 Vec3::new(30.0 + 50.0, 20.0 * cos + 20.0, 20.0 * sin)
             } else {
@@ -4688,7 +4688,7 @@ fn clicking_another_place_for_press_in_hardware_of_a_turned_sheet_goes_square_in
         assert_eq!(h.app.session.doc.to_json(), design, "{degrees} degrees: cancelled");
 
         let (z, into) = if other_side { (0.0, Vec3::Z) } else { (top, -Vec3::Z) };
-        let (sin, cos) = degrees.to_radians().sin_cos();
+        let (sin, cos) = degrees.to_radians().det_sin_cos();
         let shown = [30.0 + 50.0, 20.0 * cos - z * sin + 20.0, 20.0 * sin + z * cos];
         h.step(&json!({"call": "ui.editFeature", "params": {"feature": id}})).unwrap();
         h.frames(4);
