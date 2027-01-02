@@ -1,6 +1,0 @@
-x-fetch|root|git fetch -q upstream main
-x-base|root|git update-ref refs/remotes/origin/main upstream/main
-x-uimod|root|cargo xtask ui-modules
-text|root|cargo test -p solidcraft-ui-text
-doc|root|cargo test -p solidcraft-doc --no-fail-fast -- a_pick_on_a_shared_edge net_edit
-scen|root|cargo test -p solidcraft-ui-egui --no-fail-fast -- surface_convert_to_nurbs_window
