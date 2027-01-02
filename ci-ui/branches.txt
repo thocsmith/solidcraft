@@ -1,3 +1,3 @@
 # What this run tests: name, head, merge base with main. Full ids only. Written by run.sh.
-main e20fde8763bb3f89efd82a2000cbeab1ed725ee9
-intersection-curve-past-edge-row e7835b433c4224527e169376086b6d1fbd7950d0 e20fde8763bb3f89efd82a2000cbeab1ed725ee9
+main da4f312093bec61b55e9c7920c0aaa28ba853a48
+ui-stitch-divide ea03349a1dae6867b460d0d4914d8c0d6f28fc19 da4f312093bec61b55e9c7920c0aaa28ba853a48
