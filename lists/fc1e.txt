@@ -1,1 +1,0 @@
-eng-46634|root|cargo test -p solidcraft-engine --lib -- tests::blend_fit::rounds_on_a_sheet tests::blend_fit::a_sheet

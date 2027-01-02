@@ -1,0 +1,5991 @@
+{
+"cases": [
+{
+"name": "ring 4+4",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M2"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M3"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M4"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Outer"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 25
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Top",
+"offset": 5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Inner"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 15
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Bottom",
+"offset": -5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "M1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M2",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M3",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M4",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "Outer",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Top",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Inner",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Bottom",
+"curves": [
+"c1"
+]
+}
+]
+}
+}
+],
+"tol": 2e-05,
+"want": {
+"area": 3947.42891,
+"faces": 1,
+"how": "periodic cubics through the quarters, by quadrature (ring_network_values.py)"
+}
+},
+{
+"name": "ring 4+4 exchanged",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M2"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M3"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M4"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Outer"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 25
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Top",
+"offset": 5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Inner"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 15
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Bottom",
+"offset": -5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "Outer",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Top",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Inner",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Bottom",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "M1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M2",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M3",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M4",
+"curves": [
+"c1"
+]
+}
+]
+}
+}
+],
+"tol": 2e-05,
+"want": {
+"area": 3947.42891,
+"faces": 1,
+"how": "periodic cubics through the quarters, by quadrature (ring_network_values.py)"
+}
+},
+{
+"name": "ring 4+4 out of order",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M2"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M3"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M4"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Outer"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 25
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Top",
+"offset": 5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Inner"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 15
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Bottom",
+"offset": -5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "M3",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M4",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M2",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "Top",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Bottom",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Outer",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Inner",
+"curves": [
+"c1"
+]
+}
+]
+}
+}
+],
+"tol": 2e-05,
+"want": {
+"area": 3947.42891,
+"how": "periodic cubics through the quarters, by quadrature (ring_network_values.py)"
+}
+},
+{
+"name": "ring 2+2",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M2"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M3"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M4"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Outer"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 25
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Top",
+"offset": 5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Inner"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 15
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Bottom",
+"offset": -5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "M1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M3",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "Outer",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Inner",
+"curves": [
+"c1"
+]
+}
+]
+}
+}
+],
+"tol": 2e-05,
+"want": {
+"area": 3933.60241,
+"how": "periodic cubics through the quarters, by quadrature (ring_network_values.py)"
+}
+},
+{
+"name": "ring stitched",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M2"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M3"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M4"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Outer"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 25
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Top",
+"offset": 5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Inner"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 15
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Bottom",
+"offset": -5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "M1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M2",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M3",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M4",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "Outer",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Top",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Inner",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Bottom",
+"curves": [
+"c1"
+]
+}
+]
+}
+},
+{
+"command": "surface.stitch",
+"params": {
+"bodies": [
+"S"
+]
+}
+}
+],
+"tol": 4e-05,
+"want": {
+"area": 3947.42891,
+"volume": 9867.53912,
+"how": "periodic cubics through the quarters, by quadrature (ring_network_values.py)"
+}
+},
+{
+"name": "ring thickened",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M2"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M3"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M4"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Outer"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 25
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Top",
+"offset": 5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Inner"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 15
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Bottom",
+"offset": -5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "M1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M2",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M3",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M4",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "Outer",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Top",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Inner",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Bottom",
+"curves": [
+"c1"
+]
+}
+]
+}
+},
+{
+"command": "surface.thicken",
+"params": {
+"bodies": [
+"S"
+],
+"thickness": 1,
+"body_name": "W"
+}
+}
+]
+},
+{
+"name": "ring one section",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M2"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M3"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M4"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Outer"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 25
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Top",
+"offset": 5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Inner"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 15
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Bottom",
+"offset": -5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "M1",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "Outer",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Top",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Inner",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Bottom",
+"curves": [
+"c1"
+]
+}
+]
+}
+}
+],
+"want": {
+"refused": "only curve in its direction"
+}
+},
+{
+"name": "ring one long curve",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M2"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M3"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M4"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Outer"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 25
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Top",
+"offset": 5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Inner"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 15
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Bottom",
+"offset": -5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "M1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M2",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M3",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M4",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "Outer",
+"curves": [
+"c1"
+]
+}
+]
+}
+}
+],
+"want": {
+"refused": "only curve in its direction"
+}
+},
+{
+"name": "ring M2 first",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M2"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M3"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M4"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Outer"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 25
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Top",
+"offset": 5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Inner"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 15
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Bottom",
+"offset": -5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "M2",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M3",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M4",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M1",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "Outer",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Top",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Inner",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Bottom",
+"curves": [
+"c1"
+]
+}
+]
+}
+},
+{
+"command": "surface.stitch",
+"params": {
+"bodies": [
+"S"
+]
+}
+}
+],
+"tol": 4e-05,
+"want": {
+"area": 3947.42891,
+"volume": 9867.53912,
+"how": "periodic cubics through the quarters, by quadrature (ring_network_values.py)"
+}
+},
+{
+"name": "ring M4 and Bottom first",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M2"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M3"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M4"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Outer"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 25
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Top",
+"offset": 5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Inner"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 15
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Bottom",
+"offset": -5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "M4",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M2",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M3",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "Bottom",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Outer",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Top",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Inner",
+"curves": [
+"c1"
+]
+}
+]
+}
+},
+{
+"command": "surface.stitch",
+"params": {
+"bodies": [
+"S"
+]
+}
+}
+],
+"tol": 4e-05,
+"want": {
+"area": 3947.42891,
+"volume": 9867.53912,
+"how": "periodic cubics through the quarters, by quadrature (ring_network_values.py)"
+}
+},
+{
+"name": "ring exchanged, stitched",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M2"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M3"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M4"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Outer"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 25
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Top",
+"offset": 5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Inner"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 15
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Bottom",
+"offset": -5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "Outer",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Top",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Inner",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Bottom",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "M1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M2",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M3",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M4",
+"curves": [
+"c1"
+]
+}
+]
+}
+},
+{
+"command": "surface.stitch",
+"params": {
+"bodies": [
+"S"
+]
+}
+}
+],
+"tol": 4e-05,
+"want": {
+"area": 3947.42891,
+"volume": 9867.53912,
+"how": "periodic cubics through the quarters, by quadrature (ring_network_values.py)"
+}
+},
+{
+"name": "ring exchanged, M2 first",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M2"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M3"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M4"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Outer"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 25
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Top",
+"offset": 5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Inner"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 15
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Bottom",
+"offset": -5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "Outer",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Top",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Inner",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Bottom",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "M2",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M3",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M4",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M1",
+"curves": [
+"c1"
+]
+}
+]
+}
+},
+{
+"command": "surface.stitch",
+"params": {
+"bodies": [
+"S"
+]
+}
+}
+],
+"tol": 4e-05,
+"want": {
+"area": 3947.42891,
+"volume": 9867.53912,
+"how": "periodic cubics through the quarters, by quadrature (ring_network_values.py)"
+}
+},
+{
+"name": "ring 4+2 top and bottom",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M2"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M3"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M4"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Outer"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 25
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Top",
+"offset": 5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Inner"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 15
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Bottom",
+"offset": -5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "M1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M2",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M3",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M4",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "Top",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Bottom",
+"curves": [
+"c1"
+]
+}
+]
+}
+},
+{
+"command": "surface.stitch",
+"params": {
+"bodies": [
+"S"
+]
+}
+}
+],
+"tol": 0.0001,
+"want": {
+"volume": 9726.83,
+"how": "closed form, scratch/regular.py"
+}
+},
+{
+"name": "ring pinched 2+2",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M2"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M3"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M4"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Outer"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 25
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Top",
+"offset": 5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Inner"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 15
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Bottom",
+"offset": -5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "M1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M3",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "Top",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Bottom",
+"curves": [
+"c1"
+]
+}
+]
+}
+}
+],
+"want": {
+"refused": "add a curve between U1 and U2"
+}
+},
+{
+"name": "ring turned over 0 and 90",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M2"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M3"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M4"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Outer"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 25
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Top",
+"offset": 5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Inner"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 15
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Bottom",
+"offset": -5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "M1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M2",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "Top",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Bottom",
+"curves": [
+"c1"
+]
+}
+]
+}
+}
+],
+"want": {
+"refused": "pinches or turns over"
+}
+},
+{
+"name": "ring pinched, one more section",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M2"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M3"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M4"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Outer"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 25
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Top",
+"offset": 5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Inner"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 15
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Bottom",
+"offset": -5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "M1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M2",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M3",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "Top",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Bottom",
+"curves": [
+"c1"
+]
+}
+]
+}
+},
+{
+"command": "surface.stitch",
+"params": {
+"bodies": [
+"S"
+]
+}
+}
+],
+"tol": 0.0001,
+"want": {
+"volume": 8754.15,
+"how": "closed form, scratch/regular.py"
+}
+},
+{
+"name": "ring with a point",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M2"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "M3"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "M4"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-20,
+0
+],
+"radius": 5
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Outer"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 25
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Top",
+"offset": 5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Inner"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 15
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Bottom",
+"offset": -5
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 20
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "M1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M2",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M3",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "M4",
+"curves": [
+"c1"
+]
+},
+{
+"point": [
+0,
+0,
+0
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "Outer",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Top",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Inner",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "Bottom",
+"curves": [
+"c1"
+]
+}
+]
+}
+}
+],
+"want": {
+"refused": "is a point"
+}
+},
+{
+"name": "tube loft 2",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "R1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 10
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "R2",
+"offset": 15
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 10
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "R3",
+"offset": 30
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 10
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "R1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "R3",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S"
+}
+}
+],
+"tol": 0.0001,
+"want": {
+"area": 1884.9555921538758,
+"how": "2 pi 10 30"
+}
+},
+{
+"name": "tube loft 3",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "R1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 10
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "R2",
+"offset": 15
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 10
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "R3",
+"offset": 30
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 10
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "R1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "R2",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "R3",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S"
+}
+}
+],
+"tol": 0.0001,
+"want": {
+"area": 1884.9555921538758,
+"how": "2 pi 10 30"
+}
+},
+{
+"name": "tube 2+1",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "R1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 10
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "R2",
+"offset": 15
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 10
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "R3",
+"offset": 30
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 10
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "L"
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+10,
+0
+],
+[
+10,
+-30
+]
+]
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+-10,
+0
+],
+[
+-10,
+-30
+]
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "N"
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+0,
+10
+],
+[
+30,
+10
+]
+]
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+0,
+-10
+],
+[
+30,
+-10
+]
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "R1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "R3",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "L",
+"curves": [
+"l1"
+]
+}
+]
+}
+}
+],
+"tol": 0.0001,
+"want": {
+"area": 1884.9555921538758,
+"how": "2 pi 10 30"
+}
+},
+{
+"name": "tube 2+2",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "R1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 10
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "R2",
+"offset": 15
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 10
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "R3",
+"offset": 30
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 10
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "L"
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+10,
+0
+],
+[
+10,
+-30
+]
+]
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+-10,
+0
+],
+[
+-10,
+-30
+]
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "N"
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+0,
+10
+],
+[
+30,
+10
+]
+]
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+0,
+-10
+],
+[
+30,
+-10
+]
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "R1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "R3",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "L",
+"curves": [
+"l1"
+]
+},
+{
+"sketch": "L",
+"curves": [
+"l2"
+]
+}
+]
+}
+}
+],
+"tol": 0.0001,
+"want": {
+"area": 1884.9555921538758,
+"how": "2 pi 10 30"
+}
+},
+{
+"name": "tube 3+2 lines first",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "R1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 10
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "R2",
+"offset": 15
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 10
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "R3",
+"offset": 30
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 10
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "L"
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+10,
+0
+],
+[
+10,
+-30
+]
+]
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+-10,
+0
+],
+[
+-10,
+-30
+]
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "N"
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+0,
+10
+],
+[
+30,
+10
+]
+]
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+0,
+-10
+],
+[
+30,
+-10
+]
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "L",
+"curves": [
+"l1"
+]
+},
+{
+"sketch": "L",
+"curves": [
+"l2"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "R1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "R2",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "R3",
+"curves": [
+"c1"
+]
+}
+]
+}
+}
+],
+"tol": 0.0001,
+"want": {
+"area": 1884.9555921538758,
+"how": "2 pi 10 30"
+}
+},
+{
+"name": "tube stitched thick",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "R1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 10
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "R2",
+"offset": 15
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 10
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "R3",
+"offset": 30
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 10
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "L"
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+10,
+0
+],
+[
+10,
+-30
+]
+]
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+-10,
+0
+],
+[
+-10,
+-30
+]
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "YZ",
+"name": "N"
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+0,
+10
+],
+[
+30,
+10
+]
+]
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+0,
+-10
+],
+[
+30,
+-10
+]
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "R1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "R3",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "L",
+"curves": [
+"l1"
+]
+},
+{
+"sketch": "L",
+"curves": [
+"l2"
+]
+}
+]
+}
+},
+{
+"command": "surface.thicken",
+"params": {
+"bodies": [
+"S"
+],
+"thickness": 1,
+"body_name": "W"
+}
+}
+]
+},
+{
+"name": "tube of uneven rings",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "B1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 8
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "B2",
+"offset": 12
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+3,
+2
+],
+"radius": 11
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "B3",
+"offset": 31
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-2,
+1
+],
+"radius": 6
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "B1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "B2",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "B3",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S"
+}
+}
+]
+},
+{
+"name": "tube of uneven rings out of order",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "B1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 8
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "B2",
+"offset": 12
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+3,
+2
+],
+"radius": 11
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "B3",
+"offset": 31
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+-2,
+1
+],
+"radius": 6
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "B2",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "B3",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "B1",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S"
+}
+}
+]
+},
+{
+"name": "tube large",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "G1"
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 950
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "G2",
+"offset": 20
+}
+},
+{
+"command": "sketch.circle.center",
+"params": {
+"center": [
+0,
+0
+],
+"radius": 950
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "G1",
+"curves": [
+"c1"
+]
+},
+{
+"sketch": "G2",
+"curves": [
+"c1"
+]
+}
+],
+"body_name": "S"
+}
+}
+],
+"tol": 0.0001,
+"vary": [
+"order",
+"undo",
+"saved"
+],
+"want": {
+"area": 119380.52083641215,
+"how": "2 pi 950 20"
+}
+},
+{
+"name": "open loft 2",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "A1"
+}
+},
+{
+"command": "sketch.arc.three_point",
+"params": {
+"start": [
+0,
+0
+],
+"end": [
+40,
+0
+],
+"through": [
+20,
+-6
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "A2",
+"offset": 30
+}
+},
+{
+"command": "sketch.arc.three_point",
+"params": {
+"start": [
+0,
+0
+],
+"end": [
+40,
+0
+],
+"through": [
+20,
+-9
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "A3",
+"offset": 15
+}
+},
+{
+"command": "sketch.arc.three_point",
+"params": {
+"start": [
+0,
+0
+],
+"end": [
+40,
+0
+],
+"through": [
+20,
+-4
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "A1",
+"curves": [
+"a1"
+]
+},
+{
+"sketch": "A2",
+"curves": [
+"a1"
+]
+}
+],
+"body_name": "S"
+}
+}
+]
+},
+{
+"name": "open loft 3",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "A1"
+}
+},
+{
+"command": "sketch.arc.three_point",
+"params": {
+"start": [
+0,
+0
+],
+"end": [
+40,
+0
+],
+"through": [
+20,
+-6
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "A2",
+"offset": 30
+}
+},
+{
+"command": "sketch.arc.three_point",
+"params": {
+"start": [
+0,
+0
+],
+"end": [
+40,
+0
+],
+"through": [
+20,
+-9
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "A3",
+"offset": 15
+}
+},
+{
+"command": "sketch.arc.three_point",
+"params": {
+"start": [
+0,
+0
+],
+"end": [
+40,
+0
+],
+"through": [
+20,
+-4
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "A1",
+"curves": [
+"a1"
+]
+},
+{
+"sketch": "A3",
+"curves": [
+"a1"
+]
+},
+{
+"sketch": "A2",
+"curves": [
+"a1"
+]
+}
+],
+"body_name": "S"
+}
+}
+]
+},
+{
+"name": "open coons",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "A1"
+}
+},
+{
+"command": "sketch.arc.three_point",
+"params": {
+"start": [
+0,
+0
+],
+"end": [
+40,
+0
+],
+"through": [
+20,
+-6
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "A2",
+"offset": 30
+}
+},
+{
+"command": "sketch.arc.three_point",
+"params": {
+"start": [
+0,
+0
+],
+"end": [
+40,
+0
+],
+"through": [
+20,
+-9
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "A3",
+"offset": 15
+}
+},
+{
+"command": "sketch.arc.three_point",
+"params": {
+"start": [
+0,
+0
+],
+"end": [
+40,
+0
+],
+"through": [
+20,
+-4
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "E"
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+0,
+0
+],
+[
+0,
+30
+]
+]
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+40,
+0
+],
+[
+40,
+30
+]
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "A1",
+"curves": [
+"a1"
+]
+},
+{
+"sketch": "A2",
+"curves": [
+"a1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "E",
+"curves": [
+"l1"
+]
+},
+{
+"sketch": "E",
+"curves": [
+"l2"
+]
+}
+]
+}
+}
+]
+},
+{
+"name": "open gordon 3+2",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "A1"
+}
+},
+{
+"command": "sketch.arc.three_point",
+"params": {
+"start": [
+0,
+0
+],
+"end": [
+40,
+0
+],
+"through": [
+20,
+-6
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "A2",
+"offset": 30
+}
+},
+{
+"command": "sketch.arc.three_point",
+"params": {
+"start": [
+0,
+0
+],
+"end": [
+40,
+0
+],
+"through": [
+20,
+-9
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "A3",
+"offset": 15
+}
+},
+{
+"command": "sketch.arc.three_point",
+"params": {
+"start": [
+0,
+0
+],
+"end": [
+40,
+0
+],
+"through": [
+20,
+-4
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "E"
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+0,
+0
+],
+[
+0,
+30
+]
+]
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+40,
+0
+],
+[
+40,
+30
+]
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"sketch": "A1",
+"curves": [
+"a1"
+]
+},
+{
+"sketch": "A3",
+"curves": [
+"a1"
+]
+},
+{
+"sketch": "A2",
+"curves": [
+"a1"
+]
+}
+],
+"body_name": "S",
+"v": [
+{
+"sketch": "E",
+"curves": [
+"l1"
+]
+},
+{
+"sketch": "E",
+"curves": [
+"l2"
+]
+}
+]
+}
+}
+]
+},
+{
+"name": "open flat loop",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XY",
+"name": "Q"
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+0,
+0
+],
+[
+30,
+0
+],
+[
+25,
+20
+],
+[
+0,
+24
+],
+[
+0,
+0
+]
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"sketch": "Q",
+"curves": [
+"l1",
+"l2",
+"l3",
+"l4"
+],
+"body_name": "S"
+}
+}
+],
+"want": {
+"area": 600.0,
+"how": "shoelace"
+}
+},
+{
+"name": "open g1 off a wall",
+"commands": [
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "W"
+}
+},
+{
+"command": "sketch.line",
+"params": {
+"points": [
+[
+0,
+0
+],
+[
+40,
+0
+]
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.extrude",
+"params": {
+"sketch": "W",
+"curves": [
+"l1"
+],
+"distance": -10,
+"body_name": "Wall"
+}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "A1"
+}
+},
+{
+"command": "sketch.arc.three_point",
+"params": {
+"start": [
+0,
+0
+],
+"end": [
+40,
+0
+],
+"through": [
+20,
+-6
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "A2",
+"offset": 30
+}
+},
+{
+"command": "sketch.arc.three_point",
+"params": {
+"start": [
+0,
+0
+],
+"end": [
+40,
+0
+],
+"through": [
+20,
+-9
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "sketch.create",
+"params": {
+"plane": "XZ",
+"name": "A3",
+"offset": 15
+}
+},
+{
+"command": "sketch.arc.three_point",
+"params": {
+"start": [
+0,
+0
+],
+"end": [
+40,
+0
+],
+"through": [
+20,
+-4
+]
+}
+},
+{
+"command": "sketch.finish",
+"params": {}
+},
+{
+"command": "surface.boundary",
+"params": {
+"u": [
+{
+"body": "Wall",
+"edges": [
+[
+20,
+0,
+0
+]
+],
+"continuity": "g1"
+},
+{
+"sketch": "A2",
+"curves": [
+"a1"
+]
+}
+],
+"body_name": "S"
+}
+}
+]
+}
+]
+}
