@@ -710,26 +710,88 @@ fn rounds_whose_rails_cross_past_their_edges_ends_on_a_sphere_are_mitred() {
     }
 }
 
-/// Two neighbouring top edges of [`sphere_trimmed_block`] rounded 2, whose bands cross past the
-/// edges' ends and are built in turns, and a pocket 10 x 6 and 5 deep in the top face, the four
-/// edges of its floor rounded 1 in the first of those turns. No ball turns past the pocket's sharp
-/// upright edges, so [`Turn::Auto`] mitres its corners, and the blend names one of them with the
-/// radius of its own rounds, though the last turn, one round of 2, has no corner.
-///
-/// The volume is [`mitred_sphere_block_volume`]'s less the pocket's 300, and what its rounds fill:
+/// `part`, 25 high, with a pocket 10 x 6 and 5 deep in the middle of its top face.
+fn with_pocket(part: Body) -> Body {
+    let pocket = make_box([-5.0, -3.0, 20.0], [10.0, 6.0, 10.0]).unwrap();
+    boolean(part, pocket, BooleanOp::Subtract).unwrap().unwrap()
+}
+
+/// What rounds of 1 along the four edges of the floor of [`with_pocket`]'s pocket fill:
 /// `1 - pi/4` along 32, less `5/3 - pi/2` at each corner, which both rounds there fill (the square
 /// of the section's width `1 - sqrt(1 - t^2)` over its height).
+const POCKET_ROUNDS: f64 =
+    32.0 * (1.0 - core::f64::consts::FRAC_PI_4) - 4.0 * (5.0 / 3.0 - core::f64::consts::FRAC_PI_2);
+
+/// Rounds 2 along the edges of `b` through `long`, built in turns, and with them the four edges of
+/// the floor of [`with_pocket`]'s pocket, rounded 1. No ball turns past the pocket's sharp upright
+/// edges, so [`Turn::Auto`] mitres its corners, and the blend names one of them with the radius of
+/// its own rounds, though a turn of one round of 2 has no corner.
+fn rounds_in_turns_name_the_pockets_corner(b: &Body, long: [[f64; 3]; 2], case: &str) {
+    let picks = [
+        long[0],
+        long[1],
+        [0.0, -3.0, 20.0],
+        [5.0, 0.0, 20.0],
+        [0.0, 3.0, 20.0],
+        [-5.0, 0.0, 20.0],
+    ]
+    .map(|p| edge_at(b, p));
+    let made = blend_with(
+        b,
+        Blend::Round,
+        &picks,
+        &[2.0, 2.0, 1.0, 1.0, 1.0, 1.0],
+        &[],
+        Corners::Filled,
+        BlendOptions {
+            turn: Turn::Auto,
+            ..BlendOptions::default()
+        },
+    )
+    .unwrap_or_else(|e| panic!("{case}: {e:?}"));
+    let mitred = made
+        .mitred
+        .unwrap_or_else(|| panic!("{case}: no corner named"));
+    let at = mitred.at.unwrap_or_else(|| panic!("{case}: no place"));
+    let off = [at[0].abs() - 5.0, at[1].abs() - 3.0, at[2] - 20.0];
+    assert!(off.iter().all(|d| d.abs() < 1e-6), "{case}: {mitred:?}");
+    let why = "sharp concave corner edge between the rounds; round that edge at a radius of at least 1 first";
+    assert!(mitred.why.contains(why), "{case}: {mitred:?}");
+}
+
+/// Two neighbouring top edges of [`sphere_trimmed_block`] rounded 2, whose bands cross past the
+/// edges' ends and are built in turns, with the floor of a pocket in the first of those turns
+/// ([`rounds_in_turns_name_the_pockets_corner`]).
 ///
-/// The same block without its bottom face, a sheet, loses that face's area and no other.
+/// The volume is [`mitred_sphere_block_volume`]'s less the pocket's 300, and [`POCKET_ROUNDS`].
 #[test]
-#[allow(clippy::disallowed_methods)] // the test's closed form, not ops computing geometry
 fn rounds_built_in_turns_name_a_corner_an_earlier_turn_mitred() {
-    use std::f64::consts::PI;
-    let (block, _) = sphere_trimmed_block(1.0);
-    let pocket = make_box([-5.0, -3.0, 20.0], [10.0, 6.0, 10.0]).unwrap();
-    let part = boolean(block, pocket, BooleanOp::Subtract)
-        .unwrap()
-        .unwrap();
+    let part = with_pocket(sphere_trimmed_block(1.0).0);
+    let long = [[30.0, -10.0, 25.0], [15.0, 20.0, 25.0]];
+    rounds_in_turns_name_the_pockets_corner(&part, long, "solid");
+    assert!(part.check(CheckLevel::All).unwrap().is_valid());
+    let want = mitred_sphere_block_volume(2.0, [true, false, true, false]) - 300.0 + POCKET_ROUNDS;
+    assert!(
+        rel(volume(&part), want) < 1e-9,
+        "{}, not {want}",
+        volume(&part)
+    );
+}
+
+/// The rounds either side of the notch of [`chamfered_notch`], on one cylinder and so built in
+/// turns, with the floor of a pocket ([`rounds_in_turns_name_the_pockets_corner`]): on the solid,
+/// and on the sheet it is without its bottom face. (Rounds that cross past their edges' ends, as
+/// on [`sphere_trimmed_block`], are refused on a sheet.)
+///
+/// The two rounds take [`round_off_chamfer_lower_edge`] each, the pocket 300, and its rounds fill
+/// [`POCKET_ROUNDS`]. The sheet has the solid's area less the bottom's 60 x 40.
+#[test]
+fn rounds_built_in_turns_on_a_sheet_name_a_corner_an_earlier_turn_mitred() {
+    all_fixes();
+    let gap = 4.8;
+    let plain = chamfered_notch(gap);
+    let before = volume(&plain);
+    let part = with_pocket(plain);
     let (_, order) = part.to_record().unwrap();
     let bottom: Vec<usize> = part
         .face_boxes(&order)
@@ -740,50 +802,23 @@ fn rounds_built_in_turns_name_a_corner_an_earlier_turn_mitred() {
         .map(|(f, _)| f)
         .collect();
     assert_eq!(bottom.len(), 1);
-    let sheet = solidcore_ops::trim::remove_faces(&part, &order, &bottom).unwrap();
-    let lost = part.area(1e-10).unwrap() - sheet.area(1e-10).unwrap();
-    let rounded = |b: &Body| {
-        let picks = [
-            [30.0, -10.0, 25.0],
-            [15.0, 20.0, 25.0],
-            [0.0, -3.0, 20.0],
-            [5.0, 0.0, 20.0],
-            [0.0, 3.0, 20.0],
-            [-5.0, 0.0, 20.0],
-        ]
-        .map(|p| edge_at(b, p));
-        let made = blend_with(
-            b,
-            Blend::Round,
-            &picks,
-            &[2.0, 2.0, 1.0, 1.0, 1.0, 1.0],
-            &[],
-            Corners::Filled,
-            BlendOptions {
-                turn: Turn::Auto,
-                ..BlendOptions::default()
-            },
-        )
-        .unwrap();
-        let mitred = made.mitred.expect("no corner named");
-        let at = mitred.at.expect("no place");
-        let off = [at[0].abs() - 5.0, at[1].abs() - 3.0, at[2] - 20.0];
-        assert!(off.iter().all(|d| d.abs() < 1e-6), "{mitred:?}");
-        let why = "sharp concave corner edge between the rounds; round that edge at a radius of at least 1 first";
-        assert!(mitred.why.contains(why), "{mitred:?}");
-    };
-    rounded(&part);
+    let sheet = trim::remove_faces(&part, &order, &bottom).unwrap();
+    let mid = (30.0 + gap / 2.0) / 2.0;
+    let long = [[-mid, 20.0, 23.0], [mid, 20.0, 23.0]];
+    rounds_in_turns_name_the_pockets_corner(&part, long, "solid");
     assert!(part.check(CheckLevel::All).unwrap().is_valid());
-    let want = mitred_sphere_block_volume(2.0, [true, false, true, false]) - 300.0
-        + 32.0 * (1.0 - PI / 4.0)
-        - 4.0 * (5.0 / 3.0 - PI / 2.0);
+    let taken = 2.0 * round_off_chamfer_lower_edge(2.0, 30.0 - gap / 2.0);
+    let want = before - taken - 300.0 + POCKET_ROUNDS;
     assert!(
         rel(volume(&part), want) < 1e-9,
         "{}, not {want}",
         volume(&part)
     );
-    rounded(&sheet);
-    let (area, want) = (sheet.area(1e-10).unwrap(), part.area(1e-10).unwrap() - lost);
+    rounds_in_turns_name_the_pockets_corner(&sheet, long, "sheet");
+    let (area, want) = (
+        sheet.area(1e-10).unwrap(),
+        part.area(1e-10).unwrap() - 2400.0,
+    );
     assert!(rel(area, want) < 1e-8, "the sheet: {area}, not {want}");
 }
 
