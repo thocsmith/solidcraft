@@ -6485,10 +6485,9 @@ impl Session {
         }
         let mut marked = self.name_marks();
         if !self.doc.configs.rows.is_empty() {
-            // An Untrim is marked with its first copies of several faces, so one without the mark had one
-            // face, or no copy yet: no later step counts on the names it has in another row.
-            let untrim = |f: &solidcraft_doc::Feature| matches!(f.kind, solidcraft_doc::FeatureKind::SurfaceUntrim { .. });
-            let settled = |id: u64| previous.feature(id).is_none_or(|f| f.names_by_pick || untrim(f));
+            // An Untrim that had one face had no mark to have: several are named by pick from the start.
+            let one_face = |f: &solidcraft_doc::Feature| matches!(f.kind, solidcraft_doc::FeatureKind::SurfaceUntrim { .. }) && !f.untrims_several();
+            let settled = |id: u64| previous.feature(id).is_none_or(|f| f.names_by_pick || one_face(f));
             marked.by_pick.retain(|id| settled(*id));
             marked.past_empty.retain(|(id, ..)| settled(*id));
             marked.pieces.retain(|(id, _)| previous.feature(*id).is_none_or(|f| !f.pieces_by_face.is_empty()));
