@@ -313,6 +313,98 @@ fn one_face_made_three_in_a_design_with_configurations_is_named_by_pick() {
     assert_eq!(copies(&s), are(&[("One", 0.0, 10.0), ("Two", 10.0, 10.0), ("Three", 20.0, 20.0)]));
 }
 
+/// The same for an Untrim whose faces were all untrimmed in place, so that it had no copy to name: with
+/// names given in the edit and without.
+#[test]
+fn an_untrim_without_copies_given_some_in_a_design_with_configurations_is_named_by_pick() {
+    for given in [true, false] {
+        let mut s = stair();
+        add_sheet(&mut s);
+        let twice = json!([on_sheet(), {"body": "Sheet", "point": [118, 18, 0]}]);
+        run(&mut s, "surface.untrim", json!({"faces": twice, "outer": true, "in_place": true, "name": "Tops"}));
+        run(&mut s, "config.configure", json!({"params": ["along"]}));
+        run(&mut s, "config.row", json!({"name": "Parted", "values": {"param:along": "0 mm"}}));
+        run(&mut s, "config.row", json!({"name": "Joined", "values": {"param:along": "5 mm"}}));
+        run(&mut s, "config.activate", json!({"row": "Parted"}));
+        assert!(copies(&s).is_empty(), "given {given}");
+        let mut params = json!({"faces": tops(&[0, 1, 2]), "outer": true});
+        if given {
+            params["body_names"] = json!(["One", "Two", "Three"]);
+        }
+        run(&mut s, "timeline.redefine", json!({"feature": "Tops", "command": "surface.untrim", "params": params}));
+        let three = copies(&s);
+        assert_eq!(three.len(), 3, "given {given}: {three:?}");
+        run(&mut s, "config.activate", json!({"row": "Joined"}));
+        assert_eq!(copies(&s), [three[0].clone(), three[2].clone()], "given {given}");
+        run(&mut s, "config.activate", json!({"row": "Parted"}));
+        assert_eq!(copies(&s), three, "given {given}");
+    }
+}
+
+/// Blocks at x = 0 and 20, each with a step (`OpenA`, `OpenB`) that opens it at its floor: the second
+/// is open. An Untrim of both tops, in place where it can, makes one copy, `Top`, and has no name
+/// stored for the second face.
+fn two_blocks_one_open() -> Session {
+    let mut s = Session::default();
+    for (x, name) in [(0, "A"), (20, "B")] {
+        run(&mut s, "solid.box", json!({"corner": [x, 0, 0], "length": 10, "width": 10, "height": 10, "body_name": name}));
+        let open = json!({"body": name, "faces": [[x + 5, 5, 0]], "body_name": format!("Floor{name}"), "name": format!("Open{name}")});
+        run(&mut s, "surface.unstitch", open);
+    }
+    open_block(&mut s, "A", false);
+    s
+}
+
+fn open_block(s: &mut Session, name: &str, open: bool) {
+    run(s, "timeline.suppress", json!({"feature": format!("Open{name}"), "suppressed": !open}));
+}
+
+fn untrim_both(s: &mut Session) {
+    let faces = json!([{"body": "A", "point": [5, 5, 10]}, {"body": "B", "point": [25, 5, 10]}]);
+    run(s, "surface.untrim", json!({"faces": faces, "outer": true, "in_place": true, "body_name": "Top", "name": "Tops"}));
+    assert_eq!(made(s), are(&[("Top", 0.0, 10.0)]));
+    assert_eq!(untrim(s).body_names, ["Top"]);
+}
+
+/// The copies the Untrim makes, told by the feature.
+fn made(s: &Session) -> Vec<(String, f64, f64)> {
+    let state = s.model.state();
+    let id = untrim(s).id;
+    let bodies = state.bodies.iter().filter(|b| b.feature == id && !["A", "B"].contains(&b.name.as_str()));
+    bodies.map(|b| (b.name.clone(), b.body.exact_bounds().unwrap().min)).map(|(name, low)| (name, low.x.round(), low.z.round())).collect()
+}
+
+/// A face that gets its first copy after the names were stored is numbered past a name that a rename
+/// freed.
+#[test]
+fn a_first_copy_made_later_takes_no_name_a_rename_freed() {
+    let mut s = two_blocks_one_open();
+    untrim_both(&mut s);
+    run(&mut s, "solid.box", json!({"corner": [60, 0, 0], "length": 10, "width": 10, "height": 5, "body_name": "Top (2)"}));
+    run(&mut s, "body.rename", json!({"body": "Top (2)", "name": "Lid"}));
+    open_block(&mut s, "B", false);
+    for s in [&s, &reopened(&s)] {
+        assert_eq!(made(s), are(&[("Top", 0.0, 10.0), ("Top (3)", 20.0, 10.0)]));
+    }
+}
+
+/// Nor does it take the name of the face whose copy is missing at that time, where the next number is
+/// another body's: the copy that comes back has its own name.
+#[test]
+fn a_first_copy_made_later_takes_no_name_of_a_missing_copy() {
+    let mut s = two_blocks_one_open();
+    run(&mut s, "solid.box", json!({"corner": [60, 0, 0], "length": 10, "width": 10, "height": 5, "body_name": "Top (2)"}));
+    untrim_both(&mut s);
+    open_block(&mut s, "A", true);
+    assert!(made(&s).is_empty());
+    open_block(&mut s, "B", false);
+    assert_eq!(made(&s), are(&[("Top (3)", 20.0, 10.0)]));
+    open_block(&mut s, "A", false);
+    for s in [&s, &reopened(&s)] {
+        assert_eq!(made(s), are(&[("Top", 0.0, 10.0), ("Top (3)", 20.0, 10.0)]));
+    }
+}
+
 /// Made and changed inside one command, with a sheet untrimmed in place first: the copies keep the names they
 /// had when they were made, given one by one or numbered after the first.
 #[test]

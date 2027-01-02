@@ -19714,6 +19714,14 @@ pub(crate) fn new_name(state: &mut ModelState, f: &Feature, k: usize) -> String 
         && k >= f.body_names.len()
         && let Some(base) = f.numbered_after()
     {
+        if f.names_by_pick && f.untrims_several() {
+            // Nor a name a rename freed (#4957), nor one stored for a face that has no copy now.
+            let stored = |n: &String| f.body_names.iter().any(|name| name.trim() == n);
+            let free = |n: &String| state.body(n).is_none() && !state.reserved_body_names.contains(n) && !stored(n);
+            let tries = state.bodies.len() + state.reserved_body_names.len() + f.body_names.len() + 1;
+            let mut numbered = (k..=k.saturating_add(tries)).map(|i| disambiguated_body_name(base, i.saturating_add(1)));
+            return numbered.find(free).unwrap_or_else(|| unique_body_name(state, base));
+        }
         let n = format!("{base} ({})", k.saturating_add(1));
         return if state.body(&n).is_none() { n } else { unique_body_name(state, base) };
     }
