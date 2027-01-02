@@ -1,0 +1,9 @@
+gate-chk|root|cargo check --workspace --all-targets
+schema-new|root|cargo test -p solidcraft-engine --test integration -- strict_keeps_todays_errors
+schema|root|cargo test -p solidcraft-engine --test integration -- unit::schema
+pre|root|cargo test -p solidcraft-ui-egui --lib -- match_surface preselect --skip a_right_click_confirms_an_axis_edit_whose_references_have_no_chip
+doc|root|cargo test -p solidcraft-doc --lib -- format:: feature_walk mirror_plane
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets -- -D warnings
+sc-clip|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+stub|root|cargo xtask kernel-stub
+stub-chk|root|cargo check -p solidcraft-kernel -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --no-default-features --tests --locked
