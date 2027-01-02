@@ -1402,18 +1402,22 @@ pub(crate) struct NameMarks {
     /// Features that counted their bodies, with one for each pick
     /// ([`Session::counted_with_a_body_per_pick`]).
     by_pick: Vec<u64>,
+    /// Untrims of several faces that counted their copies while some picks make none, each with the
+    /// copies' names and the slots of those picks ([`Session::counted_past_empty_slots`]).
+    past_empty: Vec<(u64, Vec<String>, Vec<usize>)>,
     /// `Feature::pieces_by_face` of each Unstitch of a whole body that doesn't say so yet.
     pieces: Vec<(u64, Vec<solidcraft_doc::PieceOfFace>)>,
 }
 
 impl NameMarks {
     fn is_empty(&self) -> bool {
-        self.by_pick.is_empty() && self.pieces.is_empty()
+        self.by_pick.is_empty() && self.past_empty.is_empty() && self.pieces.is_empty()
     }
 
     /// The features they are of.
     fn features(&self) -> Vec<u64> {
-        self.by_pick.iter().copied().chain(self.pieces.iter().map(|(id, _)| *id)).collect()
+        let past_empty = self.past_empty.iter().map(|(id, ..)| *id);
+        self.by_pick.iter().copied().chain(past_empty).chain(self.pieces.iter().map(|(id, _)| *id)).collect()
     }
 }
 
@@ -2988,6 +2992,13 @@ fn same_but_for_an_edits_start(a: &Document, b: &Document, marked: &NameMarks) -
     for id in &marked.by_pick {
         if let Some(f) = a.feature_mut(*id) {
             f.names_by_pick = false;
+        }
+    }
+    for (id, ..) in &marked.past_empty {
+        if let Some((f, was)) = a.feature_mut(*id).zip(b.feature(*id)) {
+            f.names_by_pick = false;
+            f.body_names.clone_from(&was.body_names);
+            f.requested_body_names.clone_from(&was.requested_body_names);
         }
     }
     for (id, _) in &marked.pieces {
@@ -6366,12 +6377,14 @@ impl Session {
     }
 
     /// The Untrims of several faces that count their copies while some of their picks make none, each
-    /// with the slots of those ([`solidcraft_doc::Feature::name_copies_by_pick`]).
-    fn counted_past_empty_slots(&self) -> Vec<(u64, Vec<usize>)> {
+    /// with the copies' names and the slots of those ([`solidcraft_doc::Feature::name_copies_by_pick`]).
+    fn counted_past_empty_slots(&self) -> Vec<(u64, Vec<String>, Vec<usize>)> {
         self.built_counting()
-            .map(|(f, r, made)| (f, made, r.state.pattern_left_out(f.id)))
-            .filter(|(f, made, left_out)| f.counts_past_empty_slots(*made, left_out))
-            .map(|(f, _, left_out)| (f.id, left_out.to_vec()))
+            .filter(|(f, r, made)| f.counts_past_empty_slots(*made, r.state.pattern_left_out(f.id)))
+            .map(|(f, r, _)| {
+                let made = r.state.bodies.iter().filter(|b| b.feature == f.id && !b.kept_removed).map(|b| b.name.clone());
+                (f.id, made.collect(), r.state.pattern_left_out(f.id).to_vec())
+            })
             .collect()
     }
 
@@ -6394,7 +6407,7 @@ impl Session {
 
     /// What can be stored now so that bodies keep their names ([`Session::mark_names`]).
     pub(crate) fn name_marks(&self) -> NameMarks {
-        NameMarks { by_pick: self.counted_with_a_body_per_pick(), pieces: self.pieces_of_faces() }
+        NameMarks { by_pick: self.counted_with_a_body_per_pick(), past_empty: self.counted_past_empty_slots(), pieces: self.pieces_of_faces() }
     }
 
     /// What an edit about to run stores first ([`Session::mark_names`]): the bodies it
@@ -6438,6 +6451,11 @@ impl Session {
                 f.names_by_pick = true;
             }
         }
+        for (id, made, left_out) in &marks.past_empty {
+            if let Some(f) = doc.feature_mut(*id) {
+                f.name_copies_by_pick(made, left_out);
+            }
+        }
         for (id, pieces) in &marks.pieces {
             if let Some(f) = doc.feature_mut(*id) {
                 f.pieces_by_face.clone_from(pieces);
@@ -6466,23 +6484,19 @@ impl Session {
             return;
         }
         let mut marked = self.name_marks();
-        let mut past_empty = self.counted_past_empty_slots();
         if !self.doc.configs.rows.is_empty() {
-            marked.by_pick.retain(|id| previous.feature(*id).is_none_or(|f| f.names_by_pick));
-            past_empty.retain(|(id, _)| previous.feature(*id).is_none_or(|f| f.names_by_pick));
+            // An Untrim that had one face had no mark to have: several are named by pick from the start.
+            let one_face = |f: &solidcraft_doc::Feature| matches!(f.kind, solidcraft_doc::FeatureKind::SurfaceUntrim { .. }) && !f.untrims_several();
+            let settled = |id: u64| previous.feature(id).is_none_or(|f| f.names_by_pick || one_face(f));
+            marked.by_pick.retain(|id| settled(*id));
+            marked.past_empty.retain(|(id, ..)| settled(*id));
             marked.pieces.retain(|(id, _)| previous.feature(*id).is_none_or(|f| !f.pieces_by_face.is_empty()));
         }
-        if marked.is_empty() && past_empty.is_empty() {
+        if marked.is_empty() {
             return;
         }
-        let features: Vec<u64> = marked.features().into_iter().chain(past_empty.iter().map(|(id, _)| *id)).collect();
-        let keep = self.model.pinned_prefix(&self.doc, &features);
+        let keep = self.model.pinned_prefix(&self.doc, &marked.features());
         self.mark_names(&marked);
-        for (id, left_out) in &past_empty {
-            if let Some(f) = self.doc_mut().feature_mut(*id) {
-                f.name_copies_by_pick(left_out);
-            }
-        }
         // By pick or counted, the bodies have the same names: no result changes, so none is evaluated.
         self.model.refingerprint_shared(&self.doc, keep);
         self.names_pinned = Some((self.doc.clone(), Arc::downgrade(&self.model.state())));

@@ -7048,7 +7048,7 @@ fn names_by_face(s: &Session, before: &solidcraft_doc::ModelState, old: &Feature
         let place = was.iter().enumerate().position(|(at, pick)| !places.contains(&Some(at)) && same(pick));
         places.push(place);
     }
-    if now.len() >= was.len() && places.iter().take(was.len()).enumerate().all(|(at, place)| *place == Some(at)) {
+    if now.len() == was.len() && places.iter().enumerate().all(|(at, place)| *place == Some(at)) {
         return NamesByProfile::Stay;
     }
     let mut fresh = fresh_body_names(s, before, old.id, solidcraft_doc::disambiguated_body_name_base(first).unwrap_or(first));
@@ -7067,6 +7067,18 @@ fn names_by_face(s: &Session, before: &solidcraft_doc::ModelState, old: &Feature
     let asked: Vec<String> = places.iter().map(|place| place.map(|at| stored(&old.requested_body_names, at)).unwrap_or_default()).collect();
     let gone = old.body_names.iter().enumerate().filter(|(at, n)| !n.trim().is_empty() && !places.contains(&Some(*at)));
     NamesByProfile::Move { names: Feature::requests(&names), requests: Feature::requests(&asked), gone: gone.map(|(_, n)| n.clone()).collect() }
+}
+
+/// Whether an edit of Untrim `old` to `new` that gives the names `asked` picks the same faces and gives the
+/// names it has or was given before, empty slots aside: each then stays with its face, also while another
+/// face has no copy.
+fn names_its_copies_again(s: &Session, before: &solidcraft_doc::ModelState, old: &Feature, new: &Feature, asked: &[String]) -> bool {
+    let filled = |names: &[String]| -> Vec<String> { names.iter().filter(|n| !n.trim().is_empty()).cloned().collect() };
+    old.names_by_pick
+        && old.untrims_several()
+        && new.untrims_several()
+        && [&old.requested_body_names, &old.body_names].iter().any(|names| filled(names) == filled(asked))
+        && matches!(names_by_face(s, before, old, new), NamesByProfile::Stay)
 }
 
 /// Names for the bodies an edit of feature `id` makes anew, numbered on from `base`, each time another:
@@ -8607,6 +8619,7 @@ fn redefine(s: &mut Session, p: &Value, named: Option<&Feature>) -> Result<Value
         std::collections::HashMap::new()
     };
     let names_given = params.get("body_name").is_some() || params.get("body_names").is_some();
+    let names_given = names_given && !names_its_copies_again(s, &model_before, &old, &new, &asked_body_names(&params));
     // A ruled joint plate keeps what its command can't be told (design 6.6): edited with the same
     // set, company set and bolt, it keeps the snapshot it stores, so a later edition of a built-in
     // set doesn't change it, and under Warn only a bolt's hole set through `timeline.edit` (Enforce

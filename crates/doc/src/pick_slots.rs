@@ -179,10 +179,12 @@ impl Feature {
         self.untrims_several() && made > 0 && !left_out.is_empty() && self.makes_a_body_per_pick(made.saturating_add(left_out.len()))
     }
 
-    /// Name this Untrim's copies by pick from now on, with the picks `left_out` making none: the
-    /// names stored one after another go to the slots of the picks they are of, so no copy's changes.
-    pub fn name_copies_by_pick(&mut self, left_out: &[usize]) {
+    /// Name this Untrim's copies by pick from now on, with the picks `left_out` making none: the names
+    /// the copies have, `made`, go to the slots of the picks they are of, and so do those asked for.
+    pub fn name_copies_by_pick(&mut self, made: &[String], left_out: &[usize]) {
         self.names_by_pick = true;
+        let past_made = self.body_names.iter().skip(made.len()).cloned();
+        self.body_names = made.iter().cloned().chain(past_made).collect();
         let slots = self.body_name_slots_left_out(self.body_names.len().max(self.requested_body_names.len()), left_out);
         for names in [&mut self.body_names, &mut self.requested_body_names] {
             let counted = std::mem::take(names);

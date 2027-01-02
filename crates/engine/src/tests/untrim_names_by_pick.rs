@@ -68,6 +68,18 @@ fn tops(picks: &[usize]) -> Vec<Value> {
     picks.iter().map(|k| top(*k)).collect()
 }
 
+/// A square sheet, `Sheet`, at x = 100.
+fn add_sheet(s: &mut Session) {
+    run(s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));
+    run(s, "sketch.rectangle.two_point", json!({"p0": [100, 0], "p1": [120, 20]}));
+    run(s, "sketch.finish", json!({}));
+    run(s, "surface.patch", json!({"sketch": "Outline", "body_name": "Sheet"}));
+}
+
+fn on_sheet() -> Value {
+    json!({"body": "Sheet", "point": [102, 2, 0]})
+}
+
 /// The stair's second top becomes one with the first: the copy of the third stays `Top (3)`, lifted by
 /// the Move on it, and its pattern and a new name stay on it. The same in the design opened again, and
 /// with all three there again. Undo takes each step back.
@@ -104,11 +116,8 @@ fn a_face_that_joins_another_leaves_the_later_copies_their_names() {
 #[test]
 fn a_sheet_untrimmed_in_place_takes_none_of_the_copies_names() {
     let mut s = stair();
-    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));
-    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [100, 0], "p1": [120, 20]}));
-    run(&mut s, "sketch.finish", json!({}));
-    run(&mut s, "surface.patch", json!({"sketch": "Outline", "body_name": "Sheet"}));
-    let faces = |picks: &[usize]| [vec![json!({"body": "Sheet", "point": [102, 2, 0]})], tops(picks)].concat();
+    add_sheet(&mut s);
+    let faces = |picks: &[usize]| [vec![on_sheet()], tops(picks)].concat();
     let params = json!({"faces": faces(&[0, 1, 2]), "outer": true, "in_place": true, "body_names": ["A", "B", "C"], "name": "Tops"});
     run(&mut s, "surface.untrim", params);
     let three = are(&[("A", 0.0, 10.0), ("B", 10.0, 10.0), ("C", 20.0, 20.0)]);
@@ -163,6 +172,7 @@ fn faces_picked_in_another_order_keep_their_names() {
             ("0 mm", vec![2, 1, 0]),
             ("0 mm", vec![3, 2, 0]),
             ("0 mm", vec![0, 3, 1, 2]),
+            ("0 mm", vec![0, 1, 2, 3]),
             ("5 mm", vec![0, 2]),
             ("5 mm", vec![2, 0, 3]),
         ] {
@@ -197,6 +207,128 @@ fn faces_picked_in_another_order_keep_their_names() {
             run(&mut s, "edit.undo", json!({}));
             assert_eq!(copies(&s), before, "{what}");
         }
+    }
+}
+
+/// Edits that give the names again, as they were asked for or as they are stored, with the same faces and
+/// another option: each copy keeps its name while the second face has none, and with a sheet untrimmed in
+/// place first, whose slot is empty from the start.
+#[test]
+fn names_given_again_stay_with_their_faces() {
+    for (sheet, names, again) in [
+        (false, json!({"body_name": "Top"}), json!({"body_name": "Top"})),
+        (false, json!({"body_name": "Top"}), json!({"body_names": ["Top", "Top (2)", "Top (3)"]})),
+        (false, json!({"body_names": ["Top", "Top (2)", "Top (3)"]}), json!({"body_names": ["Top", "Top (2)", "Top (3)"]})),
+        (true, json!({"body_name": "Top"}), json!({"body_name": "Top"})),
+        (true, json!({"body_names": ["Top", "Top (2)", "Top (3)"]}), json!({"body_names": ["", "Top", "Top (2)", "Top (3)"]})),
+    ] {
+        for along in ["0 mm", "5 mm"] {
+            let what = format!("sheet {sheet}, {names}, then {again}, along {along}");
+            let mut s = stair();
+            add_sheet(&mut s);
+            let faces = if sheet { [vec![on_sheet()], tops(&[0, 1, 2])].concat() } else { tops(&[0, 1, 2]) };
+            let params = |outer: Value, names: &Value| {
+                let mut params = json!({"faces": faces, "outer": outer, "in_place": true});
+                params.as_object_mut().unwrap().extend(names.as_object().unwrap().clone());
+                params
+            };
+            let mut made = params(json!(true), &names);
+            made["name"] = json!("Tops");
+            run(&mut s, "surface.untrim", made);
+            run(&mut s, "solid.move", json!({"bodies": ["Top (3)"], "translate": [0, 0, 7], "name": "Lift"}));
+            move_groove(&mut s, along);
+            let (before, stored) = (copies(&s), untrim(&s).body_names.clone());
+            assert!(before.contains(&("Top (3)".to_string(), 20.0, 27.0)), "{what}: {before:?}");
+            let params = params(json!("full"), &again);
+            run(&mut s, "timeline.redefine", json!({"feature": "Tops", "command": "surface.untrim", "params": params}));
+            assert_eq!(failing(&s), Vec::<String>::new(), "{what}");
+            assert_eq!((copies(&s), &untrim(&s).body_names), (before, &stored), "{what}");
+            move_groove(&mut s, "0 mm");
+            assert_eq!(copies(&s), are(&[("Top", 0.0, 10.0), ("Top (2)", 10.0, 10.0), ("Top (3)", 20.0, 27.0)]), "{what}");
+        }
+    }
+}
+
+/// A face added after the others gets neither the name of one taken off before nor that of a later body:
+/// the steps on those don't act on it.
+#[test]
+fn a_face_added_last_gets_a_name_no_body_has_or_had() {
+    for by_window in [true, false] {
+        let pick = |s: &mut Session, picks: &[usize]| {
+            let faces = tops(picks);
+            if by_window {
+                let params = json!({"faces": faces, "outer": true});
+                run(s, "timeline.redefine", json!({"feature": "Tops", "command": "surface.untrim", "params": params}));
+            } else {
+                run(s, "timeline.edit", json!({"feature": "Tops", "set": {"face": faces[0], "additional_faces": faces[1..]}}));
+            }
+        };
+        let name_at = |s: &Session, x: f64| copies(s).into_iter().find(|(_, at, _)| *at == x).unwrap().0;
+        let start = |later: bool| {
+            let mut s = stair();
+            run(&mut s, "solid.box", json!({"corner": [40, 0, 0], "length": 10, "width": 10, "height": 5, "body_name": "Far"}));
+            run(&mut s, "surface.untrim", json!({"faces": tops(&[0, 1]), "outer": true, "body_name": "Top", "name": "Tops"}));
+            if later {
+                let block = json!({"corner": [60, 0, 0], "length": 10, "width": 10, "height": 5, "body_name": "Top (3)"});
+                run(&mut s, "solid.box", block);
+            }
+            s
+        };
+        // The third face taken off again, with the name its copy had.
+        let mut s = start(false);
+        pick(&mut s, &[0, 1, 2]);
+        let gone = name_at(&s, 20.0);
+        pick(&mut s, &[0, 1]);
+        pick(&mut s, &[0, 1, 3]);
+        assert_ne!(name_at(&s, 40.0), gone, "by window {by_window}");
+        // A later block with the name that comes next.
+        let mut s = start(true);
+        pick(&mut s, &[0, 1, 2]);
+        assert_ne!(name_at(&s, 20.0), "Top (3)", "by window {by_window}");
+        let block = s.model.state().body("Top (3)").map(|b| b.body.is_surface());
+        assert_eq!(block, Some(false), "by window {by_window}");
+    }
+}
+
+/// In a design with configurations, an Untrim of one face edited to three with names given names its
+/// copies by pick as one made there does.
+#[test]
+fn one_face_made_three_in_a_design_with_configurations_is_named_by_pick() {
+    let mut s = stair();
+    run(&mut s, "surface.untrim", json!({"faces": tops(&[0]), "outer": true, "body_name": "One", "name": "Tops"}));
+    run(&mut s, "config.configure", json!({"params": ["along"]}));
+    run(&mut s, "config.row", json!({"name": "Parted", "values": {"param:along": "0 mm"}}));
+    run(&mut s, "config.row", json!({"name": "Joined", "values": {"param:along": "5 mm"}}));
+    run(&mut s, "config.activate", json!({"row": "Parted"}));
+    let params = json!({"faces": tops(&[0, 1, 2]), "outer": true, "body_names": ["One", "Two", "Three"]});
+    run(&mut s, "timeline.redefine", json!({"feature": "Tops", "command": "surface.untrim", "params": params}));
+    assert!(untrim(&s).names_by_pick);
+    run(&mut s, "config.activate", json!({"row": "Joined"}));
+    assert_eq!(copies(&s), are(&[("One", 0.0, 10.0), ("Three", 20.0, 20.0)]));
+    run(&mut s, "config.activate", json!({"row": "Parted"}));
+    assert_eq!(copies(&s), are(&[("One", 0.0, 10.0), ("Two", 10.0, 10.0), ("Three", 20.0, 20.0)]));
+}
+
+/// Made and changed inside one command, with a sheet untrimmed in place first: the copies keep the names they
+/// had when they were made, given one by one or numbered after the first.
+#[test]
+fn copies_made_and_changed_in_one_command_keep_their_names() {
+    for (names, third) in [(json!(["A", "B", "C"]), "C"), (json!(["A"]), "A (3)")] {
+        let mut s = stair();
+        add_sheet(&mut s);
+        let faces = [vec![on_sheet()], tops(&[0, 1, 2])].concat();
+        {
+            // As a plugin runs its commands.
+            let (_inside, _) = crate::frames::Nested::enter("plugin.run");
+            let params = json!({"faces": faces, "outer": true, "in_place": true, "body_names": names, "name": "Tops"});
+            run(&mut s, "surface.untrim", params);
+            move_groove(&mut s, "5 mm");
+            run(&mut s, "solid.move", json!({"bodies": [third], "translate": [0, 0, 7], "name": "Lift"}));
+        }
+        assert_eq!(copies(&s), are(&[("A", 0.0, 10.0), (third, 20.0, 27.0)]));
+        move_groove(&mut s, "0 mm");
+        assert_eq!(copies(&s).len(), 3);
+        assert!(copies(&s).contains(&(third.to_string(), 20.0, 27.0)));
     }
 }
 
