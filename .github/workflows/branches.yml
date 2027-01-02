@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"j46658","sha":"9b82241c3e10b8d0dac0a426d49d72ae5843b287","rows":["gate-chk","gate-sc","stub","ks","doc","eng","integ","ui","ops","fmt"]}]
+        include: [{"run":"ring8","sha":"5f7d464526f5d1f6dd843013845cd911086159c6","rows":["fmt","fmt-sc","gate-chksc","gate-chk","net-sc","ops-sc","ks","eng","integ","sc-clip","clip","panic"]},{"run":"ring8c","sha":"5f7d464526f5d1f6dd843013845cd911086159c6","rows":["gate-cli","cli-old","compare","hand"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -89,6 +89,14 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[9] }}
         working-directory: src
         run: $ROW 9
+      - name: ${{ matrix.rows[10] }}
+        if: ${{ !cancelled() && matrix.rows[10] }}
+        working-directory: src
+        run: $ROW 10
+      - name: ${{ matrix.rows[11] }}
+        if: ${{ !cancelled() && matrix.rows[11] }}
+        working-directory: src
+        run: $ROW 11
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
