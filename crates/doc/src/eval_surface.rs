@@ -6073,10 +6073,14 @@ fn side_comes_away(part: &kernel::SidePart, sheet: &str, beside: &str) -> String
 }
 
 /// What a Surface Extend says of a tangent extension that could not run off flat and follows
-/// the surface instead (#31971); nothing of another note.
+/// the surface instead (#31971), or that took only a piece of its side (#47172); nothing of another
+/// note.
 fn tangent_bends(n: &kernel::ExtendNote) -> Option<String> {
     match n {
         kernel::ExtendNote::TangentFollowsSurface => Some(format!("Surface Extend: {}.", kernel::TANGENT_FOLLOWS_THE_SURFACE)),
+        kernel::ExtendNote::PartOfSide { at } => Some(format!(
+            "Surface Extend: the side picked at {at} is in several pieces, and only the one picked could be extended; the extension ends in a step there"
+        )),
         _ => None,
     }
 }

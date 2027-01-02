@@ -1,0 +1,1 @@
+offset: a tangent extension of a side that an earlier extension lengthened takes the whole side, with the part that was added, and two sides at a corner run off flat one after the other (#47172)

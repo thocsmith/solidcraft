@@ -529,8 +529,12 @@ fn extend_picked(
 ///    face, as natural grows it;
 /// 2. where it bends across them, the flat run-off built from the edges themselves: the law strip
 ///    at 0° (tangent to the surface, square to the edge), sewn on: one strip for each chain of the
-///    picked edges, as a sheet's two opposite ends are two chains (#38598);
-/// 3. where no such strip can be built (strips off a corner whose far edges don't meet), the trim
+///    picked edges, as a sheet's two opposite ends are two chains (#38598). A side an earlier
+///    extension left in several pieces is taken whole, whichever piece is picked
+///    ([`whole_sides`], #47172);
+/// 3. where the sides picked meet at a corner whose strips don't, and the first of them grows on
+///    the surface, one side after another ([`one_side_after_another`], #47172);
+/// 4. where no such strip can be built (strips off a corner whose far edges don't meet), the trim
 ///    grown along the surface, as it was before tangent ran off flat, so a design that built then
 ///    still builds: [`ExtendNote::TangentFollowsSurface`] says it bends.
 ///
@@ -564,11 +568,323 @@ fn tangent_run_off(
     if straight_across(record, picked, reach, far_tolerance(body.size(), reach))? {
         return grown(notes);
     }
-    flat_off_each_chain(body, at, record, picked, opts.limit).map(alone).or_else(|_| {
-        let out = grown(notes)?;
-        notes.push(ExtendNote::TangentFollowsSurface);
+    let (sides, more) = whole_sides(body, record, at, picked);
+    let strips = flat_off_each_chain(body, &sides, record, &more, opts.limit).or_else(|e| {
+        // (a side that builds only in part builds as it did, and says so)
+        if more.len() == picked.len() {
+            return Err(e);
+        }
+        let out = flat_off_each_chain(body, at, record, picked, opts.limit)?;
+        notes.push(ExtendNote::PartOfSide { at: at.first().copied().unwrap_or(Vec3::ZERO) });
         Ok(out)
-    })
+    });
+    if let Ok(out) = strips {
+        return Ok(alone(out));
+    }
+    if let ExtendLimit::Distance(d) = opts.limit
+        && let Some(out) = one_side_after_another(body, at, picked, d, opts, notes)?
+    {
+        return Ok(alone(out));
+    }
+    let out = grown(notes)?;
+    notes.push(ExtendNote::TangentFollowsSurface);
+    Ok(out)
+}
+
+/// The sides of `body` (whose record is `r`) the edges `picked` lie on, each whole: a pick on
+/// every piece of each, the given picks `at` first, and the pieces with their faces. Where nothing
+/// else belongs to them, or it can't be told, the picks as they are.
+///
+/// A flat extension of one side carries a bent side beside it on by a straight edge of its own, and
+/// ends its moved edge in one where the sides lean away from it, so a side can be several edges that
+/// run on smoothly into each other ([`carried_on`]). Across the smooth seam of two faces a side goes on
+/// as it does for every other extension ([`grown`]).
+fn whole_sides(body: &Body, r: &brep::Brep, at: &[Vec3], picked: &[(usize, usize)]) -> (Vec<Vec3>, Vec<(usize, usize)>) {
+    let pieces = || -> Result<BTreeSet<(usize, usize)>> {
+        let mut all: BTreeSet<(usize, usize)> = picked.iter().copied().collect();
+        loop {
+            let mut todo: Vec<(usize, usize)> = all.iter().copied().collect();
+            if body.face_count() > 1 {
+                let over_seams = grown(body, r, &todo)?.faces;
+                todo.extend(over_seams.into_iter().flat_map(|(f, edges)| edges.into_iter().map(move |e| (e, f))));
+            }
+            for (e, f) in todo.clone() {
+                todo.extend(carried_on(r, f, e)?.into_iter().map(|e| (e, f)));
+            }
+            let before = all.len();
+            all.extend(todo);
+            if all.len() == before || all.len() > MAX_PICKS {
+                return Ok(all);
+            }
+        }
+    };
+    let as_picked = || (at.to_vec(), picked.to_vec());
+    let Ok(all) = pieces() else { return as_picked() };
+    let (mut points, mut edges) = as_picked();
+    for (e, f) in all {
+        if edges.iter().any(|(had, _)| *had == e) {
+            continue;
+        }
+        let Ok(middle) = edge_middle(r, e) else { return as_picked() };
+        points.push(middle);
+        edges.push((e, f));
+    }
+    (points, edges)
+}
+
+/// How far two edges' tangents may part (the sine of the angle) where one runs on into the other.
+const RUNS_ON: f64 = 1e-4;
+
+/// The edges of face `f`'s outline beside its edge `e` that are `e`'s own side carried on by an
+/// earlier flat extension, or the side they carry on. Told by what such an extension leaves and
+/// nothing else has: the surface runs on flat past a line where it was joined ([`joint_lines`]), and
+/// - a bent side of the old surface ends on that line and a straight edge past it runs on from it, or
+/// - the moved edge, past the line, runs on into an edge that ends at the corner with a straight side
+///   which comes from the line.
+///
+/// An outline that is smooth for any other reason (a line running into an arc) is left as it is.
+fn carried_on(r: &brep::Brep, f: usize, e: usize) -> Result<Vec<usize>> {
+    let face = r.faces.get(f).ok_or_else(|| failed("topology", format!("no face {f}")))?;
+    let joints = joint_lines(face.parameters());
+    if joints.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (edges, i) = in_outer_loop(r, f, e)?;
+    let n = edges.len();
+    if n < 4 {
+        return Ok(Vec::new());
+    }
+    let side = |k: usize| edges.get(k % n).and_then(|u| Side::read(r, u)).ok_or_else(|| failed("topology", "an edge of the outline cannot be read"));
+    let mut out = Vec::new();
+    // the edge next to it either way round, and the one past that
+    for step in [1, n - 1] {
+        let (this, next, past) = (side(i)?, side(i + step)?, side(i + 2 * step)?);
+        let (this, next, past) = if step == 1 { (this, next, past) } else { (this.back(), next.back(), past.back()) };
+        // (the one before it that way, for the same read from the other piece)
+        let before = side(i + n - step)?;
+        let before = if step == 1 { before } else { before.back() };
+        if !this.runs_on_into(&next) {
+            continue;
+        }
+        let carries = joints.iter().any(|line| {
+            let bent_then_straight = |a: &Side, b: &Side| !a.straight && b.straight && line.is_on(a.uv.end) && line.parts(a, b);
+            bent_then_straight(&this, &next)
+                || bent_then_straight(&next.back(), &this.back())
+                || (line.beyond(&this)
+                    && line.beyond(&next)
+                    && (next.corner_with_a_side_from(&past, line) || this.back().corner_with_a_side_from(&before.back(), line)))
+        });
+        if let (true, Some(u)) = (carries, edges.get((i + step) % n)) {
+            out.push(u.edge as usize);
+        }
+    }
+    Ok(out)
+}
+
+/// One edge of a face's outline as its loop runs along it.
+#[derive(Clone)]
+struct Side {
+    /// The unit tangents it leaves its start and arrives at its end with.
+    way: Run<Vec3>,
+    /// Its place in the surface's parameters, at its start, its middle and its end.
+    uv: Run<[f64; 2]>,
+    straight: bool,
+}
+
+/// A value at the start, the middle and the end of an edge.
+#[derive(Clone, Copy)]
+struct Run<T> {
+    start: T,
+    middle: T,
+    end: T,
+}
+
+impl Side {
+    fn read(r: &brep::Brep, u: &brep::OrientedEdge) -> Option<Side> {
+        let edge = r.edges.get(u.edge as usize)?;
+        let curve = ExactCurve::read(edge.parameters()).ok()?;
+        let read = |fraction: f64| {
+            let (p, along) = curve.at(edge.interval, fraction)?;
+            let [a, z] = edge.interval;
+            let uv = solidcore_ops::pcurve::eval(&u.pcurve, if fraction == 1.0 { z } else { a + (z - a) * fraction })?;
+            Some((p, along.normalized()?, uv))
+        };
+        let ((from, w0, uv0), (_, wm, uvm), (to, w1, uv1)) = (read(0.0)?, read(0.5)?, read(1.0)?);
+        let chord = (to - from).normalized()?;
+        let straight = [0.0, 0.25, 0.5, 0.75, 1.0].into_iter().all(|t| read(t).is_some_and(|(_, way, _)| way.cross(chord).len() <= RUNS_ON * 1e-1));
+        let side = Side { way: Run { start: w0, middle: wm, end: w1 }, uv: Run { start: uv0, middle: uvm, end: uv1 }, straight };
+        Some(if u.forward { side } else { side.back() })
+    }
+
+    /// The same edge run along the other way.
+    fn back(&self) -> Side {
+        let Run { start, middle, end } = self.way;
+        let uv = Run { start: self.uv.end, middle: self.uv.middle, end: self.uv.start };
+        Side { way: Run { start: -end, middle: -middle, end: -start }, uv, straight: self.straight }
+    }
+
+    /// Whether it runs on smoothly into `next`, which starts where it ends.
+    fn runs_on_into(&self, next: &Side) -> bool {
+        self.way.end.dot(next.way.start) > 0.0 && self.way.end.cross(next.way.start).len() <= RUNS_ON
+    }
+
+    /// Whether it ends at a corner with `side`, a straight one that comes from the line `line` or from
+    /// the other side of it.
+    fn corner_with_a_side_from(&self, side: &Side, line: &JointLine) -> bool {
+        !self.runs_on_into(side) && side.straight && !line.is_past(side.uv.end)
+    }
+}
+
+/// A line of a surface's parameters across which an extension was joined on: `u` or `v` (`way` 0 or 1)
+/// at `at`, with the extension on the side `high` of it.
+struct JointLine {
+    way: usize,
+    at: f64,
+    high: bool,
+    /// How near a parameter is to be on it.
+    on: f64,
+}
+
+impl JointLine {
+    /// How far past the line `uv` lies, on the extension's side of it.
+    fn past(&self, uv: [f64; 2]) -> f64 {
+        let x = if self.way == 0 { uv[0] } else { uv[1] };
+        if self.high { x - self.at } else { self.at - x }
+    }
+
+    fn is_past(&self, uv: [f64; 2]) -> bool {
+        self.past(uv) > self.on
+    }
+
+    fn is_on(&self, uv: [f64; 2]) -> bool {
+        self.past(uv).abs() <= self.on
+    }
+
+    /// Whether `old` lies on the old surface and `new` on the extension.
+    fn parts(&self, old: &Side, new: &Side) -> bool {
+        self.past(old.uv.middle) < -self.on && self.is_past(new.uv.middle)
+    }
+
+    /// Whether `side` lies on the extension.
+    fn beyond(&self, side: &Side) -> bool {
+        [side.uv.start, side.uv.middle, side.uv.end].into_iter().all(|uv| self.is_past(uv))
+    }
+}
+
+/// The outermost joint lines of `s`, two a parameter at the most: the first and the last knot within
+/// it that the surface is no more than continuous across by its form (a knot as many times as its
+/// degree), as an extension's joint is. None on a surface that is no spline.
+fn joint_lines(s: &brep::Surface) -> Vec<JointLine> {
+    let (u, v, rows, columns) = match s {
+        brep::Surface::Spline { u_knots, v_knots, points } => (u_knots, v_knots, points.len(), points.first().map_or(0, Vec::len)),
+        brep::Surface::RationalSpline { u_knots, v_knots, homogeneous } => {
+            (u_knots, v_knots, homogeneous.len(), homogeneous.first().map_or(0, Vec::len))
+        }
+        _ => return Vec::new(),
+    };
+    let mut out = Vec::new();
+    for (way, knots, count) in [(0, u, rows), (1, v, columns)] {
+        let Some(degree) = knots.len().checked_sub(count + 1) else { continue };
+        let (Some(&lo), Some(&hi)) = (knots.get(degree), knots.get(count)) else { continue };
+        let on = 1e-6 * (hi - lo);
+        let joint = |at: &f64| *at > lo && *at < hi && knots.iter().filter(|k| *k == at).count() >= degree;
+        out.extend(knots.iter().copied().find(joint).map(|at| JointLine { way, at, high: false, on }));
+        out.extend(knots.iter().rev().copied().find(joint).map(|at| JointLine { way, at, high: true, on }));
+    }
+    out
+}
+
+/// The sides `picked` of a one-face `body` extended by `distance` Tangent one after another, in their
+/// order, each on the sheet the ones before it left: two sides that meet at a corner, whose flat strips
+/// off the sheet as it is would not. `None` where the first side is not grown on the surface itself (a
+/// sheet trimmed already is extended as it always was), or a later one can't be extended.
+///
+/// A side is followed by where its edges come from: those of the picked edge, and the new ones that run
+/// on from them, which no other edge of `body` became ([`side_now`]).
+fn one_side_after_another(
+    body: &Body,
+    at: &[Vec3],
+    picked: &[(usize, usize)],
+    distance: f64,
+    opts: &ExtendOptions,
+    notes: &mut Vec<ExtendNote>,
+) -> Result<Option<Body>> {
+    let mut sides: Vec<(Vec3, usize)> = Vec::new();
+    for (p, (e, _)) in at.iter().zip(picked) {
+        if !sides.iter().any(|(_, had)| had == e) {
+            sides.push((*p, *e));
+        }
+    }
+    let Some((&(first, edge), later)) = sides.split_first() else { return Ok(None) };
+    if body.face_count() != 1 || later.is_empty() {
+        return Ok(None);
+    }
+    let limit = ExtendLimit::Distance(distance);
+    let mut said = Vec::new();
+    let counts = record::counts(&[body]);
+    let mut extend = |on: &Body, at: &[Vec3], first: bool| -> Result<Option<Body>> {
+        let built = if first {
+            // (an edge trimmed within its surface is refused here, and is no first side)
+            continued(on, at, &[(edge, 0)], distance, opts.mode, true).map_err(KernelError::from).and_then(|(out, _, free, notes, _)| {
+                crosses_nothing_now(&out, &free)?;
+                said.extend(runs_back_through_nothing(on, &out, &[(edge, 0)], opts.mode, halts)?);
+                said.extend(notes);
+                Ok(out)
+            })
+        } else {
+            let opts = ExtendOptions { limit, ..*opts };
+            extend_picked(on, at, &opts, Beside::Stops, None, &mut said).map(|(out, _)| out)
+        };
+        match built {
+            Ok(out) => Ok(Some(out)),
+            Err(e) if halts(&e) => Err(e),
+            Err(_) => Ok(None),
+        }
+    };
+    let Some(mut now) = extend(body, &[first], true)? else { return Ok(None) };
+    for &(_, e) in later {
+        let Ok(points) = side_now(&now, e) else { return Ok(None) };
+        if points.is_empty() {
+            return Ok(None);
+        }
+        let Some(next) = extend(&now, &points, false)? else { return Ok(None) };
+        now = record::after(next, &now, &counts);
+    }
+    notes.extend(said);
+    Ok(Some(now))
+}
+
+/// A pick on each edge that the side `e` of the body `now` was made from is now: the edges that come
+/// from `e`, and every edge of the outline that runs on smoothly from one of them and comes from no
+/// other edge.
+fn side_now(now: &Body, e: usize) -> Result<Vec<Vec3>> {
+    let r = crate::native::shared_brep_record(now)?;
+    let history = now.history().ok_or_else(|| failed("extend", "the extension has no history"))?;
+    let is_new = |k: usize| history.edges.get(k).is_some_and(|p| !p.origins.iter().any(|o| matches!(o, EdgeOrigin::Edge { .. })));
+    // each edge of the outline with its ends and the way it leaves each of them
+    let outline: Vec<(usize, [(u32, Vec3); 2])> = r
+        .edges
+        .iter()
+        .enumerate()
+        .filter(|(_, edge)| on_an_outline(edge))
+        .filter_map(|(k, edge)| {
+            let c = ExactCurve::read(edge.parameters()).ok()?;
+            let (_, a) = c.at(edge.interval, 0.0)?;
+            let (_, z) = c.at(edge.interval, 1.0)?;
+            let [from, to] = edge.vertices;
+            Some((k, [(from, a.normalized()?), (to, -z.normalized()?)]))
+        })
+        .collect();
+    let mut side: BTreeSet<usize> = edges_from(now, &BTreeSet::from([e]))?;
+    side.retain(|k| outline.iter().any(|(on, _)| on == k));
+    loop {
+        let ends: Vec<(u32, Vec3)> = outline.iter().filter(|(k, _)| side.contains(k)).flat_map(|(_, ends)| *ends).collect();
+        let runs_on = |(v, way): (u32, Vec3)| ends.iter().any(|(at, from)| *at == v && way.dot(*from) < 0.0 && way.cross(*from).len() <= RUNS_ON);
+        let more = outline.iter().find(|(k, ends)| !side.contains(k) && is_new(*k) && ends.iter().any(|end| runs_on(*end)));
+        let Some((k, _)) = more else { break };
+        side.insert(*k);
+    }
+    side.into_iter().map(|k| edge_middle(&r, k)).collect()
 }
 
 /// Stations along each picked edge where [`straight_across`] reads the surface's bending.

@@ -52,6 +52,7 @@
 //!
 //! Deviations: none (no upstream counterpart). No recursion.
 
+use crate::blend::fillet_section::station::as_b_spline;
 use crate::curve::curve::p2::CurveKind;
 use crate::curve::curve::Curve;
 use crate::curve::geodesic_offset::{
@@ -72,6 +73,7 @@ use crate::nurbs::b_spline_curve::BSplineCurve;
 use crate::nurbs::b_spline_curve_n_lib::TrimMode;
 use crate::nurbs::b_spline_surface::p1::SurfParamType;
 use crate::nurbs::b_spline_surface_n_lib::p2::{EvaluateFlags, OrientType};
+use crate::nurbs::math::{CPoint, NOW, NOZ};
 use crate::query::curve_surface_gap::{
     curve_surface_gap_bound_over_seams, curves_alongside_gap_bound,
 };
@@ -610,6 +612,11 @@ fn build_curved_trim(
             });
         }
     }
+    if !can_be_kept(k, &on, &curves)? {
+        return Err(unsupported(
+            "the surface cannot be continued that far: its control points run off to infinity",
+        ));
+    }
     let domain = on.natural_uv_domain_with_nurb(k)?;
     let g = Grown {
         surface: on,
@@ -646,6 +653,43 @@ fn build_curved_trim(
         added,
         run_on,
     })
+}
+
+/// The largest magnitude a knot or a (homogeneous) control point may have in a body's record, and the
+/// least weight (`cad_values::brep`, whose check every body passes when it is read or written).
+const KEPT: f64 = 1e12;
+
+/// Whether the net and the knots of the grown face's surface and of its edges' curves can be kept in a
+/// record. A rational surface continued as itself far past its side can't: the arc of a torus's tube
+/// carried on towards half a turn has a middle control point that runs off to infinity, its weight to
+/// zero, and the parameter of its end with them (#47173). Every other failure of this construction is
+/// found while it is made; this one only when the body is written, when no other way is tried.
+fn can_be_kept(k: &Kernel, on: &Surface, curves: &[NewCurve]) -> Result<bool> {
+    let number = |x: f64| x.is_finite() && x.abs() <= KEPT;
+    let points = |net: &[CPoint]| {
+        net.iter().all(|p| {
+            number(p.x)
+                && number(p.y)
+                && (p.z == NOZ || number(p.z))
+                && (p.w == NOW || (number(p.w) && p.w >= 1.0 / KEPT))
+        })
+    };
+    if let Some(net) = as_b_spline(k, on)? {
+        let (_, _, net_points) = net.control_points()?;
+        let (u, _) = net.knots(SurfParamType::U, None)?;
+        let (v, _) = net.knots(SurfParamType::V, None)?;
+        if !(points(&net_points) && u.into_iter().chain(v).all(number)) {
+            return Ok(false);
+        }
+    }
+    for c in curves {
+        if let CurveKind::BSpline(b) = c.curve.kind() {
+            if !(points(b.control_points()?) && b.knots(None)?.0.into_iter().all(number)) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
 }
 
 /// The two closed rims and their seam, with the picked rim translated by `shift`. Eligibility
@@ -768,7 +812,7 @@ pub(super) fn winds_left(k: &Kernel, b: &Brep, f: FaceId, old_same: bool) -> Res
         OrientType::Unknown => {
             return Err(unsupported(
                 "a face whose outer loop's winding round it cannot be decided",
-            ))
+            ));
         }
     };
     if ccw != old_same {

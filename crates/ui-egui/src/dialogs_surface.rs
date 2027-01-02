@@ -2855,15 +2855,15 @@ pub fn untrim_for_feature(app: &SolveApp, f: &solidcraft_engine::doc::Feature, f
     Some((Kind::Surface(k), ins, Map::new()))
 }
 
-/// `kind` with an extension's picks where their edges are in the model the window shows, before the
+/// `kind` of the feature `f` with an extension's picks where their edges are in the model the window shows, before the
 /// feature: the stored points are where the edges were picked, which a change before it may have
 /// left on no edge or on another one (#38231).
-pub fn with_picks_now(s: &solidcraft_engine::Session, kind: &FeatureKind, edge_names: &[String]) -> FeatureKind {
+pub fn with_picks_now(s: &solidcraft_engine::Session, kind: &FeatureKind, f: &solidcraft_engine::doc::Feature) -> FeatureKind {
     let mut kind = kind.clone();
     if let FeatureKind::SurfaceExtend { body, edges, picks_on_bodies: true, .. } = &mut kind
         && let Some(sheet) = s.model.state().body(body)
     {
-        *edges = solidcraft_engine::doc::extend_picks_now(sheet, edge_names, edges);
+        *edges = solidcraft_engine::doc::extend_picks_now(sheet, f, edges);
     }
     kind
 }

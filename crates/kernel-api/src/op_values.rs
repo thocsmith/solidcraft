@@ -299,6 +299,12 @@ pub enum ExtendNote {
     /// (flat strips off the picked edges would not meet), so the trim grew along the surface
     /// instead and the extension bends with it.
     TangentFollowsSurface,
+    /// A side that an earlier extension left in several pieces could not be extended whole, only the
+    /// piece picked: the extension ends in a step where that piece does (#47172).
+    PartOfSide {
+        /// The picked point of the edge.
+        at: Vec3,
+    },
     /// A law extension off edges between two faces (a solid's edges, a sheet's seams): the result
     /// is the strip alone, a new surface body whose faces are made from those edges, and the body
     /// extended is left as it is (#35407).

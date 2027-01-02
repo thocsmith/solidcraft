@@ -22,7 +22,7 @@ use solidcore_ops::extend::{
     extend_sheet, extend_sheet_measured, shrink_sheet, Continuation, ExtendNote, ExtendRefusal,
     Measure,
 };
-use solidcore_ops::sweep::{extrude, loft, planar_faces, Curve, DraftCorner};
+use solidcore_ops::sweep::{extrude, loft, planar_faces, revolve, Curve, DraftCorner};
 use solidcore_ops::trim::trim_sheet;
 use solidcore_ops::{Body, Error, Order};
 
@@ -1025,6 +1025,63 @@ fn an_offset_that_cannot_be_built_keeps_the_middle_extension_and_says_so() {
             }
             // or refused as at the middle
             (along, middle) => assert_eq!(along, middle, "{d:e}"),
+        }
+    }
+}
+
+/// Issue #47173: a torus sheet (radii 20 and 10, 90 degrees round its tube and a quarter turn),
+/// extended past the circle at the low end of its tube and then past the side its turn starts at.
+/// Far past the circle the side's offset needs the tube continued nearly half a turn more, in one
+/// arc whose middle control point runs off to infinity: the sheet that gave could not be written.
+/// Every distance builds a sheet that can: along the whole side, its area as by hand (the tube's
+/// angle grown by the distance, the offset integrated along the geodesics square to the side), or
+/// at the side's middle, and noted.
+#[test]
+fn a_torus_sheet_is_extended_past_a_circle_and_then_its_side() {
+    let arc = Curve::Arc {
+        center: [20.0, 0.0, 0.0],
+        axis: [0.0, -1.0, 0.0],
+        reference: [1.0, 0.0, 0.0],
+        radius: 10.0,
+        start: (-40.0_f64).to_radians(),
+        end: 50.0_f64.to_radians(),
+    };
+    let sheet = revolve(&[arc], [0.0; 3], [0.0, 0.0, 1.0], PI / 2.0, false).unwrap();
+    let (_, order) = sheet.to_record().unwrap();
+    let radius = 27.660_444_431_189_78;
+    let circle = [radius * W, radius * W, -6.427_876_096_865_392];
+    let side = [29.961_946_980_917_453, 0.0, 0.871_557_427_476_581_6];
+    let natural = Continuation::Natural;
+    for (d, along) in [
+        (11.0, Some(1412.0808)),
+        (11.1, None),
+        (11.2, None),
+        (11.3, None),
+        (11.4, None),
+        (11.5, Some(1446.3421)),
+        (11.7, None),
+        (12.0, Some(1481.0047)),
+        (12.5, None),
+        (13.0, Some(1551.7512)),
+        (13.5, Some(1587.9692)),
+        (14.0, None),
+    ] {
+        let grow = |body: &Body, order: &Order, p, m| {
+            extend_sheet_measured(body, order, edge_through(body, order, p), d, natural, m)
+        };
+        let (longer, _) = grow(&sheet, &order, circle, Measure::AllAlong).unwrap();
+        let (_, longer_order) = longer.to_record().unwrap();
+        let (out, note) = grow(&longer, &longer_order, side, Measure::AllAlong).unwrap();
+        let written = out.to_record().unwrap_or_else(|e| panic!("{d}: {e:?}")).0;
+        let area = out.area(1e-9).unwrap();
+        match (note, along) {
+            (Some(ExtendNote::MiddleOnly { .. }), _) => {
+                let (middle, _) = grow(&longer, &longer_order, side, Measure::AtMiddle).unwrap();
+                assert_eq!(written, middle.to_record().unwrap().0, "{d}");
+            }
+            (None, Some(along)) => assert!(rel(area, along) < 1e-4, "{d}: {area} for {along}"),
+            (None, None) => assert!((1412.0..1625.0).contains(&area), "{d}: {area}"),
+            (other, _) => panic!("{d}: {other:?}"),
         }
     }
 }

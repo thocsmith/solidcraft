@@ -7,8 +7,9 @@
 //! The number alone can't tell. An edge of a sheet built from a sketch is named by its place around
 //! the sheet's rim instead (#40131), or by the sketch curve it runs along (#37049), which no change of proportions moves. Either way a pick also keeps where it was ([`Feature::edge_refs`]): the
 //! way its edge ran and its body's box. Name and place agreeing is an edge found again; where they
-//! disagree the edge the name gives is used, as it always was, and the feature says it may be
-//! another edge.
+//! disagree the edge its number gives among the face's whole sides is used, where the place agrees with
+//! that one ([`PickBody::by_whole_sides`]); else the one the name gives, as it always was, and the
+//! feature says it may be another edge.
 
 use std::cell::OnceCell;
 
@@ -17,7 +18,7 @@ use solidcraft_geom::Aabb3;
 use super::surface::seam_point;
 use super::*;
 use crate::name_lookup::{EdgeHit, clear_of_ends, locate_edge, lookup_stopped, off_corners, pick_reach};
-use crate::naming::{edge_name_index, edge_names_at, legacy_rim_edge};
+use crate::naming::{edge_name_index, edge_names_at, edges_numbered_by_side, legacy_rim_edge};
 use crate::piece_names::{strip_edge_number, strip_edge_place};
 use crate::{BodyName, Position};
 
@@ -222,6 +223,25 @@ impl<'a> PickBody<'a> {
         shared.len() != numbered.len() && !nearer && (widest(held.max - held.min) == widest(now.size()) || counted().all(like))
     }
 
+    /// The edge that the number in `name` gives where whole sides of the face are counted, and not each
+    /// of the edges a side is in ([`edges_numbered_by_side`]), if it is by its place the one picked at
+    /// `p`. The same extension can leave a side in one edge in one version and in two in another: each
+    /// edge after it then has another number, and the picked one's is that of an edge of another side
+    /// (#47172). None where the place tells of no such edge, or of several.
+    fn by_whole_sides(&self, name: &str, p: Vec3, held: Option<&EdgeRef>) -> Option<EdgeHit> {
+        held.filter(|r| r.is_kept() && in_ref_box(r, p))?;
+        let there = edge_through(self.b, p);
+        let hit = |edge: usize| {
+            let on_point = there == Some(edge);
+            let point = if on_point { p } else { kernel::edge_middle(&self.b.body, edge).ok().flatten()? };
+            Some(EdgeHit { edge, point, verified: false, on_point })
+        };
+        let counted = edges_numbered_by_side(self.b, name).into_iter().filter_map(hit);
+        let mut the_picked = counted.filter(|hit| self.is_the_picked(name, hit, p, held));
+        let found = the_picked.next()?;
+        the_picked.next().is_none().then_some(found)
+    }
+
     /// Whether the body's box is the one it had when an edge was picked, as `held` says.
     fn in_its_box(&self, held: &EdgeRef) -> bool {
         let reach = pick_reach(self.b);
@@ -293,10 +313,13 @@ pub(super) fn followed(bodies: &[&ModelBody], held: Held, picks: &[Position], do
         let place = held.refs.get(i);
         let found = on.iter().find_map(|b| locate_edge(b.b, name, p).ok().map(|hit| (b, hit)));
         out.push(match found {
-            Some((b, hit)) => {
+            Some((b, mut hit)) => {
                 if !b.is_the_picked(name, &hit, p, place) {
                     go_on()?;
-                    doubts.may_be_another(p, &hit);
+                    match b.by_whole_sides(name, p, place) {
+                        Some(counted) => hit = counted,
+                        None => doubts.may_be_another(p, &hit),
+                    }
                 }
                 // In a body that has not changed, a pick on a corner was made there. Where two edges
                 // meet, its name can be the one's and the edge built on the other: it stays so.
@@ -316,12 +339,11 @@ pub(super) fn followed(bodies: &[&ModelBody], held: Held, picks: &[Position], do
     Ok(out)
 }
 
-/// The picks of an extension of `sheet`, the model before it, where their edges are now
-/// (`names`, its [`Feature::edge_names`]), as evaluating it finds them ([`followed`]): what its Edit
-/// window shows. The picks as they are when the lookup was stopped.
-pub fn extend_picks_now(sheet: &ModelBody, names: &[String], picks: &[Position]) -> Vec<Position> {
-    // The places only tell what to warn of, which the feature's result says.
-    let found = followed(&[sheet], Held { names, refs: &[], between_faces: false }, picks, &mut Doubts::default());
+/// The picks of the extension `f` of `sheet`, the model before it, where their edges are now, as
+/// evaluating it finds them ([`followed`]): what its Edit window shows. What there is to warn of, the
+/// feature's result says. The picks as they are when the lookup was stopped.
+pub fn extend_picks_now(sheet: &ModelBody, f: &Feature, picks: &[Position]) -> Vec<Position> {
+    let found = followed(&[sheet], Held::of(f, 0, picks.len()).of_free_edges(), picks, &mut Doubts::default());
     found.map_or_else(|_| picks.to_vec(), |now| now.into_iter().map(Position).collect())
 }
 

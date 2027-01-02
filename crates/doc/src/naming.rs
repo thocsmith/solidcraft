@@ -1789,6 +1789,66 @@ pub(crate) fn ordered_along(cs: Vec<(usize, Vec3)>, axes: [[f64; 3]; 3]) -> Vec<
     order.into_iter().map(|(j, _)| j).collect()
 }
 
+/// The edges of the sides that the numbered edge name `name` (`…~k`) can mean where the edges that share
+/// it are counted side by side, edges that run on smoothly into each other being one side. Sides that lie
+/// level along the axis they are counted on, within a tenth of how far apart all of them lie, could each
+/// have come before the other: each answers to either number. Empty for a name without a number, for a
+/// mesh body, and where every side is one edge, which the name itself counts.
+pub(crate) fn edges_numbered_by_side(b: &ModelBody, name: &str) -> Vec<usize> {
+    if b.body.is_mesh() {
+        return Vec::new();
+    }
+    let Some((stem, k)) = name.rsplit_once('~').and_then(|(stem, k)| Some((stem, k.parse::<usize>().ok()?))) else { return Vec::new() };
+    let names = edge_name_index(b);
+    let edges = b.body.edge_faces_and_points();
+    let named = names.names.iter().zip(&edges).enumerate();
+    let pieces: Vec<(usize, &[Vec3])> = named
+        .filter(|(_, (n, _))| n.rsplit_once('~').is_some_and(|(s, _)| s == stem))
+        .map(|(edge, (_, (_, points)))| (edge, points.as_slice()))
+        .collect();
+    let topology = b.body.topology();
+    // the ends of an edge: the vertex there, and the way the edge leaves it
+    let ends = |&(edge, points): &(usize, &[Vec3])| -> Vec<(u32, Vec3)> {
+        let (Some([from, to]), [first, second, ..], [.., before, last]) = (topology.edge_vertices(edge), points, points) else { return Vec::new() };
+        let leaving = [(from, (*second - *first).normalized()), (to, (*before - *last).normalized())];
+        leaving.into_iter().filter_map(|(v, way)| Some((v, way?))).collect()
+    };
+    let ends: Vec<Vec<(u32, Vec3)>> = pieces.iter().map(ends).collect();
+    let runs_on = |a: usize, z: usize| {
+        let (Some(a), Some(z)) = (ends.get(a), ends.get(z)) else { return false };
+        a.iter().any(|(v, way)| z.iter().any(|(w, back)| v == w && way.dot(*back) < -RUNS_ON))
+    };
+    let mut sides: Vec<Vec<usize>> = Vec::new();
+    for i in 0..pieces.len() {
+        let (joined, mut apart): (Vec<_>, Vec<_>) = sides.into_iter().partition(|side| side.iter().any(|&j| runs_on(i, j)));
+        apart.push(joined.into_iter().flatten().chain([i]).collect());
+        sides = apart;
+    }
+    if sides.len() == pieces.len() {
+        return Vec::new();
+    }
+    let middle = |side: &Vec<usize>| {
+        let points = side.iter().filter_map(|&i| pieces.get(i)).flat_map(|(_, points)| points.iter().copied());
+        points.collect::<Aabb3>().center()
+    };
+    let middles: Vec<(usize, Vec3)> = sides.iter().map(middle).enumerate().collect();
+    let size = middles.iter().map(|(_, c)| *c).collect::<Aabb3>().size();
+    let level = 0.1 * size.x.max(size.y).max(size.z);
+    let [[x, y, z], ..] = spread_axes(&middles);
+    let along = |c: Vec3| c.dot(Vec3::new(x, y, z));
+    let can_be_it = |c: Vec3| {
+        let before = middles.iter().filter(|(_, other)| along(*other) < along(c) - level).count();
+        let to_here = middles.iter().filter(|(_, other)| along(*other) <= along(c) + level).count();
+        before < k && k <= to_here
+    };
+    let meant = sides.iter().zip(&middles).filter(|(_, (_, c))| can_be_it(*c)).flat_map(|(side, _)| side);
+    meant.filter_map(|&i| pieces.get(i).map(|(edge, _)| *edge)).collect()
+}
+
+/// How far back an edge's first way runs along the last one's (the cosine) where the two are one side:
+/// their polylines' end chords, which lean from the tangents by half of what a chord turns at the most.
+const RUNS_ON: f64 = 0.95;
+
 /// The edges the numbered edge name `name` (`…~k`) finds when its pieces are sorted along each
 /// axis in turn: the axis of their widest spread changes with a design's proportions (#37144),
 /// so the edge a saved number meant is one of these. Empty for a name without a number and for
