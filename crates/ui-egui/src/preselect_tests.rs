@@ -4539,33 +4539,71 @@ fn convert_to_nurbs_takes_the_wall_clicked_near_a_cap() {
 }
 
 /// A face saved without a name, just below the rim of a hole: the display mesh of the top reaches over
-/// the round wall there and is nearer. Edit Feature shows the wall, as the command reads the point, and
-/// an unchanged OK keeps the point.
+/// the round wall there and is nearer, so a search of the mesh gives the top, or no face once the point
+/// is deeper than a flat face may be from its pick. Edit Feature shows the wall at either depth, as the
+/// command reads the point, also in a moved component, and an unchanged OK keeps the point.
 #[test]
 fn convert_to_nurbs_reopens_an_unnamed_wall_beside_a_rim() {
+    use solidcraft_engine::doc::FeatureKind;
     use solidcraft_engine::doc::appearance::one_face_at;
-    let mut app = app_with(json!([
-        {"command": "solid.box", "params": {"length": 40, "width": 40, "height": 20, "center": [0, 0, 10], "body_name": "Block"}},
-        {"command": "sketch.create", "params": {"plane": "XY", "name": "Hole"}},
-        {"command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 10}},
-        {"command": "sketch.finish", "params": {}},
-        {"command": "solid.extrude", "params": {"sketch": "Hole", "through_all": true, "direction": "symmetric", "operation": "cut"}},
-    ]));
-    let at = Vec3::new(6.0, 8.0, 19.9991);
-    let wall = one_face_at(app.session.world_state().unwrap().body("Block").unwrap(), at).unwrap();
-    let on_the_mesh = crate::dialogs::face_sel(&app.session, at).unwrap();
-    assert!(!matches!(on_the_mesh, Sel::Face { index, .. } if index == wall), "the top's triangles are nearer: {on_the_mesh:?}");
-    let made = app.session.execute("surface.convert_to_nurbs", &json!({"body": "Block", "faces": [[at.x, at.y, at.z]]})).unwrap();
-    assert_eq!((&made["faces"][0]["face"], &made["faces"][0]["was"]), (&json!(wall), &json!("cylinder")), "{made}");
-    let id = made["feature"].as_u64().unwrap();
-    app.session.doc_mut().feature_mut(id).unwrap().face_names.clear();
-    let saved = app.session.doc.feature(id).unwrap().kind.clone();
+    for (deep, moved) in [(false, false), (true, false), (true, true)] {
+        let case = format!("deep: {deep}, moved: {moved}");
+        let mut app = app_with(json!([
+            {"command": "component.create", "params": {"name": "Part", "grounded": false}},
+            {"command": "solid.box", "params": {"length": 40, "width": 40, "height": 20, "center": [0, 0, 10], "body_name": "Block"}},
+            {"command": "sketch.create", "params": {"plane": "XY", "name": "Hole"}},
+            {"command": "sketch.circle.center", "params": {"center": [0, 0], "radius": 10}},
+            {"command": "sketch.finish", "params": {}},
+            {"command": "solid.extrude", "params": {"sketch": "Hole", "through_all": true, "direction": "symmetric", "operation": "cut"}},
+        ]));
+        let st = app.session.world_state().unwrap();
+        let block = st.body("Block").unwrap();
+        let wall = one_face_at(block, Vec3::new(6.0, 8.0, 10.0)).unwrap();
+        // On the exact wall over the middle of a wall triangle's top edge, where the wall's mesh is
+        // furthest from it, and nearer to the top than to that mesh.
+        let mesh = block.mesh();
+        let (x, y, inside) = mesh
+            .triangles
+            .iter()
+            .zip(&mesh.tri_face)
+            .filter(|(_, face)| **face as usize == wall)
+            .find_map(|(t, _)| {
+                let [a, b, c] = mesh.tri(t)?;
+                let (a, b) = [(a, b), (b, c), (c, a)].into_iter().find(|(a, b)| (a.z - 20.0).abs() < 1e-6 && (b.z - 20.0).abs() < 1e-6)?;
+                let (x, y) = ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+                let r = (x * x + y * y).sqrt();
+                Some((x * 10.0 / r, y * 10.0 / r, 10.0 - r))
+            })
+            .unwrap();
+        let depth = if deep { inside / 2.0 } else { 0.0009 };
+        assert!(depth < inside && (!deep || depth > 0.0015), "{case}: depth {depth}, the wall's mesh is {inside} inside it");
+        let at = Vec3::new(x, y, 20.0 - depth);
+        assert_eq!(one_face_at(block, at), Ok(wall), "{case}");
+        match crate::dialogs::face_sel(&app.session, at) {
+            None => assert!(deep, "{case}: the top is within the limit"),
+            Some(Sel::Face { index, .. }) => assert!(!deep && index != wall, "{case}: the top's triangles are nearer, not {index}"),
+            other => panic!("{case}: {other:?}"),
+        }
 
-    app.edit_feature(id);
-    let d = app.dialog.take().unwrap();
-    assert!(matches!(d.inputs[0].items.as_slice(), [Sel::Face { index, .. }] if *index == wall), "{:?}", d.inputs[0].items);
-    crate::dialogs::run_dialog(&mut app, &d).unwrap();
-    assert_eq!(app.session.doc.feature(id).unwrap().kind, saved, "an unchanged OK");
+        let made = app.session.execute("surface.convert_to_nurbs", &json!({"body": "Block", "faces": [[at.x, at.y, at.z]]})).unwrap();
+        assert_eq!((&made["faces"][0]["face"], &made["faces"][0]["was"]), (&json!(wall), &json!("cylinder")), "{case}: {made}");
+        let id = made["feature"].as_u64().unwrap();
+        app.session.execute("component.activate", &json!({"component": "root"})).unwrap();
+        let by = if moved { Vec3::new(40.0, 15.0, 5.0) } else { Vec3::ZERO };
+        if moved {
+            app.session.execute("occurrence.move", &json!({"occurrence": "Part:1", "translate": [by.x, by.y, by.z]})).unwrap();
+        }
+        app.session.doc_mut().feature_mut(id).unwrap().face_names.clear();
+
+        app.edit_feature(id);
+        let d = app.dialog.take().unwrap_or_else(|| panic!("{case}: Edit Feature opens no window"));
+        let [Sel::Face { index, point, .. }] = d.inputs[0].items.as_slice() else { panic!("{case}: {:?}", d.inputs[0].items) };
+        assert_eq!(*index, wall, "{case}");
+        assert!(point.dist(at + by) < 1e-9, "{case}: {point:?} is where the face is shown");
+        crate::dialogs::run_dialog(&mut app, &d).unwrap();
+        let FeatureKind::SurfaceConvertToNurbs { faces, .. } = &app.session.doc.feature(id).unwrap().kind else { panic!("{case}") };
+        assert!(faces.len() == 1 && faces[0].0.dist(at) < 1e-9, "{case}: an unchanged OK keeps {at:?}, not {faces:?}");
+    }
 }
 
 /// A Fair tolerance is a length: a bare value follows the design unit on OK, like Stitch's.

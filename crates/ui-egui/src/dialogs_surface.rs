@@ -1658,12 +1658,13 @@ fn body_and_faces(picks: &[Sel]) -> Result<(String, Vec<Value>), String> {
 
 /// A face saved in a feature that edits single faces, on its own body: the face its saved name
 /// finds, at the saved point while that still picks it, so OK on an unchanged window sends what was
-/// saved. Only a face saved without a name is found by its point: where a named face is gone, the
-/// face at its point is another one.
+/// saved. Only a face saved without a name is found by its point, on the exact faces first and on the
+/// display mesh where those give no one face: where a named face is gone, the face at its point is
+/// another one.
 fn saved_single_face(s: &solidcraft_engine::Session, body: &str, name: Option<&String>, saved: Vec3) -> Option<Sel> {
     match name.filter(|n| !n.is_empty()) {
         Some(name) => crate::dialogs::named_face_pick(s, body, name, saved),
-        None => crate::dialogs::face_sel_on(s, Some(body), saved),
+        None => crate::dialogs::unnamed_face_pick(s, body, saved).or_else(|| crate::dialogs::face_sel_on(s, Some(body), saved)),
     }
 }
 
@@ -1700,18 +1701,6 @@ fn sole_face_points(s: &solidcraft_engine::Session, picks: &[Sel]) -> Vec<Sel> {
         }
         placed
     })
-}
-
-/// A face saved without a name as the command reads its point: [`saved_single_face`] finds it on the
-/// display mesh, which near an edge can give the face beside it.
-fn read_exactly(s: &solidcraft_engine::Session, mut saved: Sel) -> Sel {
-    if let Sel::Face { body, index, point } = &mut saved
-        && let Some(b) = crate::open_meshing::session_world(s).body(body)
-        && let Ok(face) = solidcraft_engine::doc::appearance::one_face_at(b, *point)
-    {
-        *index = face;
-    }
-    saved
 }
 
 /// The body of picked edges (all of one body) and a point on each edge.
@@ -3352,11 +3341,7 @@ pub fn for_feature(
         }
         FeatureKind::SurfaceConvertToNurbs { body, faces } => {
             // Every saved face must come back: a partial set would redefine the feature.
-            let saved = |(i, p): (usize, &FacePick)| {
-                let name = face_names.get(i);
-                let face = saved_single_face(s, body.as_ref(), name, p.0)?;
-                Some(if name.is_none_or(|n| n.is_empty()) { read_exactly(s, face) } else { face })
-            };
+            let saved = |(i, p): (usize, &FacePick)| saved_single_face(s, body.as_ref(), face_names.get(i), p.0);
             let faces = faces.iter().enumerate().map(saved).collect::<Option<Vec<_>>>()?;
             (Surf::simple_restore(kind)?, vec![faces])
         }
