@@ -1,0 +1,3 @@
+fetch|root|git fetch -q upstream main
+geo|root|cargo xtask app-geometry --base upstream/main
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
