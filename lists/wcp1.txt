@@ -1,0 +1,8 @@
+gate-chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+app|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::cmd::sketch_wrap
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- wrap project:: failed_sketch
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- dialogs_wrap a_note_comes_back_with_its_inputs
+prev|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- preview::tests
+clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets --keep-going -- -D warnings
+fmt|root|cargo fmt --all --check
+stub|root|cargo xtask kernel-stub
