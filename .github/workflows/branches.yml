@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"ms5a","sha":"63c7f6ded8ff40c714bfee12184a2878794a66aa","rows":["gate-chk-sc","gate-chk","sides-new","sides","ks-new","ks","cmd-new","cmd","fmt","sc-fmt","fetch","x-app-geometry","x-maths-copies","x-layers","panic","x-i18n","x-assets","x-lists","x-format-pending"]},{"run":"ms5b","sha":"63c7f6ded8ff40c714bfee12184a2878794a66aa","rows":["gate-chk","schema-new","schema","pre","doc","clip","sc-clip","stub","stub-chk"]},{"run":"ms5v","sha":"63c7f6ded8ff40c714bfee12184a2878794a66aa","rows":["cli","cli-old","new","compare"]}]
+        include: [{"run":"wspr1","sha":"be35944e83f21cc73ef9047704060a4843593cac","rows":["gate-chk","gate-chk-sc","new-fold","new-app","fold","ops","doc","app","ui","clippy-sc","clippy","fmt","fmt-sc","panic"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -105,26 +105,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[13] }}
         working-directory: src
         run: $ROW 13
-      - name: ${{ matrix.rows[14] }}
-        if: ${{ !cancelled() && matrix.rows[14] }}
-        working-directory: src
-        run: $ROW 14
-      - name: ${{ matrix.rows[15] }}
-        if: ${{ !cancelled() && matrix.rows[15] }}
-        working-directory: src
-        run: $ROW 15
-      - name: ${{ matrix.rows[16] }}
-        if: ${{ !cancelled() && matrix.rows[16] }}
-        working-directory: src
-        run: $ROW 16
-      - name: ${{ matrix.rows[17] }}
-        if: ${{ !cancelled() && matrix.rows[17] }}
-        working-directory: src
-        run: $ROW 17
-      - name: ${{ matrix.rows[18] }}
-        if: ${{ !cancelled() && matrix.rows[18] }}
-        working-directory: src
-        run: $ROW 18
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end

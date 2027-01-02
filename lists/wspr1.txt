@@ -1,0 +1,14 @@
+gate-chk|root|cargo check --workspace --all-targets
+gate-chk-sc|sc|cargo check --workspace --all-targets
+new-fold|sc|cargo test -p solidcore-develop --lib --no-fail-fast -- a_spline_of_many_short_spans_is_not_left_out a_stopped_call_stops_while_a_line_is_chosen a_short_spline_far_off_is_not_left_out a_stopped_call_stops_on_a_wall a_chain_skips_a_point_and_names_a_refused_curve
+new-app|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- a_wrap_that_no_longer_fits_a_wall_fails_its_sketch
+fold|sc|cargo test -p solidcore-develop --lib --no-fail-fast
+ops|sc|cargo test -p solidcore-ops --test develop --no-fail-fast
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- wrap
+app|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::cmd::sketch_wrap
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- dialogs_wrap
+clippy-sc|sc|cargo clippy -p solidcore-develop -p solidcore-ops --all-targets -- -D warnings
+clippy|root|cargo clippy -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+fmt|root|cargo fmt --all --check
+fmt-sc|sc|cargo fmt --all --check
+panic|sc|python3 scripts/ci/check_panic_sites.py --base 5f2986c84b
