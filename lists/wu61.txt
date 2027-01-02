@@ -1,4 +1,0 @@
-ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- insert_knot remove_knot knot_windows a_saved_knot face_knots dialogs_knots a_length_shown_as_at_most edit_surface_picks_in_a_moved_component new_surface_and_web_history_icons command_registry ui_kit_guard command_help i18n text_ids
-scen|root|cargo test -p solidcraft-ui-egui --no-fail-fast -- surface_insert_knot_window surface_remove_knots_window
-doc|root|cargo test -p solidcraft-doc --no-fail-fast -- a_pick_on_a_shared_edge net_edit
-text|root|cargo test -p solidcraft-ui-text
