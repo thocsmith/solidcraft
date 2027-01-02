@@ -7,7 +7,9 @@ use crate::lineage::{Lineage, Operand};
 use crate::sheet;
 use crate::{EmbossFace, RibEndMode, RibThicknessAt};
 use cad_geom::det::DetMath;
-use cad_geom::extrude::{WallContact, WallFoot, WallSection, point_on_polyline, wall_faces_back, wall_probe_stride, wall_samples, wall_side_samples, wall_station};
+use cad_geom::extrude::{
+    WallContact, WallFoot, WallSection, point_on_polyline, wall_faces_back, wall_probe_stride, wall_samples, wall_side_samples, wall_station,
+};
 use cad_geom::panel_drill;
 use cad_geom::plane_geom::FaceOntoPlane;
 use cad_geom::profile::Region2Geom;
