@@ -1,0 +1,6 @@
+fmt|root|cargo fmt --all -- --check
+x-fetch|root|git fetch -q upstream main
+x-base|root|git update-ref refs/remotes/origin/main upstream/main
+x-uimod|root|cargo xtask ui-modules
+x-geo|root|cargo xtask app-geometry --base upstream/main
+x-layers|root|cargo xtask layers --base upstream/main
