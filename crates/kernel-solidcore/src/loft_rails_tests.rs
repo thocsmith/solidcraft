@@ -2310,6 +2310,34 @@ fn a_closed_loft_stopped_at_any_step_is_a_stop() {
     }
 }
 
+/// Each wall of a closed loft comes from its own side of every section, whichever section the loft is
+/// built from: four upright squares round the z axis, given one way round and the other. One of the two
+/// is built from the section given last, and the walls have edges at the section built from only. The
+/// loft passes through every section, so the wall on the middle of a section's side is that side's; the
+/// sides are numbered on through the sections, four each.
+#[test]
+fn every_wall_of_a_closed_loft_comes_from_its_side_in_either_order() {
+    use crate::history::FaceOrigin;
+    use crate::{LoftShape, loft_with_rails_shaped};
+    let shape = LoftShape { closed: true, ..LoftShape::default() };
+    let round = [Vec3::X, Vec3::Y, -Vec3::X, -Vec3::Y].map(|out| (Plane { origin: out * 50.0, x: out, y: Vec3::Z }, square(5.0)));
+    let mut back = round.clone();
+    back.reverse();
+    for (what, sections) in [("round", round), ("back", back)] {
+        let b = loft_with_rails_shaped(&sections, &[false; 16], &[], RailFit::Scale, &shape).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let faces = &b.history().unwrap().faces;
+        assert_eq!(faces.len(), 4, "{what}");
+        for (k, (plane, outline)) in sections.iter().enumerate() {
+            for (side, seg) in outline.segs.iter().enumerate() {
+                let wall =
+                    b.face_at(plane.to_world(seg.point_at(0.5)), 1e-6).unwrap_or_else(|| panic!("{what}: no wall on side {side} of section {k}"));
+                let want: Vec<FaceOrigin> = (0..4).map(|section| FaceOrigin::Profile { segment: 4 * section + side }).collect();
+                assert_eq!(faces[wall].origins, want, "{what}: side {side} of section {k}");
+            }
+        }
+    }
+}
+
 /// #34056, #42787: a closed loft joins the matching sides of sections turned from each other, the
 /// last to the first too. A half disc of radius 4 on a block 6 by 8, its flat side 40 from the z
 /// axis, at `n` even steps round it. Each is drawn from another of its curves, every second on a

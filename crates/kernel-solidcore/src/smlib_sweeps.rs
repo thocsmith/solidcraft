@@ -3932,7 +3932,7 @@ mod imp {
     ) -> Result<(Body, Option<crate::LoftNote>)> {
         let (curves, degree) = joined_skin(sections)?;
         if ends == [solidcore_ops::sweep::LoftEnd::Closed; 2] {
-            return loft_closed(sections, first, &curves);
+            return loft_closed(sections, &curves);
         }
         loft_through(sections, first, &curves, degree, (leaves, ends), connected, matched_turns(options)).map(|body| (body, None))
     }
@@ -3941,12 +3941,13 @@ mod imp {
     /// closes back onto its first (#34056), and what the user should know of its walls. It has one
     /// spacing, by points on the sections, whatever the design asks for. Turned sections keep the
     /// starts they were matched with, as in an open loft ([`matched_turns`]); the last is joined to
-    /// the first where that leaves the two.
-    fn loft_closed(sections: &[(Plane, Vec<Piece>)], first: usize, curves: &[Vec<Curve>]) -> Result<(Body, Option<crate::LoftNote>)> {
+    /// the first where that leaves the two. Its walls have edges at one section only, the seam at the
+    /// first of `sections`, whichever the user gave first: they are named there.
+    fn loft_closed(sections: &[(Plane, Vec<Piece>)], curves: &[Vec<Curve>]) -> Result<(Body, Option<crate::LoftNote>)> {
         let ends = [solidcore_ops::sweep::LoftEnd::Closed; 2];
         let (made, found) = crate::watch::under_stop(|| solidcore_ops::sweep::loft_with_ends_noted(curves, true, ends, false, true))
-            .map_err(|e| ends_failed(e, ends, first != 0))?;
-        Ok((ended_body(&made, sections, first)?, crate::loft_shape::note(found)))
+            .map_err(|e| ends_failed(e, ends, false))?;
+        Ok((ended_body(&made, sections, 0)?, crate::loft_shape::note(found)))
     }
 
     /// Why solidcore made no loft with these `ends` (end conditions, or closed); `reversed` says it
