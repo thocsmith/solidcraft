@@ -1,0 +1,8 @@
+k-sc|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- nurbs::
+ops-sc|sc|cargo test -p solidcore-ops --no-fail-fast -- network boundary loft stitch thicken
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- boundary loft stitch thicken surfaces:: patch
+kern|root|cargo test -p solidcraft-kernel --lib --no-fail-fast -- unrouted result_versions boundary
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- format eval_surface boundary
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- cmd::surface boundary schemas_and_the_key_check_agree
+integ|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- boundary unit::schema
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- boundary
