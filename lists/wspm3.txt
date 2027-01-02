@@ -1,0 +1,3 @@
+chk-sc|sc|cargo check -p solidcore-develop -p solidcore-ops --all-targets --message-format short
+chk-doc|root|cargo check -p solidcraft-doc --tests --message-format short
+wall|sc|cargo test --release -p solidcore-develop --lib --no-fail-fast -- fold_curve --nocapture
