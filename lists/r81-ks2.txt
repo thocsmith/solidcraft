@@ -1,0 +1,7 @@
+ks-extend|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- extend
+doc-names|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- naming name_lookup edge_picks
+ui-chk|root|cargo check -p solidcraft-ui-egui --tests
+sc-trim|sc|cargo test -p solidcore-kernel --lib --no-fail-fast -- trim_extend
+ops-extend|sc|cargo test -p solidcore-ops --test ops --no-fail-fast -- extend
+clip-sc|sc|cargo clippy -p solidcore-kernel -p solidcore-ops --all-targets -- -D warnings
+clip-root|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
