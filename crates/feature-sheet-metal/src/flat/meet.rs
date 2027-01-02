@@ -161,6 +161,13 @@ pub fn join_stretches(stretches: Vec<[Vec2; 2]>) -> Vec<[Vec2; 2]> {
     loop_lines::join_stretches(stretches, ON_LINE)
 }
 
+/// Parts of a flange side still to cut, in the direction of `side`. An earlier slit (for
+/// instance a tear extending past the bend tangent) can cover all or part of the side.
+#[must_use]
+pub fn uncut_stretches(side: [Vec2; 2], slits: &[[Vec2; 2]]) -> Vec<[Vec2; 2]> {
+    loop_lines::uncut_stretches(side, slits, ON_LINE, SQUARE)
+}
+
 /// Widest mitre gap (mm) that a rip joint closing two straight-sided flanges can take without
 /// cutting either flange back past its existing outline before the corner closed.
 ///
@@ -174,7 +181,7 @@ pub fn rip_gap_limit(before: &Sheet, joint: &Joint, t: f64) -> Option<(f64, f64,
         return None;
     }
     let turn = *rip.turns.first()?;
-    let (none, one) = (Lap::Miter { gap: 0.0 }.cuts(turn, t), Lap::Miter { gap: 1.0 }.cuts(turn, t));
+    let (none, one) = (rip.cuts_for(Lap::Miter { gap: 0.0 }, turn, t), rip.cuts_for(Lap::Miter { gap: 1.0 }, turn, t));
     let mut best: Option<(f64, f64, usize, Vec2)> = None;
     for (panel, edge, base, slope) in [(joint.a.panel, &rip.edges.0, none.0, one.0 - none.0), (joint.b.panel, &rip.edges.1, none.1, one.1 - none.1)] {
         // A flange cut back at no angle to its line (the lap cuts nothing) bounds nothing.

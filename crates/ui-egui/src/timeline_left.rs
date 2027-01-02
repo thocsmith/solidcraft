@@ -202,7 +202,9 @@ pub(crate) fn drop_items(
     }
     // Crossing the marker rolls the moved features back or forward, in the same step.
     params["active"] = json!(active);
-    let _ = app.run("timeline.move_many", params);
+    // The history after the first feature that moves is rebuilt: off the window thread when that
+    // takes a while (#33072).
+    let _ = app.run_heavy("timeline.move_many", params);
     if let Some(group) = group {
         crate::timeline_folders::set_open(app, group, true);
     }
@@ -260,13 +262,23 @@ fn select_item(app: &mut SolveApp, ui: &egui::Ui, item: TimelineItem, order: &[T
             group_ids.dedup();
         }
         app.tree.picked_timeline_groups = group_ids;
-        let items: Vec<_> = range
-            .iter()
-            .filter_map(|entry| match entry {
-                TimelineItem::Feature(id) => Some(json!({"type": "feature", "id": id})),
-                TimelineItem::Group(_) => None,
-            })
-            .collect();
+        // A folded folder inside the range brings the features it holds, as a range in the bottom
+        // History does. As the range's last row it stands alone: they come after it.
+        let mut ids = Vec::new();
+        for (index, entry) in range.iter().enumerate() {
+            match entry {
+                TimelineItem::Feature(id) => ids.push(*id),
+                TimelineItem::Group(group) if index + 1 < range.len() && !crate::timeline_folders::is_open(app, *group, true) => {
+                    let doc = &app.session.doc;
+                    let shown = |id: &u64| {
+                        app.tree.history_show_hidden || doc.feature(*id).is_some_and(|feature| !doc.component_history_hidden(feature.component))
+                    };
+                    ids.extend(folder_features(app, &[*group]).into_iter().filter(shown));
+                }
+                TimelineItem::Group(_) => {}
+            }
+        }
+        let items: Vec<_> = ids.into_iter().map(|id| json!({"type": "feature", "id": id})).collect();
         if items.is_empty() && !(modifiers.command || modifiers.ctrl) {
             let _ = app.run("select.clear", json!({}));
         } else if !items.is_empty() {
@@ -337,20 +349,7 @@ pub(crate) fn selection_items(app: &SolveApp, feature_menu: bool) -> Vec<crate::
         let mut remove = Item::action("ui.history.deleteFolders", "Delete Selected Folders", "delete").with(json!({"groups":selected_groups}));
         remove.tip = Some(tr!("timeline.delete_folders_tip").to_string());
         items.push(remove);
-        let joints = folder_joints(app, &selected_groups);
-        let has_contents = !contents.is_empty() || !joints.is_empty();
-        let all_suppressed = has_contents
-            && contents.iter().all(|id| app.session.doc.feature(*id).is_some_and(|f| f.suppressed))
-            && joints.iter().all(|id| app.session.doc.assembly.joints.iter().any(|joint| joint.id == *id && joint.suppressed));
-        let mut suppress = Item::action(
-            "ui.history.suppressFolders",
-            if all_suppressed { "Unsuppress Selected Folders" } else { "Suppress Selected Folders" },
-            "suppress",
-        )
-        .on_if(has_contents)
-        .with(json!({"groups":selected_groups,"suppressed":!all_suppressed}));
-        suppress.tip = Some(tr!("timeline.suppress_folders_tip").to_string());
-        items.push(suppress);
+        items.push(suppress_folders_item(app, &selected_groups, true));
         let mut delete = Item::action("ui.history.deleteFoldersWithFeatures", "Delete Folders and Features…", "delete")
             .with(json!({"groups":selected_groups,"features":contents}));
         delete.tip = Some(tr!("timeline.delete_folders_with_features_tip").to_string());
@@ -361,6 +360,33 @@ pub(crate) fn selection_items(app: &SolveApp, feature_menu: bool) -> Vec<crate::
         items.push(Item::action("ui.history.deleteSelectedFeatures", "Delete Selected Features…", "delete").with(json!({"features":features})));
     }
     items
+}
+
+/// Suppress everything in `folders` and the folders nested in them, or unsuppress it when all of
+/// it is suppressed. `selected`: the entry says it acts on the selected folders; else it stands in
+/// the menu of one folder (#45179).
+fn suppress_folders_item(app: &SolveApp, folders: &[ObjectId], selected: bool) -> crate::ui_kit::Item {
+    let (features, joints) = (folder_features(app, folders), folder_joints(app, folders));
+    let has_contents = !features.is_empty() || !joints.is_empty();
+    let all_suppressed = has_contents
+        && features.iter().all(|id| app.session.doc.feature(*id).is_some_and(|f| f.suppressed))
+        && joints.iter().all(|id| app.session.doc.assembly.joints.iter().any(|joint| joint.id == *id && joint.suppressed));
+    let label = match (selected, all_suppressed) {
+        (true, true) => "Unsuppress Selected Folders",
+        (true, false) => "Suppress Selected Folders",
+        (false, true) => tr!("timeline.unsuppress_features"),
+        (false, false) => tr!("timeline.suppress_features"),
+    };
+    let mut item = crate::ui_kit::Item::action("ui.history.suppressFolders", label, "suppress")
+        .on_if(has_contents)
+        .with(json!({"groups": folders, "suppressed": !all_suppressed}));
+    item.tip = Some(tr!("timeline.suppress_folders_tip").to_string());
+    item
+}
+
+/// [`suppress_folders_item`] one level down, under Modify: the first list of a folder's menu stays short.
+pub(crate) fn suppress_folders_submenu(app: &SolveApp, folders: &[ObjectId], selected: bool) -> crate::ui_kit::Item {
+    crate::ui_kit::Item::submenu("ui.menu.modify", tr!("ui.menu.modify"), "edit", vec![suppress_folders_item(app, folders, selected)])
 }
 
 pub(crate) fn run_selection_item(app: &mut SolveApp, item: &crate::ui_kit::Item) -> bool {
@@ -475,7 +501,7 @@ fn group_is_descendant(groups: &[solidcraft_engine::doc::TimelineGroup], group: 
 }
 
 /// A parent sorts immediately before its descendants, including folders with only joints.
-fn group_path(groups: &[solidcraft_engine::doc::TimelineGroup], id: ObjectId) -> Vec<ObjectId> {
+pub(crate) fn group_path(groups: &[solidcraft_engine::doc::TimelineGroup], id: ObjectId) -> Vec<ObjectId> {
     let mut path = Vec::new();
     let mut current = Some(id);
     for _ in 0..groups.len() {
@@ -691,6 +717,7 @@ fn vertical_group_row(
     ui: &mut egui::Ui,
     group: &solidcraft_engine::doc::TimelineGroup,
     table: &RowPlan,
+    view_pick: Option<u64>,
     contents: &[u64],
     joints: &[u64],
     order: &[TimelineItem],
@@ -705,6 +732,8 @@ fn vertical_group_row(
     let t = Tokens::get();
     let open = crate::timeline_folders::is_open(app, group.id, true);
     let selected = app.tree.picked_timeline_groups.contains(&group.id);
+    // Folded, it is lit for the feature inside that made what is picked in the view (#39569).
+    let lit = selected || (!open && view_pick.is_some_and(|id| contents.contains(&id)));
     slots.push(VerticalSlot {
         y: ui.cursor().top(),
         position,
@@ -714,11 +743,11 @@ fn vertical_group_row(
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), crate::ui_kit::HistoryStyle::Names.height()), Sense::click_and_drag());
     drop_zones.push((rect, group.id));
     slots.push(VerticalSlot { y: rect.bottom(), position: if open { position } else { end_position }, group: Some(group.id), indent_group: None });
-    if selected || response.hovered() {
+    if lit || response.hovered() {
         ui.painter().rect_filled(
             rect,
             t.radius_sm.saturating_sub(1),
-            if selected { solidcraft_theme::TabAccent::current(ui.ctx()).soft } else { t.hover },
+            if lit { solidcraft_theme::TabAccent::current(ui.ctx()).soft } else { t.hover },
         );
     }
     let offset = if names { depth as f32 * 14.0 } else { 0.0 };
@@ -783,7 +812,7 @@ fn vertical_group_row(
         let origin_x = drag_press_x(&response, rect.center().x);
         *drag = Some(Drag::Items(selected_drag_items(app, origin_x, group.parent)));
     }
-    if !renaming && response.double_clicked() {
+    if !renaming && response.double_clicked() && !crate::timeline::edit_weld_part(app, group.id) {
         start_folder_rename(app, group.id);
     }
     if response.secondary_clicked() && !selected {
@@ -934,6 +963,7 @@ pub(crate) fn vertical_features(app: &mut SolveApp, ui: &mut egui::Ui, names: bo
                     ui,
                     group,
                     &table,
+                    from_view[1],
                     table.contents.get(at).map_or(&[][..], Vec::as_slice),
                     table.joints.get(at).map_or(&[][..], Vec::as_slice),
                     &order,
@@ -982,6 +1012,7 @@ pub(crate) fn vertical_features(app: &mut SolveApp, ui: &mut egui::Ui, names: bo
                 ui,
                 group,
                 &table,
+                from_view[1],
                 table.contents.get(at).map_or(&[][..], Vec::as_slice),
                 table.joints.get(at).map_or(&[][..], Vec::as_slice),
                 &order,
@@ -1234,7 +1265,8 @@ fn feature_row_body(
         icon,
         name: &display_name,
         icon_accent: crate::workspace::feature_icon_accent(ty, icon),
-        selected,
+        // Picked in the view, it shows as picked here (#39569); what the list acts on stays `selected`.
+        selected: selected || rows.from_view[1] == Some(id),
         editing: crate::timeline::editing_feature(app) == Some(id),
         recent: crate::timeline::last_edited(app, id),
         hovered: response.hovered() || rows.from_view.contains(&Some(id)) || rows.linked_hover == Some(id),
@@ -1576,6 +1608,31 @@ mod tests {
         harness.step(&json!({"drag": [{"handle": "timeline-folder:Pair"}, [third.x, third.y + 15.0]]})).unwrap();
         let names: Vec<_> = harness.app.session.doc.features.iter().map(|feature| feature.name.as_str()).collect();
         assert_eq!(names, vec!["Third", "First", "Second"]);
+    }
+
+    /// A picked folder lets go when something else is clicked, so Delete takes what was picked
+    /// last.
+    #[test]
+    fn delete_after_a_folder_pick_takes_what_was_picked_since() {
+        let mut harness = Harness::new();
+        harness.app.run("view.history_layout", json!({"dock":"left"})).unwrap();
+        harness.app.run("solid.box", json!({"length": 10, "width": 10, "height": 10, "name": "Grouped"})).unwrap();
+        harness
+            .app
+            .run("solid.box", json!({"length": 10, "width": 10, "height": 10, "corner": [20, 0, 0], "operation": "new_body", "name": "Loose"}))
+            .unwrap();
+        let group = harness.app.run("timeline.group", json!({"name": "Folder", "features": ["Grouped"]})).unwrap().folder();
+        harness.frames(4);
+
+        harness.step(&json!({"click": {"handle": "timeline-folder:Folder"}})).unwrap();
+        assert_eq!(harness.app.tree.picked_timeline_groups, vec![group]);
+        let body = harness.app.session.world_state().unwrap().bodies[1].name.clone();
+        crate::viewport::select(&mut harness.app, Some(solidcraft_engine::Sel::Body { name: body.clone() }), false, false);
+        assert!(harness.app.tree.picked_timeline_groups.is_empty(), "a click on the model lets the folder go");
+        harness.step(&json!({"key": "Delete"})).unwrap();
+        harness.settle();
+        assert_eq!(harness.app.session.doc.timeline_groups.len(), 1, "the folder stays");
+        assert!(harness.app.session.world_state().unwrap().body(&body).is_none(), "the body picked last is removed");
     }
 
     #[test]
@@ -2558,6 +2615,36 @@ mod tests {
         assert_eq!(feature_names(&h), vec!["Profile", "Block", "Slot", "Cut"]);
         let status = h.app.status.clone().map(|(text, _, error)| (text, error));
         assert!(status.as_ref().is_some_and(|(text, error)| *error && text.contains("breaks")), "the move was refused: {status:?}");
+    }
+
+    /// The window goes on while a drop in the side History rebuilds what moved: it rebuilt it on
+    /// the window thread, which froze a large design (#33072).
+    #[test]
+    fn dropped_features_are_rebuilt_off_the_window_thread() {
+        let mut h = nested_history();
+        square(&mut h, "Profile", 0.0);
+        extrude(&mut h, "Profile", "Block", "new");
+        square(&mut h, "Pocket", 20.0);
+        extrude(&mut h, "Pocket", "Second", "new");
+        h.settle();
+        h.app.apply_off_thread = Some(std::time::Duration::ZERO);
+        let (release, gate) = std::sync::mpsc::channel();
+        h.app.apply_gate = Some(std::sync::Arc::new(std::sync::Mutex::new(gate)));
+        let block = handle_at("timeline:Block").unwrap();
+        h.step(&json!({"drag": [{"handle": "timeline:Second"}, [block.x, block.y - 15.0]]})).unwrap();
+        h.frames(3);
+        assert!(h.app.computing_since().is_some(), "the move computes beside the window");
+        assert_eq!(feature_names(&h), vec!["Profile", "Block", "Pocket", "Second"], "the history stays as it is meanwhile");
+        drop(release);
+        for _ in 0..500 {
+            if h.app.deferred.is_none() {
+                break;
+            }
+            h.frames(1);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(feature_names(&h), vec!["Pocket", "Second", "Profile", "Block"]);
+        assert_eq!(h.app.session.model.state().bodies.len(), 2);
     }
 
     #[test]

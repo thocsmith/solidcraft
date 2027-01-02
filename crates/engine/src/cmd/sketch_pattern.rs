@@ -234,9 +234,10 @@ pub(super) fn run(s: &mut Session, p: &Value, circular: bool) -> Result<Value> {
                 }) {
                     return Err(bad(cmd, "a pattern cannot copy its own copies"));
                 }
-                for instance in std::mem::take(&mut old.instances) {
-                    sk.retire_pattern_instance(&instance);
+                for instance in &old.instances {
+                    sk.retire_pattern_instance(old, instance);
                 }
+                old.instances.clear();
             }
             if old.instances.len() >= MAX_COPIES {
                 return Err(bad(cmd, "too many stored pattern instances"));
@@ -530,7 +531,7 @@ fn direction_ref(sk: &Sketch, p: &Value, key: &str, cmd: &str) -> Result<Option<
     }
 }
 
-fn line_direction(sk: &Sketch, id: Option<&str>) -> Option<Vec2> {
+pub(super) fn line_direction(sk: &Sketch, id: Option<&str>) -> Option<Vec2> {
     let Shape::Line { a, b } = sk.shape(sk.curve_index(id?)?)? else { return None };
     (b - a).normalized()
 }

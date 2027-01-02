@@ -194,7 +194,7 @@ impl NetMadeOn {
 /// How the surface of face `face` of `mb` moves with u and with v at its point nearest `at`; `None`
 /// where that lies farther off than a pick may.
 fn directions_at(mb: &ModelBody, face: usize, at: Vec3) -> Option<NetDirections> {
-    let surface = kernel::probe::surface_eval(&mb.body.record().faces.get(face)?.surface)?;
+    let surface = kernel::probe::surface_eval(&mb.body.try_record().ok()?.faces.get(face)?.surface)?;
     let reach = crate::appearance::pick_tolerance(mb);
     let [u, v] = kernel::probe::surface_project(&surface, [at.x, at.y, at.z], reach)?;
     let (_, u, v) = kernel::probe::surface_derivs(&surface, u, v)?;

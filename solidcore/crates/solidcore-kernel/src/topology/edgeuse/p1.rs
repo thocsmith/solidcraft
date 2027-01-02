@@ -101,7 +101,9 @@ use crate::geom::matrix::Matrix;
 use crate::geom::object::ObjectRef;
 use crate::geom::solution_array::{ObjectKind, Solution, SolutionObject};
 use crate::geom::tol::{context_xsect_tol_3d, SmallTopoType, ZONE_TOL_3D};
-use crate::heal::gap::{EdgeEdgeGap, EdgeFaceGap, GapFunction};
+use crate::heal::gap::{
+    boundary_curves, nearer_on_boundary, EdgeEdgeGap, EdgeFaceGap, GapFunction,
+};
 use crate::kernel::Kernel;
 use crate::math::{Point2, Point3, Vec3, BIG_DOUBLE, EFF_ZERO, EFF_ZERO_SQ};
 use crate::nurbs::b_spline_surface_n_lib::p2::OrientType;
@@ -812,7 +814,7 @@ pub(crate) fn set_uv_trim_curve_with_mate(
         return Ok(None);
     }
     // Installing a missing trim does not replace geometry a completed tree
-    // read. It can also happen on a validation copy sharing the cache slot.
+    // read, so the face's cached trim tree stays valid without invalidation.
     if old_present {
         for member in [Some(eu), mate_eu].into_iter().flatten() {
             invalidate_face_tree(b, member)?;
@@ -1058,11 +1060,12 @@ pub fn calc_max_edge_face_gap(
     // Get Mate (Mates share the same gaps)
     let mate_eu = mate(b, eu)?;
 
-    // when asked - clear cache
+    // when asked - clear cache (not upstream: one that is clear is not written, #36542)
     if cache {
-        b.edgeuse_mut(eu)?.max_edge_face_gap.reset();
-        if let Some(m) = mate_eu {
-            b.edgeuse_mut(m)?.max_edge_face_gap.reset();
+        for x in core::iter::once(eu).chain(mate_eu) {
+            if b.edgeuse(x)?.max_edge_face_gap != EdgeFaceGap::new() {
+                b.edgeuse_mut(x)?.max_edge_face_gap.reset();
+            }
         }
     }
 
@@ -1089,12 +1092,7 @@ pub fn calc_max_edge_face_gap(
             face_uv: rail.face_uv,
         };
         if cache {
-            b.edgeuse_mut(eu)?.max_edge_face_gap = gap;
-            if let Some(m) = mate_eu {
-                let r = b.edgeuse_mut(m)?;
-                r.max_edge_face_gap = gap;
-                r.max_edge_face_gap.set_edgeuse(Some(m));
-            }
+            store_with_mate(b, eu, mate_eu, gap)?;
         }
         return Ok(gap);
     }
@@ -1105,17 +1103,28 @@ pub fn calc_max_edge_face_gap(
     // gap
     let gap = EdgeFaceGap::with(k, b, Some(eu), edge_t, Some(face_uv))?;
     if cache {
-        b.edgeuse_mut(eu)?.max_edge_face_gap = gap;
-        // keep Mate gaps current
-        if let Some(m) = mate_eu {
-            let r = b.edgeuse_mut(m)?;
-            r.max_edge_face_gap = gap;
-            r.max_edge_face_gap.set_edgeuse(Some(m));
-        }
+        store_with_mate(b, eu, mate_eu, gap)?;
     }
 
     // all done
     Ok(gap)
+}
+
+/// Caches `gap` on edge use `eu` and, naming the mate, on its mate `mate_eu`.
+fn store_with_mate(
+    b: &mut Brep,
+    eu: EdgeuseId,
+    mate_eu: Option<EdgeuseId>,
+    gap: EdgeFaceGap,
+) -> Result<()> {
+    b.store_edge_face_gap(eu, gap)?;
+    // keep Mate gaps current
+    if let Some(m) = mate_eu {
+        let mut of_mate = gap;
+        of_mate.set_edgeuse(Some(m));
+        b.store_edge_face_gap(m, of_mate)?;
+    }
+    Ok(())
 }
 
 /// Computes (and memoizes in `k.caches.fit_gap_memo`) the worst sampled `(edge_t, face_uv)`
@@ -1295,7 +1304,9 @@ pub fn blend_rail_gap(k: &Kernel, b: &Brep, eu: EdgeuseId) -> Result<Option<Blen
 
 /// The largest-gap sample (edge parameter, face parameters) of `curve` over `interval` on
 /// `surface`: the longest of an `SmCrvSrfGapFunction` with 20 samples, as
-/// [`calc_max_edge_face_gap`] takes it.
+/// [`calc_max_edge_face_gap`] takes it. Not upstream: on a B-spline surface, a sample out of
+/// tolerance is measured to the surface's boundary too ([`nearer_on_boundary`]), so an edge on
+/// a shallow wall's boundary has no gap to it where the drop stopped at a neighbouring stretch.
 fn max_gap_sample_at(
     k: &Kernel,
     xsect_tol: f64,
@@ -1307,7 +1318,30 @@ fn max_gap_sample_at(
     let mut gf = GapFunction::crv_srf(xsect_tol, curve, interval, surface, 20);
     // get max gap sample - forces lazy evaluation
     let sample = *gf.max_gap_sample(k, false)?;
-    Ok((sample.this_param().x, sample.other_param()))
+    let longest = (sample.this_param().x, sample.other_param());
+    let crate::surface::surface::SurfaceKind::BSpline(net) = surface.kind() else {
+        return Ok(longest);
+    };
+    // (a swept wall's exact surface is its definition, which its net only stands for)
+    if sample.length() <= xsect_tol || surface.procedural_sweep().is_some() {
+        return Ok(longest);
+    }
+    // (not upstream: the samples out of tolerance are measured to the net's boundary as well,
+    // where the edges of its faces lie, and the longest is taken of what is left)
+    let sides = boundary_curves(k, net)?;
+    let mut largest: Option<(f64, (f64, Point2))> = None;
+    for sample in gf.samples() {
+        let t = sample.this_param().x;
+        let (mut uv, mut gap) = (sample.other_param(), sample.length());
+        if gap > xsect_tol {
+            let nearer = nearer_on_boundary(k, &sides, sample.this_pos(), gap, xsect_tol)?;
+            (uv, gap) = nearer.unwrap_or((uv, gap));
+        }
+        if largest.is_none_or(|(g, _)| gap > g) {
+            largest = Some((gap, (t, uv)));
+        }
+    }
+    Ok(largest.map_or(longest, |(_, at)| at))
 }
 
 /// Not upstream: a largest-gap sample [`calc_max_edge_face_gap`] takes of an edge on a
