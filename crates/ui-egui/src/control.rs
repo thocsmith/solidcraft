@@ -2112,6 +2112,7 @@ fn ui_inspect(app: &SolveApp) -> Outcome {
         "file_dialog_open": app.file_picker_busy(),
         "build_ms": app.viewport.build_ms,
         "display_lod": app.viewport.lod.lock().map(|l| serde_json::to_value(&l.stats).unwrap_or_default()).unwrap_or_default(),
+        "view_work": crate::view_work::inspect(app),
         "preview": {"active": app.preview.active, "busy": app.preview.busy, "error": app.preview.error, "ms": app.preview.ms, "replaced": app.preview.replaced},
         "home": app.home.open,
         "recent_thumbnails_ready": app.home.ready_recents(),
@@ -7174,8 +7175,8 @@ pub(crate) mod tests {
             let (mesh, values) = (&m.mesh, &m.values);
             let _ = writeln!(
                 s,
-                "mesh {mesh:?} {:?} {:?} {:?} {} {} {} {:?} {values:?} {}",
-                m.color, m.face_colors, m.finish, m.opacity, m.shown, m.closed, m.hatch, m.motion_slot
+                "mesh {mesh:?} {:?} {:?} {:?} {:?} {} {} {} {:?} {values:?} {}",
+                m.color, m.face_colors, m.face_opacity, m.finish, m.opacity, m.shown, m.closed, m.hatch, m.motion_slot
             );
         }
         for (kind, lines) in [("line", &scene.lines), ("grid", &scene.grid)] {
