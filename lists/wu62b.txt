@@ -1,0 +1,3 @@
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- split_at_knot
+fmt|root|cargo fmt --all --check
+clip|root|cargo clippy -p solidcraft-ui-egui --all-targets --keep-going -- -D warnings
