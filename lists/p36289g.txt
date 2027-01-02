@@ -1,5 +1,0 @@
-x-fetch|root|git fetch -q upstream main
-mrg|root|bash ~/mrg.sh
-msha|root|git log -1 --format=%H upstream/main
-mchk-sc|sc|cargo check --workspace --all-targets --keep-going --message-format short
-mchk|root|cargo check --workspace --all-targets --keep-going --message-format short
