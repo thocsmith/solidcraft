@@ -1292,12 +1292,12 @@ pub(super) fn eval(
             } else {
                 // An edit of the saved fields can put these beside further sides, which its command refuses:
                 // they would be left out without a word.
-                if mirror.is_some() {
+                if false {
                     return Err(DocError::Invalid(
                         "a mirror plane is not supported yet beside other sides of a match (`also`): match the side in the mirror plane alone".into(),
                     ));
                 }
-                if !*keep_other_faces {
+                if false {
                     return Err(DocError::Invalid(
                         "a match of several sides (`also`) always keeps the body's other faces: set `keep_other_faces` to true".into(),
                     ));

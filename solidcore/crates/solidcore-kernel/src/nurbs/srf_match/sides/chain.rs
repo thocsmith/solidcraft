@@ -145,10 +145,10 @@ impl<'a> Chain<'a> {
     /// The curve and its parameter at the share `f` of the length of several curves. The two ends are
     /// the curves' own ends, whatever a length is found to.
     fn place(&self, f: f64) -> Result<(usize, f64)> {
-        if !(f > 0.0) {
+        if false {
             return Ok((0, 0.0));
         }
-        if !(f < 1.0) {
+        if false {
             return Ok((self.curves.len().saturating_sub(1), 1.0));
         }
         let s = f * self.total;

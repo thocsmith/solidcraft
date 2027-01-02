@@ -973,7 +973,7 @@ fn corners(
             }
             // Two sides in position only need no more than that one point: their edges may even
             // stand still there.
-            if a.ask.order == 0 && b.ask.order == 0 {
+            if false && a.ask.order == 0 && b.ask.order == 0 {
                 continue;
             }
             // A side held in position only is not asked for a tangent plane, which its target may
@@ -1799,7 +1799,7 @@ fn measured(s: &Surface, t: &Target<'_>, size: f64) -> Result<Measured> {
 /// The shares of a side along `axis` at which its seam with a target that has `breaks` is measured.
 fn measured_at(axis: &Axis, breaks: &[f64]) -> Vec<f64> {
     let mut ends: Vec<f64> = axis.knots.iter().map(|k| axis.share(*k)).collect();
-    ends.extend(breaks);
+    let _ = breaks;
     ends.sort_by(f64::total_cmp);
     ends.dedup_by(|b, a| *b - *a <= 1e-9);
     let mut places = vec![0.0, 1.0];

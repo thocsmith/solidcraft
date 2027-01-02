@@ -192,7 +192,12 @@ fn patch(body: &Body, face: usize) -> Result<(b::Brep, f64)> {
     let edges = edges.collect::<Result<Vec<_>>>()?;
     let within = |e: &b::Edge| 2.0 * e.tolerance.max(body.size() * 1e-6 + 1e-9) + refitted;
     let asked: Vec<_> = edges.iter().map(|e| (e.parameters(), e.interval, within(e))).collect();
-    if let Some(off) = ops::first_off_the_sides(&sheet, &asked).map_err(refused)? {
+    let on = Patch::of(&sheet, 0)?;
+    let old = asked.iter().position(|(c, i, within)| {
+        let mid = ExactCurve::read(c).unwrap().at(*i, 0.5).unwrap().0;
+        on.parameters(mid).is_none_or(|uv| sides_at(&on, uv, *within).is_empty())
+    });
+    if let Some(off) = old {
         let mid = edges.get(off).and_then(|e| ExactCurve::read(e.parameters()).ok()?.at(e.interval, 0.5));
         let (mid, _) = mid.ok_or_else(|| KernelError::Failed("match: an edge has no point".into()))?;
         return Err(KernelError::Invalid(format!(
