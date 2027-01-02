@@ -502,7 +502,8 @@ fn a_curved_side_along_the_moved_edge_is_proved_along_it() {
 }
 
 /// A point 5e-7 past the end of an arc, as the corner of an edge that ends there by a fitted curve can
-/// lie, has no foot on it; held against the arc it lies that far from its end, not nowhere.
+/// lie, has that end for its foot: the drop's foot is kept within the arc, and held against the arc it
+/// lies that far from it.
 #[test]
 fn a_point_just_past_an_end_is_held_against_the_end() {
     use crate::curve::proximity::foot_on;
@@ -510,10 +511,11 @@ fn a_point_just_past_an_end_is_held_against_the_end() {
     let on = arc(0.0, 0.0, 10.0, 0.0, 45.0);
     let (end, c) = (on.natural_interval().max(), det::cos(PI / 4.0));
     let p = Point3::new(10.0 * c, 10.0 * c, 0.0) + Vec3::new(-c, c, 0.0) * 5e-7;
-    let drop = foot_on(&k, &on, &on.natural_interval(), p).unwrap();
-    assert!(drop.is_none(), "{drop:?}");
-    let (t, d) = Held::of(&k, &on).unwrap().foot(p).unwrap();
-    assert!(t == end && (d - 5e-7).abs() < 1e-12, "{t} {d}");
+    let dropped = foot_on(&k, &on, &on.natural_interval(), p).unwrap();
+    let held = Held::of(&k, &on).unwrap().foot(p).unwrap();
+    for (t, d) in [dropped.unwrap(), held] {
+        assert!(t == end && (d - 5e-7).abs() < 1e-12, "{t} {d}");
+    }
 }
 
 /// An arc and the same as a spline are one by the closed bounds, but for the two ends left to the

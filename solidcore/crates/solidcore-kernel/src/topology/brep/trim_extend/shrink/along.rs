@@ -50,8 +50,9 @@ impl<'c> Held<'c> {
         })
     }
 
-    /// The foot of `p` on it, and how far that lies from `p`: an end of it where that is nearer (the
-    /// drop finds none for a point just past an end).
+    /// The foot of `p` on it, and how far that lies from `p`: an end of it where that is nearer than
+    /// the drop's foot, or where the drop gives none ([`foot_on`]: its foot is where to look, not
+    /// proved the nearest).
     pub(super) fn foot(&self, p: Point3) -> Result<(f64, f64)> {
         let mut best = foot_on(self.k, self.curve, &self.ivl, p)?;
         for (t, end) in self.ends {
@@ -111,8 +112,8 @@ pub(super) fn next_break(c: &Curve, from: f64, to: f64) -> Result<Option<f64>> {
     })
 }
 
-/// The part of an edge at each of its ends that [`left_over`] leaves to its pieces: a curve that ends
-/// there too may end short of it by a rounding, and no foot is found on it then.
+/// The part of an edge at each of its ends that [`left_over`] leaves to its pieces. A run is proved
+/// whole or not at all, so two curves that part at an end alone would leave all of the edge to them.
 const ENDS: f64 = 1.0 / 1024.0;
 
 /// The pieces of `c` between its parameters `lo` and `hi` that are left to look at, once the run of
