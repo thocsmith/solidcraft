@@ -6290,7 +6290,7 @@ fn edited_offset_picks(s: &mut Session, old: &Feature, new: &FeatureKind) -> Res
         && on != to
     {
         // an edit before this one in a batch may have made either sheet
-        s.flush_deferred_edits_checked()?;
+        s.flush_deferred_edits();
         if picked_on_another_sheet(s, old, on, to) {
             return Ok(Some(vec![None; now.len()]));
         }
