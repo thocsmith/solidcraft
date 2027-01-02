@@ -2,6 +2,8 @@
 //! for the start point and one for the end point, and the thickness at the end. The window's
 //! Thickness is the one at the start.
 
+use std::collections::BTreeMap;
+
 use cad_values::{Plane, Vec3};
 use serde_json::{Value, json};
 use solidcraft_engine::doc::expr::Kind as ExprKind;
@@ -32,6 +34,10 @@ pub struct SavedThickness {
     pub places: [Vec3; 2],
     /// The thickness at the second place.
     pub last: String,
+    /// The text that makes the command keep the feature as it is saved: it compares a formula with
+    /// the saved one letter by letter. So this is no window value
+    /// (`length_input::fields` leaves it out): there `1/4` becomes `(1/4) * 1 in` in an inch design.
+    pub keeps: String,
 }
 
 /// Where a picked point, or a place on a face, is now in the world.
@@ -92,7 +98,7 @@ pub(crate) fn thickness_sent(
         let sent = sizes(places, thickness, if end.trim().is_empty() { thickness } else { end });
         // Left as it was opened, it goes as the thickness that keeps it exactly as it is saved.
         return Ok(match saved {
-            Some(saved) if sizes(saved.places, &saved.first, &saved.last) == sent => json!(saved.first),
+            Some(saved) if sizes(saved.places, &saved.first, &saved.last) == sent => json!(saved.keeps),
             _ => sent,
         });
     }
@@ -116,6 +122,7 @@ pub(crate) fn saved_thickness(s: &Session, kind: &FeatureKind, frame: &Mat) -> O
         first: thickness.to_string(),
         places: [apply_point(&shown, at.0), apply_point(&shown, last.at.0)],
         last: last.size.to_string(),
+        keeps: crate::length_input::stored(&s.doc, thickness),
     })
 }
 
@@ -128,30 +135,52 @@ fn sheet_frame(s: &Session, sheet: &str) -> Option<Mat> {
     active.or_else(|| of_sheet().next()).map(|(.., frame)| *frame)
 }
 
-/// Whether the faces of `body` all lie on one plane.
-fn flat(s: &Session, body: &str) -> bool {
-    let st = crate::open_meshing::session_world(s);
-    let Some(b) = st.body(body).filter(|b| b.is_surface()) else { return false };
-    let plane = |face: usize| crate::dialogs::planar_face(s, body, face).and_then(|(at, normal)| Plane::from_normal(at, normal));
-    let Some(first) = plane(0) else { return false };
-    (1..b.body.face_count()).all(|face| plane(face).is_some_and(|other| solidcraft_kernel::planar::same_plane(&first, &other)))
+/// Whether `faces` of `body` all lie on one plane and face the same way, as the command asks of the
+/// faces of one wall.
+fn flat(s: &Session, body: &str, faces: impl IntoIterator<Item = usize>) -> bool {
+    let mut first: Option<(Plane, Vec3)> = None;
+    for face in faces {
+        let Some((at, normal)) = crate::dialogs::planar_face(s, body, face) else { return false };
+        let Some(plane) = Plane::from_normal(at, normal) else { return false };
+        let (one, way) = *first.get_or_insert((plane, normal));
+        if !solidcraft_kernel::planar::same_plane(&one, &plane) || solidcraft_kernel::points::same_direction(way.into(), (-normal).into()) {
+            return false;
+        }
+    }
+    first.is_some()
 }
 
-/// Whether the thickness can vary over what is picked: flat sheets, and flat faces of solids. The
-/// command refuses anything else.
+/// Whether the surface `body` is flat ([`flat`]).
+fn flat_sheet(s: &Session, body: &str) -> bool {
+    let st = crate::open_meshing::session_world(s);
+    st.body(body).filter(|b| b.is_surface()).is_some_and(|b| flat(s, body, 0..b.body.face_count()))
+}
+
+/// Whether the thickness can vary over what is picked: flat surfaces, and faces of solids that are
+/// flat together on each solid, since those become one wall. The command refuses anything else.
 fn offered(s: &Session, inputs: &[SelInput]) -> bool {
-    let picked = || inputs.iter().enumerate().filter(|(at, i)| *at == 0 || i.label == THICKEN_FACES).flat_map(|(_, i)| &i.items);
-    picked().next().is_some()
-        && picked().all(|x| match x {
-            Sel::Body { name } => flat(s, name),
+    let mut of_solids: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    let mut any = false;
+    for item in inputs.iter().enumerate().filter(|(at, i)| *at == 0 || i.label == THICKEN_FACES).flat_map(|(_, i)| &i.items) {
+        any = true;
+        let can = match item {
+            Sel::Body { name } => flat_sheet(s, name),
             Sel::Feature { id } => {
                 let st = crate::open_meshing::session_world(s);
                 let mut made = st.bodies.iter().filter(|b| b.feature == *id).peekable();
-                made.peek().is_some() && made.all(|b| flat(s, &b.name))
+                made.peek().is_some() && made.all(|b| flat_sheet(s, &b.name))
             }
-            Sel::Face { body, index, .. } => crate::dialogs::planar_face(s, body, *index).is_some(),
+            Sel::Face { body, index, .. } => {
+                of_solids.entry(body).or_default().push(*index);
+                true
+            }
             _ => false,
-        })
+        };
+        if !can {
+            return false;
+        }
+    }
+    any && of_solids.into_iter().all(|(body, faces)| flat(s, body, faces))
 }
 
 /// Whether the input at `index` is Thicken's Surfaces or Faces with the other of the two filled,
