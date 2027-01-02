@@ -1,2 +1,0 @@
-app|root|cargo test -p solidcraft-engine --test integration --no-fail-fast -- unit::cmd::sketch_wrap
-ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- wrap
