@@ -92,6 +92,7 @@ pub mod dialogs_coupling;
 pub mod dialogs_dogbone;
 pub mod dialogs_end_cap;
 pub mod dialogs_end_plate;
+mod dialogs_fabrication_rules;
 pub mod dialogs_frame;
 pub mod dialogs_frame_plate;
 pub mod dialogs_gear;
@@ -102,6 +103,7 @@ mod dialogs_hole;
 pub mod dialogs_insert_airfoil;
 pub mod dialogs_insert_design;
 pub mod dialogs_insert_drawing;
+pub mod dialogs_joint_plate;
 pub mod dialogs_library;
 pub mod dialogs_living_hinge;
 pub mod dialogs_midsurface;
@@ -202,6 +204,7 @@ pub mod issue_report;
 pub mod joint_drag;
 pub(crate) mod joint_handles;
 pub(crate) mod joint_references;
+pub mod joint_rule_sets;
 pub(crate) mod joint_symbols;
 mod kept_measurements;
 pub(crate) mod keyboard_profiles;
@@ -465,6 +468,7 @@ mod rule_editor;
 mod rule_editor_tests;
 pub mod safe_graphics;
 pub mod save_job;
+mod save_typed;
 mod scale_bar;
 pub mod scenario;
 pub(crate) mod scene_palette;
@@ -940,6 +944,7 @@ pub struct Services {
     pub save_as_ended: Option<Box<dyn Fn(save_job::SaveAsEnd)>>,
     /// The system keychain, for API agents' keys; None: keys can't be stored.
     pub secrets: Option<std::sync::Arc<dyn agent_chat::backend::Secrets>>,
+    /// Show a file in its folder, in the system's file manager; a folder is opened itself.
     pub show_in_folder: Option<Box<dyn Fn(&str)>>,
     /// Where the ticket server's sign-in is kept: the system keyring (the browser's storage on
     /// the web). Never a plain file.
@@ -1334,6 +1339,8 @@ pub struct SolveApp {
     /// Dimension values whose change computes off the window thread, their boxes waiting for the
     /// outcome ([`dim_view::Waiting`], #29138).
     pub(crate) dim_waiting: Vec<dim_view::Waiting>,
+    /// A save asked for from inside a text box, until the box's value is in ([`save_typed`]).
+    pub(crate) save_typed: Option<save_typed::SaveTyped>,
     /// Links being broken off the window thread, or waiting their turn ([`break_links`], #37964).
     pub(crate) breaking_links: Vec<break_links::BreakLinks>,
     /// Pastes whose copies compute off the window thread, or wait their turn ([`paste_job`], #35940).
@@ -1940,6 +1947,7 @@ impl SolveApp {
             deferred_queue: Vec::new(),
             landed_with: Vec::new(),
             dim_waiting: Vec::new(),
+            save_typed: None,
             breaking_links: Vec::new(),
             pastes: Vec::new(),
             released: None,
@@ -4051,6 +4059,13 @@ impl SolveApp {
         }
         // Form mode's header buttons start the Form panel's own tools.
         if forms_prototype::start_from_header(self, id) {
+            return;
+        }
+        // Undo and Redo from a menu, as from their keys: an open dialog's last pick or drag, or a
+        // spline's last point, goes back before the design does.
+        if matches!(id, "edit.undo" | "edit.redo")
+            && (dialog_drag_undo::button(self, id == "edit.undo") || (id == "edit.undo" && tools::undo_spline_point(self)))
+        {
             return;
         }
         self.viewport.edit_dimensions = None;
@@ -7797,7 +7812,7 @@ impl SolveApp {
                 if settings_open {
                     self.prepare_workspace_panels(ui, workspace, false);
                 }
-                prefs::show(self, ui.ctx());
+                ui_kit::outside_design(ui.ctx(), || prefs::show(self, ui.ctx()));
                 if matches!(self.menu.target, context_menu::Target::AppBar { .. }) {
                     context_menu::show(self, ui.ctx());
                 }
@@ -7874,7 +7889,7 @@ impl SolveApp {
         linked_source::show_copies(self, ui.ctx());
         joint_handles::show_warning(self, ui.ctx());
         toolbar::command_search(self, ui.ctx());
-        prefs::show(self, ui.ctx());
+        ui_kit::outside_design(ui.ctx(), || prefs::show(self, ui.ctx()));
         radial_context::show_editor(self, ui.ctx());
         toolbar_custom::window(self, ui.ctx());
         app_bar_custom::show(self, ui.ctx());
