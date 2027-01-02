@@ -213,6 +213,23 @@ fn a_saved_extension_keeps_the_side_that_was_picked() {
     }
 }
 
+/// #47172: a third feature, the side y = 0 by 5, after the two of the test above
+/// (`extend-three-sides-in-turn-*.sc`). The second one leaves other edges now than in the version that
+/// saved the design, so the third one's pick has another number too: it is on the side picked, or the
+/// feature says that it may not be.
+#[test]
+fn a_saved_third_extension_is_on_its_side_or_says_so() {
+    for version in ["0.80.0", "0.81.0"] {
+        let s = rebuilt(&format!("extend-three-sides-in-turn-{version}.sc"));
+        let mut fresh = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+        let (area, [x0, y0, _, x1, ..]) = measured(&mut fresh);
+        let third = said(&mut fresh, "Extend3");
+        let on_its_side = (y0 + 5.0).abs() < 0.05 && x0.abs() < 1e-3;
+        assert!(on_its_side || third.contains("different edge"), "{version}: {area}, y from {y0}, x {x0} to {x1}, {third}");
+        is_right(&mut fresh, 3.0, version);
+    }
+}
+
 /// #47172: both sides in one feature, saved by 0.80.0 (12 mm) and by 0.81.0 (11 mm, one it builds). They
 /// build again, on the same sides, 12 mm as by hand.
 #[test]
