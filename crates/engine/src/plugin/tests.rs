@@ -5833,6 +5833,23 @@ mod native {
         assert!(problems[0]["problem"].as_str().unwrap().contains("more than 64 images"), "{crowded}");
     }
 
+    /// A checkpoint restored on a copy counts as the latest change, as one restored in the session does.
+    #[test]
+    fn a_checkpoint_restored_on_a_copy_counts_as_the_latest_change() {
+        let mut s = Session::default();
+        let by = |root: &str| solidcraft_io::vfs::PathScope::new([std::env::temp_dir().join(root)]);
+        for (before, now) in [(None, Some(by("one"))), (Some(by("one")), None), (Some(by("one")), Some(by("two")))] {
+            let params = json!({"checkpoint": s.execute("edit.checkpoint", &json!({})).unwrap()["checkpoint"]});
+            let cube = json!({"corner": [0, 0, 0], "length": 5, "width": 5, "height": 5});
+            solidcraft_io::vfs::scoped(before, || s.execute("solid.box", &cube)).unwrap();
+            let mut copy = s.scratch_for_restore_checkpoint();
+            let reply = solidcraft_io::vfs::scoped(now.clone(), || copy.execute("edit.restore_checkpoint", &params)).unwrap();
+            s.accept_restore_checkpoint(copy, &params, &reply).unwrap();
+            assert_eq!(s.changed_within, now);
+            assert_eq!(s.limited_inside, now);
+        }
+    }
+
     /// What a plugin changed stays within its folders, whoever ran it, until the person's own next change.
     #[test]
     fn what_a_plugin_changed_stays_within_its_folders() {

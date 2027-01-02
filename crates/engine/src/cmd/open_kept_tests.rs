@@ -1244,6 +1244,26 @@ fn an_edit_computed_beside_the_window_is_said_once() {
     crate::wait_for_kept_designs();
 }
 
+/// A checkpoint restored on a copy takes an ignored edit back: that is no new edit to speak of, and
+/// the next one is said again.
+#[test]
+fn a_checkpoint_restored_beside_the_window_is_no_ignored_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Session::default();
+    s.execute("doc.open", &json!({"path": block_saved_taller(dir.path())})).unwrap();
+    assert!(s.take_ignored_edits().is_empty());
+    let params = json!({"checkpoint": s.execute("edit.checkpoint", &json!({})).unwrap()["checkpoint"]});
+    s.execute("parameters.change", &json!({"name": "w", "expression": "12 mm"})).unwrap();
+    let mut copy = s.scratch_for_restore_checkpoint();
+    assert_eq!(s.take_ignored_edits(), ["Block"], "said while the copy restores");
+    let reply = copy.execute("edit.restore_checkpoint", &params).unwrap();
+    s.accept_restore_checkpoint(copy, &params, &reply).unwrap();
+    assert!(s.take_ignored_edits().is_empty(), "the restore is no edit, and the one before was said");
+    s.execute("parameters.change", &json!({"name": "w", "expression": "13 mm"})).unwrap();
+    assert_eq!(s.take_ignored_edits(), ["Block"]);
+    crate::wait_for_kept_designs();
+}
+
 /// An edit of the feature that made a kept body sends that body's name, as its window does (Body
 /// Name shows it): the edited body stays hidden behind the kept one, never beside it, and the edit
 /// says so. A new name goes to the body shown.
