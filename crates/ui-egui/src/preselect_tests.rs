@@ -4615,9 +4615,17 @@ fn surface_fillet_dialog_picks_a_hold_line() {
     assert_eq!(sent, "surface.fillet");
     assert_eq!(p["hold"], json!({"sketch": sketch, "curves": [curve]}), "{p}");
 
+    // A turn saved with the round is not sent beside a line, which takes none (#32435).
+    let line = std::mem::take(&mut d.inputs[2].items);
+    for (items, sent) in [(line.clone(), None), (Vec::new(), Some("swept"))] {
+        let Kind::Surface(crate::dialogs_surface::Surf::Fillet { turn, .. }) = &mut d.kind else { panic!("expected Surface Fillet") };
+        *turn = solidcraft_engine::doc::FilletTurn::Swept;
+        d.inputs[2].items = items;
+        let (_, p) = apply_commands(&app, &d).unwrap().remove(0);
+        assert_eq!(p.get("turn").and_then(|t| t.as_str()), sent, "{p}");
+    }
     // Radius and Type are hidden beside a hold line: a radius that is no length is not sent, nor is
     // a type. With no line both are shown, and what was typed is sent for the command to judge.
-    let line = std::mem::take(&mut d.inputs[2].items);
     for (typed, beside_a_line) in [("", None), ("foo", None), ("30 deg", None), ("3 mm", Some("3 mm"))] {
         let Kind::Surface(crate::dialogs_surface::Surf::Fillet { radius, ftype, .. }) = &mut d.kind else { panic!("expected Surface Fillet") };
         *radius = typed.into();

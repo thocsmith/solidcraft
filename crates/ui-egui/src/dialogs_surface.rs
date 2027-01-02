@@ -2549,6 +2549,8 @@ pub(crate) fn commands_in(
         // Radius and Type are not shown beside a hold line. The radius is kept for when the line is
         // taken away, but one that is no length is left out: it cannot be seen to be put right.
         m.remove("type");
+        // (nor does a round along a line take a swept turn, which no row shows either)
+        m.remove("turn");
         if app.session.doc.eval(radius, ValueKind::Length).is_err() {
             m.remove("radius");
         }
