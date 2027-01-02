@@ -1,0 +1,5 @@
+gate-chk|root|cargo check -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets --keep-going --message-format short
+ks|root|cargo test -p solidcraft-kernel-solidcore --lib --no-fail-fast -- taper draft extrude extrusion hair weighted rational numbered chords face_source carried_section prism
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- taper draft extrude weighted rational chord control_knots
+fmt|root|cargo fmt --all --check
+clip|root|cargo clippy -p solidcraft-kernel-solidcore -p solidcraft-engine --all-targets --keep-going -- -D warnings
