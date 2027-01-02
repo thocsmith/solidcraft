@@ -23,7 +23,7 @@ use crate::SolveApp;
 use crate::dialogs::Kind;
 use crate::dialogs::tool_body::{ToolBody, render};
 use crate::dialogs_surface::Surf;
-use crate::face_knots::{DIRECTIONS, FaceKnots, NO_FORM, NO_KNOTS, NO_POSITION, clicked, knots_line, read, shown};
+use crate::face_knots::{DECIMALS, DIRECTIONS, FaceKnots, NO_FORM, NO_KNOTS, NO_POSITION, clicked, knots_line, read, shown};
 use crate::selection::{SelInput, items};
 use crate::tool_form::{Accessory, Field, Numeric};
 
@@ -77,13 +77,17 @@ fn unread(why: &NetRefused) -> String {
     }
 }
 
-/// The new knot's value: the number typed in Position, or where the face was clicked while it is
-/// empty.
-pub(crate) fn position(s: &Session, inputs: &[SelInput], direction: usize, typed: &str) -> Result<f64, String> {
+/// The new knot's value: the number `typed` in Position, or where the face was clicked while it is
+/// empty. A number that reads as one of the face's knots is that knot, which then is there once
+/// more; the `saved` position (its direction and text) is sent as it was saved.
+pub(crate) fn position(s: &Session, inputs: &[SelInput], (direction, typed): (usize, &str), saved: Option<&(usize, String)>) -> Result<f64, String> {
+    let face = read(s, items(inputs, 0).first());
     if let Some(number) = crate::face_knots::typed(typed) {
-        return number;
+        let as_saved = saved.is_some_and(|(along, text)| *along == direction && text == typed.trim());
+        let face = face.and_then(Result::ok).filter(|f| !as_saved && f.takes_edits());
+        return number.map(|value| face.map_or(value, |f| f.exact(direction, value)));
     }
-    match read(s, items(inputs, 0).first()) {
+    match face {
         Some(Err(why)) => Err(unread(&why)),
         Some(Ok(knots)) if knots.net.rational => Err(WEIGHTED.into()),
         Some(Ok(knots)) => clicked(&knots, direction).ok_or_else(|| NO_POSITION.into()),
@@ -105,15 +109,12 @@ pub(crate) fn refused(s: &Session, inputs: &[SelInput]) -> Option<String> {
 /// knots are listed goes to the command, which says what is wrong with them.
 ///
 /// The command takes a knot by its exact number, and an edit before the feature can move one by
-/// rounding: a listed knot goes as the number the face has now.
+/// rounding: a listed knot goes as the number of the nearest one the face has now.
 pub(crate) fn chosen(s: &Session, inputs: &[SelInput], by_name: bool, listed: &[Chosen]) -> Result<Option<Value>, String> {
     let face = read(s, items(inputs, 0).first());
     if by_name && !listed.is_empty() {
         let face = face.and_then(Result::ok);
-        let exact = |k: &Chosen| {
-            let mut all = face.iter().flat_map(|f| f.all().filter(move |(direction, value, _)| f.is(k, *direction, *value)));
-            all.next().map_or(k.value, |(_, value, _)| value)
-        };
+        let exact = |k: &Chosen| face.as_ref().and_then(|f| f.of(k)).map_or(k.value, |(_, value, _)| value);
         let knot = |k: &Chosen| {
             let direction = DIRECTIONS.get(k.direction).map_or("u", |(_, word)| *word);
             json!({"direction": direction, "value": exact(k), "times": k.times})
@@ -145,24 +146,44 @@ impl FaceKnots {
         self.ends(direction).map_or(f64::INFINITY, |[first, last]| (a - b).abs() / (last - first))
     }
 
-    /// Whether the card `k` is the knot `value` along `direction`, to rounding.
-    fn is(&self, k: &Chosen, direction: usize, value: f64) -> bool {
-        k.direction == direction && self.apart(direction, k.value, value) <= 1e-9
+    /// The knot the card `k` is, with how many times it is there: the nearest one, no further off
+    /// than rounding.
+    fn of(&self, k: &Chosen) -> Option<(usize, f64, u32)> {
+        let away = |value: f64| self.apart(k.direction, k.value, value);
+        self.all().filter(|(direction, value, _)| *direction == k.direction && away(*value) <= 1e-9).min_by(|a, b| away(a.1).total_cmp(&away(b.1)))
     }
 
     /// The knot nearest where the face was clicked that has no card in `listed` yet.
     fn next(&self, listed: &[Chosen]) -> Option<Chosen> {
         let away = |direction: usize, value: f64| self.at.and_then(|at| at.get(direction).map(|at| self.apart(direction, *at, value))).unwrap_or(0.0);
+        let listed: Vec<_> = listed.iter().filter_map(|k| self.of(k)).collect();
         self.all()
-            .filter(|(direction, value, _)| !listed.iter().any(|k| self.is(k, *direction, *value)))
+            .filter(|knot| !listed.contains(knot))
             .min_by(|a, b| away(a.0, a.1).total_cmp(&away(b.0, b.1)))
             .map(|(direction, value, _)| Chosen { direction, value, times: 1 })
     }
 }
 
-/// A knot as its card and the list to choose from name it: `U 1.5`.
-fn name(direction: usize, value: f64) -> String {
-    format!("{} {}", DIRECTIONS.get(direction).map_or("", |(label, _)| *label), shown(value))
+/// A knot of the face `knots` as its card and the list to choose from name it: `U 1.5`.
+fn name(knots: Option<&FaceKnots>, direction: usize, value: f64) -> String {
+    let value = knots.map_or_else(|| shown(value, DECIMALS), |f| f.shown(direction, value));
+    format!("{} {value}", DIRECTIONS.get(direction).map_or("", |(label, _)| *label))
+}
+
+/// The most times to offer where `most` can be: one at least, no fewer than the window already has,
+/// and no more than the commands take.
+fn up_to(most: u32, has: u32) -> std::ops::RangeInclusive<u32> {
+    *TIMES.start()..=most.max(has).clamp(*TIMES.start(), *TIMES.end())
+}
+
+/// How many times a knot `value` along `direction` can be offered to go in, where the window has
+/// `times`: a knot can be there as often as the face's degree that way, those it has among them.
+fn insert_times(knots: Option<&FaceKnots>, direction: usize, value: Option<f64>, times: u32) -> std::ops::RangeInclusive<u32> {
+    let most = knots.and_then(|f| {
+        let degree = u32::try_from(*f.net.degree.get(direction)?).ok()?;
+        Some(degree.saturating_sub(value.map_or(0, |value| f.times(direction, value))))
+    });
+    up_to(most.unwrap_or(*TIMES.end()), times)
 }
 
 /// A card's own state while it is drawn.
@@ -175,9 +196,13 @@ struct Card {
     /// The knots to choose from, its own among them, and their names.
     knots: Vec<(usize, f64)>,
     names: Vec<String>,
+    /// The one chosen, and the one the card had.
     selected: usize,
+    had: usize,
     /// Whether the knot is there more than once, so that how often it goes is a choice.
     repeated: bool,
+    /// How often it can go.
+    times: std::ops::RangeInclusive<u32>,
     hovered: bool,
     removed: bool,
 }
@@ -186,19 +211,20 @@ struct Card {
 fn card(i: usize, listed: &[Chosen], knots: Option<&FaceKnots>) -> Option<Card> {
     let own = listed.get(i)?;
     let mut offered = Vec::new();
-    let (mut selected, mut repeated) = (None, false);
-    for (direction, value, times) in knots.into_iter().flat_map(FaceKnots::all) {
-        let of = |k: &Chosen| knots.is_some_and(|f| f.is(k, direction, value));
-        if of(own) {
+    let of = |k: &Chosen| knots.and_then(|f| f.of(k));
+    let (own_knot, taken) = (of(own), listed.iter().filter_map(of).collect::<Vec<_>>());
+    let (mut selected, mut there) = (None, 1);
+    for knot @ (direction, value, times) in knots.into_iter().flat_map(FaceKnots::all) {
+        if own_knot == Some(knot) {
             selected = Some(offered.len());
-            repeated = times > 1;
-        } else if listed.iter().any(of) {
+            there = times;
+        } else if taken.contains(&knot) {
             continue;
         }
         offered.push((direction, value));
     }
-    let mut names: Vec<String> = offered.iter().map(|(direction, value)| name(*direction, *value)).collect();
-    let mut label = name(own.direction, own.value);
+    let mut names: Vec<String> = offered.iter().map(|(direction, value)| name(knots, *direction, *value)).collect();
+    let mut label = name(knots, own.direction, own.value);
     let selected = selected.unwrap_or_else(|| {
         // A saved knot that is not on the face: it stays the card's until another is chosen.
         if knots.is_some() {
@@ -217,7 +243,9 @@ fn card(i: usize, listed: &[Chosen], knots: Option<&FaceKnots>) -> Option<Card> 
         knots: offered,
         names,
         selected,
-        repeated: repeated || own.times != 1,
+        had: selected,
+        repeated: there > 1 || own.times != 1,
+        times: up_to(there, own.times),
         hovered: false,
         removed: false,
     })
@@ -235,7 +263,7 @@ fn chosen_rows(host: &mut impl ToolBody, knots: Option<&FaceKnots>, listed: &mut
         let mut children = vec![Field::choice(&card.which_id, "ui.knot", &mut card.selected, names)];
         if card.repeated {
             children.push(
-                Field::numeric(&card.times_id, Numeric::Unsigned("ui.knot_times", &mut knot.times, TIMES, 1.0, ""))
+                Field::numeric(&card.times_id, Numeric::Unsigned("ui.knot_times", &mut knot.times, card.times.clone(), 1.0, ""))
                     .with_help(solidcraft_ui_text::tr_by_id("ui.knot_remove_times_tip")),
             );
         }
@@ -263,8 +291,8 @@ fn chosen_rows(host: &mut impl ToolBody, knots: Option<&FaceKnots>, listed: &mut
     }
     for (card, knot) in cards.iter().zip(listed.iter_mut()) {
         // The knot the card had is left as it was saved, to the last digit, unless another is chosen.
-        if let Some((direction, value)) = card.knots.get(card.selected)
-            && !(*direction == knot.direction && knots.is_none_or(|f| f.is(knot, *direction, *value)))
+        if card.selected != card.had
+            && let Some((direction, value)) = card.knots.get(card.selected)
         {
             (knot.direction, knot.value) = (*direction, *value);
         }
@@ -286,8 +314,10 @@ pub(crate) fn rows(app: &SolveApp, host: &mut impl ToolBody, k: &mut Surf, input
     // Of a face the tool will not take, nothing is offered: the message says what to do.
     let knots = face.and_then(Result::ok).filter(|f| f.takes_edits());
     match k {
-        Surf::InsertKnot { direction, position, times, show_advanced } => {
-            let clicked = knots.as_deref().and_then(|f| clicked(f, *direction)).map(shown).unwrap_or_default();
+        Surf::InsertKnot { direction, position, times, show_advanced, saved } => {
+            let clicked = knots.as_deref().and_then(|f| Some(f.shown(*direction, clicked(f, *direction)?))).unwrap_or_default();
+            let value = self::position(&app.session, inputs, (*direction, position.as_str()), saved.as_ref()).ok();
+            let range = insert_times(knots.as_deref(), *direction, value, *times);
             let line = knots.as_deref().and_then(|f| knots_line(f, *direction));
             let labels = DIRECTIONS.map(|(label, _)| label);
             // Only a number already typed stays in view on a face the tool will not take.
@@ -304,7 +334,7 @@ pub(crate) fn rows(app: &SolveApp, host: &mut impl ToolBody, k: &mut Surf, input
             if let Some(line) = &line {
                 fields.push(Field::hint("knot_already", line));
             }
-            let times = Field::numeric("knot_times", Numeric::Unsigned("ui.knot_times", times, TIMES, 1.0, ""))
+            let times = Field::numeric("knot_times", Numeric::Unsigned("ui.knot_times", times, range, 1.0, ""))
                 .with_help(solidcraft_ui_text::tr_by_id("ui.knot_times_tip"));
             // The window remembers Advanced as it was left: a knot that goes in more than once opens it.
             fields.push(Field::advanced("knot_advanced", vec![times]).reveal(std::mem::take(show_advanced)));
@@ -353,8 +383,8 @@ pub(crate) fn draw_lines(app: &SolveApp, painter: &egui::Painter, proj: &crate::
     };
     crate::face_knots::draw_all(s, (painter, proj), sel, &knots);
     match k {
-        Surf::InsertKnot { direction, position: typed, .. } => {
-            if let Ok(value) = position(s, &d.inputs, *direction, typed) {
+        Surf::InsertKnot { direction, position: typed, saved, .. } => {
+            if let Ok(value) = position(s, &d.inputs, (*direction, typed.as_str()), saved.as_ref()) {
                 draw(*direction, value, egui::Stroke::new(2.5, t.sel_edge));
             }
         }
@@ -455,7 +485,7 @@ mod tests {
             ties: Vec::new(),
             editable: Ok(()),
         };
-        FaceKnots { inside: [vec![(1.0, 1), (2.0, 3)], Vec::new()], at: Some([1.9, 20.0]), net }
+        FaceKnots::new(net, Some([1.9, 20.0]))
     }
 
     /// A trimmed face and one with weights are not taken, so nothing is offered of them; each kind of
@@ -501,11 +531,42 @@ mod tests {
         let one = card(0, &two[1..], Some(&face)).unwrap();
         assert_eq!((one.knots, one.selected), (vec![(0, 1.0), (0, 2.0)], 1));
         assert!(card(0, &[knot(1.0, 2)], Some(&face)).unwrap().repeated);
+        // As often as the knot is there, and never less than was saved.
+        let most = |listed: &[Chosen]| *card(0, listed, Some(&face)).unwrap().times.end();
+        assert_eq!([most(&[knot(1.0, 1)]), most(&[knot(1.0, 2)]), most(&[knot(2.0, 1)]), most(&[knot(0.7, 1)])], [1, 2, 3, 1]);
 
         let gone = card(0, &[knot(0.7, 1)], Some(&face)).unwrap();
         assert_eq!((gone.knots, gone.selected), (vec![(0, 0.7), (0, 1.0), (0, 2.0)], 0));
         assert_ne!(gone.label, "U 0.7", "it says the face has no such knot");
         // Nothing picked to compare with: the saved knot as it is.
         assert_eq!(card(0, &[knot(0.7, 1)], None).unwrap().label, "U 0.7");
+    }
+
+    /// Insert Knot offers as many times as the face has room for at that value, one at least, and
+    /// never fewer than the window already has.
+    #[test]
+    fn times_go_up_to_what_the_degree_leaves() {
+        let face = face();
+        let most = |direction: usize, value: Option<f64>, times: u32| *insert_times(Some(&face), direction, value, times).end();
+        assert_eq!([most(0, None, 1), most(0, Some(0.5), 1), most(0, Some(1.0), 1), most(0, Some(2.0), 1), most(1, Some(20.0), 1)], [3, 3, 2, 1, 1]);
+        assert_eq!(most(0, Some(1.0), 5), 5, "saved so");
+        assert_eq!(insert_times(None, 0, Some(1.0), 1), TIMES);
+    }
+
+    /// Two knots closer than rounding are two cards with names of their own, each its own knot, and
+    /// one of them listed leaves the other to add.
+    #[test]
+    fn two_close_knots_are_two_cards() {
+        let mut net = face().net;
+        net.knots[0] = vec![0.0, 0.0, 0.0, 0.0, 2.0, 2.0 + 1e-9, 3.0, 3.0, 3.0, 3.0];
+        let face = FaceKnots::new(net, Some([1.9, 20.0]));
+        let knot = |value: f64| Chosen { direction: 0, value, times: 1 };
+        assert_eq!(face.next(&[knot(2.0)]), Some(knot(2.0 + 1e-9)));
+        // Saved with a rounding of their own, each is the nearer one.
+        let both = [knot(2.0 + 1e-12), knot(2.0 + 1e-9 - 1e-12)];
+        let (first, second) = (card(0, &both, Some(&face)).unwrap(), card(1, &both, Some(&face)).unwrap());
+        assert_eq!((first.knots, second.knots), (vec![(0, 2.0)], vec![(0, 2.0 + 1e-9)]));
+        let one = card(0, &both[..1], Some(&face)).unwrap();
+        assert!(one.names.len() == 2 && one.names[0] != one.names[1], "{:?}", one.names);
     }
 }

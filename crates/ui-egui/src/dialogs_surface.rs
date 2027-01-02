@@ -108,13 +108,15 @@ crate::dialog_descriptor::dialog_descriptors! {
         // `direction`: an index into [`crate::face_knots::DIRECTIONS`]; `position`: the new knot's
         // value as typed, empty for where the face was clicked ([`crate::dialogs_knots`] draws the
         // rows, and [`commands`] sends the value); `show_advanced`: open Advanced, which holds
-        // Times, once when the window is next drawn (the knot goes in more than once).
+        // Times, once when the window is next drawn (the knot goes in more than once); `saved`: the
+        // position an edit opened with, its direction and text, which goes back as it was saved.
         InsertKnot("surface.insert_knot", "cmd.surface_insert_knot", [("Face", FACES, false)],
             FeatureKind::SurfaceInsertKnot { direction, value, times, .. }) {
             direction: usize = 0 => usize::from(matches!(direction, KnotDirection::V)),
             position: String = String::new() => value.to_string(),
             times: u32 = 1 => *times,
             show_advanced: bool = false => *times != 1,
+            saved: Option<(usize, String)> = None => Some((usize::from(matches!(direction, KnotDirection::V)), value.to_string())),
         } => json!({"direction": crate::face_knots::DIRECTIONS.get(*direction).map_or("u", |(_, word)| *word), "times": times});
         // `which`: 0 every knot the tolerance allows, 1 the `knots` listed. `hover`: the listed knot
         // under the pointer, highlighted in the view, never sent. Drawn by
@@ -2371,10 +2373,10 @@ pub(crate) fn commands_in(
             }
             ("surface.match", p)
         }
-        Surf::InsertKnot { direction, position, .. } => {
+        Surf::InsertKnot { direction, position, saved, .. } => {
             need(0, "the face for the new knot")?;
             let (body, faces) = body_and_faces(items(inputs, 0))?;
-            let value = crate::dialogs_knots::position(&app.session, inputs, *direction, position)?;
+            let value = crate::dialogs_knots::position(&app.session, inputs, (*direction, position.as_str()), saved.as_ref())?;
             ("surface.insert_knot", json!({"body": body, "face": faces.first(), "value": value}))
         }
         Surf::RemoveKnots { which, knots, .. } => {
@@ -3345,10 +3347,13 @@ pub fn for_feature(
             let name = face_names.first();
             let sel = saved_single_face(s, body.as_ref(), name, face.0)?;
             let mut k = Surf::simple_restore(kind)?;
-            if let Surf::InsertKnot { direction, .. } = &mut k
+            if let Surf::InsertKnot { direction, saved, .. } = &mut k
                 && crate::face_knots::swapped(s, body.as_ref(), name, face.0, made_on)
             {
                 *direction = 1 - *direction;
+                if let Some((along, _)) = saved {
+                    *along = *direction;
+                }
             }
             (k, vec![vec![sel]])
         }
