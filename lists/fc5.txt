@@ -1,0 +1,6 @@
+ops-corner|sc|cargo test -p solidcore-ops --test ops -- blend_crossing:: blend::rounds_turn_round_a_boss_edge blend::auto_turns blend::mitre_first_turns blend::a_round_ending_on_a_pocket_wall round_into_wall
+clip-sc|sc|cargo clippy -p solidcore-blend -p solidcore-ops --all-targets -- -D warnings
+fmt-sc|sc|cargo fmt --all --check
+fetch|root|git fetch -q upstream main
+x-sclayers|sc|cargo xtask layers
+panic|sc|python3 scripts/ci/check_panic_sites.py --base upstream/main
