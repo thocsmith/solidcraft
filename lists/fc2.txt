@@ -1,6 +1,0 @@
-gate-chk|root|cargo check -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --tests
-eng-32435|root|cargo test -p solidcraft-engine --lib -- surface_fillet a_surface_fillet_saved schemas_and_the_key_check_agree tests::blend_fit::rounds_on_a_sheet tests::blend_fit::a_sheet
-eng-keys|root|cargo test -p solidcraft-engine --test integration unit::schema
-ui|root|cargo test -p solidcraft-ui-egui --lib -- surface_fillet_and_chamfer_dialogs
-doc|root|cargo test -p solidcraft-doc --lib -- format eval_surface
-cli|root|cargo build -p solidcraft-cli
