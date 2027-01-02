@@ -1,2 +1,0 @@
-gate-chk-sc|sc|cargo check --workspace --all-targets
-sc-ops|sc|cargo test -p solidcore-ops --lib --test ops --no-fail-fast -- loft skin rails ordinary_rings a_waving_ring a_thin_tube

@@ -1,0 +1,15 @@
+fetch|root|git fetch -q upstream main
+chk|root|cargo check --workspace --all-targets --keep-going --message-format short
+clip|root|cargo clippy -p solidcraft-ui-egui --all-targets --keep-going -- -D warnings
+fmt|root|cargo fmt --all --check
+uimod|root|cargo xtask ui-modules
+uitext|root|cargo xtask ui-text-ids
+i18n|root|cargo xtask i18n --check --no-registry
+lists|root|cargo xtask lists
+assets|root|cargo xtask assets
+geo|root|cargo xtask app-geometry --base upstream/main
+layers|root|cargo xtask layers --base upstream/main
+new|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- extend_dialog_sets_an_angle_strip_by_a_direction extend_dialog_changes_a_saved_angle_to_a_direction_and_back extend_dialog_measures_a_strips_angle_from_the_picked_face extend_dialog_empties_measure_from_when_its_edges_leave_the_saved_face extend_dialog_rounds_a_strips_corner extend_dialog_keeps_a_face_saved_with_a_direction extend_dialog_counts_a_saved_direction_as_picked a_new_extend_does_not_start_along_the_last_ones_direction extend_dialog_places_a_strip_in_a_moved_and_turned_part extend_dialog_refuses_a_face_to_measure_from_on_another_body surface_extend_rows_of_an_angle_strip surface_extend_rows_follow_the_extent_type pick_boxes_open_under the_extend_window_ a_kept_reference_face_needs_an_edge_of_every_chain
+ui|root|cargo test -p solidcraft-ui-egui --lib --no-fail-fast -- extend dialogs_surface preselect_tests dialogs_all_tests stored_input offset_dialog ui_kit_guard command_help --skip a_right_click_confirms_an_axis_edit_whose_references_have_no_chip
+scen|root|cargo test -p solidcraft-ui-egui --test scenarios --no-fail-fast -- surface_extend
+text|root|cargo test -p solidcraft-ui-text --no-fail-fast

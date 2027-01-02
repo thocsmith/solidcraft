@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"cm1","sha":"53a380979988f5db7c38604fa504b127925ebaf7","rows":["gate-chk-sc","gate-chk","knots-new","names-new","ksc","sc-kern","sc-sweep","fmt","sc-fmt","sc-clip","panic","red-knots","red-names"]},{"run":"cm2","sha":"53a380979988f5db7c38604fa504b127925ebaf7","rows":["gate-chk-sc","gate-chk","doc","weld","eng","integ","ui","clip","stub","stub-chk","fetch","x-app-geometry","x-layers","x-maths-copies","x-lists","x-format-pending"]},{"run":"cm3","sha":"53a380979988f5db7c38604fa504b127925ebaf7","rows":["gate-chk-sc","sc-ops"]},{"run":"cm2v","sha":"53a380979988f5db7c38604fa504b127925ebaf7","rows":["cli","cli-old","new","compare"]},{"run":"wu51c2","sha":"f7fe89bda9d99e7c32626236b8bb068901288ca3","rows":["gate-ui","clip","x-fetch","x-base","fmt","uimod","uitext","i18n","lists","icons","assets","geo","layers","ui","surf","text","new"]},{"run":"wu51k2","sha":"f7fe89bda9d99e7c32626236b8bb068901288ca3","rows":["gate-k","clip-k","gate-sc","clip-sc","fmt-sc","eng","ksc","doc","ops"]}]
+        include: [{"run":"wu13","sha":"f3e0f89e655df9c13cafd643bec7114bf8edca01","rows":["fetch","chk","clip","fmt","uimod","uitext","i18n","lists","assets","geo","layers","new","ui","scen","text"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
@@ -109,14 +109,6 @@ jobs:
         if: ${{ !cancelled() && matrix.rows[14] }}
         working-directory: src
         run: $ROW 14
-      - name: ${{ matrix.rows[15] }}
-        if: ${{ !cancelled() && matrix.rows[15] }}
-        working-directory: src
-        run: $ROW 15
-      - name: ${{ matrix.rows[16] }}
-        if: ${{ !cancelled() && matrix.rows[16] }}
-        working-directory: src
-        run: $ROW 16
       - name: Result
         if: ${{ !cancelled() }}
         run: python3 -I ci/rows.py end
