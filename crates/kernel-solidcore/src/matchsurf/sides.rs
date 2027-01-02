@@ -94,11 +94,8 @@ pub fn match_sides_with_warning(body: &Body, faces: &[Vec3], sides: &[SideTarget
     let (face, unsure) = face_near(body, faces, reach, Some(trimmed))?;
     let (sheet, refitted) = patch(body, face)?;
     let original = Patch::of(&sheet, 0)?;
-    for (a, z) in [(Side::U0, Side::U1), (Side::V0, Side::V1)] {
-        let apart = [0.25, 0.5, 0.75].into_iter().map(|t| Ok(original.at(a, t)?.dist(original.at(z, t)?))).collect::<Result<Vec<f64>>>()?;
-        if apart.iter().all(|d| *d <= body.size() * 1e-6) {
-            return Err(KernelError::Invalid("not supported yet: several sides of a face that closes on itself. Match them one at a time".into()));
-        }
+    if ops::patch_closes(&sheet, body.size() * 1e-6 + 2.0 * refitted).map_err(refused)? {
+        return Err(KernelError::Invalid("not supported yet: several sides of a face that closes on itself. Match them one at a time".into()));
     }
     let seams = sides.iter().enumerate().map(|(i, s)| seam(&original, s).map_err(|e| of_side(i, e))).collect::<Result<Vec<_>>>()?;
     let made = built(body, &sheet, &seams)?;
@@ -169,7 +166,8 @@ fn outer_edges(r: &b::Brep, face: usize) -> Result<Vec<usize>> {
 /// of that net's box ([`ops::sides_patch`]), and how far the sheet is from the face. The box is that
 /// of a spline face's own surface, and of an analytic one (a cylinder) the part the face spans.
 /// Refused where the face's boundary is not the sides of that box: a corner cut, a notch, and a
-/// spline face cut smaller than its surface.
+/// spline face cut smaller than its surface. An edge counts as along a side only where that is proved
+/// for all of it ([`ops::first_off_the_sides`]).
 fn patch(body: &Body, face: usize) -> Result<(b::Brep, f64)> {
     use crate::surface_untrim::{UntrimHoles, UntrimOuter, untrim};
 
@@ -189,17 +187,17 @@ fn patch(body: &Body, face: usize) -> Result<(b::Brep, f64)> {
     }
     let spanned = untrim(body, face, UntrimHoles::All, UntrimOuter::Span, false)?;
     let (sheet, refitted) = ops::sides_patch(spanned.record(), 0, tol).map_err(refused)?;
-    let on = Patch::of(&sheet, 0)?;
-    for e in outer_edges(record, face)? {
-        let edge = record.edges.get(e).ok_or_else(|| KernelError::Invalid("an edge reference".into()))?;
-        let c = ExactCurve::read(edge.parameters()).map_err(|e| KernelError::Failed(format!("match: {e}")))?;
-        let (mid, _) = c.at(edge.interval, 0.5).ok_or_else(|| KernelError::Failed("match: an edge has no point".into()))?;
-        let within = 2.0 * edge.tolerance.max(body.size() * 1e-6 + 1e-9) + refitted;
-        if on.parameters(mid).is_none_or(|uv| sides_at(&on, uv, within).is_empty()) {
-            return Err(KernelError::Invalid(format!(
-                "not supported yet: several sides of a face that is cut, here at {mid}, along a line that is not a side of its surface. Match them one at a time, or take the cut away with Untrim first"
-            )));
-        }
+    let edges = outer_edges(record, face)?;
+    let edges = edges.iter().map(|e| record.edges.get(*e).ok_or_else(|| KernelError::Invalid("an edge reference".into())));
+    let edges = edges.collect::<Result<Vec<_>>>()?;
+    let within = |e: &b::Edge| 2.0 * e.tolerance.max(body.size() * 1e-6 + 1e-9) + refitted;
+    let asked: Vec<_> = edges.iter().map(|e| (e.parameters(), e.interval, within(e))).collect();
+    if let Some(off) = ops::first_off_the_sides(&sheet, &asked).map_err(refused)? {
+        let mid = edges.get(off).and_then(|e| ExactCurve::read(e.parameters()).ok()?.at(e.interval, 0.5));
+        let (mid, _) = mid.ok_or_else(|| KernelError::Failed("match: an edge has no point".into()))?;
+        return Err(KernelError::Invalid(format!(
+            "not supported yet: several sides of a face that is cut, here by the edge through {mid}, along a line that is not a side of its surface. Match them one at a time, or take the cut away with Untrim first"
+        )));
     }
     Ok((sheet, refitted))
 }
@@ -374,7 +372,8 @@ fn refused(e: solidcore_ops::Error) -> KernelError {
     match e {
         solidcore_ops::Error::Unsupported(why) => KernelError::Invalid(format!("the sides of this face cannot be matched together: {why}")),
         solidcore_ops::Error::PastTolerance { bound } => KernelError::Invalid(format!(
-            "the face has no net of its own, and the nearest one found is {bound:.4} mm from it: rebuild it with Rebuild Surface first"
+            "the face has no net of its own, and the nearest one found is {} mm from it: rebuild it with Rebuild Surface first",
+            apart(bound)
         )),
         e => crate::smlib_error("SMLib match: several sides", solidcraft_smlib::Error::Refused(e)),
     }

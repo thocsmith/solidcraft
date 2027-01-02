@@ -1937,6 +1937,61 @@ mod tests {
     }
 
     #[cfg(feature = "solidcore")]
+    /// A list of one is the match without `sides` in an edit too: the one 0.69.0 saved, which leaves the
+    /// rebuilt face alone, 150 mm² in 4 edges, does so after it, and has both faces, 250 mm², once asked to.
+    #[test]
+    fn a_saved_match_sent_back_as_a_list_of_one_keeps_its_setting() {
+        for (given, want) in [(None, (150.0, 4)), (Some(json!(null)), (150.0, 4)), (Some(json!(false)), (150.0, 4)), (Some(json!(true)), (250.0, 7))]
+        {
+            let mut s = opened("match-sheet-of-two-faces-0.69.0.sc");
+            let was = stored(&s, "Match1");
+            let side = json!({"target": was["target"], "edges": was["edges"], "order": was["order"]});
+            let mut params = json!({"body": was["body"], "faces": was["faces"], "sides": [side]});
+            if let Some(given) = &given {
+                params["keep_other_faces"] = given.clone();
+            }
+            run(&mut s, "timeline.redefine", json!({"feature": "Match1", "command": "surface.match", "params": params}));
+            assert_eq!(failing(&s), Vec::<String>::new(), "{given:?}");
+            let (area, edges) = area_and_edges_of(&mut s, "A");
+            assert!((area - want.0).abs() < 1e-6 && edges == want.1, "{given:?}: {area} mm², {edges} edges");
+            assert_eq!(keeps(&s, "Match1").0, (want.1 == 7).then_some(true), "{given:?}");
+        }
+    }
+
+    #[cfg(feature = "solidcore")]
+    /// `timeline.edit` writes the saved fields themselves. A mirror plane, or `keep_other_faces` off, beside
+    /// further sides says that it can't be had, and a design saved with it says so when it is built; the
+    /// command refuses both.
+    #[test]
+    fn a_setting_that_several_sides_do_not_take_is_not_lost_in_silence() {
+        let mut s = Session::default();
+        flat_sheet(&mut s, "P", [5.0, 5.0], [25.0, 25.0]);
+        flat_sheet(&mut s, "L", [-20.0, 0.0], [0.0, 30.0]);
+        flat_sheet(&mut s, "F", [0.0, -20.0], [30.0, 0.0]);
+        let side = |target: &str, at: [f64; 3]| json!({"target": target, "edges": [at], "order": "g1"});
+        let sides = json!([side("L", [0.0, 15.0, 0.0]), side("F", [15.0, 0.0, 0.0])]);
+        run(&mut s, "surface.match", json!({"body": "P", "sides": sides, "name": "Matched"}));
+        assert_eq!(failing(&s), Vec::<String>::new());
+        let plane = json!({"plane": {"type": "origin", "name": "YZ"}});
+        for (set, why) in [
+            (json!({"mirror": plane}), "a mirror plane is not supported yet"),
+            (json!({"keep_other_faces": false}), "always keeps the body's other faces"),
+        ] {
+            let said = match s.execute("timeline.edit", &json!({"feature": "Matched", "set": set})) {
+                Err(e) => e.to_string(),
+                Ok(_) => {
+                    let said = failing(&s).join("; ");
+                    assert_eq!(failing(&from_nothing(&s)).join("; "), said, "saved so");
+                    run(&mut s, "edit.undo", json!({}));
+                    said
+                }
+            };
+            assert!(said.contains(why), "{set}: {said}");
+            assert_eq!(failing(&s), Vec::<String>::new());
+        }
+    }
+
+    #[cfg(feature = "solidcore")]
     /// A target in a component that was moved is met where it is shown, each in its own place: the
     /// left sheet, modelled with its edge at x = 0, is shown 2 mm further left, so the face runs from
     /// x = -2 to x = 30 and covers 32 · 20 = 640 mm².

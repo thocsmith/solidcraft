@@ -90,7 +90,9 @@ use crate::nurbs::srf_basic::{Direction, Surface};
 use crate::nurbs::srf_tool::p1::insert_knots;
 use crate::nurbs::srf_tool::p2::elevate_degree;
 
+mod breaks;
 mod chain;
+pub use breaks::breaks;
 use chain::Chain;
 
 const OP: &str = "nurbs::srf_match::match_sides";
@@ -211,6 +213,11 @@ pub struct SideAsk<'a> {
     pub partials: TargetPartials<'a>,
     /// The chain's knots, where it is one polynomial spline.
     pub carried: Option<Carried>,
+    /// For each curve of the chain the shares of it, 0 to 1, at which it, or the target's surface
+    /// under it, goes from one polynomial piece to the next ([`breaks()`]), rising. The seam is
+    /// measured in every stretch between two of them: a target can lean away in one of its spans
+    /// alone.
+    pub breaks: Vec<Vec<f64>>,
     /// Whether the boundary of the target's face, which runs counter-clockwise about the normal
     /// `S_u x S_v`, runs the chain's way: it tells the side of the chain the face lies on. `None`
     /// where that does not matter (another face goes on smoothly there) or is not known: the matched
@@ -808,7 +815,7 @@ pub fn match_sides(
             let ends = ends.map(|[p, ..]| p);
             Ok(Target {
                 ask,
-                chain: Chain::of(&ask.chain, ends)?,
+                chain: Chain::of(&ask.chain, &ask.breaks, ends)?,
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -963,6 +970,11 @@ fn corners(
                     at,
                     distance,
                 }));
+            }
+            // Two sides in position only need no more than that one point: their edges may even
+            // stand still there.
+            if a.ask.order == 0 && b.ask.order == 0 {
+                continue;
             }
             // A side held in position only is not asked for a tangent plane, which its target may
             // not have there (the apex of a cone).
@@ -1722,19 +1734,13 @@ fn boolean_sum(moves: &mut Grid, over_u: &Given, over_v: &Given) -> Result<()> {
 /// A side's seam, and a place where the side starts back over its target.
 type Measured = (SideSeam, Option<Vec3>);
 
-/// The seam of `s` with one target, at every knot along it and at [`BETWEEN`] inside every span; and
-/// the first of these places where a side of order 1 or more leaves it back over the target's face or
+/// The seam of `s` with one target, at every knot along it, at every one of the target's
+/// ([`SideAsk::breaks`]) and at [`BETWEEN`] inside every stretch between two of these, in which both
+/// are smooth; and the first of these places where a side of order 1 or more leaves it back over the target's face or
 /// square to it, or, where the face's side is not known, not to the side it mostly leaves for.
 fn measured(s: &Surface, t: &Target<'_>, size: f64) -> Result<Measured> {
     let axis = Axis::of(s, !pins_u(t.ask.side));
-    let mut places = vec![0.0, 1.0];
-    for w in axis.knots.windows(2) {
-        let &[a, b] = w else { continue };
-        if b > a {
-            places.push(axis.share(b));
-            places.extend(BETWEEN.iter().map(|x| axis.share(a + (b - a) * x)));
-        }
-    }
+    let places = measured_at(&axis, &t.chain.breaks());
     let (deep, long) = (depth(s, t.ask.side), axis.range().1 - axis.range().0);
     let mut out = SideSeam::default();
     let mut shares: Vec<(f64, Vec3)> = Vec::new();
@@ -1788,6 +1794,43 @@ fn measured(s: &Surface, t: &Target<'_>, size: f64) -> Result<Measured> {
     let way = if against { -1.0 } else { 1.0 };
     let back = shares.iter().find(|(share, _)| !(share * way > ONWARD));
     Ok((out, back.map(|(_, p)| *p)))
+}
+
+/// The shares of a side along `axis` at which its seam with a target that has `breaks` is measured.
+fn measured_at(axis: &Axis, breaks: &[f64]) -> Vec<f64> {
+    let mut ends: Vec<f64> = axis.knots.iter().map(|k| axis.share(*k)).collect();
+    ends.extend(breaks);
+    ends.sort_by(f64::total_cmp);
+    ends.dedup_by(|b, a| *b - *a <= 1e-9);
+    let mut places = vec![0.0, 1.0];
+    for w in ends.windows(2) {
+        let &[a, b] = w else { continue };
+        places.push(b);
+        places.extend(BETWEEN.iter().map(|x| a + (b - a) * x));
+    }
+    places
+}
+
+/// Whether two opposite sides of `srf`, a clamped polynomial surface, are one within `within`: every
+/// control point of the one side's row that near its match on the other, so that by the convex hull
+/// of their differences every two points of the sides at one parameter are.
+///
+/// # Errors
+/// `InvalidInput` for a net that misses a control point.
+pub fn closes(srf: &Surface, within: f64) -> Result<bool> {
+    let (n, m) = (srf.n(), srf.m());
+    let apart = |a: (usize, usize), b: (usize, usize)| -> Result<f64> {
+        let p = |(i, j): (usize, usize)| Ok::<_, SolidError>(srf.cpt(i, j)?.to_euclid());
+        Ok((p(a)? - p(b)?).length())
+    };
+    let (mut u, mut v) = (true, true);
+    for j in 0..=m {
+        u = u && apart((0, j), (n, j))? <= within;
+    }
+    for i in 0..=n {
+        v = v && apart((i, 0), (i, m))? <= within;
+    }
+    Ok(u || v)
 }
 
 /// Whether the normal of `s`, of the size `size`, turns over between two neighbours of a grid of places

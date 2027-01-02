@@ -145,6 +145,7 @@ struct Neighbour {
     shape: Shape,
     chain: Vec<CurveAt>,
     carried: Option<Carried>,
+    breaks: Vec<Vec<f64>>,
     runs_along: Option<bool>,
 }
 
@@ -181,6 +182,7 @@ fn beside_at_pace(
             degree,
             knots: Vec::new(),
         }),
+        breaks: Vec::new(),
         runs_along: None,
     }
 }
@@ -224,6 +226,7 @@ fn run_polled(
             chain: n.chain.iter().map(|c| &**c as ChainCurve<'_>).collect(),
             partials,
             carried: n.carried.clone(),
+            breaks: n.breaks.clone(),
             runs_along: n.runs_along,
         })
         .collect();
@@ -963,6 +966,7 @@ fn round(
                 shape: shape.clone(),
                 chain: vec![curve(f)],
                 carried: None,
+                breaks: Vec::new(),
                 runs_along: None,
             }
         })
@@ -1156,4 +1160,176 @@ fn a_targets_knot_is_taken_over() {
         (5, 4, (5, 3)),
         "one knot along, none across"
     );
+}
+
+/// A target that leans away over a fiftieth of its edge's length alone: z = x h(y), with
+/// h = (1 - s²)^4 for s = (y - 13.2)/1.2 between -1 and 1 and 0 elsewhere. At y = 13.2, 0.44 of the
+/// edge, its plane leans by 45 degrees; the edge x = 0 is straight, and at every place measured by the
+/// net's own spans the target is level. Told where h begins and ends, the seam is measured there too, and what
+/// it is said to miss is no less than what the finished surface does miss at y = 13.2.
+#[test]
+fn a_target_that_leans_away_between_the_nets_own_places_is_measured_there() {
+    let h = |j: usize, y: f64| {
+        let s = (y - 13.2) / 1.2;
+        let left = (1.0 - s * s).max(0.0);
+        match j {
+            0 => det::powi(left, 4),
+            1 => -8.0 * s * det::powi(left, 3) / 1.2,
+            _ => 0.0,
+        }
+    };
+    let leaning = graph(move |i, j, x, y| match i {
+        0 => x * h(j, y),
+        1 => h(j, y),
+        _ => 0.0,
+    });
+    let miss = |made: &SidesMatched| {
+        let ([_, across, ..], along) = section(&made.surface, Boundary::Left, 0.44).unwrap();
+        let (n, own) = (Vec3::new(-1.0, 0.0, 1.0), across.cross(along));
+        det::atan2(n.cross(own).length(), n.dot(own).abs())
+    };
+    let run_with = |breaks: Vec<f64>| {
+        let mut left = beside_square(Boundary::Left, 1, leaning.clone());
+        left.breaks = vec![breaks];
+        let right = beside_square(Boundary::Right, 1, bilinear(0.0, 0.0, 0.0, 0.0));
+        run(&square(), &[left, right]).unwrap()
+    };
+    let untold = run_with(Vec::new());
+    assert_eq!(untold.seams[0].held(1, &LIMITS), Some(1));
+    assert!((miss(&untold).to_degrees() - 45.0).abs() < 1e-6);
+    let told = run_with(vec![0.4, 0.48]);
+    println!("leaning: {:?} {:?}", size_of(&told.surface), told.seams);
+    assert!(
+        told.seams[0].angle >= miss(&told) - 1e-9,
+        "{:?}",
+        told.seams
+    );
+    assert!(miss(&told) < LIMITS.angle || told.seams[0].held(1, &LIMITS) == Some(0));
+    assert_eq!(told.seams[1].held(1, &LIMITS), Some(1));
+}
+
+/// Two curves in line along x: one of length 1 and one that runs 0.95 at the speed 1 and the last
+/// twentieth of its range at 0.01, 1.9505 in all. The chain's ends are the curves' ends, whichever way it
+/// runs and whatever the lengths are found to. Told where the speed changes, a place is as far along as its
+/// share says: x is the length itself.
+#[test]
+fn a_chain_ends_where_its_curves_end() {
+    let even = |t: f64| Some((Vec3::new(t, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0)));
+    let uneven = |t: f64| {
+        let (x, speed) = if t < 0.95 {
+            (t, 1.0)
+        } else {
+            (0.95 + 0.01 * (t - 0.95), 0.01)
+        };
+        Some((Vec3::new(1.0 + x, 0.0, 0.0), Vec3::new(speed, 0.0, 0.0)))
+    };
+    let curves: [ChainCurve<'_>; 2] = [&even, &uneven];
+    let (first, last) = (Vec3::ZERO, Vec3::new(1.9505, 0.0, 0.0));
+    for breaks in [vec![], vec![vec![], vec![0.95]]] {
+        for ends in [[first, last], [last, first]] {
+            let chain = Chain::of(&curves, &breaks, ends).unwrap();
+            for (f, end) in [0.0, 1.0].into_iter().zip(ends) {
+                let (p, _) = chain.at(f).unwrap();
+                assert!((p - end).length() < 1e-15, "{f}: {p:?}, not {end:?}");
+            }
+            if breaks.is_empty() {
+                continue;
+            }
+            assert!((chain.length() - 1.9505).abs() < 1e-13);
+            for f in [0.3, 0.6, 0.97, 0.9999] {
+                let (p, _) = chain.at(f).unwrap();
+                let want = if chain.reversed { 1.0 - f } else { f } * 1.9505;
+                assert!((p.x - want).abs() < 1e-12, "{f}: {p:?}, not {want}");
+            }
+            let mut at = chain.breaks();
+            at.sort_by(f64::total_cmp);
+            let (joint, slower) = (1.0 / 1.9505, 1.95 / 1.9505);
+            let want = if chain.reversed {
+                [1.0 - slower, 1.0 - joint]
+            } else {
+                [joint, slower]
+            };
+            assert_eq!(at.len(), 2, "{at:?}");
+            assert!(at.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-13));
+        }
+    }
+}
+
+/// Two sides in position only, whose edges (30 f², 0, 0) and (0, 30 f², 0) both stand still where they
+/// meet, at (0, 0): the one point they share is all that is asked of them there.
+#[test]
+fn two_edges_that_stand_still_at_their_corner_are_met_in_position() {
+    let along = |way: Vec3| -> CurveAt {
+        Box::new(move |f| Some((way * (30.0 * f * f), way * (60.0 * f))))
+    };
+    let level = || bilinear(0.0, 0.0, 0.0, 0.0);
+    let mut left = beside_square(Boundary::Left, 0, level());
+    left.chain = vec![along(Vec3::new(0.0, 1.0, 0.0))];
+    let mut front = beside_square(Boundary::Bottom, 0, level());
+    front.chain = vec![along(Vec3::new(1.0, 0.0, 0.0))];
+    let made = run(&square(), &[left, front]).unwrap();
+    assert_under(&made, 1e-9, 1e-9, 1e-9, 1e-9);
+    assert!(point(&made.surface, 0.0, 0.0).length() < 1e-12);
+}
+
+/// The plane z = 0 over 30 x 30 as a spline of degree 1 with the knots 0.25 and 0.5 along u and 0.6 along
+/// v: the diagonal crosses them at 0.25, 0.5 and 0.6 of its length. A line along the knot 0.25 crosses only
+/// that of v, a spline's own knot counts too, and a plane has none.
+#[test]
+fn a_chain_is_broken_where_it_crosses_the_targets_knots() {
+    use crate::eval::{Curve, CurveEval, Surface, SurfaceEval};
+    let (us, vs) = ([0.0, 0.25, 0.5, 1.0], [0.0, 0.6, 1.0]);
+    let knots = |inner: &[f64]| [&[0.0][..], inner, &[1.0]].concat();
+    let points = us.map(|u| vs.map(|v| [30.0 * u, 30.0 * v, 0.0]).to_vec());
+    let target = SurfaceEval::new(&Surface::Spline {
+        u_knots: knots(&us),
+        v_knots: knots(&vs),
+        points: points.to_vec(),
+    })
+    .unwrap();
+    let flat = SurfaceEval::new(&Surface::Plane {
+        origin: [0.0; 3],
+        u_axis: [1.0, 0.0, 0.0],
+        v_axis: [0.0, 1.0, 0.0],
+    })
+    .unwrap();
+    let line = |start, end| CurveEval::new(&Curve::Line { start, end }).unwrap();
+    let bent = CurveEval::new(&Curve::Spline {
+        knots: vec![0.0, 0.0, 0.7, 1.0, 1.0],
+        points: vec![[0.0; 3], [21.0, 21.0, 0.0], [30.0, 30.0, 0.0]],
+    })
+    .unwrap();
+    let diagonal = line([0.0; 3], [30.0, 30.0, 0.0]);
+    let on_a_knot = line([7.5, 0.0, 0.0], [7.5, 30.0, 0.0]);
+    for (curve, range, surface, want) in [
+        (&diagonal, [0.0, 1.0], &target, vec![0.25, 0.5, 0.6]),
+        (&diagonal, [1.0, 0.0], &target, vec![0.4, 0.5, 0.75]),
+        (&on_a_knot, [0.0, 1.0], &target, vec![0.6]),
+        (&bent, [0.0, 1.0], &target, vec![0.25, 0.5, 0.6, 0.7]),
+        (&bent, [0.0, 1.0], &flat, vec![0.7]),
+        (&diagonal, [0.0, 1.0], &flat, vec![]),
+    ] {
+        let got = breaks(curve, range, surface, 1e-6);
+        let near = got.iter().zip(&want).all(|(a, b)| (a - b).abs() < 1e-6);
+        assert!(got.len() == want.len() && near, "{got:?}, not {want:?}");
+    }
+}
+
+/// A square is open; rolled up so that its left and right sides meet, it is closed, and where they stay
+/// 0.01 apart only to a distance of more than that.
+#[test]
+fn a_surface_closes_where_two_opposite_sides_are_one() {
+    assert!(!closes(&square(), 1.0).unwrap());
+    let rolled = |apart: f64| {
+        swept(&[
+            (0.0, 0.0),
+            (30.0, 0.0),
+            (15.0, 40.0),
+            (-30.0, 0.0),
+            (-apart, 0.0),
+        ])
+    };
+    assert!(closes(&rolled(0.0), 1e-9).unwrap());
+    assert!(!closes(&rolled(0.01), 1e-3).unwrap());
+    assert!(closes(&rolled(0.01), 2e-2).unwrap());
 }

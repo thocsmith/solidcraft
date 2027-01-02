@@ -9,7 +9,9 @@ use std::cell::Cell;
 use cad_geom::vec_geom::Vec3Geom;
 use solidcore::nurbs::b_spline_surface::BSplineSurface;
 pub use solidcore::nurbs::crv_basic::Boundary;
-use solidcore::nurbs::srf_match::sides::{match_sides as kernel_match_sides, Carried, SideAsk};
+use solidcore::nurbs::srf_match::sides::{
+    breaks, closes, match_sides as kernel_match_sides, Carried, SideAsk,
+};
 pub use solidcore::nurbs::srf_match::sides::{
     CornerConflict, SideSeam, SidesLimits, SidesMatched, SidesRefused,
 };
@@ -17,6 +19,8 @@ use solidcore::{SolidError, Vec3};
 use solidcore_record::brep::{Brep, Curve};
 
 use super::{clamped, face_sheet, kernel_surface, rebuild, untrimmed};
+use crate::body::Body;
+use crate::curve_gap::GapCurve;
 use crate::eval_curve::ExactCurve;
 use crate::eval_surface::ExactSurface;
 use crate::session::run;
@@ -91,6 +95,62 @@ pub fn sides_patch(body: &Brep, face: usize, tol: f64) -> Result<(Brep, f64)> {
     Err(nearest.map_or(Error::Argument, |bound| Error::PastTolerance { bound }))
 }
 
+/// Whether two opposite sides of `sheet` ([`sides_patch`]) are one within `within`
+/// ([`solidcore::nurbs::srf_match::sides::closes`]).
+///
+/// # Errors
+/// As [`super::control_net`]; the kernel's status.
+pub fn patch_closes(sheet: &Brep, within: f64) -> Result<bool> {
+    let ((u, v), net) = untrimmed(sheet)?;
+    let surface = kernel_surface(u, v, net)?;
+    run("surface_cvs::patch_closes", |_| closes(&surface, within))
+}
+
+/// The first of `edges`, each a curve, its interval and a distance, that is not proved to run along
+/// one side of the box of `sheet` ([`sides_patch`]) within that distance all the way
+/// ([`Body::curve_face_side_gap_bound`]: a bound over the whole curve, not at places of it). `None`
+/// where all do: a loop of such edges is the box's boundary, and the face inside it the whole sheet.
+///
+/// # Errors
+/// [`Error::Record`] for a sheet the kernel refuses, [`Error::Argument`] for an interval that is not
+/// increasing; the kernel's status otherwise.
+pub fn first_off_the_sides(
+    sheet: &Brep,
+    edges: &[(&Curve, [f64; 2], f64)],
+) -> Result<Option<usize>> {
+    let (body, order) = Body::from_record(sheet, true)?;
+    for (i, &(curve, interval, within)) in edges.iter().enumerate() {
+        let read = match GapCurve::of_conic(curve, interval)? {
+            Some(conic) => Some(conic),
+            None => GapCurve::new(&as_spline(curve, interval)).map(|c| (c, interval)),
+        };
+        let Some((curve, interval)) = read else {
+            return Ok(Some(i));
+        };
+        let bound = body.curve_face_side_gap_bound(&order, 0, &curve, interval, 1e-2 * within)?;
+        if !bound.is_some_and(|bound| bound <= within) {
+            return Ok(Some(i));
+        }
+    }
+    Ok(None)
+}
+
+/// `curve` itself, or a line's stretch over `interval` as the spline it is there.
+fn as_spline(curve: &Curve, interval: [f64; 2]) -> Curve {
+    let ends = match curve {
+        Curve::Line { .. } => ExactCurve::new(curve).ok(),
+        _ => None,
+    }
+    .and_then(|line| Some([line.point(interval[0])?, line.point(interval[1])?]));
+    match ends {
+        Some(ends) => Curve::Spline {
+            knots: vec![interval[0], interval[0], interval[1], interval[1]],
+            points: ends.iter().map(|p| [p.x, p.y, p.z]).collect(),
+        },
+        None => curve.clone(),
+    }
+}
+
 /// What the kernel made of several sides: the sheet, and its findings on it.
 pub struct SidesMade {
     /// The matched face, a sheet over its whole box.
@@ -155,6 +215,7 @@ pub fn match_sides(
             chain: curves.iter().map(|c| c as _).collect(),
             partials,
             carried: read.carried.clone(),
+            breaks: read.breaks.clone(),
             runs_along: side.ends_along,
         })
         .collect();
@@ -180,6 +241,8 @@ pub fn match_sides(
 struct Read {
     curves: Vec<(ExactCurve, [f64; 2])>,
     carried: Option<Carried>,
+    /// Each curve's [`SideAsk::breaks`].
+    breaks: Vec<Vec<f64>>,
 }
 
 impl Read {
@@ -197,6 +260,15 @@ impl Read {
                 .map(|degree| Carried::of(degree, knots, *range)),
             _ => None,
         };
-        Ok(Self { curves, carried })
+        let target = side.surface.eval();
+        let breaks = curves
+            .iter()
+            .map(|(curve, range)| breaks(curve.eval(), *range, target, side.reach))
+            .collect();
+        Ok(Self {
+            curves,
+            carried,
+            breaks,
+        })
     }
 }

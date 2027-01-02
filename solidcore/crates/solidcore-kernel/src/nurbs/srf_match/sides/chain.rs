@@ -21,35 +21,87 @@ const GAUSS: [(f64, f64); 5] = [
 /// The most Newton steps that find the place at a length.
 const STEPS: usize = 12;
 
+/// How near one of [`PIECES`]' ends a break is that end.
+const NEAR: f64 = 1e-9;
+
+/// A piece of a curve, smooth inside.
+struct Piece {
+    curve: usize,
+    /// The curve's parameter at its start and at its end.
+    from: f64,
+    to: f64,
+    /// The chain's length before it.
+    before: f64,
+}
+
 pub(super) struct Chain<'a> {
     curves: &'a [ChainCurve<'a>],
-    /// The start of each piece: its curve, the curve's parameter, the length before it.
-    pieces: Vec<(usize, f64, f64)>,
+    pieces: Vec<Piece>,
     total: f64,
+    /// The shares of the curves' run at which one ends and the next begins, or a curve or the
+    /// target under it goes from one polynomial piece to the next; rising.
+    breaks: Vec<f64>,
     /// Whether the side runs against the curves.
     pub(super) reversed: bool,
 }
 
 impl<'a> Chain<'a> {
     /// `curves` run from the one of `ends` (the side's start and end) to the other, whichever way
-    /// puts the chain's ends nearer them.
-    pub(super) fn of(curves: &'a [ChainCurve<'a>], ends: [Vec3; 2]) -> Result<Self> {
+    /// puts the chain's ends nearer them. `breaks` has each curve's own, as
+    /// [`super::SideAsk::breaks`]: no piece runs across one, since a length is added up, and a
+    /// place found by it, only where the speed is smooth.
+    pub(super) fn of(
+        curves: &'a [ChainCurve<'a>],
+        breaks: &[Vec<f64>],
+        ends: [Vec3; 2],
+    ) -> Result<Self> {
         let mut pieces = Vec::new();
         let mut total = 0.0;
-        for (i, _) in curves.iter().enumerate() {
-            for k in 0..PIECES {
-                let from = k as f64 / PIECES as f64;
-                pieces.push((i, from, total));
-                total += length(curves, i, from, from + 1.0 / PIECES as f64)?;
+        let mut broken = Vec::new();
+        for (curve, _) in curves.iter().enumerate() {
+            let even = |k: usize| k as f64 / PIECES as f64;
+            let own: Vec<f64> = breaks.get(curve).map_or_else(Vec::new, |b| {
+                let inside = b.iter().copied().filter(|x| *x > NEAR && *x < 1.0 - NEAR);
+                inside.collect()
+            });
+            let mut cuts: Vec<f64> = (0..=PIECES).map(even).collect();
+            for x in &own {
+                if cuts.iter().all(|c| (c - x).abs() > NEAR) {
+                    cuts.push(*x);
+                }
+            }
+            cuts.sort_by(f64::total_cmp);
+            for w in cuts.windows(2) {
+                let &[from, to] = w else { continue };
+                let breaks = own.iter().any(|x| (x - from).abs() <= NEAR);
+                if breaks || (curve > 0 && !(from > 0.0)) {
+                    broken.push((from, total));
+                }
+                pieces.push(Piece {
+                    curve,
+                    from,
+                    to,
+                    before: total,
+                });
+                total += length(curves, curve, from, to)?;
             }
         }
         if !(total > EFF_ZERO) || !total.is_finite() {
             return Err(invalid("the picked edges have no length"));
         }
+        // One curve runs by its own parameter, several by their length.
+        let share = |(from, before): (f64, f64)| {
+            if curves.len() == 1 {
+                from
+            } else {
+                before / total
+            }
+        };
         let mut chain = Self {
             curves,
             pieces,
             total,
+            breaks: broken.into_iter().map(share).collect(),
             reversed: false,
         };
         let [a, b] = [chain.at(0.0)?.0, chain.at(1.0)?.0];
@@ -61,6 +113,13 @@ impl<'a> Chain<'a> {
 
     pub(super) const fn length(&self) -> f64 {
         self.total
+    }
+
+    /// The shares of the side at which the chain or the target under it may change from one smooth
+    /// piece to the next.
+    pub(super) fn breaks(&self) -> Vec<f64> {
+        let along = |f: &f64| if self.reversed { 1.0 - f } else { *f };
+        self.breaks.iter().map(along).collect()
     }
 
     /// The point at the share `f`, and the derivative by it.
@@ -75,29 +134,41 @@ impl<'a> Chain<'a> {
             let (p, d) = value(self.curves, 0, f)?;
             return Ok((p, d * sign));
         }
-        let s = f * self.total;
-        let after = self.pieces.partition_point(|(.., before)| *before <= s);
-        let piece = after.checked_sub(1).and_then(|i| self.pieces.get(i));
-        let &(curve, from, before) =
-            piece.ok_or_else(|| invalid("the picked edges have no length"))?;
-        let wide = 1.0 / PIECES as f64;
-        let mut x = from;
-        for _ in 0..STEPS {
-            let speed = value(self.curves, curve, x)?.1.length();
-            if !(speed > 0.0) {
-                return Err(invalid("a picked edge that stands still"));
-            }
-            let step = (s - before - length(self.curves, curve, from, x)?) / speed;
-            x = (x + step).max(from).min(from + wide);
-            if step.abs() <= 1e-15 {
-                break;
-            }
-        }
+        let (curve, x) = self.place(f)?;
         let (p, d) = value(self.curves, curve, x)?;
         let way = d
             .unitize()
             .map_err(|_| invalid("a picked edge that stands still"))?;
         Ok((p, way * (sign * self.total)))
+    }
+
+    /// The curve and its parameter at the share `f` of the length of several curves. The two ends are
+    /// the curves' own ends, whatever a length is found to.
+    fn place(&self, f: f64) -> Result<(usize, f64)> {
+        if !(f > 0.0) {
+            return Ok((0, 0.0));
+        }
+        if !(f < 1.0) {
+            return Ok((self.curves.len().saturating_sub(1), 1.0));
+        }
+        let s = f * self.total;
+        let after = self.pieces.partition_point(|p| p.before <= s);
+        let piece = after.checked_sub(1).and_then(|i| self.pieces.get(i));
+        let piece = piece.ok_or_else(|| invalid("the picked edges have no length"))?;
+        let mut x = piece.from;
+        for _ in 0..STEPS {
+            let speed = value(self.curves, piece.curve, x)?.1.length();
+            if !(speed > 0.0) {
+                return Err(invalid("a picked edge that stands still"));
+            }
+            let reached = length(self.curves, piece.curve, piece.from, x)?;
+            let step = (s - piece.before - reached) / speed;
+            x = (x + step).max(piece.from).min(piece.to);
+            if step.abs() <= 1e-15 {
+                break;
+            }
+        }
+        Ok((piece.curve, x))
     }
 
     /// How much the chain curves towards the unit vector `n`, square to it, at its start (`f` = 0)

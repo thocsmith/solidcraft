@@ -1290,6 +1290,18 @@ pub(super) fn eval(
             let (made, lost) = if also.is_empty() {
                 kernel::match_surface(&mb.body, &picked, &tb, &edge_points, seam, *turned_side, *keep_other_faces, *edge_middle)?
             } else {
+                // An edit of the saved fields can put these beside further sides, which its command refuses:
+                // they would be left out without a word.
+                if mirror.is_some() {
+                    return Err(DocError::Invalid(
+                        "a mirror plane is not supported yet beside other sides of a match (`also`): match the side in the mirror plane alone".into(),
+                    ));
+                }
+                if !*keep_other_faces {
+                    return Err(DocError::Invalid(
+                        "a match of several sides (`also`) always keeps the body's other faces: set `keep_other_faces` to true".into(),
+                    ));
+                }
                 // The sides hold together only when they are matched together (#46636).
                 let more = also.iter().map(|side| Ok((read(&side.target, &side.edges)?, side.order))).collect::<Result<Vec<_>>>()?;
                 let first = kernel::SideTarget { target: &tb, pick: &edge_points, order: *order };

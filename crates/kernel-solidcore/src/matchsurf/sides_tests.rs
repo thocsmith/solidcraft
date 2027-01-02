@@ -362,3 +362,86 @@ fn a_side_that_runs_into_a_point_says_so() {
     let said = matched(&triangle, at(5.0, 5.0), &[left, beside(FLAT, 2)], Continuity::G1).unwrap_err().to_string();
     assert!(said.contains("closes to a point"), "{said}");
 }
+
+/// A flat outline of arcs, one over the front, right and left side of the square 30 x 30 and two over its
+/// back, each touching that side at its middle and 2 mm inside it at both ends: every edge has its middle on
+/// a side of the face's box, and none runs along one. The face is not that box, so it is refused.
+#[test]
+fn edges_that_only_touch_the_sides_of_the_box_are_no_sides() {
+    // The arc from `a` to `b`, counter-clockwise, 2 high over its chord of 2 h: its radius is (h² + 4) / 4.
+    let arc = |a: [f64; 2], b: [f64; 2]| {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let chord = dx.det_hypot(dy);
+        let radius = (chord * chord / 4.0 + 4.0) / 4.0;
+        let (nx, ny) = (-dy / chord, dx / chord);
+        let center = Vec2::new((a[0] + b[0]) / 2.0 + nx * (radius - 2.0), (a[1] + b[1]) / 2.0 + ny * (radius - 2.0));
+        let start = (a[1] - center.y).det_atan2(a[0] - center.x);
+        Seg2::Arc { center, radius, start, sweep: 2.0 * (chord / 2.0 / radius).det_asin() }
+    };
+    let corners = [[2.0, 2.0], [28.0, 2.0], [28.0, 28.0], [15.0, 28.0], [2.0, 28.0]];
+    let outer = Loop2 { segs: (0..5).map(|i| arc(corners[i], corners[(i + 1) % 5])).collect() };
+    let round = crate::patch_region(&Plane::XY, &Region2 { outer, holes: vec![] }).unwrap();
+    assert_eq!(round.edge_count(), 5);
+    let why = matched(&round, Vec3::new(15.0, 15.0, 0.0), &[beside(FLAT, 0), beside(FLAT, 2)], Continuity::G1).unwrap_err().to_string();
+    assert!(why.contains("along a line that is not a side of its surface"), "{why}");
+}
+
+/// A side of the face may be several edges: a rectangle whose back is two of them is matched on all four
+/// sides as the whole one, 900 mm², and so is a cylinder's face cut along one of its own circles.
+#[test]
+fn a_side_of_several_edges_is_a_side() {
+    let outline = [[5.0, 5.0], [25.0, 5.0], [25.0, 25.0], [15.0, 25.0], [5.0, 25.0]];
+    let outer = Loop2::polygon(&outline.map(|[x, y]| Vec2::new(x, y)));
+    let split = crate::patch_region(&Plane::XY, &Region2 { outer, holes: vec![] }).unwrap();
+    assert_eq!(split.edge_count(), 5);
+    let all: Vec<_> = (0..4).map(|w| beside(FLAT, w)).collect();
+    let (made, warning) = matched(&split, Vec3::new(15.0, 15.0, 0.0), &all, Continuity::G1).unwrap();
+    assert_eq!(warning, None);
+    let area = crate::measure(&made).unwrap().area;
+    assert!((area - 900.0).abs() < 1e-6, "{area}");
+
+    let arc = Seg2::Arc { center: Vec2::ZERO, radius: 50.0, start: 1.0, sweep: 1.0 };
+    let wall = crate::extrude_sheet(&Plane::XY, &[vec![arc]], 0.0, 30.0).unwrap();
+    let level = crate::SplitTool::Plane(Plane { origin: Vec3::new(0.0, 0.0, 20.0), ..Plane::XY });
+    let at = Vec3::new(50.0 * 1.5f64.det_cos(), 50.0 * 1.5f64.det_sin(), 10.0);
+    let cut = crate::trim(&wall, &level, at).unwrap();
+    let (sheet, off) = patch(&cut, 0).unwrap();
+    assert_eq!(sheet.faces.len(), 1);
+    assert!(off <= cut.size() * REFIT, "{off}");
+}
+
+/// A whole cylinder's wall closes on itself, and its net does as nearly as it was refitted.
+#[test]
+fn a_closed_wall_is_refused() {
+    let ring = Seg2::Arc { center: Vec2::ZERO, radius: 10.0, start: 0.0, sweep: std::f64::consts::TAU };
+    let tube = crate::extrude_sheet(&Plane::XY, &[vec![ring]], 0.0, 30.0).unwrap();
+    let why = matched(&tube, Vec3::new(0.0, 10.0, 15.0), &[beside(FLAT, 0), beside(FLAT, 1)], Continuity::G1).unwrap_err().to_string();
+    assert!(why.contains("closes on itself"), "{why}");
+}
+
+/// A target that leans away over a small part of its straight edge x = 0 alone: z = x h(y), h the cubic
+/// B-spline on the knots 12, 12.6, 13.2, 13.8 and 14.4, 2/3 at y = 13.2, where the target's plane leans by
+/// 33.7 degrees. Either the face follows it there, or the warning says that the side is not smooth.
+#[test]
+fn a_target_that_leans_away_for_a_short_way_is_followed_or_said() {
+    let knots = [0.0, 0.0, 0.0, 0.0, 12.0, 12.6, 13.2, 13.8, 14.4, 30.0, 30.0, 30.0, 30.0];
+    let mut controls = Vec::new();
+    for j in 0..9 {
+        // The abscissa at which a control point stands for y itself.
+        let y = (knots[j + 1] + knots[j + 2] + knots[j + 3]) / 3.0;
+        let h = if j == 4 { 1.0 } else { 0.0 };
+        controls.extend([Vec3::new(-20.0, y, -20.0 * h), Vec3::new(0.0, y, 0.0)]);
+    }
+    let surface = solidcraft_geom::bspline::NurbsSurface::new([1, 3], [vec![0.0, 0.0, 1.0, 1.0], knots.to_vec()], &controls, &[1.0; 18]).unwrap();
+    let target = crate::surfaces::tensor_sheet(&surface).unwrap();
+    let sides = [(target.clone(), [Vec3::new(0.0, 15.0, 0.0)]), beside(FLAT, 1)];
+    let (made, warning) = matched(&face(), MIDDLE, &sides, Continuity::G1).unwrap();
+    let at = Vec3::new(0.0, 13.2, 0.0);
+    let normal = |b: &Body| Patch::of(b.record(), 0).unwrap().normal_near(at).unwrap();
+    let ((own, off), (wanted, _)) = (normal(&made), normal(&target));
+    assert!(off < 1e-6 && (wanted.x.abs() / wanted.z.abs() - 2.0 / 3.0).abs() < 1e-9, "{off} {wanted}");
+    let apart = angle_deg(own, wanted);
+    println!("leaning: {apart} degrees, {warning:?}");
+    let said = warning.is_some_and(|said| said.contains("side 1 meets its edges but is not smooth with the target"));
+    assert!(said || apart.min(180.0 - apart) < 0.05, "{apart} degrees");
+}
