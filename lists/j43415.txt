@@ -1,0 +1,5 @@
+gate-chk|root|cargo check --workspace --all-targets
+doc|root|cargo test -p solidcraft-doc --lib --no-fail-fast -- project wrap dropped
+eng|root|cargo test -p solidcraft-engine --lib --no-fail-fast -- wrap project
+clip|root|cargo clippy -p solidcraft-doc -p solidcraft-engine --all-targets -- -D warnings
+fmt|root|cargo fmt --all --check
