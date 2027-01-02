@@ -6247,6 +6247,7 @@ fn a_loft_through_three_close_sections_leaves_its_ends_as_asked() {
 /// parts it into faces there. Looked at inside each face and across the edges between them.
 #[test]
 fn a_loft_end_made_slower_leaves_no_crease_where_arcs_meet() {
+    use solidcore::Vec3;
     rig_fixes();
     let aside = 27.0 * 0.5_f64.sqrt();
     let sections: Vec<Vec<Curve>> = [(0.0, 0.0, 30.0), (1.0, aside, 3.0), (40.0, 0.0, 10.0)]
@@ -6340,13 +6341,13 @@ fn a_closed_surface_loft_through_stars_leaves_an_end_square() {
 }
 
 /// A closed surface loft with an end that keeps the speeds it was made with (`by_control_points`, a
-/// loft of an older design) keeps its wall as well, as a solid's does: between the three close
-/// squares of #46555 it is the wall [`loft_with_ends`] leaves open at both ends, not the one made
-/// again for an end that is measured.
+/// loft of an older design) keeps its wall as well, as a solid's does: between squares
+/// 48.2, 63.8 and 15 wide at 0, 4 and 40, whose wall runs past an end plane, it is the wall
+/// [`loft_with_ends`] leaves open at both ends, not the one made again for an end that is measured.
 #[test]
 fn a_closed_surface_loft_of_an_older_design_keeps_its_wall() {
     rig_fixes();
-    let sections: Vec<Vec<Curve>> = [(0.0, 30.0), (1.0, 3.0), (40.0, 10.0)]
+    let sections: Vec<Vec<Curve>> = [(0.0, 24.1), (4.0, 31.9), (40.0, 7.5)]
         .iter()
         .map(|&(z, h)| square(-h, -h, 2.0 * h, z))
         .collect();
