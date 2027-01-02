@@ -6,8 +6,11 @@ doc|root|cargo test -p solidcraft-doc --no-fail-fast --lib -- untrim pick_slots 
 ui|root|cargo test -p solidcraft-ui-egui --no-fail-fast --lib -- untrim
 clippy|root|cargo clippy -p solidcraft-doc -p solidcraft-engine -p solidcraft-ui-egui --all-targets --keep-going -- -D warnings
 fmt-own|root|cargo fmt --all --check
+must-co|root|bash -c 'git checkout -q --detach ae4394eabfce8ab00e59e6b39df670f8c79bf8f4'
+must-files|root|bash -c 'git checkout -q e164d7b22568f5599f91e3f6504bf68c6c39c7d7 -- crates/engine/src/tests/untrim_several_saved.rs crates/engine/src/tests/fixtures/untrim-several-0.81.0.sc crates/engine/src/tests/fixtures/untrim-several-part-0.81.0.sc crates/engine/src/tests/fixtures/untrim-several-rows-0.81.0.sc'
 must-mod|root|sed -i 's/^mod untrim_names_by_pick;$/mod untrim_names_by_pick; mod untrim_several_saved;/' crates/engine/src/tests.rs
 MUST-FAIL-saved|root|cargo test -p solidcraft-engine --no-fail-fast --lib -- untrim_several_saved
+must-back|root|bash -c 'git checkout -q -f --detach e164d7b22568f5599f91e3f6504bf68c6c39c7d7'
 x-fetch|root|git fetch -q upstream main
 x-ref|root|git update-ref refs/remotes/origin/main upstream/main
 x-mrg|root|git -c user.name=x -c user.email=x@example.invalid merge -q --no-edit upstream/main
