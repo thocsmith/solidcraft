@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include: [{"run":"wu51","sha":"2012c566fc209b23a393ff27706a30e63fd6459f","rows":["ui","surf","text"]}]
+        include: [{"run":"wspcmp2","sha":"36cd327336693c554475b52756cedc131972015c","rows":["cli-old","cli-new","cmp"]}]
     env:
       # One row in its own group with a memory limit, so a big build can't take the runner down with it.
       ROW: >-
