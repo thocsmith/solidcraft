@@ -140,7 +140,7 @@ pub mod parting_draft;
 mod pattern_pieces;
 mod pick_slots;
 pub use pattern_pieces::{PatternPieces, names_follow_copies, pattern_pieces, pattern_with_names_followed};
-pub use pick_slots::each_pick_makes_a_body;
+pub use pick_slots::{each_pick_makes_a_body, untrim_picks};
 pub use piece_faces::{PieceOfFace, fits_stored_names, pieces_by_face};
 pub mod persistent_name;
 pub mod physical_material;

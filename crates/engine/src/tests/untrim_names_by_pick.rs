@@ -1,0 +1,216 @@
+//! An Untrim of several faces names each copy by its pick (#42077), as an Extrude does its bodies
+//! (`bodies_by_pick_saved.rs`): a face that gives no copy leaves the others their names.
+
+use super::*;
+
+/// The sheets along the line y = `y`, the copies an Untrim makes among them, each with where it starts
+/// along x and its lowest point, in the order of their places along x.
+fn sheets(s: &Session, y: f64) -> Vec<(String, f64, f64)> {
+    let round = |v: f64| (v * 1e3).round() / 1e3;
+    let state = s.model.state();
+    let sources = ["Sheet", "Block", "Floor"];
+    let sheets = state.bodies.iter().filter(|b| b.body.is_surface() && !sources.contains(&b.name.as_str()));
+    let lows = sheets.map(|b| (b.name.clone(), b.body.exact_bounds().unwrap().min));
+    let mut found: Vec<_> = lows.filter(|(_, low)| round(low.y) == y).map(|(name, low)| (name, round(low.x), round(low.z))).collect();
+    found.sort_by(|a, b| a.1.total_cmp(&b.1));
+    found
+}
+
+fn copies(s: &Session) -> Vec<(String, f64, f64)> {
+    sheets(s, 0.0)
+}
+
+fn are(want: &[(&str, f64, f64)]) -> Vec<(String, f64, f64)> {
+    want.iter().map(|(name, x, z)| (name.to_string(), *x, *z)).collect()
+}
+
+fn untrim(s: &Session) -> &solidcraft_doc::Feature {
+    s.doc.find_feature("Tops").unwrap()
+}
+
+fn failing(s: &Session) -> Vec<String> {
+    s.model.results.iter().filter_map(|r| r.error.clone()).collect()
+}
+
+fn reopened(s: &Session) -> Session {
+    Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap())
+}
+
+fn move_groove(s: &mut Session, along: &str) {
+    run(s, "parameters.change", json!({"name": "along", "expression": along}));
+}
+
+/// A stair along x, 10 wide: a step 20 long and 10 high and one 10 long and 20 high, with a groove 1
+/// wide across the lower one from x = 9 to 10. The groove starts `along` along y: at 0 mm it parts the
+/// lower top in two faces, and at 5 mm it ends halfway and they are one.
+fn stair() -> Session {
+    let mut s = Session::default();
+    run(&mut s, "parameters.add", json!({"name": "along", "expression": "0 mm"}));
+    for (x, length, height, name) in [(0, 20, 10, "Stair"), (20, 10, 20, "High")] {
+        run(&mut s, "solid.box", json!({"corner": [x, 0, 0], "length": length, "width": 10, "height": height, "body_name": name}));
+    }
+    run(&mut s, "solid.combine", json!({"target": "Stair", "tools": ["High"], "operation": "join"}));
+    let groove = json!({"corner": [9, "along", 8], "length": 1, "width": 10, "height": 5, "operation": "cut", "targets": ["Stair"]});
+    run(&mut s, "solid.box", groove);
+    s
+}
+
+/// The picks of the stair's three tops, and of the top of the block `Far` at x = 40, 5 high.
+fn top(k: usize) -> Value {
+    let (body, x, z) = [("Stair", 5, 10.0), ("Stair", 15, 10.0), ("Stair", 25, 20.0), ("Far", 45, 5.0)][k];
+    json!({"body": body, "point": [x, 5, z]})
+}
+
+/// Where the copy of [`top`] `k` starts along x.
+const ALONG_X: [f64; 4] = [0.0, 10.0, 20.0, 40.0];
+
+fn tops(picks: &[usize]) -> Vec<Value> {
+    picks.iter().map(|k| top(*k)).collect()
+}
+
+/// The stair's second top becomes one with the first: the copy of the third stays `Top (3)`, lifted by
+/// the Move on it, and its pattern and a new name stay on it. The same in the design opened again, and
+/// with all three there again. Undo takes each step back.
+#[test]
+fn a_face_that_joins_another_leaves_the_later_copies_their_names() {
+    let mut s = stair();
+    run(&mut s, "surface.untrim", json!({"faces": tops(&[0, 1, 2]), "outer": true, "body_name": "Top", "name": "Tops"}));
+    run(&mut s, "solid.move", json!({"bodies": ["Top (3)"], "translate": [0, 0, 7], "name": "Lift"}));
+    run(&mut s, "solid.pattern.rectangular", json!({"bodies": ["Top (3)"], "dir1": [0, 1, 0], "count1": 2, "spacing1": 25, "name": "Row"}));
+    let in_row = |s: &Session| -> Vec<(f64, f64)> { sheets(s, 25.0).into_iter().map(|(_, x, z)| (x, z)).collect() };
+    let three = are(&[("Top", 0.0, 10.0), ("Top (2)", 10.0, 10.0), ("Top (3)", 20.0, 27.0)]);
+    let two = are(&[("Top", 0.0, 10.0), ("Top (3)", 20.0, 27.0)]);
+    assert_eq!(copies(&s), three);
+    move_groove(&mut s, "5 mm");
+    for s in [&s, &reopened(&s)] {
+        assert_eq!(copies(s), two);
+        assert_eq!(in_row(s), [(20.0, 27.0)]);
+        assert_eq!(failing(s), Vec::<String>::new());
+    }
+    run(&mut s, "body.rename", json!({"body": "Top (3)", "name": "Last"}));
+    assert_eq!(copies(&s), are(&[("Top", 0.0, 10.0), ("Last", 20.0, 27.0)]));
+    move_groove(&mut s, "0 mm");
+    for s in [&s, &reopened(&s)] {
+        assert_eq!(copies(s), are(&[("Top", 0.0, 10.0), ("Top (2)", 10.0, 10.0), ("Last", 20.0, 27.0)]));
+    }
+    for want in [&are(&[("Top", 0.0, 10.0), ("Last", 20.0, 27.0)]), &two, &three] {
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(&copies(&s), want);
+    }
+}
+
+/// With a sheet untrimmed where it is before the three copies: the names given are the copies', and
+/// they stay with them as above.
+#[test]
+fn a_sheet_untrimmed_in_place_takes_none_of_the_copies_names() {
+    let mut s = stair();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Outline"}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [100, 0], "p1": [120, 20]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "surface.patch", json!({"sketch": "Outline", "body_name": "Sheet"}));
+    let faces = |picks: &[usize]| [vec![json!({"body": "Sheet", "point": [102, 2, 0]})], tops(picks)].concat();
+    let params = json!({"faces": faces(&[0, 1, 2]), "outer": true, "in_place": true, "body_names": ["A", "B", "C"], "name": "Tops"});
+    run(&mut s, "surface.untrim", params);
+    let three = are(&[("A", 0.0, 10.0), ("B", 10.0, 10.0), ("C", 20.0, 20.0)]);
+    for s in [&s, &reopened(&s)] {
+        assert_eq!(copies(s), three);
+        assert_eq!(untrim(s).body_names, ["", "A", "B", "C"]);
+    }
+    move_groove(&mut s, "5 mm");
+    for s in [&s, &reopened(&s)] {
+        assert_eq!(copies(s), are(&[("A", 0.0, 10.0), ("C", 20.0, 20.0)]));
+    }
+    move_groove(&mut s, "0 mm");
+    assert_eq!(copies(&s), three);
+    // Names given with an edit are those of its copies too.
+    let params = json!({"faces": faces(&[2, 0]), "outer": true, "in_place": true, "body_names": ["D", "B"]});
+    run(&mut s, "timeline.redefine", json!({"feature": "Tops", "command": "surface.untrim", "params": params}));
+    assert_eq!(copies(&s), are(&[("B", 0.0, 10.0), ("D", 20.0, 20.0)]));
+    assert_eq!(untrim(&s).body_names, ["", "D", "B"]);
+}
+
+/// A block opened at its floor is a surface, whose top is untrimmed where it is instead of copied out:
+/// the copy of the other block's top keeps its name.
+#[test]
+fn a_solid_that_becomes_a_sheet_leaves_the_other_copy_its_name() {
+    let mut s = Session::default();
+    for (x, name) in [(0, "Block"), (20, "Other")] {
+        run(&mut s, "solid.box", json!({"corner": [x, 0, 0], "length": 10, "width": 10, "height": 10, "body_name": name}));
+    }
+    run(&mut s, "surface.unstitch", json!({"body": "Block", "faces": [[5, 5, 0]], "body_name": "Floor", "name": "Open"}));
+    run(&mut s, "timeline.suppress", json!({"feature": "Open", "suppressed": true}));
+    let faces = json!([{"body": "Block", "point": [5, 5, 10]}, {"body": "Other", "point": [25, 5, 10]}]);
+    run(&mut s, "surface.untrim", json!({"faces": faces, "outer": true, "in_place": true, "body_name": "Top", "name": "Tops"}));
+    let two = are(&[("Top", 0.0, 10.0), ("Top (2)", 20.0, 10.0)]);
+    assert_eq!(copies(&s), two);
+    run(&mut s, "timeline.suppress", json!({"feature": "Open", "suppressed": false}));
+    assert_eq!(failing(&s), Vec::<String>::new());
+    assert_eq!(copies(&s), are(&[("Top (2)", 20.0, 10.0)]));
+    run(&mut s, "timeline.suppress", json!({"feature": "Open", "suppressed": true}));
+    assert_eq!(copies(&s), two);
+}
+
+/// Edit Feature that takes faces off the list, adds one or puts them in another order, by the window's
+/// command and by `timeline.edit`, also while one face has no copy: each copy keeps its name and the
+/// step on it, and a new one gets a name none of them had. Left with one face, it is saved as an Untrim
+/// of one face is.
+#[test]
+fn faces_picked_in_another_order_keep_their_names() {
+    for by_window in [true, false] {
+        for (along, picks) in [
+            ("0 mm", vec![2]),
+            ("0 mm", vec![1, 2]),
+            ("0 mm", vec![2, 1, 0]),
+            ("0 mm", vec![3, 2, 0]),
+            ("0 mm", vec![0, 3, 1, 2]),
+            ("5 mm", vec![0, 2]),
+            ("5 mm", vec![2, 0, 3]),
+        ] {
+            let what = format!("by window {by_window}, along {along}, {picks:?}");
+            let mut s = stair();
+            run(&mut s, "solid.box", json!({"corner": [40, 0, 0], "length": 10, "width": 10, "height": 5, "body_name": "Far"}));
+            let old = ["One", "Two", "Three"];
+            run(&mut s, "surface.untrim", json!({"faces": tops(&[0, 1, 2]), "outer": true, "body_names": old, "name": "Tops"}));
+            run(&mut s, "solid.move", json!({"bodies": ["Three"], "translate": [0, 0, 7], "name": "Lift"}));
+            move_groove(&mut s, along);
+            let before = copies(&s);
+            let faces = tops(&picks);
+            if by_window {
+                let params = json!({"faces": faces, "outer": true});
+                run(&mut s, "timeline.redefine", json!({"feature": "Tops", "command": "surface.untrim", "params": params}));
+            } else {
+                run(&mut s, "timeline.edit", json!({"feature": "Tops", "set": {"face": faces[0], "additional_faces": faces[1..]}}));
+            }
+            assert_eq!(failing(&s), Vec::<String>::new(), "{what}");
+            for s in [&s, &reopened(&s)] {
+                let now = copies(s);
+                assert_eq!(now.len(), picks.len(), "{what}: {now:?}");
+                for k in &picks {
+                    let (name, _, z) = now.iter().find(|(_, x, _)| *x == ALONG_X[*k]).unwrap_or_else(|| panic!("{what}: {now:?}"));
+                    match old.get(*k) {
+                        Some(had) => assert_eq!((name.as_str(), *z > 26.9), (*had, *k == 2), "{what}"),
+                        None => assert!(!old.contains(&name.as_str()), "{what}: {name}"),
+                    }
+                }
+                assert_eq!(untrim(s).names_by_pick, picks.len() > 1, "{what}");
+            }
+            run(&mut s, "edit.undo", json!({}));
+            assert_eq!(copies(&s), before, "{what}");
+        }
+    }
+}
+
+/// A copy of the feature, and of a step on its third copy, made while the second face has none: the
+/// copied step is on the copy of that body.
+#[test]
+fn a_pasted_step_stays_on_its_copy_while_another_is_missing() {
+    let mut s = stair();
+    run(&mut s, "surface.untrim", json!({"faces": tops(&[0, 1, 2]), "outer": true, "body_name": "Top", "name": "Tops"}));
+    run(&mut s, "solid.move", json!({"bodies": ["Top (3)"], "translate": [0, 0, 7], "name": "Lift"}));
+    move_groove(&mut s, "5 mm");
+    run(&mut s, "timeline.copy", json!({"features": ["Tops", "Lift"]}));
+    run(&mut s, "timeline.paste", json!({}));
+    assert_eq!(failing(&s), Vec::<String>::new());
+    let places: Vec<(f64, f64)> = copies(&s).into_iter().map(|(_, x, z)| (x, z)).collect();
+    assert_eq!(places, [(0.0, 10.0), (0.0, 10.0), (20.0, 27.0), (20.0, 27.0)]);
+}

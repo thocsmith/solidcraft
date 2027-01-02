@@ -19712,7 +19712,7 @@ pub(crate) fn new_name(state: &mut ModelState, f: &Feature, k: usize) -> String 
     // which later features of those designs may name.
     if !f.shell_piece_order
         && k >= f.body_names.len()
-        && let Some(base) = f.body_names.first().map(|n| n.trim()).filter(|n| !n.is_empty())
+        && let Some(base) = f.numbered_after()
     {
         let n = format!("{base} ({})", k.saturating_add(1));
         return if state.body(&n).is_none() { n } else { unique_body_name(state, base) };

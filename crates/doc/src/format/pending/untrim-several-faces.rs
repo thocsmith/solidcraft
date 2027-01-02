@@ -3,7 +3,8 @@
 //! Each one picked where its body is shown from the feature's component says so with a
 //! `shown_pick` of its own; the feature's `shown_pick` is for `face`, as in a one-face Untrim. So
 //! does each one whose point is kept in its body's own frame, with a `picks_on_bodies` of its own
-//! (#41126).
+//! (#41126). Its copies have the name slots of their picks (`names_by_pick`, as an Extrude's bodies), and a
+//! face that gives no copy leaves its slot empty.
 //! A one-face Untrim saves as before, and older designs have no such field, so nothing in them is
 //! rewritten. The last release opens a design that has it with a warning about the newer format,
 //! untrims the first face only, keeps the field it cannot read and saves it back as it was

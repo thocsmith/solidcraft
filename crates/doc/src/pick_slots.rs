@@ -1,10 +1,11 @@
 //! Which pick of a feature each of its bodies comes from (#42077).
 //!
-//! An Extrude, a Patch and an Extract Faces make a body for each profile or face picked. Named by
-//! counting the bodies that come out, the later ones move up a name when an edit makes one drop
-//! out, and a feature that names one of them acts on another body. With
-//! `Feature::names_by_pick` each body keeps the name slot of its pick, and the slot of a pick that
-//! makes no body stays empty (`ModelState::pattern_left_out`).
+//! An Extrude, a Patch and an Extract Faces make a body for each profile or face picked, and an Untrim of
+//! several faces one for each it copies out. Named by counting the bodies that come out, the later ones
+//! move up a name when an edit makes one drop out, and a feature that names one of them acts on
+//! another body. With `Feature::names_by_pick` each body keeps the name slot of its pick, and the slot
+//! of a pick that makes no body stays empty (`ModelState::pattern_left_out`). An Untrim's face
+//! untrimmed where it is leaves its slot empty from the start.
 
 use crate::{Feature, FeatureKind, ModelState, Operation, ProfileSel, Result, SolvedSketch, Touching};
 use solidcraft_geom::prelude::*;
@@ -19,7 +20,7 @@ pub(crate) struct PickSlots {
 
 impl PickSlots {
     /// `slots` for the bodies of a feature with `picks` picks.
-    fn new(slots: Vec<usize>, picks: usize) -> Self {
+    pub(crate) fn new(slots: Vec<usize>, picks: usize) -> Self {
         let used: std::collections::HashSet<usize> = slots.iter().copied().collect();
         let left_out = (0..picks).filter(|k| !used.contains(k)).collect();
         Self { slots, left_out }
@@ -70,6 +71,9 @@ fn face_picks(f: &Feature) -> Option<&[crate::Position]> {
 /// How many bodies feature `f` makes when each of its picks makes its own; `None` where its bodies
 /// are not picked one by one (all profiles, a whole text).
 fn picks(f: &Feature) -> Option<usize> {
+    if let FeatureKind::SurfaceUntrim { additional_faces, .. } = &f.kind {
+        return Some(additional_faces.len().saturating_add(1));
+    }
     match profile_picks(f) {
         Some((_, profiles, others)) => Some(profiles.pick_count()? + others),
         None => face_picks(f).map(<[_]>::len),
@@ -135,7 +139,60 @@ pub(crate) fn of_faces(body: &Body, f: &Feature, made: usize) -> Option<PickSlot
     (slots.len() == made).then(|| PickSlots::new(slots, faces.len()))
 }
 
+/// The faces the Untrim `f` picks, in pick order, each with its number on its body as modelled in
+/// `st`, the model before `f`: two picks are of one face when body and number are the same. `None`
+/// for a pick that finds no face there.
+pub fn untrim_picks(doc: &crate::Document, st: &ModelState, f: &Feature) -> Vec<(crate::UntrimFace, Option<usize>)> {
+    let in_place = matches!(f.kind, FeatureKind::SurfaceUntrim { in_place: true, .. });
+    let number = |face: &crate::UntrimFace, now: cad_values::Vec3| -> Option<usize> {
+        let own = st.body(&face.body)?;
+        // Kept on the body already, or untrimmed there: the point is on the body as it is modelled.
+        let on_body = !face.shown_pick || face.picks_on_bodies || in_place && own.body.is_surface();
+        let at = if on_body { now } else { crate::apply_point(&crate::mat_inverse(&crate::eval::shown_in_frame(doc, f.component, own).ok()?)?, now) };
+        crate::appearance::face_index_at(own, at)
+    };
+    let picks = crate::eval::untrim_faces_now(doc, st, f).into_iter();
+    picks
+        .map(|(face, now)| {
+            let number = number(&face, now);
+            (face, number)
+        })
+        .collect()
+}
+
 impl Feature {
+    /// Whether this is an Untrim of several faces.
+    pub fn untrims_several(&self) -> bool {
+        matches!(&self.kind, FeatureKind::SurfaceUntrim { additional_faces, .. } if !additional_faces.is_empty())
+    }
+
+    /// The name this feature's bodies past the stored names are numbered after: the first, which for an
+    /// Untrim named by pick may come after the empty slots of its first faces.
+    pub(crate) fn numbered_after(&self) -> Option<&str> {
+        let past_empty = self.names_by_pick && self.untrims_several();
+        self.body_names.iter().map(|n| n.trim()).find(|n| !past_empty || !n.is_empty()).filter(|n| !n.is_empty())
+    }
+
+    /// Whether this Untrim of several faces counts its copies, `made` of them, while the picks
+    /// `left_out` have none: untrimmed where they are, or on a face picked before.
+    pub fn counts_past_empty_slots(&self, made: usize, left_out: &[usize]) -> bool {
+        self.untrims_several() && made > 0 && !left_out.is_empty() && self.makes_a_body_per_pick(made.saturating_add(left_out.len()))
+    }
+
+    /// Name this Untrim's copies by pick from now on, with the picks `left_out` making none: the
+    /// names stored one after another go to the slots of the picks they are of, so no copy's changes.
+    pub fn name_copies_by_pick(&mut self, left_out: &[usize]) {
+        self.names_by_pick = true;
+        let slots = self.body_name_slots_left_out(self.body_names.len().max(self.requested_body_names.len()), left_out);
+        for names in [&mut self.body_names, &mut self.requested_body_names] {
+            let counted = std::mem::take(names);
+            for (slot, name) in slots.iter().zip(counted) {
+                names.resize(*slot, String::new());
+                names.push(name);
+            }
+        }
+    }
+
     /// Whether this feature has several picks and counts its bodies (no `names_by_pick`).
     pub fn counts_bodies_of_picks(&self) -> bool {
         !self.names_by_pick && picks(self).is_some_and(|picks| picks > 1)
@@ -148,7 +205,11 @@ impl Feature {
     }
 
     /// Whether the picks of `old`, this feature before an edit, are still the first ones, in their places.
+    /// An Untrim's names are always by pick: an edit moves them along with the faces.
     pub fn keeps_places_of_picks(&self, old: &Feature) -> bool {
+        if let (FeatureKind::SurfaceUntrim { .. }, FeatureKind::SurfaceUntrim { .. }) = (&old.kind, &self.kind) {
+            return true;
+        }
         match (profile_picks(old), profile_picks(self)) {
             (Some((was_in, was, others)), Some((is_in, is, now))) => {
                 was_in == is_in && others == now && (was == is || others == 0 && is.starts_with(was))

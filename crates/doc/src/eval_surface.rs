@@ -2378,11 +2378,11 @@ fn untrim_faces(doc: &Document, st: &mut ModelState, f: &Feature, picks: &[Untri
     // The surface bodies untrimmed where they are, in the order first picked, each with its
     // picks; every other pick is copied out.
     let mut in_place: Vec<(usize, Vec<&UntrimFace>)> = Vec::new();
-    let mut copied: Vec<&UntrimFace> = Vec::new();
-    for pick in picks {
+    let mut copied: Vec<(usize, &UntrimFace)> = Vec::new();
+    for (k, pick) in picks.iter().enumerate() {
         let i = st.bodies.iter().position(|b| b.name == pick.body).ok_or_else(|| DocError::Unknown(format!("body `{}`", pick.body)))?;
         if !(ask.in_place && st.bodies.get(i).is_some_and(|b| b.body.is_surface())) {
-            copied.push(pick);
+            copied.push((k, pick));
         } else if let Some((_, on)) = in_place.iter_mut().find(|(at, _)| *at == i) {
             on.push(pick);
         } else {
@@ -2455,14 +2455,17 @@ fn untrim_faces(doc: &Document, st: &mut ModelState, f: &Feature, picks: &[Untri
     // Copied out: new sheets made in this feature's frame, in pick order, each from the model its
     // own pick was made in.
     let mut made: Vec<Traced> = Vec::new();
+    // The pick each copy is of.
+    let mut slots: Vec<usize> = Vec::new();
     {
         let modelled: &ModelState = st;
-        let shown = if copied.iter().any(|pick| pick.shown_pick) { Some(crate::eval::state_in_frame(doc, modelled, f.component)?) } else { None };
+        let shown =
+            if copied.iter().any(|(_, pick)| pick.shown_pick) { Some(crate::eval::state_in_frame(doc, modelled, f.component)?) } else { None };
         // The faces copied so far, as the bodies are modelled: a body may number its faces otherwise
         // where it is shown (the kernel makes some anew to move them), so two picks of one body in
         // different frames are told apart on the modelled one, each point taken back to it.
         let mut seen: Vec<(&str, Option<usize>)> = Vec::new();
-        for &pick in &copied {
+        for &(k, pick) in &copied {
             let from = shown.as_deref().filter(|_| pick.shown_pick).unwrap_or(modelled);
             let mb = from.body(&pick.body).ok_or_else(|| DocError::Unknown(format!("body `{}`", pick.body)))?;
             let fi = find(mb, pick).map_err(|e| named(pick, e))?;
@@ -2475,6 +2478,7 @@ fn untrim_faces(doc: &Document, st: &mut ModelState, f: &Feature, picks: &[Untri
                 again.push(pick);
                 continue;
             }
+            slots.push(k);
             seen.push((pick.body.as_ref(), on_model));
             let copy = one(mb, fi, pick, false).map_err(|e| named(pick, e))?;
             made.push(mb.traced().then(copy));
@@ -2485,11 +2489,15 @@ fn untrim_faces(doc: &Document, st: &mut ModelState, f: &Feature, picks: &[Untri
             *slot = body;
         }
     }
-    // Named in the order made, as the session pins the names of a feature's bodies: a repeat
-    // pick makes no body and takes no name.
-    for (k, made) in made.into_iter().enumerate() {
-        let name = new_name(st, f, k);
+    // Each copy has the name slot of its pick (#42077), and a pick without one leaves its slot empty.
+    // Until the session stores them so, they are named in the order made, as it pins the names of a
+    // feature's bodies: a repeat pick makes no body and takes no name.
+    for (k, (slot, made)) in slots.iter().zip(made).enumerate() {
+        let name = new_name(st, f, if f.names_by_pick { *slot } else { k });
         st.bodies.push(ModelBody::traced_new(name, made, f.id));
+    }
+    if several {
+        crate::pick_slots::PickSlots::new(slots, picks.len()).note(f, st);
     }
     for pick in again {
         append_warning(warning, format!("Untrim: `{}` at {} picks a face already picked: it is untrimmed once.", pick.body, pick.point.0));

@@ -3941,6 +3941,19 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
     } else {
         name_morph_references_on_their_new_bodies(s, &f, &mut nf, unbuilt_before)?;
     }
+    // The name of each copy of an Untrim goes along with its face (#42077).
+    let mut names_gone = Vec::new();
+    if matches!(nf.kind, FeatureKind::SurfaceUntrim { .. }) {
+        if set.get("body_names").is_none() && nf.kind.untrim_faces() != f.kind.untrim_faces() {
+            s.flush_deferred_edits_checked()?;
+            let before = s.model.state_before(id);
+            if let NamesByProfile::Move { names, requests, gone } = names_by_face(s, &before, &f, &nf) {
+                (nf.body_names, nf.requested_body_names, nf.names_by_pick) = (names, requests, true);
+                names_gone = gone;
+            }
+        }
+        nf.names_by_pick &= nf.untrims_several();
+    }
     // Hole edits refuse out-of-range drill tip angles (#9088), matching `solid.hole` while leaving
     // saved designs untouched when evaluated directly.
     if matches!(nf.kind, FeatureKind::Hole { .. })
@@ -4133,6 +4146,10 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(slot) = s.doc_mut().feature_mut(id) {
         *slot = nf;
         super::piece_names::touching_chosen(s.doc_mut(), &f);
+    }
+    if !names_gone.is_empty() {
+        // Kept back as a renamed body's is (#4957).
+        s.doc_mut().reserved_body_names.extend(names_gone);
     }
     if !old_pattern_occurrences.is_empty() && !s.doc.is_component_pattern(id) {
         s.doc_mut().remove_occurrences(&old_pattern_occurrences.into_iter().collect());
@@ -5467,6 +5484,7 @@ fn newly_broken_in_history_with_left_out(
                         solidcraft_doc::FeatureKind::FrameEndPlate { .. }
                             | solidcraft_doc::FeatureKind::FrameJointPlate { .. }
                             | solidcraft_doc::FeatureKind::FrameMember { .. }
+                            | solidcraft_doc::FeatureKind::SurfaceUntrim { .. }
                     )
             })
     };
@@ -6970,6 +6988,9 @@ enum NamesByProfile {
 /// profile picked anew gets a name no body has or had. `built` is how many bodies the edit makes, `None`
 /// when it fails, and `before` the model it is made in.
 fn names_by_profile(s: &Session, before: &solidcraft_doc::ModelState, old: &Feature, new: &Feature, built: Option<usize>) -> NamesByProfile {
+    if matches!(new.kind, FeatureKind::SurfaceUntrim { .. }) {
+        return names_by_face(s, before, old, new);
+    }
     // An edit that makes no bodies of its own (a join to another body) has none to tell apart.
     if built == Some(0) || old.kind.profile_sels() == new.kind.profile_sels() || [old, new].iter().any(|f| !bodies_are_profiles(s, f)) {
         return NamesByProfile::Stay;
@@ -7002,6 +7023,50 @@ fn names_by_profile(s: &Session, before: &solidcraft_doc::ModelState, old: &Feat
     let asked: Vec<String> = places.iter().map(|place| place.and_then(|at| had_asked.get(at)).cloned().unwrap_or_default()).collect();
     let gone = had.iter().take(was.len()).enumerate().filter(|(at, _)| !places.contains(&Some(*at))).map(|(_, n)| n.clone());
     NamesByProfile::Move { names, requests: Feature::requests(&asked), gone: gone.collect() }
+}
+
+/// The names of the copies of Untrim `old` after an edit to `new` that picks other faces, or the same in
+/// another order, and gives no names: stored by pick, each goes along with its face, as a body's does
+/// with its profile ([`names_by_profile`]). A face picked anew gets a name no body has or had, and one
+/// untrimmed where it is none. `before` is the model the feature is made in.
+fn names_by_face(s: &Session, before: &solidcraft_doc::ModelState, old: &Feature, new: &Feature) -> NamesByProfile {
+    let first = old.body_names.iter().map(|n| n.trim()).find(|n| !n.is_empty());
+    // Without the mark the names of several are not by pick: none is built, or the design has configurations.
+    let Some(first) = first.filter(|_| old.names_by_pick || !old.untrims_several()) else { return NamesByProfile::Stay };
+    let (was, now) = (solidcraft_doc::untrim_picks(&s.doc, before, old), solidcraft_doc::untrim_picks(&s.doc, before, new));
+    // One copy stays the same one when its face is picked anew.
+    if was.len() == 1 && now.len() == 1 {
+        return NamesByProfile::Stay;
+    }
+    let mut places: Vec<Option<usize>> = Vec::with_capacity(now.len());
+    for (face, number) in &now {
+        let same = |(was, old_number): &(solidcraft_doc::UntrimFace, Option<usize>)| match (number, old_number) {
+            (Some(now), Some(then)) => was.body == face.body && now == then,
+            (None, None) => was == face,
+            _ => false,
+        };
+        let place = was.iter().enumerate().position(|(at, pick)| !places.contains(&Some(at)) && same(pick));
+        places.push(place);
+    }
+    if now.len() >= was.len() && places.iter().take(was.len()).enumerate().all(|(at, place)| *place == Some(at)) {
+        return NamesByProfile::Stay;
+    }
+    let mut fresh = fresh_body_names(s, before, old.id, solidcraft_doc::disambiguated_body_name_base(first).unwrap_or(first));
+    let in_place = matches!(new.kind, FeatureKind::SurfaceUntrim { in_place: true, .. });
+    let on_sheet = |face: &solidcraft_doc::UntrimFace| in_place && before.body(&face.body).is_some_and(|b| b.body.is_surface());
+    let stored = |names: &[String], at: usize| names.get(at).cloned().unwrap_or_default();
+    let names: Vec<String> = now
+        .iter()
+        .zip(&places)
+        .map(|((face, _), place)| match place {
+            Some(at) => stored(&old.body_names, *at),
+            None if on_sheet(face) => String::new(),
+            None => fresh(),
+        })
+        .collect();
+    let asked: Vec<String> = places.iter().map(|place| place.map(|at| stored(&old.requested_body_names, at)).unwrap_or_default()).collect();
+    let gone = old.body_names.iter().enumerate().filter(|(at, n)| !n.trim().is_empty() && !places.contains(&Some(*at)));
+    NamesByProfile::Move { names: Feature::requests(&names), requests: Feature::requests(&asked), gone: gone.map(|(_, n)| n.clone()).collect() }
 }
 
 /// Names for the bodies an edit of feature `id` makes anew, numbered on from `base`, each time another:
@@ -8562,7 +8627,7 @@ fn redefine(s: &mut Session, p: &Value, named: Option<&Feature>) -> Result<Value
     } else if made_bodies_of(s, id).is_empty() {
         // Not built here, its bodies couldn't be renamed first: what goes by their names stays with those.
         match names_by_profile(s, &model_before, &old, &new, built) {
-            NamesByProfile::Move { .. } => NamesByProfile::Unknown(old.body_names.clone()),
+            NamesByProfile::Move { .. } => NamesByProfile::Unknown(old.body_names.iter().filter(|n| !n.trim().is_empty()).cloned().collect()),
             other => other,
         }
     } else {
@@ -8651,7 +8716,12 @@ fn redefine(s: &mut Session, p: &Value, named: Option<&Feature>) -> Result<Value
         if names_given || old.kind != slot.kind {
             slot.pieces_by_face.clear();
         }
-        if matches!(by_profile, NamesByProfile::Move { .. }) {
+        if matches!(slot.kind, FeatureKind::SurfaceUntrim { .. }) {
+            // Names given are those of the copies it makes, one after another, until they are stored by
+            // pick; names that went along with their faces are by pick already.
+            let moved = matches!(by_profile, NamesByProfile::Move { .. });
+            slot.names_by_pick = !names_given && (old.names_by_pick || moved) && slot.untrims_several();
+        } else if matches!(by_profile, NamesByProfile::Move { .. }) {
             // The names are those of the bodies there are, one after another.
             slot.names_by_pick = false;
         } else if old.names_by_pick {

@@ -6343,22 +6343,36 @@ impl Session {
         }
     }
 
-    /// The Extrudes, Patches and Extract Faces that count their bodies (no `Feature::names_by_pick`)
-    /// while each of their picks makes one of its own.
+    /// The features with several picks that count their bodies (no `Feature::names_by_pick`) and are
+    /// built, each with its result and how many bodies it makes.
+    fn built_counting(&self) -> impl Iterator<Item = (&solidcraft_doc::Feature, &solidcraft_doc::FeatureResult, usize)> {
+        let counting = self.doc.features.iter().enumerate().filter(|(_, f)| f.counts_bodies_of_picks());
+        counting.filter_map(move |(i, f)| {
+            let r = self.model.results.get(i).filter(|r| r.id == f.id).or_else(|| self.model.result(f.id))?;
+            if r.error.is_some() || r.skipped || r.stale || r.is_unkept() {
+                return None;
+            }
+            Some((f, r, r.state.bodies.iter().filter(|b| b.feature == f.id && !b.kept_removed).count()))
+        })
+    }
+
+    /// The Extrudes, Patches, Extract Faces and Untrims of several faces that count their bodies (no
+    /// `Feature::names_by_pick`) while each of their picks makes one of its own.
     pub(crate) fn counted_with_a_body_per_pick(&self) -> Vec<u64> {
-        let own = |(i, f): &(usize, &solidcraft_doc::Feature)| {
-            f.counts_bodies_of_picks()
-                && self.model.results.get(*i).filter(|r| r.id == f.id).or_else(|| self.model.result(f.id)).is_some_and(|r| {
-                    let made = || r.state.bodies.iter().filter(|b| b.feature == f.id && !b.kept_removed).count();
-                    r.error.is_none()
-                        && !r.skipped
-                        && !r.stale
-                        && !r.is_unkept()
-                        && f.makes_a_body_per_pick(made())
-                        && solidcraft_doc::each_pick_makes_a_body(&r.state, f)
-                })
-        };
-        self.doc.features.iter().enumerate().filter(own).map(|(_, f)| f.id).collect()
+        self.built_counting()
+            .filter(|(f, r, made)| f.makes_a_body_per_pick(*made) && solidcraft_doc::each_pick_makes_a_body(&r.state, f))
+            .map(|(f, ..)| f.id)
+            .collect()
+    }
+
+    /// The Untrims of several faces that count their copies while some of their picks make none, each
+    /// with the slots of those ([`solidcraft_doc::Feature::name_copies_by_pick`]).
+    fn counted_past_empty_slots(&self) -> Vec<(u64, Vec<usize>)> {
+        self.built_counting()
+            .map(|(f, r, made)| (f, made, r.state.pattern_left_out(f.id)))
+            .filter(|(f, made, left_out)| f.counts_past_empty_slots(*made, left_out))
+            .map(|(f, _, left_out)| (f.id, left_out.to_vec()))
+            .collect()
     }
 
     /// The faces the pieces of each Unstitch of a whole body are made from (`Feature::pieces_by_face`,
@@ -6445,21 +6459,30 @@ impl Session {
     /// pinned. Part of a command that can be undone, never of opening a design. One with a body
     /// already missing, or picks that merged, is left as it is: its later features go by the names it
     /// has. So is one that was in the design `previous` with configurations and without a mark
-    /// ([`Session::to_mark_names`]).
+    /// ([`Session::to_mark_names`]). An Untrim of several faces is marked with a copy missing too, its
+    /// names put in the slots of the others: no release saved one without the mark.
     fn store_name_marks(&mut self, previous: &Document) {
         if self.model.is_stale() {
             return;
         }
         let mut marked = self.name_marks();
+        let mut past_empty = self.counted_past_empty_slots();
         if !self.doc.configs.rows.is_empty() {
             marked.by_pick.retain(|id| previous.feature(*id).is_none_or(|f| f.names_by_pick));
+            past_empty.retain(|(id, _)| previous.feature(*id).is_none_or(|f| f.names_by_pick));
             marked.pieces.retain(|(id, _)| previous.feature(*id).is_none_or(|f| !f.pieces_by_face.is_empty()));
         }
-        if marked.is_empty() {
+        if marked.is_empty() && past_empty.is_empty() {
             return;
         }
-        let keep = self.model.pinned_prefix(&self.doc, &marked.features());
+        let features: Vec<u64> = marked.features().into_iter().chain(past_empty.iter().map(|(id, _)| *id)).collect();
+        let keep = self.model.pinned_prefix(&self.doc, &features);
         self.mark_names(&marked);
+        for (id, left_out) in &past_empty {
+            if let Some(f) = self.doc_mut().feature_mut(*id) {
+                f.name_copies_by_pick(left_out);
+            }
+        }
         // By pick or counted, the bodies have the same names: no result changes, so none is evaluated.
         self.model.refingerprint_shared(&self.doc, keep);
         self.names_pinned = Some((self.doc.clone(), Arc::downgrade(&self.model.state())));
