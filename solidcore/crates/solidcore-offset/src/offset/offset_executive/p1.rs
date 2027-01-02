@@ -306,6 +306,9 @@ pub struct OffsetExecutive {
     /// edge on the kept edge of two faces that meet nearly tangentially
     /// ([`Self::set_exact_blunt_ends`]).
     exact_blunt_ends: bool,
+    /// Not upstream (solidcraft#38616): whether a local operation's body has a free edge
+    /// ([`Self::set_moves_open_sheet`]).
+    moves_open_sheet: bool,
     /// Whether an edge was ended so.
     blunt_end_made: bool,
     /// (not upstream, #37378) whether a skin of the body moved over another whole
@@ -367,8 +370,8 @@ pub struct OffsetExecutive {
     /// operation beside a crossing edge, joined by the section of its curved face by a face
     /// beside it (`offset_geometry_creation.rs`, `opening_corner`).
     pub(super) opened_corners: BTreeSet<VertexId>,
-    /// Not upstream (WR-346): the original faces of an inset whose offset collapses (a
-    /// convex round thinner than the wall), mated across instead of offset
+    /// Not upstream (WR-346): the original faces whose offset collapses (a convex round
+    /// on an inset, a concave round on an outset), mated across instead of offset
     /// (`m_sCollapsedFaces`).
     pub(super) collapsed_faces: Vec<FaceId>,
     /// Not upstream (WR-346): for each of [`Self::collapsed_faces`], the signed distance its
@@ -664,6 +667,7 @@ impl OffsetExecutive {
             thread_reach: None,
             rounded_thread_seam_joined: false,
             exact_blunt_ends: false,
+            moves_open_sheet: false,
             blunt_end_made: false,
             skin_swallowed: false,
             drop_swallowed: false,
@@ -1137,8 +1141,8 @@ impl OffsetExecutive {
         self.faceuse_to_faces.seconds(original)
     }
 
-    /// Not upstream (WR-346, `IsCollapsedFace`): whether original face `face` is an
-    /// inset face whose offset collapsed.
+    /// Not upstream (WR-346, `IsCollapsedFace`): whether original face `face` is a
+    /// face whose offset collapsed.
     pub fn is_collapsed_face(&self, face: FaceId) -> bool {
         self.collapsed_faces.contains(&face)
     }
@@ -1497,6 +1501,17 @@ impl OffsetExecutive {
         self.rounded_thread_seam_joined = rounded_seam_joined;
     }
 
+    /// Not upstream (solidcraft#38616): the body of this local operation has a free edge, so the open
+    /// edges it continues end on their own turn. A closed body's end as they always did.
+    pub(crate) fn set_moves_open_sheet(&mut self) {
+        self.moves_open_sheet = true;
+    }
+
+    /// Whether [`Self::set_moves_open_sheet`] was called.
+    pub(super) fn moves_open_sheet(&self) -> bool {
+        self.moves_open_sheet
+    }
+
     /// Not upstream (tangency-labs/solidcraft#36673): a local operation's moved edges end on the
     /// kept edge of two faces that meet nearly tangentially there, as they do where the two are
     /// tangent (`OffsetGeometryCreation::end_on_kept_tangent_edge`).
@@ -1629,6 +1644,9 @@ impl OffsetExecutive {
                     unheld.insert(at.open);
                 }
             }
+        }
+        if !unheld.is_empty() {
+            kernel.flat_rims.note();
         }
         found.extend(
             cut_off

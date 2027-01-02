@@ -1079,6 +1079,30 @@ fn a_hole_to_a_parts_origin_plane_ends_on_it_and_shows_it_again() {
 /// `face_sel_on` measures the triangles only of bodies whose box lies within reach of the point,
 /// and picks what measuring them all picks (a hole at a point finds its face this way, for every
 /// hole of a folder, at each frame).
+#[test]
+fn a_pick_on_a_hole_of_a_bare_inch_diameter_takes_it_out() {
+    // A bare "0.5" in an inch design is a half inch hole, so a pick 3 mm from its centre is on it.
+    for several in [false, true] {
+        let mut h = block_as_installed();
+        std::sync::Arc::make_mut(&mut h.app.session.doc).units = "in".into();
+        crate::prefs::set(&mut h.app, &json!({"hole_several": several, "hole_moves": true})).unwrap();
+        h.step(&json!({"start": "solid.hole"})).unwrap();
+        if let Some(Kind::Hole { diameter, .. }) = h.app.dialog.as_mut().map(|d| &mut d.kind) {
+            *diameter = "0.5".into();
+        }
+        h.frames(2);
+        let spot = Vec3::new(30.0, 16.0, 20.0);
+        let at = screen(&mut h, spot);
+        h.step(&json!({"click": at})).unwrap();
+        h.frames(2);
+        assert_eq!(places(&h).len(), 1, "several={several}");
+        let at = screen(&mut h, spot + Vec3::new(3.0, 0.0, 0.0));
+        h.step(&json!({"click": at})).unwrap();
+        h.frames(2);
+        assert!(places(&h).is_empty(), "several={several}: {:?}", places(&h));
+    }
+}
+
 mod face_scan_boxes {
     use std::time::Instant;
 
@@ -1100,7 +1124,7 @@ mod face_scan_boxes {
             let m = b.mesh();
             for (t, f) in m.triangles.iter().zip(&m.tri_face) {
                 let Some([a, bb, c]) = m.tri(t) else { continue };
-                let d = crate::preview::point_triangle_dist(p, a, bb, c);
+                let d = cad_geom::simplify::closest_on_triangle(p, a, bb, c).dist(p);
                 if best.as_ref().is_none_or(|(bd, _, _)| d < *bd) {
                     best = Some((d, b, *f as usize));
                 }
