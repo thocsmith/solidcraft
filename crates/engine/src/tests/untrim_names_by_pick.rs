@@ -211,7 +211,7 @@ fn faces_picked_in_another_order_keep_their_names() {
 }
 
 /// Edits that give the names again, as they were asked for or as they are stored, with the same faces and
-/// another option: each copy keeps its name while the second face has none, and with a sheet untrimmed in
+/// another option: each copy keeps its name, also while the second face has none, and with a sheet untrimmed in
 /// place first, whose slot is empty from the start.
 #[test]
 fn names_given_again_stay_with_their_faces() {
@@ -243,8 +243,12 @@ fn names_given_again_stay_with_their_faces() {
             run(&mut s, "timeline.redefine", json!({"feature": "Tops", "command": "surface.untrim", "params": params}));
             assert_eq!(failing(&s), Vec::<String>::new(), "{what}");
             assert_eq!((copies(&s), &untrim(&s).body_names), (before, &stored), "{what}");
-            move_groove(&mut s, "0 mm");
-            assert_eq!(copies(&s), are(&[("Top", 0.0, 10.0), ("Top (2)", 10.0, 10.0), ("Top (3)", 20.0, 27.0)]), "{what}");
+            assert!(untrim(&s).names_by_pick, "{what}");
+            // Edited with the faces apart, they become one afterwards. Edited while they are one, both
+            // picks are of that face from then on, and ask to be picked again once it is parted.
+            move_groove(&mut s, "5 mm");
+            assert_eq!(failing(&s), Vec::<String>::new(), "{what}");
+            assert_eq!(copies(&s), are(&[("Top", 0.0, 10.0), ("Top (3)", 20.0, 27.0)]), "{what}");
         }
     }
 }
